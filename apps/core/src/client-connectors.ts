@@ -16,7 +16,7 @@ import type {
   ClientConnectorFromSpecAnswer,
   ClientConnectorId,
 } from "@grasp-os/shared/client-connectors";
-import { clientConnectorIdSchema } from "@grasp-os/shared/connect";
+import { clientConnectorIdSchema } from "@grasp-os/shared/connectors";
 import { draftCheckMaxProblems, draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft, DraftCheck, DraftProblem } from "@grasp-os/shared/drafts";
 import { toHex } from "@grasp-os/shared/encoding";

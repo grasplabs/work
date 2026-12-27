@@ -28,11 +28,6 @@ interface __BaseEnv_Env {
   /** On-prem, the secret of the install's own Google app (src/auth/config.ts). */
   GOOGLE_CLIENT_SECRET?: string;
   /**
-   * The change that made this version (src/platform-updates.ts): JSON,
-   * `{by, what, release, at}`, set by the admin on every version it
-   * deploys.
-   */
-  /**
    * For testing only, on a staging deployment: the providers whose
    * platform features go to their usual host, not their EU data residency
    * host, comma-separated (`usualHostProviders`, @grasp-os/shared/
@@ -40,6 +35,11 @@ interface __BaseEnv_Env {
    * production.
    */
   PLATFORM_AI_USUAL_HOSTS?: unknown;
+  /**
+   * The change that made this version (src/platform-updates.ts): JSON,
+   * `{by, what, release, at}`, set by the admin on every version it
+   * deploys.
+   */
   PLATFORM_CHANGE?: unknown;
   /**
    * The flow the company's onboarding starts with (src/onboarding/store.ts):
@@ -104,7 +104,7 @@ interface __BaseEnv_Env {
    */
   CLIENT_ID?: string;
   /**
-   * On-prem only: the sandbox supervisor (scripts/workerd-sandbox.ts), as an
+   * On-prem only: the sandbox supervisor (packages/sandbox), as an
    * external service, where untrusted isolates run in workerd processes of
    * their own with a deadline (src/sandboxed.ts). Plain workerd enforces no
    * CPU limit. Unbound, core loads them itself only on Cloudflare, or where
@@ -114,7 +114,7 @@ interface __BaseEnv_Env {
   /**
    * On-prem only: the install's release directory's model files
    * (`blobs/models/<sha256>`), read-only, as workerd's disk service
-   * (scripts/workerd-model-files.ts). The clock copies the model's files
+   * (scripts/workerd/workerd-model-files.ts). The clock copies the model's files
    * from it into `MODEL_FILES` (src/embedder.ts). On Cloudflare the admin's
    * deploy copies them, and this is unbound.
    */

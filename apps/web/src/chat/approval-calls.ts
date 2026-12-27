@@ -1,6 +1,6 @@
 import type { HeldAppCall, HeldCallNamed } from "@grasp-os/shared/chat-held";
-import { visitedHosts } from "@grasp-os/shared/connect";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import { visitedHosts } from "@grasp-os/shared/held-actions";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import type { HeldStart } from "@grasp-os/shared/held-starts";
 import { shownVisibly } from "@grasp-os/shared/visible-text";
 import { plural } from "@lingui/core/macro";

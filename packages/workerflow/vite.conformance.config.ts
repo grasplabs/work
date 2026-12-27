@@ -14,7 +14,7 @@ export default defineProject({
     root: import.meta.dirname,
     include: ["test/conformance.test.ts"],
     // Fails the suite when it isn't running in workerd.
-    setupFiles: ["../../scripts/assert-workerd.ts"],
+    setupFiles: ["../../scripts/test-runs/assert-workerd.ts"],
     // The reference sleeps and backs off in real time; the polls fail at
     // 10 s first.
     testTimeout: 20_000,

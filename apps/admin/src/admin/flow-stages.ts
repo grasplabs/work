@@ -1,6 +1,6 @@
 import { STAGES } from "@grasp-os/shared/admin/onboarding-admin";
 import type {
-  Stage,
+  OnboardingStage,
   StageStatus,
 } from "@grasp-os/shared/admin/onboarding-admin";
 import { flowAgreementsOf } from "@grasp-os/shared/onboarding-flow";
@@ -19,10 +19,10 @@ import type {
  * agreement asked for; Connected, Team leads and Interviews with the
  * admin's steps of those names. Grasp opens either way.
  */
-export const stagesIn = (flow: OnboardingFlow): Stage[] => {
+export const stagesIn = (flow: OnboardingFlow): OnboardingStage[] => {
   const on = (step: FlowStep): boolean =>
     flow.on && flow.steps.some(({ id, on: stepOn }) => id === step && stepOn);
-  const has: Record<Stage, boolean> = {
+  const has: Record<OnboardingStage, boolean> = {
     conversation: flow.on && flow.grasp.kickoff,
     research: flow.on && flow.grasp.kickoff,
     agreed: flowAgreementsOf(flow).length > 0,
@@ -48,14 +48,15 @@ const opensElsewhere = {
   leads: { to: "/organizations/$clientId/interviews/people", search: {} },
   interviews: { to: "/organizations/$clientId/interviews", search: {} },
 } as const satisfies Partial<
-  Record<Stage, { to: string; search: { tab?: string } }>
+  Record<OnboardingStage, { to: string; search: { tab?: string } }>
 >;
 
-const isElsewhere = (stage: Stage): stage is keyof typeof opensElsewhere =>
-  Object.hasOwn(opensElsewhere, stage);
+const isElsewhere = (
+  stage: OnboardingStage
+): stage is keyof typeof opensElsewhere => Object.hasOwn(opensElsewhere, stage);
 
 /** Where a step another section shows goes: its page and tab; none for a step that opens here. */
-export const elsewhereOf = (stage: Stage) =>
+export const elsewhereOf = (stage: OnboardingStage) =>
   isElsewhere(stage) ? opensElsewhere[stage] : undefined;
 
 /**
@@ -65,10 +66,10 @@ export const elsewhereOf = (stage: Stage) =>
  * here after it, else the first that isn't done, else the last.
  */
 export const stageShown = (
-  shown: readonly Stage[],
-  asked: Stage,
-  statuses: Record<Stage, StageStatus>
-): Stage => {
+  shown: readonly OnboardingStage[],
+  asked: OnboardingStage,
+  statuses: Record<OnboardingStage, StageStatus>
+): OnboardingStage => {
   const here = shown.filter((stage) => elsewhereOf(stage) === undefined);
   const after = shown.includes(asked)
     ? here.find((stage) => STAGES.indexOf(stage) > STAGES.indexOf(asked))

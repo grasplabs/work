@@ -5,7 +5,7 @@ import type {
   AuditEntry,
 } from "@grasp-os/shared/audit";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
-import type { BindingDropRequest } from "@grasp-os/shared/connect";
+import type { BindingDropRequest } from "@grasp-os/shared/held-actions";
 import { permissionIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, PermissionId, TriggerId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -49,9 +49,9 @@ import {
   outboxedIfChanged,
   storedEvent,
 } from "./audit-outbox.ts";
-import { organizationId } from "./auth/auth.ts";
 import { memberRole } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain/grant-teams.ts";
 import { personalWorkspaceSql } from "./chat-ref.ts";
 import {

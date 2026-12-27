@@ -212,7 +212,7 @@ const setupReadSchema = z.object({
 
 /**
  * Who carries out a connection's actions: a native connector, or a
- * connector made from a URL or built in (connect.ts `catalogSourceSchema`).
+ * connector made from a URL or built in (`catalogSourceSchema`).
  */
 const sourceSchema = z.enum(["native", "connector"]);
 
@@ -312,8 +312,8 @@ export type AdminAppAsked = z.output<typeof adminAppAskedSchema>;
 
 /**
  * A server the company added by its address and suggested to Grasp's
- * catalog (connect's connector-suggestions.ts, GRA-2641): its name and
- * stored address, and when. Only on the public internet, and only while
+ * catalog (connect's connectors/connector-suggestions.ts, GRA-2641): its name
+ * and stored address, and when. Only on the public internet, and only while
  * suggested. Never who suggested it, its credentials or its use. The name
  * and address are what an admin typed: shown as text, never as a link
  * followed for them.

@@ -8,7 +8,7 @@ import { SettingRow, useSaveWords } from "./section.tsx";
 import { controlStyles } from "./styles.ts";
 import { useOrganizationChange } from "./use-organization-change.ts";
 
-// Settings › Workspace's time zone, the one Grasp works in: its admins
+// Settings › Company's time zone, the one Grasp works in: its admins
 // change it, saved as it is chosen.
 
 /** The time zones to pick from, each by a city in the reader's language. */

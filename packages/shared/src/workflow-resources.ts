@@ -1296,7 +1296,7 @@ export interface WorkflowResourcesApi {
    * checkpoint; `draft.conflict` once the draft moved past the revision
    * read. For builders. Nothing in the product calls it: people don't
    * write a workflow by hand, Grasp's chat writes it in core
-   * (`editWorkflowDraft`). Its only callers are the seed (`scripts/seed.ts`)
+   * (`editWorkflowDraft`). Its only callers are the seed (`scripts/seed/seed.ts`)
    * and the browser journeys that set a workflow up (`e2e/`), as
    * `drafts.write` and `apps.define` are for Apps.
    */

@@ -35,7 +35,7 @@ import { DeployError } from "./errors.ts";
  * the isolates Code Mode and a client's connectors load have their CPU
  * limit enforced. Not a setting: a client can't make its run records
  * claim otherwise, nor have its connect run client connectors without it
- * (connect's src/client-connectors.ts).
+ * (connect's src/connectors/client-connectors.ts).
  */
 export const clientRuntimeProfile = "cloudflare";
 

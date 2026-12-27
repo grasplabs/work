@@ -50,7 +50,7 @@ export default defineProject({
   test: {
     name: "@grasp-os/research:worker",
     fsModuleCache: false,
-    setupFiles: ["../../scripts/assert-workerd.ts"],
+    setupFiles: ["../../scripts/test-runs/assert-workerd.ts"],
     include: ["test/**/*.workerd.test.ts"],
   },
   plugins: [

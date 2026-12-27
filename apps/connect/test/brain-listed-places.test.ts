@@ -1,4 +1,4 @@
-import type { BrainSourcesHeld } from "@grasp-os/shared/connect";
+import type { BrainSourcesHeld } from "@grasp-os/shared/brain-sync";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { runInDurableObject } from "cloudflare:test";
@@ -6,10 +6,10 @@ import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { brainListingDayMs } from "../src/brain-listings.ts";
-import { pollTimeoutMs } from "../src/declared-events.ts";
-import { requestsPerSync } from "../src/event-polling.ts";
-import { syncIndex } from "../src/sync-index.ts";
+import { pollTimeoutMs } from "../src/events/declared-events.ts";
+import { requestsPerSync } from "../src/events/event-polling.ts";
+import { brainListingDayMs } from "../src/sync/brain-listings.ts";
+import { syncIndex } from "../src/sync/sync-index.ts";
 import {
   auditEvents,
   connectWith,
@@ -25,8 +25,8 @@ import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
 // The Brain reading a sync of places a personal connection's account
-// lists itself (brain-listings.ts, brain-places.ts `brainMayRead`), as a
-// mailbox's folders: `brain-folders` of `sample-places` (test/fixtures),
+// lists itself (sync/brain-listings.ts, sync/brain-places.ts `brainMayRead`),
+// as a mailbox's folders: `brain-folders` of `sample-places` (test/fixtures),
 // through connect's public path as core's clock drives it, the app faked
 // at the network's edge. The ways it can go wrong come first:
 //
@@ -562,7 +562,8 @@ describe("the Brain's places a personal connection's account lists", () => {
     }).toStrictEqual({
       listed: [],
       sources: [],
-      // A failed listing waits an hour (brain-listings.ts `listingRetryMs`).
+      // A failed listing waits an hour (sync/brain-listings.ts
+      // `listingRetryMs`).
       listing: { dueAt: now + pollTimeoutMs + 60 * 60_000, generation: 1 },
     });
   });

@@ -19,13 +19,11 @@ import type { AuditActor, AuditDetailValue } from "@grasp-os/shared/audit";
 import type { StatementKind } from "@grasp-os/shared/brain";
 import { brainRecordSchema } from "@grasp-os/shared/brain-records";
 import type { WorkflowVersionRecord } from "@grasp-os/shared/brain-records";
-import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   erasedFact,
   factRevision,
   interviewProgressSchema,
   isErased,
-  onlyForAsking,
   participationNotice,
   readBackOrder,
   sharedWithTeam,
@@ -43,7 +41,6 @@ import type {
   InterviewSession,
   InterviewWithdrawal,
 } from "@grasp-os/shared/interview-links";
-import { interviewReviewSchema } from "@grasp-os/shared/interview-review";
 import type { ReviewTotals } from "@grasp-os/shared/interview-review";
 import {
   admissionKey,
@@ -54,7 +51,6 @@ import {
 } from "@grasp-os/shared/interview-saves";
 import type { SavingPage } from "@grasp-os/shared/interview-saves";
 import type { FactTag } from "@grasp-os/shared/interview-turn";
-import { canonicalJson } from "@grasp-os/shared/json";
 import {
   isVisionShared,
   kickoffErrors,
@@ -65,7 +61,7 @@ import type {
   KickoffView,
   VisionField,
 } from "@grasp-os/shared/kickoff";
-import { errorFields, log } from "@grasp-os/shared/log";
+import { log } from "@grasp-os/shared/log";
 import {
   agreementsSchema,
   leadsOfTeam,
@@ -81,7 +77,6 @@ import type {
   InterviewLocale,
   FailedMail,
   LinkToSend,
-  MailHeld,
   OnboardingView,
   Plan,
   Roster,
@@ -130,12 +125,9 @@ import type {
   StephenSetup,
   StephenSetupView,
 } from "@grasp-os/shared/onboarding-staff";
-import { opportunityDeckSchema } from "@grasp-os/shared/opportunity-deck";
-import type {
-  AdminDeckView,
-  OpportunityDeck,
-} from "@grasp-os/shared/opportunity-deck";
+import type { AdminDeckView } from "@grasp-os/shared/opportunity-deck";
 import { interviewPagePath } from "@grasp-os/shared/page-paths";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import {
   and,
   asc,
@@ -158,10 +150,9 @@ import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import { signInConfig } from "../auth/config.ts";
 import { handOverProducers } from "../brain/handover-notes.ts";
-import { companyNameIn } from "../company-name.ts";
-import { organizations, personErasures } from "../db/core/schema.ts";
+import { organizationName } from "../company-name.ts";
+import { personErasures } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { migrateOnWake } from "../db/migrate.ts";
 import migrations from "../db/onboarding/migrations/migrations.js";
@@ -181,10 +172,7 @@ import {
   drawFailures,
   referrals,
   drawnWorks,
-  erasedAddresses,
   events,
-  leftAddresses,
-  interviewReviews,
   interviewStates,
   interviews,
   linesToForget,
@@ -192,12 +180,7 @@ import {
   documents,
   kickoff,
   links,
-  mailOutbox,
   onboarding,
-  opinionBackers,
-  opinionCandidates,
-  opinionInputs,
-  opinionPeople,
   participations,
   people,
   readbacks,
@@ -214,17 +197,13 @@ import {
   normalizedEmail,
 } from "../erased-people.ts";
 import {
-  deliverMail,
   dropMailAbout,
   mailAbout,
-  mailsByAbout,
-  mailWaitsForLimit,
-  releaseHeld,
   queueAgain,
   queueMail,
 } from "../mail-outbox.ts";
 import type { MailState } from "../mail-outbox.ts";
-import { mailDomain, mailFlowOf, mailSends, sendMail } from "../mail.ts";
+import { mailDomain, mailSends } from "../mail.ts";
 import { ObjectOutbox } from "../object-outbox.ts";
 import { forgetStored } from "../speech-cache.ts";
 import {
@@ -239,29 +218,15 @@ import type {
   OwnCount,
   TeamIntake,
 } from "./brain-intake.ts";
-import {
-  candidateId,
-  candidateInputOf,
-  companyMayHaveOpinions,
-  companyOpinions,
-  givenUpPrefix,
-  OpinionTeamError,
-  opinionChecks,
-  mergeInputOf,
-  opinionBackersMin,
-  teamCandidates,
-} from "./company-opinions.ts";
-import type { CandidateBrief } from "./company-opinions.ts";
+import { opinionChecks } from "./company-opinions.ts";
 import { companyTeamsText } from "./company-teams.ts";
 import type { CompanyTeam } from "./company-teams.ts";
+import { OnboardingDeck } from "./deck.ts";
+import type { DeckMaker } from "./deck.ts";
 import { storedDocumentReadingSchema } from "./document-reading.ts";
 import { checkedSupport } from "./drawing-support.ts";
 import type { Support } from "./drawing-support.ts";
-import {
-  reviewedFromNotice,
-  reviewInterview,
-  reviewTotalsOf,
-} from "./interview-review.ts";
+import { OnboardingErasure } from "./erasure.ts";
 import { companyKickoffOf, companyKickoffText } from "./kickoff-company.ts";
 import type { CompanyKickoff } from "./kickoff-company.ts";
 import {
@@ -269,13 +234,29 @@ import {
   storedAnswersSchema,
   storedReadingSchema,
 } from "./kickoff.ts";
-import { linkMail, reminderMail, updateMail } from "./mail-text.ts";
+import { OnboardingMail } from "./mail-queue.ts";
+import type { MailContext } from "./mail-queue.ts";
+import { updateMail } from "./mail-text.ts";
+import { OnboardingOpinions } from "./opinions.ts";
+import type { StandingOpinion } from "./opinions.ts";
 import type { Proposer } from "./proposals.ts";
 import { referralOf, referred } from "./referral.ts";
+import {
+  drawNextMs,
+  drawRetryMs,
+  givenUpAt,
+  intakeRetryMs,
+  intakeTriesMax,
+  mapRetriesLater,
+  mapRetryLaterMs,
+  proposeClaimMs,
+} from "./retries.ts";
+import { OnboardingReviews } from "./reviews.ts";
 import {
   agreementsIn,
   closesOn,
   dueLinks,
+  firstName,
   leads,
   leadsTalked,
   mondayOf,
@@ -283,6 +264,7 @@ import {
   sendsFrom,
   takingPart,
   teamHold,
+  whoIs,
 } from "./rules.ts";
 import type { InterviewState, TeamCount } from "./rules.ts";
 import { SourcesFallError } from "./sources-fall.ts";
@@ -290,7 +272,7 @@ import type { FallingSource, SourceRemover } from "./sources-fall.ts";
 import { interviewBrief, setupView } from "./stephen-setup.ts";
 import { onboardingStoreName } from "./store-stub.ts";
 import { checksFor, teamClaims } from "./team-claims.ts";
-import { assignWork, companyName, drawTeamMap } from "./team-map.ts";
+import { assignWork, drawTeamMap } from "./team-map.ts";
 import { tellsHowItGoes, toldAbout, toldByEnough } from "./told-work.ts";
 import { checkCloseMs, counted, OnboardingUsage, settleBy } from "./usage.ts";
 import type { ListeningRefusal, UsageRow } from "./usage.ts";
@@ -375,66 +357,6 @@ const queuedKey = "forget_lines_queued";
 const kickoffChangesKey = "kickoff_changes";
 
 /**
- * The KV keys of the opportunity deck (`@grasp-os/shared/opportunity-deck`):
- * the last one put together, the staff member's ask the alarm owes (by
- * email, since when, the purge mark it began at, and when the alarm began
- * putting it together), why the last attempt was held back, the
- * fingerprint of what the last one was made from (`deckView`), and how
- * many were asked today. A purge, and any erasure it may rest on, drops
- * all but the count (`#forgetDeck`).
- */
-const deckKey = "opportunity_deck";
-const deckOwedKey = "opportunity_deck_owed";
-const deckHeldKey = "opportunity_deck_held";
-const deckSourcesKey = "opportunity_deck_sources";
-const deckAsksKey = "opportunity_deck_asks";
-
-/**
- * The day's mail limit the gateway last said it held the outbox's mail to
- * (mail.ts, `capped`), for the admin's notice; absent while it said none.
- */
-const mailLimitKey = "mail_limit";
-
-/**
- * Set while the last send, of the outbox's or a guest's code, was refused
- * because staff stopped the organization's mail; gone once one is sent
- * (`noteMailFlow`): the admin's paused notice.
- */
-const mailStoppedKey = "mail_stopped";
-
-/** The deck's ask, as the alarm owes it (`deckOwedKey`). */
-const deckOwedSchema = z.strictObject({
-  email: z.string(),
-  since: z.string(),
-  mark: z.int(),
-  /** When the alarm began putting it together; none before it did. */
-  started: z.string().nullable().default(null),
-});
-
-/** How many decks were asked for on `day` (`deckAsksKey`). */
-const deckAsksSchema = z.strictObject({ day: z.string(), count: z.int() });
-
-/**
- * The most decks asked for in a day: each is up to a dozen calls of the
- * map's model on Grasp's key (opportunity-deck.ts), and nothing else
- * bounds how often staff ask.
- */
-const decksPerDay = 3;
-
-/**
- * The longest one alarm runs, as Cloudflare cuts an alarm handler off
- * (15 minutes of wall time), and a minute: a deck begun longer ago and not
- * done was cut off, by that or a restart (`deckNext`).
- */
-const deckAttemptMs = 16 * 60 * 1000;
-
-/** Why the last deck was held back (`deckHeldKey`). */
-const deckHeldSchema = z.strictObject({
-  at: z.string(),
-  reasons: z.array(z.string()),
-});
-
-/**
  * What core gives the store for what it can't import, its modules reading
  * the store back (onboarding/object.ts): each made for the env of the
  * object's own work (`withOwnObject`).
@@ -455,13 +377,6 @@ export interface OnboardingHooks {
     now: string
   ) => Promise<void>;
 }
-
-/** How the deck is put together for a staff member, by email (core's onboarding/opportunity-deck.ts). */
-export type DeckMaker = (
-  email: string
-) => Promise<
-  { deck: OpportunityDeck; sources: string } | { heldBack: string[] }
->;
 
 /**
  * The teams of the list the admin last confirmed (GRA-2055), by id and
@@ -615,9 +530,6 @@ const revisionsSchema = z.record(z.string(), z.string());
 
 const answered = <T>(value: T) => ({ ok: true, value }) as const;
 
-/** A person's first name, as Stephen calls them. */
-const firstName = (name: string): string => name.trim().split(/\s+/u)[0] ?? "";
-
 /** What a lead's interview knows of their team: its size, and who is in it by name and job. */
 const teamKnown = (
   leadName: string,
@@ -641,18 +553,6 @@ const teamKnown = (
 };
 
 /**
- * Waits for `promise`, and logs it failing instead of throwing: for the
- * delivery of mail after it, which runs all the same.
- */
-const quietly = async (promise: Promise<unknown>): Promise<void> => {
-  try {
-    await promise;
-  } catch (error) {
-    log.error("mail.delivery_failed", errorFields(error));
-  }
-};
-
-/**
  * Waits for `promise`, whatever became of it: for the brain's work after
  * it, which runs all the same. Whoever started it heard how it went.
  */
@@ -672,33 +572,6 @@ const gonePrefix = "gone:";
 
 /** How long after a purge of the brain failed it is tried again. */
 const purgeRetryMs = 60 * 1000;
-
-/**
- * Someone's latest mail, when it failed for good, for staff: which, why
- * and when, from their mails, the newest first. A mail sent or still
- * queued since means it isn't, unless it is their link that failed: the
- * company's admin is told of that (`#linkMailFailed`) until it goes, so
- * staff see it too, to send it again, though a reminder reached them since.
- */
-const failedMailIn = (mails: readonly MailState[]): FailedMail | null => {
-  const [latest] = mails;
-  const link = mails.find(({ key }) => key.startsWith("link/"));
-  let failed: MailState | undefined;
-  if (latest?.state === "failed") {
-    failed = latest;
-  } else if (link?.state === "failed") {
-    failed = link;
-  }
-  if (failed === undefined) {
-    return null;
-  }
-  const [kind] = failed.key.split("/");
-  return {
-    kind: kind === "reminder" ? "reminder" : "link",
-    reason: failed.reason,
-    at: failed.settledAt ?? failed.queuedAt,
-  };
-};
 
 /** What the reminder rule (`owesReminder`) reads of one person. */
 interface ReminderFacts {
@@ -736,16 +609,6 @@ const owesReminder = ({
 
 /** The days of the week the admin's update goes out: Monday and Thursday. */
 const updateWeekdays: ReadonlySet<number> = new Set([1, 4]);
-
-/** What every onboarding mail is written with (`#mailContext`). */
-interface MailContext {
-  company: string;
-  locale: InterviewLocale;
-  /** The company's onboarding admin, whom replies reach. */
-  replyTo: string | undefined;
-  /** The deployment's address, where the mails' pictures are. */
-  origin: string | undefined;
-}
 
 /** The agreements' fields in one order, to tell the same agreements apart from changed ones. */
 const agreementsKey = (agreements: Agreements | null): string =>
@@ -801,60 +664,14 @@ const ownCountsSchema = z.array(
 /** What the admin opening a team's links is noted as (`openTeamLinks`), about the team. */
 const teamOpenedEvent = "links.opened";
 
-/** How long a drawing that failed waits before it's tried again, each time; then it's given up. */
-const drawRetryMs = [60_000, 5 * 60_000, 30 * 60_000] as const;
-/**
- * A team's map or a piece of work, past those: tried again this often, this many times more (two
- * days), before it is given up; a map's team gets its links meanwhile. An outage of the drawing model left teams
- * with no map at all (a simulated run, 2026-11-28).
- */
-const mapRetryLaterMs = 6 * 60 * 60_000;
-const mapRetriesLater = 8;
 /** How long a team's intake is claimed (`#intakeDue`): past the 15 minutes an alarm may run. */
 const intakeClaimMs = 20 * 60_000;
-/**
- * How long a team's intake waits after its `tries`-th try failed, as a
- * map does (`drawNext`): soon at first, then every few hours for two
- * days; none once they are used, and it is given up until the team agrees
- * to something new. An outage of the provider longer than half an hour
- * dropped every team's intake.
- */
-const intakeRetryMs = (tries: number): number | undefined =>
-  drawRetryMs[tries - 1] ??
-  (tries <= drawRetryMs.length + mapRetriesLater ? mapRetryLaterMs : undefined);
-/** Most tries a team's intake, or an interview's review, gets (`intakeRetryMs`), cut off or failed. */
-const intakeTriesMax = drawRetryMs.length + mapRetriesLater + 1;
-/** How long a proposal asked is claimed: past the 3 minutes the gateway gives a call. */
-const proposeClaimMs = 5 * 60_000;
-/** When a proposal given up is due: never. */
-const givenUpAt = "9999-12-31T00:00:00.000Z";
-/**
- * Whose interview may be reviewed (GRA-2604, interview-review.ts), over
- * `interview_states` joined with `participations`: one that counts
- * (`agreedAt`), of someone taking part who hasn't withdrawn, who agreed
- * to take part under a notice that tells them of the review
- * (`reviewedFromNotice`) before the interview began. One begun under an
- * older notice never is, though they agree to the new one later to add
- * something.
- */
-const reviewable = and(
-  isNotNull(interviewStates.agreedAt),
-  isNull(participations.withdrawnAt),
-  gte(participations.notice, reviewedFromNotice),
-  isNotNull(interviewStates.startedAt),
-  lte(participations.at, interviewStates.startedAt)
-);
-/** What a run of the company's opinions is noted as among the failures (`draw_failures`). */
-const opinionsItem = "opinions";
 /**
  * What arranging the Brain's teams into regions is noted as among the
  * failures (`draw_failures`): owed while its row stands, from the staff
  * list's save until arranged or given up (`arrangeNext`).
  */
 const regionsItem = "regions";
-/** And how soon the alarm goes on drawing the next thing. */
-const drawNextMs = 500;
-
 /** The most words transcription is asked to listen out for. */
 export const listeningTermsMax = 30;
 
@@ -1062,48 +879,6 @@ export type OwedErasure =
     }
   | { kind: "claim" | "drawing"; source: string; team: string }
   | { kind: "opinion"; source: string };
-
-/**
- * An opinion of the company's that stands now (GRA-1987): not owed an
- * erasure, as `standingClaim` for a team's claims.
- */
-const standingOpinion = eq(brainOpinions.erase, false);
-
-/**
- * An opinion of the company's standing now, as the Brain page shows it
- * (`standingOpinions`): its words alone, never a team, nor who or how
- * many back it.
- */
-export interface StandingOpinion {
-  /** Its id in the Brain (`opinion:<source>`). */
-  source: string;
-  kind: StatementKind;
-  text: string;
-  /** The day the company's opinions were put together, for the page's source. */
-  at: string;
-}
-
-/**
- * The one rule for whether an opinion of the company's resting on
- * `backers` stands now (GRA-1987): the company has seven or more who may
- * back one (`companyMayHaveOpinions`, the store's `#opinionTellers`), and
- * five or more of `backers` are among them (`opinionBackersMin`). Noting
- * opinions (`#noteOpinions`) and the recount (`#opinionsFalling`) both
- * ask it.
- */
-const opinionStands = (
-  backers: readonly string[],
-  tellers: ReadonlyMap<string, unknown>
-): boolean =>
-  companyMayHaveOpinions(tellers.size) &&
-  backers.filter((person) => tellers.has(person)).length >= opinionBackersMin;
-
-/** A hash of the lines `person` left only counted anonymously, with whose they are: what a run of the opinions compares (`opinion_people`). */
-const linesMark = async (
-  person: string,
-  lines: readonly string[]
-): Promise<string> =>
-  await sha256Hex(canonicalJson([person, [...lines].toSorted()]));
 
 /**
  * When what the new Brain holds of someone's interview is to be decided
@@ -1339,23 +1114,6 @@ export interface AdminInterviewFacts {
   shared: number;
 }
 
-/** `text` as JSON, or undefined when it isn't JSON, for a schema to refuse. */
-const parsedJson = (text: string): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-};
-
-/** Who did something, as the onboarding's log names them: never by name. */
-const whoIs = (by: AuditActor): string => {
-  if (by.type === "person" || by.type === "staff") {
-    return `${by.type}:${by.userId}`;
-  }
-  return by.type === "system" ? "grasp" : by.type;
-};
-
 /** A shared document's row, as the admin reads it. */
 const documentOf = (row: {
   id: string;
@@ -1551,12 +1309,84 @@ const opensAsSet = (
 export class Onboarding extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
   readonly #usage = new OnboardingUsage(this.ctx.storage, this.#db);
+  readonly #erasure = new OnboardingErasure(this.ctx.storage, this.#db, {
+    hashOf: async (address) => await emailHashOf(this.env, address),
+    personOfAccount: (account) => this.personOfAccount(account),
+    erasedPeople: () => this.#erasedPeople(),
+    deleteInterview: (person, now) => this.#deleteRows(person, now),
+    afterForget: async (forgetting) => {
+      await this.#afterForget(forgetting);
+    },
+    noteReleased: (by) => {
+      this.#changed(by, "onboarding.address.released", {});
+    },
+    deliverAudit: () => {
+      this.#outbox.deliverSoon();
+    },
+  });
+  readonly #deck = new OnboardingDeck(this.ctx.storage, {
+    maker: () => this.#makeDeck,
+    purgeMark: () => this.purgeMark(),
+    noteAsked: (by) => {
+      this.#changed(by, "onboarding.opportunity_deck.asked", {});
+    },
+    deliverAudit: () => {
+      this.#outbox.deliverSoon();
+    },
+    alarmBy: async (time) => {
+      await this.#alarmBy(time);
+    },
+  });
+  readonly #opinions = new OnboardingOpinions(this.ctx.storage, this.#db, {
+    roster: () => this.#roster(),
+    waitingTeams: () => this.#unconfirmed().teams,
+    agreedPeople: () => this.#agreedPeople(),
+    admitted: (person) => this.#admitted(person),
+    teamOf: (person) => this.#teamOfPerson(person),
+    interviewsOf: (whose) => this.#interviewsOf(whose),
+    goneSince: (began) => this.#goneSince(began),
+    checks: (at) =>
+      opinionChecks(this.env, (took) => {
+        this.meter(took, at);
+      }),
+    owedInUse: (source) => this.#mayBeInUse(source, true),
+    noteHandOver: (source) => {
+      this.#noteHandOver("opinion", source);
+    },
+    change: async (change) => {
+      await this.#fallenFirst(change);
+      this.#outbox.deliverSoon();
+    },
+    alarmBy: async (time) => {
+      await this.#alarmBy(time);
+    },
+  });
+  readonly #reviews = new OnboardingReviews(this.ctx.storage, this.#db, {
+    env: () => this.env,
+    progressOf: (person) => this.#storedProgress(person),
+    meter: (took, at) => {
+      this.meter(took, at);
+    },
+  });
+  readonly #mail = new OnboardingMail(this.ctx.storage, this.#db, {
+    env: () => this.env,
+    locale: () => this.stephen().setup.languages[0] ?? "en",
+    wanted: (mail) => this.#mailWanted(mail),
+    linkOf: (person) => this.linkOf(person),
+    linkWentTo: (person, email) => {
+      this.#linkWentTo(person, email);
+    },
+    alarmBy: async (time) => {
+      await this.#alarmBy(time);
+    },
+    waitUntil: (work) => {
+      this.ctx.waitUntil(work);
+    },
+  });
   /** Its audit outbox, whose alarm is the soonest of its duties' (`#alarmBy`). */
   readonly #outbox: ObjectOutbox;
   /** Calls per link in the current minute: the store counts per link, never per address. */
   readonly #calls = new Map<string, { minute: string; count: number }>();
-  /** The delivery of mail running now: the next waits for it. */
-  #mailing: Promise<unknown> = Promise.resolve();
   /**
    * What the store is doing with the brain now, giving it a team or
    * taking records or drawings out of it: the next waits for it, so none loses
@@ -1708,36 +1538,13 @@ export class Onboarding extends CoreObject {
       waiting: roster === null ? 0 : this.#waiting(roster),
       mailSends: mailSends(this.env),
       mailDomain: mailDomain(this.env),
-      mailHeld: this.#mailHeld(Date.parse(now)),
+      mailHeld: this.#mail.held(Date.parse(now)),
     };
   }
 
-  /**
-   * What holds the deployment's mail back: staff stopped it, before all
-   * else; or a day's limit, with the limit when the gateway said it.
-   */
-  #mailHeld(now: number): MailHeld | null {
-    if (this.ctx.storage.kv.get(mailStoppedKey) === true) {
-      return { kind: "stopped" };
-    }
-    if (!mailWaitsForLimit(this.ctx.storage.sql, now)) {
-      return null;
-    }
-    const limit: unknown = this.ctx.storage.kv.get(mailLimitKey);
-    return { kind: "limit", limit: typeof limit === "number" ? limit : null };
-  }
-
-  /**
-   * Notes whether the deployment's mail goes out, as a send just said
-   * (mail.ts, `mailFlowOf`): the outbox's, and a guest's sign-in code,
-   * which core sends at once.
-   */
+  /** Notes whether the deployment's mail goes out (`OnboardingMail.noteFlow`). */
   noteMailFlow(flowing: boolean): void {
-    if (flowing) {
-      this.ctx.storage.kv.delete(mailStoppedKey);
-    } else {
-      this.ctx.storage.kv.put(mailStoppedKey, true);
-    }
+    this.#mail.noteFlow(flowing);
   }
 
   /** How many who take part have no link out and wait for the admin to confirm the organization. */
@@ -1887,15 +1694,15 @@ export class Onboarding extends CoreObject {
     // brings, and those the store holds, for an entry leaving the list
     // (`#writeRoster`). One that came into the store meanwhile has it
     // made again.
-    const hashes = await this.#hashesOf([
+    const hashes = await this.#erasure.hashesOf([
       ...roster.people.map(({ email }) => email),
-      ...this.#addressesHeld(),
+      ...this.#erasure.addressesHeld(),
     ]);
     const said = this.ctx.storage.transactionSync(() => {
       if (
-        this.#addressesHeld().some(
-          (address) => !hashes.has(normalizedEmail(address))
-        )
+        this.#erasure
+          .addressesHeld()
+          .some((address) => !hashes.has(normalizedEmail(address)))
       ) {
         return null;
       }
@@ -2038,7 +1845,7 @@ export class Onboarding extends CoreObject {
    * (`#askNewcomers`). Returns how many left, and whose interviews it
    * erased (`#erase`), for `#afterForget`. An address kept out goes on
    * no entry, and an entry newly given one is erased as its person was
-   * (`#keptOff`, GRA-2189).
+   * (`OnboardingErasure.keptOff`, GRA-2189).
    */
   #writeRoster(
     roster: Roster,
@@ -2047,7 +1854,7 @@ export class Onboarding extends CoreObject {
       hashes,
     }: {
       minted: ReadonlySet<string>;
-      /** The keyed hash of each address on `roster`, made before the transaction (`#hashesOf`). */
+      /** The keyed hash of each address on `roster`, made before the transaction (`OnboardingErasure.hashesOf`). */
       hashes: ReadonlyMap<string, string>;
     },
     now: string = new Date().toISOString()
@@ -2130,7 +1937,7 @@ export class Onboarding extends CoreObject {
     // Whoever left keeps nothing: no link, nothing said, no state.
     for (const person of gone) {
       const was = before?.people.find(({ id }) => id === person);
-      this.#keepLeftAddresses(person, was?.email, hashes);
+      this.#erasure.keepLeftAddresses(person, was?.email, hashes);
       this.#bumpDueIfPending(was?.team, now);
       forgetting.push(...this.#erase(person, now));
       erased.push(person);
@@ -2147,7 +1954,7 @@ export class Onboarding extends CoreObject {
     this.#askNewcomers(before, roster);
     // Someone in a team switched off no longer counts for the company's
     // opinions: nothing of theirs is kept for them, before the recount.
-    this.#forgetOpinionsOfTeamsOut(roster);
+    this.#opinions.forgetTeamsOut(roster);
     // Someone moved out, made a lead or taken off takes down every claim
     // and drawing resting on them, and may leave a team with nobody who
     // told its work: those are out of use in the Brain before this
@@ -2240,18 +2047,19 @@ export class Onboarding extends CoreObject {
 
   /**
    * Writes `listed` as the list's people, in the caller's transaction:
-   * without an address kept out (`#keptOff`), and, given one, closed as
-   * their erasure closes an entry (`#eraseEntry`), so nothing of it goes
-   * to anyone, a model included, unless another account opened its link
-   * (GRA-1790). Whose interviews that took, and the voice's lines it
-   * queued to go, for `#afterForget`.
+   * without an address kept out (`OnboardingErasure.keptOff`), and, given
+   * one, closed as their erasure closes an entry
+   * (`OnboardingErasure.eraseEntry`), so nothing of it goes to anyone, a
+   * model included, unless another account opened its link (GRA-1790). Whose
+   * interviews that took, and the voice's lines it queued to go, for
+   * `#afterForget`.
    */
   #writePeople(
     listed: Roster["people"],
     hashes: ReadonlyMap<string, string>,
     now: string
   ): { closed: string[]; forgetting: string[] } {
-    const keptOff = this.#keptOff(listed, hashes);
+    const keptOff = this.#erasure.keptOff(listed, hashes);
     const closedBefore = this.#erasedPeople();
     for (const [position, person] of listed.entries()) {
       this.#db
@@ -2267,7 +2075,7 @@ export class Onboarding extends CoreObject {
     const forgetting: string[] = [];
     for (const id of keptOff) {
       if (!closedBefore.has(id)) {
-        const entry = this.#eraseEntry(id, null, now);
+        const entry = this.#erasure.eraseEntry(id, null, now);
         forgetting.push(...entry.forgetting);
         if (entry.erased === "closed") {
           closed.push(id);
@@ -2806,7 +2614,7 @@ export class Onboarding extends CoreObject {
     if (row === undefined) {
       return null;
     }
-    const parsed = interviewProgressSchema.safeParse(parsedJson(row.progress));
+    const parsed = interviewProgressSchema.safeParse(jsonOf(row.progress));
     return parsed.success
       ? { progress: parsed.data }
       : { unreadable: row.progress };
@@ -3277,7 +3085,7 @@ export class Onboarding extends CoreObject {
       this.#admissionChanged(person, false, true, now);
       this.#noted(person.id, "interview.withdrawn", now);
       // The deck may hold what they told: put together again without them.
-      this.#forgetDeck();
+      this.#deck.forget();
       // A lead whose interview was completed, withdrawn before their team's map was drawn: nothing
       // of theirs can draw it now, so their team's links go as a map's would.
       const [state] = this.#db
@@ -3571,7 +3379,7 @@ export class Onboarding extends CoreObject {
    */
   async listeningTerms(): Promise<string[]> {
     return listenFor([
-      await companyName(this.env),
+      await organizationName(this.env),
       ...this.stephen().setup.terms,
       ...this.documents().flatMap(({ reading }) => reading.tools),
     ]);
@@ -4034,237 +3842,11 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Whose agreed interviews are owed a review (`reviewNext`), the longest
-   * waiting first, with when each is due: someone taking part, not
-   * withdrawn, whose interview counts (`agreedAt`, as every step that
-   * reads what was said goes by) and has no review yet. One asked or
-   * failed is due once its row in `draw_failures` says so; one given up
-   * never is.
+   * Reviews the next agreed interview owed one (`OnboardingReviews.next`):
+   * whose, or null.
    */
-  #reviewsDue(): { person: string; after: number }[] {
-    return this.#db
-      .select({
-        person: interviewStates.person,
-        after: drawFailures.after,
-      })
-      .from(interviewStates)
-      .innerJoin(
-        participations,
-        eq(participations.person, interviewStates.person)
-      )
-      .leftJoin(
-        interviewReviews,
-        eq(interviewReviews.person, interviewStates.person)
-      )
-      .leftJoin(
-        drawFailures,
-        eq(drawFailures.item, sql`'review:' || ${interviewStates.person}`)
-      )
-      .where(
-        and(
-          reviewable,
-          isNull(interviewReviews.person),
-          or(isNull(drawFailures.after), ne(drawFailures.after, givenUpAt))
-        )
-      )
-      .orderBy(asc(interviewStates.agreedAt), asc(interviewStates.person))
-      .all()
-      .map(({ person, after }) => ({
-        person,
-        after: after === null ? 0 : Date.parse(after),
-      }));
-  }
-
-  /**
-   * Which of `person`'s interviews a review would be of: its start, its
-   * agreement, how often something they approved stopped counting, and
-   * the version of what is kept of it, which every save and every erasure
-   * in it moves on (`links.version`); or null when none may be reviewed
-   * (`reviewable`). A review written while it
-   * changed (a delete, a new start, a withdrawal, a line taken out, a
-   * fact edited or revoked) is of another, and is thrown away.
-   */
-  #reviewMark(person: string): string | null {
-    const [row] = this.#db
-      .select({
-        startedAt: interviewStates.startedAt,
-        agreedAt: interviewStates.agreedAt,
-        revocations: interviewStates.revocations,
-        version: links.version,
-      })
-      .from(interviewStates)
-      .innerJoin(
-        participations,
-        eq(participations.person, interviewStates.person)
-      )
-      .leftJoin(links, eq(links.person, interviewStates.person))
-      .where(and(eq(interviewStates.person, person), reviewable))
-      .all();
-    if (row === undefined) {
-      return null;
-    }
-    return `${row.startedAt ?? ""}|${row.agreedAt}|${row.revocations}|${String(row.version ?? "")}`;
-  }
-
-  /** Takes out `person`'s review, and its tries, in the caller's transaction. */
-  #forgetReview(person: string): void {
-    this.#db
-      .delete(interviewReviews)
-      .where(eq(interviewReviews.person, person))
-      .run();
-    this.#db
-      .delete(drawFailures)
-      .where(eq(drawFailures.item, `review:${person}`))
-      .run();
-  }
-
-  /**
-   * Reviews the next agreed interview owed one (GRA-2604,
-   * interview-review.ts), for Grasp's staff: claimed first, past the
-   * longest a model call takes (its row in `draw_failures`), so no second
-   * run asks it meanwhile and a run cut off asks again once the claim runs
-   * out; then asked, from the lines they kept. Kept only while the same
-   * interview stands (`#reviewMark`). Each claim counts as a try, as a
-   * team's intake does (`#intakeDue`), so a run cut off is tried again on
-   * the same back-off (`intakeRetryMs`) rather than at once, ahead of
-   * everything behind it; what fails, is cut off or doesn't fit the
-   * review's schema is given up after the same most tries
-   * (`intakeTriesMax`): that interview stays without a review, and
-   * nothing waits on it. Returns whose it reviewed or tried, or null.
-   */
-  async reviewNext(now: number = Date.now()): Promise<string | null> {
-    const due = this.#reviewsDue().find(({ after }) => after <= now);
-    if (due === undefined) {
-      return null;
-    }
-    const { person } = due;
-    const item = `review:${person}`;
-    // Read again at each step, as the call may take a minute: `now` is a
-    // test's to move.
-    const started = Date.now();
-    const clock = (): number => now + Date.now() - started;
-    const [failed] = this.#db
-      .select({ tries: drawFailures.tries })
-      .from(drawFailures)
-      .where(eq(drawFailures.item, item))
-      .all();
-    const tried = failed?.tries ?? 0;
-    const mark = this.#reviewMark(person);
-    const [state] = this.#db
-      .select({ kind: interviewStates.kind })
-      .from(interviewStates)
-      .where(eq(interviewStates.person, person))
-      .all();
-    const progress = this.#storedProgress(person);
-    if (
-      mark === null ||
-      state === undefined ||
-      progress === null ||
-      tried >= intakeTriesMax
-    ) {
-      // Nothing it could be written from, as the interview is kept, or
-      // every try used, the last ones cut off before any could fail: given
-      // up, so it isn't due again and again.
-      if (tried >= intakeTriesMax) {
-        log.error("onboarding.review_failed", {
-          tries: tried,
-          error: "cut_off",
-        });
-      }
-      this.#db
-        .insert(drawFailures)
-        .values({ item, tries: tried, after: givenUpAt })
-        .onConflictDoUpdate({
-          target: drawFailures.item,
-          set: { after: givenUpAt },
-        })
-        .run();
-      return person;
-    }
-    // Claimed before the model is asked, and counted as a try.
-    const tries = tried + 1;
-    const wait = intakeRetryMs(tries);
-    const claimed = new Date(
-      clock() + Math.max(proposeClaimMs, wait ?? 0)
-    ).toISOString();
-    this.#db
-      .insert(drawFailures)
-      .values({ item, tries, after: claimed })
-      .onConflictDoUpdate({
-        target: drawFailures.item,
-        set: { tries, after: claimed },
-      })
-      .run();
-    const at = new Date(clock()).toISOString();
-    try {
-      const review = await reviewInterview(
-        this.env,
-        {
-          kind: state.kind,
-          lines: progress.lines
-            .filter((line) => line.removed !== true)
-            .map(({ from, text }) => ({ from, text })),
-          phase: progress.phase,
-          // As the admin counts them: kept, and taken out (erased too).
-          facts: progress.facts.filter((fact) => fact.out !== true).length,
-          out: progress.facts.filter((fact) => fact.out === true).length,
-        },
-        (took) => {
-          this.meter(took, at);
-        }
-      );
-      this.ctx.storage.transactionSync(() => {
-        // Deleted, begun anew, withdrawn or edited meanwhile: kept for
-        // none of it. Whatever stands now is due again, or not at all.
-        // Only this run's own claim goes: the change may have taken it
-        // already (`#forgetReview`), and a later run claimed it anew.
-        if (this.#reviewMark(person) !== mark) {
-          this.#db
-            .delete(drawFailures)
-            .where(
-              and(
-                eq(drawFailures.item, item),
-                eq(drawFailures.tries, tries),
-                eq(drawFailures.after, claimed)
-              )
-            )
-            .run();
-          return;
-        }
-        this.#db
-          .insert(interviewReviews)
-          .values({
-            person,
-            review: JSON.stringify(review),
-            at: new Date(clock()).toISOString(),
-          })
-          .onConflictDoNothing()
-          .run();
-        this.#db.delete(drawFailures).where(eq(drawFailures.item, item)).run();
-      });
-    } catch (error) {
-      log.error("onboarding.review_failed", {
-        tries,
-        error: error instanceof Error ? error.name : "unknown",
-      });
-      const after =
-        wait === undefined ? givenUpAt : new Date(clock() + wait).toISOString();
-      this.ctx.storage.transactionSync(() => {
-        // Only while that interview stands: one gone meanwhile took its
-        // row with it, and a new start begins its tries afresh.
-        if (this.#reviewMark(person) === mark) {
-          this.#db
-            .insert(drawFailures)
-            .values({ item, tries, after })
-            .onConflictDoUpdate({
-              target: drawFailures.item,
-              set: { tries, after },
-            })
-            .run();
-        }
-      });
-    }
-    return person;
+  async reviewNext(now?: number): Promise<string | null> {
+    return await this.#reviews.next(now);
   }
 
   async #intakeDue(now: number): Promise<string | null> {
@@ -4912,17 +4494,17 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Sends every mail of someone's that failed again, from its first try,
-   * to their address as the roster has it now: staff do it once what
-   * stopped it is put right, an address the admin corrected among it.
-   * Their link with the reminder, when both failed: the link is what the
-   * company's admin is told failed (`#linkMailFailed`), so it must go too.
+   * Sends every mail of someone's that failed again, from its first try, to
+   * their address as the roster has it now: staff do it once what stopped
+   * it is put right, an address the admin corrected among it. Their link
+   * with the reminder, when both failed: the link is what the company's
+   * admin is told failed (`OnboardingMail.linkFailed`), so it must go too.
    * A reminder only while it is still owed (`#reminderOwed`): never to
    * someone who finished, withdrew or deleted their interview since it
    * failed. The audit log has that staff did, never for whom nor which
    * mail: the admin reads it, and a reminder goes only to whoever hasn't
-   * finished. Says why when nothing goes: none failed, they have no
-   * address now, or what failed was a reminder no longer owed.
+   * finished. Says why when nothing goes: none failed, they have no address
+   * now, or what failed was a reminder no longer owed.
    */
   sendAgain(
     person: string,
@@ -4951,7 +4533,7 @@ export class Onboarding extends CoreObject {
       this.#changed(by, "onboarding.mail.resent", {});
     });
     this.#outbox.deliverSoon();
-    this.#deliverMailSoon();
+    this.#mail.deliverSoon();
     // A send-again to a second address ended a link: owed at once.
     this.#decideInterviews();
     return "sent";
@@ -4985,13 +4567,13 @@ export class Onboarding extends CoreObject {
 
   /**
    * The company's admin corrects the address of someone whose link mail
-   * failed for good (`LinkToSend.mailFailed`), theirs alone, and their
-   * mail goes again to it at once: what the admin otherwise does by saving
-   * the whole list and asking Grasp's staff to send again. Only for
-   * someone the admin is told of already: anyone else's address changes
-   * with the list. An address kept out (an erased person's, `#keptOff`)
-   * goes on no entry, here as in a save. The audit log has whose, never
-   * the address.
+   * failed for good (`LinkToSend.mailFailed`), theirs alone, and their mail
+   * goes again to it at once: what the admin otherwise does by saving the
+   * whole list and asking Grasp's staff to send again. Only for someone the
+   * admin is told of already: anyone else's address changes with the list.
+   * An address kept out (an erased person's, `OnboardingErasure.keptOff`)
+   * goes on no entry, here as in a save. The audit log has whose, never the
+   * address.
    */
   async correctAddress(
     person: string,
@@ -4999,8 +4581,8 @@ export class Onboarding extends CoreObject {
     by: AuditActor
   ): Promise<"sent" | "not_found" | "none_failed" | "kept_out"> {
     // Hashed first: a transaction can't wait on one; and what a link mail says.
-    const hashes = await this.#hashesOf([email]);
-    const said = await this.#mailContext();
+    const hashes = await this.#erasure.hashesOf([email]);
+    const said = await this.#mail.context();
     const done = this.ctx.storage.transactionSync(() => {
       if (!this.#onRoster(person) || this.#erased(person)) {
         return "not_found";
@@ -5011,7 +4593,7 @@ export class Onboarding extends CoreObject {
       // their link otherwise only ever reached them by hand (a simulated run, 2026-11-28).
       const missing =
         before?.people.find(({ id }) => id === person)?.email === "";
-      const failed = this.#linkMailFailed(person);
+      const failed = this.#mail.linkFailed(person);
       // A link out that no mail carried and the admin never took: Grasp
       // emails it now, where it sends mail (a sender that came after it
       // went out), never by itself.
@@ -5019,7 +4601,7 @@ export class Onboarding extends CoreObject {
       if (!failed && !missing && !unsent) {
         return "none_failed";
       }
-      if (this.#keptOff([{ id: person, email }], hashes).has(person)) {
+      if (this.#erasure.keptOff([{ id: person, email }], hashes).has(person)) {
         return "kept_out";
       }
       this.#db.update(people).set({ email }).where(eq(people.id, person)).run();
@@ -5027,12 +4609,12 @@ export class Onboarding extends CoreObject {
         // Failed while a sender was there, which is gone: Grasp sends it
         // no more, so the mail that failed goes, and the link, no mail
         // having carried it, is the admin's to send to the address now on
-        // the list (`#unsent`).
+        // the list (`OnboardingMail.unsent`).
         this.ctx.storage.sql.exec(
           "DELETE FROM mail_outbox WHERE about = ? AND state = 'failed'",
           person
         );
-        this.#unsent(person);
+        this.#mail.unsent(person);
       } else if (failed) {
         const owed = this.#reminderOwed(person);
         this.#queueFailedAgain(
@@ -5055,7 +4637,7 @@ export class Onboarding extends CoreObject {
         if (out !== undefined && roster !== null && plan !== null) {
           // Queued now, marked as the link it carries: a mail waits a day
           // at most from when it is queued (mail-outbox.ts).
-          this.#queuePersonMail(
+          this.#mail.queuePerson(
             { roster, plan, said, person, sentAt: out.sentAt },
             "link",
             new Date().toISOString()
@@ -5067,7 +4649,7 @@ export class Onboarding extends CoreObject {
     });
     if (done === "sent") {
       this.#outbox.deliverSoon();
-      this.#deliverMailSoon();
+      this.#mail.deliverSoon();
       // A mail to a second address ended a link: owed at once.
       this.#decideInterviews();
     }
@@ -5095,7 +4677,7 @@ export class Onboarding extends CoreObject {
     | "nobody"
     | "no_mail"
   > {
-    const said = await this.#mailContext();
+    const said = await this.#mail.context();
     const roster = this.#roster();
     const { plan } = this.#row();
     if (roster?.teams.some(({ id, off }) => id === team && !off) !== true) {
@@ -5125,7 +4707,7 @@ export class Onboarding extends CoreObject {
     }
     this.ctx.storage.transactionSync(() => {
       for (const { person, sentAt } of due) {
-        this.#queuePersonMail(
+        this.#mail.queuePerson(
           { roster, plan, said, person, sentAt },
           "reminder",
           now,
@@ -5144,7 +4726,7 @@ export class Onboarding extends CoreObject {
       });
     });
     this.#outbox.deliverSoon();
-    this.#deliverMailSoon();
+    this.#mail.deliverSoon();
     // A reminder to a second address ended a link: owed at once.
     this.#decideInterviews();
     return { mailed: due.length };
@@ -5251,7 +4833,7 @@ export class Onboarding extends CoreObject {
     const teamName = new Map(roster.teams.map(({ id, name }) => [id, name]));
     const erased = this.#erasedPeople();
     // Everyone's link mail read once.
-    const linkMails = this.#linkMails();
+    const linkMails = this.#mail.linkStates();
     return {
       start: plan.start,
       days: plan.days,
@@ -5379,7 +4961,7 @@ export class Onboarding extends CoreObject {
         (takingPart(roster, person) || out.has(person.id))
     );
     // Everyone's link mail read once: the list can be thousands.
-    const mails = this.#linkMails();
+    const mails = this.#mail.linkStates();
     return listed.map((person) => {
       const taken = out.get(person.id);
       const mail = mails.get(person.id);
@@ -6010,18 +5592,17 @@ export class Onboarding extends CoreObject {
   /**
    * Forgets shared documents' readings for good, as removing them does
    * (documents.ts): each reading, so neither Stephen's context nor the
-   * brain's sources and tools (brain/rpc.ts) show them again; every
-   * drawing made since the first of them was shared, which may have had
-   * it for context, to be drawn again without it; and every drawing the
-   * Brain and its page were given since, each of which is given again once
-   * drawn again. Those are out of use in the Brain first (`#fallenFirst`):
-   * when that fails, nothing here has changed, and removing them again
-   * finds the readings still here. In the audit log by counts alone. Within
-   * `#withBrain`, so no intake lands between; answered 0 at once, without
-   * waiting for one, when none of `ids` is a shared document's. With
-   * `sharedBy`, only the documents that person shared: their file's
-   * upload deleted (brain/uploads.ts). Returns how many readings it
-   * forgot.
+   * brain's sources and tools (brain/onboarding-facts.ts) show them again;
+   * every drawing made since the first of them was shared, which may have had
+   * it for context, to be drawn again without it; and every drawing the Brain
+   * and its page were given since, each of which is given again once drawn
+   * again. Those are out of use in the Brain first (`#fallenFirst`): when that
+   * fails, nothing here has changed, and removing them again finds the readings
+   * still here. In the audit log by counts alone. Within `#withBrain`, so no
+   * intake lands between; answered 0 at once, without waiting for one, when
+   * none of `ids` is a shared document's. With `sharedBy`, only the documents
+   * that person shared: their file's upload deleted (brain/uploads.ts). Returns
+   * how many readings it forgot.
    */
   async forgetDocuments(
     ids: readonly string[],
@@ -6066,7 +5647,7 @@ export class Onboarding extends CoreObject {
             throw new SourcesFallError(inUse);
           }
           // The deck's drawings may rest on what the documents said.
-          this.#forgetDeck();
+          this.#deck.forget();
           this.#db
             .delete(documents)
             .where(
@@ -6506,7 +6087,7 @@ export class Onboarding extends CoreObject {
     }
     this.ctx.storage.transactionSync(() => {
       // The deck rests on what the Brain held of the teams.
-      this.#forgetDeck();
+      this.#deck.forget();
       this.ctx.storage.kv.put(`${rosterErasurePrefix}${handed.id}`, true);
       const erases = this.ctx.storage.kv.get(rosterErasesKey);
       this.ctx.storage.kv.put(
@@ -6556,157 +6137,26 @@ export class Onboarding extends CoreObject {
   /** Notes that the kickoff was deleted from what the onboarding holds (`purgesKey`). */
   #purged(): void {
     this.ctx.storage.kv.put(purgesKey, this.purgeMark() + 1);
-    this.#forgetDeck();
+    this.#deck.forget();
   }
 
-  /**
-   * Forgets the opportunity deck, the ask owed and why the last was held
-   * back: what it was put together from was erased or taken back (the
-   * kickoff, someone's interview or a fact of it, the Brain's teams or a
-   * shared document), and must not stay
-   * kept though nobody reads it again. Any other change to what it rests
-   * on takes it out of use as it is read (`deckView`). A deck being put
-   * together now is kept by nobody (`deckNext`). Staff ask again.
-   */
-  #forgetDeck(): void {
-    this.ctx.storage.kv.delete(deckKey);
-    this.ctx.storage.kv.delete(deckSourcesKey);
-    this.ctx.storage.kv.delete(deckOwedKey);
-    this.ctx.storage.kv.delete(deckHeldKey);
-  }
-
-  /** Keeps why the deck asked for was held back (`deckHeldKey`). */
-  #deckHeld(reasons: readonly string[]): void {
-    this.ctx.storage.kv.put(deckHeldKey, {
-      at: new Date().toISOString(),
-      reasons: reasons.slice(0, 12).map((one) => one.slice(0, 800)),
-    });
-  }
-
-  /**
-   * Where the opportunity deck stands, as the admin shows it. Given what a
-   * deck would be made from now (`sources`, core's opportunity-deck.ts
-   * `deckSourcesFor`), the deck kept is shown only when it was made from
-   * that: otherwise it is forgotten here, held back as `changed`.
-   */
+  /** Where the opportunity deck stands, as the admin shows it (`OnboardingDeck.view`). */
   deckView(sources?: string): AdminDeckView {
-    if (
-      sources !== undefined &&
-      this.ctx.storage.kv.get(deckKey) !== undefined &&
-      this.ctx.storage.kv.get(deckSourcesKey) !== sources
-    ) {
-      this.ctx.storage.transactionSync(() => {
-        this.ctx.storage.kv.delete(deckKey);
-        this.ctx.storage.kv.delete(deckSourcesKey);
-        this.#deckHeld(["changed"]);
-      });
-    }
-    const owed = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
-    const kept = opportunityDeckSchema.safeParse(
-      this.ctx.storage.kv.get(deckKey)
-    );
-    const held = deckHeldSchema.safeParse(this.ctx.storage.kv.get(deckHeldKey));
-    return {
-      making: owed.success ? owed.data.since : null,
-      madeAt: kept.success ? kept.data.at : null,
-      deck: kept.success ? kept.data : null,
-      heldBack: held.success ? held.data : null,
-    };
+    return this.#deck.view(sources);
   }
 
-  /**
-   * Owes the opportunity deck to the staff member `email`, for the alarm,
-   * which puts it together (`deckNext`): an ask while one is owed changes
-   * nothing, and one past `decksPerDay` today is held back as
-   * `daily_limit`. One audit event.
-   */
+  /** Owes the opportunity deck to the staff member `email` (`OnboardingDeck.ask`). */
   async askDeck(
     email: string,
     by: AuditActor,
-    now: string = new Date().toISOString()
+    now?: string
   ): Promise<AdminDeckView> {
-    if (
-      !deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey)).success
-    ) {
-      const day = now.slice(0, 10);
-      const asks = deckAsksSchema.safeParse(
-        this.ctx.storage.kv.get(deckAsksKey)
-      );
-      const count = asks.success && asks.data.day === day ? asks.data.count : 0;
-      if (count >= decksPerDay) {
-        this.#deckHeld(["daily_limit"]);
-        return this.deckView();
-      }
-      this.ctx.storage.transactionSync(() => {
-        this.ctx.storage.kv.put(deckOwedKey, {
-          email,
-          since: now,
-          mark: this.purgeMark(),
-          started: null,
-        });
-        this.ctx.storage.kv.put(deckAsksKey, { day, count: count + 1 });
-        this.#changed(by, "onboarding.opportunity_deck.asked", {});
-      });
-      this.#outbox.deliverSoon();
-      await this.#alarmBy(Date.now());
-    }
-    return this.deckView();
+    return await this.#deck.ask(email, by, now);
   }
 
-  /**
-   * Puts the deck owed together, if one is (`askDeck`), and keeps it, or
-   * why it was held back. Tried once: the ask notes when it began
-   * (`started`), so one cut off on its way (an alarm out of time, a
-   * restart) is held back as `cut_off` when the next alarm finds it, never
-   * put together again on Grasp's key; a failure is held back too. A later
-   * alarm is set for when it can't still run, so one cut off is found
-   * though nothing else is due. Kept only while nothing was purged or
-   * erased since it was asked. Staff ask again.
-   */
+  /** Puts the deck owed together, if one is (`OnboardingDeck.next`). */
   async deckNext(): Promise<void> {
-    const owed = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
-    if (!owed.success || this.#makeDeck === undefined) {
-      return;
-    }
-    if (owed.data.started !== null) {
-      this.ctx.storage.transactionSync(() => {
-        this.ctx.storage.kv.delete(deckOwedKey);
-        this.#deckHeld(["cut_off"]);
-      });
-      return;
-    }
-    const started = new Date().toISOString();
-    this.ctx.storage.kv.put(deckOwedKey, { ...owed.data, started });
-    await this.#alarmBy(Date.parse(started) + deckAttemptMs);
-    let outcome: Awaited<ReturnType<DeckMaker>>;
-    try {
-      outcome = await this.#makeDeck(owed.data.email);
-    } catch (error) {
-      log.error("onboarding.opportunity_deck_failed", {
-        error: error instanceof Error ? error.name : "unknown",
-      });
-      outcome = { heldBack: ["failed"] };
-    }
-    this.ctx.storage.transactionSync(() => {
-      const still = deckOwedSchema.safeParse(
-        this.ctx.storage.kv.get(deckOwedKey)
-      );
-      if (
-        !still.success ||
-        still.data.started !== started ||
-        still.data.mark !== this.purgeMark()
-      ) {
-        return;
-      }
-      this.ctx.storage.kv.delete(deckOwedKey);
-      if ("deck" in outcome) {
-        this.ctx.storage.kv.put(deckKey, outcome.deck);
-        this.ctx.storage.kv.put(deckSourcesKey, outcome.sources);
-        this.ctx.storage.kv.delete(deckHeldKey);
-      } else {
-        this.#deckHeld(outcome.heldBack);
-      }
-    });
+    await this.#deck.next();
   }
 
   /**
@@ -6866,61 +6316,12 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Everyone on the roster whose latest mail failed for good, by id: for
-   * Grasp's admin snapshot (staff), never the company's admin, as it says
-   * which mail.
+   * Everyone on the roster whose latest mail failed for good, by id
+   * (`OnboardingMail.failed`): for Grasp's admin snapshot (staff), never
+   * the company's admin, as it says which mail.
    */
   failedMails(): Map<string, FailedMail> {
-    const failed = new Map<string, FailedMail>();
-    const mails = mailsByAbout(this.ctx.storage.sql);
-    for (const { id } of this.#roster()?.people ?? []) {
-      const mail = failedMailIn(mails.get(id) ?? []);
-      if (mail !== null) {
-        failed.set(id, mail);
-      }
-    }
-    return failed;
-  }
-
-  /**
-   * Whether someone's latest link mail failed for good, and wasn't sent
-   * since: what the company's admin is told, to put their address right
-   * or hand them their link. Only the link, which everyone taking part
-   * gets on their day whatever they do after: a reminder goes only to
-   * whoever hasn't finished, so its failing, its kind, its date, or a
-   * notice that appears once it fails, would tell the admin that of
-   * someone they can name.
-   */
-  #linkMailFailed(person: string): boolean {
-    return this.#linkMails(person).get(person) === "failed";
-  }
-
-  /**
-   * Each person's link mail's state, by person, read in one statement:
-   * `person`'s alone, or everyone's for a list. Only the mail of the link
-   * they have now, keyed by when it went out (`link/<person>/<sentAt>`):
-   * one of a link they had before they left the list is none of it.
-   */
-  #linkMails(person?: string): Map<string, MailState["state"]> {
-    const current = `SELECT mail_outbox.about AS about, mail_outbox.state AS state FROM mail_outbox JOIN links ON mail_outbox.key = 'link/' || links.person || '/' || links.sent_at`;
-    const rows = this.ctx.storage.sql
-      .exec<{ about: string; state: string }>(
-        person === undefined
-          ? `${current} ORDER BY mail_outbox.rowid DESC`
-          : `${current} WHERE links.person = ? ORDER BY mail_outbox.rowid DESC`,
-        ...(person === undefined ? [] : [person])
-      )
-      .toArray();
-    const states = new Map<string, MailState["state"]>();
-    for (const { about, state } of rows) {
-      if (!states.has(about)) {
-        states.set(
-          about,
-          state === "sent" || state === "failed" ? state : "queued"
-        );
-      }
-    }
-    return states;
+    return this.#mail.failed(this.#roster()?.people ?? []);
   }
 
   /**
@@ -6946,7 +6347,10 @@ export class Onboarding extends CoreObject {
       .all();
     return (
       out !== undefined &&
-      Onboarding.#unsentLink(out.takenAt, this.#linkMails(person).get(person))
+      Onboarding.#unsentLink(
+        out.takenAt,
+        this.#mail.linkStates(person).get(person)
+      )
     );
   }
 
@@ -7030,7 +6434,7 @@ export class Onboarding extends CoreObject {
   /**
    * Moves the interview that belongs to `from` to `to`: as `from` turned out
    * to be the member the directory made (`to`), at their first sign-in once
-   * the gate opened (auth.ts `adoptDirectoryMember`), while their interview
+   * the gate opened (joining.ts `adoptDirectoryMember`), while their interview
    * was opened under the account their sign-in made before. Its copy in the
    * new Brain is replaced under `to` (`#decideInterview`: the mark names the
    * account), erased under `from` by core's clock. Nothing when `from` holds
@@ -7038,25 +6442,7 @@ export class Onboarding extends CoreObject {
    */
   accountMoved(from: string, to: string): void {
     this.ctx.storage.transactionSync(() => {
-      // The addresses kept for `from` from entries that left the list
-      // (`leftAddresses`) are `to`'s: whoever erases `to` finds them.
-      this.#db
-        .insert(leftAddresses)
-        .select(
-          this.#db
-            .select({
-              userId: sql`${to}`.as("user_id"),
-              hash: leftAddresses.hash,
-            })
-            .from(leftAddresses)
-            .where(sql`${leftAddresses.userId} = ${from}`)
-        )
-        .onConflictDoNothing()
-        .run();
-      this.#db
-        .delete(leftAddresses)
-        .where(eq(leftAddresses.userId, from))
-        .run();
+      this.#erasure.moveLeftAddresses(from, to);
       const [held] = this.#db
         .select({ person: links.person })
         .from(links)
@@ -7091,450 +6477,34 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Takes whoever core erases as `account` (person-erasure.ts) off the
-   * list's addresses, in one transaction (GRA-2111): their entries, found
-   * by the account their link belongs to (GRA-1790) and, with `hash`, by
-   * every address that hashes to it (erased-people.ts `emailHashOf`),
-   * whatever the list has since. Their addresses the store still has
-   * (`hash`, and those of the entry and link their account holds; not one
-   * on an entry taken off the list before, GRA-2194) go from the store:
-   * from their entries, from mail to it and from any link's record of
-   * having gone to it. Each entry stays, the company's (D5), without its
-   * address; its link is closed for good (`links.erased_at`, a closed one
-   * made where none went out), its interview goes, and so do its code,
-   * what it was asked about and every mail about it, sent or not. An
-   * entry whose link another account opened only loses the address: the
-   * interview is that account's (GRA-1790). Each address stays out
-   * (`erasedAddresses`, under `account`), so no save writes it again
-   * until an admin releases it (GRA-2189). One an admin released for this
-   * erasure already was released after this attempt began: it writes
-   * nothing by it. How many entries it found.
+   * Takes whoever core erases as `account` off the list's addresses
+   * (`OnboardingErasure.eraseEntries`): how many entries it found.
    */
   async eraseEntries(account: string, hash: string | null): Promise<number> {
     return await this.#fallenFirst(
-      async () => await this.#eraseEntriesOnce(account, hash)
+      async () => await this.#erasure.eraseEntries(account, hash)
     );
   }
 
-  /** `eraseEntries`, once: made again by `#fallenFirst` while claims fall. */
-  async #eraseEntriesOnce(
-    account: string,
-    hash: string | null
-  ): Promise<number> {
-    // A transaction can't wait on a hash: they are made first, and made
-    // again when an address came into the store meanwhile, so the erasure
-    // misses nothing written as it hashed.
-    const hashes = await this.#hashesOf(this.#addressesHeld());
-    const hashOf = (address: string | null | undefined): string | undefined =>
-      address === null || address === undefined
-        ? undefined
-        : hashes.get(normalizedEmail(address));
-    const now = new Date().toISOString();
-    const done = this.ctx.storage.transactionSync(() => {
-      if (
-        this.#addressesHeld().some(
-          (address) => !hashes.has(normalizedEmail(address))
-        )
-      ) {
-        return null;
-      }
-      const owned = this.personOfAccount(account);
-      const listed = this.#db
-        .select({ id: people.id, email: people.email })
-        .from(people)
-        .all();
-      const [ownedLink] = this.#db
-        .select({ sentTo: links.sentTo })
-        .from(links)
-        .where(eq(links.account, account))
-        .all();
-      // With those of entries that left the list after its link was
-      // opened (`#keepLeftAddresses`): moved into the ones kept out, and
-      // gone from where they waited.
-      const left = this.#db
-        .delete(leftAddresses)
-        .where(eq(leftAddresses.userId, account))
-        .returning({ hash: leftAddresses.hash })
-        .all()
-        .map(({ hash: each }) => each);
-      const erasing = this.#keepOut(
-        [
-          hash ?? undefined,
-          hashOf(listed.find(({ id }) => id === owned)?.email),
-          hashOf(ownedLink?.sentTo),
-          ...left,
-        ].filter((each) => each !== undefined),
-        account
-      );
-      const theirs = (address: string): boolean => {
-        const each = hashOf(address);
-        return each !== undefined && erasing.has(each);
-      };
-      let found = 0;
-      let closed = 0;
-      const forgetting: string[] = [];
-      for (const { id, email } of listed) {
-        if (id === owned || theirs(email)) {
-          found += 1;
-          // Their erasure takes their name and job off the entry too; it
-          // stays in its team, so the counts stay right. Only here: an
-          // entry a save gives an address kept out (`#keptOff`) keeps the
-          // name the list gave it.
-          this.#db
-            .update(people)
-            .set({ name: "", title: "" })
-            .where(eq(people.id, id))
-            .run();
-          const entry = this.#eraseEntry(id, account, now);
-          closed += entry.erased === "closed" ? 1 : 0;
-          forgetting.push(...entry.forgetting);
-        }
-      }
-      this.#forgetAddresses(theirs);
-      if (found > 0 && hash !== null) {
-        this.#db
-          .update(erasedAddresses)
-          .set({ matched: true })
-          .where(
-            and(
-              eq(erasedAddresses.hash, hash),
-              eq(erasedAddresses.userId, account)
-            )
-          )
-          .run();
-      }
-      return { found, closed, forgetting };
-    });
-    if (done === null) {
-      return await this.#eraseEntriesOnce(account, hash);
-    }
-    if (done.closed > 0) {
-      this.#outbox.deliverSoon();
-      await this.#afterForget(done.forgetting);
-    }
-    return done.found;
-  }
-
-  /**
-   * Erases entry `person`, in the caller's transaction, for `eraseEntries`
-   * or a save that brings an address kept out (`#keptOff`): without its
-   * address, and, unless an account other than `account` (any, for null)
-   * holds its link, that link closed for good (one made closed where none
-   * went out), its interview, code, what it was asked about and mail
-   * about it gone. Every link on it went to an address of the erased
-   * person's: none is released while their erasure's step is still to
-   * run (person-erasure.ts `releaseAddress`). Whether it took only the
-   * address, or closed a link that held an interview.
-   */
-  #eraseEntry(
-    person: string,
-    account: string | null,
-    now: string
-  ): { erased: "address" | "closed"; forgetting: string[] } {
-    const [link] = this.#db
-      .select()
-      .from(links)
-      .where(eq(links.person, person))
-      .all();
-    this.#db
-      .update(people)
-      .set({ email: "" })
-      .where(eq(people.id, person))
-      .run();
-    // A link someone else's account opened is theirs (GRA-1790), and so is
-    // its interview: only the address that was the erased person's goes.
-    if (
-      link !== undefined &&
-      link.account !== null &&
-      link.account !== account
-    ) {
-      return { erased: "address", forgetting: [] };
-    }
-    let erased: "address" | "closed" = "address";
-    let forgetting: string[] = [];
-    if (link === undefined) {
-      // No link went out to them: one closed for good, as an erased link
-      // is (deleted and erased), so no link, reminder or mail goes.
-      this.#db
-        .insert(links)
-        .values({ person, sentAt: now, deletedAt: now, erasedAt: now })
-        .run();
-    } else if (link.erasedAt === null) {
-      this.#db
-        .update(links)
-        .set({ account: null, sentTo: null, erasedAt: now })
-        .where(eq(links.person, person))
-        .run();
-      forgetting = this.#deleteRows(person, now);
-      erased = "closed";
-    }
-    this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
-    this.#db.delete(mailOutbox).where(eq(mailOutbox.about, person)).run();
-    return { erased, forgetting };
-  }
-
-  /**
-   * For `eraseEntries`, in its transaction: mail to an address that is
-   * `theirs`, and any link's record of having gone to one.
-   */
-  #forgetAddresses(theirs: (address: string) => boolean): void {
-    for (const { key, to } of this.#db
-      .select({ key: mailOutbox.key, to: mailOutbox.to })
-      .from(mailOutbox)
-      .all()) {
-      if (theirs(to)) {
-        this.#db.delete(mailOutbox).where(eq(mailOutbox.key, key)).run();
-      }
-    }
-    for (const { person, sentTo } of this.#db
-      .select({ person: links.person, sentTo: links.sentTo })
-      .from(links)
-      .where(isNotNull(links.sentTo))
-      .all()) {
-      if (sentTo !== null && theirs(sentTo)) {
-        this.#db
-          .update(links)
-          .set({ sentTo: null })
-          .where(eq(links.person, person))
-          .run();
-      }
-    }
-  }
-
-  /**
-   * Keeps the addresses of `person`, an entry leaving the list, under the
-   * account that opened its link (`leftAddresses`, GRA-2194), in the
-   * caller's transaction, by the hashes made before it: the entry's
-   * (`email`, as the list had it) and the one its link went to. Leaving
-   * deletes the link, the one tie between them and the account, so an
-   * erasure of the account later still finds them (`eraseEntries`). None
-   * for a link no account opened: nothing shows whose address it was.
-   */
-  #keepLeftAddresses(
-    person: string,
-    email: string | undefined,
-    hashes: ReadonlyMap<string, string>
-  ): void {
-    const [link] = this.#db
-      .select({ account: links.account, sentTo: links.sentTo })
-      .from(links)
-      .where(eq(links.person, person))
-      .all();
-    if (link === undefined || link.account === null) {
-      return;
-    }
-    for (const address of [email, link.sentTo]) {
-      const folded = normalizedEmail(address ?? "");
-      if (folded === "") {
-        continue;
-      }
-      const hash = hashes.get(folded);
-      if (hash === undefined) {
-        throw new Error(
-          "An address of an entry leaving the list was not hashed"
-        );
-      }
-      this.#db
-        .insert(leftAddresses)
-        .values({ userId: link.account, hash })
-        .onConflictDoNothing()
-        .run();
-    }
-  }
-
-  /**
-   * Keeps out each of `hashes`, the addresses of the person core erases as
-   * `userId`, in the caller's transaction (`erasedAddresses`): which of
-   * them this attempt erases by. One kept out for them that an admin
-   * released was released after this attempt began (a release waits for
-   * their erasure's step, person-erasure.ts `releaseAddress`): it is
-   * left released, and nothing is erased by it. One released for someone
-   * else is kept out for them now, the address having come to them since.
-   */
-  #keepOut(hashes: readonly string[], userId: string): Set<string> {
-    const erasing = new Set<string>();
-    for (const hash of hashes) {
-      const [row] = this.#db
-        .select()
-        .from(erasedAddresses)
-        .where(eq(erasedAddresses.hash, hash))
-        .all();
-      if (row?.released === true && row.userId === userId) {
-        continue;
-      }
-      if (row === undefined || row.released) {
-        this.#db
-          .insert(erasedAddresses)
-          .values({ hash, userId, released: false })
-          .onConflictDoUpdate({
-            target: erasedAddresses.hash,
-            // Kept out for someone else now: whether an entry was found by
-            // it was the one before's (`matchedBefore`).
-            set: { userId, released: false, matched: false },
-          })
-          .run();
-      }
-      erasing.add(hash);
-    }
-    return erasing;
-  }
-
-  /**
-   * Whether an erasure of `userId` found an entry on the list by the
-   * address that hashes to `hash` (`eraseEntries`): once it did, a later
-   * attempt finds none, as that one closed it.
-   */
+  /** Whether an erasure of `userId` found an entry by `hash` (`OnboardingErasure.matchedBefore`). */
   matchedBefore(hash: string, userId: string): boolean {
-    return (
-      this.#db
-        .select({ hash: erasedAddresses.hash })
-        .from(erasedAddresses)
-        .where(
-          and(
-            eq(erasedAddresses.hash, hash),
-            eq(erasedAddresses.userId, userId),
-            eq(erasedAddresses.matched, true)
-          )
-        )
-        .all().length > 0
-    );
+    return this.#erasure.matchedBefore(hash, userId);
   }
 
-  /**
-   * Whom the address that hashes to `hash` is kept out for, by their ID
-   * (`erasedAddresses`): for core to hold a release of it while their
-   * erasure's step is still to finish (person-erasure.ts). Null when it
-   * isn't kept out.
-   */
+  /** Whom the address that hashes to `hash` is kept out for (`OnboardingErasure.keptOutFor`). */
   keptOutFor(hash: string): string | null {
-    const [row] = this.#db
-      .select({ userId: erasedAddresses.userId })
-      .from(erasedAddresses)
-      .where(
-        and(eq(erasedAddresses.hash, hash), eq(erasedAddresses.released, false))
-      )
-      .all();
-    return row?.userId ?? null;
+    return this.#erasure.keptOutFor(hash);
   }
 
-  /**
-   * Lets the address that hashes to `hash` onto the list again, as core
-   * asks once an admin released it (person-erasure.ts `releaseAddress`):
-   * kept as released, so an attempt of the erasure it was kept out for
-   * still under way writes nothing by it (`#keepOut`). A release waits for
-   * that erasure's step, which keeps the hash, so the row is there for
-   * every address core releases. Recorded as `by`'s when given: for an
-   * address only the store kept out, whose release core's own record
-   * doesn't cover. Only while it is still kept out for `of`, the erased
-   * person core checked the release against, never for anyone else.
-   * Entries an erasure closed stay as they are until an admin takes them
-   * off the list. Whether the store kept it out.
-   */
+  /** Lets the address that hashes to `hash` onto the list again (`OnboardingErasure.releaseAddress`). */
   releaseAddress(hash: string, of: string, by: AuditActor | null): boolean {
-    const held = this.ctx.storage.transactionSync(() => {
-      const released =
-        this.#db
-          .update(erasedAddresses)
-          .set({ released: true })
-          .where(
-            and(
-              eq(erasedAddresses.hash, hash),
-              eq(erasedAddresses.released, false),
-              eq(erasedAddresses.userId, of)
-            )
-          )
-          .returning({ hash: erasedAddresses.hash })
-          .all().length > 0;
-      if (released && by !== null) {
-        this.#changed(by, "onboarding.address.released", {});
-      }
-      return released;
-    });
-    if (held && by !== null) {
-      this.#outbox.deliverSoon();
-    }
-    return held;
-  }
-
-  /**
-   * Which of `listed` a save writes without an address, in the caller's
-   * transaction, by the hashes made before it (`#hashesOf`): an entry an
-   * erasure closed (`links.erased_at`), whatever address the save brings
-   * it (a page opened before the erasure, GRA-2107), and one whose address
-   * is kept out and not released (a staff file uploaded again).
-   */
-  #keptOff(
-    listed: readonly { id: string; email: string }[],
-    hashes: ReadonlyMap<string, string>
-  ): Set<string> {
-    const closed = this.#erasedPeople();
-    const kept = new Set(
-      this.#db
-        .select({ hash: erasedAddresses.hash })
-        .from(erasedAddresses)
-        .where(eq(erasedAddresses.released, false))
-        .all()
-        .map(({ hash }) => hash)
-    );
-    const off = new Set<string>();
-    for (const { id, email } of listed) {
-      const address = normalizedEmail(email);
-      const hash = hashes.get(address);
-      if (address !== "" && hash === undefined) {
-        throw new Error("An address on the list was not hashed");
-      }
-      if (closed.has(id) || (hash !== undefined && kept.has(hash))) {
-        off.add(id);
-      }
-    }
-    return off;
-  }
-
-  /** Every address the store holds: on the list, on links and in mail. */
-  #addressesHeld(): string[] {
-    return [
-      ...this.#db
-        .select({ email: people.email })
-        .from(people)
-        .all()
-        .map(({ email }) => email),
-      ...this.#db
-        .select({ sentTo: links.sentTo })
-        .from(links)
-        .where(isNotNull(links.sentTo))
-        .all()
-        .flatMap(({ sentTo }) => (sentTo === null ? [] : [sentTo])),
-      ...this.#db
-        .selectDistinct({ to: mailOutbox.to })
-        .from(mailOutbox)
-        .all()
-        .map(({ to }) => to),
-    ].filter((address) => normalizedEmail(address) !== "");
-  }
-
-  /**
-   * The keyed hash erasure keeps of each address in `addresses`
-   * (erased-people.ts `emailHashOf`), by the address as it compares them
-   * (`normalizedEmail`): made before a transaction, which can't wait on one.
-   */
-  async #hashesOf(addresses: readonly string[]): Promise<Map<string, string>> {
-    const folded = new Set(
-      addresses.map(normalizedEmail).filter((address) => address !== "")
-    );
-    return new Map(
-      await Promise.all(
-        [...folded].map(
-          async (address) =>
-            [address, await emailHashOf(this.env, address)] as const
-        )
-      )
-    );
+    return this.#erasure.releaseAddress(hash, of, by);
   }
 
   /**
    * Someone's link, unless it was erased: an erased one is closed for
    * good, and one erasure wrote for someone never sent a link is no link
-   * at all (`#eraseEntry`). Neither is started anew.
+   * at all (`OnboardingErasure.eraseEntry`). Neither is started anew.
    */
   #unerasedLink(person: string): typeof links.$inferSelect | undefined {
     const [link] = this.#db
@@ -7591,7 +6561,7 @@ export class Onboarding extends CoreObject {
       | "laterAt"
     >[];
     interviews: AdminInterviewFacts[];
-    /** What the reviews come to, for staff: totals only, none while too few (`#reviewTotals`). */
+    /** What the reviews come to, for staff (`OnboardingReviews.totals`). */
     reviews: ReviewTotals | null;
   } {
     // Only the counts are kept, read a page of interviews at a time, so a
@@ -7624,7 +6594,7 @@ export class Onboarding extends CoreObject {
         .all();
       for (const row of page) {
         const progress = interviewProgressSchema.safeParse(
-          parsedJson(row.progress)
+          jsonOf(row.progress)
         );
         if (progress.success) {
           countsBy.set(
@@ -7680,27 +6650,8 @@ export class Onboarding extends CoreObject {
           ...state,
           ...(countsBy.get(state.person) ?? noCounts),
         })),
-      reviews: this.#reviewTotals(),
+      reviews: this.#reviews.totals(),
     };
-  }
-
-  /**
-   * What the interviews' reviews come to, for Grasp's staff (GRA-2604):
-   * totals only, never whose, and none while too few are reviewed
-   * (`reviewTotalsOf`). Each review as its schema reads it; one this core
-   * can't read counts as none.
-   */
-  #reviewTotals(): ReviewTotals | null {
-    return reviewTotalsOf(
-      this.#db
-        .select({ review: interviewReviews.review })
-        .from(interviewReviews)
-        .all()
-        .flatMap(({ review }) => {
-          const read = interviewReviewSchema.safeParse(parsedJson(review));
-          return read.success ? [read.data] : [];
-        })
-    );
   }
 
   /**
@@ -7804,7 +6755,7 @@ export class Onboarding extends CoreObject {
       // Set again whatever failed above, so what is left is tried again.
       await this.#armLinks();
       await this.#armDrawing();
-      await this.#armOpinions();
+      await this.#opinions.arm();
     }
     // The deck staff asked for from the admin (#2930's map and every
     // drawing): a dozen model calls, which may outrun the alarm, so only
@@ -7819,62 +6770,14 @@ export class Onboarding extends CoreObject {
     }
   }
 
-  /**
-   * Sends now the mail a day's limit holds, as the admin asks once staff
-   * changed the organization's limit or started its mail again.
-   */
-  async deliverHeldMail(now: number = Date.now()): Promise<void> {
-    releaseHeld(this.ctx.storage.sql, now);
-    await this.deliverMail(now);
+  /** Sends now the mail a day's limit holds (`OnboardingMail.deliverHeld`). */
+  async deliverHeldMail(now?: number): Promise<void> {
+    await this.#mail.deliverHeld(now);
   }
 
-  /**
-   * Sends the mail due by `now`, after any delivery already running, and
-   * sets the alarm for the next mail due. Returns when that is, or null.
-   * Where the deployment has no sender (any more), nothing stays queued
-   * (`#dropQueued`): none goes once a sender comes back, however late.
-   */
-  async deliverMail(now: number = Date.now()): Promise<number | null> {
-    const before = this.#mailing;
-    const run = (async () => {
-      // After any delivery already running, the drop too.
-      await before;
-      if (!mailSends(this.env)) {
-        this.ctx.storage.transactionSync(() => {
-          this.#dropQueued();
-        });
-        return null;
-      }
-      return await deliverMail(this.ctx.storage.sql, {
-        send: async (mail) => {
-          const sent = await sendMail(this.env, mail);
-          const flowing = mailFlowOf(sent);
-          if (flowing !== undefined) {
-            this.noteMailFlow(flowing);
-          }
-          if (sent.outcome === "capped") {
-            if (sent.limit === null) {
-              this.ctx.storage.kv.delete(mailLimitKey);
-            } else {
-              this.ctx.storage.kv.put(mailLimitKey, sent.limit);
-            }
-          }
-          return sent;
-        },
-        fill: (person) => this.#linkFill(person),
-        wanted: (mail) => this.#mailWanted(mail),
-        settled: (state) => {
-          this.#mailSettled(state, now);
-        },
-        now,
-      });
-    })();
-    this.#mailing = quietly(run);
-    const next = await run;
-    if (next !== null) {
-      await this.#alarmBy(next);
-    }
-    return next;
+  /** Sends the mail due by `now`; when the next is, or null (`OnboardingMail.deliver`). */
+  async deliverMail(now?: number): Promise<number | null> {
+    return await this.#mail.deliver(now);
   }
 
   /**
@@ -7885,7 +6788,7 @@ export class Onboarding extends CoreObject {
   async releaseDue(now: string = new Date().toISOString()): Promise<string[]> {
     // First: no other call comes in between what is read below and the
     // transaction that sends.
-    const said = await this.#mailContext();
+    const said = await this.#mail.context();
     const roster = this.#roster();
     const { plan } = this.#row();
     if (roster === null || plan === null || !this.isOpen()) {
@@ -7904,7 +6807,7 @@ export class Onboarding extends CoreObject {
       });
     });
     this.#outbox.deliverSoon();
-    this.#deliverMailSoon();
+    this.#mail.deliverSoon();
     return due;
   }
 
@@ -7917,7 +6820,7 @@ export class Onboarding extends CoreObject {
    * (`remind`). Returns whom.
    */
   async remindDue(now: string = new Date().toISOString()): Promise<string[]> {
-    const said = await this.#mailContext();
+    const said = await this.#mail.context();
     const roster = this.#roster();
     const { plan } = this.#row();
     if (
@@ -7940,14 +6843,14 @@ export class Onboarding extends CoreObject {
           .set({ remindedAt: now })
           .where(eq(links.person, person))
           .run();
-        this.#queuePersonMail(
+        this.#mail.queuePerson(
           { roster, plan, said, person, sentAt },
           "reminder",
           now
         );
       }
     });
-    this.#deliverMailSoon();
+    this.#mail.deliverSoon();
     // A reminder to a second address ended a link: owed at once.
     this.#decideInterviews();
     return due.map(({ person }) => person);
@@ -7963,7 +6866,7 @@ export class Onboarding extends CoreObject {
    * (`mailSends`). Returns whom it went to.
    */
   async remindAsked(now: string = new Date().toISOString()): Promise<string[]> {
-    const said = await this.#mailContext();
+    const said = await this.#mail.context();
     const roster = this.#roster();
     const { plan } = this.#row();
     if (
@@ -7997,7 +6900,7 @@ export class Onboarding extends CoreObject {
           .run();
         const link = owed.get(person);
         if (link !== undefined) {
-          this.#queuePersonMail(
+          this.#mail.queuePerson(
             { roster, plan, said, person, sentAt: link.sentAt },
             "reminder",
             now,
@@ -8007,7 +6910,7 @@ export class Onboarding extends CoreObject {
         }
       }
     });
-    this.#deliverMailSoon();
+    this.#mail.deliverSoon();
     // A reminder to a second address ended a link: owed at once.
     this.#decideInterviews();
     return sent;
@@ -8022,7 +6925,7 @@ export class Onboarding extends CoreObject {
    * Interviews.
    */
   async sendUpdate(now: string = new Date().toISOString()): Promise<boolean> {
-    const { replyTo: to, ...said } = await this.#mailContext();
+    const { replyTo: to, ...said } = await this.#mail.context();
     const { plan } = this.#row();
     const day = dayOf(now);
     const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
@@ -8057,32 +6960,8 @@ export class Onboarding extends CoreObject {
         Date.parse(now)
       )
     );
-    this.#deliverMailSoon();
+    this.#mail.deliverSoon();
     return queued;
-  }
-
-  /**
-   * What every onboarding mail is written with: the company's name (its
-   * sign-in domain while it has none), the language Stephen interviews in
-   * first, and the company's onboarding admin, the first admin its
-   * sign-in names. The roster has no language of each person's own: they
-   * choose theirs once their link opens.
-   */
-  async #mailContext(): Promise<MailContext> {
-    const config = signInConfig(this.env);
-    // The deployment's one organization (organization.ts), read here
-    // without it: its module reaches sign-in, which reaches this store.
-    const [row] = await drizzleD1(this.env.DB)
-      .select({ name: organizations.name })
-      .from(organizations)
-      .limit(1);
-    const domains = config?.domains ?? [];
-    return {
-      company: companyNameIn(this.env, row?.name ?? "") ?? domains[0] ?? "",
-      locale: this.stephen().setup.languages[0] ?? "en",
-      replyTo: config?.admins[0],
-      origin: config?.origin,
-    };
   }
 
   /**
@@ -8100,7 +6979,7 @@ export class Onboarding extends CoreObject {
     // mail bounced, gets none by itself: never to an address known to
     // bounce. Once the admin corrects it and the link mail goes, the next
     // run reminds them.
-    const mails = this.#linkMails();
+    const mails = this.#mail.linkStates();
     return this.#owedReminders(roster)
       .filter(
         (link) =>
@@ -8152,181 +7031,6 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Queues someone's link mail or reminder, keyed by when their link went
-   * out, in the transaction that sends it; none for someone without an
-   * address, and none where the deployment sends no mail (`mailSends`):
-   * the admin hands each link over, and nothing reads as a mail that
-   * failed. Their link fills in as it is sent.
-   */
-  #queuePersonMail(
-    {
-      roster,
-      plan,
-      said,
-      person: id,
-      sentAt,
-    }: {
-      roster: Roster;
-      plan: Plan;
-      said: MailContext;
-      person: string;
-      sentAt: string;
-    },
-    kind: "link" | "reminder",
-    now: string = sentAt,
-    /**
-     * What tells this mail from another of its kind to the same person:
-     * when their link went out, for the one link mail and the one reminder
-     * Grasp sends by itself.
-     */
-    mark: string = sentAt
-  ): void {
-    const person = roster.people.find((each) => each.id === id);
-    if (person === undefined || person.email === "") {
-      return;
-    }
-    const words = {
-      ...said,
-      name: firstName(person.name),
-      closes: closesOn(plan),
-    };
-    // Handed over by the admin where the deployment sends no mail: it
-    // went to no address, so it opens for the list's address as it is
-    // now (`#heldAt`), one the admin corrects by saving the list.
-    if (!mailSends(this.env)) {
-      return;
-    }
-    // A link and a reminder both carry the link: until an account opened
-    // it, the one whose address this is opens it (`#holds`).
-    this.#linkWentTo(person.id, person.email);
-    queueMail(
-      this.ctx.storage.sql,
-      {
-        key: `${kind}/${person.id}/${mark}`,
-        to: person.email,
-        about: person.id,
-        fill: person.id,
-        mail:
-          kind === "link"
-            ? linkMail({
-                ...words,
-                kind: leads(roster, person.id) ? "lead" : "own",
-              })
-            : reminderMail(words),
-      },
-      Date.parse(now)
-    );
-  }
-
-  /**
-   * Drops every mail still queued, where the deployment has no sender, in
-   * the caller's transaction, and undoes what each marked: a link mail's
-   * address, and a reminder's, so the link follows the list's address
-   * unless a mail carried it (`#unsent`); Grasp's own reminder's mark, so
-   * it, or one by hand, can go later; an update goes with nothing to
-   * undo.
-   */
-  #dropQueued(): void {
-    const queued = this.ctx.storage.sql
-      .exec<{ key: string; about: string | null }>(
-        "DELETE FROM mail_outbox WHERE state = 'queued' RETURNING key, about"
-      )
-      .toArray();
-    for (const { key, about } of queued) {
-      const [kind = "", person = "", mark = ""] = key.split("/");
-      if (about === null || person !== about) {
-        continue;
-      }
-      if (kind === "link" || kind === "reminder") {
-        this.#unsent(person);
-      }
-      if (kind === "reminder") {
-        // Grasp's own reminder is keyed by when the link went out.
-        this.#db
-          .update(links)
-          .set({ remindedAt: null })
-          .where(and(eq(links.person, person), eq(links.sentAt, mark)))
-          .run();
-      }
-    }
-  }
-
-  /**
-   * `person`'s link follows the list's address while no account opened
-   * it (`#heldAt`), unless a mail of Grasp's carried this link (its link
-   * mail or a reminder that went): the address a mail that never went
-   * would have reached is no longer its own.
-   */
-  #unsent(person: string): void {
-    // A mail of the link they have now: its link mail, keyed by when it
-    // went out, or a reminder queued since; never one of a link they had
-    // before they left the list.
-    const [carried] = this.ctx.storage.sql
-      .exec(
-        "SELECT 1 FROM mail_outbox JOIN links ON links.person = mail_outbox.about WHERE links.person = ? AND mail_outbox.state = 'sent' AND (mail_outbox.key = 'link/' || links.person || '/' || links.sent_at OR (mail_outbox.key LIKE 'reminder/%' AND mail_outbox.queued_at >= links.sent_at)) LIMIT 1",
-        person
-      )
-      .toArray();
-    if (carried !== undefined) {
-      return;
-    }
-    this.#db
-      .update(links)
-      .set({ sentTo: null })
-      .where(and(eq(links.person, person), isNull(links.account)))
-      .run();
-  }
-
-  /** Sends the mail due now in the background; the alarm retries what is left. */
-  #deliverMailSoon(): void {
-    this.ctx.waitUntil(this.deliverMail());
-  }
-
-  /**
-   * What fills the `{{link}}` slot of a mail with someone's link: the
-   * link, read as the mail goes. Null once it can't be: they are off the
-   * roster, or their link isn't out; or the deployment has no address.
-   */
-  #linkFill(person: string): Record<string, string> | null {
-    const origin = signInConfig(this.env)?.origin;
-    const [sent] = this.#db
-      .select({ person: links.person })
-      .from(links)
-      .where(eq(links.person, person))
-      .all();
-    if (origin === undefined || sent === undefined) {
-      return null;
-    }
-    const path = this.linkOf(person);
-    return path === null ? null : { link: `${origin}${path}` };
-  }
-
-  /**
-   * Records in the log that a mail was sent or ended failed, and why, by
-   * its kind: `mail.link.sent`, `mail.link.failed.recipient_suppressed`.
-   * Never its words or its address.
-   */
-  #mailSettled(state: MailState, now: number): void {
-    const [kind = "mail"] = state.key.split("/");
-    const reason = (state.reason ?? "unknown")
-      .replace(/^E_|^mail\./u, "")
-      .toLowerCase();
-    const what =
-      state.state === "sent"
-        ? `mail.${kind}.sent`
-        : `mail.${kind}.failed.${reason}`;
-    this.#db
-      .insert(events)
-      .values({
-        at: new Date(now).toISOString(),
-        by: whoIs({ type: "system" }),
-        what,
-        about: state.about,
-      })
-      .run();
-  }
-
-  /**
    * Sends someone's link, in the caller's transaction: the first link out
    * tells the team, for good; it is emailed to whoever has an address; and
    * everyone but a lead is counted as asked, once ever, so a person taken
@@ -8347,7 +7051,7 @@ export class Onboarding extends CoreObject {
       roster.teams.find((team) => leadsOfTeam(team).includes(person))?.id ??
       null;
     this.#db.insert(links).values({ person, sentAt: now, ledTeam }).run();
-    this.#queuePersonMail({ roster, plan, said, person, sentAt: now }, "link");
+    this.#mail.queuePerson({ roster, plan, said, person, sentAt: now }, "link");
     const team = roster.people.find(({ id }) => id === person)?.team;
     if (team !== undefined && ledTeam === null) {
       const added = this.#db
@@ -8409,7 +7113,7 @@ export class Onboarding extends CoreObject {
   ): Promise<string[] | "no_team" | "not_now"> {
     // First: no other call comes in between what is read below and the
     // transaction that sends.
-    const said = await this.#mailContext();
+    const said = await this.#mail.context();
     const roster = this.#roster();
     const { plan } = this.#row();
     if (roster?.teams.some(({ id, off }) => id === team && !off) !== true) {
@@ -8445,7 +7149,7 @@ export class Onboarding extends CoreObject {
       return due;
     });
     this.#outbox.deliverSoon();
-    this.#deliverMailSoon();
+    this.#mail.deliverSoon();
     return sent;
   }
 
@@ -8827,7 +7531,7 @@ export class Onboarding extends CoreObject {
     // in neither.
     const shown = this.documentsBrief(team.name);
     const brief: WorkBrief = {
-      company: await companyName(this.env),
+      company: await organizationName(this.env),
       team: team.name,
       teams: roster.teams
         .filter(({ id }) => id !== team.id)
@@ -9076,7 +7780,7 @@ export class Onboarding extends CoreObject {
         await Promise.resolve();
         this.#arming = false;
         await this.#armDrawing();
-        await this.#armOpinions();
+        await this.#opinions.arm();
       })()
     );
   }
@@ -9871,695 +8575,19 @@ export class Onboarding extends CoreObject {
       );
   }
 
-  /**
-   * The company's opinions standing now (`standingOpinion`, GRA-1987), as
-   * every member reads them on the Brain page, by the rule the hand-over
-   * adds them by (`opinionToHand`): each with its kind and words, in the
-   * order of its words, never by when, and never with a team or who or
-   * how many back it.
-   */
+  /** The company's opinions standing now, as every member reads them (`OnboardingOpinions.standing`). */
   standingOpinions(): StandingOpinion[] {
-    return this.#db
-      .select({
-        source: brainOpinions.source,
-        kind: brainOpinions.kind,
-        text: brainOpinions.text,
-        at: brainOpinions.at,
-      })
-      .from(brainOpinions)
-      .where(standingOpinion)
-      .orderBy(asc(brainOpinions.text), asc(brainOpinions.source))
-      .all();
+    return this.#opinions.standing();
   }
 
-  /**
-   * The opinion `source` as the hand-over adds it now: its sentence, only
-   * while it stands (`standingOpinion`). Null otherwise.
-   */
+  /** The opinion `source` as the hand-over adds it now (`OnboardingOpinions.toHand`). */
   opinionToHand(source: string): { text: string } | null {
-    const [row] = this.#db
-      .select({ text: brainOpinions.text })
-      .from(brainOpinions)
-      .where(and(eq(brainOpinions.source, source), standingOpinion))
-      .all();
-    return row ?? null;
+    return this.#opinions.toHand(source);
   }
 
-  /**
-   * The lines `person` left only counted anonymously that count now
-   * (GRA-1987): approved, in an interview they agree to, not shared as
-   * how their team works, and never a line only used to know whom to ask
-   * (`onlyForAsking`, the one guard). As the record keeps them.
-   */
-  #anonymousLines(person: string, agreed: ReadonlySet<string>): string[] {
-    const [state] = this.#db
-      .select({ kind: interviewStates.kind })
-      .from(interviewStates)
-      .where(eq(interviewStates.person, person))
-      .all();
-    if (state === undefined || !agreed.has(person)) {
-      return [];
-    }
-    return this.#admitted(person).flatMap((fact) =>
-      fact.share === "team" || onlyForAsking(fact.tag, state.kind)
-        ? []
-        : [fact.record]
-    );
-  }
-
-  /**
-   * Who may back the company's opinions now, with their lines only
-   * counted anonymously, by team: everyone on the list with such a line
-   * that counts, in a team taking part (not switched off, not waiting for
-   * the admin), leads too: a role says nothing in a company's opinion.
-   * The one rule for the company's floor and for whom an opinion rests on.
-   */
-  #opinionTellers(
-    roster: Roster | null = this.#roster()
-  ): Map<string, { team: string; lines: string[] }> {
-    if (roster === null) {
-      return new Map();
-    }
-    const waiting = this.#unconfirmed().teams;
-    const teamsTakingPart = new Set(
-      roster.teams.flatMap(({ id, off }) =>
-        off || waiting.has(id) ? [] : [id]
-      )
-    );
-    const agreed = this.#agreedPeople();
-    return new Map(
-      roster.people.flatMap(({ id, team }) => {
-        if (team === null || !teamsTakingPart.has(team)) {
-          return [];
-        }
-        const lines = this.#anonymousLines(id, agreed);
-        return lines.length === 0 ? [] : [[id, { team, lines }]];
-      })
-    );
-  }
-
-  /**
-   * The company's opinions that no longer stand (`opinionStands`) and
-   * may still be in use in the Brain, or that are owed their erasure and
-   * this object hasn't seen taken out: what any recount takes out before
-   * its change commits (`#recountStanding`). Opinions have no team, so
-   * every recount asks.
-   */
-  #opinionsFalling(): FallingSource[] {
-    const held = this.#db
-      .select({
-        source: brainOpinions.source,
-        record: brainOpinions.record,
-        erase: brainOpinions.erase,
-      })
-      .from(brainOpinions)
-      .all();
-    if (held.length === 0) {
-      return [];
-    }
-    const standing = held.filter(({ erase }) => !erase);
-    const tellers = standing.length === 0 ? new Map() : this.#opinionTellers();
-    return held.flatMap(({ source, record, erase }) => {
-      const id = { producer: "opinion" as const, id: source };
-      if (erase) {
-        return this.#mayBeInUse(id, erase) ? [id] : [];
-      }
-      const backers = this.#db
-        .select({ person: opinionBackers.person })
-        .from(opinionBackers)
-        .where(eq(opinionBackers.record, record))
-        .all()
-        .map(({ person }) => person);
-      return opinionStands(backers, tellers) ? [] : [id];
-    });
-  }
-
-  /**
-   * Marks the opinions `sources` to be erased, in the caller's
-   * transaction (`#fallenFirst`), and forgets whom those still standing
-   * rested on. Nothing is made due: the opinions are put together again
-   * once five more people's lines change (`#opinionsRun`).
-   */
-  #opinionsFell(sources: readonly string[]): void {
-    if (sources.length === 0) {
-      return;
-    }
-    const fell = this.#db
-      .select({ record: brainOpinions.record })
-      .from(brainOpinions)
-      .where(and(inList(brainOpinions.source, sources), standingOpinion))
-      .all()
-      .map(({ record }) => record);
-    this.#db
-      .delete(opinionBackers)
-      .where(inList(opinionBackers.record, fell))
-      .run();
-    this.#db
-      .update(brainOpinions)
-      .set({ erase: true })
-      .where(inList(brainOpinions.source, sources))
-      .run();
-  }
-
-  /**
-   * Forgets, in the caller's transaction, every candidate and opinion
-   * `person` was behind: what they approved stopped counting, or they are
-   * erased. The recount of the change then takes out what that leaves
-   * under five (`#recountStanding`).
-   */
-  #forgetOpinionsOf(person: string): void {
-    // Every hash taken over their lines goes too: the teams their
-    // candidates were of, the team they are in, and the merge's. So the
-    // next run puts those teams together anew, and their lines count as
-    // changed (no `opinion_people` row): a line moved away and back, an
-    // edit undone or a new start with the same lines backs again.
-    const teamsOf = new Set(
-      this.#db
-        .select({ team: opinionCandidates.team })
-        .from(opinionCandidates)
-        .where(eq(opinionCandidates.person, person))
-        .all()
-        .map(({ team }) => team)
-    );
-    const now = this.#teamOfPerson(person);
-    if (now !== null) {
-      teamsOf.add(now);
-    }
-    this.#db
-      .delete(opinionInputs)
-      .where(
-        inList(opinionInputs.key, [
-          "merge",
-          ...[...teamsOf].map((team) => `team:${team}`),
-        ])
-      )
-      .run();
-    this.#db
-      .delete(opinionCandidates)
-      .where(eq(opinionCandidates.person, person))
-      .run();
-    this.#db
-      .delete(opinionBackers)
-      .where(eq(opinionBackers.person, person))
-      .run();
-    this.#db
-      .delete(opinionPeople)
-      .where(eq(opinionPeople.person, person))
-      .run();
-  }
-
-  /**
-   * Forgets, in the caller's transaction, every candidate, backing and
-   * line mark of the company's opinions held for someone on `roster` whose
-   * team doesn't take part (switched off, or waiting for the admin): they
-   * back nothing (`#opinionTellers`), so nothing of theirs is kept.
-   */
-  #forgetOpinionsOfTeamsOut(roster: Roster): void {
-    const waiting = this.#unconfirmed().teams;
-    const out = new Set(
-      roster.teams.flatMap(({ id, off }) =>
-        off || waiting.has(id) ? [id] : []
-      )
-    );
-    const held = new Set(
-      [
-        ...this.#db
-          .select({ person: opinionPeople.person })
-          .from(opinionPeople)
-          .all(),
-        ...this.#db
-          .select({ person: opinionCandidates.person })
-          .from(opinionCandidates)
-          .all(),
-        ...this.#db
-          .select({ person: opinionBackers.person })
-          .from(opinionBackers)
-          .all(),
-      ].map(({ person }) => person)
-    );
-    for (const { id, team } of roster.people) {
-      if (held.has(id) && team !== null && out.has(team)) {
-        this.#forgetOpinionsOf(id);
-      }
-    }
-  }
-
-  /**
-   * Forgets, in a transaction of its own, everything the company's
-   * opinions are put together from: every candidate, every hash of what
-   * a model was given, and of anyone's lines. While fewer than seven may
-   * back an opinion none stands (the recount took them out), and nothing
-   * taken over people's lines is kept for a merge that can't happen.
-   */
-  #opinionsBelowFloor(): void {
-    this.ctx.storage.transactionSync(() => {
-      this.#db.delete(opinionCandidates).run();
-      this.#db.delete(opinionInputs).run();
-      this.#db.delete(opinionPeople).run();
-    });
-  }
-
-  /**
-   * Who of `tellers` (`#opinionTellers`) has lines only counted
-   * anonymously other than when the opinions were last put together from
-   * them, each with a hash of their lines now (`linesMark`), and the run
-   * under way, if any: each person it took in, with the hash it took.
-   */
-  async #opinionsState(
-    tellers: ReadonlyMap<string, { team: string; lines: string[] }>
-  ): Promise<{
-    marks: Map<string, string>;
-    changed: string[];
-    run: Map<string, string>;
-  }> {
-    const marks = new Map<string, string>();
-    for (const [person, { lines }] of tellers) {
-      // oxlint-disable-next-line no-await-in-loop -- a hash each
-      marks.set(person, await linesMark(person, lines));
-    }
-    const rows = this.#db.select().from(opinionPeople).all();
-    const merged = new Map(rows.map((row) => [row.person, row.mergedFrom]));
-    const run = new Map(
-      rows.flatMap(({ person, runFrom }) =>
-        runFrom === null ? [] : [[person, runFrom] as const]
-      )
-    );
-    return {
-      marks,
-      changed: [...marks].flatMap(([person, mark]) =>
-        merged.get(person) === mark ? [] : [person]
-      ),
-      run,
-    };
-  }
-
-  /**
-   * Sets the alarm for the company's opinions (GRA-1987) when a run is
-   * under way, or five or more people's lines only counted anonymously
-   * changed since they were last put together: the same five that protect
-   * whom an opinion rests on, so whatever tips one to standing hides among
-   * five people's changes. While the company has fewer than seven who may
-   * back one, nothing is armed and nothing is kept (`#opinionsBelowFloor`).
-   */
-  async #armOpinions(): Promise<void> {
-    const tellers = this.#opinionTellers();
-    if (!companyMayHaveOpinions(tellers.size)) {
-      this.#opinionsBelowFloor();
-      return;
-    }
-    const { changed, run } = await this.#opinionsState(tellers);
-    if (run.size === 0 && changed.length < opinionBackersMin) {
-      return;
-    }
-    const [failed] = this.#db
-      .select()
-      .from(drawFailures)
-      .where(eq(drawFailures.item, opinionsItem))
-      .all();
-    const after = failed === undefined ? 0 : Date.parse(failed.after);
-    await this.#alarmBy(Math.max(after, Date.now() + drawNextMs));
-  }
-
-  /**
-   * Puts the company's opinions together (GRA-1987): a run starts once
-   * five or more people's lines only counted anonymously changed since
-   * they were last put together, and takes in only what was agreed as it
-   * started (`opinion_people.run_from`): anyone whose lines change while it
-   * runs counts towards the next five instead. Each run does one team
-   * whose lines changed (`opinions:<team>`), then the company's merge
-   * (`opinions`). A company with fewer than seven who may back one asks no
-   * model. What fails is tried again after a minute, five and thirty, then
-   * given up until five more change. Returns what it did, or null.
-   */
+  /** Puts the company's opinions together, a step at a time (`OnboardingOpinions.next`). */
   async opinionsNext(now: number = Date.now()): Promise<string | null> {
-    return await this.#withBrain(async () => await this.#opinionsRun(now));
-  }
-
-  async #opinionsRun(now: number): Promise<string | null> {
-    const roster = this.#roster();
-    const tellers = this.#opinionTellers(roster);
-    if (roster === null || !companyMayHaveOpinions(tellers.size)) {
-      this.#opinionsBelowFloor();
-      return null;
-    }
-    const [failed] = this.#db
-      .select()
-      .from(drawFailures)
-      .where(eq(drawFailures.item, opinionsItem))
-      .all();
-    if (failed !== undefined && Date.parse(failed.after) > now) {
-      return null;
-    }
-    const state = await this.#opinionsState(tellers);
-    let { run } = state;
-    if (run.size === 0) {
-      if (state.changed.length < opinionBackersMin) {
-        return null;
-      }
-      // The run starts: it takes in each teller as their lines are now.
-      run = state.marks;
-      this.ctx.storage.transactionSync(() => {
-        for (const [person, mark] of run) {
-          this.#db
-            .insert(opinionPeople)
-            .values({ person, runFrom: mark })
-            .onConflictDoUpdate({
-              target: opinionPeople.person,
-              set: { runFrom: mark },
-            })
-            .run();
-        }
-      });
-    }
-    // Only who still holds the lines the run took them in with.
-    const taken = new Map(
-      [...tellers].filter(
-        ([person]) => run.get(person) === state.marks.get(person)
-      )
-    );
-    const at = new Date(now).toISOString();
-    try {
-      const team = await this.#formCandidates(at, roster, taken);
-      if (team !== null) {
-        return `${opinionsItem}:${team}`;
-      }
-      await this.#mergeOpinions(at, roster, taken);
-      this.#opinionsRunEnded();
-    } catch (error) {
-      const tries = (failed?.tries ?? 0) + 1;
-      log.error("onboarding.opinions_failed", {
-        tries,
-        error: error instanceof Error ? error.name : "unknown",
-      });
-      const wait = drawRetryMs[tries - 1];
-      if (wait === undefined && error instanceof OpinionTeamError) {
-        // One team given up on until its lines change: the run goes on
-        // with the other teams and the merge, never held up by it.
-        const { team, input } = error;
-        this.ctx.storage.transactionSync(() => {
-          this.#db
-            .delete(drawFailures)
-            .where(eq(drawFailures.item, opinionsItem))
-            .run();
-          this.#db
-            .insert(opinionInputs)
-            .values({ key: `team:${team}`, input: `${givenUpPrefix}${input}` })
-            .onConflictDoUpdate({
-              target: opinionInputs.key,
-              set: { input: `${givenUpPrefix}${input}` },
-            })
-            .run();
-        });
-        return `${opinionsItem}:${team}`;
-      }
-      if (wait === undefined) {
-        // The merge given up until five more change: what it took in
-        // counts as merged, so the next run starts from them.
-        this.#opinionsRunEnded();
-        return opinionsItem;
-      }
-      const after = new Date(now + wait).toISOString();
-      this.ctx.storage.transactionSync(() => {
-        this.#db
-          .insert(drawFailures)
-          .values({ item: opinionsItem, tries, after })
-          .onConflictDoUpdate({
-            target: drawFailures.item,
-            set: { tries, after },
-          })
-          .run();
-      });
-    }
-    return opinionsItem;
-  }
-
-  /** Ends the run under way: what each person's lines were as it took them in is what was last merged. */
-  #opinionsRunEnded(): void {
-    this.ctx.storage.transactionSync(() => {
-      this.#db
-        .delete(drawFailures)
-        .where(eq(drawFailures.item, opinionsItem))
-        .run();
-      this.#db
-        .update(opinionPeople)
-        .set({ mergedFrom: opinionPeople.runFrom, runFrom: null })
-        .where(isNotNull(opinionPeople.runFrom))
-        .run();
-    });
-  }
-
-  /**
-   * Puts the candidates of the first team whose lines, as the run took
-   * them in (`taken`), changed since they were last put together
-   * (`candidateInputOf`), and keeps them in this store alone: the team,
-   * or null when every team's are current. A team that left the list
-   * takes its candidates with it.
-   */
-  async #formCandidates(
-    at: string,
-    roster: Roster,
-    taken: ReadonlyMap<string, { team: string; lines: string[] }>
-  ): Promise<string | null> {
-    const listed = new Set(roster.teams.map(({ id }) => `team:${id}`));
-    this.ctx.storage.transactionSync(() => {
-      for (const { key } of this.#db.select().from(opinionInputs).all()) {
-        if (key.startsWith("team:") && !listed.has(key)) {
-          this.#db
-            .delete(opinionCandidates)
-            .where(eq(opinionCandidates.team, key.slice("team:".length)))
-            .run();
-          this.#db
-            .delete(opinionInputs)
-            .where(eq(opinionInputs.key, key))
-            .run();
-        }
-      }
-    });
-    const formed = new Map(
-      this.#db
-        .select()
-        .from(opinionInputs)
-        .all()
-        .map(({ key, input }) => [key, input])
-    );
-    for (const { id: team } of roster.teams.toSorted((a, b) =>
-      a.id.localeCompare(b.id)
-    )) {
-      const brief: CandidateBrief = {
-        names: roster.people.map(({ name }) => name),
-        teamNames: roster.teams.map(({ name }) => name),
-        tellers: [...taken].flatMap(([person, told]) =>
-          told.team === team ? [{ person, lines: told.lines }] : []
-        ),
-      };
-      // oxlint-disable-next-line no-await-in-loop -- a hash a team, until one changed
-      const input = await candidateInputOf(brief);
-      const held = formed.get(`team:${team}`);
-      // Put together from this input already, or given up on for it after
-      // its tries: either way nothing to ask until its lines change.
-      if (held === input || held === `${givenUpPrefix}${input}`) {
-        continue;
-      }
-      // Whose interviews it is put together from, before anything is
-      // awaited: anyone's that moves meanwhile counts for nothing of it.
-      const began = this.#interviewsOf(
-        brief.tellers.map(({ person }) => person)
-      );
-      let candidates: Awaited<ReturnType<typeof teamCandidates>>;
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- one team a run
-        candidates = await teamCandidates(
-          brief,
-          opinionChecks(this.env, (took) => {
-            this.meter(took, at);
-          })
-        );
-      } catch (error) {
-        throw new OpinionTeamError(team, input, error);
-      }
-      // oxlint-disable-next-line no-await-in-loop -- one team a run
-      const ids = await Promise.all(
-        candidates.map(async ({ text }) => await candidateId(team, text))
-      );
-      this.ctx.storage.transactionSync(() => {
-        const gone = new Set(this.#goneSince(began));
-        // Nor anyone who may back none now (their team switched off while
-        // the model was asked).
-        const telling = this.#opinionTellers();
-        for (const person of brief.tellers.map(({ person: of }) => of)) {
-          if (!telling.has(person)) {
-            gone.add(person);
-          }
-        }
-        this.#db
-          .delete(opinionCandidates)
-          .where(eq(opinionCandidates.team, team))
-          .run();
-        for (const [index, { text, people: on }] of candidates.entries()) {
-          for (const person of on.filter((each) => !gone.has(each))) {
-            this.#db
-              .insert(opinionCandidates)
-              .values({ id: ids[index] ?? "", team, text, person })
-              .onConflictDoNothing()
-              .run();
-          }
-        }
-        // Kept only while nobody it was taken over went meanwhile.
-        if (gone.size === 0) {
-          this.#db
-            .insert(opinionInputs)
-            .values({ key: `team:${team}`, input })
-            .onConflictDoUpdate({
-              target: opinionInputs.key,
-              set: { input },
-            })
-            .run();
-        }
-      });
-      return team;
-    }
-    return null;
-  }
-
-  /**
-   * Merges every team's candidates of the people the run took in
-   * (`taken`) into the company's opinions (company-opinions.ts) and notes
-   * them (`#noteOpinions`): from the candidates' sentences alone, never a
-   * person or a team. When what it would be given is what the opinions
-   * standing were put together from (`opinion_inputs` `merge`), no model is
-   * asked and nothing changes.
-   */
-  async #mergeOpinions(
-    at: string,
-    roster: Roster,
-    taken: ReadonlyMap<string, { team: string; lines: string[] }>
-  ): Promise<void> {
-    const byId = new Map<
-      string,
-      { id: string; text: string; people: string[] }
-    >();
-    for (const { id, text, person } of this.#db
-      .select()
-      .from(opinionCandidates)
-      .all()) {
-      if (!taken.has(person)) {
-        continue;
-      }
-      const held = byId.get(id) ?? { id, text, people: [] };
-      held.people.push(person);
-      byId.set(id, held);
-    }
-    const candidates = [...byId.values()];
-    const brief = {
-      candidates,
-      names: roster.people.map(({ name }) => name),
-      teamNames: roster.teams.map(({ name }) => name),
-      lines: new Map([...taken].map(([person, { lines }]) => [person, lines])),
-    };
-    const input = await mergeInputOf(brief);
-    const [held] = this.#db
-      .select()
-      .from(opinionInputs)
-      .where(eq(opinionInputs.key, "merge"))
-      .all();
-    if (held?.input === input) {
-      return;
-    }
-    const began = this.#interviewsOf([
-      ...new Set(candidates.flatMap(({ people: on }) => on)),
-    ]);
-    const opinions = await companyOpinions(
-      brief,
-      opinionChecks(this.env, (took) => {
-        this.meter(took, at);
-      })
-    );
-    await this.#fallenFirst(() => {
-      this.ctx.storage.transactionSync(() => {
-        const gone = new Set(this.#goneSince(began));
-        this.#noteOpinions(
-          opinions.map((opinion) => ({
-            ...opinion,
-            people: opinion.people.filter((person) => !gone.has(person)),
-          })),
-          at
-        );
-        // Kept only while nobody it was taken over went meanwhile.
-        if (gone.size === 0) {
-          this.#db
-            .insert(opinionInputs)
-            .values({ key: "merge", input })
-            .onConflictDoUpdate({
-              target: opinionInputs.key,
-              set: { input },
-            })
-            .run();
-        }
-      });
-    });
-    // The opinions it noted reach the hand-over with their events.
-    this.#outbox.deliverSoon();
-  }
-
-  /**
-   * Notes, in the caller's transaction, that `opinions` are the company's
-   * opinions now (GRA-1987): each new one that stands (`opinionStands`)
-   * is to be written to the new Brain under a change key minted here, and
-   * whom it rests on is noted here alone. Each noted before that isn't one
-   * of them any more (no longer made, or no longer backed by five) falls:
-   * it is out of use in the Brain before this transaction commits
-   * (`SourcesFallError`, `#fallenFirst`).
-   */
-  #noteOpinions(
-    opinions: readonly {
-      record: string;
-      kind: StatementKind;
-      text: string;
-      people: readonly string[];
-    }[],
-    at: string
-  ): void {
-    const tellers = this.#opinionTellers();
-    const shown = opinions.filter(({ people: on }) =>
-      opinionStands(on, tellers)
-    );
-    const current = new Set(shown.map(({ record }) => record));
-    const held = this.#db
-      .select({ source: brainOpinions.source, record: brainOpinions.record })
-      .from(brainOpinions)
-      .where(standingOpinion)
-      .all();
-    const dropped = held.filter(({ record }) => !current.has(record));
-    if (dropped.length > 0) {
-      throw new SourcesFallError(
-        dropped.map(({ source }) => ({ producer: "opinion", id: source }))
-      );
-    }
-    const kept = new Set(held.map(({ record }) => record));
-    for (const { record, kind, text, people: on } of shown) {
-      // Whom it rests on is exactly who backs it now.
-      this.#db
-        .delete(opinionBackers)
-        .where(eq(opinionBackers.record, record))
-        .run();
-      // Only who may back one now: someone whose team was switched off
-      // while the run asked its model is never noted again.
-      for (const person of on.filter((each) => tellers.has(each))) {
-        this.#db
-          .insert(opinionBackers)
-          .values({ record, person })
-          .onConflictDoNothing()
-          .run();
-      }
-      if (!kept.has(record)) {
-        const source = crypto.randomUUID();
-        this.#db
-          .insert(brainOpinions)
-          .values({ source, record, kind, text, at: at.slice(0, 10) })
-          .run();
-        this.#noteHandOver("opinion", source);
-      }
-    }
+    return await this.#withBrain(async () => await this.#opinions.next(now));
   }
 
   /**
@@ -11094,8 +9122,8 @@ export class Onboarding extends CoreObject {
    */
   #recountStanding(of: readonly (string | null)[] | "all"): void {
     // The company's opinions have no team: every recount counts them
-    // (`#opinionsFalling`), whatever teams it names.
-    const opinions = this.#opinionsFalling();
+    // (`OnboardingOpinions.falling`), whatever teams it names.
+    const opinions = this.#opinions.falling();
     const named = of === "all" ? [] : of.filter((team) => team !== null);
     if (of !== "all" && named.length === 0) {
       if (opinions.length > 0) {
@@ -11421,7 +9449,7 @@ export class Onboarding extends CoreObject {
         .set({ erase: true })
         .where(inList(brainDrawings.source, ofProducer("drawing")))
         .run();
-      this.#opinionsFell(ofProducer("opinion"));
+      this.#opinions.fell(ofProducer("opinion"));
       this.ctx.storage.kv.delete(key);
     });
     for (const source of sources) {
@@ -11737,7 +9765,7 @@ export class Onboarding extends CoreObject {
       }
     );
     // What changed while it was read stands: read again.
-    const said = await this.#mailContext();
+    const said = await this.#mail.context();
     // The person it names, erased while the model read (GRA-903): what it
     // found is dropped. The last read before the save, which is
     // synchronous from here on, so nothing of this object runs between
@@ -11831,7 +9859,7 @@ export class Onboarding extends CoreObject {
       return true;
     });
     if (saved && sending) {
-      this.#deliverMailSoon();
+      this.#mail.deliverSoon();
     }
   }
 
@@ -11905,7 +9933,7 @@ export class Onboarding extends CoreObject {
       ...drawing.map(({ after }) => after),
       ...proposing,
       ...arranging,
-      ...this.#reviewsDue().map(({ after }) => after),
+      ...this.#reviews.due().map(({ after }) => after),
       ...this.#brainDueAt(now).flatMap(({ team, after }) =>
         drawn.has(team) ? [] : [after]
       ),
@@ -11958,7 +9986,7 @@ export class Onboarding extends CoreObject {
       return;
     }
     const began = this.#interviewsOf([input.person]);
-    const company = await companyName(this.env);
+    const company = await organizationName(this.env);
     const map = await drawTeamMap(
       this.env,
       {
@@ -12488,7 +10516,7 @@ export class Onboarding extends CoreObject {
       .where(eq(interviews.person, person))
       .all();
     const parsed = revisionsSchema.safeParse(
-      row === undefined ? {} : parsedJson(row.revisions)
+      row === undefined ? {} : jsonOf(row.revisions)
     );
     return new Map(parsed.success ? Object.entries(parsed.data) : []);
   }
@@ -12619,7 +10647,7 @@ export class Onboarding extends CoreObject {
     lost: boolean,
     now: string
   ): void {
-    this.#forgetReview(person.id);
+    this.#reviews.forget(person.id);
     this.#invalidateTeamChecks(person.id);
     if (lost) {
       // Every drawing it was in goes, whatever still counts: one drawn
@@ -12628,7 +10656,7 @@ export class Onboarding extends CoreObject {
       // deck, which may hold any of it.
       this.#forgetMapOf(person.id);
       this.#forgetDrawings(person.id, now);
-      this.#forgetDeck();
+      this.#deck.forget();
       this.#db
         .update(interviewStates)
         .set({
@@ -12650,7 +10678,7 @@ export class Onboarding extends CoreObject {
           .run();
       }
       this.#db.delete(brainSent).where(eq(brainSent.person, person.id)).run();
-      this.#forgetOpinionsOf(person.id);
+      this.#opinions.forget(person.id);
     }
     if (counts) {
       this.#db
@@ -12716,12 +10744,12 @@ export class Onboarding extends CoreObject {
    */
   #erase(person: string, at: string): string[] {
     // The deck may hold what they told: put together again without them.
-    this.#forgetDeck();
+    this.#deck.forget();
     const forgetting = this.#queueSpokenOf(person);
     this.#forgetMapOf(person);
     this.#invalidateTeamChecks(person);
     this.#forgetDrawings(person, at);
-    this.#forgetOpinionsOf(person);
+    this.#opinions.forget(person);
     this.#db.delete(interviews).where(eq(interviews.person, person)).run();
     this.#db
       .delete(interviewStates)
@@ -12741,7 +10769,7 @@ export class Onboarding extends CoreObject {
       .run();
     this.#db.delete(approvals).where(eq(approvals.person, person)).run();
     this.#db.delete(readbacks).where(eq(readbacks.person, person)).run();
-    this.#forgetReview(person);
+    this.#reviews.forget(person);
     // A roster fix still to make from what they agreed to rests on it, and
     // goes with it, its tries too. A referral names nobody else: whom it
     // names is worked out from the roster only as it is made (`#referOne`).
@@ -12853,7 +10881,7 @@ export class Onboarding extends CoreObject {
         )
         .run();
       // A deck may hold what was drawn from them while they counted.
-      this.#forgetDeck();
+      this.#deck.forget();
     }
     const forgetting =
       erasing.lines > 0 || erasing.dropped.length > 0
@@ -12862,7 +10890,7 @@ export class Onboarding extends CoreObject {
     if (erasing.lines > 0) {
       this.#noted(person, "interview.line_removed", now);
       // A review was read from the line too: written again without it.
-      this.#forgetReview(person);
+      this.#reviews.forget(person);
     }
     return forgetting;
   }

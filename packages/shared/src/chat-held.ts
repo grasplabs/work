@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { HeldOutcome, HeldCall } from "./connect.ts";
+import type { HeldOutcome, HeldCall } from "./held-actions.ts";
 import { heldEditsSchema } from "./held-edits.ts";
 import { sha256Schema } from "./ids.ts";
 

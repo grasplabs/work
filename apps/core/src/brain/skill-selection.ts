@@ -11,7 +11,7 @@ import type {
 } from "@grasp-os/brain/skill-needs";
 import { bestSkills } from "@grasp-os/brain/skills";
 import { brainCatalog } from "@grasp-os/runtime/brain";
-import { skillProviderSchema } from "@grasp-os/shared/connect";
+import { skillProviderSchema } from "@grasp-os/shared/connectors";
 import type { HomeSoul } from "@grasp-os/shared/home-preferences";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { errorFields, log } from "@grasp-os/shared/log";

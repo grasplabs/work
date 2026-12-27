@@ -437,7 +437,7 @@ export const kickoff = sqliteTable(
 
 /**
  * Documents the company's admin shared (onboarding/documents.ts), by their
- * file's upload in the Brain (brain-uploads.ts): Stephen's reading of each
+ * file's upload in the Brain (brain/uploads.ts): Stephen's reading of each
  * (JSON, `DocumentReading`). The file itself is the Brain's.
  */
 export const documents = sqliteTable("documents", {
@@ -931,7 +931,7 @@ export const opinionCandidates = sqliteTable(
  * (`team:<id>`, a team's candidates; `merge`, the company's merge), so an
  * input that didn't change asks no model again. A hash over people's
  * lines and ids: it goes whenever what it was taken over loses one of
- * them (the store's `#forgetOpinionsOf`), and all of it once the company
+ * them (`OnboardingOpinions.forget`), and all of it once the company
  * can have no opinions.
  */
 export const opinionInputs = sqliteTable("opinion_inputs", {

@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
-import { catalogLogoUrl } from "@grasp-os/shared/connect";
-import type { CatalogEntry, CatalogSource } from "@grasp-os/shared/connect";
+import { catalogLogoUrl } from "@grasp-os/shared/connector-catalog";
+import type {
+  CatalogEntry,
+  CatalogSource,
+} from "@grasp-os/shared/connector-catalog";
 import type {
   DiagramScope,
   DiagramTask,
@@ -17,7 +20,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { logoOf } from "../../connections/saved-logos.ts";
-import { firstPathOf } from "../workflow-edit.ts";
+import { firstPathOf } from "../choice-paths.ts";
 import { layoutOf, END_ID, START_ID } from "./canvas-layout.ts";
 import { useUnderFlow } from "./panel-place.ts";
 import { catalogOf } from "./step-app.tsx";

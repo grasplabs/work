@@ -71,11 +71,11 @@ import {
   fixturesSchema,
 } from "@grasp-os/runtime/connector/fixtures";
 import type { Fixtures } from "@grasp-os/runtime/connector/fixtures";
+import { ownEventTypes } from "@grasp-os/shared/connector-events";
 import {
   clientConnectorIdSchema,
-  ownEventTypes,
   urlConnectorIdSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import { canonicalText } from "@grasp-os/shared/json";
 import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { isolateBase } from "@grasp-os/shared/runtime";
@@ -85,14 +85,14 @@ import { build, defaultClientConditions } from "vite-plus";
 import type { Plugin, Rolldown } from "vite-plus";
 import { z } from "zod";
 
-import { typesDeclaredBy } from "./src/declared-types.ts";
-import { publicDomainOf } from "./src/logo-domain.ts";
+import { typesDeclaredBy } from "./src/events/declared-types.ts";
+import { publicDomainOf } from "./src/logos/logo-domain.ts";
 import {
   callTimeoutMs,
   McpError,
   mcpServer,
   nativeResponseBytes,
-} from "./src/mcp.ts";
+} from "./src/mcp/mcp.ts";
 
 const root = import.meta.dirname;
 const checkout = path.resolve(root, "../..");
@@ -144,7 +144,7 @@ export const connectorEntries = (directory = packages): string[] => {
 
 /**
  * The spec a connector declares, from the file beside its entry
- * (`openapi.yaml` or `openapi.json`, as scripts/connector-openapi.ts writes
+ * (`openapi.yaml` or `openapi.json`, as scripts/connectors/connector-openapi.ts writes
  * it), which must be the text its tools were generated from.
  */
 const specBeside = async (
@@ -170,7 +170,7 @@ const specBeside = async (
 
 /**
  * The vendor's operation names for a connector's routes, from the file
- * beside its entry (`operations.json`), as scripts/connector-operations.ts
+ * beside its entry (`operations.json`), as scripts/connectors/connector-operations.ts
  * derives it from the vendor's documents at `sources`, if it has one.
  */
 const operationNamesBeside = (entry: string): OperationNames | undefined => {
@@ -501,7 +501,7 @@ const textUpTo = async (
  * What connector `code` says of itself, as its server answers it in an
  * isolate that reaches nothing (`isolateOptions`), unchecked: its manifest
  * (`manifestMethod`), as connect reads one from code in an isolate
- * (connectors.ts `manifestIn`), and what it declares besides
+ * (connectors/connectors.ts `manifestIn`), and what it declares besides
  * (`declarationMethod`), undefined if it declares nothing. Whatever its
  * code does as it loads reaches nothing of the build's or CI's, and code
  * that throws as it loads, I/O at the top level included, which workerd
@@ -681,7 +681,7 @@ export const bundleIsolate = async (
 
 /** The shared GET runner may load only platform code, all at build time. */
 const buildHttpRunner = async (): Promise<string> => {
-  const entry = path.join(root, "src/http-runner.ts");
+  const entry = path.join(root, "src/calls/http-runner.ts");
   const chunk = await bundleIsolate(entry);
   checkIsolateModules([chunk]);
   if (importsAsItRuns(chunk.code)) {

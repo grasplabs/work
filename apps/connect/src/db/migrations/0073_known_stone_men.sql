@@ -1,0 +1,2 @@
+ALTER TABLE `connector_events` ADD `source_id` text GENERATED ALWAYS AS (key ->> '$[0]') VIRTUAL;--> statement-breakpoint
+CREATE INDEX `connector_events_source_idx` ON `connector_events` (`source_id`);

@@ -21,7 +21,7 @@ import { connectErrors } from "@grasp-os/shared/connect";
 import type {
   HeldOutcome as ConnectOutcome,
   HeldCall,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/held-actions";
 
 import { heldCallOf, heldReadOf } from "./agent-connections.ts";
 import type { HeldRead } from "./agent-connections.ts";
@@ -209,7 +209,7 @@ const unreadAnswer = (
     return { answer: declined(id, action, told) };
   }
   // Dropped before it went out (its connection disconnected, its tool
-  // taken away), as connect says why (pending.ts `declinedAs`): only one
+  // taken away), as connect says why (calls/pending.ts `declinedAs`): only one
   // that ran failed as `connect.action_failed`.
   if (
     state === "failed" &&

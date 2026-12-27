@@ -47,7 +47,7 @@ const SendAsList = v.object({
  * confirms it again: from the renewal's ID token, which Google returns
  * from a refresh, or else Google's userinfo endpoint.
  *
- * Asked by class (connect's provider-rights.ts):
+ * Asked by class (connect's credentials/provider-rights.ts):
  * - Always: the sign-in, and the groups the account is in, which core
  *   counts the person in a copied reader list's group by.
  * - Read own: reading their mailbox, their own primary calendar

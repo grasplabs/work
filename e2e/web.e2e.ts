@@ -63,11 +63,11 @@ test("lets an admin rename the workspace and set its time zone, and shows them t
   await signInTo(context, admin);
   await page.goto("/settings/workspace");
   // The organization's card names it, and its pencil renames it.
-  const card = page.getByRole("region", { name: "Organization", exact: true });
+  const card = page.getByRole("region", { name: "Company", exact: true });
   const heading = card.getByRole("heading");
   const zone = page.getByRole("combobox", { name: "Time zone" });
   const before = (await heading.textContent()) ?? "";
-  const dialog = page.getByRole("dialog", { name: "Organization name" });
+  const dialog = page.getByRole("dialog", { name: "Company name" });
   const renamed = `Acme ${crypto.randomUUID().slice(0, 6)}`;
   const rename = async (to: string): Promise<void> => {
     await card.getByRole("button", { name: "Edit the name" }).click();
@@ -89,7 +89,7 @@ test("lets an admin rename the workspace and set its time zone, and shows them t
   await signInTo(other, member);
   await theirs.goto("/settings/workspace");
   const their = theirs.getByRole("region", {
-    name: "Organization",
+    name: "Company",
     exact: true,
   });
   await expect(their.getByRole("heading")).toHaveText(renamed);

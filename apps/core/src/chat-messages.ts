@@ -38,8 +38,8 @@ import {
   scriptDescription,
 } from "@grasp-os/shared/chat-tools";
 import type { ChatCode, ChatToolCall } from "@grasp-os/shared/chat-tools";
-import { chatConnectionProposalSchema } from "@grasp-os/shared/connect";
-import type { ChatConnectionProposal } from "@grasp-os/shared/connect";
+import { chatConnectionProposalSchema } from "@grasp-os/shared/connector-catalog";
+import type { ChatConnectionProposal } from "@grasp-os/shared/connector-catalog";
 import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import type { RoutineAnswer } from "@grasp-os/shared/routines";
 import {

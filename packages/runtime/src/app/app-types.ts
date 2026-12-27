@@ -7,17 +7,17 @@ import type {
   FilesBinding,
   LinksBinding,
   WorkflowBinding,
-} from "./binding-types.ts";
-import type { Binding } from "./ctx-workflows.ts";
-import type { Migration, MigrationManifest } from "./migration.ts";
-import type { SchemaAnswer } from "./schema-answer.ts";
-import type { SchemaManifest } from "./schema-manifest.ts";
-import type { SchemaDefinition } from "./schema-types.ts";
+} from "./bindings/binding-types.ts";
 import type {
   AnyFunction,
   FunctionKind,
   Visibility,
-} from "./server-function.ts";
+} from "./functions/server-function.ts";
+import type { Migration, MigrationManifest } from "./migration.ts";
+import type { SchemaAnswer } from "./schema/schema-answer.ts";
+import type { SchemaManifest } from "./schema/schema-manifest.ts";
+import type { SchemaDefinition } from "./schema/schema-types.ts";
+import type { Binding } from "./workflows/ctx-workflows.ts";
 
 /**
  * An App's server modules, by their path under `server/` without `.ts`

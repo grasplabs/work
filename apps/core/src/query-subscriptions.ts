@@ -814,7 +814,6 @@ const allHaveLatest = (evaluation: Evaluation): boolean =>
         listener.sent >= (evaluation.latest?.seq ?? 0))
   );
 
-/** One connection's live queries. */
 /**
  * A callback of an App's that isn't a live query, as the connection looks
  * at it again (`QuerySubscriptions.follow`): `look` checks its access now,
@@ -828,6 +827,7 @@ interface Look {
   readonly versioned?: () => Promise<void>;
 }
 
+/** One connection's live queries. */
 export class QuerySubscriptions<By extends Reader = Identity> {
   readonly #env: Env;
   readonly #reads: LiveReads<By>;

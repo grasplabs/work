@@ -115,7 +115,7 @@ describe("the model and effort a question names", () => {
     ).toMatchObject({ model: opus, effort: "medium" });
   });
 
-  it("keeps Personal AI and Organization AI selections distinct even for the same model ID", () => {
+  it("keeps Personal AI and the company's AI selections distinct even for the same model ID", () => {
     const groups = { personal: [opus], organization: [opus, small] };
     expect(resolveChoice([opus], efforts, {}, groups)).toStrictEqual({
       model: opus,

@@ -2,7 +2,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { PostableCard } from "chat";
 import { z } from "zod";

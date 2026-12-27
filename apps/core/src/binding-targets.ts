@@ -6,7 +6,7 @@ import type {
   BindingTarget,
 } from "@grasp-os/shared/binding-approvals";
 import { connectErrors } from "@grasp-os/shared/connect";
-import type { ConnectorContract } from "@grasp-os/shared/connect";
+import type { ConnectorContract } from "@grasp-os/shared/connector-contracts";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
@@ -14,8 +14,8 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { organizationId } from "./auth/auth.ts";
 import { membersAmong, nameableRoleOf } from "./auth/identity.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
 import { eventSources, permissions, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";

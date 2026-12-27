@@ -28,7 +28,7 @@
  */
 import { SlackAdapter } from "@chat-adapter/slack";
 import { platformNameSchema } from "@grasp-os/shared/channel-accounts";
-import { channelCredentialPlaceholder } from "@grasp-os/shared/connect";
+import { channelCredentialPlaceholder } from "@grasp-os/shared/channel-requests";
 import { fromHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import type { Logger } from "chat";

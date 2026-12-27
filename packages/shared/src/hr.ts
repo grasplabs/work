@@ -16,7 +16,7 @@ import { connectionIdSchema } from "./ids.ts";
 // HiBob is the first platform: its people come in one request, with each
 // person's department and supervisor, so a read is one call however large
 // the company is. Another platform is one more provider here, in connect's
-// providers.ts and in connect's hr.ts.
+// credentials/providers.ts and in connect's directory/hr.ts.
 
 /** The HR platforms Grasp reads, by the name the onboarding shows. */
 export const hrPlatformSchema = z.enum(["hibob"]);

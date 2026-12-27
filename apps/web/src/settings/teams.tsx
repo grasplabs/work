@@ -461,7 +461,7 @@ const TeamsList = ({
             <AlertDialogHeader>
               <AlertDialogTitle>{t`Delete ${name}?`}</AlertDialogTitle>
               <AlertDialogDescription>
-                {t`What is shared with this team stops being shared with its members through it, and the workflows it owns no longer have a team. Its members stay in the organization.`}
+                {t`What is shared with this team stops being shared with its members through it, and the workflows it owns no longer have a team. Its members stay in the company.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             {/* Why core refused it, where the person is: the staff list's, or that only admins change teams. */}

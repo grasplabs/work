@@ -40,7 +40,8 @@ import type {
   ChatPlan,
   ChatPlanApproval,
 } from "@grasp-os/shared/chat-plans";
-import { sealChatSecretSchema, wasTaken } from "@grasp-os/shared/connect";
+import { wasTaken } from "@grasp-os/shared/connect";
+import { sealChatSecretSchema } from "@grasp-os/shared/connections";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { chatIdSchema } from "@grasp-os/shared/ids";
@@ -73,7 +74,7 @@ import {
 import { builtSubject } from "./chat-subjects.ts";
 import { mayChatWith } from "./chat-teammate.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
-import { personOf } from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
 import { chatModelSettings, modelSettings, modelEffortsOf } from "./models.ts";

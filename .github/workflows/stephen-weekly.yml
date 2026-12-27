@@ -70,7 +70,7 @@ jobs:
           STEPHEN_MODEL_KEY: ${{ env.STEPHEN_EVAL_MODEL_KEY }}
       - name: Report the numbers
         if: always()
-        run: node scripts/stephen-eval.ts report stephen-eval.log > stephen-eval.md
+        run: node scripts/evals/stephen-eval.ts report stephen-eval.log > stephen-eval.md
       - name: Post the numbers on the eval's issue
         if: always() && env.STEPHEN_EVAL_ISSUE != ''
         run: |

@@ -10,7 +10,7 @@
  */
 import { usualHostProviders } from "@grasp-os/shared/ai-providers";
 import {
-  clientDomain,
+  configuredClientDomain,
   ClientDomainUnsetError,
 } from "@grasp-os/shared/deployer/client-domain";
 import {
@@ -19,7 +19,7 @@ import {
 } from "@grasp-os/shared/deployer/secrets-store";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
-  clientDomain as stageDomain,
+  clientDomain,
   clientsNamespace,
   stageNamed,
 } from "@grasp-os/shared/names";
@@ -54,9 +54,9 @@ type PlatformKeySecret = (typeof platformKeySecrets)[number];
 /**
  * The onboarding's own OAuth apps at Google and Microsoft, the directory's
  * for its staff import and the documents' for picking files in Drive and
- * SharePoint (connect's src/providers.ts): their ids too, so both halves
- * of an app come from one place. Connect goes without each, refusing only
- * the connection that needs it, so a deploy never waits on one.
+ * SharePoint (connect's src/credentials/providers.ts): their ids too, so both
+ * halves of an app come from one place. Connect goes without each, refusing
+ * only the connection that needs it, so a deploy never waits on one.
  */
 const onboardingAppSecrets = [
   "GOOGLE_DIRECTORY_CLIENT_ID",
@@ -72,7 +72,7 @@ type OnboardingAppSecret = (typeof onboardingAppSecrets)[number];
 
 /**
  * Grasp's logo.dev secret key: the logos of connectors made from a URL
- * (connect's src/logo-dev.ts). Without it, connectors show
+ * (connect's src/logos/logo-dev.ts). Without it, connectors show
  * their first letter. A deploy never waits on it.
  */
 const logoDevSecret = "LOGO_DEV_SECRET_KEY";
@@ -101,16 +101,16 @@ type SharedSecret =
  * built-in that signs in with Grasp's app (`registration: "grasp"`), as
  * `connector:<name>`: one secret for them all, so a new app is an entry
  * in the store, never a change here or in connect (connect's
- * src/providers.ts and src/connector-providers.ts). A `connector:<name>`
- * entry may also name `install`, the https address where an owner at the
- * vendor installs Grasp's app there (`{"id", "secret", "install"}`),
- * which each stage's store holds for its own app. A connect from before
- * it was read refuses an entry that names it, leaving that app unset: it
+ * src/credentials/providers.ts and src/mcp/server-providers.ts). A
+ * `connector:<name>` entry may also name `install`, the https address where an
+ * owner at the vendor installs Grasp's app there (`{"id", "secret",
+ * "install"}`), which each stage's store holds for its own app. A connect from
+ * before it was read refuses an entry that names it, leaving that app unset: it
  * goes into a stage's store only once every client of the stage runs a
  * release that reads it.
  *
  * Grasp's AI provider keys go to connect alone, which makes every
- * provider call (connect's src/model-transport.ts): never to core, which
+ * provider call (connect's src/ai/model-transport.ts): never to core, which
  * holds no key, and never into the deployer's database. And only ever to
  * Grasp Cloud: a deploy runs only in the stage's Workers for Platforms
  * destination, which the admin's own deployer reaches. On-prem never
@@ -156,7 +156,7 @@ const notInStore = /not found/iu;
 /**
  * Optional secret `name`'s value, or undefined while the store has none:
  * not there at all, or empty, or left unbound because the store didn't
- * have it at deploy time (scripts/wrangler-deploy.ts). A read that failed
+ * have it at deploy time (scripts/deploy/wrangler-deploy.ts). A read that failed
  * any other way stops the caller as a missing required secret does, so a
  * store that answered badly once is never taken for one without it.
  */
@@ -309,13 +309,14 @@ export const oauthRelayOf = (env: {
   CLIENT_DOMAIN?: string;
 }): Stage | undefined => {
   const stage = stageNamed(env.STAGE);
-  return stage !== undefined && env.CLIENT_DOMAIN?.trim() === stageDomain(stage)
+  return stage !== undefined &&
+    env.CLIENT_DOMAIN?.trim() === clientDomain(stage)
     ? stage
     : undefined;
 };
 
 export const deployContext = async (env: Env): Promise<DeployContext> => {
-  const domain = clientDomain(env);
+  const domain = configuredClientDomain(env);
   if (domain === null) {
     throw new ClientDomainUnsetError();
   }
@@ -333,7 +334,7 @@ export const deployContext = async (env: Env): Promise<DeployContext> => {
     router: {
       hosts: env.ROUTER_HOSTS,
       domain,
-      dispatcher: env.DISPATCHER,
+      dispatcher: env.CLIENT_DISPATCHER,
       ...(stage === undefined ? {} : { namespace: clientsNamespace(stage) }),
       ...(relay === undefined ? {} : { oauthRelay: relay }),
     },

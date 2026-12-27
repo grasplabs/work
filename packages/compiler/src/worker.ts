@@ -538,7 +538,7 @@ const kitModulesFor = (imported: Iterable<string>, preview = false): string[] =>
   preview
     ? closureOf(
         // The preview runtime loads the page runtime by name, once
-        // React Fast Refresh is in (runtime/src/app/preview-runtime.ts).
+        // React Fast Refresh is in (runtime/src/app/page/preview-runtime.ts).
         [
           ...imported,
           kitModuleName(previewRuntime),

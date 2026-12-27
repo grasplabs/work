@@ -49,8 +49,8 @@ export interface PageOf {
 }
 
 /**
- * Whether App `app` may answer, through its release at `version`, a
- * decision of a run of workflow `workflowId`, whichever version: as the
+ * Whether App `app` may answer, through its release version `release`, a
+ * decision of a run of workflow `workflowId`, whichever version runs: as the
  * reference's inbox lists it (workflow-reference-queries.ts), the workflow
  * the release's seal binds for one of its aliases, while the App's binding
  * of that alias still names it.
@@ -59,11 +59,11 @@ const answersThrough = async (
   env: Env,
   app: AppId,
   release: number,
-  run: { workflowId: string; version: number }
+  workflowId: string
 ): Promise<boolean> => {
   const sealed = await loadRelease(env, app, release);
   const aliases = declaredWorkflows(sealed.app, sealed.workflows)
-    .filter(({ workflowId }) => workflowId === run.workflowId)
+    .filter((declared) => declared.workflowId === workflowId)
     .map(({ alias }) => alias);
   if (aliases.length === 0) {
     return false;
@@ -75,7 +75,7 @@ const answersThrough = async (
       and(
         eq(appWorkflowBindings.appId, app),
         eq(appWorkflowBindings.status, "active"),
-        eq(appWorkflowBindings.workflowResourceId, run.workflowId),
+        eq(appWorkflowBindings.workflowResourceId, workflowId),
         inArray(appWorkflowBindings.alias, aliases)
       )
     )
@@ -90,8 +90,8 @@ const answersThrough = async (
  *
  * A run's decision is the App's to answer only while:
  * - the App started its run (its start receipt names the App);
- * - the frame's release pins the run's workflow version for an alias the
- *   App's binding still names it under, as the inbox lists it.
+ * - the frame's release binds the run's workflow, at whichever version, for
+ *   an alias the App's binding still names it under (`answersThrough`).
  * Who may answer, until when, against
  * which context and with which confirmation is the decision service's
  * (`answerDecision`), as on the decision's own page.
@@ -119,7 +119,6 @@ const appDecision = async (
           .select({
             id: workflowDecisions.id,
             workflowId: workflowResourceRuns.workflowResourceId,
-            version: workflowResourceRuns.version,
           })
           .from(workflowDecisions)
           .innerJoin(
@@ -143,7 +142,7 @@ const appDecision = async (
   if (
     release === undefined ||
     independent === undefined ||
-    !(await answersThrough(env, app, release, independent))
+    !(await answersThrough(env, app, release, independent.workflowId))
   ) {
     throw decisionErrors.create("decision.not_found");
   }

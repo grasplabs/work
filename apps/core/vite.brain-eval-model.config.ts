@@ -3,7 +3,7 @@ import { coreProject } from "./vite.config.ts";
 
 // The Brain evaluation against a real model (GRA-1813), on request only:
 // it costs money, so it is in no project the root runs, and CI never runs
-// it. Run it with `vp run brain:eval:model` (scripts/brain-eval-model.ts),
+// it. Run it with `vp run brain:eval:model` (scripts/evals/brain-eval-model.ts),
 // which says first what it would do and cost, and runs this project only
 // with a key and a budget. The model is `BRAIN_MODEL`, as the gateway
 // names it, the one the run's organization chooses, reached through core's

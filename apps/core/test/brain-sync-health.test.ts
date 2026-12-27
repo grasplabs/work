@@ -22,7 +22,10 @@ import {
 } from "vite-plus/test";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { connectStatesWithinMs, syncForStaff } from "../src/brain/sync.ts";
+import {
+  connectStatesWithinMs,
+  syncForStaff,
+} from "../src/brain/sync/staff-view.ts";
 import {
   noticesPerBatch,
   noticeSources,
@@ -56,12 +59,11 @@ mockIdpWith(idp);
 
 // A connector's declared sync (the SharePoint libraries an admin picks on
 // a shared Microsoft 365 connection), which connect reads, as Grasp's
-// staff see it in Brain health (src/brain/sync.ts `syncForStaff`, merged
-// with connect's `brainSyncStates`), and who is told when connect stops
-// reading it (src/connector-source-notices.ts). Through core's RPC and
-// clock, the admin's signed read, the real connect and the Microsoft 365
-// connector, with Graph mocked at its host
-// (test/sharepoint-libraries-fake.ts).
+// staff see it in Brain health (src/brain/sync/staff-view.ts `syncForStaff`,
+// merged with connect's `brainSyncStates`), and who is told when connect stops
+// reading it (src/connector-source-notices.ts). Through core's RPC and clock,
+// the admin's signed read, the real connect and the Microsoft 365 connector,
+// with Graph mocked at its host (test/sharepoint-libraries-fake.ts).
 //
 // The ways it can fail, each held here:
 //
@@ -107,7 +109,8 @@ const staffEmail = "grace.hopper@grasp.test";
 
 /**
  * The run whose failed read tells a declared sync's people, its failures
- * in a row reaching connect's bound (event-polling.ts `syncFailedLimit`).
+ * in a row reaching connect's bound (events/event-polling.ts
+ * `syncFailedLimit`).
  */
 const toldBy = 48;
 
@@ -261,7 +264,10 @@ const connectionAtConnect = async ({
   return id;
 };
 
-/** Connect's record that it stopped reading a source of the Brain's on `connectionId`, as event-polling.ts writes it. */
+/**
+ * Connect's record that it stopped reading a source of the Brain's on
+ * `connectionId`, as events/event-polling.ts writes it.
+ */
 const brainStop = (connectionId: string, resource: string) =>
   createAuditEvent(
     {
@@ -435,7 +441,7 @@ describe("a connector's declared sync in Brain health, and who is told when it s
       await runOnce(library.connectionId);
       const failing = await readReport();
       // Its access ran out, and the provider refuses to renew it: connect
-      // finds so as it reads (tokens.ts `markDead`).
+      // finds so as it reads (credentials/tokens.ts `markDead`).
       await connectDb()
         .prepare(
           "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
@@ -575,7 +581,7 @@ describe("a connector's declared sync in Brain health, and who is told when it s
       const library = await pickedLibrary();
       await settle(library.connectionId);
       // Its drive deleted: every read refused, run after run, until connect
-      // reads it only daily and says so, at its bound (event-polling.ts
+      // reads it only daily and says so, at its bound (events/event-polling.ts
       // `syncFailedLimit`, some two days of tries); then a few runs more,
       // each read refused again, and every drain handing it over again.
       await failsWith(library, { status: 404, message: vendorSays });

@@ -109,7 +109,7 @@ export const MAX_MANIFEST_BYTES = 1_900_000;
 export const MAX_BLOBS_PER_RELEASE = 6000;
 
 /** A binding's name, as wrangler.jsonc and the Workers API take it. */
-export const bindingNameSchema = z.string().regex(/^[A-Z][A-Z0-9_]*$/u);
+export const workerBindingNameSchema = z.string().regex(/^[A-Z][A-Z0-9_]*$/u);
 
 /** Worker observability settings that mean the same in every account. */
 export const observabilitySchema = z.strictObject({
@@ -214,7 +214,7 @@ const workerEntrySchema = z.strictObject({
   /** Script-upload API bindings, account-specific values as placeholders. */
   bindings: z.array(
     z
-      .looseObject({ type: z.string(), name: bindingNameSchema })
+      .looseObject({ type: z.string(), name: workerBindingNameSchema })
       // A Workflow is created by its name in the account.
       .refine(
         (binding) =>
@@ -226,7 +226,7 @@ const workerEntrySchema = z.strictObject({
   /** Each D1 database: created by name, migrated in order before deploying. */
   d1Databases: z.array(
     z.strictObject({
-      binding: bindingNameSchema,
+      binding: workerBindingNameSchema,
       databaseName: workerNameSchema,
       migrations: z.array(fileRef),
     })
@@ -235,7 +235,7 @@ const workerEntrySchema = z.strictObject({
   durableObjectMigrations: z.array(z.looseObject({ tag: z.string() })),
   crons: z.array(z.string()),
   /** Secrets that must be set before this Worker can be deployed. */
-  requiredSecrets: z.array(bindingNameSchema),
+  requiredSecrets: z.array(workerBindingNameSchema),
   /** Keep the vars the admin set on the previous version. */
   keepVars: z.boolean(),
   workersDev: z.boolean(),

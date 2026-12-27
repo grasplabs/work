@@ -9,9 +9,8 @@ import {
 import {
   companyToolClassSchema,
   companyToolClasses,
-  toolClasses,
-} from "./connect.ts";
-import type { CompanyToolClass, ToolClass } from "./connect.ts";
+} from "./company-tool-classes.ts";
+import type { CompanyToolClass } from "./company-tool-classes.ts";
 import { fromBase64Url, sha256Hex, toBase64Url } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
@@ -26,6 +25,8 @@ import {
   workContextSchema,
 } from "./permissions.ts";
 import type { Authority } from "./permissions.ts";
+import { toolClasses } from "./tool-classes.ts";
+import type { ToolClass } from "./tool-classes.ts";
 
 // A capability is what lets connect act on a call from core without
 // trusting core's caller: core checks the permission, then signs exactly
@@ -178,8 +179,8 @@ export const capabilityClaimsSchema = z
      * pointed it at for the person it acts for, in lower case (core's
      * shared-mailboxes.ts). Its calls of every native mail tool, Google's
      * and Microsoft's, reach those and the connection's own mailbox, no
-     * other (connect's mailboxes.ts); `[]` is no shared mailbox pointed, its
-     * own mailbox only. An App's or independent workflow's capability
+     * other (connect's calls/mailboxes.ts); `[]` is no shared mailbox pointed,
+     * its own mailbox only. An App's or independent workflow's capability
      * carries none, refused otherwise: the permission it acts under names
      * what it reaches, and connect takes every address in the list as known
      * (its audit event names it in plain).
@@ -197,8 +198,8 @@ export const capabilityClaimsSchema = z
      * whose rights a suite's consent asks for now, for every caller: connect
      * marks a connection for reconnecting at a refusal only when its grant
      * lacks a right of the call's class among these, which connecting again
-     * gives (tokens.ts `markIfGrantLacks`). Only core says it, so no caller
-     * can make a refusal disconnect someone.
+     * gives (credentials/tokens.ts `markIfGrantLacks`). Only core says it, so
+     * no caller can make a refusal disconnect someone.
      */
     classesOn: z.array(companyToolClassSchema).max(companyToolClasses.length),
   })
@@ -487,7 +488,7 @@ export const verifyCapability = async (
   // through a shared connection its person's audience holds (core's
   // ungranted-reads.ts): every side effect of that agent waits for its
   // person to confirm it (`interactive`), and the confirmation is signed
-  // again by core; through a personal connection, connect's call.ts
+  // again by core; through a personal connection, connect's calls/call.ts
   // `connectionFor` refuses it. On their own Home it is what they pressed
   // there themself, through a connection of their own (core's
   // home-calls.ts). Whatever else signed one, connect takes nothing but a
@@ -673,7 +674,7 @@ export const verifyWebIcon = async (
 
 // The model grant: core's capability for one provider request of a model
 // call, which connect makes with a credential it holds (connect's
-// model-transport.ts). Core signs it only once the model gateway decided the
+// ai/model-transport.ts). Core signs it only once the model gateway decided the
 // call (core's models.ts), for exactly that request: the credential (the
 // organization's, Grasp's or a person's exact revision), the provider, host,
 // request's ID and the hash of its body. Made with the same key and scheme as a capability, under a

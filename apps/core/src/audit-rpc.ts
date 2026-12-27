@@ -19,14 +19,14 @@ import type {
   FullVerification,
   ParsedAuditFilter,
 } from "@grasp-os/shared/audit-log";
-import { unknownOutcomeListLimit } from "@grasp-os/shared/connect";
-import type {
-  UnknownOutcomeCursor,
-  UnknownOutcomeListing,
-} from "@grasp-os/shared/connect";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { unknownOutcomeListLimit } from "@grasp-os/shared/unknown-outcomes";
+import type {
+  UnknownOutcomeCursor,
+  UnknownOutcomeListing,
+} from "@grasp-os/shared/unknown-outcomes";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -35,7 +35,7 @@ import type { AuditSearchFilter, SearchRange } from "./audit-log.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { providerIds } from "./auth/config.ts";
 import { identify } from "./auth/identity.ts";
-import { personOf } from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import { accounts } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";

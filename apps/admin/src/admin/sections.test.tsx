@@ -20,7 +20,7 @@ import { orgSections, sectionTo, sectionWords } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
 import { formatDate } from "./words.ts";
 
-// An organization's integrations, workflows and members, and its sections
+// An organization's connectors, workflows and members, and its sections
 // when its core didn't answer or it was offboarded, as the Worker answers
 // them (test/client-admins.test.ts reads them).
 
@@ -62,8 +62,8 @@ const openAt = async (client: GridRow, admin: ClientAdmin | null, path = "") =>
 const openAcme = async (path: string, snapshot: AdminSnapshot) =>
   await openAt(acme, answeredAdmin({ client: acme, snapshot }), path);
 
-/** What an Integrations section says, part by part. */
-const integrationsOf = (root: Element) => {
+/** What a Connectors section says, part by part. */
+const connectorsOf = (root: Element) => {
   const main = root.querySelector("main")?.textContent ?? "";
   const headings = new Set(
     [...root.querySelectorAll("main h2")].map((heading) => heading.textContent)
@@ -184,7 +184,7 @@ const expected = (state: string[]) => ({
   state,
 });
 
-describe("an organization's integrations, workflows and members", () => {
+describe("an organization's connectors, workflows and members", () => {
   beforeAll(loadOrganizationPages, loadMs);
 
   it("says when a company's core couldn't read its connections, with the apps it asked Grasp for", async () => {
@@ -193,7 +193,7 @@ describe("an organization's integrations, workflows and members", () => {
       asked: [{ id: "asked-1", name: "Exact Online", askedAt: daysAgo(2) }],
     });
 
-    expect(integrationsOf(container)).toStrictEqual({
+    expect(connectorsOf(container)).toStrictEqual({
       notRead: true,
       asked: true,
       source: true,
@@ -244,8 +244,8 @@ describe("an organization's integrations, workflows and members", () => {
   };
 
   it("shows what a company connected, and the app a workflow is bound to that isn't connected any more", async () => {
-    const integrations = await openAcme("/connectors", disconnected);
-    const page = integrations.main();
+    const connectors = await openAcme("/connectors", disconnected);
+    const page = connectors.main();
 
     expect({
       drive: page.includes("29 Nov 2026, by Anna de Vries"),

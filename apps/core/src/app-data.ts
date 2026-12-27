@@ -375,7 +375,7 @@ const readPage = async (
 /**
  * The tables of a draft's preview, as the browser lists them, and the
  * newest records of one (`table`, from `cursor`), as `scope` reads them
- * from `store`: the preview's test data (sealed-previews.ts), read the
+ * from `store`: the preview's test data, read the
  * way the App's own data is, its counts and access included. Nothing is
  * recorded of sensitive tables: the store holds test data only.
  */

@@ -2,8 +2,8 @@ import { connectErrors } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { McpTool } from "../src/mcp.ts";
-import { checkResourceScope, hasSideEffect } from "../src/policy.ts";
+import { checkResourceScope, hasSideEffect } from "../src/calls/policy.ts";
+import type { McpTool } from "../src/mcp/mcp.ts";
 
 // What connect takes a tool to be, as pure logic: a tool as it is
 // declared to connect.

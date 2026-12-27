@@ -59,7 +59,7 @@ const rolloutOf = (client: ClientSummary["client"]): OrgNeed[] =>
  * full: what its own platform needs, then what its core's view says. Home
  * and the open organization's level of the sidebar list it.
  */
-export const needsOf = ({ admin, view }: Organization): OrgNeed[] => [
+export const orgNeedsOf = ({ admin, view }: Organization): OrgNeed[] => [
   ...rolloutOf(admin.client),
   ...(view === null
     ? []

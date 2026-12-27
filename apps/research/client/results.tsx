@@ -15,15 +15,15 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
+import { GraspLogo } from "@grasp-os/web/connections/brand-logos";
+import { ErrorText } from "@grasp-os/web/error-text";
+import { formatDate, formatList, formatNumber } from "@grasp-os/web/format";
+import { useInterviewWords } from "@grasp-os/web/interview/words";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { GraspLogo } from "../../web/src/connections/brand-logos.ts";
-import { ErrorText } from "../../web/src/error-text.tsx";
-import { formatDate, formatList, formatNumber } from "../../web/src/format.ts";
-import { useInterviewWords } from "../../web/src/interview/words.ts";
 import { useLoaded } from "./loaded.ts";
 import { interviewPath } from "./routes.ts";
 import { siteName } from "./site.tsx";

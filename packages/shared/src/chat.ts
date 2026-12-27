@@ -28,8 +28,9 @@ import type {
 } from "./chat-plans.ts";
 import type { ChatDocumentWritten, ChatSteps } from "./chat-task.ts";
 import type { ChatCode, ChatToolCall, ChatToolEvent } from "./chat-tools.ts";
-import type { ChatConnectionProposal, PendingAction } from "./connect.ts";
+import type { ChatConnectionProposal } from "./connector-catalog.ts";
 import type { DependencyRequest } from "./dependencies.ts";
+import type { PendingAction } from "./held-actions.ts";
 import type { HeldStart } from "./held-starts.ts";
 import type {
   ModelErrorCode,
@@ -864,9 +865,9 @@ export interface ChatQuestion {
   /** One of `ChatsApi.offered()`'s models. */
   model: string;
   /**
-   * Explicit payer when a person with Personal AI enabled picks a Personal
-   * or Organization model directly in chat. Omitted defaults to Personal AI
-   * when active, otherwise Organization AI. Never falls back across payers.
+   * Explicit payer when a person with Personal AI enabled picks a model
+   * of their own or the company's in chat. Omitted defaults to Personal AI
+   * when active, otherwise the company's AI. Never falls back across payers.
    */
   credential?: ChatQuestionCredential;
   /**

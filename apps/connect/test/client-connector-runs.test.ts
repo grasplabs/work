@@ -1,7 +1,5 @@
-import type {
-  CompanyToolClass,
-  ConnectionPerson,
-} from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -31,11 +29,11 @@ import { claimedAgo, outputOf, retryable } from "./tool-calls.ts";
 import type { Connection, Extra } from "./tool-calls.ts";
 
 // A client's connector, run once an admin approved its version
-// (src/connector-lookup.ts): its connections' tools run as a release
+// (src/connectors/connector-lookup.ts): its connections' tools run as a release
 // connector's do, in a fresh isolate with an empty env, the same limits
 // and the same egress, from its live version alone. It passes the
 // contract a release's connector does (connector-code-contract.ts), and
-// these attacks, from the threat model in src/client-connectors.ts:
+// these attacks, from the threat model in src/connectors/client-connectors.ts:
 // - code that reaches a host it doesn't declare: the contract's;
 // - an approved version's code swapped under its approval: refused, as
 //   its hash isn't the one approved;
@@ -48,9 +46,9 @@ import type { Connection, Extra } from "./tool-calls.ts";
 // - globals or the Cache API kept from one load to the next: the
 //   contract's, tested here as a client's code runs;
 // - a call that floods its vendor or spins: the same isolate limits as a
-//   release's connector (connector-isolate.ts), which only Cloudflare
-//   enforces, so nothing runs elsewhere (the last test); plain workerd
-//   enforces neither its CPU time nor its subrequests, so neither is
+//   release's connector (connectors/connector-isolate.ts), which only
+//   Cloudflare enforces, so nothing runs elsewhere (the last test); plain
+//   workerd enforces neither its CPU time nor its subrequests, so neither is
 //   tested here;
 // - a stored manifest v1 no longer allows: refused as it is read;
 // - a GET plan that no longer matches its contract: refused before any

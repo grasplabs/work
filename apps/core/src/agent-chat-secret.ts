@@ -6,12 +6,14 @@ import {
   chatSecretRequestSchema,
 } from "@grasp-os/shared/chat-asks";
 import type { ChatSecretInput } from "@grasp-os/shared/chat-asks";
-import { canConnect, connectionErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
 import { z } from "zod";
 
 import type { AgentScope } from "./agent-scope.ts";
 import { resultLimits } from "./code-mode.ts";
-import { catalogEntries, memberOf } from "./connections.ts";
+import { memberOf } from "./connection-person.ts";
+import { catalogEntries } from "./offered-connections.ts";
 import {
   classesOnIn,
   readToolClasses,

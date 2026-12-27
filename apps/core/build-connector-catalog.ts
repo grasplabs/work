@@ -28,8 +28,8 @@ import {
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import { connectorCatalogSource } from "@grasp-os/runtime/host";
 import type { CatalogAction } from "@grasp-os/runtime/host";
-import { mailboxOf, toolClassOf } from "@grasp-os/shared/connect";
-import type { ToolClass } from "@grasp-os/shared/connect";
+import { mailboxOf, toolClassOf } from "@grasp-os/shared/tool-classes";
+import type { ToolClass } from "@grasp-os/shared/tool-classes";
 
 import { connectorEntries, connectorManifests } from "../connect/build.ts";
 
@@ -195,7 +195,7 @@ const mailToolsOf = (
  * The kind of tenant each native connector's sign-in is pinned to
  * (`tenant`, runtime/connector's sign-in.ts), by its provider: core gives
  * it the organization's own tenant of that kind from its sign-in config
- * (connections.ts `tenantOf`). A provider whose sign-in isn't pinned is in
+ * (provider-tenant.ts `tenantOf`). A provider whose sign-in isn't pinned is in
  * none.
  */
 const tenantsOf = (
@@ -317,7 +317,7 @@ ${byKey(mailTools)
 /**
  * Each native connector's declared syncs of the Brain's items, by its
  * provider: their types (\`<connector>/<event>\`). Core reads those it
- * takes (brain/sync.ts \`takesBrainSync\`).
+ * takes (brain/sync/taken.ts \`takesBrainSync\`).
  */
 export const nativeBrainSyncs: Readonly<Record<string, readonly string[]>> = {
 ${listSource(brainSyncs)}
@@ -328,7 +328,7 @@ ${listSource(brainSyncs)}
  * provider: \`guid\`, an Entra tenant ID; \`domain\`, a hosted domain. Its
  * providers are the release's suites (runtime/connector's \`isSuite\`,
  * tool-classes.ts \`isSuiteProvider\`). Core gives their connections the
- * organization's own (connections.ts \`tenantOf\`).
+ * organization's own (provider-tenant.ts \`tenantOf\`).
  */
 export const nativeTenants: Readonly<Record<string, "guid" | "domain">> = {
 ${byKey(tenants)

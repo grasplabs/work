@@ -3,8 +3,8 @@ import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase } from "@grasp-os/shared/runtime";
 import { tracing } from "cloudflare:workers";
 
-import { callWritesNamespace } from "./call-writes.ts";
-import { syncIndexNamespace } from "./sync-index.ts";
+import { callWritesNamespace } from "./calls/call-writes.ts";
+import { syncIndexNamespace } from "./sync/sync-index.ts";
 
 // Connect's half of the admin's provisioning probe (core's
 // src/provision-probe.ts, which asks it over the service binding): whether
@@ -70,7 +70,7 @@ const loader = (env: Env) => async () => {
 };
 
 /**
- * The sync sources' indexes' no-op (sync-index.ts): an object's ID in
+ * The sync sources' indexes' no-op (sync/sync-index.ts): an object's ID in
  * connect's jurisdiction, made but never used, as core asks its own
  * namespaces (core's src/provision-probe.ts). A namespace the deploy didn't
  * bind, or can't restrict to the EU, throws here.
@@ -81,7 +81,7 @@ const syncIndexes = (env: Env) => async () => {
 };
 
 /**
- * The runs' objects' no-op (call-writes.ts), as the sync indexes': a
+ * The runs' objects' no-op (calls/call-writes.ts), as the sync indexes': a
  * namespace that fails here would, unprobed, hold back every write of every
  * call.
  */

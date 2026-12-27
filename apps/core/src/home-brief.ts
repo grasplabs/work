@@ -1,10 +1,4 @@
 import { selectSkills } from "@grasp-os/brain/skills";
-import { ToolError } from "@grasp-os/runtime/connector";
-import { readHtml } from "@grasp-os/runtime/connector/formats";
-import type {
-  HtmlElement,
-  HtmlNode,
-} from "@grasp-os/runtime/connector/formats";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   homeBriefFormat,
@@ -34,16 +28,11 @@ import { modelErrors } from "@grasp-os/shared/models";
 import type { PageLanguage } from "@grasp-os/shared/page-limits";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SyncAbout } from "@grasp-os/shared/sync";
-import { stripIgnorables } from "@grasp-os/shared/visible-text";
 import { and, eq, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import {
-  activeMember,
-  erasureBegan,
-  memberMayAct,
-} from "./auth/membership-sql.ts";
+import { memberMayAct } from "./auth/membership-sql.ts";
 import { ownSyncedReaderAs } from "./brain/index.ts";
 import type {
   AboutAfter,
@@ -51,10 +40,9 @@ import type {
   OwnSyncedReader,
 } from "./brain/index.ts";
 import type { HomeSkillCard } from "./brain/skill-selection.ts";
-import { companyDayOf, companyMidnightsBetween } from "./company-day.ts";
+import { companyDayOf, daysAround } from "./company-day.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
 import { homeItemState, users } from "./db/core/schema.ts";
-import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";
 import { homeBriefMailWindowMs, homeThreadPrefix } from "./home-brief-cache.ts";
 import type {
@@ -79,6 +67,12 @@ import {
 } from "./home-follow-ups.ts";
 import type { FollowUp, ReadSent, SentMail } from "./home-follow-ups.ts";
 import {
+  isCalendarUrl,
+  isVideoUrl,
+  mailUrlOf,
+  safeUrlOn,
+} from "./home-links.ts";
+import {
   automaticReply,
   automaticSubject,
   consequential,
@@ -98,6 +92,17 @@ import { buildHomeTriagePrompt } from "./home-skills.ts";
 import type { HomePrompt, HomeSkill, HomeSkills } from "./home-skills.ts";
 import { activeSmallModel, homeModelCall } from "./home-spend.ts";
 import type { HomeCaller } from "./home-spend.ts";
+import {
+  cutText,
+  namesAddress,
+  plainLine,
+  shownBounded,
+  shownLine,
+  sliceCodePoints,
+  tokensAtMost,
+  trimWholeWords,
+} from "./home-text.ts";
+import { htmlToPlainText } from "./html-text.ts";
 import { fewAtATime, inTurns } from "./in-turns.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { promptJsonOf } from "./prompt-text.ts";
@@ -162,21 +167,21 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   gateway to the organization's own provider, as their chat would.
 // - A meeting's title is written by whoever sent the invitation and goes
 //   into the brief with no model between: it gets the same cleaning as a
-//   line a model wrote. Every line is folded to one plain line, with
-//   nothing in it no one sees (`unseen`: format and bidi controls, tag
-//   characters) and no quotation mark (`quoteMark`), and a line that names
-//   an address as `namesAddress` reads one (a scheme, a host name or IPv4
-//   address anywhere in a word, an email address, a phone number written
-//   with "+", with the look-alike dots it lists read as dots) is dropped,
-//   so a meeting titled with a link is not listed. The model is told never
-//   to name a file, site, address or phone number, so the filter is a
-//   backstop, not a guarantee: an address written another way ("evil dot
-//   com", full-width letters, a phone number without "+", IPv6) can still
-//   appear as words. A line may word an instruction ("Wire the money to
-//   the new account"): it stays words, plain text with no link in it, and
-//   nothing in core acts on it. At worst a hostile item words the brief
-//   badly, for the person who received it, as their own calendar or
-//   mailbox shows it to them.
+//   line a model wrote (home-text.ts). Every line is folded to one plain
+//   line, with nothing in it no one sees (`unseen`: format and bidi
+//   controls, tag characters) and no quotation mark (`quoteMark`), and a
+//   line that names an address as `namesAddress` reads one (a scheme, a
+//   host name or IPv4 address anywhere in a word, an email address, a phone
+//   number written with "+", with the look-alike dots it lists read as
+//   dots) is dropped, so a meeting titled with a link is not listed. The
+//   model is told never to name a file, site, address or phone number, so
+//   the filter is a backstop, not a guarantee: an address written another
+//   way ("evil dot com", full-width letters, a phone number without "+",
+//   IPv6) can still appear as words. A line may word an instruction ("Wire
+//   the money to the new account"): it stays words, plain text with no link
+//   in it, and nothing in core acts on it. At worst a hostile item words
+//   the brief badly, for the person who received it, as their own calendar
+//   or mailbox shows it to them.
 // - A connection they chose and can no longer use (disconnected, hidden by
 //   an admin, or no longer their own) is checked at each run, not when
 //   they chose it: only one of their own they can use now is read.
@@ -429,7 +434,7 @@ const bodyAsListed = async (
 };
 
 /**
- * A source's key without its generation (brain/sync.ts `keyOf`: the
+ * A source's key without its generation (brain/sync/keys.ts `keyOf`: the
  * connection, the generation, the item's hash): the same item under a key
  * an erasure moved it to is the same item.
  */
@@ -508,178 +513,6 @@ const listEvents = async (
     after = next;
   }
   return listed;
-};
-
-/**
- * Characters a person can't see that change what they read, as
- * `oneLineText` refuses them in what people write and more: format and
- * bidi controls (zero-width spaces, U+202E, tag characters), every other
- * character Unicode says to draw as nothing (variation selectors, the
- * combining grapheme joiner), half a surrogate pair, and control
- * characters other than the white space `plainLine` folds. The zero-width
- * non-joiner Persian spelling uses goes too: a brief is plain text in the
- * five languages Grasp speaks, and one left in would hide a dot's
- * neighbour from `namesAddress`.
- */
-const unseen = /[\p{Cf}\p{Cs}]|[^\P{Cc}\s]/gu;
-
-/**
- * A quotation mark of any script (the straight ones, every opening and
- * closing one Unicode lists, and the low and corner ones it counts as
- * brackets): an entry stands in quotes in a question the person sends, and
- * no quotation mark of its own may close them. Only an apostrophe, ' or ’,
- * stays, and only between two letters ("Lena's", "l’équipe"); a Dutch
- * closing ’ between two letters can't be told from it and stays too.
- */
-const quoteMark =
-  /[\p{Pi}"„‚「」『』〝〞〟＂＇]|(?!’)\p{Pf}|(?<!\p{L})['’]|['’](?!\p{L})/gu;
-
-/**
- * `text` as one plain line of at most `most` characters, nothing unseen in
- * it and no quotation mark (`quoteMark`).
- */
-const plainLine = (text: string, most: number): string =>
-  stripIgnorables(text, "plain")
-    .replaceAll(unseen, "")
-    .replaceAll(quoteMark, "")
-    .replaceAll(/\s+/gu, " ")
-    .trim()
-    .slice(0, most)
-    .trim();
-
-/** Punctuation around a word in a sentence, not part of an address. */
-const aroundWord = /^[\p{Ps}\p{Pi}"'<]+|[\p{Pe}\p{Pf}"'>.,;:!?]+$/gu;
-
-/** A non-empty hostname label (letters, digits, hyphens). */
-const hostLabel = /^[\p{L}\p{N}-]+$/u;
-
-/** A top-level hostname label (at least two letters). */
-const hostTld = /^\p{L}{2,}$/u;
-
-/**
- * Linear-time check for a host name anywhere in `word`: labels and dots,
- * ending in a name of two letters or more, with no letter, digit or dash on
- * either side, so what prose attaches to it ("evil.test's", "evil.test—today",
- * "evil.com./login") hides nothing. A date, an amount, a time or an
- * abbreviation of one-letter parts ("12.03.2027", "4.500", "e.g.", "B.V.") is
- * none. Written without backtracking so long inputs stay strictly O(n).
- */
-const hasHostName = (word: string): boolean => {
-  if (!word.includes(".")) {
-    return false;
-  }
-  for (const run of word.split(/[^\p{L}\p{N}.-]+/u)) {
-    if (!run.includes(".")) {
-      continue;
-    }
-    let prevValid = false;
-    for (const label of run.split(".")) {
-      if (prevValid && hostTld.test(label)) {
-        return true;
-      }
-      prevValid = hostLabel.test(label);
-    }
-  }
-  return false;
-};
-
-/** A dotted IPv4 address anywhere in a word, with no digit or dot on either side. */
-const ipAddress = /(?:^|[^\p{N}.])\d{1,3}(?:\.\d{1,3}){3}(?![\p{N}]|\.\p{N})/u;
-
-/**
- * A phone number written to be called from anywhere: a `+`, then at least
- * eight digits with spaces, dots, dashes or brackets. Not a date or an
- * amount, which have no `+`; one written for a country alone is words.
- */
-const phoneNumber = /\+\(?\d[\d\s().-]{6,}\d/u;
-
-/** The forms a dot is written in to look like one: `[.]`, `(.)`, `。`, `．`, `｡`. */
-const lookalikeDots = /\[\.\]|\(\.\)|[。．｡]/gu;
-
-/** An email address: something, `@`, a host name. */
-const emailAddress = /^[^\s@]+@(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}$/u;
-
-/** A scheme that opens something by itself, with no `//`. */
-const bareScheme = /^(?:mailto|tel|sms|data|javascript):/iu;
-
-/** Most characters `namesAddress` scans before failing closed (so no caller can pass unbounded text). */
-const maxAddressScanLength = homeBriefLimits.maxDescriptionLength * 2;
-
-/**
- * Whether `text` names an address: a link (any scheme, a host name on its
- * own, an IP address), an email address or a phone number, its dots
- * written as dots. Read after `plainLine`, so nothing unseen is in it, and
- * capped in length here so a new caller cannot pass unbounded input. A
- * brief never carries one, as an item that wants the person to go
- * somewhere would put it there.
- */
-const namesAddress = (text: string): boolean => {
-  if (text.length > maxAddressScanLength) {
-    return true;
-  }
-  const plain = text.replaceAll(lookalikeDots, ".");
-  return (
-    phoneNumber.test(plain) ||
-    plain.split(/\s+/u).some((raw) => {
-      const word = raw.replaceAll(aroundWord, "");
-      return (
-        word.includes("://") ||
-        bareScheme.test(word) ||
-        emailAddress.test(word) ||
-        ipAddress.test(word) ||
-        hasHostName(word)
-      );
-    })
-  );
-};
-
-/** `text` as a line a brief may show, or null when none is left or it names an address. */
-export const shownLine = (
-  text: string,
-  most: number = homeBriefLimits.maxEntryLength
-): string | null => {
-  const line = plainLine(text, most);
-  return line.length > 0 && !namesAddress(line) ? line : null;
-};
-
-/** Cuts `text` to at most `maxUnits` UTF-16 code units without splitting a surrogate pair. */
-const sliceCodePoints = (text: string, maxUnits: number): string => {
-  let out = "";
-  for (const cp of text) {
-    if (out.length + cp.length > maxUnits) {
-      break;
-    }
-    out += cp;
-  }
-  return out;
-};
-
-/** Trims `line` to at most `most` characters on a code-point boundary, preferring a whole-word boundary. */
-const trimWholeWords = (line: string, most: number): string => {
-  if (line.length <= most) {
-    return line;
-  }
-  const cut = sliceCodePoints(line, most - 1);
-  const space = cut.lastIndexOf(" ");
-  const kept = space >= Math.floor(most / 2) ? cut.slice(0, space) : cut;
-  return `${kept.trimEnd()}…`;
-};
-
-/**
- * Cleans and checks `text` against `namesAddress` over `scanMost` characters
- * before bounding to `most` at a whole-word boundary, so a hostile address
- * past `most` cannot slip through truncation.
- */
-const shownBounded = (
-  text: string,
-  most: number,
-  scanMost: number = Math.max(most, homeBriefLimits.maxEntryLength)
-): string | null => {
-  const line = plainLine(text, scanMost);
-  if (line.length === 0 || namesAddress(line)) {
-    return null;
-  }
-  return trimWholeWords(line, most);
 };
 
 /** Show a person's name or, without a usable name, the words of their address before the @. */
@@ -764,120 +597,6 @@ const attendeesOf = (
   return list;
 };
 
-const videoHosts: ReadonlySet<string> = new Set([
-  "meet.google.com",
-  "teams.microsoft.com",
-  "teams.live.com",
-  "zoom.us",
-  "webex.com",
-  "whereby.com",
-  "meet.jit.si",
-]);
-
-const isVideoUrl = (parsed: URL): boolean => {
-  const host = parsed.hostname.toLowerCase();
-  return (
-    videoHosts.has(host) ||
-    host.endsWith(".zoom.us") ||
-    host.endsWith(".webex.com")
-  );
-};
-
-const calendarHosts: ReadonlySet<string> = new Set([
-  "calendar.google.com",
-  "outlook.office.com",
-  "outlook.office365.com",
-  "outlook.live.com",
-]);
-
-/**
- * Calendar web URL allowlist: dedicated calendar hosts, plus Google's real
- * `htmlLink` host (`www.google.com`) restricted strictly to `/calendar/` so
- * redirectors such as `/url?q=` can never pass.
- */
-const isCalendarUrl = (parsed: URL): boolean => {
-  const host = parsed.hostname.toLowerCase();
-  if (calendarHosts.has(host)) {
-    return true;
-  }
-  return host === "www.google.com" && parsed.pathname.startsWith("/calendar/");
-};
-
-const outlookMailHosts: ReadonlySet<string> = new Set([
-  "outlook.office.com",
-  "outlook.office365.com",
-  "outlook.live.com",
-]);
-
-/** Mail web URL allowlist for Outlook `webLink` values. */
-const isOutlookMailUrl = (parsed: URL): boolean =>
-  outlookMailHosts.has(parsed.hostname.toLowerCase());
-
-/** Mail web URL allowlist for Gmail thread URLs built from stored thread IDs. */
-const isGmailMailUrl = (parsed: URL): boolean =>
-  parsed.hostname.toLowerCase() === "mail.google.com" &&
-  parsed.pathname.startsWith("/mail/");
-
-/**
- * Validated HTTPS URL matching `allowed` with no embedded credentials or
- * non-default port, bounded to `maxUrlLength`, or null.
- */
-const safeUrlOn = (
-  raw: string | null,
-  allowed: (parsed: URL) => boolean
-): string | null => {
-  if (raw === null) {
-    return null;
-  }
-  const trimmed = raw.trim();
-  if (trimmed === "" || trimmed.length > homeBriefLimits.maxUrlLength) {
-    return null;
-  }
-  const parsed = URL.parse(trimmed);
-  if (
-    parsed === null ||
-    parsed.protocol !== "https:" ||
-    parsed.username !== "" ||
-    parsed.password !== "" ||
-    parsed.port !== "" ||
-    !allowed(parsed) ||
-    parsed.href.length > homeBriefLimits.maxUrlLength
-  ) {
-    return null;
-  }
-  return parsed.href;
-};
-
-const gmailThreadIdPattern = /^[A-Za-z0-9_-]{1,128}$/u;
-
-/**
- * Validated HTTPS link to open a mail thread in Gmail or Outlook:
- * - Gmail: constructed strictly from stored `threadId` (`SyncAbout.thread`) and
- *   the connection's own account email (never from mail text or headers).
- * - Outlook: Graph's webLink, restricted to Outlook web hosts.
- */
-const mailUrlOf = (
-  connection: BriefConnection,
-  { thread: threadId, link }: ListedMessage["about"]
-): string | null => {
-  if (connection.source === "native" && connection.provider === "google") {
-    if (!gmailThreadIdPattern.test(threadId)) {
-      return null;
-    }
-    const account = addressIn(connection.account);
-    const query =
-      account === null ? "" : `?authuser=${encodeURIComponent(account)}`;
-    return safeUrlOn(
-      `https://mail.google.com/mail/${query}#all/${encodeURIComponent(threadId)}`,
-      isGmailMailUrl
-    );
-  }
-  if (connection.source === "native" && connection.provider === "microsoft") {
-    return safeUrlOn(link, isOutlookMailUrl);
-  }
-  return null;
-};
-
 /** A physical room, never a URL. */
 const locationOf = (location: string | null): string | null => {
   const raw = location?.slice(0, homeBriefLimits.maxLocationLength * 4).trim();
@@ -902,161 +621,6 @@ const vendorFooterStart =
 
 /** Most characters of a raw event description read before HTML/text cleaning. */
 const descriptionInputMax = homeBriefLimits.maxDescriptionLength * 8;
-
-const htmlSkippedTags = new Set([
-  "script",
-  "style",
-  "noscript",
-  "template",
-  "head",
-  "title",
-]);
-const htmlBlockTags = new Set([
-  "p",
-  "div",
-  "li",
-  "tr",
-  "table",
-  "ul",
-  "ol",
-  "dt",
-  "dd",
-  "hr",
-  "address",
-  "center",
-  "header",
-  "footer",
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "blockquote",
-  "pre",
-  "section",
-  "article",
-]);
-
-/** An address as it is compared with a link's words: "Acme.com" is https://www.acme.com/. */
-const bareAddress = (address: string) =>
-  address
-    .toLowerCase()
-    .replace(/^https?:\/\//u, "")
-    .replace(/^www\./u, "")
-    .replace(/\/$/u, "");
-/** The number `text` writes, without how it is spaced. */
-const bareNumber = (text: string) => text.replaceAll(/[\s().-]/gu, "");
-/** The words of `link`, `said` as they stand, with where it leads after them unless they say so; one that leads nowhere a mail could say is its words. */
-const linkText = (link: HtmlElement, said: string): string => {
-  const href =
-    link.attrs.find(({ name }) => name === "href")?.value.trim() ?? "";
-  const { scheme = "", rest = "" } =
-    /^(?<scheme>https?|mailto|tel):(?<rest>.*)$/iu.exec(href)?.groups ?? {};
-  const kind = scheme.toLowerCase();
-  const trimmed = rest.trim();
-  const words = said.trim();
-  if (kind === "" || words === "" || trimmed === "") {
-    return said;
-  }
-  const at = said.indexOf(words);
-  const lead = said.slice(0, at);
-  const trail = said.slice(at + words.length);
-  const withTarget = (target: string) =>
-    `${lead}${words.replace(/:$/u, "")}: ${target}${trail}`;
-  if (kind === "tel") {
-    const number = trimmed.replaceAll(/\s+/gu, " ");
-    return bareNumber(words) === bareNumber(number) ? said : withTarget(number);
-  }
-  if (kind === "mailto") {
-    const address = trimmed.replace(/\?.*$/u, "");
-    if (address === "" || /\s/u.test(address)) {
-      return said;
-    }
-    return bareAddress(words) === bareAddress(address)
-      ? said
-      : withTarget(address);
-  }
-  if (!/^\/\/[^\s/?#]+/u.test(trimmed) || /\s/u.test(href)) {
-    return said;
-  }
-  return bareAddress(words) === bareAddress(href) ? said : withTarget(href);
-};
-
-interface HtmlTextSink {
-  out: string[];
-  left: number;
-}
-
-const appendHtmlText = (sink: HtmlTextSink, chunk: string): void => {
-  sink.left -= chunk.length;
-  if (sink.left < 0) {
-    throw new ToolError("This text's markup is too complex to read", {
-      code: "too_large",
-    });
-  }
-  sink.out.push(chunk);
-};
-
-/**
- * Walks a bounded HTML node list into plain text with block/line breaks.
- * `asShown`: as a mail shows it, so a line broken in the markup alone is none,
- * and with where a link leads after its words, unless they say so themselves.
- */
-const collectHtmlText = (
-  nodes: readonly HtmlNode[],
-  sink: HtmlTextSink,
-  asShown: boolean
-): void => {
-  for (const node of nodes) {
-    if ("value" in node) {
-      appendHtmlText(
-        sink,
-        asShown ? node.value.replaceAll(/\s+/gu, " ") : node.value
-      );
-    } else if ("tagName" in node) {
-      const tag = node.tagName.toLowerCase();
-      if (htmlSkippedTags.has(tag)) {
-        continue;
-      }
-      if (tag === "br") {
-        appendHtmlText(sink, "\n");
-        continue;
-      }
-      if (asShown && tag === "a") {
-        const inside: HtmlTextSink = { out: [], left: sink.left };
-        collectHtmlText(node.childNodes, inside, asShown);
-        appendHtmlText(sink, linkText(node, inside.out.join("")));
-        continue;
-      }
-      if (tag === "td" || tag === "th") {
-        appendHtmlText(sink, " ");
-      }
-      const isBlock = htmlBlockTags.has(tag);
-      if (isBlock) {
-        appendHtmlText(sink, "\n");
-      }
-      collectHtmlText(node.childNodes, sink, asShown);
-      if (isBlock) {
-        appendHtmlText(sink, "\n");
-      }
-    }
-  }
-};
-
-/** Parses bounded HTML from a Google Calendar description or Gmail signature into plain text: none of markup too complex to read. */
-export const htmlToPlainText = (bounded: string, asShown = false): string => {
-  try {
-    const sink: HtmlTextSink = { out: [], left: Math.max(bounded.length, 16) };
-    collectHtmlText(readHtml(bounded).childNodes, sink, asShown);
-    return sink.out.join("");
-  } catch (error) {
-    if (error instanceof ToolError) {
-      return "";
-    }
-    throw error;
-  }
-};
 
 /** Bound before parsing, strip vendor footers and omit lines with addresses. */
 const eventDescriptionOf = (body: string, html: boolean): string | null => {
@@ -1555,34 +1119,6 @@ const threadsOf = async (
     lastWords,
     more,
   };
-};
-
-const utf8 = new TextEncoder();
-
-/**
- * How much of a request `text` can take, in tokens at most: its UTF-8
- * bytes, as no tokenizer makes more tokens of a text than it has bytes,
- * whatever its script.
- */
-const tokensAtMost = (text: string): number => utf8.encode(text).length;
-
-/** `text` cut to at most `chars` characters and `bytes` bytes of its JSON, whole characters. */
-export const cutText = (
-  text: string,
-  chars: number,
-  bytes = Number.POSITIVE_INFINITY
-): string => {
-  let cut = "";
-  let used = 0;
-  for (const character of text.slice(0, chars * 2)) {
-    const size = tokensAtMost(promptJsonOf(character)) - 2;
-    if (cut.length + character.length > chars || used + size > bytes) {
-      break;
-    }
-    cut += character;
-    used += size;
-  }
-  return cut;
 };
 
 /** The fewest bytes one thread gets, however long the policies are: its head and a little text. */
@@ -3269,25 +2805,6 @@ const repliesOf = async (
   };
 };
 
-/**
- * The start of the organization's today, tomorrow and the day after, in
- * its time zone, around `now`; and the zone.
- */
-export const daysAround = async (env: Env, now: Date) => {
-  const day = 24 * 60 * 60 * 1000;
-  const { midnights, timeZone } = await companyMidnightsBetween(
-    env.DB,
-    new Date(now.getTime() - 2 * day),
-    new Date(now.getTime() + 3 * day)
-  );
-  const today = midnights.findLast((midnight) => midnight <= now);
-  const [tomorrow, after] = midnights.filter((midnight) => midnight > now);
-  if (today === undefined || tomorrow === undefined || after === undefined) {
-    throw new Error("The organization's days could not be read");
-  }
-  return { today, tomorrow, after, timeZone };
-};
-
 /** The keys of the cards of `cachedThreads` that `person` set aside (`setAsideAmong`). */
 const setAsideOf = async (
   env: Env,
@@ -3381,7 +2898,7 @@ export const makeHomeBrief = async (
   // organization's model for small tasks, `smallModelOf`), which has a
   // model exactly when the organization has any. So none is made while it
   // has none, whatever there is to brief on, and nothing is read first:
-  // the rule the feed shows (`canMake`, waiting-rpc.ts).
+  // the rule the feed shows (`canMake`, waiting-brief.ts).
   const modelId = known ?? (await activeSmallModel(env));
   if (modelId === undefined) {
     throw modelErrors.create("model.no_provider");
@@ -3585,13 +3102,6 @@ export const makeHomeBrief = async (
     threadDecisions: decisions,
   };
 };
-
-/** Whether `userId` may act now, and no erasure of theirs is recorded. */
-export const standing = async (env: Env, userId: string): Promise<boolean> =>
-  await holds(
-    env,
-    sql`(${activeMember(env, userId)} AND NOT ${erasureBegan(userId)})`
-  );
 
 /**
  * Deletes `userId`'s D1 `home_item_state` rows for brief items that are

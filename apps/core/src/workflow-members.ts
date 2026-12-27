@@ -28,9 +28,9 @@ import {
   outboxedEventWithDetailWhere,
   outboxedIfChanged,
 } from "./audit-outbox.ts";
-import { activeMember } from "./auth/auth.ts";
 import { actingNow } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
+import { activeMember } from "./auth/membership-sql.ts";
 import { teams, users, workflowResourceMembers } from "./db/core/schema.ts";
 import { notNullFailed } from "./db/d1.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";

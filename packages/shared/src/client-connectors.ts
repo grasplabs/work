@@ -2,8 +2,12 @@ import { z } from "zod";
 
 import { appLimits } from "./app-limits.ts";
 import { appPathSchema } from "./apps.ts";
-import type { clientConnectorIdSchema } from "./connect.ts";
-import { specSchemeSchema, specUrlSchema, toolReachSchema } from "./connect.ts";
+import {
+  specSchemeSchema,
+  specUrlSchema,
+  toolReachSchema,
+} from "./connector-specs.ts";
+import type { clientConnectorIdSchema } from "./connectors.ts";
 import type { DraftProblem } from "./drafts.ts";
 import { defineErrorFamily } from "./errors.ts";
 import { askLine } from "./visible-text.ts";
@@ -13,7 +17,7 @@ import { askLine } from "./visible-text.ts";
 // alone. Its source is a draft in its own object, as an App's and a
 // workflow's are (core's client-connectors.ts), written as files.
 
-/** A client connector's ID (`clientConnectorIdSchema`, @grasp-os/shared/connect). */
+/** A client connector's ID (`clientConnectorIdSchema`, @grasp-os/shared/connectors). */
 export type ClientConnectorId = z.infer<typeof clientConnectorIdSchema>;
 
 /** The most characters of a client connector's title. */

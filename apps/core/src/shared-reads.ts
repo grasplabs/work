@@ -4,10 +4,8 @@ import {
   createAuditEvent,
 } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
-import {
-  brainConnectionIdSchema,
-  connectionErrors,
-} from "@grasp-os/shared/connect";
+import { brainConnectionIdSchema } from "@grasp-os/shared/brain-sync";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorName } from "@grasp-os/shared/log";
 import { requireAdmin } from "@grasp-os/shared/roles";
@@ -69,9 +67,9 @@ import { logErasureOwed } from "./owed-erasures.ts";
 // moment it starts, so waiting for the clock shows nobody anything.
 //
 // What Brain sync copied from the places picked on the connection
-// (brain/sync.ts, GRA-1719) is part of what the Brain kept of it, so an
+// (brain/sync/, GRA-1719) is part of what the Brain kept of it, so an
 // erasure erases it too (GRA-2066): while it is under way, the sync run
-// drops every place picked on the connection (brain/sync.ts
+// drops every place picked on the connection (brain/sync/dropped-places.ts
 // `dropErasedPlaces`) and erases what each copied, each copy counted in
 // the erasure; the erasure ends only once none is left (`ended`). The
 // places stay picked, and are read again from nothing once an admin
@@ -93,12 +91,12 @@ const hashSchema = z.string().regex(/^[0-9a-f]{64}$/u);
  * none): the admin sets 1,000,000 on every client upload (the admin's
  * deploy/upload.ts `workerLimits`), where Cloudflare's default on Workers
  * Paid is 10,000. The shares here stay sized to that default, a tenth for
- * erasures and half for Brain sync (brain/sync.ts `syncCallsPerTick`), and
- * the rest is left to the clock's other tasks in the same invocation (the audit
- * drain, the Brain's work queue and hand-overs, the onboarding's and the
- * uploads' owed work), each a few dozen calls a tick today. Every erasure
- * under way shares it (`completeOwedErasures`); what is left is erased by
- * the next run, so any number is erased in the end.
+ * erasures and half for Brain sync (brain/sync/index.ts `syncCallsPerTick`),
+ * and the rest is left to the clock's other tasks in the same invocation (the
+ * audit drain, the Brain's work queue and hand-overs, the onboarding's and the
+ * uploads' owed work), each a few dozen calls a tick today. Every erasure under
+ * way shares it (`completeOwedErasures`); what is left is erased by the next
+ * run, so any number is erased in the end.
  */
 export const brainCallsPerTick = 1000;
 
@@ -329,7 +327,8 @@ interface Budget {
  * all erased, with its one event, in one batch: its count as the row has
  * it now, and only if it is still that erasure, under way, no older
  * record was named since (none can be, while it is under way), and no
- * copy its Brain sync made is left (brain/sync.ts `dropErasedPlaces`).
+ * copy its Brain sync made is left (brain/sync/dropped-places.ts
+ * `dropErasedPlaces`).
  */
 const ended = async (
   env: Env,
@@ -367,7 +366,8 @@ const ended = async (
       ),
     // How many it erased as the row says it now, in the statement that
     // records it: the sync run may have erased a last copy, and counted
-    // it, after the row above was read (brain/sync.ts `eraseDroppedPlace`).
+    // it, after the row above was read (brain/sync/dropped-places.ts
+    // `eraseDroppedPlace`).
     outboxedEventWithDetailWhere(
       db,
       event,

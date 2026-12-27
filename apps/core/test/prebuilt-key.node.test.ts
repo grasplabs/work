@@ -26,7 +26,7 @@ const layout = [
   "packages/connectors/google-workspace/src/connector.ts",
   "packages/connectors/google-workspace/test/connector.test.ts",
   "apps/connect/build.ts",
-  "apps/connect/src/event-polling.ts",
+  "apps/connect/src/events/event-polling.ts",
   "apps/connect/test/events.test.ts",
   "apps/connect/test/sample-api.ts",
   "apps/connect/test/workerd/pool.ts",
@@ -34,7 +34,7 @@ const layout = [
   "apps/core/src/files/extractor/text.ts",
   "apps/core/test/global-setup.ts",
   "apps/core/test/prebuilt-key.node.test.ts",
-  "scripts/build-core-test-prebuilt.ts",
+  "scripts/test-runs/build-core-test-prebuilt.ts",
 ] as const;
 
 let checkout = "";
@@ -80,10 +80,10 @@ describe("the key core's test builds are kept by", () => {
     "packages/runtime/src/connector/test/sample.ts",
     "packages/connectors/google-workspace/src/connector.ts",
     "apps/connect/build.ts",
-    "apps/connect/src/event-polling.ts",
+    "apps/connect/src/events/event-polling.ts",
     "apps/connect/test/fixtures/sample-deals/connector.ts",
     "apps/core/src/files/extractor/text.ts",
-    "scripts/build-core-test-prebuilt.ts",
+    "scripts/test-runs/build-core-test-prebuilt.ts",
   ])("changes with %s, which a build reads", (file) => {
     const before = prebuiltKey(checkout);
     const { onDisk, committed } = keysAfterChanging(file);

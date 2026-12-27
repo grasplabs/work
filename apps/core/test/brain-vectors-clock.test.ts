@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { putVectorsIn } from "../../../packages/brain/test/vectors-in.ts";
 import { brainWorkOverview, workBrain } from "../src/brain/index.ts";
 import { noProducers } from "./no-producers.ts";
 
@@ -26,9 +27,6 @@ import { noProducers } from "./no-producers.ts";
 
 /** Chunks in a block. */
 const block = 1024;
-
-/** Most vectors a put takes. */
-const perPut = 256;
 
 /**
  * A paragraph long enough to be a chunk of its own (chunks.ts), the same
@@ -66,20 +64,15 @@ const newModel = () => ({
   centre: [0],
 });
 
-/** Puts `chunks` for `model`, as many puts as it takes. */
+/** Puts `chunks` for `model`. */
 const put = async (
   model: ReturnType<typeof newModel>,
   chunks: readonly ChunkRef[]
 ): Promise<void> => {
-  for (let start = 0; start < chunks.length; start += perPut) {
-    // oxlint-disable-next-line no-await-in-loop -- one put at a time
-    await store().putVectors({
-      model,
-      vectors: chunks
-        .slice(start, start + perPut)
-        .map((chunk) => ({ chunk, vector: [1] })),
-    });
-  }
+  await putVectorsIn(store(), {
+    model,
+    vectors: chunks.map((chunk) => ({ chunk, vector: [1] })),
+  });
 };
 
 /**

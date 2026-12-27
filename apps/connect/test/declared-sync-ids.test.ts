@@ -1,5 +1,5 @@
-import { brainPagePartSchema } from "@grasp-os/shared/connect";
-import type { EventListener } from "@grasp-os/shared/connect";
+import { brainPagePartSchema } from "@grasp-os/shared/brain-sync";
+import type { EventListener } from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { relistDueAt } from "@grasp-os/shared/source-readers";
@@ -18,8 +18,8 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { declaredSyncTypes } from "../src/declared-events.ts";
-import { pollIntervalMs } from "../src/event-polling.ts";
+import { declaredSyncTypes } from "../src/events/declared-events.ts";
+import { pollIntervalMs } from "../src/events/event-polling.ts";
 import { auditEvents, classesNow, someone } from "./connect.ts";
 import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { fakeInternet } from "./internet.ts";
@@ -236,7 +236,10 @@ const delivered = async () => {
   });
 };
 
-/** Long enough for any source to be due again (event-polling.ts's longest quiet wait). */
+/**
+ * Long enough for any source to be due again (events/event-polling.ts's longest
+ * quiet wait).
+ */
 const later = (): void => {
   vi.setSystemTime(Date.now() + 15 * 60_000);
 };

@@ -1,4 +1,4 @@
-import type { ActionDescription } from "@grasp-os/shared/connect";
+import type { ActionDescription } from "@grasp-os/shared/held-actions";
 import { editablePath } from "@grasp-os/shared/held-edits";
 import { isRecord } from "@grasp-os/shared/json";
 import { shownVisibly } from "@grasp-os/shared/visible-text";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { busyProjection } from "../src/teammate-calendar.ts";
+import { busyProjection } from "../src/calls/teammate-calendar.ts";
 
 // What a Desk learns of its owner's calendar: when they are busy, and
 // nothing of what it is about. Each suite's calls through connect are in

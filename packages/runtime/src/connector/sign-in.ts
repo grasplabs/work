@@ -1,4 +1,4 @@
-import { companyToolClassSchema } from "@grasp-os/shared/connect";
+import { companyToolClassSchema } from "@grasp-os/shared/company-tool-classes";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { isRoutingHeader } from "@grasp-os/shared/request-headers";
 import { z } from "zod";

@@ -1,5 +1,5 @@
 /** Reading clients and their provisioning, as the client pages show them. */
-import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
+import { configuredClientDomain } from "@grasp-os/shared/deployer/client-domain";
 import type {
   NotStarted,
   ProvisioningView,
@@ -62,7 +62,7 @@ export const getProvisioning = async (
   if (client === undefined) {
     return null;
   }
-  const domain = clientDomain(env);
+  const domain = configuredClientDomain(env);
   const operation = await provisionOf(db, clientId);
   const state = operationStateOf(client.status, operation);
   const view = {

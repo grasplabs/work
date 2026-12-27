@@ -3,8 +3,6 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase } from "@grasp-os/shared/runtime";
-import { transcriptSchema } from "@grasp-os/shared/transcripts";
-import type { TranscriptInput } from "@grasp-os/shared/transcripts";
 import {
   uploadErrors,
   uploadMaxBytes,
@@ -33,6 +31,8 @@ import { extractedPart, extractorAssets } from "./extractor/asset.ts";
 import type { ExtractorKind } from "./extractor/asset.ts";
 import { markdownMaxBytes, strictUtf8 } from "./extractor/plain-text.ts";
 import type { ExtractorWorker } from "./extractor/worker.ts";
+import { transcriptSchema } from "./transcript.ts";
+import type { TranscriptInput } from "./transcript.ts";
 
 // Extracting an uploaded file's text as Markdown. Every upload core reads
 // now (into the Brain, a chat's files, the onboarding's documents) goes

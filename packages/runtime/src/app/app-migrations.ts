@@ -4,7 +4,7 @@ import { refuser } from "../common/declaration.ts";
 import { AppDefinitionError } from "./app-definition-error.ts";
 import { isMigration } from "./migration.ts";
 import type { Migration, MigrationManifest } from "./migration.ts";
-import type { SchemaManifest } from "./schema-manifest.ts";
+import type { SchemaManifest } from "./schema/schema-manifest.ts";
 
 const refuse: (message: string) => never = refuser(AppDefinitionError);
 

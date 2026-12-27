@@ -122,11 +122,11 @@ export interface EventsStoppedNotification {
 }
 
 /**
- * What connect's audit events of a source say of it (connect's event-sources.ts
- * `sourceEntry`), as core reads them to tell the owners of the triggers
- * listening there (core's connector-source-notices.ts): its event type
- * and part (none for the account's own) and whose it is (`consumer`); on
- * a poll's record, since when
+ * What connect's audit events of a source say of it (connect's
+ * events/event-sources.ts `sourceEntry`), as core reads them to tell the owners
+ * of the triggers listening there (core's connector-source-notices.ts): its
+ * event type and part (none for the account's own) and whose it is
+ * (`consumer`); on a poll's record, since when
  * the source has been leaving records out (`droppingSince`); and on a
  * stop for failures in a row, what the last of them was where no change
  * to the connection helps: the service not switched on for Grasp
@@ -156,8 +156,8 @@ export type SourceEventDetail = z.infer<typeof sourceEventDetailSchema>;
 /**
  * Connect began leaving out records where the person's triggers listen,
  * as they don't fit what the connection's connector says the event holds
- * (connect's event-polling.ts `keepRead`): their triggers start nothing for
- * those, and connect never reads them again. It goes on reading the rest.
+ * (connect's events/event-polling.ts `keepRead`): their triggers start nothing
+ * for those, and connect never reads them again. It goes on reading the rest.
  * Told once each time it begins, after a poll kept every record it read.
  */
 export interface EventsDroppedNotification {

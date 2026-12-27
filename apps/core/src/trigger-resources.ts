@@ -1,7 +1,7 @@
 import { descriptorFromText } from "@grasp-os/runtime/host";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import type { ConnectionEvent } from "@grasp-os/shared/connect";
+import type { ConnectionEvent } from "@grasp-os/shared/connector-events";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -51,9 +51,9 @@ import {
   outboxedWhere,
   storedEvent,
 } from "./audit-outbox.ts";
-import { activeMember } from "./auth/auth.ts";
 import { actingNow } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
+import { activeMember } from "./auth/membership-sql.ts";
 import { servesRecordedBinding } from "./binding-approvals.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
 import {
@@ -374,8 +374,8 @@ const requireUsableConnection = async (
 /**
  * Whether a trigger naming `part` of its connection (null: the whole of
  * it) fits an event taking one as `resource` says, as connect listens
- * (`mayListen` in connect's event-listening.ts): a part exactly where the event
- * takes one.
+ * (`mayListen` in connect's events/event-listening.ts): a part exactly where
+ * the event takes one.
  */
 const fitsPart = (
   resource: ConnectionEvent["resource"],

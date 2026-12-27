@@ -1,8 +1,8 @@
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { setToolChoices } from "../src/tool-choices.ts";
+import { setToolChoices } from "../src/calls/tool-choices.ts";
 import {
   agentFor,
   appFor,
@@ -29,16 +29,16 @@ import {
 } from "./mcp-connectors-harness.ts";
 import { toolError } from "./tool-calls.ts";
 
-// A paid tool (runtime's manifest.ts `paid` and `mcp.paid`): each call of
-// it spends the company's money at the vendor, so none runs with nobody
-// asked, though it may only read. The ways one could are in
-// src/tool-choices.ts: set to Read; allowed with the reads in one press, or
-// as a new connection starts; a Read from before it was paid; a tool its
-// vendor renamed or added; the person's Home, looked up or pressed, the
-// tool chosen or not; an agent's call signed as a workflow run's, which
-// nothing holds. The race of a Read with a
-// version that makes its tool paid is client-connector-runs.test.ts's, and
-// an event carried by one the runtime's own (events.test.ts).
+// A paid tool (`paid` in runtime's manifest.ts, `mcp.paid` in its
+// mcp-manifest.ts): each call of it spends the company's money at the
+// vendor, so none runs with nobody asked, though it may only read. The ways
+// one could are in src/calls/tool-choices.ts: set to Read; allowed with the
+// reads in one press, or as a new connection starts; a Read from before it was
+// paid; a tool its vendor renamed or added; the person's Home, looked up or
+// pressed, the tool chosen or not; an agent's call signed as a workflow
+// run's, which nothing holds. The race of a Read with a version that makes
+// its tool paid is client-connector-runs.test.ts's, and an event carried by
+// one the runtime's own (events.test.ts).
 
 mcpInternet();
 

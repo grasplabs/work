@@ -396,7 +396,7 @@ export const ownRouteProblem = (
 /**
  * Requests a connector's isolate may send per call, every one through
  * connect's egress: the limit connect loads each isolate with
- * (connect's connector-isolate.ts).
+ * (connect's connectors/connector-isolate.ts).
  */
 export const connectorIsolateRequests = 50;
 
@@ -509,7 +509,7 @@ export const droppedEventsMetaKey = "grasp-os/dropped";
  * ends, and that end deletes nothing. Of changes, any record left out,
  * named or not, and any deleted entry that wasn't an ID, may leave the
  * reader's records stale past the new checkpoint: it schedules a new
- * listing. `isWhole` (manifest.ts) says which a page needs.
+ * listing. `isWhole` (poll-result.ts) says which a page needs.
  */
 export const droppedIdsMetaKey = "grasp-os/dropped-ids";
 
