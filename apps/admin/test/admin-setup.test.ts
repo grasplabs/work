@@ -16,7 +16,7 @@ import { onChannel } from "../../deployer/test/hosting.ts";
 import { publishRelease } from "../../deployer/test/releases.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
 import { aiStatusOf } from "../../deployer/test/snapshots.ts";
-import { needsOf } from "../src/admin/setup-status.tsx";
+import { setupNeedsOf } from "../src/admin/setup-status.tsx";
 import { mockCloudflare } from "./cloudflare.ts";
 import { liveClient } from "./live-client.ts";
 import { setupPage } from "./setup-page.ts";
@@ -220,7 +220,7 @@ describe("an organization's Setup", () => {
       const setup = await getClientSetup(env, acme.clientId, readAt);
       return setup === null
         ? []
-        : needsOf(setup)
+        : setupNeedsOf(setup)
             .map(({ kind }) => kind)
             .filter((kind) => kind === "deploy");
     };

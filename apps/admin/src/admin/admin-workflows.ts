@@ -16,7 +16,7 @@ import { missingOf } from "./admin-missing.ts";
  */
 
 /** How far a piece of work is, as the list groups them. */
-export type Standing = "known" | "nearly" | "mapping" | "blocked";
+export type WorkflowStanding = "known" | "nearly" | "mapping" | "blocked";
 
 /** The standings, the one that holds work up first. */
 export const STANDINGS = [
@@ -24,9 +24,9 @@ export const STANDINGS = [
   "mapping",
   "nearly",
   "known",
-] as const satisfies readonly Standing[];
+] as const satisfies readonly WorkflowStanding[];
 
-const standings: Record<KnownState, Standing> = {
+const standings: Record<KnownState, WorkflowStanding> = {
   mapping: "mapping",
   saturating: "nearly",
   complete: "known",
@@ -35,13 +35,13 @@ const standings: Record<KnownState, Standing> = {
 };
 
 /** Known once complete, in one way or in more; nearly once new facts dry up; held up by a difference nobody can explain. */
-export const standingOf = (work: WorkEvidence): Standing =>
+export const workflowStandingOf = (work: WorkEvidence): WorkflowStanding =>
   standings[work.state];
 
 /** One piece of work in the list. */
 export interface WorkflowRow {
   work: WorkEvidence;
-  standing: Standing;
+  standing: WorkflowStanding;
   /** How many things it still lacks before it is known. */
   missing: number;
 }
@@ -49,7 +49,7 @@ export interface WorkflowRow {
 export interface WorkflowList {
   rows: WorkflowRow[];
   /** How many pieces of work stand at each standing. */
-  counts: Record<Standing, number>;
+  counts: Record<WorkflowStanding, number>;
   /** How many count as known. */
   known: number;
   /** How many are still being mapped: everything not known. */
@@ -67,11 +67,11 @@ export const workflowListOf = (view: OrgView): WorkflowList => {
     const record = recordOf(view, work.id);
     return {
       work,
-      standing: standingOf(work),
+      standing: workflowStandingOf(work),
       missing: record ? missingOf(record).length : 0,
     };
   });
-  const counts: Record<Standing, number> = {
+  const counts: Record<WorkflowStanding, number> = {
     blocked: 0,
     mapping: 0,
     nearly: 0,

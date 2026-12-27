@@ -92,10 +92,10 @@ import {
   daysBetween,
   interviewDay,
   phases,
-  standingOfView,
-  standingWords,
+  orgStandingOfView,
+  orgStandingWords,
 } from "./standing.ts";
-import type { Standing } from "./standing.ts";
+import type { OrgStanding } from "./standing.ts";
 import { rolloutNeedLine, rolloutNeeds } from "./views.ts";
 import {
   capitalized,
@@ -219,7 +219,7 @@ interface Waiting {
  */
 const waitingOf = (
   { admin, view }: AnsweredOrganization,
-  standing: Standing
+  standing: OrgStanding
 ): Waiting[] => [
   ...rolloutNeeds(admin.client).map((need, at) => ({
     key: `rollout-${String(at)}`,
@@ -261,7 +261,7 @@ const NextStep = ({
   standing,
   next,
 }: {
-  standing: Standing;
+  standing: OrgStanding;
   next: Waiting | undefined;
 }) => {
   const { admin } = useOrganization();
@@ -797,7 +797,7 @@ const MoreNeeds = ({ waiting }: { waiting: readonly Waiting[] }) => {
  * for the go, live. At risk is still its interviews; the Badge over the
  * page says the risk.
  */
-const Lifecycle = ({ standing }: { standing: Standing }) => {
+const Lifecycle = ({ standing }: { standing: OrgStanding }) => {
   const at = phases.findIndex(
     (phase) =>
       phase === standing || (phase === "interviews" && standing === "at_risk")
@@ -815,7 +815,7 @@ const Lifecycle = ({ standing }: { standing: Standing }) => {
       />
       <Stepper
         aria-label="Organization lifecycle stage"
-        steps={phases.map((phase) => ({ label: standingWords[phase] }))}
+        steps={phases.map((phase) => ({ label: orgStandingWords[phase] }))}
         value={at}
       />
     </Part>
@@ -1013,7 +1013,7 @@ const ways: readonly Exclude<OrgSection, "overview">[] = [
   "workflows",
   "setup",
   "monitoring",
-  "integrations",
+  "connectors",
   "usage",
   "value",
   "brain",
@@ -1100,7 +1100,7 @@ const SectionLine = ({
 }) => {
   const organization = useOrganization();
   const { view, admin } = organization;
-  const live = standingOfView(view, admin.snapshot.gate.open) === "live";
+  const live = orgStandingOfView(view, admin.snapshot.gate.open) === "live";
   switch (section) {
     case "details": {
       const { members } = admin.snapshot;
@@ -1128,7 +1128,7 @@ const SectionLine = ({
       // Cloudflare is read only once the page opens: nothing to say before.
       return "Requests, latency, storage, and Cloudflare costs";
     }
-    case "integrations": {
+    case "connectors": {
       return connectorsLine(organization);
     }
     case "usage": {
@@ -1210,7 +1210,7 @@ export const Overview = ({
 }) => {
   const organization = useOrganization();
   const { admin, view } = organization;
-  const standing = standingOfView(view, admin.snapshot.gate.open);
+  const standing = orgStandingOfView(view, admin.snapshot.gate.open);
   const [next, ...more] = waitingOf(organization, standing);
   return (
     <div {...stylex.props(styles.parts)}>

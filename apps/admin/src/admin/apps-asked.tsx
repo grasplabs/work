@@ -2,7 +2,7 @@
  * The apps the companies asked Grasp to add, as Grasp's catalog doesn't
  * have them, for every organization at once (`askedApps`): each app once,
  * with how many companies asked, who and when. A row opens it (`?app=`),
- * listing each company that asked with a link to its integrations. Once
+ * listing each company that asked with a link to its connectors. Once
  * the list is long, a search finds an app or a company, and it can be put
  * in another order (src/admin/connector-find.tsx).
  */
@@ -37,12 +37,12 @@ import { useState } from "react";
 
 import type { ListedAdmin } from "../clients/admin.ts";
 import { AdminsLoading, WithAdmins } from "./admins.tsx";
+import { askedApps } from "./apps-asked.ts";
+import type { AskedApp } from "./apps-asked.ts";
 import { Choice } from "./choice.tsx";
 import { findFrom, FindBar, NoneFound } from "./connector-find.tsx";
 import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";
-import { askedApps } from "./integrations-asked.ts";
-import type { AskedApp } from "./integrations-asked.ts";
 import { AdminPage } from "./page.tsx";
 import { matches } from "./search-words.ts";
 import type { Deferred } from "./settled.tsx";

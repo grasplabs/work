@@ -66,7 +66,7 @@ import { needsCoverage, needCount } from "./needs.ts";
 import { nearLimit } from "./platform-spend-sums.ts";
 import { RunCharts, RunPeriod } from "./run-charts.tsx";
 import { sectionTo } from "./sections.ts";
-import { phaseOf, phases, standingWords } from "./standing.ts";
+import { phaseOf, phases, orgStandingWords } from "./standing.ts";
 import type { Phase } from "./standing.ts";
 import { formatDay, plural, whole } from "./words.ts";
 
@@ -335,10 +335,10 @@ const NeedsGrasp = ({ rows, note }: { rows: readonly Row[]; note: string }) => {
 };
 
 const phaseWords: Readonly<Record<Phase, string>> = {
-  setting_up: standingWords.setting_up,
-  interviews: standingWords.interviews,
-  waiting: standingWords.waiting,
-  live: standingWords.live,
+  setting_up: orgStandingWords.setting_up,
+  interviews: orgStandingWords.interviews,
+  waiting: orgStandingWords.waiting,
+  live: orgStandingWords.live,
 };
 
 const Funnel = ({ rows }: { rows: readonly Row[] }) => {
