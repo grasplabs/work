@@ -819,7 +819,7 @@ export class InterviewLab extends DurableObject<Settings> {
     // Up to eight starts for a participant, including resumes and language
     // switches. Each agent must also cap its own conversation duration.
     if (record.voiceStarts >= voiceStartLimit || this.#recordingFull(record)) {
-      throw interviewErrors.create("interview.rate_limited");
+      throw interviewErrors.create("interview.voice_limit_reached");
     }
     return { record, version };
   }

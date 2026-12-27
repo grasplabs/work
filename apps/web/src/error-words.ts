@@ -508,6 +508,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "interview.voice_busy": msg`Too many interviews are running right now. Try again in a few minutes.`,
   "interview.voice_closing": msg`Your last conversation is still closing. Try again in a minute.`,
   "interview.voice_spent": msg`That is as long as the interview can run today. Come back tomorrow to go on.`,
+  "interview.voice_limit_reached": msg`This interview has reached its limit, so it can't go on. What you said is kept.`,
   "interview.voice_not_started": msg`The interview could not start. Try again.`,
   "member.not_found": msg`Grasp can't find this person. Reload the page.`,
   "member.self": msg`You can't remove yourself or end your own sessions here. Ask another admin, or sign out.`,

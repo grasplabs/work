@@ -29,7 +29,7 @@ import {
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
-import { liveSource, sourceEntry, sourceUnavailable } from "./event-sources.ts";
+import { liveSource, sourceEntry, sourceNotFound } from "./event-sources.ts";
 
 // What an event source received, for its admins to see (GRA-1997): after
 // adding a source an admin couldn't tell whether anything arrived, what it
@@ -341,7 +341,7 @@ export const recordTest = async (
   // Its source was deleted, or their role taken away, as it was sent.
   if (row === undefined) {
     await requireStillAdmin(env, by);
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   return viewOf(row, now);
 };
@@ -355,7 +355,7 @@ const adminSource = async (
   requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   return source.id;
 };

@@ -318,6 +318,7 @@ const areaCodes: [string, string][] = [
     "interview.voice_busy": true,
     "interview.voice_closing": true,
     "interview.voice_spent": true,
+    "interview.voice_limit_reached": true,
     "interview.voice_not_started": true,
   }),
   ...personCodes(packageErrors, {

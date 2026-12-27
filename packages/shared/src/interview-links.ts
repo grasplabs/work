@@ -638,6 +638,8 @@ export const interviewErrors = defineErrorFamily({
     "Your last conversation is still closing. Try again in a minute.",
   "interview.voice_spent":
     "That is as long as the interview can run today. Come back tomorrow to go on.",
+  "interview.voice_limit_reached":
+    "This interview has reached its limit, so it can't go on. What you said is kept.",
   "interview.voice_not_started": "The interview could not start. Try again.",
 });
 export type InterviewErrorCode = Parameters<typeof interviewErrors.create>[0];

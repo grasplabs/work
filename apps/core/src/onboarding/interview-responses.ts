@@ -31,6 +31,7 @@ const statusFor: Record<InterviewErrorCode, number> = {
   "interview.voice_busy": 503,
   "interview.voice_closing": 409,
   "interview.voice_spent": 429,
+  "interview.voice_limit_reached": 409,
   "interview.voice_not_started": 502,
 };
 

@@ -107,7 +107,7 @@ const secretOf = async (
 ): Promise<string> =>
   `${secretPrefix}${toBase64(await sourceSecretKeyOf(env, id, generation))}`;
 
-export const sourceUnavailable = () =>
+export const sourceNotFound = () =>
   eventSourceErrors.create("event_source.not_found");
 
 /** An audit entry of `by`'s `action` on source `id`. */
@@ -340,7 +340,7 @@ export const rotateSourceSecret = async (
   requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   const db = drizzle(env.DB);
   const [[rotated]] = await auditedBatch(env, db, [
@@ -365,7 +365,7 @@ export const rotateSourceSecret = async (
   ]);
   if (rotated === undefined) {
     await requireStillAdmin(env, by);
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   return {
     source: viewOf(rotated, true),
@@ -385,7 +385,7 @@ export const revokeSourceSecret = async (
   requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   const db = drizzle(env.DB);
   const [changed] = await auditedBatch(env, db, [
@@ -410,7 +410,7 @@ export const revokeSourceSecret = async (
   }
   const revoked = await liveSource(env, source.id);
   if (revoked === undefined) {
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   return viewOf(revoked, true);
 };
@@ -430,7 +430,7 @@ export const deleteEventSource = async (
   requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   const db = drizzle(env.DB);
   const gone = sql`EXISTS (SELECT 1 FROM ${eventSources}

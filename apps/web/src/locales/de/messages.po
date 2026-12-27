@@ -29329,6 +29329,10 @@ msgstr "Du kannst dieses Interview nicht fortsetzen. Du kannst es aber noch lös
 msgid "This interview can’t resume"
 msgstr "Dieses Interview kann nicht fortgesetzt werden"
 
+#: src/error-words.ts
+msgid "This interview has reached its limit, so it can't go on. What you said is kept."
+msgstr "Dieses Interview hat sein Limit erreicht und kann nicht weitergehen. Was Sie gesagt haben, bleibt erhalten."
+
 #: src/interview/words.ts
 msgid "This interview is open in another tab. Go on there, or continue here."
 msgstr "Dieses Interview ist in einem anderen Tab geöffnet. Mach dort weiter oder hier."

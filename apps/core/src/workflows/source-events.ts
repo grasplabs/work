@@ -27,7 +27,7 @@ import type { Outcome, Taker } from "./connector-triggers.ts";
 import {
   liveSource,
   sourceSecretKeyOf,
-  sourceUnavailable,
+  sourceNotFound,
 } from "./event-sources.ts";
 import { handSourceEvent, keepSourceEvent } from "./event-waits.ts";
 import type { SourceEvent } from "./event-waits.ts";
@@ -517,7 +517,7 @@ export const sendTestEvent = async (
   requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   const event = eventSourceErrors.parse(
     "event_source.test_invalid",
