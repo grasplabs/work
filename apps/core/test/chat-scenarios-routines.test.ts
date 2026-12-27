@@ -57,6 +57,7 @@ import {
   wakeChat,
 } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";
+import { steppedDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import {
@@ -68,7 +69,6 @@ import {
 import type { ProviderReply } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
-import { steppedDb } from "./racing-db.ts";
 import {
   openRpc,
   outcome,
@@ -2398,6 +2398,29 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
     expect(name?.text).toContain("needs a letter or a digit");
     expect(routine.task).toBe("Say what broke.\n\nThen 1.500€ at 9.30.");
     await expect(list()).resolves.toMatchObject([{ task: routine.task }]);
+  });
+
+  it("has its person's object wake for its audit event at once, not only when it is due, tomorrow at the latest", async () => {
+    const ann = await member(idp);
+    const { teammateId } = await askedSoul(ann);
+    const kept = own(ann);
+    // As in an object nothing else has to wake.
+    await runInDurableObject(kept, async (_instance, state) => {
+      await state.storage.deleteAlarm();
+    });
+    await ann.api.teammates.routines.save({
+      ...said,
+      id: crypto.randomUUID(),
+      teammateId,
+    });
+    const wakesAt = await runInDurableObject(
+      kept,
+      async (_instance, state) => await state.storage.getAlarm()
+    );
+
+    expect((wakesAt ?? Number.POSITIVE_INFINITY) - Date.now()).toBeLessThan(
+      5001
+    );
   });
 
   it("is gone on a no though a yes was lost on its way, and kept as its person has it on a yes given again after a restart", async () => {

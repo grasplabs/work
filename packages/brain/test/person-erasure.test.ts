@@ -17,21 +17,14 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { replayHashesPerStep } from "../src/people.ts";
-import type { BrainStore } from "../src/store.ts";
-import { exportSettled, restoredAfterLoss, tick } from "./export-reads.ts";
+import { shared, word } from "./entity-helpers.ts";
+import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { copyOf, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
-type Store = DurableObjectStub<BrainStore>;
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 const unique = (name: string): string => `${name}${crypto.randomUUID()}`;
-/** A word of letters only, so a find by name takes it as one name. */
-const word = (): string =>
-  `w${crypto.randomUUID().replaceAll("-", "").replaceAll(/\d/gu, "")}`.slice(
-    0,
-    14
-  );
 
 /** A memory of `about`, in `person`'s word, resting on `basis`. */
 const said = (
@@ -141,7 +134,7 @@ const everything = async (
       async (identifier) => await store.findEntities({ reader, identifier })
     ),
     (async () => {
-      const pack = await store.recall({
+      const pack = await recallFrom(store, {
         question: names.join(" "),
         reader,
         budget: { tokens: 4000 },
@@ -415,7 +408,7 @@ const restoreEnded = async (id: string): Promise<string | undefined> => {
       return status?.state;
     }
     // oxlint-disable-next-line no-await-in-loop -- one tick after another
-    await tick(shared(), new Date(Date.now() + ticks * 3_600_000));
+    await tick(shared(), { at: new Date(Date.now() + ticks * 3_600_000) });
   }
   return "running";
 };
@@ -457,6 +450,17 @@ const leftOf = async (at: Awaited<ReturnType<typeof annaAndBob>>) => {
     exported: needles.filter((needle) => memoryLines.includes(needle)),
   };
 };
+
+/** Whether each erasure of a person in the store's record is confirmed. */
+const personErasures = async () =>
+  await runInDurableObject(shared(), (_instance, state) =>
+    state.storage.sql
+      .exec<{ confirmed: number }>(
+        "SELECT confirmed FROM erasures WHERE kind = 'person' AND erased_at > 0 ORDER BY key"
+      )
+      .toArray()
+      .map(({ confirmed }) => confirmed)
+  );
 
 describe("a person's erasure in the shared store", () => {
   /** The shared store before any test of this file added to it: empty. */
@@ -1212,16 +1216,7 @@ describe("a person's erasure in the shared store", () => {
         });
       });
     };
-    const entries = async () =>
-      await runInDurableObject(shared(), (_instance, state) =>
-        state.storage.sql
-          .exec<{ confirmed: number }>(
-            "SELECT confirmed FROM erasures WHERE kind = 'person' AND erased_at > 0 ORDER BY key"
-          )
-          .toArray()
-          .map(({ confirmed }) => confirmed)
-      );
-    const earlier = await entries();
+    const earlier = await personErasures();
     const count = earlier.length;
     await setBucket(true);
     let failed: unknown;
@@ -1240,7 +1235,7 @@ describe("a person's erasure in the shared store", () => {
     expect({
       failed: failed instanceof Error ? failed.message : failed,
       meanwhile,
-      recorded: await entries().then((all) => all.slice(count)),
+      recorded: await personErasures().then((all) => all.slice(count)),
     }).toStrictEqual({
       failed: "The Brain could not record the erasure: erase it again",
       meanwhile: null,

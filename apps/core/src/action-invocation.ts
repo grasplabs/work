@@ -1,6 +1,6 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
-  actionInvocationWallMs,
+  waitedCallWallMs,
   actionMaxRunning,
   streamIdleCancelMs,
   streamMaxRunning,
@@ -66,7 +66,7 @@ import { requireInForce } from "./release-in-force.ts";
 //   `streamMaxRunning` streaming and `actionMaxRunning` plain ones at once
 //   per App (held in the App's object, which keeps the holds through a
 //   restart; a start past them records nothing), a plain one for at most
-//   `actionInvocationWallMs`, and what each object keeps is bounded: a
+//   `waitedCallWallMs`, and what each object keeps is bounded: a
 //   hash of the input, the result (no larger than a function's), never
 //   the input or a progress log. A refusal that ran nothing of the App's
 //   (`keepsReceipt`) keeps no receipt, so the same key may run again.
@@ -648,7 +648,7 @@ export class ActionInvocation extends CoreObject {
       Date.now() +
       (spec.streaming
         ? platformLimits.serverInvocationWallMs
-        : actionInvocationWallMs);
+        : waitedCallWallMs);
     // The release it runs under: the App's current one, as every page's
     // call (app-functions.ts, `publicFunctionOf`); read before anything
     // is held, so a refusal holds nothing. The run gets this version, never

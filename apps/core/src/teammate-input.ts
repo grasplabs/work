@@ -11,7 +11,7 @@ import {
 } from "./erased-people.ts";
 import { companyAddresses } from "./home-calls.ts";
 import { mailInbox, mailDomain } from "./mail.ts";
-import { eligible, personEdges, refuse } from "./teammate-access.ts";
+import { mayActSql, personEdges, refuse } from "./teammate-access.ts";
 import type { Edge } from "./teammate-access.ts";
 
 export const targetOf = async (
@@ -49,7 +49,7 @@ export const targetOf = async (
       return refuse("address_refused");
     }
     const may = await drizzle(env.DB).get<{ may: number }>(
-      sql`select ${eligible(user.id)} as may`
+      sql`select ${mayActSql(user.id)} as may`
     );
     // Somebody who left, or was suspended.
     if (!may?.may) {

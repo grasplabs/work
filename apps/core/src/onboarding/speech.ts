@@ -2,7 +2,6 @@ import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
-import type { CodedError } from "@grasp-os/shared/errors";
 import { shownWordsOf, spokenOf } from "@grasp-os/shared/interview-speech";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
@@ -24,7 +23,7 @@ import { z } from "zod";
 import { signInConfig } from "../auth/config.ts";
 import { identify } from "../auth/identity.ts";
 import { errorResponse } from "../errors.ts";
-import { models } from "../models.ts";
+import { voiceModels } from "../model-voice.ts";
 import { platformAi } from "../platform-ai.ts";
 import { keepLine, keptLine, storedKeyOf } from "../speech-cache.ts";
 import type { SpokenKey } from "../speech-cache.ts";
@@ -35,6 +34,7 @@ import {
   interviewHeaders,
   interviewRefusal,
   noCallerRefusal,
+  refused,
 } from "./interview-responses.ts";
 import { onboardingStore } from "./store-stub.ts";
 import { adminWho } from "./store.ts";
@@ -94,18 +94,6 @@ const answered = (body: string): Response =>
   new Response(body, {
     headers: { ...interviewHeaders, "content-type": "application/json" },
   });
-
-const refused = (
-  status: number,
-  error: CodedError,
-  requestId: string
-): Response => {
-  const response = errorResponse(status, error, requestId);
-  for (const [name, value] of Object.entries(interviewHeaders)) {
-    response.headers.set(name, value);
-  }
-  return response;
-};
 
 /** The gateway's refusals, as the page is told them. */
 const gatewayRefusals: Partial<
@@ -338,7 +326,7 @@ const say = async ({
   const model = speechModel;
   // Stephen speaks as the agent does, in an interview and to the admin alike, its voice as its
   // dashboard sets it now (read from the agent); the voice fixed in code when it can't be read.
-  const agentVoice = await models(env).agentVoice(
+  const agentVoice = await voiceModels(env).agentVoice(
     `${platformAi.agent.provider}/${platformAi.agent.id}`
   );
   const voice = agentVoice ?? platformAi.speech.voice;

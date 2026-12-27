@@ -40,8 +40,6 @@ import { foldName, sequenceOf } from "./words.ts";
 // a relation relates to. Checked inside every statement, before anything
 // is capped.
 
-/** An entity's kind as stored. */
-
 /** A name's type as stored. */
 const nameTypeSchema = z.enum(["name", "email", "ref"]);
 

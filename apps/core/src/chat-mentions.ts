@@ -1,4 +1,3 @@
-import { agentErrors } from "@grasp-os/shared/agent";
 import type {
   ChatMention,
   MentionableConnector,
@@ -13,8 +12,12 @@ import { drizzle } from "drizzle-orm/d1";
 
 import type { QuestionMention } from "./agent.ts";
 import { appFor } from "./apps.ts";
-import { currentMembership, mayAct, organizationId } from "./auth/auth.ts";
 import { teamsOf } from "./auth/identity.ts";
+import {
+  currentMembership,
+  mayAct,
+  organizationId,
+} from "./auth/membership-sql.ts";
 import { catalogListing } from "./connections.ts";
 import { members, users } from "./db/core/schema.ts";
 import { entryKey } from "./hidden-connectors.ts";
@@ -139,9 +142,6 @@ const mentionOf = async (
   if (kind === "connector") {
     const found = lists.connectors.find((each) => each.id === id);
     return found === undefined ? undefined : { kind, ...found };
-  }
-  if (kind === "agent") {
-    throw agentErrors.create("agent.invalid_request");
   }
   if (kind === "app") {
     const app = await appFor(env, by, id, "user");

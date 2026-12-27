@@ -621,6 +621,8 @@ describe("who calls an App, and its people", { timeout: 120_000 }, () => {
       underscore: await search(`A_${surname}`),
       backslash: await search(`A\\ ${surname}`),
       accented: await search(`Émile ${surname}`),
+      otherCase: await search(`b ${surname.toUpperCase()}`),
+      longest: await search(`A ${surname}`.padEnd(100, "é")),
       recorded: recordedReads(events),
     }).toStrictEqual({
       first: [`A ${surname}`, `B ${surname}`],
@@ -633,6 +635,8 @@ describe("who calls an App, and its people", { timeout: 120_000 }, () => {
       underscore: [],
       backslash: [],
       accented: [`Émile ${surname}`],
+      otherCase: [`B ${surname}`],
+      longest: [],
       recorded: [
         {
           action: "app.people.read",

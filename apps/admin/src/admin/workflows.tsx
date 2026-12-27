@@ -88,6 +88,7 @@ import type { ActionColumn } from "./action-rows.tsx";
 import { Choice } from "./choice.tsx";
 import { CommandMenu } from "./command-menu.tsx";
 import { CommandFailure, useCommand } from "./commands.tsx";
+import { matches } from "./search-words.ts";
 import { plural } from "./words.ts";
 
 const styles = stylex.create({
@@ -563,12 +564,11 @@ export const OrgWorkflows = ({
       .filter((each) => rows.some((row) => row.work.team === each.team.id))
       .map((each) => ({ value: each.team.id, label: each.team.name })),
   ];
-  const wanted = query.trim().toLowerCase();
   const shown = rows.filter(
     (row) =>
       (team === all || row.work.team === team) &&
       (standing === all || row.standing === standing) &&
-      (wanted === "" || row.work.work.name.toLowerCase().includes(wanted))
+      matches(query, [row.work.work.name])
   );
   const filters = [
     { value: all, label: `All ${rows.length}` },
@@ -577,7 +577,7 @@ export const OrgWorkflows = ({
       label: `${standingWords[each]} ${list.counts[each]}`,
     })),
   ];
-  const narrowed = team !== all || standing !== all || wanted !== "";
+  const narrowed = team !== all || standing !== all || query.trim() !== "";
   const clear = () => {
     setTeam(all);
     setStanding(all);

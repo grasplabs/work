@@ -125,6 +125,7 @@ import type {
   RollbackOutcome,
   WorkflowDefinition,
 } from "./contracts.ts";
+import { NotificationDelivery, notifyTimeoutOf } from "./delivery.ts";
 import { errorRecord, namedError, parseError } from "./errors.ts";
 import {
   buildEvent,
@@ -166,15 +167,11 @@ import {
 } from "./journal.ts";
 import type { AttemptLease, Journal, RunRow, StepType } from "./journal.ts";
 import { warnRecovered } from "./log.ts";
-import {
-  failedIn,
-  defaultNotifyTimeoutMs,
-  readPending,
-  takenIn,
-} from "./notifications.ts";
+import { defaultNotifyTimeoutMs } from "./notifications.ts";
 import type { RunNotification } from "./notifications.ts";
 import { maxRetentionLimitMs } from "./retention.ts";
-import { clockOffsetOf, moveClockOn, runAlarmOf, runNow } from "./run-time.ts";
+import { clockOffsetOf, moveClockOn, runNow } from "./run-time.ts";
+import { earlier, sharingAlarm } from "./shared-alarm.ts";
 import {
   defaultMaxRunStreamBytes,
   defaultMaxStreamBytes,
@@ -672,39 +669,6 @@ const shiftDeadlinesIn = (sql: SqlStorage, ms: number): void => {
 };
 
 /**
- * Awaits the host's answer, or fails once `ms` have passed without it: a
- * host that never answers counts as one that failed.
- */
-const answeredWithin = async (
-  answer: Promise<void> | void,
-  ms: number
-): Promise<void> => {
-  const deadline = Promise.withResolvers<never>();
-  const timer = setTimeout(() => {
-    deadline.reject(
-      new Error(`The host didn't take its notifications within ${ms} ms`)
-    );
-  }, ms);
-  try {
-    await Promise.race([answer, deadline.promise]);
-  } finally {
-    clearTimeout(timer);
-  }
-};
-
-/**
- * The longest a host may give `notify`: a minute, well under an alarm
- * handler's wall time, which an alarm's delivery comes out of.
- */
-const maxNotifyTimeoutMs = 60_000;
-
-/** How much one delivery hands over, and whether a backoff holds it. */
-interface DeliveryLimits {
-  readonly batches: number;
-  readonly force: boolean;
-}
-
-/**
  * Whether an alarm now runs an activation of the run: it is queued, runs
  * (an activation died), rolls back with its next step due, or waits and
  * its wake has come.
@@ -722,15 +686,6 @@ const activatesNow = (run: RunRow, now: number): boolean => {
   }
   return false;
 };
-
-/**
- * Whether the run's outbox is due: at once whenever it holds anything,
- * whatever time it was stamped with, but not in a failed host's backoff,
- * unless `force`.
- */
-const isDue = (run: RunRow, force: boolean, now: number): boolean =>
-  run.notify_at !== null &&
-  (force || run.notify_failures === 0 || run.notify_at <= now);
 
 /**
  * Whether the run takes a control that comes with `command`'s fence: not
@@ -758,91 +713,11 @@ const takesFence = (
   return true;
 };
 
-/** The earlier of two times an alarm is wanted at, either of which may be none. */
-const earlier = (a: number | null, b: number | null): number | null => {
-  if (a === null || b === null) {
-    return a ?? b;
-  }
-  return Math.min(a, b);
-};
-
 /** How long a tombstone holds by default: 30 days. */
 export const defaultTombstoneMs = 30 * 24 * 60 * 60 * 1000;
 
 /** The longest tombstone horizon a host may set: 365 days. */
 const maxTombstoneMs = 365 * 24 * 60 * 60 * 1000;
-
-/**
- * The object's storage, with its one alarm shared by the run, the
- * notifications its host hasn't taken (notifications.ts) and the object's
- * tombstones: every alarm the engine sets is moved to the next of those
- * obligations when that comes first, and an alarm it deletes is left at
- * it while one is left. So a run created under an ID after another was
- * deleted, whatever it does (runs, waits, pauses, ends), never keeps a
- * tombstone past its horizon, nor a notification from its host; alarm()
- * does what is due, then the run's own work. `written` is called after
- * each transaction commits, so subscriptions waiting for the next event
- * read again and notifications go out: every write that changes the
- * run's state after its creation is one. Everything else is the storage's
- * own, failures included.
- */
-const sharingAlarm = (
-  storage: DurableObjectStorage,
-  horizon: () => number,
-  notifyObligation: () => number | null,
-  written: () => void
-): DurableObjectStorage => {
-  const expiry = (): number | null => {
-    const tombstone = nextTombstoneExpiry(storage.sql, horizon());
-    const notify = notifyObligation();
-    if (tombstone === null || notify === null) {
-      return tombstone ?? notify;
-    }
-    return Math.min(tombstone, notify);
-  };
-  const earliest = (time: number | Date): number => {
-    const at = typeof time === "number" ? time : time.getTime();
-    const tombstone = expiry();
-    return tombstone === null ? at : Math.min(at, tombstone);
-  };
-  return new Proxy(storage, {
-    get: (target, property) => {
-      if (property === "transactionSync") {
-        return <T>(closure: () => T): T => {
-          const result = target.transactionSync(closure);
-          written();
-          return result;
-        };
-      }
-      // Times the engine sets and reads are the run's (run-time.ts); the
-      // object's alarm is on the wall clock.
-      if (property === "setAlarm") {
-        return async (time: number | Date): Promise<void> => {
-          // Read with no await before the call: the same turn as the
-          // write it goes with.
-          await target.setAlarm(earliest(time) - clockOffsetOf(target));
-        };
-      }
-      if (property === "getAlarm") {
-        return async () => await runAlarmOf(target);
-      }
-      if (property === "deleteAlarm") {
-        return async (): Promise<void> => {
-          const tombstone = expiry();
-          await (tombstone === null
-            ? target.deleteAlarm()
-            : target.setAlarm(tombstone - clockOffsetOf(target)));
-        };
-      }
-      const value: unknown = Reflect.get(target, property, target);
-      if (typeof value !== "function") {
-        return value;
-      }
-      return (...args: unknown[]): unknown =>
-        Reflect.apply(value, target, args);
-    },
-  });
-};
 
 /**
  * What removing a run left: null when nothing is left (the object can be
@@ -889,7 +764,7 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
 
   /**
    * The storage the engine sets its alarm through, shared with the
-   * tombstones' expiry (sharingAlarm). The horizon is read when an alarm
+   * tombstones' expiry (shared-alarm.ts). The horizon is read when an alarm
    * is set, so a subclass's own is the one used; one the host got wrong
    * counts as the default here, and is refused where it is checked.
    */
@@ -902,10 +777,10 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
         return defaultTombstoneMs;
       }
     },
-    () => earlier(this.#notifyObligation(), this.#extraObligation()),
+    () => earlier(this.#delivery.obligation(), this.#extraObligation()),
     () => {
       this.#wakeObservers();
-      this.#deliverSoon();
+      this.#delivery.soon();
       this.#committedSoon();
     }
   );
@@ -973,28 +848,6 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     }
   }
 
-  /** When the batch out to the host was handed over, if one is out. */
-  #handedAt: number | undefined;
-
-  /**
-   * When the outbox next needs the alarm: when it is due, but while a
-   * batch is out to the host, not before that batch's timeout, so the
-   * alarm doesn't come again and again for what is already out.
-   */
-  #notifyObligation(): number | null {
-    const due = notifyDue(this.ctx.storage.sql);
-    if (due === null || this.#handedAt === undefined) {
-      return due;
-    }
-    let timeout: number;
-    try {
-      timeout = this.#notifyTimeout();
-    } catch {
-      timeout = defaultNotifyTimeoutMs;
-    }
-    return Math.max(due, this.#handedAt + timeout);
-  }
-
   /**
    * How long a subscription's `next` may wait for an event, in ms: a
    * minute by default. Past it the subscription is closed, as a cut-off
@@ -1046,151 +899,18 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     // Nothing to tell: the notifications are dropped as taken.
   }
 
-  /** The delivery out to the host, if one is. */
-  #delivery: Promise<void> | undefined;
-
-  /**
-   * Hands what is due of the outbox to the host (#deliverDue reads what
-   * is): once the write that called this has gone with its alarm write,
-   * a microtask later, so the host's code never runs inside the run's own
-   * turn.
-   */
-  #deliverSoon(): void {
-    // One read of the outbox's due time: an empty one costs no more.
-    try {
-      if (notifyDue(this.ctx.storage.sql) === null) {
-        return;
-      }
-    } catch {
-      return;
-    }
-    // One follow-up at most: writes while a delivery is out (or while the
-    // follow-up waits for it) are all taken by the follow-up's read.
-    if (this.#followUp) {
-      return;
-    }
-    this.#followUp = true;
-    queueMicrotask(() => {
-      void this.#deliverFollowUp();
-    });
-  }
-
-  /** Whether a delivery is queued for the writes since the last began. */
-  #followUp = false;
-
-  /**
-   * The follow-up delivery: once the one out has ended, it reads the
-   * outbox afresh; writes from its start on queue the next.
-   */
-  async #deliverFollowUp(): Promise<void> {
-    while (this.#delivery !== undefined) {
-      // oxlint-disable-next-line no-await-in-loop -- one delivery at a time
-      await this.#delivery;
-    }
-    this.#followUp = false;
-    await this.#deliver({ batches: Number.POSITIVE_INFINITY, force: false });
-  }
-
-  /**
-   * Delivers what is due to the host, one delivery at a time: a second
-   * waits for the one out, then reads the outbox again.
-   */
-  async #deliver(limits: DeliveryLimits): Promise<void> {
-    while (this.#delivery !== undefined) {
-      // oxlint-disable-next-line no-await-in-loop -- one delivery at a time
-      await this.#delivery;
-    }
-    const delivery = (async (): Promise<void> => {
-      try {
-        await this.#deliverDue(limits);
-      } finally {
-        this.#handedAt = undefined;
-        this.#delivery = undefined;
-      }
+  /** Hands the run's notifications to `notify`, and again until it took them. */
+  readonly #delivery = new NotificationDelivery(this.#store, {
+    run: () => this.#run(),
+    now: () => this.#now(),
+    timeoutMs: () => this.notifyTimeoutMs,
+    notify: async (notifications) => {
+      await this.notify(notifications);
+    },
+    ended: async () => {
       await this.#settleAlarm();
-    })();
-    this.#delivery = delivery;
-    await delivery;
-  }
-
-  /**
-   * The host's timeout, checked: whole milliseconds from 1 to a minute
-   * (`maxNotifyTimeoutMs`). One the host got wrong refuses a run's start, and fails
-   * each delivery (logged), never runs with a value no timer keeps.
-   */
-  #notifyTimeout(): number {
-    const ms = this.notifyTimeoutMs;
-    if (!Number.isSafeInteger(ms) || ms < 1 || ms > maxNotifyTimeoutMs) {
-      throw new TypeError(
-        `A run's notifyTimeoutMs is a whole number of milliseconds from 1 to ${maxNotifyTimeoutMs}: ${String(ms)}`
-      );
-    }
-    return ms;
-  }
-
-  /**
-   * Hands the host what it hasn't taken, a batch at a time, in order, up
-   * to `limits.batches`, and drops each batch once it has. Due at once,
-   * whatever time the outbox was stamped with, unless the host failed
-   * and its backoff isn't over (`limits.force`: even then, once, before a
-   * purge). A failure (the host's, or storage's) is logged, never
-   * thrown: the alarm, brought forward to the outbox's due time by the
-   * write that filled it, hands it over again.
-   */
-  async #deliverDue(limits: DeliveryLimits): Promise<void> {
-    const storage = this.#store;
-    const { sql } = storage;
-    for (let batches = 0; batches < limits.batches; batches += 1) {
-      let batch: RunNotification[];
-      try {
-        const run = this.#run();
-        if (run === undefined || !isDue(run, limits.force, this.#now())) {
-          return;
-        }
-        batch = readPending(sql, run);
-      } catch (error) {
-        warnRecovered("workflow_notify_read_failed", error);
-        return;
-      }
-      const last = batch.at(-1);
-      try {
-        if (last !== undefined) {
-          // Checked before the host is called: a timeout no timer keeps
-          // hands nothing over.
-          const timeout = this.#notifyTimeout();
-          this.#handedAt = this.#now();
-          // oxlint-disable-next-line no-await-in-loop -- one batch at a time, in order
-          await answeredWithin(this.notify(batch), timeout);
-        }
-      } catch (error) {
-        warnRecovered("workflow_notify_failed", error);
-        this.#putOff(last?.runId ?? "");
-        return;
-      }
-      try {
-        const taken = storage.transactionSync((): boolean => {
-          const run = this.#run();
-          // The run the host was told of, not one created since under
-          // the same ID.
-          if (
-            run === undefined ||
-            (last !== undefined && run.run_uid !== last.runId)
-          ) {
-            return false;
-          }
-          takenIn(sql, last?.sequence ?? 0);
-          return true;
-        });
-        if (!taken) {
-          return;
-        }
-      } catch (error) {
-        // Handed over again by the alarm: at least once.
-        warnRecovered("workflow_notify_take_failed", error);
-        return;
-      }
-    }
-  }
+    },
+  });
 
   /**
    * Sets the alarm, once a delivery has ended, to exactly the earlier of
@@ -1225,25 +945,6 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
       await (own === null ? storage.deleteAlarm() : storage.setAlarm(own));
     } catch (error) {
       warnRecovered("workflow_alarm_set_failed", error);
-    }
-  }
-
-  /**
-   * Puts the next delivery off after the host failed to take the batch of
-   * the run `runId`; the delivery's end then sets the alarm to it
-   * (#settleAlarm). A run created since under the same ID isn't put off
-   * for another run's failure.
-   */
-  #putOff(runId: string): void {
-    const storage = this.#store;
-    try {
-      storage.transactionSync(() => {
-        if (this.#run()?.run_uid === runId) {
-          failedIn(storage.sql, this.#now());
-        }
-      });
-    } catch (error) {
-      warnRecovered("workflow_notify_put_off_failed", error);
     }
   }
 
@@ -1562,7 +1263,7 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     // Refused before any run exists, rather than at its first alarm.
     this.#rollbackLimits();
     this.#subscriptionWait();
-    this.#notifyTimeout();
+    notifyTimeoutOf(this.notifyTimeoutMs);
     const horizon = this.#tombstoneHorizon();
     // The binding resolved and bounded these; this method is the run's
     // boundary, so it refuses anything that isn't a time above 0 and within
@@ -2130,33 +1831,6 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
   }
 
   /**
-   * Hands the host one batch of the notifications that are due, before the
-   * alarm reads the run, so a long outbox doesn't eat into the wall time
-   * of the activation after it: the rest go out after, from the write that
-   * dropped the batch. `none`: the host has taken them all. `later`: some
-   * wait out a failed host's backoff, or a delivery already out has them.
-   * `delivered`: a batch went out. `force`: even in a backoff, before a
-   * purge that would drop them. A failure is the delivery's to recover
-   * (#deliverDue), never the alarm's.
-   */
-  async #notifyDue(force: boolean): Promise<"none" | "later" | "delivered"> {
-    let run: RunRow | undefined;
-    try {
-      run = this.#run();
-    } catch {
-      return "none";
-    }
-    if (run?.notify_at === null || run === undefined) {
-      return "none";
-    }
-    if (!isDue(run, force, this.#now()) || this.#delivery !== undefined) {
-      return "later";
-    }
-    await this.#deliver({ batches: 1, force });
-    return "delivered";
-  }
-
-  /**
    * What the host hasn't taken goes out before the alarm does anything of
    * the run's; the run may have changed meanwhile (a command, an event),
    * so it is read again after. `notified`: the outbox may have been what
@@ -2167,7 +1841,7 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     run: RunRow
   ): Promise<{ run: RunRow; notified: boolean } | undefined> {
     // An alarm that runs an activation hands the host nothing first: the
-    // activation's first write starts a delivery beside it (#deliverSoon),
+    // activation's first write starts a delivery beside it (`soon`),
     // so no delivery time comes out of the handler's wall time before a
     // first attempt, which always runs (activation.ts), and whose deadline
     // a delivery first could push past the handler's limit.
@@ -2177,7 +1851,7 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     // An ended run whose purge is due gets its outbox tried once more.
     const purgeDue =
       hasEnded(run) && run.purge_at !== null && run.purge_at <= this.#now();
-    const notified = await this.#notifyDue(purgeDue);
+    const notified = await this.#delivery.oneBatch(purgeDue);
     if (notified !== "delivered") {
       return { run, notified: notified === "later" };
     }

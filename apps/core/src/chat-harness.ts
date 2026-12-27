@@ -51,7 +51,7 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import type {
   ChatWaitingOf,
   ChatFile,
-  ChatMake,
+  KeptChatMake,
   ChatPartial,
   ChatReading,
   ChatPictureType,
@@ -103,7 +103,7 @@ import type {
   TurnOutcome,
 } from "./agent.ts";
 import { memberOf } from "./auth/identity.ts";
-import { readThinkingBrain } from "./brain/rpc.ts";
+import { readThinkingBrain } from "./brain/workspace.ts";
 import { unquoted } from "./chat-addresses.ts";
 import {
   chatAgent,
@@ -153,6 +153,7 @@ import {
   shownIn,
   shownOf,
   stoppedKind,
+  turnKinds,
   unansweredKind,
   wentOnIn,
 } from "./chat-shown.ts";
@@ -163,8 +164,7 @@ import type { ChatTeammate } from "./chat-teammate.ts";
 import { answeredAtIn, asksPerson, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
 import { turnStopError, turnStopReason } from "./chat-turn.ts";
-import { codeTimeoutMs, describeRun } from "./code-mode.ts";
-import type { OutsideRead } from "./code-mode.ts";
+import { codeTimeoutMs } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import {
   connectionAnswer,
@@ -193,6 +193,8 @@ import {
 import type { AdmittedSession, AgentModel } from "./models.ts";
 import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
 import { isChannelWorkspace } from "./personal-workspace.ts";
+import { describeRun } from "./run-result.ts";
+import type { OutsideRead } from "./run-result.ts";
 import { recallForTurn } from "./turn-recall.ts";
 import type { TurnRecall } from "./turn-recall.ts";
 import type { ChatTurn } from "./turn-records.ts";
@@ -401,7 +403,7 @@ export interface TurnRequest {
     /** What the person picked with `@` in it, each by name. */
     mentions?: QuestionMention[];
     /** What the chat was started to make, if it was, and still makes. */
-    make?: ChatMake;
+    make?: KeptChatMake;
     /** Build it, said to the chat's plan: what core made of it (`ChatsApi.build`). */
     built?: QuestionBuilt;
     /** The run its words rest on, where another chat of its person's asked it (agent-conversation.ts `#takeHanded`). */
@@ -1115,7 +1117,9 @@ const sameViewing = (
   a === undefined || b === undefined ? a === b : sameSubject(a, b);
 
 /** The request a turn's record holds, if it holds one. */
-const requestOf = (turn: Readonly<TurnRecord>): TurnRequest | undefined =>
+const requestOf = (
+  turn: Readonly<Pick<TurnRecord, "request">>
+): TurnRequest | undefined =>
   turn.request === ""
     ? undefined
     : turnRequestSchema.parse(JSON.parse(turn.request));
@@ -1520,7 +1524,7 @@ const decidedLead =
 /**
  * What the chat's agent is told once it is known what became of the
  * write its code step held (`ChatHarness.#react`): its answer, as data,
- * in the shape a step's result gives held calls (code-mode.ts
+ * in the shape a step's result gives held calls (run-result.ts
  * `describeRun`), redacted. An answer that rests on a read is a run of
  * its own (`ran`, chat-agent.ts `runPart`), which rests on all its step's
  * run read too, with what it read from outside: withheld from the model
@@ -1667,6 +1671,8 @@ export class ChatHarness {
     reading: JSON.stringify(null),
     held: JSON.stringify(null),
   };
+  /** The turn synced last, by its record's request as kept (`#turnIdOf`). */
+  #syncedTurn: { request: string; turnId: string | undefined } | undefined;
   /** The chat's transcript and object brought up to date (`#sync`), once at a time. */
   #syncing: Promise<void> | undefined;
   /** Whether something changed since the sync under way began. */
@@ -2407,28 +2413,6 @@ export class ChatHarness {
     if (question === undefined) {
       return undefined;
     }
-    const entries: EntryRecord[] = [];
-    let cursor: Cursor | undefined;
-    do {
-      // oxlint-disable-next-line no-await-in-loop -- page after page
-      const page = await this.#conversation.entries(
-        {
-          order: "ascending",
-          minEntryId: question,
-          ...(upTo === undefined ? {} : { maxEntryId: upTo }),
-        },
-        100,
-        cursor,
-        context
-      );
-      // A continue's own begin after the entry it was claimed after.
-      entries.push(
-        ...page.items.filter(
-          ({ id }) => continues === undefined || id !== question
-        )
-      );
-      cursor = page.next;
-    } while (cursor !== undefined);
     const tools = new Map<string, { calls: number; ms: number }>();
     const facts: TurnFacts = {
       tools: {},
@@ -2437,7 +2421,17 @@ export class ChatHarness {
       compacted: false,
       queued: 0,
     };
-    for (const [index, entry] of entries.entries()) {
+    // The turn's newest entry of `turnKinds` so far, until the next says
+    // whether it was cut off: a long turn's entries, its tools' output among them, are
+    // never all held at once.
+    let last: EntryRecord | undefined;
+    const count = (entry: EntryRecord) => {
+      if (turnKinds.has(entry.kind)) {
+        if (last !== undefined && cutAttempt(last, [entry], false) === true) {
+          facts.retries += 1;
+        }
+        last = entry;
+      }
       const [message] = entry.model ?? [];
       if (ToolResultEntry.is(entry) && message?.role === "toolResult") {
         const tool = tools.get(message.toolName) ?? { calls: 0, ms: 0 };
@@ -2451,16 +2445,35 @@ export class ChatHarness {
         // response stopped (`cancelledMessage`).
         facts.stopReason = "aborted";
       } else if (AssistantEntry.is(entry) && message?.role === "assistant") {
-        if (cutAttempt(entry, entries.slice(index + 1), false) === true) {
-          facts.retries += 1;
-        }
         facts.stopReason = message.stopReason;
+      } else if (
+        entry.kind === questionKind &&
+        questionDataOf(entry.data).queued === true
+      ) {
+        facts.queued += 1;
       }
-    }
-    facts.queued = entries.filter(
-      ({ kind, data }) =>
-        kind === questionKind && questionDataOf(data).queued === true
-    ).length;
+    };
+    let cursor: Cursor | undefined;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- page after page
+      const page = await this.#conversation.entries(
+        {
+          order: "ascending",
+          minEntryId: question,
+          ...(upTo === undefined ? {} : { maxEntryId: upTo }),
+        },
+        100,
+        cursor,
+        context
+      );
+      for (const entry of page.items) {
+        // A continue's own begin after the entry it was claimed after.
+        if (continues === undefined || entry.id !== question) {
+          count(entry);
+        }
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
     return { ...facts, tools: Object.fromEntries(tools) };
   }
 
@@ -4749,7 +4762,7 @@ export class ChatHarness {
         // started (`personal`, workspace.ts `answersAlone`): their own chat
         // in Grasp's app, or their direct message on a chat app (GRA-1920),
         // each of which shows a notice of every memory with its Undo
-        // (agent-remember.ts; channels/remembered.ts). What they said there
+        // (agent-remember.ts; channels/undo.ts). What they said there
         // is the only word of theirs it may keep. Never a chat others share,
         // nor a question a routine asked while they are away.
         ...(request.personal && scope.unattended !== true
@@ -5019,11 +5032,10 @@ export class ChatHarness {
   async #sync(): Promise<void> {
     await this.#deliverWebDecisions();
     const before = await this.#harness.snapshot(TurnDoc, context);
-    const request = before === undefined ? undefined : requestOf(before);
-    if (before === undefined || request === undefined) {
+    const turnId = before === undefined ? undefined : this.#turnIdOf(before);
+    if (before === undefined || turnId === undefined) {
       return;
     }
-    const { turnId } = request;
     // What holds of the turn is decided before what is new is shown: a turn settled
     // already, or one nothing waits on whose runs are over, has every
     // entry committed, so what is shown below holds its answer before the
@@ -5031,7 +5043,9 @@ export class ChatHarness {
     // during this sync is told by the next, which its settling asks for.
     const left =
       !before.ended && !this.#busy() && this.#taking?.turnId !== turnId;
-    const owed = await this.#owed();
+    // A turn owes its capture once it settled: never looked for with each
+    // bit of an answer streaming in, whose end syncs again.
+    const owed = this.#partial === null ? await this.#owed() : [];
     if (await this.#showNew()) {
       this.#sawText(turnId);
     }
@@ -5066,7 +5080,7 @@ export class ChatHarness {
     // A run parked on its person's decision works on nothing: its page and
     // list read it as waiting for them (`#showParked`), not working.
     const running =
-      !(before.ended && turn.ended && requestOf(turn)?.turnId === turnId) &&
+      !(before.ended && turn.ended && this.#turnIdOf(turn) === turnId) &&
       !this.#parked();
     // Its person's list is told by the chat's object (`ChatHost.show`).
     if (running !== this.#told.running) {
@@ -5168,6 +5182,17 @@ export class ChatHarness {
     if (pace !== undefined) {
       pace.firstTextAt ??= Date.now();
     }
+  }
+
+  /**
+   * The ID of the turn `turn` records: its request, which holds all the
+   * turn runs with, is parsed once, not at each sync of its answer.
+   */
+  #turnIdOf({ request }: Readonly<TurnRecord>): string | undefined {
+    if (this.#syncedTurn?.request !== request) {
+      this.#syncedTurn = { request, turnId: requestOf({ request })?.turnId };
+    }
+    return this.#syncedTurn.turnId;
   }
 
   /** The captures settled turns owe, by their turn IDs (`CaptureDoc`). */

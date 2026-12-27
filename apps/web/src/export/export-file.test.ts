@@ -4,7 +4,8 @@ import { noteMarkdown } from "../brain/brain-markdown.ts";
 import { buildBrain } from "../brain/brain.ts";
 import type { Note } from "../brain/brain.ts";
 import { testWorkspace } from "../brain/test-workspace.ts";
-import { withoutFrontmatter } from "./export-file.tsx";
+import { escapedLine } from "../markdown-text.ts";
+import { withoutFrontmatter, withoutTitleLine } from "./export-file.tsx";
 
 // The page an export prints starts after the file's frontmatter: a brain
 // note's Markdown opens with one (brain-markdown.ts), which only the file
@@ -50,4 +51,15 @@ describe(withoutFrontmatter, () => {
     const text = "---\nid: one\n\n# Never closed\n";
     expect(withoutFrontmatter(text)).toBe(text);
   });
+});
+
+describe(withoutTitleLine, () => {
+  it.each(["R&amp;D *plans*", "Budget  2026", "Is https://x.example/a[1] up?"])(
+    "leaves out the heading that repeats the title, however it is written: %s",
+    (title) => {
+      expect(
+        withoutTitleLine(`# ${escapedLine(title)}\n\nThe rest`, title)
+      ).toBe("The rest");
+    }
+  );
 });

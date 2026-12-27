@@ -89,7 +89,7 @@ export const adminLinkSchema = z.object({
   remindedAt: isoTime.nullable(),
   /** When they deleted their interview, while their link stays theirs. */
   deletedAt: isoTime.nullable(),
-  /** As the prototype's admin says it (`personStateOf`). */
+  /** Where they stand, as core works it out (its admin-snapshot.ts). */
   state: z.enum([...personStates, "waiting"]),
   /**
    * Their latest mail, when it failed for good: what staff can send again

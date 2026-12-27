@@ -23,13 +23,13 @@ import {
 } from "vite-plus/test";
 
 import { identifierSubjectOf } from "../src/people.ts";
-import type { BrainStore } from "../src/store.ts";
-import { exportSettled, tick } from "./export-reads.ts";
+import { shared } from "./entity-helpers.ts";
+import { exportSettled } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { copyOf, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
-type Store = DurableObjectStub<BrainStore>;
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 const unique = (name: string): string => `${name}${crypto.randomUUID()}`;
 // Keep the markers alphabetic for search and equal in length for raw
 // substring checks. Dropping digits could leave "wee" inside a second mark.
@@ -266,7 +266,7 @@ const restoreEnded = async (id: string): Promise<string | undefined> => {
       return status?.state;
     }
     // oxlint-disable-next-line no-await-in-loop -- one tick after another
-    await tick(shared(), new Date(Date.now() + ticks * 3_600_000));
+    await tick(shared(), { at: new Date(Date.now() + ticks * 3_600_000) });
   }
   return "running";
 };
@@ -314,7 +314,7 @@ const reads = async (w: World): Promise<string> => {
     store.findEntities({ reader, identifier: email(w.annaLocal) }),
     store.findEntities({ reader, identifier: email(w.doraLocal) }),
     store.findEntities({ reader, kind: "person" }),
-    store.recall({
+    recallFrom(store, {
       question: `${w.annaName} ${w.doraName} ${w.bobName}`,
       reader,
       budget: { tokens: 4000 },
@@ -642,7 +642,11 @@ const doraLeft = async (w: LateWorld): Promise<string[]> => {
       store.readEntityNames({ entity: w.dora.card, reader }),
       store.findEntities({ reader, name: w.dora.name }),
       store.findEntities({ reader, kind: "person" }),
-      store.recall({ question: w.dora.name, reader, budget: { tokens: 4000 } }),
+      recallFrom(store, {
+        question: w.dora.name,
+        reader,
+        budget: { tokens: 4000 },
+      }),
     ])
   );
   const raw = await runInDurableObject(shared(), (_instance, state) =>
@@ -702,7 +706,7 @@ const herLeft = async (w: LateWorld): Promise<string[]> => {
       store.findEntities({ reader, name: w.name }),
       store.findEntities({ reader, identifier: email(w.local) }),
       store.findEntities({ reader, kind: "person" }),
-      store.recall({ question: w.name, reader, budget: { tokens: 4000 } }),
+      recallFrom(store, { question: w.name, reader, budget: { tokens: 4000 } }),
     ])
   );
   const raw = await runInDurableObject(shared(), (_instance, state) =>

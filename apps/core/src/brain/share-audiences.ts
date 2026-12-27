@@ -3,9 +3,8 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { organizationId } from "../auth/auth.ts";
 import { directoryProviderId } from "../auth/config.ts";
-import { mayAct } from "../auth/membership-sql.ts";
+import { mayAct, organizationId } from "../auth/membership-sql.ts";
 import { accounts, members, teamMembers } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 
@@ -18,7 +17,7 @@ import { inList } from "../db/d1.ts";
 /**
  * That the member `userId` holds has signed in, as SQL: they hold no
  * account the directory made them a member under before they did, which
- * their first sign-in takes over (auth.ts `adoptDirectoryMember`). Only
+ * their first sign-in takes over (joining.ts `adoptDirectoryMember`). Only
  * they count towards a minimum that keeps who shared or did something
  * from being told apart (GRA-2156): a team the directory filled with
  * people who never came is still one sharer and one reader.

@@ -22,8 +22,8 @@ import {
   runsWithReadableSources,
 } from "../src/app-provenance.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   eraseSource,
@@ -70,13 +70,12 @@ import { makeLive } from "./live-version.ts";
 import { objectIn } from "./loaded-object.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { loggedNowAndLater } from "./owed-erasures.ts";
-import { seal } from "./sealed-apps.ts";
+import { person, seal } from "./sealed-apps.ts";
 import { files, requestsApp } from "./sealed-workflow-starts-harness.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { joinTeam, leaveTeam, newTeam } from "./teams.ts";
 import { connectDb } from "./test-env.ts";
-import { person } from "./workflow-calls.ts";
 import { idleStep } from "./workflow-publishing.ts";
 import {
   builder,

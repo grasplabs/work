@@ -284,6 +284,10 @@ msgstr "{by} created it <0>{since}</0>"
 msgid "{by} shared it <0>{since}</0>"
 msgstr "{by} shared it <0>{since}</0>"
 
+#: src/brain/brain.ts
+msgid "{candidates, plural, one {# piece of work} other {# pieces of work}}"
+msgstr "{candidates, plural, one {# piece of work} other {# pieces of work}}"
+
 #: src/brain/opportunities-page.tsx
 msgctxt "short weekly case count on an opportunity row"
 msgid "{cases, plural, one {# case/wk} other {# cases/wk}}"
@@ -670,7 +674,7 @@ msgstr "{count, plural, one {An action may run without a yes} other {# actions m
 msgid "{count, plural, one {An answer won’t change what happens} other {# answers won’t change what happens}}"
 msgstr "{count, plural, one {An answer won’t change what happens} other {# answers won’t change what happens}}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "{count, plural, one {Asked you a question} other {Asked you # questions}}"
 msgstr "{count, plural, one {Asked you a question} other {Asked you # questions}}"
 
@@ -710,20 +714,20 @@ msgstr "{count, plural, one {Left out # event that didn't fit the connection's c
 msgid "{count, plural, one {Once more} other {Up to # more times}}"
 msgstr "{count, plural, one {Once more} other {Up to # more times}}"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 msgstr "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "{count, plural, one {Read # file by itself} other {Read # files, each by itself}}"
 msgstr "{count, plural, one {Read # file by itself} other {Read # files, each by itself}}"
 
 #. Grasp reads the web pages it just found, before it answers; {first} and {second} are websites, such as nato.int, and # is how many more websites there are.
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "{count, plural, one {Reading {first}, {second} and # more} other {Reading {first}, {second} and # more}}"
 msgstr "{count, plural, one {Reading {first}, {second} and # more} other {Reading {first}, {second} and # more}}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "{count, plural, one {Reading # file by itself} other {Reading # files, each by itself}}"
 msgstr "{count, plural, one {Reading # file by itself} other {Reading # files, each by itself}}"
 
@@ -775,11 +779,11 @@ msgstr "{count, plural, one {Upload # file} other {Upload # files}}"
 msgid "{count, plural, one {Used by # workflow} other {Used by # workflows}}"
 msgstr "{count, plural, one {Used by # workflow} other {Used by # workflows}}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "{count, plural, one {Writing # file} other {Writing # files}}"
 msgstr "{count, plural, one {Writing # file} other {Writing # files}}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "{count, plural, one {Wrote # file} other {Wrote # files}}"
 msgstr "{count, plural, one {Wrote # file} other {Wrote # files}}"
 
@@ -1195,8 +1199,8 @@ msgid "{liveLabel} is live"
 msgstr "{liveLabel} is live"
 
 #: src/brain/interview-teams.tsx
-msgid "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
-msgstr "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
+msgid "{mailed, plural, one {{teams, plural, one {Your reminder went to {people} person in # team.} other {Your reminder went to {people} person in # teams.}}} other {{teams, plural, one {Your reminder went to {people} people in # team.} other {Your reminder went to {people} people in # teams.}}}}"
+msgstr "{mailed, plural, one {{teams, plural, one {Your reminder went to {people} person in # team.} other {Your reminder went to {people} person in # teams.}}} other {{teams, plural, one {Your reminder went to {people} people in # team.} other {Your reminder went to {people} people in # teams.}}}}"
 
 #: src/chat/call-foot.tsx
 msgid "{make}: {what}"
@@ -1322,6 +1326,10 @@ msgstr "{more, plural, one {# more file} other {# more files}}"
 #: src/home/home-mail-words.ts
 msgid "{more, plural, one {# more} other {# more}}"
 msgstr "{more, plural, one {# more} other {# more}}"
+
+#: src/chat/mention-panel.tsx
+msgid "{more, plural, one {And # more. Type to find it.} other {And # more. Type to find them.}}"
+msgstr "{more, plural, one {And # more. Type to find it.} other {And # more. Type to find them.}}"
 
 #: src/chat/approvals.tsx
 #: src/drafts/publish-popover.tsx
@@ -1814,6 +1822,10 @@ msgstr "{name}: {value}"
 msgid "{name}: {value}, {share}"
 msgstr "{name}: {value}, {share}"
 
+#: src/brain/interview-teams.tsx
+msgid "{name}: {why}"
+msgstr "{name}: {why}"
+
 #: src/chat/approval-parts.tsx
 #: src/workflows/canvas/step-list.tsx
 msgid "{name}: {words}"
@@ -2023,7 +2035,7 @@ msgstr "{questions, plural, one {# question} other {# questions}}"
 msgid "{quiet, plural, one {# quiet team} other {# quiet teams}}"
 msgstr "{quiet, plural, one {# quiet team} other {# quiet teams}}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "{read} of {count} files read"
 msgstr "{read} of {count} files read"
 
@@ -2039,7 +2051,7 @@ msgstr "{reads, plural, one {Everyone you open it to can use its # tool that onl
 msgid "{records, plural, one {# record · {date}} other {# records · {date}}}"
 msgstr "{records, plural, one {# record · {date}} other {# records · {date}}}"
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "{records, plural, one {# record kept} other {# records kept}}"
 msgstr "{records, plural, one {# record kept} other {# records kept}}"
 
@@ -2125,19 +2137,19 @@ msgstr "{share} of {source}"
 msgid "{shown, plural, one {# connector shown} other {# connectors shown}}"
 msgstr "{shown, plural, one {# connector shown} other {# connectors shown}}"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "{shown} · My AI"
 msgstr "{shown} · My AI"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "{shown} · Workspace"
 msgstr "{shown} · Workspace"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "{shown} (My AI)"
 msgstr "{shown} (My AI)"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "{shown} (Workspace AI)"
 msgstr "{shown} (Workspace AI)"
 
@@ -2210,6 +2222,7 @@ msgstr "{state}. {action}"
 msgid "{statements, plural, one {# statement: {breakdown}} other {# statements: {breakdown}}}"
 msgstr "{statements, plural, one {# statement: {breakdown}} other {# statements: {breakdown}}}"
 
+#: src/brain/brain.ts
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "{statements, plural, one {# statement} other {# statements}}"
 msgstr "{statements, plural, one {# statement} other {# statements}}"
@@ -2309,14 +2322,14 @@ msgstr "{teamCount, plural, one {# team} other {# teams}}"
 msgid "{teamPages, plural, one {# page} other {# pages}}"
 msgstr "{teamPages, plural, one {# page} other {# pages}}"
 
+#: src/brain/brain.ts
+msgid "{teams, plural, one {# team} other {# teams}}"
+msgstr "{teams, plural, one {# team} other {# teams}}"
+
 #: src/brain/brain-lists.tsx
 msgctxt "how many teams named a tool"
 msgid "{teams, plural, one {# team} other {# teams}}"
 msgstr "{teams, plural, one {# team} other {# teams}}"
-
-#: src/brain/brain.ts
-msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# piece of work} other {# pieces of work}}"
-msgstr "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# piece of work} other {# pieces of work}}"
 
 #: src/brain/brain.ts
 msgid "{teams, plural, one {Employee interviews from # team} other {Employee interviews from # teams}}"
@@ -2567,7 +2580,7 @@ msgstr "<0>{label}</0>: {held}"
 msgid "<0><1>Connect your mailbox</1></0> to send this."
 msgstr "<0><1>Connect your mailbox</1></0> to send this."
 
-#: src/chat/thread.tsx
+#: src/chat/thread-question.tsx
 msgid "<0>Not sent.</0> {why}"
 msgstr "<0>Not sent.</0> {why}"
 
@@ -2624,7 +2637,7 @@ msgstr "A code package this App uses was found to be harmful and is now blocked.
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/draft-changes.tsx
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "A connection"
 msgstr "A connection"
 
@@ -2691,7 +2704,7 @@ msgstr "A day and time"
 msgid "A decision was put to people, or answered"
 msgstr "A decision was put to people, or answered"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "A deleted team"
 msgstr "A deleted team"
 
@@ -2737,7 +2750,7 @@ msgstr "A former member"
 msgid "A formula. Grasp can change it for you in the chat."
 msgstr "A formula. Grasp can change it for you in the chat."
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "A gap: this connection can’t tell Grasp what changed in it, so Grasp sees only what is done there through Grasp."
 msgstr "A gap: this connection can’t tell Grasp what changed in it, so Grasp sees only what is done there through Grasp."
 
@@ -2828,7 +2841,7 @@ msgstr "A new version is published"
 msgid "A new version is ready: it opens once your changes are saved."
 msgstr "A new version is ready: it opens once your changes are saved."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "A new version is uploading."
 msgstr "A new version is uploading."
 
@@ -2984,7 +2997,7 @@ msgstr "A staff list as a CSV or Excel file, a row per person"
 msgid "A step of this workflow failed."
 msgstr "A step of this workflow failed."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "A system's word"
 msgstr "A system's word"
 
@@ -2992,7 +3005,7 @@ msgstr "A system's word"
 msgid "A team"
 msgstr "A team"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "A team can read this upload."
 msgstr "A team can read this upload."
 
@@ -4159,7 +4172,7 @@ msgstr "Allow actions here"
 msgid "Allow AI to read the selected files and save facts as memories."
 msgstr "Allow AI to read the selected files and save facts as memories."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Allow AI to read this file and save facts as memories."
 msgstr "Allow AI to read this file and save facts as memories."
 
@@ -4308,7 +4321,7 @@ msgstr "An admin connects this for the company."
 msgid "An admin set these by hand, and the directory leaves them as they are."
 msgstr "An admin set these by hand, and the directory leaves them as they are."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "An agent's word"
 msgstr "An agent's word"
 
@@ -4330,7 +4343,7 @@ msgstr "An amount of money, optional"
 msgid "An amount that's missing counts as 0."
 msgstr "An amount that's missing counts as 0."
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgctxt "a held write's App, unnamed"
 msgid "an app"
 msgstr "an app"
@@ -4352,7 +4365,7 @@ msgstr "An app is no longer yours. Turn it off and save."
 msgid "An App read the organization's people"
 msgstr "An App read the organization's people"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "an app that was removed"
 msgstr "an app that was removed"
 
@@ -4441,7 +4454,7 @@ msgstr "An index, to sort and filter by a field"
 msgid "An old format: save it as PDF or a newer file"
 msgstr "An old format: save it as PDF or a newer file"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "An outside party's word"
 msgstr "An outside party's word"
 
@@ -4450,7 +4463,7 @@ msgstr "An outside party's word"
 msgid "An owner of your organization at {app} still has to approve Grasp's app."
 msgstr "An owner of your organization at {app} still has to approve Grasp's app."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "An upload"
 msgstr "An upload"
 
@@ -4531,7 +4544,7 @@ msgstr "Another field has this name. Choose a different one."
 msgid "Another link is waiting for your answer, or you just turned one down. Try again in a moment."
 msgstr "Another link is waiting for your answer, or you just turned one down. Try again in a moment."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "how search found a memory"
 msgid "Another side of a disputed fact"
 msgstr "Another side of a disputed fact"
@@ -4540,7 +4553,7 @@ msgstr "Another side of a disputed fact"
 msgid "Another system calls an address an admin made."
 msgstr "Another system calls an address an admin made."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Another upload is being erased."
 msgstr "Another upload is being erased."
 
@@ -4571,7 +4584,7 @@ msgctxt "a sample answer in a test"
 msgid "Answer"
 msgstr "Answer"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Answer actions"
 msgstr "Answer actions"
 
@@ -5215,7 +5228,7 @@ msgid "Ask about this"
 msgstr "Ask about this"
 
 #: src/chat/talk-bubble.tsx
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Ask again"
 msgstr "Ask again"
 
@@ -5339,7 +5352,7 @@ msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Asked"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Asked {soul}"
 msgstr "Asked {soul}"
 
@@ -5431,7 +5444,7 @@ msgstr "Asked for an app that isn't offered yet"
 msgid "asked for by the agent, in their chat"
 msgstr "asked for by the agent, in their chat"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-question.tsx
 msgid "Asked from another chat"
 msgstr "Asked from another chat"
 
@@ -5479,7 +5492,7 @@ msgstr "Asked the agent to fix a run"
 msgid "Asked the Brain who knows about something"
 msgstr "Asked the Brain who knows about something"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Asked to connect {binding}"
 msgstr "Asked to connect {binding}"
 
@@ -5503,11 +5516,11 @@ msgstr "Asked to send, edit or delete a chat app message as the company's bot"
 msgid "Asked to share a skill with the company"
 msgstr "Asked to share a skill with the company"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Asked what to keep"
 msgstr "Asked what to keep"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Asked you about {list}"
 msgstr "Asked you about {list}"
 
@@ -5516,15 +5529,15 @@ msgstr "Asked you about {list}"
 msgid "Asking"
 msgstr "Asking"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Asking {soul}"
 msgstr "Asking {soul}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Asking to connect {binding}"
 msgstr "Asking to connect {binding}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Asking what to keep"
 msgstr "Asking what to keep"
 
@@ -5744,7 +5757,7 @@ msgstr "Back to reference {number}-{mark}"
 msgid "Back to Souls"
 msgstr "Back to Souls"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Back to sources"
 msgstr "Back to sources"
 
@@ -5781,7 +5794,7 @@ msgstr "Backup"
 msgid "Bad"
 msgstr "Bad"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Balanced for most work"
 msgstr "Balanced for most work"
@@ -6128,7 +6141,7 @@ msgctxt "a change's source"
 msgid "by an import"
 msgstr "by an import"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "how search found a passage"
 msgid "By common words only"
 msgstr "By common words only"
@@ -6152,17 +6165,17 @@ msgstr "By hand or from a chat"
 msgid "By invitation for now"
 msgstr "By invitation for now"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "how search found a memory"
 msgid "By its words"
 msgstr "By its words"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "how search found a passage"
 msgid "By its words"
 msgstr "By its words"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "how search found a passage"
 msgid "By meaning"
 msgstr "By meaning"
@@ -6689,7 +6702,7 @@ msgstr "Changed the AI providers"
 msgid "Changed the answer to: {question}"
 msgstr "Changed the answer to: {question}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Changed the app's definition"
 msgstr "Changed the app's definition"
 
@@ -6831,7 +6844,7 @@ msgstr "Changing"
 msgid "Changing it here couldn't load. Reload the page to try again."
 msgstr "Changing it here couldn't load. Reload the page to try again."
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Changing the app's definition"
 msgstr "Changing the app's definition"
 
@@ -6848,6 +6861,7 @@ msgstr "Chart type"
 msgid "Chat"
 msgstr "Chat"
 
+#: src/brain/producer-label.ts
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
 msgid "Chat"
@@ -6862,7 +6876,7 @@ msgstr "Chat"
 msgid "Chat accounts, invitations and notifications"
 msgstr "Chat accounts, invitations and notifications"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "Chat app"
 msgstr "Chat app"
@@ -7017,11 +7031,11 @@ msgstr "Check your sound"
 msgid "Check your topics and save again."
 msgstr "Check your topics and save again."
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checked {app} in the catalog"
 msgstr "Checked {app} in the catalog"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checked a connected app"
 msgstr "Checked a connected app"
 
@@ -7029,15 +7043,15 @@ msgstr "Checked a connected app"
 msgid "Checked a run's call against its review"
 msgstr "Checked a run's call against its review"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checked connected apps"
 msgstr "Checked connected apps"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checked drafts"
 msgstr "Checked drafts"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checked routines"
 msgstr "Checked routines"
 
@@ -7049,24 +7063,19 @@ msgstr "Checked the audit trail's chain"
 msgid "Checking"
 msgstr "Checking"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checking {app} in the catalog"
 msgstr "Checking {app} in the catalog"
 
-#. Shown while Grasp looks for something. {topic} is a few words of the question itself, such as 'Kenneth's email'.
-#: src/chat/working-words.tsx
-msgid "Checking {topic}"
-msgstr "Checking {topic}"
-
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checking a connected app"
 msgstr "Checking a connected app"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checking connected apps"
 msgstr "Checking connected apps"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checking drafts"
 msgstr "Checking drafts"
 
@@ -7078,7 +7087,7 @@ msgstr "Checking it…"
 msgid "Checking on your export…"
 msgstr "Checking on your export…"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Checking routines"
 msgstr "Checking routines"
 
@@ -7153,7 +7162,7 @@ msgstr "Choose a default model to continue using My AI, or switch back to Worksp
 msgid "Choose a file"
 msgstr "Choose a file"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Choose a file first."
 msgstr "Choose a file first."
 
@@ -7357,11 +7366,6 @@ msgstr ""
 msgid "Choose…"
 msgstr "Choose…"
 
-#. Shown while Grasp writes a message for the person.
-#: src/chat/working-words.tsx
-msgid "Choosing the right wording"
-msgstr "Choosing the right wording"
-
 #: src/activity/audit-words.ts
 msgid "Chose between Grasp AI and Organization AI"
 msgstr "Chose between Grasp AI and Organization AI"
@@ -7383,7 +7387,7 @@ msgstr "Chosen"
 msgid "Chosen for each connection"
 msgstr "Chosen for each connection"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Clear"
 msgstr "Clear"
 
@@ -7682,11 +7686,6 @@ msgstr "Compare popup results and prepare email campaigns"
 msgid "Compare website traffic and market trends"
 msgstr "Compare website traffic and market trends"
 
-#. Shown while Grasp compares things. {topic} is those things in the person's own words, such as 'Notion and Confluence'.
-#: src/chat/working-words.tsx
-msgid "Comparing {topic}"
-msgstr "Comparing {topic}"
-
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Complaint"
@@ -7739,7 +7738,7 @@ msgstr "Confirm your approval"
 msgid "Confirmed"
 msgstr "Confirmed"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "a memory a person confirmed"
 msgid "Confirmed"
 msgstr "Confirmed"
@@ -8246,7 +8245,7 @@ msgstr "Copied for {to}, without prices."
 msgid "Copied for {to}."
 msgstr "Copied for {to}."
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "Copied from a connected system"
 msgstr "Copied from a connected system"
@@ -8350,7 +8349,7 @@ msgstr "Copy text only"
 msgid "Copy the address"
 msgstr "Copy the address"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Copy the answer"
 msgstr "Copy the answer"
 
@@ -8707,17 +8706,9 @@ msgstr "Created by you. Even owners and admins can lose access to this App when 
 msgid "Created by you. It opens for you, the admins, and whoever it is shared with."
 msgstr "Created by you. It opens for you, the admins, and whoever it is shared with."
 
-#: src/chat/thread.tsx
-msgid "Created the app {name}"
-msgstr "Created the app {name}"
-
 #: src/activity/audit-words.ts
 msgid "Created the company's own connector"
 msgstr "Created the company's own connector"
-
-#: src/chat/thread.tsx
-msgid "Creating the app {name}"
-msgstr "Creating the app {name}"
 
 #: src/chat/package-requests.tsx
 msgctxt "an advisory's severity"
@@ -9067,7 +9058,7 @@ msgstr "delay pause"
 #: src/apps/app-settings.tsx
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 #: src/chat/chat-more.tsx
 #: src/chat/chat-window.tsx
 #: src/chat/delete-chat-dialog.tsx
@@ -9140,7 +9131,7 @@ msgstr "Delete document"
 
 #: src/apps/app-remove.tsx
 #: src/brain/skill-doc-dialog.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Delete for good"
 msgstr "Delete for good"
@@ -9184,11 +9175,11 @@ msgstr "Delete this record too"
 msgid "Delete this trigger?"
 msgstr "Delete this trigger?"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Delete this upload"
 msgstr "Delete this upload"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Delete this upload?"
 msgstr "Delete this upload?"
 
@@ -9771,7 +9762,7 @@ msgstr "Do"
 msgid "Do something for me every day"
 msgstr "Do something for me every day"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Do something outside Grasp"
 msgstr "Do something outside Grasp"
 
@@ -10151,11 +10142,6 @@ msgctxt "drafts a skill from an opportunity, named for it"
 msgid "Draft: “{title}”"
 msgstr "Draft: “{title}”"
 
-#. Shown while Grasp writes a message. {topic} is who it is for, such as Sophie or 'the team'.
-#: src/chat/working-words.tsx
-msgid "Drafting for {topic}"
-msgstr "Drafting for {topic}"
-
 #: src/chat/chat-chart.tsx
 msgid "Drawing chart…"
 msgstr "Drawing chart…"
@@ -10325,11 +10311,11 @@ msgstr "Earlier"
 msgid "Earlier agreements don’t grant training permission unless you explicitly chose it."
 msgstr "Earlier agreements don’t grant training permission unless you explicitly chose it."
 
-#: src/chat/thread.tsx
+#: src/chat/thread-older.tsx
 msgid "Earlier messages"
 msgstr "Earlier messages"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-older.tsx
 msgid "Earlier messages didn't load. Try again"
 msgstr "Earlier messages didn't load. Try again"
 
@@ -10340,7 +10326,7 @@ msgstr "Earlier versions"
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
-#: src/chat/thread.tsx
+#: src/chat/thread-question.tsx
 #: src/teammates/details.tsx
 #: src/teammates/routines.tsx
 msgid "Edit"
@@ -10405,19 +10391,19 @@ msgstr "Edit your message: {words}"
 msgid "Edit, personalize, and analyze interactive product demos"
 msgstr "Edit, personalize, and analyze interactive product demos"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Edited {path}"
 msgstr "Edited {path}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Edited a workflow"
 msgstr "Edited a workflow"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Editing {path}"
 msgstr "Editing {path}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Editing a workflow"
 msgstr "Editing a workflow"
 
@@ -10756,7 +10742,7 @@ msgstr "Entries through {purged} were removed when their retention ended; they s
 msgid "Erase"
 msgstr "Erase"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Erase {name} for good"
 msgstr "Erase {name} for good"
 
@@ -10769,7 +10755,7 @@ msgid "Erase {name}’s retained data?"
 msgstr "Erase {name}’s retained data?"
 
 #: src/apps/app-data-confirmation.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 #: src/connections/connection-audience.tsx
 msgid "Erase for good"
 msgstr "Erase for good"
@@ -10782,11 +10768,11 @@ msgstr "Erase retained data"
 msgid "Erase them"
 msgstr "Erase them"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Erase this upload for good"
 msgstr "Erase this upload for good"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Erase this upload for good?"
 msgstr "Erase this upload for good?"
 
@@ -10897,6 +10883,10 @@ msgstr "Estimated from list prices, so your invoice may differ. OpenAI Compatibl
 #: src/settings/ai-spend.tsx
 msgid "Estimated spend this month"
 msgstr "Estimated spend this month"
+
+#: src/connections/connector-information.tsx
+msgid "EU accounts only"
+msgstr "EU accounts only"
 
 #: src/settings/ai-provider-list.tsx
 #: src/settings/org-card.tsx
@@ -11061,7 +11051,8 @@ msgstr "Every row is checked first. If one is wrong, nothing is added."
 msgid "Every test record goes, for everyone who builds this App. The App's live data isn't touched."
 msgstr "Every test record goes, for everyone who builds this App. The App's live data isn't touched."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
+#: src/brain/source-upload.tsx
 msgid "Every version of it is erased from the Brain for everyone who could read it. This can't be undone. What a workflow kept from it between its runs isn't erased, but it is no longer shown or used."
 msgstr "Every version of it is erased from the Brain for everyone who could read it. This can't be undone. What a workflow kept from it between its runs isn't erased, but it is no longer shown or used."
 
@@ -11083,7 +11074,7 @@ msgstr "Every word helps {who} get better at this."
 
 #: src/brain/interview-rows.ts
 #: src/brain/memory-share.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 #: src/brain/upload-files-dialog.tsx
 #: src/onboarding/leads-step.tsx
 #: src/settings/stephen-audience.tsx
@@ -11098,7 +11089,7 @@ msgstr "Everyone at {company}"
 msgid "Everyone at your company who can use this connection loses access to it, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
 msgstr "Everyone at your company who can use this connection loses access to it, and so do the Apps, agents and workflows that use it. Actions waiting on it are dropped, and Grasp deletes the access it kept. To use it again, connect it again."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Everyone can read this upload."
 msgstr "Everyone can read this upload."
 
@@ -11251,7 +11242,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Evidence"
 msgstr "Evidence"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "how search found a passage"
 msgid "Exact match"
 msgstr "Exact match"
@@ -11385,7 +11376,7 @@ msgstr "Exported the audit trail"
 msgid "Exporting"
 msgstr "Exporting"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Extra high"
 msgstr "Extra high"
@@ -11472,7 +11463,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Feature"
 msgstr "Feature"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "Fetched from a connection"
 msgstr "Fetched from a connection"
@@ -12807,8 +12798,8 @@ msgid "Grasp can't reach your company's network yet, so this can't be connected.
 msgstr "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support."
 
 #: src/error-words.ts
-msgid "Grasp can't read slides yet. Save them as a PDF and add that instead."
-msgstr "Grasp can't read slides yet. Save them as a PDF and add that instead."
+msgid "Grasp can't read Keynote or OpenDocument slides. Save them as PowerPoint (.pptx) or PDF and add that instead."
+msgstr "Grasp can't read Keynote or OpenDocument slides. Save them as PowerPoint (.pptx) or PDF and add that instead."
 
 #: src/error-words.ts
 msgid "Grasp can't read this file: it may be damaged or too complex. Check that it opens, save it again, then upload it."
@@ -13714,7 +13705,7 @@ msgctxt "an advisory's severity"
 msgid "High"
 msgstr "High"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "High"
 msgstr "High"
@@ -13807,7 +13798,7 @@ msgstr "How {name} works changed since this was written. Redraft it first."
 msgid "How a task is done here, in your words. Saving a skill of a name you have already makes its next version."
 msgstr "How a task is done here, in your words. Saving a skill of a name you have already makes its next version."
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "How a team works"
 msgstr "How a team works"
@@ -13829,7 +13820,7 @@ msgstr "How Grasp behaves"
 msgid "How Grasp writes and works for you — tone, language, formatting. Private to you."
 msgstr "How Grasp writes and works for you — tone, language, formatting. Private to you."
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "How hard it thinks"
 msgstr "How hard it thinks"
 
@@ -13956,7 +13947,7 @@ msgstr "How will the company see that it is met?"
 msgid "How you work:"
 msgstr "How you work:"
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "How your connections feed the Brain"
 msgstr "How your connections feed the Brain"
 
@@ -14435,6 +14426,7 @@ msgstr "Integrity"
 msgid "Integrity and archive"
 msgstr "Integrity and archive"
 
+#: src/brain/producer-label.ts
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
 msgid "Interview"
@@ -15442,6 +15434,7 @@ msgstr "Last heard"
 msgid "Last heard {day}"
 msgstr "Last heard {day}"
 
+#: src/brain/connection-feeds.tsx
 #: src/brain/sources-page.tsx
 msgid "Last read {lastRead}"
 msgstr "Last read {lastRead}"
@@ -15916,7 +15909,7 @@ msgstr "Loading {many}"
 msgid "Loading connectors"
 msgstr "Loading connectors"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-older.tsx
 msgid "Loading earlier messages…"
 msgstr "Loading earlier messages…"
 
@@ -16195,15 +16188,19 @@ msgstr "Looked at the access to remove by hand"
 msgid "Looked at the uploads shared with a team or everyone"
 msgstr "Looked at the uploads shared with a team or everyone"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Looked at this chat"
 msgstr "Looked at this chat"
+
+#: src/chat/tool-lines.ts
+msgid "Looked for a skill"
+msgstr "Looked for a skill"
 
 #: src/activity/audit-words.ts
 msgid "Looked for an app's MCP server by its website"
 msgstr "Looked for an app's MCP server by its website"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Looked in the brain"
 msgstr "Looked in the brain"
 
@@ -16224,19 +16221,13 @@ msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Looking"
 
+#: src/chat/tool-lines.ts
+msgid "Looking for a skill"
+msgstr "Looking for a skill"
+
 #: src/home/home-greeting.tsx
 msgid "Looking for new items."
 msgstr "Looking for new items."
-
-#. Shown while Grasp thinks about a question. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.
-#: src/chat/working-words.tsx
-msgid "Looking into {topic}"
-msgstr "Looking into {topic}"
-
-#. Shown while Grasp looks for something. {topic} is a few words of the question itself, such as 'Kenneth's email'.
-#: src/chat/working-words.tsx
-msgid "Looking up {topic}"
-msgstr "Looking up {topic}"
 
 #: src/teammates/soul-page.tsx
 msgid "Looks things up in your company’s Brain, and only in what you may see yourself."
@@ -16257,7 +16248,7 @@ msgctxt "an advisory's severity"
 msgid "Low"
 msgstr "Low"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Low"
 msgstr "Low"
@@ -16484,7 +16475,7 @@ msgstr "Manage projects, tasks, and timesheets"
 msgid "Manage roadmaps, product plans, and customer feedback"
 msgstr "Manage roadmaps, product plans, and customer feedback"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Manage shared uploads…"
 msgstr "Manage shared uploads…"
 
@@ -16576,7 +16567,7 @@ msgstr "Marketing"
 msgid "Matched a directory group to a team"
 msgstr "Matched a directory group to a team"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Max"
 msgstr "Max"
@@ -16590,7 +16581,7 @@ msgctxt "an invitation's answer"
 msgid "Maybe"
 msgstr "Maybe"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Medium"
 msgstr "Medium"
@@ -16779,15 +16770,15 @@ msgstr "Model"
 msgid "Model call"
 msgstr "Model call"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "Model: {name}, thinking {effort, select, low {low} medium {medium} high {high} xhigh {extra high} other {max}}. Change model or thinking"
 msgstr "Model: {name}, thinking {effort, select, low {low} medium {medium} high {high} xhigh {extra high} other {max}}. Change model or thinking"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "Model: {name}. Change model"
 msgstr "Model: {name}. Change model"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgid "Models"
 msgstr "Models"
 
@@ -16958,7 +16949,7 @@ msgstr "More to the left"
 msgid "More to the right"
 msgstr "More to the right"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "More was found than fits: these are the best of it."
 msgstr "More was found than fits: these are the best of it."
 
@@ -16984,7 +16975,7 @@ msgstr "More, {name}"
 msgid "More, {title}"
 msgstr "More, {title}"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "More, sources"
 msgstr "More, sources"
 
@@ -17004,7 +16995,7 @@ msgstr "Most of the time, it’s the small things that pile up and end up making
 msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours."
 msgstr "Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours."
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Most thorough, slowest"
 msgstr "Most thorough, slowest"
@@ -17086,7 +17077,7 @@ msgstr "Mute"
 msgid "Mute your microphone for a moment."
 msgstr "Mute your microphone for a moment."
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 #: src/routes/_shell.settings.personal-ai.tsx
 #: src/settings/ai-spend.tsx
 #: src/settings/personal-ai.tsx
@@ -17433,7 +17424,7 @@ msgstr "New table"
 msgid "New team"
 msgstr "New team"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "New version"
 msgstr "New version"
 
@@ -17780,6 +17771,7 @@ msgstr "No files changed."
 msgid "No finished runs to assess yet."
 msgstr "No finished runs to assess yet."
 
+#: src/brain/source-inspector.tsx
 #: src/brain/sources-page.tsx
 msgid "No first line"
 msgstr "No first line"
@@ -18139,7 +18131,7 @@ msgstr "No tools Grasp can use"
 msgid "No trigger matches this type. A test event starts no workflow."
 msgstr "No trigger matches this type. A test event starts no workflow."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "No uploads are shared with a team or everyone."
 msgstr "No uploads are shared with a team or everyone."
 
@@ -18198,7 +18190,7 @@ msgstr "Nobody answered in time, so this decision has closed."
 msgid "Nobody answered in time. Review the reply before trying again."
 msgstr "Nobody answered in time. Review the reply before trying again."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Nobody can find or read it from then on, you included, and it can't be brought back. The Brain keeps its history until an admin erases it."
 msgstr "Nobody can find or read it from then on, you included, and it can't be brought back. The Brain keeps its history until an admin erases it."
 
@@ -18378,7 +18370,7 @@ msgstr "Not always run"
 msgid "not an email address"
 msgstr "not an email address"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-question.tsx
 msgid "Not answered"
 msgstr "Not answered"
 
@@ -18777,10 +18769,6 @@ msgctxt "an event's or a task's field"
 msgid "Notes"
 msgstr "Notes"
 
-#: src/error-words.ts
-msgid "Nothing about this task needs settling."
-msgstr "Nothing about this task needs settling."
-
 #: src/brain/brain-overview.tsx
 msgid "Nothing added yet"
 msgstr "Nothing added yet"
@@ -19005,11 +18993,11 @@ msgstr "Nothing yet."
 msgid "Nothing you can read"
 msgstr "Nothing you can read"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Nothing you may read holds {missing}."
 msgstr "Nothing you may read holds {missing}."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Nothing you may read matched."
 msgstr "Nothing you may read matched."
 
@@ -19140,7 +19128,7 @@ msgstr "Older event"
 msgid "Older events were archived while exporting. Export again."
 msgstr "Older events were archived while exporting. Export again."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 msgid "Older versions"
 msgstr "Older versions"
 
@@ -19365,7 +19353,7 @@ msgstr "Only a deleted workflow's name can be freed up."
 msgid "Only admins can change teams."
 msgstr "Only admins can change teams."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Only an admin can erase an upload shared with a team or everyone."
 msgstr "Only an admin can erase an upload shared with a team or everyone."
 
@@ -19505,7 +19493,7 @@ msgstr "Only you"
 
 #: src/brain/memories-page.tsx
 #: src/brain/memory-words.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "a memory nobody else may read"
 msgid "Only you"
 msgstr "Only you"
@@ -19519,7 +19507,7 @@ msgstr "Only you"
 msgid "Only you and the admins can open it."
 msgstr "Only you and the admins can open it."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Only you can read this upload."
 msgstr "Only you can read this upload."
 
@@ -19626,7 +19614,7 @@ msgstr "Open a link outside Grasp?"
 msgid "Open a past chat to reuse this request or ask Grasp to turn it into a workflow."
 msgstr "Open a past chat to reuse this request or ask Grasp to turn it into a workflow."
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Open a web page"
 msgstr "Open a web page"
 
@@ -19818,7 +19806,7 @@ msgctxt "until when a decision can be answered"
 msgid "Open until"
 msgstr "Open until"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Open version {version}"
 msgstr "Open version {version}"
 
@@ -19969,7 +19957,7 @@ msgstr "Organization AI is disabled. Switch to Grasp AI, or contact Grasp suppor
 msgid "Organization name"
 msgstr "Organization name"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "Organization record"
 msgstr "Organization record"
@@ -20253,7 +20241,7 @@ msgstr "Part of what will be sent is cut short. Press Show more to read it all, 
 msgid "Part of what will be sent isn't shown here. Open Details to review all of it before you confirm."
 msgstr "Part of what will be sent isn't shown here. Open Details to review all of it before you confirm."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Passages"
 msgstr "Passages"
 
@@ -20882,7 +20870,7 @@ msgstr "Prepared a decision for review"
 msgid "Prepared a Soul’s draft"
 msgstr "Prepared a Soul’s draft"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Prepared custom MCP {name}"
 msgstr "Prepared custom MCP {name}"
 
@@ -20890,7 +20878,7 @@ msgstr "Prepared custom MCP {name}"
 msgid "Prepared on {date}"
 msgstr "Prepared on {date}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Preparing custom MCP {name}"
 msgstr "Preparing custom MCP {name}"
 
@@ -21024,7 +21012,7 @@ msgstr "Print or save as PDF"
 msgid "Privacy"
 msgstr "Privacy"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 msgid "Private bookmark"
 msgstr "Private bookmark"
 
@@ -21096,7 +21084,7 @@ msgctxt "skills"
 msgid "Proposed"
 msgstr "Proposed"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Proposed a routine"
 msgstr "Proposed a routine"
 
@@ -21112,7 +21100,7 @@ msgstr "Proposed instructions"
 msgid "Proposed packages"
 msgstr "Proposed packages"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Proposing a routine"
 msgstr "Proposing a routine"
 
@@ -21229,11 +21217,6 @@ msgctxt "a group of an app's tools"
 msgid "Pull requests"
 msgstr "Pull requests"
 
-#. Shown while Grasp summarizes something.
-#: src/chat/working-words.tsx
-msgid "Pulling out the key points"
-msgstr "Pulling out the key points"
-
 #. Product name: keep it as it is
 #: src/brain/brain.ts
 msgid "Pulse"
@@ -21272,21 +21255,6 @@ msgstr "Put my text back"
 #: src/home/home-card.tsx
 msgid "Put off until later: {title}"
 msgstr "Put off until later: {title}"
-
-#. Shown while Grasp thinks about a question. A short, calm phrase.
-#: src/chat/working-words.tsx
-msgid "Putting the answer together"
-msgstr "Putting the answer together"
-
-#. Shown while Grasp summarizes something.
-#: src/chat/working-words.tsx
-msgid "Putting the summary together"
-msgstr "Putting the summary together"
-
-#. Shown while Grasp explains something. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.
-#: src/chat/working-words.tsx
-msgid "Putting together an overview of {topic}"
-msgstr "Putting together an overview of {topic}"
 
 #. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
 #: src/chat/working-words.tsx
@@ -21339,11 +21307,11 @@ msgstr "Questions"
 msgid "Questions Stephen couldn't answer"
 msgstr "Questions Stephen couldn't answer"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-question.tsx
 msgid "Queued"
 msgstr "Queued"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Quickest answer"
 msgstr "Quickest answer"
@@ -21373,7 +21341,7 @@ msgctxt "words a workflow step is searched by, apart by spaces"
 msgid "raise error fail end"
 msgstr "raise error fail end"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Ran a code step"
 msgstr "Ran a code step"
 
@@ -21422,11 +21390,11 @@ msgstr "Read"
 msgid "Read “{asked}” as {item} {times}"
 msgstr "Read “{asked}” as {item} {times}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Read {path}"
 msgstr "Read {path}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Read {path} in the docs"
 msgstr "Read {path} in the docs"
 
@@ -21440,7 +21408,7 @@ msgstr "Read & ask"
 msgid "Read & ask · {count} off"
 msgstr "Read & ask · {count} off"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Read a draft"
 msgstr "Read a draft"
 
@@ -21452,7 +21420,7 @@ msgstr "Read a file"
 msgid "Read a PDF or text file, or save text."
 msgstr "Read a PDF or text file, or save text."
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Read a skill"
 msgstr "Read a skill"
 
@@ -21460,7 +21428,7 @@ msgstr "Read a skill"
 msgid "Read a snapshot of the workspace"
 msgstr "Read a snapshot of the workspace"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Read a web page"
 msgstr "Read a web page"
 
@@ -21504,7 +21472,7 @@ msgstr "Read entities from the Brain"
 msgid "Read everyone's calls of unknown outcome"
 msgstr "Read everyone's calls of unknown outcome"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Read files, each by itself"
 msgstr "Read files, each by itself"
 
@@ -21516,7 +21484,7 @@ msgstr "Read financial statements and categorize transactions"
 msgid "Read from"
 msgstr "Read from"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 msgid "Read from {name} on {readOn}"
 msgstr "Read from {name} on {readOn}"
 
@@ -21525,12 +21493,12 @@ msgstr "Read from {name} on {readOn}"
 msgid "Read from {sources}"
 msgstr "Read from {sources}"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "Read from a shared connection"
 msgstr "Read from a shared connection"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 msgid "Read from a shared connection on {readOn}"
 msgstr "Read from a shared connection on {readOn}"
 
@@ -21625,7 +21593,7 @@ msgstr "Read the directory's people"
 msgid "Read the HR system for the onboarding"
 msgstr "Read the HR system for the onboarding"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Read the last answer"
 msgstr "Read the last answer"
 
@@ -21678,32 +21646,32 @@ msgstr "Reading {name}"
 msgid "Reading {names}"
 msgstr "Reading {names}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Reading {path}"
 msgstr "Reading {path}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Reading {path} in the docs"
 msgstr "Reading {path} in the docs"
 
 #. Grasp reads the web pages it just found, before it answers; {sources} is one website, or two as a list: nato.int and nos.nl.
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Reading {sources}"
 msgstr "Reading {sources}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Reading a draft"
 msgstr "Reading a draft"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Reading a skill"
 msgstr "Reading a skill"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Reading a web page"
 msgstr "Reading a web page"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Reading files, each by itself"
 msgstr "Reading files, each by itself"
 
@@ -21719,7 +21687,7 @@ msgstr "Reading it kept failing, so your triggers there start nothing new for no
 msgid "Reading the instructions…"
 msgstr "Reading the instructions…"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Reading the last answer"
 msgstr "Reading the last answer"
 
@@ -21730,10 +21698,6 @@ msgstr "Reading the places"
 #: src/connections/sync-places.tsx
 msgid "Reading the places {label} can open…"
 msgstr "Reading the places {label} can open…"
-
-#: src/chat/thread.tsx
-msgid "Reading the workspace"
-msgstr "Reading the workspace"
 
 #: src/activity/audit-words.ts
 msgid "Reading what changed at a connection failed"
@@ -22364,7 +22328,7 @@ msgstr "Removed an App"
 msgid "Removed an integration from an App"
 msgstr "Removed an integration from an App"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Removed by its uploader, {removed}"
 msgstr "Removed by its uploader, {removed}"
 
@@ -22766,7 +22730,7 @@ msgstr "Result"
 msgid "Result: not measured yet"
 msgstr "Result: not measured yet"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Results"
 msgstr "Results"
 
@@ -22886,16 +22850,6 @@ msgstr "Review web search"
 #: src/brain/opportunity-figures.tsx
 msgid "Reviewed by a person"
 msgstr "Reviewed by a person"
-
-#. Shown while Grasp summarizes something. {topic} is a few words of the question itself, such as 'Q3 financials'.
-#: src/chat/working-words.tsx
-msgid "Reviewing {topic}"
-msgstr "Reviewing {topic}"
-
-#. Shown while Grasp thinks about a question. A short, calm phrase.
-#: src/chat/working-words.tsx
-msgid "Reviewing the details"
-msgstr "Reviewing the details"
 
 #: src/apps/release-controls.tsx
 #: src/apps/resource-bindings.tsx
@@ -23189,7 +23143,7 @@ msgctxt "the run of a workflow a decision is for"
 msgid "Run"
 msgstr "Run"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Run an action in {name}"
 msgstr "Run an action in {name}"
 
@@ -23287,7 +23241,7 @@ msgctxt "workflow status"
 msgid "Running"
 msgstr "Running"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Running a code step"
 msgstr "Running a code step"
 
@@ -23632,7 +23586,7 @@ msgstr "Saved results"
 msgid "Saved the company's groups of teams"
 msgstr "Saved the company's groups of teams"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Saved to memory"
 msgstr "Saved to memory"
 
@@ -23649,7 +23603,7 @@ msgctxt "a setting saving"
 msgid "Saving"
 msgstr "Saving"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Saving to memory"
 msgstr "Saving to memory"
 
@@ -23745,7 +23699,7 @@ msgid "Sealed a release of an App"
 msgstr "Sealed a release of an App"
 
 #: src/apps/apps-overview.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 #: src/routes/_shell.teammates.tsx
 msgid "Search"
 msgstr "Search"
@@ -23967,7 +23921,7 @@ msgstr "Search technical books, videos, and courses"
 msgid "Search the archive"
 msgstr "Search the archive"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 #: src/workflows/canvas/action-picker.tsx
 msgid "Search the Brain"
 msgstr "Search the Brain"
@@ -24044,15 +23998,15 @@ msgstr "Search, write, and organize documents and tasks"
 msgid "Search, write, and organize the team's knowledge base"
 msgstr "Search, write, and organize the team's knowledge base"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searched connected apps"
 msgstr "Searched connected apps"
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "Searched live, nothing kept."
 msgstr "Searched live, nothing kept."
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searched the app's files for {text}"
 msgstr "Searched the app's files for {text}"
 
@@ -24060,19 +24014,19 @@ msgstr "Searched the app's files for {text}"
 msgid "Searched the audit trail"
 msgstr "Searched the audit trail"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searched the brain"
 msgstr "Searched the brain"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searched the brain for {query}"
 msgstr "Searched the brain for {query}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searched the brain for your question"
 msgstr "Searched the brain for your question"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searched the docs for {query}"
 msgstr "Searched the docs for {query}"
 
@@ -24084,7 +24038,7 @@ msgstr "Searched the first {count}. Show more to look further."
 msgid "Searched the web"
 msgstr "Searched the web"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searched the web for {query}"
 msgstr "Searched the web for {query}"
 
@@ -24093,35 +24047,35 @@ msgctxt "a list fetching results"
 msgid "Searching"
 msgstr "Searching"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searching connected apps"
 msgstr "Searching connected apps"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searching the app's files for {text}"
 msgstr "Searching the app's files for {text}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searching the brain"
 msgstr "Searching the brain"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searching the brain for {query}"
 msgstr "Searching the brain for {query}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searching the brain for your question"
 msgstr "Searching the brain for your question"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Searching the Brain…"
 msgstr "Searching the Brain…"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searching the docs for {query}"
 msgstr "Searching the docs for {query}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Searching the web for {query}"
 msgstr "Searching the web for {query}"
 
@@ -24367,7 +24321,7 @@ msgstr "Send mail and messages to others"
 msgid "Send message"
 msgstr "Send message"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-question.tsx
 msgid "Send now"
 msgstr "Send now"
 
@@ -24804,7 +24758,7 @@ msgstr "Shared in chats, Apps and workflows. You pick the teams and tools next."
 msgid "Shared in chats, Apps and workflows. You pick the teams and tools next. Everything done through it is done as your account at {app}."
 msgstr "Shared in chats, Apps and workflows. You pick the teams and tools next. Everything done through it is done as your account at {app}."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Shared uploads"
 msgstr "Shared uploads"
 
@@ -24977,6 +24931,7 @@ msgstr "Show me what you’d write to my last three mails that are for you"
 
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
+#: src/brain/shared-uploads.tsx
 #: src/brain/sources-page.tsx
 #: src/chat/approval-parts.tsx
 #: src/drafts/draft-history.tsx
@@ -25587,7 +25542,7 @@ msgstr "Someone whose name isn't shown here"
 msgid "Someone's own word"
 msgstr "Someone's own word"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Someone's word"
 msgstr "Someone's word"
 
@@ -25767,7 +25722,7 @@ msgctxt "where an answer comes from"
 msgid "Sources"
 msgstr "Sources"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Sources disagree"
 msgstr "Sources disagree"
 
@@ -25889,7 +25844,7 @@ msgctxt "where a workflow's run starts"
 msgid "Start"
 msgstr "Start"
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 #: src/home/home-item-text.ts
 msgid "Start {name}?"
 msgstr "Start {name}?"
@@ -26638,7 +26593,7 @@ msgstr "Takes the first path that fits"
 msgid "Takes this path when"
 msgstr "Takes this path when"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Taking a step"
 msgstr "Taking a step"
 
@@ -26746,11 +26701,11 @@ msgstr "Team (optional)"
 msgid "Team {name}"
 msgstr "Team {name}"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Team {team} can read this upload."
 msgstr "Team {team} can read this upload."
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Team {teamName}"
 msgstr "Team {teamName}"
 
@@ -26990,7 +26945,7 @@ msgctxt "a kind of value"
 msgid "Text"
 msgstr "Text"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 msgctxt "a version of a source's text"
 msgid "Text"
 msgstr "Text"
@@ -27303,11 +27258,11 @@ msgid "The AI model won't answer this. Try asking it differently."
 msgstr "The AI model won't answer this. Try asking it differently."
 
 #: src/chat/chat-markdown.ts
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "The answer reached its length limit."
 msgstr "The answer reached its length limit."
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "The answer reached its length limit. A lower thinking level leaves more room."
 msgstr "The answer reached its length limit. A lower thinking level leaves more room."
 
@@ -27442,7 +27397,7 @@ msgstr "The audit trail"
 msgid "The audit trail's chain is broken"
 msgstr "The audit trail's chain is broken"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "The best part of its passage"
 msgstr "The best part of its passage"
 
@@ -27480,11 +27435,11 @@ msgstr "The Brain is still erasing what it kept from this connection. Choose who
 msgid "The Brain keeps nothing that only you may read yet, so your export holds nothing."
 msgstr "The Brain keeps nothing that only you may read yet, so your export holds nothing."
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "The Brain keeps what agents read through these connections an admin shared, for the people the admin chose. It is what each system said when it was read, not kept up to date."
 msgstr "The Brain keeps what agents read through these connections an admin shared, for the people the admin chose. It is what each system said when it was read, not kept up to date."
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "The Brain may keep, for you alone, some of what an agent reads for you through this connection, while it stays connected."
 msgstr "The Brain may keep, for you alone, some of what an agent reads for you through this connection, while it stays connected."
 
@@ -27601,12 +27556,12 @@ msgstr "The company has no skills of its own yet."
 msgid "The company's Brain"
 msgstr "The company's Brain"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "The company's teams"
 msgstr "The company's teams"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "The company's vision"
 msgstr "The company's vision"
@@ -27973,7 +27928,7 @@ msgstr "The organization's own admins connect its AI provider here."
 msgid "The packages are approved. Carry on."
 msgstr "The packages are approved. Carry on."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "The passage around it"
 msgstr "The passage around it"
 
@@ -28612,22 +28567,12 @@ msgctxt "how hard a model thinks"
 msgid "Thinking"
 msgstr "Thinking"
 
-#. Shown while Grasp thinks about a question. {topic} is the one name the question holds, such as HubSpot.
-#: src/chat/working-words.tsx
-msgid "Thinking about {topic}"
-msgstr "Thinking about {topic}"
-
-#. Shown while Grasp thinks about a question. {topic} is a few words of the question itself: a name such as Notion, or something like 'the Q3 report'.
-#: src/chat/working-words.tsx
-msgid "Thinking through {topic}"
-msgstr "Thinking through {topic}"
-
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Thinks it through first"
 msgstr "Thinks it through first"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 msgctxt "thinking effort"
 msgid "Thinks longer, slower"
 msgstr "Thinks longer, slower"
@@ -29124,6 +29069,14 @@ msgstr "This connector is turned off for your company, so nothing was done. An a
 msgid "This connector isn't available."
 msgstr "This connector isn't available."
 
+#: src/connections/connect-dialog.tsx
+msgid "This connects only {app} accounts hosted in the EU. If {app} has a server for your account's region, an admin can add it by its address."
+msgstr "This connects only {app} accounts hosted in the EU. If {app} has a server for your account's region, an admin can add it by its address."
+
+#: src/connections/connect-dialog.tsx
+msgid "This connects only {app} accounts hosted in the US. If {app} has a server for your account's region, an admin can add it by its address."
+msgstr "This connects only {app} accounts hosted in the US. If {app} has a server for your account's region, an admin can add it by its address."
+
 #: src/error-words.ts
 msgid "This conversation changed since the reply was written. Look again before you answer."
 msgstr "This conversation changed since the reply was written. Look again before you answer."
@@ -29399,7 +29352,7 @@ msgstr "This is a great moment to give me some context. A process doc, onboardin
 msgid "This is an old Office file. Save it as .docx, .xlsx or PDF and add it again."
 msgstr "This is an old Office file. Save it as .docx, .xlsx or PDF and add it again."
 
-#: src/chat/thread.tsx
+#: src/chat/thread-question.tsx
 msgid "This is answered once you decide on the change."
 msgstr "This is answered once you decide on the change."
 
@@ -30121,7 +30074,7 @@ msgstr "This trigger no longer exists or is turned off."
 msgid "This upload can't go on. Choose the file again to upload it."
 msgstr "This upload can't go on. Choose the file again to upload it."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "This upload is being deleted."
 msgstr "This upload is being deleted."
 
@@ -30292,12 +30245,12 @@ msgctxt "a model's thinking, over"
 msgid "Thought"
 msgstr "Thought"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgctxt "the model thought first"
 msgid "Thought"
 msgstr "Thought"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Thought for {time}"
 msgstr "Thought for {time}"
 
@@ -30313,7 +30266,7 @@ msgstr "Through {app}'s own MCP server, which carries out what you allow. Grasp 
 msgid "Through entry {through}…"
 msgstr "Through entry {through}…"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgctxt "how search found a memory"
 msgid "Through what you asked about"
 msgstr "Through what you asked about"
@@ -30585,7 +30538,7 @@ msgstr "Took {took}"
 msgid "Took a reply to a run's email"
 msgstr "Took a reply to a run's email"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Took a step"
 msgstr "Took a step"
 
@@ -30715,11 +30668,6 @@ msgstr "Track version {later}"
 msgid "Tracked an improved version of an opportunity's workflow"
 msgstr "Tracked an improved version of an opportunity's workflow"
 
-#. Shown while Grasp looks for something the person asked for.
-#: src/chat/working-words.tsx
-msgid "Tracking down the details"
-msgstr "Tracking down the details"
-
 #: src/interview/page.tsx
 #: src/interview/transcript.tsx
 msgid "Transcript"
@@ -30822,7 +30770,8 @@ msgstr "Try a smaller PDF with selectable text, or use a text, CSV, Markdown or 
 #: src/chat/mention-panel.tsx
 #: src/chat/models-unavailable.tsx
 #: src/chat/note-card.tsx
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
+#: src/chat/thread-question.tsx
 #: src/connections/connection-tools.tsx
 #: src/connections/sync-places.tsx
 #: src/drafts/draft-history.tsx
@@ -31087,6 +31036,10 @@ msgstr "Type instead"
 msgid "Type the removed App's name exactly to erase its data."
 msgstr "Type the removed App's name exactly to erase its data."
 
+#: src/chat/mention-panel.tsx
+msgid "Type to find the ones not shown."
+msgstr "Type to find the ones not shown."
+
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
 msgstr "Type your answer…"
@@ -31306,7 +31259,7 @@ msgstr "Up to {maxSize}"
 msgid "Up to {most}."
 msgstr "Up to {most}."
 
-#: src/chat/approvals.tsx
+#: src/chat/approval-calls.ts
 msgid "Update {name}"
 msgstr "Update {name}"
 
@@ -31331,7 +31284,7 @@ msgstr "Updating the App's existing data failed, so nothing was published. Ask G
 msgid "Upload"
 msgstr "Upload"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "Upload"
 msgstr "Upload"
@@ -31348,7 +31301,7 @@ msgstr "Upload a file or connect a system, and what the Brain learns from it sho
 msgid "Upload documents about how you work"
 msgstr ""
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 msgid "Upload new version"
 msgstr "Upload new version"
 
@@ -31360,7 +31313,7 @@ msgstr ""
 msgid "Uploaded a file into the Brain"
 msgstr "Uploaded a file into the Brain"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Uploaded by {uploaderName}, {uploaded}"
 msgstr "Uploaded by {uploaderName}, {uploaded}"
 
@@ -31372,14 +31325,14 @@ msgstr "Uploading {name}"
 msgid "Uploading, {percent}%"
 msgstr "Uploading, {percent}%"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-upload.tsx
 #: src/brain/upload-files-dialog.tsx
 #: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
 msgid "Uploading…"
 msgstr "Uploading…"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shared-uploads.tsx
 msgid "Uploads shared with a team or everyone, which only an admin can erase."
 msgstr "Uploads shared with a team or everyone, which only an admin can erase."
 
@@ -31392,6 +31345,10 @@ msgstr "Urgent"
 #: src/settings/webhooks-header.tsx
 msgid "URLs external systems call to start workflows."
 msgstr "URLs external systems call to start workflows."
+
+#: src/connections/connector-information.tsx
+msgid "US accounts only"
+msgstr "US accounts only"
 
 #: src/workflows/binding-purposes.ts
 msgid "Use {app}"
@@ -31506,7 +31463,7 @@ msgid "Use your private link anytime to delete your interview. We keep no statis
 msgstr "Use your private link anytime to delete your interview. We keep no statistics if you do. Read our <0>privacy page</0>."
 
 #. A step of Grasp's code that used one of the person's connections, by its name: Used Outlook.
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Used {name}"
 msgstr "Used {name}"
 
@@ -31514,7 +31471,7 @@ msgstr "Used {name}"
 msgid "Used a connected tool"
 msgstr "Used a connected tool"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Used a connection"
 msgstr "Used a connection"
 
@@ -31522,11 +31479,11 @@ msgstr "Used a connection"
 msgid "Used a fallback model"
 msgstr "Used a fallback model"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Used a workflow"
 msgstr "Used a workflow"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Used an app"
 msgstr "Used an app"
 
@@ -31707,7 +31664,8 @@ msgstr "version {version}"
 
 #: src/brain/brain.ts
 #: src/brain/skill-doc-dialog.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
+#: src/brain/source-search.tsx
 #: src/chat/skill-preview-dialog.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
@@ -31725,7 +31683,7 @@ msgstr "Version {version} of {name} is live, but its actions can't use what they
 msgid "Version {version} of {name} is live, but nothing starts it until an admin approves what it reaches: each model and connection it calls, and the Brain."
 msgstr "Version {version} of {name} is live, but nothing starts it until an admin approves what it reaches: each model and connection it calls, and the Brain."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 msgid "Version {version}, added {added}"
 msgstr "Version {version}, added {added}"
 
@@ -31741,7 +31699,7 @@ msgstr "Version {version}; being taken out of use"
 msgid "Version to review: {version}"
 msgstr "Version to review: {version}"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 #: src/drafts/draft-history.tsx
 msgid "Versions"
 msgstr "Versions"
@@ -32319,11 +32277,6 @@ msgstr "Weekdays at {time}"
 msgid "Weekly report"
 msgstr "Weekly report"
 
-#. Shown while Grasp compares things the person named.
-#: src/chat/working-words.tsx
-msgid "Weighing the differences"
-msgstr "Weighing the differences"
-
 #: ../research/client/results.tsx
 msgid "Weighted score"
 msgstr "Weighted score"
@@ -32380,7 +32333,7 @@ msgstr "What a run is given as it starts, by hand or by a trigger, as its live v
 msgid "What a workflow asked"
 msgstr "What a workflow asked"
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "What agents read through shared connections"
 msgstr "What agents read through shared connections"
 
@@ -32671,7 +32624,7 @@ msgstr "What needs you"
 msgid "What people across the company say"
 msgstr "What people across the company say"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "What people across the company say"
 msgstr "What people across the company say"
@@ -32767,7 +32720,7 @@ msgid "What the Brain learns from, and who it may answer with each for."
 msgstr "What the Brain learns from, and who it may answer with each for."
 
 #: src/brain/brain-overview.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "What the Brain remembers"
 msgstr "What the Brain remembers"
 
@@ -32944,7 +32897,7 @@ msgstr "What you asked to share"
 msgid "What you know"
 msgstr "What you know"
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "What you may read about “{asked}”"
 msgstr "What you may read about “{asked}”"
 
@@ -32976,7 +32929,7 @@ msgstr "What you’d change"
 msgid "What you’re responsible for"
 msgstr "What you’re responsible for"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "What your team said"
 msgstr "What your team said"
@@ -33014,7 +32967,7 @@ msgstr "When {when}"
 msgid "When {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}} reports an event"
 msgstr "When {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}} reports an event"
 
-#: src/brain/sources-page.tsx
+#: src/brain/connection-feeds.tsx
 msgid "When an agent reads for you through an account you connected yourself, the Brain keeps what it read for you alone, while that account stays connected: one Gmail message or attachment, one OneNote page, or the answer of a read in another app, the company’s records included. Everything else agents search live when you ask, and the Brain keeps nothing of it."
 msgstr "When an agent reads for you through an account you connected yourself, the Brain keeps what it read for you alone, while that account stays connected: one Gmail message or attachment, one OneNote page, or the answer of a read in another app, the company’s records included. Everything else agents search live when you ask, and the Brain keeps nothing of it."
 
@@ -33622,11 +33575,11 @@ msgstr "Work with projects, tasks, and time logs"
 msgid "Work with records, tables, and automations"
 msgstr "Work with records, tables, and automations"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Worked"
 msgstr "Worked"
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Worked for {time}"
 msgstr "Worked for {time}"
 
@@ -33675,7 +33628,7 @@ msgstr "Workflow menu"
 msgid "Workflow not found"
 msgstr "Workflow not found"
 
-#: src/brain/sources-page.tsx
+#: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "Workflow run"
 msgstr "Workflow run"
@@ -33771,16 +33724,6 @@ msgstr "Working on"
 msgid "Working on it"
 msgstr "Working on it"
 
-#. Shown while Grasp writes a message for the person.
-#: src/chat/working-words.tsx
-msgid "Working on your draft"
-msgstr "Working on your draft"
-
-#. Shown while Grasp thinks about a question. {topic} is the one name the question holds, such as HubSpot.
-#: src/chat/working-words.tsx
-msgid "Working through {topic}"
-msgstr "Working through {topic}"
-
 #: src/interview/role.tsx
 msgid "Working with others"
 msgstr "Working with others"
@@ -33803,7 +33746,7 @@ msgctxt "settings group"
 msgid "Workspace"
 msgstr "Workspace"
 
-#: src/chat/composer.tsx
+#: src/chat/model-picker.tsx
 #: src/settings/ai-spend.tsx
 msgid "Workspace AI"
 msgstr "Workspace AI"
@@ -33928,11 +33871,11 @@ msgctxt "a text being written"
 msgid "Writing"
 msgstr "Writing"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Writing {file}"
 msgstr "Writing {file}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Writing a code step"
 msgstr "Writing a code step"
 
@@ -33941,7 +33884,7 @@ msgid "Writing it down"
 msgstr "Writing it down"
 
 #: src/chat/reply-card.tsx
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Writing the reply"
 msgstr "Writing the reply"
 
@@ -33972,11 +33915,11 @@ msgstr "Written by {name}"
 msgid "Written in a document"
 msgstr "Written in a document"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Wrote {file}"
 msgstr "Wrote {file}"
 
-#: src/chat/thread.tsx
+#: src/chat/tool-lines.ts
 msgid "Wrote the reply"
 msgstr "Wrote the reply"
 
@@ -34235,7 +34178,7 @@ msgstr "You can't open this page"
 msgid "You can't read anything the Brain remembers about this."
 msgstr "You can't read anything the Brain remembers about this."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-inspector.tsx
 msgid "You can't read this version."
 msgstr "You can't read this version."
 
@@ -34726,7 +34669,7 @@ msgstr "Your company's AI account has reached its limit. An admin can add credit
 msgid "Your company's AI account is at its limit. Ask your IT team to raise it."
 msgstr "Your company's AI account is at its limit. Ask your IT team to raise it."
 
-#: src/chat/thread.tsx
+#: src/chat/thread-answer.tsx
 msgid "Your company's AI key was refused."
 msgstr "Your company's AI key was refused."
 
@@ -34929,7 +34872,7 @@ msgid "Your own ways around things"
 msgstr "Your own ways around things"
 
 #: src/brain/memory-words.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/source-search.tsx
 msgid "Your own word"
 msgstr "Your own word"
 

@@ -22,13 +22,14 @@ import { loadWorkflowBuild } from "../workflow-builds.ts";
 import { checkedDocument } from "../workflow-diagram.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
 import { workflowDefinition } from "../workflow-versions.ts";
+import { aiWaitsOf } from "./ai-waits.ts";
 import { runEngine, runObjectOf } from "./engine.ts";
-import { waitKeyOf, waitStepOf } from "./host.ts";
-import { resourceRunFor } from "./resource-runs.ts";
+import { readableRun } from "./resource-runs.ts";
 import { detailsRemoved } from "./retention.ts";
 import { sealedStepOf, sealedStepsOf } from "./sealed-steps.ts";
 import type { SealedSteps } from "./sealed-steps.ts";
 import { drawnFor } from "./step-apps.ts";
+import { waitKeyOf, waitStepOf } from "./step-waits.ts";
 
 // A run of an independent workflow laid over its version's diagram
 // (platform specification 13.10): the tasks its journal reached, read from
@@ -38,7 +39,7 @@ import { drawnFor } from "./step-apps.ts";
 // loop's items on its count after `@`, each placed by its build's table
 // of tasks (sealed-steps.ts), and core
 // adds steps of its own to a step of a task, by the step's key under its
-// prefix (`$grasp:wait:<key>:…`, host.ts), read here as part of that step:
+// prefix (`$grasp:wait:<key>:…`, step-waits.ts), read here as part of that step:
 //
 // - a try's retry of a failed step runs it again
 //   (`…:retry:<n>:run`), after a backoff sleep (`…:retry:<n>:wait`) it
@@ -529,7 +530,8 @@ export const resourceRunTrace = async (
   runId: unknown
 ): Promise<WorkflowRunTrace> => {
   const workflow = await requireWorkflowRole(env, by, id, "builder");
-  const run = await resourceRunFor(env, by, workflow.id, runId);
+  // Its row alone: what it returned, which the trace doesn't show, isn't read.
+  const run = await readableRun(env, by, workflow.id, runId);
   const definition = await workflowDefinition(
     env,
     by,
@@ -552,7 +554,7 @@ export const resourceRunTrace = async (
     .where(eq(workflowStartReceipts.id, run.id))
     .get();
   const removed = detailsRemoved({
-    endedAt: run.endedAt === null ? null : new Date(run.endedAt),
+    endedAt: run.endedAt,
     detailsRemovedAt: receipt?.detailsRemovedAt ?? null,
   });
   if (removed) {
@@ -602,6 +604,12 @@ export const resourceRunTrace = async (
     tasks.set(raise, { task: raise, state: "failed", attempts: 0 });
   }
   reachedAround(diagram.tasks, tasks);
+  // A running run may wait for its AI provider (ai-waits.ts).
+  const waits = await aiWaitsOf(
+    drizzle(env.DB),
+    run.status === "running" ? [run.id] : []
+  );
+  const aiProvider = waits.get(run.id);
   return {
     runId: run.id,
     version: run.version,
@@ -611,6 +619,6 @@ export const resourceRunTrace = async (
     steps,
     truncated,
     detailsRemoved: false,
-    ...(run.aiProvider === undefined ? {} : { aiProvider: run.aiProvider }),
+    ...(aiProvider === undefined ? {} : { aiProvider }),
   };
 };

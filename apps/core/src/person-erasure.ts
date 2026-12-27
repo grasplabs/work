@@ -36,10 +36,10 @@ import { dropOwnAgentsOf } from "./agent-builder.ts";
 import { dropAgentWakesFor } from "./agent-wakes.ts";
 import { auditLog } from "./audit-log.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { isRemoved, removedSql, removedUser } from "./auth/auth.ts";
 import { directoryProviderId } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
 import { isStaffUser } from "./auth/identity.ts";
+import { isRemoved, removedSql, removedUser } from "./auth/membership-sql.ts";
 import { eraseGapAnswerer } from "./brain/gaps.ts";
 import {
   erasePerson as eraseFromBrain,
@@ -77,6 +77,7 @@ import {
   signInAddresses,
   stephenRequestCards,
   stephenRequests,
+  forgottenCaptures,
   skillDecisions,
   skillDeletions,
   skillShares,
@@ -89,8 +90,6 @@ import {
   brainSyncPicks,
   brainSyncSequences,
   brainSyncSources,
-  captureConsents,
-  captureGenerations,
   runChatSources,
   runStateWriters,
   verifications,
@@ -179,8 +178,7 @@ interface ErasureStep {
 }
 
 /** Where one area of a person's erasure stands, as its schema stores it. */
-export type ErasureAreaState =
-  (typeof personErasureAreas.$inferSelect)["state"];
+type ErasureAreaState = (typeof personErasureAreas.$inferSelect)["state"];
 
 /**
  * Marks area `area` of `userId`'s erasure `state`, done one way or
@@ -582,19 +580,18 @@ class VoiceLinesWaitingError extends Error {
 }
 
 /**
- * Their interview (GRA-1187), deleted as the onboarding deletes one on
- * its person's own request (`deleteOnRequest`): what they said and agreed
- * to, every drawing it was in, the Brain's records resting on it, and
- * everything the voice said in it; and everything the voice said for them
- * as an admin, on their onboarding. And their address, everywhere the
- * onboarding keeps one (GRA-2111): erasure is final. Their entries on the
- * list are found by the account their interview belongs to (GRA-1790),
- * whatever the list says now, and by the address that was theirs, through
- * its keyed hash; each stays, the company's (Nick's D5), without the
- * address, its link closed for good (`eraseEntries`). Those addresses of
- * theirs stay out of the list until an admin releases them, which waits
- * for this area (`releaseAddress`, GRA-2189). Once an admin released the
- * address, or under an older key, it is found by address no more.
+ * Their interview (GRA-1187), deleted: what they said and agreed to, every
+ * drawing it was in, the Brain's records resting on it, and everything the
+ * voice said in it; and everything the voice said for them as an admin, on
+ * their onboarding. And their address, everywhere the onboarding keeps one
+ * (GRA-2111): erasure is final. Their entries on the list are found by the
+ * account their interview belongs to (GRA-1790), whatever the list says
+ * now, and by the address that was theirs, through its keyed hash; each
+ * stays, the company's (Nick's D5), without the address, its link closed
+ * for good (`eraseEntries`). Those addresses of theirs stay out of the list
+ * until an admin releases them, which waits for this area
+ * (`releaseAddress`, GRA-2189). Once an admin released the address, or
+ * under an older key, it is found by address no more.
  */
 const interview: ErasureStep = {
   area: "interview",
@@ -802,7 +799,7 @@ const connect: ErasureStep = {
     // batch, the last page applied at each of their places, the places
     // their own accounts list (a mailbox's folders), the rows of what
     // their own store held, which is erased whole, and the captures they
-    // forgot with their choices to keep them again: nothing kept of their own outlives them. Rows of what a
+    // forgot: nothing kept of their own outlives them. Rows of what a
     // connection of theirs put in the shared store stay for its
     // disconnect's drain, which erases those keys by them and then
     // deletes every row of the connection.
@@ -827,9 +824,8 @@ const connect: ErasureStep = {
       db.delete(brainSyncPicks).where(eq(brainSyncPicks.personId, userId)),
       db.delete(brainSyncSources).where(eq(brainSyncSources.personId, userId)),
       db
-        .delete(captureGenerations)
-        .where(eq(captureGenerations.personId, userId)),
-      db.delete(captureConsents).where(eq(captureConsents.personId, userId)),
+        .delete(forgottenCaptures)
+        .where(eq(forgottenCaptures.personId, userId)),
       completed(db, userId, "connect", noneKeptOf(userId)),
     ]);
   },

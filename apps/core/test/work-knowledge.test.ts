@@ -1,7 +1,9 @@
 import type { BrainRecordInput } from "@grasp-os/shared/brain-records";
 import type { WorkKnowledge } from "@grasp-os/shared/work-knowledge";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { BrainRpc } from "../src/brain/rpc.ts";
 import { mockIdp } from "./idp.ts";
 import { drawingHeld } from "./onboarding-drawings.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
@@ -425,6 +427,31 @@ describe("a piece of work's knowledge", () => {
     await expect(
       outcome(member.api.brain.work(`cand-${unique()}`))
     ).resolves.toBe("brain.work_not_found");
+  });
+
+  it("is told without asking which systems the company connected", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = await admin.api.whoami();
+    const candidate = `cand-${unique()}`;
+    await admin.api.brain.addRecords([
+      { type: "candidate", id: candidate, name: "Closing the month" },
+    ]);
+    const connect = new Proxy(env.CONNECT, {
+      get: (target, name): unknown => {
+        if (name === "listConnections") {
+          throw new Error("Connections were read");
+        }
+        return Reflect.get(target, name);
+      },
+    });
+    const brain = new BrainRpc(
+      { ...env, CONNECT: connect },
+      async () => await Promise.resolve(person)
+    );
+
+    await expect(brain.work(candidate)).resolves.toMatchObject({
+      name: "Closing the month",
+    });
   });
 
   it("says what it rests on is old once its newest week ended more than 180 days ago, never offers to ask about it where the onboarding can't, and stays as sure and as old however often it is read", async () => {

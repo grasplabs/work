@@ -1,17 +1,19 @@
 // Records how long each e2e test takes, for the split between CI's e2e
 // parts (scripts/e2e-parts.ts), from the parts' e2e-results artifacts
-// (Playwright's JSON report):
+// (Playwright's JSON report), of the merge queue's last passing runs, which
+// run every part:
 //
-//   gh run download <run> -p 'e2e-results-*-of-*' -D runs/<run>
+//   gh run list --workflow ci.yml --event merge_group --status success \
+//     --limit 5 --json databaseId -q '.[].databaseId' |
+//     xargs -I{} gh run download {} -p 'e2e-results-*-of-*' -D runs/{}
 //   vp run e2e:durations runs/*/*/e2e-results.json
 //
 // A Chromium test's time is its passing attempt's: only Chromium's are split.
 // Several runs make it steadier: each test takes the median of the runs it
-// ran in. Tests the reports don't name keep the time they had. Rewrites
-// scripts/e2e-durations.json.
+// ran in. Rewrites scripts/e2e-durations.json with the tests the reports
+// name and no other, so a test that is gone leaves it too: give it whole
+// runs, never a part of one.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-
-import { z } from "zod";
 
 import { e2eDurationsFile, testsIn } from "./e2e-parts.ts";
 import { median } from "./median.ts";
@@ -40,11 +42,10 @@ export const testSecondsIn = (json: string): Map<string, number> => {
 };
 
 /**
- * `known` updated from `runs`, each a run's reports: each test they name
- * takes the median of its times, to a tenth of a second.
+ * What each test takes by `runs`, each a run's reports: the median of its
+ * times, to a tenth of a second.
  */
-export const updatedDurations = (
-  known: Readonly<Record<string, number>>,
+export const durationsOf = (
   runs: readonly (readonly string[])[]
 ): Record<string, number> => {
   const times = new Map<string, number[]>();
@@ -59,11 +60,11 @@ export const updatedDurations = (
       times.set(test, [...(times.get(test) ?? []), seconds]);
     }
   }
-  const durations = new Map(Object.entries(known));
-  for (const [test, seconds] of times) {
-    durations.set(test, Math.round(median(seconds) * 10) / 10);
-  }
-  return Object.fromEntries([...durations].toSorted(([a], [b]) => byKey(a, b)));
+  return Object.fromEntries(
+    [...times]
+      .toSorted(([a], [b]) => byKey(a, b))
+      .map(([test, seconds]) => [test, Math.round(median(seconds) * 10) / 10])
+  );
 };
 
 if (import.meta.main) {
@@ -72,16 +73,12 @@ if (import.meta.main) {
     console.error("Usage: vp run e2e:durations <e2e-results.json>...");
     process.exitCode = 1;
   } else {
-    const known = z
-      .record(z.string(), z.number())
-      .parse(JSON.parse(readFileSync(e2eDurationsFile, "utf-8")));
     // A run's parts each report their own tests; the directory a report
     // came from names its run (runs/<run>/<part>/e2e-results.json).
     const byRun = Map.groupBy(reports, (report) =>
       report.split("/").slice(0, -2).join("/")
     );
-    const durations = updatedDurations(
-      known,
+    const durations = durationsOf(
       [...byRun.values()].map((files) =>
         files.map((file) => readFileSync(file, "utf-8"))
       )

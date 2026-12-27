@@ -20,8 +20,8 @@ import type { ClockTaskState } from "@grasp-os/workerflow/clock";
 
 import { adminIntegrationsOf } from "./admin-integrations.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
-import { organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { appsAsked } from "./catalog-requests.ts";
 import { stephenSignalsOf } from "./channels/signals.ts";
 import { clock } from "./clock-start.ts";
@@ -69,11 +69,8 @@ import { soulSignalsOf } from "./teammate-signals.ts";
 //   them together: never which Soul, or whose.
 
 /**
- * Where someone stands, as the prototype's admin says it
- * (`personStateOf` in @grasp-os/shared/admin/org-record), from core's
- * records: their link, if it went out, and their interview, if any.
- * Not that function itself: it takes the prototype's records, a link with
- * its secret and a plan with its `told`, which core's rows don't carry.
+ * Where someone stands, from core's records: their link, if it went out,
+ * and their interview, if any.
  */
 const linkStateOf = (
   link: { openedAt: string | null } | undefined,

@@ -3,7 +3,7 @@ import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { GraspClient } from "../src/app/client-core.ts";
-import { peopleFunctions, peopleReferences } from "../src/app/people.ts";
+import { peopleReferences } from "../src/app/people.ts";
 import type { PeopleDirectory } from "../src/app/people.ts";
 import { GraspProvider, usePeople } from "../src/app/react.ts";
 
@@ -14,21 +14,12 @@ import { GraspProvider, usePeople } from "../src/app/react.ts";
 
 describe("the people reads' references", () => {
   it("name each read and nothing more: core checks what it takes", () => {
-    expect(
-      Object.fromEntries(
-        Object.entries(peopleReferences).map(([read, reference]) => [
-          read,
-          reference,
-        ])
-      )
-    ).toStrictEqual(
-      Object.fromEntries(
-        Object.entries(peopleFunctions).map(([read, fn]) => [
-          read,
-          { name: fn.path },
-        ])
-      )
-    );
+    expect(peopleReferences).toStrictEqual({
+      find: { name: "people.find" },
+      search: { name: "people.search" },
+      team: { name: "people.team" },
+      user: { name: "people.user" },
+    });
   });
 });
 

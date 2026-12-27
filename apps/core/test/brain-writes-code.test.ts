@@ -9,10 +9,8 @@ import {
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  exportSettled,
-  tick,
-} from "../../../packages/brain/test/export-reads.ts";
+import { exportSettled } from "../../../packages/brain/test/export-reads.ts";
+import { tick } from "../../../packages/brain/test/quiet-host.ts";
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
 import {
@@ -64,9 +62,9 @@ import {
   teamOf,
 } from "./brain-writing-app.ts";
 import type { App, Member } from "./brain-writing-app.ts";
+import { racingDb, steppedDb } from "./d1-faults.ts";
 import { insertAll } from "./notes-stores.ts";
 import { triggerFed } from "./outside-fed.ts";
-import { racingDb, steppedDb } from "./racing-db.ts";
 import { failure as failureOf, person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
@@ -1043,7 +1041,7 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
         app.app,
         requestOf("remember", fact(`Wfco ${unique()}`)),
         "workflow",
-        Date.now() + 60_000
+        { deadline: Date.now() + 60_000 }
       );
       return answerOf(result);
     };

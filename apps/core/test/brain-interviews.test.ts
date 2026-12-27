@@ -68,6 +68,7 @@ import {
   sentToOf,
   signedInAs,
 } from "./interview-link.ts";
+import { sentFor } from "./onboarding-state.ts";
 import {
   agree,
   anonymous,
@@ -415,7 +416,7 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
             .exec("SELECT person FROM interviews WHERE person = ?", ids.lea)
             .toArray().length
       ),
-      backs: await store.sentFor(ids.lea),
+      backs: await sentFor(ids.lea),
       kept: await keptIn(key, lea),
     }).toStrictEqual({
       interview: 0,
@@ -603,7 +604,7 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
     const lea = await accountOfPerson(ids.lea);
     await settled();
     // The directory made her another member, adopted at her next sign-in
-    // (auth.ts): her interview moves to that account, and its copy there
+    // (joining.ts): her interview moves to that account, and its copy there
     // waits for the clock's add, which is held in flight.
     const cookie = await signedInAs(`moved-${unique()}@acme.test`);
     const moved = await accountOf({ cookie });
@@ -1451,7 +1452,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     }).toStrictEqual({ calls: 0, recalled: [zendeskClaim.text] });
   });
 
-  it("take a claim out before the save that moves a backer's line to only counted anonymously commits, refuse that save whole while the Brain can't, and show it again from the line moved back only at the next intake (GRA-1987)", async () => {
+  it("take a claim out before the save that moves a backer's line to only counted anonymously commits, refuse that save whole while the Brain can't, and show it again from the line moved back only at the next intake", async () => {
     const { ids, max } = await drawnTeam({ eight: true });
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();

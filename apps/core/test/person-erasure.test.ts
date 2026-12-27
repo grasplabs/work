@@ -4,18 +4,16 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { chatIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import { interviewProgressSchema } from "@grasp-os/shared/interview-links";
 import type { ErasureArea } from "@grasp-os/shared/members";
-import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { formSubmissionOf, queueFormSent } from "../src/app-webhook-queue.ts";
-import { organizationId } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
+import type { Acting } from "../src/auth/identity.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import { addSource } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import erasureKeyMigration from "../src/db/core/migrations/0323_erasure_key.sql";
-import onboardingErasureKeyMigration from "../src/db/onboarding/migrations/0055_erasure_key.sql";
 import {
   chatSession,
   inJurisdiction,
@@ -36,7 +34,8 @@ import { testApp } from "./app-definitions.ts";
 import { allEvents, eventsAfter, logHead } from "./audit-events.ts";
 import { finishedByTheClock } from "./brain-own-store.ts";
 import { consentCode } from "./connect-providers.ts";
-import { landingAt } from "./d1-landing.ts";
+import { chatIn } from "./contexts.ts";
+import { landingAt } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import {
   aloneInTheStore,
@@ -45,6 +44,7 @@ import {
   holdAlarm,
   runHeldAlarm,
 } from "./interview-link.ts";
+import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { makeLive } from "./live-version.ts";
 import { objectIn } from "./loaded-object.ts";
 import { runClockTask, runMinuteTasks } from "./maintenance.ts";
@@ -55,6 +55,7 @@ import {
   fact,
   mapped,
   team as onboardingTeam,
+  turnOf,
 } from "./onboarding-team.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import { acmeTenant } from "./sign-in-config.ts";
@@ -74,7 +75,12 @@ import {
 import { sayForAdmin, stillKept } from "./spoken.ts";
 import { startedChat } from "./started-chats.ts";
 import { connectDb } from "./test-env.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import {
+  runColumn,
+  running,
+  start,
+  waitingWorkflow,
+} from "./workflow-resource-runs-harness.ts";
 
 // Erasing a person (GRA-903, GRA-1180), from its threat model first. An
 // admin erases someone they removed: their email, sign-ins and personal
@@ -152,63 +158,34 @@ const storedOf = async (claims: Record<string, unknown>) => {
   return { users: users?.count ?? 0, accounts: held?.count ?? 0 };
 };
 
-/** Whether run `runId` of an independent workflow was asked to stop. */
-const stopAsked = async (runId: string): Promise<boolean> => {
-  const row = await env.DB.prepare(
-    "SELECT stop_requested_at AS asked FROM workflow_resource_runs WHERE id = ?"
-  )
-    .bind(runId)
-    .first<{ asked: number | null }>();
-  return row?.asked !== null && row?.asked !== undefined;
+/** Builder `userId`, as core acts for them. */
+const actingAs = (userId: string): Acting => ({
+  userId,
+  role: "builder",
+  teams: [],
+  staff: false,
+});
+
+/** A run `by` started of a workflow of theirs, which waits an hour: its ID. */
+const waitingRun = async (by: Acting): Promise<string> => {
+  onTestFinished(endLiveResourceRuns);
+  const workflow = await waitingWorkflow(by);
+  const { runId } = await start(by, workflow.id);
+  await running(runId);
+  return runId;
 };
 
-/**
- * A workflow of `adminId`'s that waits an hour, and a way to start a run
- * of it for someone, still waiting, with a decision of theirs open and a
- * confirmation to answer it: the run's ID.
- */
-const waitingRuns = async (adminId: string) => {
-  const workflow = await createWorkflowResource(
-    env,
-    { userId: adminId, role: "admin", teams: [], staff: false },
-    `waits-${crypto.randomUUID().slice(0, 8)}`
-  );
-  await publishDefinition(
-    env,
-    { userId: adminId, role: "admin", teams: [], staff: false },
-    workflow.id,
-    JSON.stringify({
-      $schema: workflowSchemaUrl,
-      steps: [{ id: "hold", type: "wait", for: "1 hour" }],
-    })
-  );
-  // A run for each, started while they were members, still waiting.
+/** A decision open in run `runId` for `userId`, confirmed but not sent. */
+const confirmationIn = async (runId: string, userId: string) => {
   const now = Date.now();
-  const version = await env.DB.prepare(
-    "SELECT manifest_hash AS hash FROM workflow_resource_versions WHERE workflow_resource_id = ? AND version = 1"
-  )
-    .bind(workflow.id)
-    .first<{ hash: string }>();
-  const manifest = version?.hash ?? "";
-  const runFor = async (userId: string): Promise<string> => {
-    const runId = crypto.randomUUID();
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO workflow_start_receipts (id, invoker_type, invoker_id, idempotency_key, workflow_resource_id, workflow_resource_version, manifest_hash, principal_id, authority_generation, input_hash, created_at) VALUES (?, 'person', ?, ?, ?, 1, ?, ?, 1, 'h', ?)"
-      ).bind(runId, userId, `key-${runId}`, workflow.id, manifest, userId, now),
-      env.DB.prepare(
-        "INSERT INTO workflow_resource_runs (id, workflow_resource_id, version, manifest_hash, build_hash, principal_id, status, created_at) VALUES (?, ?, 1, ?, 'b', ?, 'running', ?)"
-      ).bind(runId, workflow.id, manifest, userId, now),
-      env.DB.prepare(
-        "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, description, status, opened_at, expires_at, input) VALUES (?, ?, 'task:ask', ?, 'Approve?', 'open', ?, ?, '{}')"
-      ).bind(runId, runId, `person:${userId}`, now, now + 60_000),
-      env.DB.prepare(
-        "INSERT INTO workflow_decision_confirmations (token_hash, decision_id, user_id, context_fingerprint, response_fingerprint, created_at, expires_at) VALUES (?, ?, ?, 'c', 'r', ?, ?)"
-      ).bind(crypto.randomUUID(), runId, userId, now, now + 60_000),
-    ]);
-    return runId;
-  };
-  return runFor;
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, description, status, opened_at, expires_at, input) VALUES (?, ?, 'task:ask', ?, 'Approve?', 'open', ?, ?, '{}')"
+    ).bind(runId, runId, `person:${userId}`, now, now + 60_000),
+    env.DB.prepare(
+      "INSERT INTO workflow_decision_confirmations (token_hash, decision_id, user_id, context_fingerprint, response_fingerprint, created_at, expires_at) VALUES (?, ?, ?, 'c', 'r', ?, ?)"
+    ).bind(crypto.randomUUID(), runId, userId, now, now + 60_000),
+  ]);
 };
 
 /** Where area `name` of an erasure, as admins read it, stands. */
@@ -340,14 +317,6 @@ const invitedOf = async (address: string): Promise<number> => {
     .first<{ count: number }>();
   return row?.count ?? 0;
 };
-
-/** Core's database moved to the erasure key (migration 0323), in one batch. */
-const toTheErasureKey = async () =>
-  await env.DB.batch(
-    erasureKeyMigration
-      .split("--> statement-breakpoint")
-      .map((statement) => env.DB.prepare(statement))
-  );
 
 /** Connects `person`'s own Microsoft account as a personal connection. */
 const connectOwnAccount = async (person: Person): Promise<string> => {
@@ -597,7 +566,8 @@ const keptKey = async (
   if (personId !== undefined) {
     const workspaceId = personalWorkspaceId(personId);
     const agentId = `agent-${crypto.randomUUID()}`;
-    const chat = await workspace(env, workspaceId).createChat(
+    const chat = await chatIn(
+      workspace(env, workspaceId),
       "Questions",
       personId
     );
@@ -875,7 +845,7 @@ describe("erasing a person", () => {
     });
   });
 
-  it("runs the inventory's list of areas, and no other, so every table it files under an area is erased", async () => {
+  it("runs every area the inventory files a table under, and no other", async () => {
     const { admin, person } = await removedPerson();
 
     const { areas } = await admin.api.members.erasure(person.userId);
@@ -1160,70 +1130,6 @@ describe("erasing a person", () => {
       fromDirectory: "TypeError: ERASURE_KEY must be at least 32 characters",
     };
     expect(outcomes).toStrictEqual([refused, refused]);
-  });
-
-  it("shows an erasure whose hashes were keyed from the auth secret as no longer keeping their address out once migrated, its record kept, leaves one keyed from the erasure key, and drops the onboarding store's old hashes", async () => {
-    const before = await removedPerson();
-    const now = await removedPerson();
-    for (const { admin, person } of [before, now]) {
-      // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
-      await admin.api.members.erase(person.userId, String(person.person.name));
-    }
-    // Made before the erasure key: under the key of version 1.
-    await env.DB.batch([
-      env.DB.prepare(
-        "UPDATE person_erasures SET email_key_version = 1 WHERE user_id = ?"
-      ).bind(before.person.userId),
-      env.DB.prepare(
-        "UPDATE erased_subjects SET key_version = 1 WHERE user_id = ?"
-      ).bind(before.person.userId),
-    ]);
-
-    // And the onboarding store's hashes of an address an erasure keeps off
-    // the list, and of one an entry that left had: all made under it too.
-    await onList(
-      "INSERT INTO erased_addresses (hash, user_id, released) VALUES (?, ?, 0)",
-      `old-${unique()}`,
-      before.person.userId
-    );
-    await onList(
-      "INSERT INTO left_addresses (user_id, hash) VALUES (?, ?)",
-      before.person.userId,
-      `old-${unique()}`
-    );
-
-    await toTheErasureKey();
-    await runInDurableObject(onboardingStore(env), (_instance, state) => {
-      for (const statement of onboardingErasureKeyMigration.split(
-        "--> statement-breakpoint"
-      )) {
-        state.storage.sql.exec(statement);
-      }
-    });
-
-    const seen = async ({ admin, person }: typeof before) => {
-      const { erasure, addressKeptOut } = await admin.api.members.erasure(
-        person.userId
-      );
-      return {
-        done: typeof erasure?.completedAt,
-        addressKeptOut,
-        subjects:
-          (await rowsOf("erased_subjects", "user_id", person.userId)) > 0,
-      };
-    };
-    expect({
-      before: await seen(before),
-      now: await seen(now),
-      onTheList: [
-        ...(await onList("SELECT hash FROM erased_addresses")),
-        ...(await onList("SELECT hash FROM left_addresses")),
-      ],
-    }).toStrictEqual({
-      before: { done: "string", addressKeptOut: false, subjects: false },
-      now: { done: "string", addressKeptOut: true, subjects: true },
-      onTheList: [],
-    });
   });
 
   it("keeps their address out of an invitation even when the erasure finishes as it is made", async () => {
@@ -1742,18 +1648,27 @@ describe("erasing a person", () => {
     });
   });
 
-  it("stops what still runs for them, and takes their decision confirmations, and leaves everyone else's", async () => {
-    const { admin, person } = await removedPerson();
-    const other = await signedInApi(idp, "builder");
-    const runFor = await waitingRuns(admin.userId);
-    const theirs = await runFor(person.userId);
-    const others = await runFor(other.userId);
+  it("stops every run still waiting for them in one pass, and takes their decision confirmations, and leaves everyone else's", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "builder");
+    const [theirs, alsoTheirs, others] = await Promise.all([
+      waitingRun(actingAs(person.userId)),
+      waitingRun(actingAs(person.userId)),
+      waitingRun(actingAs(admin.userId)),
+    ]);
+    await confirmationIn(theirs, person.userId);
+    await confirmationIn(others, admin.userId);
+    await admin.api.members.remove(person.userId);
 
     await admin.api.members.erase(person.userId, String(person.person.name));
 
+    const erasure = await admin.api.members.erasure(person.userId);
     expect({
-      theirRun: await stopAsked(theirs),
-      otherRun: await stopAsked(others),
+      runs: areaOf(erasure, "runs"),
+      // Their runs stay, company records naming them.
+      theirs: await runColumn(theirs, "status"),
+      alsoTheirs: await runColumn(alsoTheirs, "status"),
+      others: await runColumn(others, "status"),
       theirConfirmations: await rowsOf(
         "workflow_decision_confirmations",
         "user_id",
@@ -1762,27 +1677,23 @@ describe("erasing a person", () => {
       otherConfirmations: await rowsOf(
         "workflow_decision_confirmations",
         "user_id",
-        other.userId
-      ),
-      // Their run stays, a company record naming them.
-      theirRunKept: await rowsOf(
-        "workflow_resource_runs",
-        "principal_id",
-        person.userId
+        admin.userId
       ),
     }).toStrictEqual({
-      theirRun: true,
-      otherRun: false,
+      runs: "complete",
+      theirs: "cancelled",
+      alsoTheirs: "cancelled",
+      others: "running",
       theirConfirmations: 0,
       otherConfirmations: 1,
-      theirRunKept: 1,
     });
   });
 
   it("stops a run of theirs whose stop a pass claimed and died before sending, once the claim is old enough to be tried again", async () => {
-    const { admin, person } = await removedPerson();
-    const runFor = await waitingRuns(admin.userId);
-    const theirs = await runFor(person.userId);
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "builder");
+    const theirs = await waitingRun(actingAs(person.userId));
+    await admin.api.members.remove(person.userId);
     // A pass of their erasure claimed the run's stop and died before
     // sending it.
     const claim = async (at: number): Promise<void> => {
@@ -1794,10 +1705,13 @@ describe("erasing a person", () => {
     };
     await claim(Date.now());
     const stopsOf = (events: readonly AuditEvent[]) =>
-      events.filter(
-        ({ action, target }) =>
-          action.startsWith("workflow.run.") && target?.id === theirs
-      ).length;
+      events
+        .filter(
+          ({ action, target }) =>
+            action.startsWith("workflow.run.") && target?.id === theirs
+        )
+        .map(({ action }) => action)
+        .toSorted();
 
     const first = await auditedDuring(async () => {
       await admin.api.members.erase(person.userId, String(person.person.name));
@@ -1816,10 +1730,11 @@ describe("erasing a person", () => {
       laterStops: stopsOf(later),
       laterRuns: areaOf(done, "runs"),
     }).toStrictEqual({
-      firstStops: 0,
+      firstStops: [],
       // Never complete while a run's stop wasn't taken.
       firstRuns: "pending",
-      laterStops: 1,
+      // Asked to stop once, and ended by it.
+      laterStops: ["workflow.run.cancelled", "workflow.run.stop_requested"],
       laterRuns: "complete",
     });
   });
@@ -2219,22 +2134,21 @@ describe("erasing a person", () => {
   it("leaves them out of what a colleague's interview is told of the team, by name, while counting them", async () => {
     const { admin, person } = await removedPerson();
     const { theirs, others } = await onTheList(String(person.person.email));
-    const store = onboardingStore(env);
     await leadIs(theirs);
 
     await admin.api.members.erase(person.userId, String(person.person.name));
 
     // They led the team: their colleague's interview knows no lead.
-    const led = await store.contextOf(others);
+    const led = await turnOf(others);
     // The colleague leads it: a team of two, nobody else in it by name.
     await leadIs(others);
-    const leading = await store.contextOf(others);
+    const leading = await turnOf(others);
     expect({
-      lead: led?.lead,
-      leadTerms: led?.terms.includes(""),
-      team: leading?.known.includes("a team of 2"),
-      named: leading?.known.includes("by name and job"),
-      terms: leading?.terms.includes(""),
+      lead: led.lead,
+      leadTerms: led.terms.includes(""),
+      team: leading.known.includes("a team of 2"),
+      named: leading.known.includes("by name and job"),
+      terms: leading.terms.includes(""),
     }).toStrictEqual({
       lead: null,
       leadTerms: false,
@@ -2285,7 +2199,7 @@ describe("erasing a person", () => {
     }).toStrictEqual({ entry: [{ email: "" }], opened: 0, corrected: 0 });
   });
 
-  it("closes the link of an entry erased before any went out: it opens for nobody, staff read no link of theirs and can't start, delete or remind one, and no link, reminder or mail goes to it", async () => {
+  it("closes the link of an entry erased before any went out: it opens for nobody, staff read no link of theirs and can't start or remind one, and no link, reminder or mail goes to it", async () => {
     const { admin, person } = await removedPerson();
     const email = String(person.person.email);
     const { theirs, others, roster } = await onTheList(
@@ -2313,7 +2227,6 @@ describe("erasing a person", () => {
     // What staff can do with a link, tried on the one closed for them.
     const tried = {
       newStart: await store.newStart(theirs, by),
-      deleted: await store.deleteOnRequest(theirs, by),
       remindedByHand: await store.remind([theirs], by),
       taken: await store.linksTaken([theirs], by),
     };
@@ -2347,7 +2260,7 @@ describe("erasing a person", () => {
       released: false,
       reminded: false,
       again: "none_failed",
-      tried: { newStart: false, deleted: false, remindedByHand: [], taken: 0 },
+      tried: { newStart: false, remindedByHand: [], taken: 0 },
       path: null,
       link: null,
       mail: [],
