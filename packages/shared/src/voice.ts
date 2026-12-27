@@ -117,7 +117,7 @@ export type InterviewCall = z.input<typeof interviewCallSchema>;
 export const speechPath = "/api/speech";
 
 /** The most a speech request's body may hold: a line and a few fields. */
-export const speechRequestMaxBytes = 8 * 1024;
+export const maxSpeechRequestBytes = 8 * 1024;
 
 /** A bracket, which would read as a direction to the voice. */
 const directionMark = /[[\]]/u;
@@ -199,10 +199,10 @@ export const transcriptionSampleRates = [
 ] as const;
 
 /** The most one audio frame may hold: about a second of 16 kHz audio. */
-export const transcriptionFrameMaxBytes = 32 * 1024;
+export const maxTranscriptionFrameBytes = 32 * 1024;
 
 /** The most a text frame from the page may hold: a start, or a commit. */
-export const transcriptionTextMaxBytes = 4 * 1024;
+export const maxTranscriptionTextBytes = 4 * 1024;
 
 /** The first frame: the language, and the audio's rate. */
 export const transcriptionStartSchema = z.strictObject({

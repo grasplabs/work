@@ -1,6 +1,6 @@
 import {
   transcriptionCloseCodes,
-  transcriptionFrameMaxBytes,
+  maxTranscriptionFrameBytes,
   transcriptionPath,
 } from "@grasp-os/shared/voice";
 
@@ -123,8 +123,8 @@ export const openLiveLine = (options: LiveLineOptions): LiveLine => {
     sent += sound.length;
     const bytes = pcmBytes(sound);
     try {
-      for (let at = 0; at < bytes.length; at += transcriptionFrameMaxBytes) {
-        socket.send(bytes.subarray(at, at + transcriptionFrameMaxBytes));
+      for (let at = 0; at < bytes.length; at += maxTranscriptionFrameBytes) {
+        socket.send(bytes.subarray(at, at + maxTranscriptionFrameBytes));
       }
     } catch {
       // Lost: the close says so.
