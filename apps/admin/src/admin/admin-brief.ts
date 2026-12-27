@@ -1,6 +1,9 @@
 import "@tanstack/react-start/server-only";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
-import type { Need, Stage } from "@grasp-os/shared/admin/onboarding-admin";
+import type {
+  Need,
+  OnboardingStage,
+} from "@grasp-os/shared/admin/onboarding-admin";
 
 import { phaseOf } from "./admin-health.ts";
 import type { AdminPhase } from "./admin-health.ts";
@@ -14,7 +17,7 @@ import type { Todo } from "./admin-todo.ts";
  */
 export interface Brief {
   phase: AdminPhase;
-  stage: Stage;
+  stage: OnboardingStage;
   percent: number;
   threshold: number;
   /** What needs Grasp there that is worth saying to the company, the most pressing first. */

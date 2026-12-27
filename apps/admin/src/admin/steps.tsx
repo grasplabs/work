@@ -22,7 +22,7 @@ import { dateOn, mayInvite } from "@grasp-os/shared/admin/onboarding-admin";
 import type {
   OrgKnowledge,
   OrgView,
-  Stage,
+  OnboardingStage,
   StageStatus,
 } from "@grasp-os/shared/admin/onboarding-admin";
 import type { OnboardingFlow } from "@grasp-os/shared/onboarding-flow";
@@ -165,7 +165,7 @@ const StageName = ({
   status,
   leaves,
 }: {
-  stage: Stage;
+  stage: OnboardingStage;
   status: StageStatus;
   leaves: boolean;
 }) => (
@@ -188,9 +188,9 @@ const StageTabs = ({
   clientId,
 }: {
   view: OrgView;
-  stage: Stage;
+  stage: OnboardingStage;
   /** The steps this company's flow has. */
-  shown: readonly Stage[];
+  shown: readonly OnboardingStage[];
   clientId: string;
 }) => (
   <TabsNav aria-label="Onboarding steps">
@@ -236,7 +236,7 @@ const Milestones = ({
   shown,
 }: {
   view: OrgView;
-  shown: readonly Stage[];
+  shown: readonly OnboardingStage[];
 }) => {
   const done = shown.filter((each) => view.stages[each] === "done").length;
   const next = shown.find((each) => view.stages[each] !== "done");
@@ -642,7 +642,7 @@ export const OrgSteps = ({
 }: {
   view: OrgView;
   /** The step asked for: it opens while the flow has it and it opens here. */
-  stage: Stage;
+  stage: OnboardingStage;
   clientId: string;
   /** The company has paused its interviews, which the model doesn't carry. */
   paused: boolean;

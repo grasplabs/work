@@ -4,16 +4,13 @@ import type {
   AdminSnapshot,
 } from "../admin-snapshot.ts";
 import { setupSteps } from "../onboarding-flow.ts";
-import type { Role } from "../roles.ts";
 import { stateWith } from "./admin-state.ts";
-import type { Agreed, Member, Org, OrgState } from "./onboarding-admin.ts";
+import type { Agreed, OrgMember, Org, OrgState } from "./onboarding-admin.ts";
 import { orgOfSnapshot } from "./org-adapter.ts";
 import { daysBetween, NEW_CLIENT, NOTHING_SAID } from "./org-record.ts";
 import type {
   HeldInterview,
-  Json,
   OrgContact,
-  Plan,
   StaffLink,
   StaffSnapshot,
 } from "./org-record.ts";
@@ -76,9 +73,6 @@ type CoreDone = Pick<
 
 const nobody: OrgContact = { name: "", title: "", email: "" };
 
-/** Core's role, as the admin names it: core's builders and users are their own. */
-const roleOf = (role: Role): Member["role"] => role;
-
 const council = {
   agreed: "yes",
   none: "none",
@@ -93,7 +87,7 @@ const toldAt = (links: AdminLink[]): string | null =>
     .at(0) ?? null;
 
 /** The plan as the prototype keeps it: once the team was told, and when that was. */
-const planOf = (snapshot: AdminSnapshot): Plan | null => {
+const planOf = (snapshot: AdminSnapshot): StaffSnapshot["plan"] => {
   const { plan } = snapshot;
   if (plan === null || !snapshot.told) {
     return null;
@@ -154,13 +148,13 @@ const interviewOf = (
 };
 
 /** The company's members, by the day they joined: core has members once they joined, not before. */
-const membersOf = (snapshot: AdminSnapshot): Member[] =>
+const membersOf = (snapshot: AdminSnapshot): OrgMember[] =>
   snapshot.members.map((member) => ({
     id: member.userId,
     name: member.name,
     email: member.email,
     title: "",
-    role: roleOf(member.role),
+    role: member.role,
     joined: member.joinedAt.slice(0, 10),
   }));
 
@@ -226,7 +220,7 @@ const doneOf = (snapshot: AdminSnapshot, client: AdminClient): CoreDone => {
 };
 
 /** What the admin keeps by hand, as JSON: how the prototype's Worker kept it. */
-const graspOf = (done: CoreDone): Record<string, Json> => ({
+const graspOf = (done: CoreDone): StaffSnapshot["grasp"] => ({
   ...(done.agreed === undefined ? {} : { agreed: { ...done.agreed } }),
   papers: { ...done.papers },
   threshold: done.threshold,

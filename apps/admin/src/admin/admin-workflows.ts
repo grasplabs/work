@@ -1,4 +1,4 @@
-import type { WorkflowState } from "@grasp-os/shared/admin/interviews";
+import type { KnownState } from "@grasp-os/shared/admin/interviews";
 import { knownWorks } from "@grasp-os/shared/admin/onboarding-admin";
 import type {
   OrgView,
@@ -26,7 +26,7 @@ export const STANDINGS = [
   "known",
 ] as const satisfies readonly WorkflowStanding[];
 
-const standings: Record<WorkflowState, WorkflowStanding> = {
+const standings: Record<KnownState, WorkflowStanding> = {
   mapping: "mapping",
   saturating: "nearly",
   complete: "known",

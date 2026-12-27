@@ -4,7 +4,6 @@ import {
   valueOf,
 } from "@grasp-os/shared/admin/admin-usage";
 import { adminViewOf } from "@grasp-os/shared/admin/admin-view";
-import type { InterviewFact } from "@grasp-os/shared/admin/interview-turn";
 import {
   logOf,
   stephenOf,
@@ -21,17 +20,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { healthOf } from "../src/admin/admin-health.ts";
 import { talkedByDay } from "../src/admin/admin-interviews.ts";
 import { logItemsOf } from "../src/admin/admin-log.ts";
-import { organizationOf } from "../src/admin/admin-organization.ts";
+import { orgChartOf } from "../src/admin/admin-organization.ts";
 import { todosAt } from "../src/admin/admin-todo.ts";
-
-/** A fact Stephen wrote down, taken out in the read-back when `out`. */
-const fact = (id: string, out = false): InterviewFact => ({
-  id,
-  tag: "step",
-  text: `Fact ${id}`,
-  record: "",
-  ...(out ? { out: true } : {}),
-});
 
 const person = (
   id: string,
@@ -79,6 +69,7 @@ const held = (
   updated: completed ?? "2026-10-05T09:10:00Z",
   completed,
   stopped: null,
+  counted: { facts: 0, out: 0 },
 });
 const drawn: DrawnWork = {
   at: "2026-10-05T10:00:00Z",
@@ -277,7 +268,7 @@ describe("a real organization as the admin reads it", () => {
     });
     // Four are asked: the director's team is left out. The leads stage waits for Mark only.
     expect([view.asked, view.stages.leads]).toStrictEqual([4, "now"]);
-    expect(organizationOf(view)).toMatchObject({
+    expect(orgChartOf(view)).toMatchObject({
       taking: 2,
       leadsNamed: 2,
       leadsTalked: 1,
@@ -398,7 +389,7 @@ describe("a real organization as the admin reads it", () => {
   });
 
   it("names the work as a title, with who does it, the apps it is done in and the team it goes to", () => {
-    const chart = organizationOf(view);
+    const chart = orgChartOf(view);
     const service = chart.teams.find(
       (team) => team.view.team.id === "t-service"
     );
@@ -439,19 +430,7 @@ describe("a real organization as the admin reads it", () => {
       ...snapshot,
       interviews: [
         held("daan", "lead", "2026-10-05T09:30:00Z"),
-        {
-          ...lisa,
-          progress: {
-            ...lisa.progress,
-            facts: [
-              fact("a"),
-              fact("b"),
-              fact("c"),
-              fact("d"),
-              fact("e", true),
-            ],
-          },
-        },
+        { ...lisa, counted: { facts: 5, out: 1 } },
       ],
     });
     const seen = adminViewOf(told, told.seed, "2026-10-06");

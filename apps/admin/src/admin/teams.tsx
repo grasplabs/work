@@ -6,7 +6,7 @@
  * lists things: every team a row of a table (a card on a phone) with who
  * leads it, where it stands, what needs a look and who talked; a row
  * opens the team, with everyone in it, the work it does and where that
- * work goes. Every figure is `organizationOf`'s (admin-organization.ts).
+ * work goes. Every figure is `orgChartOf`'s (admin-organization.ts).
  *
  * Read only but for asking a team in, as the admin is: the prototype puts
  * the list right here (a team or a person added, a lead named, a team
@@ -67,11 +67,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import type {
-  ChartTeam,
-  Organization,
-  TeamFlag,
-} from "./admin-organization.ts";
+import type { ChartTeam, OrgChart, TeamFlag } from "./admin-organization.ts";
 import { CommandButton } from "./commands.tsx";
 import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";
@@ -267,7 +263,7 @@ const Between = ({
   clientId,
 }: {
   view: OrgView;
-  chart: Organization;
+  chart: OrgChart;
   clientId: string;
 }) => (
   <Part aria-labelledby="between">
@@ -491,7 +487,7 @@ export const TeamList = ({
   clientId,
 }: {
   view: OrgView;
-  chart: Organization;
+  chart: OrgChart;
   clientId: string;
 }) => {
   const [query, setQuery] = useState("");

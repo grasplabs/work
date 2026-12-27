@@ -626,16 +626,8 @@ describe("an organization from core's admin snapshot", () => {
   });
 
   it("takes no words from core beyond the names of its company, teams and people", () => {
-    const staff = staffSnapshotOf(snapshot, client);
     const { view } = shown();
 
-    // Nothing anyone said.
-    expect(
-      staff.interviews.map(({ progress }) => [progress.lines, progress.facts])
-    ).toStrictEqual([
-      [[], []],
-      [[], []],
-    ]);
     // The only words in the admin's view, beyond its own codes, ids and times, are names and what a team does.
     const words = new Set(
       Array.from(

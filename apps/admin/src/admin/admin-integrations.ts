@@ -5,7 +5,7 @@
  */
 
 /** One company's request for an app: the organization, by its id in the admin, and the day it asked. */
-export interface AppRequest {
+interface AppRequest {
   org: string;
   on: string;
 }

@@ -4,7 +4,7 @@ import { STARTING_ORG_RULES } from "@grasp-os/shared/admin/onboarding-admin";
 import { recordOf } from "@grasp-os/shared/admin/onboarding-admin-record";
 import type {
   StepRecord,
-  WorkRecord,
+  AgreedWorkRecord,
 } from "@grasp-os/shared/admin/onboarding-admin-record";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -37,7 +37,7 @@ const step = (text: string, more: Partial<StepRecord> = {}): StepRecord => ({
   ...more,
 });
 /** The claims record with everything said, changed where a test needs something to lack. */
-const record = (more: Partial<WorkRecord> = {}): WorkRecord => ({
+const record = (more: Partial<AgreedWorkRecord> = {}): AgreedWorkRecord => ({
   ...claims,
   toAsk: 0,
   steps: [step("Write the claim."), step("Ask for photos.")],
