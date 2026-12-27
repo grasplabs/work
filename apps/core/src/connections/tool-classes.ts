@@ -52,7 +52,7 @@ import {
   nativeMailTools,
   nativeTenants,
   nativeToolClasses,
-} from "./native-tool-classes.gen.ts";
+} from "./native-connectors.gen.ts";
 import { connectionAccessOf } from "./owners.ts";
 
 // Which classes of tools a company turned on (D11, D13 in GRA-699), and

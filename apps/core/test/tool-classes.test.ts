@@ -11,7 +11,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeToolClasses } from "../src/connections/native-tool-classes.gen.ts";
+import { nativeToolClasses } from "../src/connections/native-connectors.gen.ts";
 import {
   checkedClassOf,
   classOff,
