@@ -40,6 +40,7 @@ import { withEarlierConnect } from "./earlier-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { auditedDuring, outcome, routed, signedInApi } from "./sign-in.ts";
+import { newTeam } from "./teams.ts";
 import { testBinding } from "./test-env.ts";
 
 // The classes a company turned on, as core keeps them, and the gate core
@@ -226,22 +227,6 @@ const heldAtGoogle = async (): Promise<void> => {
     await scheduler.wait(25);
   }
   throw new Error("The held call was never reached");
-};
-
-/** A team of the company's, with `userIds` in it. */
-const teamOf = async (...userIds: string[]): Promise<string> => {
-  const team = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO teams (id, name, organization_id, created_at) VALUES (?, 'Sales', 'organization', ?)"
-    ).bind(team, Date.now()),
-    ...userIds.map((userId) =>
-      env.DB.prepare(
-        "INSERT INTO team_members (id, team_id, user_id, created_at) VALUES (?, ?, ?, ?)"
-      ).bind(crypto.randomUUID(), team, userId, Date.now())
-    ),
-  ]);
-  return team;
 };
 
 /**
@@ -973,7 +958,7 @@ describe("the classes a company turned on", setUpTime, () => {
       someTeams: await outcome(
         admin.api.connections.setToolClass("reach-others", {
           who: "teams",
-          teams: [await teamOf(member.userId)],
+          teams: [await newTeam(member.userId)],
         })
       ),
       never: await outcome(

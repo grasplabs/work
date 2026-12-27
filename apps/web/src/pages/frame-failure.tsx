@@ -27,7 +27,7 @@ import { appUnreadable } from "../error-words.ts";
 import { shownFailure } from "../frame/page-states.tsx";
 import { FixButton } from "./fix-button.tsx";
 import type { OfferedFix } from "./fix-button.tsx";
-import type { FailureReason, PageState } from "./page-host.ts";
+import type { FailureReason, PageState } from "./page-state.ts";
 import { PreviewFailed } from "./preview-failed.tsx";
 
 // What an App's frame shows in place of its page once the page failed

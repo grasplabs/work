@@ -1,6 +1,8 @@
 // CSV files handed to the reader, made in the browser, as the prototype
 // makes them (`lib/download.ts`).
 
+import { downloadText } from "./download.ts";
+
 const formulaStart = /^\s*[=+\-@]|^[\t\r]/u;
 const csvSpecial = /[",\r\n]/u;
 
@@ -16,12 +18,5 @@ export const toCsv = (rows: readonly (readonly string[])[]): string =>
 
 /** Hands the reader a CSV file to save. */
 export const downloadCsv = (content: string, filename: string): void => {
-  const url = URL.createObjectURL(
-    new Blob([content], { type: "text/csv;charset=utf-8" })
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
+  downloadText(filename, content, "text/csv;charset=utf-8");
 };

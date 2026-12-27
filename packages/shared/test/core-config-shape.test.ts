@@ -53,16 +53,13 @@ const shapes: Readonly<Record<number, string>> = {
 };
 
 describe("the shape of the config a core must parse to let people in", () => {
-  it("has a number of its own for each shape it takes", async () => {
+  it("is the one its number names: a change to it needs a new number", async () => {
     const shape = JSON.stringify({
       SIGN_IN: z.toJSONSchema(signInConfigSchema, { io: "input" }),
       MAIL_FROM: z.toJSONSchema(mailFromSchema, { io: "input" }),
     });
     const digest = await sha256HexOfBytes(new TextEncoder().encode(shape));
 
-    expect({ number: coreConfigShape, digest }).toStrictEqual({
-      number: coreConfigShape,
-      digest: shapes[coreConfigShape],
-    });
+    expect(digest).toBe(shapes[coreConfigShape]);
   });
 });

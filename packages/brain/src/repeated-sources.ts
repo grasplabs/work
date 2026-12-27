@@ -196,19 +196,26 @@ export const procedureSamples = (
     .filter(({ opening }) => substantive(opening));
 };
 
-/** The caller takes bounded pages and releases the cursor on the first match. */
+/**
+ * The caller takes bounded pages and releases the cursor on the first
+ * match. Nothing more once the store is `erased` whole: its cursor is gone
+ * with its database.
+ */
 export class RepeatedSources extends RpcTarget {
   readonly #rows?: SqlStorageCursor<
     RepeatedSource & Record<string, SqlStorageValue>
   >;
   readonly #openings?: Map<string, string>;
+  readonly #erased: () => boolean;
 
   constructor(
+    erased: () => boolean,
     sql?: SqlStorage,
     request?: RepeatedSourcesRequest,
     withheld?: ReadonlySet<string>
   ) {
     super();
+    this.#erased = erased;
     if (sql && request) {
       const bindings = [
         request.prefix,
@@ -226,6 +233,9 @@ export class RepeatedSources extends RpcTarget {
   }
 
   next(): RepeatedSource[] {
+    if (this.#erased()) {
+      return [];
+    }
     const page: RepeatedSource[] = [];
     while (page.length < listPageMax) {
       const row = this.#rows?.next().value;
@@ -243,6 +253,8 @@ export class RepeatedSources extends RpcTarget {
   }
 
   [Symbol.dispose](): void {
-    this.#rows?.close();
+    if (!this.#erased()) {
+      this.#rows?.close();
+    }
   }
 }

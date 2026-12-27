@@ -51,7 +51,7 @@ import { gathered } from "./gathered.ts";
 
 /**
  * What a frame's bridge reaches, checked by the bridge first: a running
- * App's page, or a draft's preview (page-host.ts).
+ * App's page, or a draft's preview (page-host.ts, preview-host.ts).
  */
 export interface FrameTarget {
   /** Answers a decision of one of the App's runs, once the person confirmed it. */

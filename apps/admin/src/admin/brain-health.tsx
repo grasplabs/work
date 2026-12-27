@@ -1241,7 +1241,7 @@ const OwnStores = ({ report }: { report: BrainReport }) => {
           )}
         </PartRow>
         <PartRow
-          description="Stores with a failed upkeep step, a model pause, or an incomplete erasure ledger replay."
+          description="Stores with a failed upkeep cycle or step, a model pause, or an incomplete erasure ledger replay."
           label="Failing"
         >
           {own.failing > 0 ? (

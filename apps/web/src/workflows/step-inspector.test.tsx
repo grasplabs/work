@@ -1386,15 +1386,22 @@ describe("a panel of the canvas", () => {
       />
     );
     const panel = document.querySelector("[aria-label='Step']")?.textContent;
+    const event = document.querySelector<HTMLElement>("[role='combobox']");
+    // What it says, not the hidden copy a form would send.
+    const chosen = event?.textContent;
+    await act$(() => {
+      event?.click();
+    });
 
     expect({
-      // What it says, not the hidden copy a form would send.
-      event: document.querySelector("[role='combobox']")?.textContent,
+      event: chosen,
+      offered: options(),
       where: panel?.includes("No reply can reach this step yet"),
       match: textbox("Detail of the event"),
       saved,
     }).toStrictEqual({
       event: "Someone replies to this workflow's email",
+      offered: ["Someone replies to this workflow's email"],
       where: true,
       match: undefined,
       saved: [],

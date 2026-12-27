@@ -1,4 +1,3 @@
-import { agentErrors } from "@grasp-os/shared/agent";
 import type {
   ChatMention,
   MentionableConnector,
@@ -139,9 +138,6 @@ const mentionOf = async (
   if (kind === "connector") {
     const found = lists.connectors.find((each) => each.id === id);
     return found === undefined ? undefined : { kind, ...found };
-  }
-  if (kind === "agent") {
-    throw agentErrors.create("agent.invalid_request");
   }
   if (kind === "app") {
     const app = await appFor(env, by, id, "user");

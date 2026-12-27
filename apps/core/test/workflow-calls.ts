@@ -53,20 +53,6 @@ export const identityOf = (userId: string, role: Role): Identity => ({
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 });
 
-/** A member of the organization with `role`, as their session has them. */
-export const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return identityOf(userId, role);
-};
-
 /** A descriptor's text, as the host catalog holds it. */
 export const descriptorOf = (schema: { descriptor: unknown }): string =>
   JSON.stringify(schema.descriptor);
@@ -87,14 +73,15 @@ export const rolesOf = (by: Identity) => ({
   },
 });
 
-/** A permission `by` asks for and `admin` grants. */
+/** A permission `by` asks for and `admin` grants, for `version` alone when given. */
 export const granted = async (
   by: Identity,
   admin: Identity,
-  request: PermissionRequest
+  request: PermissionRequest,
+  version: number | null = null
 ): Promise<string> => {
   const asked = await requestPermission(env, by, request, rolesOf(by));
-  await grantPermission(env, admin, asked.id, { version: null });
+  await grantPermission(env, admin, asked.id, { version });
   return asked.id;
 };
 

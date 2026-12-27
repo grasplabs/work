@@ -2005,7 +2005,8 @@ const troubleOf = (
  * How a request's provider fared, for its health (model-usage.ts): it
  * worked once it answered; it failed as its provider refused it, or as it
  * showed the provider stopped answering (`troubleOf`). Nothing for a call
- * its caller cancelled, or a request that never went out.
+ * its caller cancelled, or a request that never went out; nor for one on
+ * another key than the organization's, whose admins alone read it.
  */
 const healthOf = (
   route: Route,
@@ -2014,7 +2015,7 @@ const healthOf = (
   stopped: Stopped | undefined
 ): ProviderNote | undefined => {
   const { provider, credential } = route.way;
-  if (credential === "personal") {
+  if (credential !== "organization") {
     return undefined;
   }
   const healthProvider = healthKeyOf(provider, route.ref.endpointId);
@@ -4006,7 +4007,6 @@ const recordSpeech = async (
             cost,
             estimated: false,
           },
-          health: { provider: way.provider, credential: way.credential },
         }),
   });
 };
@@ -4019,7 +4019,7 @@ const recordSpeech = async (
 // anything heard. The caller reaches the provider only through what its
 // admission hands it (`Listening.socket`), through
 // connect with Grasp's key, and is held to the seconds admitted. The
-// provider's own limit on sockets at once, the relay's per link, and the
+// provider's own limit on sockets at once, the relay's per person, and the
 // router's per address bound how many are open.
 
 /** The most seconds one listening may hear: above any socket's. */
@@ -4200,9 +4200,6 @@ const listenThrough = async (
             cost,
             estimated: false,
           },
-          ...(outcome === "answered"
-            ? { health: { provider: way.provider, credential: way.credential } }
-            : {}),
         },
         { awaited: true }
       );
@@ -4552,9 +4549,6 @@ const openConversation = async (
           // Its length is ElevenLabs's to know: the cost is what it is expected to last.
           estimated: true,
         },
-        ...(opened
-          ? { health: { provider: way.provider, credential: way.credential } }
-          : {}),
       },
       { awaited: true }
     );

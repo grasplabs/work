@@ -36,14 +36,14 @@ import {
 } from "./home-calls.ts";
 import {
   checkAddresses,
-  eligible,
+  mayActSql,
   eventFor,
-  live,
+  requireTeammate,
   permitted,
   personEdges,
   profileOf,
   refuse,
-  touch,
+  touchEdges,
 } from "./teammate-access.ts";
 import { pageOf } from "./teammate-input.ts";
 import { classesOn } from "./tool-classes.ts";
@@ -69,7 +69,7 @@ const actionFor = (account: ConnectionOwner | undefined, person: string) => {
 const sharesTeam = (owner: string, member: string | SQL) =>
   sql`(${owner}=${member} or exists(select 1 from team_members a join team_members b on b.team_id=a.team_id where a.user_id=${owner} and b.user_id=${member}))`;
 const allowed = (owner: string, member: string | SQL) =>
-  sql`(${eligible(member)} and ${sharesTeam(owner, member)})`;
+  sql`(${mayActSql(member)} and ${sharesTeam(owner, member)})`;
 const holder = sql`p.requested_by`;
 const grants = async (env: Env, key: Key, owner: string) =>
   await drizzle(env.DB).all<{
@@ -84,11 +84,11 @@ const grants = async (env: Env, key: Key, owner: string) =>
     sql`select p.id,p.object_id connectionId,p.requested_by user,u.name,p.status,p.actions,(${allowed(owner, holder)} and p.personal and p.chat_id is null and p.resource is null and p.teams is null and p.object_type='connection' and (p.status='requested' or p.granted_by=p.requested_by)) valid from permissions p left join users u on u.id=p.requested_by where p.subject_type='teammate' and p.subject_id=${key.teammateId} and p.status!='revoked' order by p.id`
   );
 const ownerOf = async (env: Env, user: string, key: Key) => {
-  const desk = await live(env, user, key);
-  if (desk.starter !== "demos" || desk.owner_id === null) {
+  const teammate = await requireTeammate(env, user, key);
+  if (teammate.starter !== "demos" || teammate.owner_id === null) {
     return refuse("forbidden");
   }
-  return desk.owner_id;
+  return teammate.owner_id;
 };
 const compare = (a: string, b: string) => a.localeCompare(b);
 export const calendarOptions = async (
@@ -150,7 +150,7 @@ export const calendarOptions = async (
         compare(item.label, String(page.at ?? "")) > 0 ||
         (item.label === page.at && compare(item.connectionId, page.id) > 0)
     );
-  await live(env, user, key);
+  await requireTeammate(env, user, key);
   return page.finish(sorted, (item) => [item.label, item.connectionId]);
 };
 
@@ -218,7 +218,7 @@ export const changeCalendar = async (env: Env, by: Identity, key: Change) => {
     await checkAddresses(env, key.teammateId, edges);
   }
   const binding = await bindingFor(id);
-  const guard = sql`exists(select 1 from teammates where id=${key.teammateId} and generation=${key.generation} and owner_id=${owner} and state!='erased' and ${eligible(user)} and ${eligible(owner)} and ${ending ? sql`1` : sql`${permitted(key.teammateId, edges)} and ${sharesTeam(owner, member)}`})`;
+  const guard = sql`exists(select 1 from teammates where id=${key.teammateId} and generation=${key.generation} and owner_id=${owner} and state!='erased' and ${mayActSql(user)} and ${mayActSql(owner)} and ${ending ? sql`1` : sql`${permitted(key.teammateId, edges)} and ${sharesTeam(owner, member)}`})`;
   const write = prior
     ? db
         .update(permissions)
@@ -273,12 +273,15 @@ export const changeCalendar = async (env: Env, by: Identity, key: Change) => {
       .set({ generation, updatedAt: now.getTime() })
       .where(sql`id=${key.teammateId} and ${storedEvent(event.id)}`)
       .returning({ id: teammates.id }),
-    ...touch(env, key.teammateId, edges, storedEvent(event.id)),
+    ...touchEdges(env, key.teammateId, edges, storedEvent(event.id)),
   ]);
   if (!results[2].length) {
     return refuse("conflict");
   }
-  return profileOf(await live(env, user, { teammateId: key.teammateId }), user);
+  return profileOf(
+    await requireTeammate(env, user, { teammateId: key.teammateId }),
+    user
+  );
 };
 
 type Grant = Awaited<ReturnType<typeof grants>>[number];

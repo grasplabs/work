@@ -9,6 +9,7 @@ import { mockIdp } from "./idp.ts";
 import { holdAlarm } from "./interview-link.ts";
 import { d1ColumnsWith, onboardingTablesWith } from "./kept-where.ts";
 import { fakeProvider } from "./model-provider.ts";
+import { turnOf } from "./onboarding-team.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { sayForAdmin, stillKept } from "./spoken.ts";
 
@@ -33,7 +34,13 @@ const idp = mockIdp();
 const roster: RosterInput = {
   teams: [{ id: "finance", name: "Finance", lead: "ann" }],
   people: [
-    { id: "ann", name: "Ann", team: "finance", title: "Head of finance" },
+    {
+      id: "ann",
+      name: "Ann",
+      email: "ann@acme.test",
+      team: "finance",
+      title: "Head of finance",
+    },
     { id: "ben", name: "Ben", team: "finance", title: "Accountant" },
   ],
 };
@@ -86,6 +93,21 @@ Anna (CEO): Counting the flour by hand every morning, and the orders by phone.`;
   await staff.answerKickoff("pain", `Night shifts at ${marker} are long.`);
 };
 
+/** Opens the interviews from today on, so the lead's link is out. */
+const linksOut = async (): Promise<void> => {
+  const store = onboardingStore(env);
+  const by = { type: "system" } as const;
+  await store.savePlan(
+    { start: new Date().toISOString().slice(0, 10), days: 14 },
+    by
+  );
+  await store.setAgreements(
+    { processing: true, assessment: true, council: "none" },
+    by
+  );
+  await store.releaseDue();
+};
+
 /** Every read the kickoff's words could reach, as text, for a marker to be looked for in. */
 const reads = async (admin: Awaited<ReturnType<typeof signedInApi>>) => {
   const store = onboardingStore(env);
@@ -93,7 +115,7 @@ const reads = async (admin: Awaited<ReturnType<typeof signedInApi>>) => {
     kickoff: JSON.stringify(await store.kickoff()),
     setup: JSON.stringify(await admin.api.onboarding.view()),
     brain: JSON.stringify(await admin.api.brain.read()),
-    turn: JSON.stringify(await store.contextOf("ben")),
+    turn: JSON.stringify(await turnOf("ann")),
     stephen: JSON.stringify(await store.stephen()),
   };
 };
@@ -121,6 +143,7 @@ describe("deleting the kickoff", { timeout: 60_000 }, () => {
   it("takes it and everything drawn from it out of every read, with one audit event", async () => {
     const admin = await signedInApi(idp, "admin");
     await admin.api.onboarding.saveRoster(roster);
+    await linksOut();
     const marker = markerOf();
     await bringIn(marker);
     // Staff answer again.
@@ -171,7 +194,6 @@ describe("deleting the kickoff", { timeout: 60_000 }, () => {
   });
 
   it("refuses a member, and keeps the kickoff", async () => {
-    const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
     const marker = markerOf();
     await bringIn(marker);
@@ -180,7 +202,9 @@ describe("deleting the kickoff", { timeout: 60_000 }, () => {
 
     expect({
       refused,
-      kept: holding(await reads(admin), marker).includes("kickoff"),
+      kept: JSON.stringify(await onboardingStore(env).kickoff()).includes(
+        marker
+      ),
     }).toStrictEqual({ refused: "role.forbidden", kept: true });
   });
 

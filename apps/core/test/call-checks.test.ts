@@ -14,9 +14,10 @@ import type { TargetMethod } from "./target-methods.ts";
 // Every call a connection carries checks the session again as it answers
 // (call-context.ts): the one place it happens, around every method of
 // every target a browser reaches. These start from the way it can fail: a
-// method that reads the session and answers without passing that place
-// (its own way to the session, a target outside the base), which would
-// answer someone whose session ended while it ran.
+// method that reads the session and answers without passing that place (a
+// target outside the base), which would answer someone whose session ended
+// while it ran. One with its own way to the session reads this check never,
+// and is found by the walk of staff-audit.test.ts.
 
 const idp = mockIdp();
 
@@ -42,16 +43,17 @@ const endingCheck = (person: Identity) => {
 };
 
 /**
- * Calls each method `connect` hands out, each on a connection of its own,
- * and names those that read the session and still answered.
+ * Calls each method `connect` hands out, each on a connection of its own:
+ * how many read the session, and the names of those that still answered.
  */
 const answeredAfterTheEnd = async (
   connect: (check: () => Promise<Identity>) => Promise<TargetMethod[]>,
   person: Identity
-): Promise<{ called: number; answered: string[] }> => {
+): Promise<{ checked: number; answered: string[] }> => {
   const methods = await connect(async () => await Promise.resolve(person));
   const names = methods.map(({ name }) => name);
   const answered: string[] = [];
+  let checked = 0;
   for (const name of names) {
     const { check, state } = endingCheck(person);
     // oxlint-disable-next-line no-await-in-loop -- one connection at a time
@@ -62,11 +64,14 @@ const answeredAfterTheEnd = async (
       outcome(Promise.resolve().then(() => call?.())),
       scheduler.wait(callWaitMs).then(() => "waiting"),
     ]);
-    if (state.reads > 0 && settled === "ok") {
-      answered.push(name);
+    if (state.reads > 0) {
+      checked += 1;
+      if (settled === "ok") {
+        answered.push(name);
+      }
     }
   }
-  return { called: names.length, answered };
+  return { checked, answered };
 };
 
 describe("a call over a connection", () => {
@@ -119,9 +124,9 @@ describe("a call over a connection", () => {
       identity
     );
 
-    expect(session.called).toBeGreaterThan(100);
+    expect(session.checked).toBeGreaterThan(100);
     // A frame's calls and live queries, at least.
-    expect(frame.called).toBeGreaterThan(1);
+    expect(frame.checked).toBeGreaterThan(1);
     expect({ session: session.answered, frame: frame.answered }).toStrictEqual({
       session: [],
       frame: [],

@@ -1,5 +1,4 @@
 import { platformLimits } from "@grasp-os/shared/platform-limits";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { triggerStartBinding } from "@grasp-os/shared/workflow-triggers";
 import { maxFailedStarts, workflowErrors } from "@grasp-os/shared/workflows";
@@ -34,6 +33,7 @@ import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
 import { configuredLimits, withQuotas } from "./quota-limits.ts";
+import { person } from "./sealed-apps.ts";
 import { auditedDuring, outcome, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -47,27 +47,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // workflow's live version, once, however a publish falls; a start refused for good is
 // audited and moves on, and one that keeps failing stops, audited; and
 // only a schedule, input and time zone that hold are taken.
-
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 /**
  * Version `version` of a workflow taking `{ [field]: string }` and handing
@@ -1330,31 +1309,24 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
     });
   });
 
-  // Where core may have died in an earlier turn at an occurrence, and what
-  // may have changed since: each pair, the next turn ends where it should.
-  // Dying before the start, while sending it (before its receipt) or
-  // before recording a failure leaves nothing written; dying after the
-  // receipt leaves the occurrence started, not moved on. A version
-  // published meanwhile never starts it twice: the occurrence's key is
-  // the same whichever version it starts.
-  const crashes = [
-    { crash: "before the start", started: false },
-    { crash: "after the start was sent, before its receipt", started: false },
-    { crash: "after the receipt, before moving on", started: true },
-    { crash: "before a failure was recorded", started: false },
-  ] as const;
+  // Core died in an earlier turn at an occurrence, and something changed
+  // since. Dying before the start's receipt is written leaves nothing, so
+  // the occurrence isn't started; dying after it leaves the occurrence
+  // started, not moved on. A version published meanwhile never starts it
+  // twice: the occurrence's key is the same whichever version it starts.
   const changes = [
     "revoked",
     "disabled",
     "published",
     "run limit full",
   ] as const;
-  const pairs = crashes.flatMap(({ crash, started }) =>
-    changes.map((change) => ({ crash, started, change }))
-  );
+  const pairs = [
+    { left: "not started", started: false },
+    { left: "started but not moved on", started: true },
+  ].flatMap((state) => changes.map((change) => ({ ...state, change })));
 
   it.each(pairs)(
-    "end where they should when core died $crash and the trigger was then $change",
+    "end where they should when core died with the occurrence $left and the trigger was then $change",
     async ({ started, change }) => {
       const admin = await person("admin");
       const workflow = await reporting(admin);

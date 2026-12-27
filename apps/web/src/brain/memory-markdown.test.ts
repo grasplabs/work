@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { memoryFileOf, memoryMarkdownOf } from "./memory-markdown.ts";
+import { memoryMarkdownOf } from "./memory-markdown.ts";
 import type { MarkdownMemory } from "./memory-markdown.ts";
 
 const said = (
@@ -58,17 +58,5 @@ describe("a memory document as Markdown", () => {
         { history: "History" }
       )
     ).not.toContain("##");
-  });
-
-  it("names the file after the subject in plain letters, or as memories when it has none", () => {
-    expect([
-      memoryFileOf("Crème Brûlée B.V."),
-      memoryFileOf("Acme / Logistics"),
-      memoryFileOf("…"),
-    ]).toStrictEqual([
-      "creme-brulee-b-v.md",
-      "acme-logistics.md",
-      "memories.md",
-    ]);
   });
 });

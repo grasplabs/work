@@ -2,13 +2,13 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { mockIdp } from "./idp.ts";
+import { person } from "./sealed-apps.ts";
 import { openRpc, signedInWithRole } from "./sign-in.ts";
 import {
   answer,
   chooseModel,
   ended,
   greetingWorkflow,
-  person,
   providerAnswering,
   started,
 } from "./workflow-calls.ts";
