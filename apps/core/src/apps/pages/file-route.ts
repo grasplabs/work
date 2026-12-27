@@ -40,16 +40,16 @@ import {
   outboxedEventWhere,
   storedEvent,
   uuidFromHash,
-} from "../../audit-outbox.ts";
-import { storeFiles } from "../../data-stores.ts";
-import { errorResponse } from "../../errors.ts";
+} from "../../audit/outbox.ts";
+import { routeMember } from "../../audit/staff-audit.ts";
+import { storeFiles } from "../../data-stores/data-stores.ts";
 import type {
   ChunkRecord,
   FileContent,
   FileReader,
   Publishable,
-} from "../../file-host.ts";
-import { routeMember } from "../../staff-audit.ts";
+} from "../../data-stores/file-host.ts";
+import { errorResponse } from "../../http/errors.ts";
 import { decidedFunctionRoles, functionRoleReads } from "../access.ts";
 import { usableApp } from "../apps.ts";
 import {
@@ -79,8 +79,8 @@ import type { FrameCaller } from "./hosts.ts";
 // - `POST   files/<file>/delete`           deletes it
 //
 // The store's file host decides what each may do to which file
-// (file-host.ts, with its threat model); this route decides who is asking
-// and through what. Threat model, and how each is closed:
+// (data-stores/file-host.ts, with its threat model); this route decides who is
+// asking and through what. Threat model, and how each is closed:
 //
 // - Another site or App acts in the person's name: the App's address
 //   takes only its own documents' requests (`Sec-Fetch-Site:
@@ -104,7 +104,7 @@ import type { FrameCaller } from "./hosts.ts";
 //   requests of the App's pages (`App.admitRequest`); each chunk
 //   against a chunk budget of its own (`App.admitChunk`), charged before it is
 //   read or anything is looked up, a refused or repeated one too. What is
-//   kept is bounded by the store's quotas (file-host.ts, `begin`).
+//   kept is bounded by the store's quotas (data-stores/file-host.ts, `begin`).
 // - A chunk larger than it says, or other bytes than it says: the body is
 //   read no further than its chunk's size, which must be exact, and
 //   checked against its hash before it is kept. The whole file is checked
@@ -112,7 +112,7 @@ import type { FrameCaller } from "./hosts.ts";
 // - A file runs on the product's origin, or once saved: bytes are only
 //   ever sent as an attachment, with the type the host checked them to be
 //   (never one a browser runs), `nosniff` and a sandboxing policy
-//   (security-headers.ts), never cached, and saved under a name ending in
+//   (http/security-headers.ts), never cached, and saved under a name ending in
 //   that type's extension, with no invisible formatting (`downloadNameOf`).
 // - Nobody can tell who read someone else's file: a download, or a
 //   preview, by anyone but its uploader is audited, each as what it was,
@@ -632,8 +632,8 @@ const receiveChunk = async (
     // removed only once the store says the chunk isn't recorded under its
     // key, and kept when it is. Should even that not be known, it stays,
     // until the store's alarm removes it unless it is recorded
-    // (`fileWrites`, file-host.ts); the page resumes from what the store
-    // says it holds.
+    // (`fileWrites`, data-stores/file-host.ts); the page resumes from what the
+    // store says it holds.
     const recorded = await recordedKey(stub, storeId, principal, file, index);
     if (recorded === key) {
       return Response.json({ kept: true });
@@ -930,7 +930,7 @@ export const appFileResponse = async (
   const { request: asked, alias } = route;
   try {
     // A staff member's ask is in the client's audit log, refused or
-    // not (staff-audit.ts).
+    // not (audit/staff-audit.ts).
     const person = await routeMember(env, caller.person, "app.files", {
       app: caller.app,
       resource: alias,

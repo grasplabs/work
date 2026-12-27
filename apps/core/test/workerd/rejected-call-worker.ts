@@ -1,9 +1,9 @@
-import { callSandboxed } from "../../src/sandboxed.ts";
-import type { SandboxedEnv } from "../../src/sandboxed.ts";
+import { callSandboxed } from "../../src/sandbox/sandboxed.ts";
+import type { SandboxedEnv } from "../../src/sandbox/sandboxed.ts";
 
 // App code that throws, in a Loader isolate of core's own
 // (`SANDBOX_IN_PROCESS=unbounded`), on plain workerd
-// (scripts/workerd-rejected-calls.test.ts). Core goes on after the call
+// (scripts/workerd/workerd-rejected-calls.test.ts). Core goes on after the call
 // rejected, as a migration run goes on to its next batch; the test reads
 // how the isolate's request ended in workerd's log.
 

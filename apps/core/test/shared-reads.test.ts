@@ -4,7 +4,6 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import {
   addSource,
   readableConnectionsOf,
@@ -12,16 +11,17 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { ConnectionsRpc } from "../src/connections.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
 import {
   claimSharedRead,
   completeOwedErasures,
   eraseSharedReadsOfDisconnect,
   keptOf,
   stepErasure,
-} from "../src/shared-reads.ts";
+} from "../src/connections/captures/shared-reads.ts";
+import { ConnectionsRpc } from "../src/connections/connections.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import {
   erasuresCounted,
@@ -31,7 +31,7 @@ import {
 } from "./brain-erasures-failing.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
 import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
-import { afterFirstRead, refusingWrites } from "./d1-after-first-read.ts";
+import { afterFirstRead, refusingWrites } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { noProducers } from "./no-producers.ts";
@@ -793,7 +793,7 @@ describe("what the Brain kept from a shared connection", setUpTime, () => {
     // Core's database refuses the erasure's start.
     await drainAuditOutboxes({
       ...env,
-      DB: refusingWrites(env.DB, 'insert into "connection_brain_erasures"'),
+      DB: refusingWrites('insert into "connection_brain_erasures"'),
     });
     const held = await leftInConnect();
     await drainAuditOutboxes(env);
@@ -957,7 +957,7 @@ describe("what the Brain kept from a shared connection", setUpTime, () => {
     const failing = new ConnectionsRpc(
       {
         ...env,
-        DB: refusingWrites(env.DB, 'insert into "connection_brain_erasures"'),
+        DB: refusingWrites('insert into "connection_brain_erasures"'),
       },
       async () => await admin.api.whoami()
     );

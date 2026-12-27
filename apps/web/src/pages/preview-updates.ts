@@ -1,13 +1,13 @@
 import type { PreviewApplied, PreviewLoad } from "@grasp-os/runtime/page";
-import { shownAt } from "@grasp-os/shared/chat";
+import { buildFailed } from "@grasp-os/shared/functions";
+import type { PreviewStartReason } from "@grasp-os/shared/pages";
+import { platformLimits } from "@grasp-os/shared/platform-limits";
+import { shownAt } from "@grasp-os/shared/previews";
 import type {
   PreviewAt,
   PreviewBuilt,
   PreviewRefresh,
-} from "@grasp-os/shared/chat";
-import { buildFailed } from "@grasp-os/shared/functions";
-import type { PreviewStartReason } from "@grasp-os/shared/pages";
-import { platformLimits } from "@grasp-os/shared/platform-limits";
+} from "@grasp-os/shared/previews";
 
 // The page's side of the App's preview taking its draft's writes in the
 // frame it has open (spec 19.2.1): core builds each write once, for every

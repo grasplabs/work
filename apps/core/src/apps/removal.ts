@@ -11,9 +11,10 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedEventWithDetailWhere } from "../audit-outbox.ts";
+import { auditedBatch, outboxedEventWithDetailWhere } from "../audit/outbox.ts";
 import { actingNow } from "../auth/identity.ts";
-import { deleteStore } from "../data-stores.ts";
+import { deleteStore } from "../data-stores/data-stores.ts";
+import { inventoriedDeleted } from "../data-stores/deletion.ts";
 import {
   appAddresses,
   appDefaultStores,
@@ -26,10 +27,9 @@ import {
   bindingApprovals,
   permissions,
 } from "../db/core/schema.ts";
-import { appHost } from "../durable-objects.ts";
-import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
 import { withdrawApprovals } from "../packages/approvals.ts";
-import { inventoriedDeleted } from "../store-deletion.ts";
+import { appHost } from "../platform/durable-objects.ts";
 import {
   stopsUnsettled,
   stopsUnsettledSql,
@@ -95,7 +95,7 @@ import { deletePictures } from "./pictures.ts";
 //   undoing the removal.
 // - Its default store's records stuck: a removed App has no builders, so
 //   the organization's admins can delete its default store without reading it
-//   (data-stores.ts, `managedBy`); the store's owner claim stays.
+//   (data-stores/data-stores.ts, `managedBy`); the store's owner claim stays.
 // - Its versions' pictures outliving it (pictures.ts): deleted once
 //   it is removed, best effort; nobody may open it to read them anyway.
 // - Held actions waiting for ever: those it made in connect, which nobody

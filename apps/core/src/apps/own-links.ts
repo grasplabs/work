@@ -7,7 +7,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedEventWhere } from "../audit-outbox.ts";
+import { auditedBatch, outboxedEventWhere } from "../audit/outbox.ts";
 import { actingNow } from "../auth/identity.ts";
 import { apps } from "../db/core/schema.ts";
 import { isUniqueViolation } from "../db/d1.ts";

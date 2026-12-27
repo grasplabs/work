@@ -8,7 +8,7 @@ import { appDraftedAt } from "./apps/drafts/drafted.ts";
 import { checkpointsOfObject } from "./apps/drafts/object-drafts.ts";
 import { sameSubject } from "./chat-binding.ts";
 import { draftRevisionOf } from "./chat-subjects.ts";
-import { conversation } from "./durable-objects.ts";
+import { conversation } from "./platform/durable-objects.ts";
 
 // What a chat's turn may change, over its person's own permissions, which
 // every write checks for itself: never more than those. A chat about an App

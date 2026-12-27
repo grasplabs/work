@@ -1,6 +1,6 @@
 /**
  * The AI providers behind connect, as tests of Grasp's own AI features
- * reach them (core's src/platform-ai.ts): plan how a provider answers
+ * reach them (core's src/models/platform-ai.ts): plan how a provider answers
  * Grasp's key, read what reached it, and the realtime sockets OpenAI's
  * fake took (test/ai-providers-fake.ts). Connect, core's gateway, the
  * ledger and the audit log are real.

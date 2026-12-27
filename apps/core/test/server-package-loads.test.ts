@@ -39,13 +39,13 @@ import type {
   PackageReader,
   ServerPackage,
 } from "../src/apps/versions/server-packages.ts";
-import type { OpenStore } from "../src/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import {
   lookAgainMs,
   packageLoadsAtOnce,
   packageRoomWaitMs,
   slotMs,
-} from "../src/load-slots.ts";
+} from "../src/platform/load-slots.ts";
 import { callRuntimeStandIn } from "./workerd/call-runtime-stand-in.ts";
 
 // An App's server package files as core hands them to the isolate that

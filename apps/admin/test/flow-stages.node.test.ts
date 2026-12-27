@@ -1,6 +1,6 @@
 import { STAGES } from "@grasp-os/shared/admin/onboarding-admin";
 import type {
-  Stage,
+  OnboardingStage,
   StageStatus,
 } from "@grasp-os/shared/admin/onboarding-admin";
 import { defaultFlow, flowPresets } from "@grasp-os/shared/onboarding-flow";
@@ -11,8 +11,8 @@ import { stageShown, stagesIn } from "../src/admin/flow-stages.ts";
 /** Every step with `status`, but those in `others`. */
 const statuses = (
   status: StageStatus,
-  others: Partial<Record<Stage, StageStatus>> = {}
-): Record<Stage, StageStatus> => ({
+  others: Partial<Record<OnboardingStage, StageStatus>> = {}
+): Record<OnboardingStage, StageStatus> => ({
   conversation: status,
   research: status,
   agreed: status,

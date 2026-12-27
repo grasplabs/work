@@ -4,9 +4,9 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
-import { appPicturePurpose } from "../model-spend.ts";
-import { models } from "../models.ts";
-import type { AppAnswer } from "../plain-data.ts";
+import { models } from "../models/models.ts";
+import { appPicturePurpose } from "../models/spend.ts";
+import type { AppAnswer } from "../platform/plain-data.ts";
 import { loadRelease } from "./versions/releases.ts";
 
 // The made-up records a card picture's page reads (threat model in

@@ -10,10 +10,10 @@ import { z } from "zod";
 
 import { appKind } from "../src/apps/apps.ts";
 import { draftOf } from "../src/apps/drafts/drafted.ts";
-import { publish, restoreVersion } from "../src/publish.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { publish, restoreVersion } from "../src/versions/publish.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
 import { makeCall } from "../src/workflows/resource-calls.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   appOf,
   testApp,

@@ -31,8 +31,8 @@ import {
   fileStatusOf,
   fileStatusRead,
 } from "../src/apps/versions/release-in-force.ts";
-import { appHost } from "../src/durable-objects.ts";
 import { packageFileKey, packageFilesVouchMs } from "../src/packages/files.ts";
+import { appHost } from "../src/platform/durable-objects.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {

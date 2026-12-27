@@ -1,4 +1,4 @@
-import type { ConnectionOwner } from "@grasp-os/shared/connect";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
@@ -7,10 +7,10 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { connectionOwnersOf } from "../connection-owners.ts";
+import { nativeMailTools } from "../connections/native-tool-classes.gen.ts";
+import { connectionOwnersOf } from "../connections/owners.ts";
 import { resourceRunMailCalls, runMailStampClaims } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { nativeMailTools } from "../native-tool-classes.gen.ts";
 import { envelopeVouched } from "./authentication-results.ts";
 
 // The runs a run's own mail starts, as its descendants. A run that mails
@@ -77,7 +77,7 @@ import { envelopeVouched } from "./authentication-results.ts";
 //   a `+tag` (`mailboxOf`).
 // - An SMTP alias (GRA-654): the account's own other addresses (its
 //   primary address, `smtp:` proxy addresses), as its provider said when
-//   it was connected (connect's account-addresses.ts), count as its
+//   it was connected (connect's connectors/account-addresses.ts), count as its
 //   mailbox and as its senders. Addresses it may only send as (Google's
 //   verified send-as addresses) count as its senders, never its mailbox:
 //   one may receive in another mailbox. Read with the connection's token,
@@ -97,7 +97,7 @@ import { envelopeVouched } from "./authentication-results.ts";
 //   restart the loop with fresh limits.
 // - A run sending its mail without the stamp: workflow code never sees the
 //   header, the tools' input takes none, and a held send keeps its stamp
-//   until its person confirms it (connect's pending.ts).
+//   until its person confirms it (connect's calls/pending.ts).
 // - A repeat: a call's stamp is recorded the first time, and the same call
 //   made again under its key carries the same stamp, so connect answers it
 //   as that call.

@@ -3,7 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { chatObjectOf, pausedReply, says, toolResults } from "./agent-chat.ts";
 import { chatsWith, revokedRow, runRecords } from "./agent-code-runs.ts";
 import { mockIdp } from "./idp.ts";

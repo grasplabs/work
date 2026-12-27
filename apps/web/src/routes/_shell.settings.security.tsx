@@ -54,7 +54,7 @@ import { useHeldDialog } from "../workflows/held-dialog.ts";
 // kind's icon, this one marked. Each device but this one can be signed out
 // here; this one signs out from the person menu. Core names no place a
 // session signed in from. How they sign in isn't shown here: the
-// organization sets that up (Settings › Workspace).
+// organization sets that up (Settings › Company).
 //
 // The Chat apps card (settings/chat-accounts.tsx) holds the chat accounts
 // linked to the person, as quiet rows when there are any, and deleting the
@@ -73,7 +73,7 @@ const useDeviceName = ({ browser, system }: SessionDevice): string => {
 
 /**
  * The browsers with a mark of their own, by the name core gives them
- * (core's user-agent.ts); any other (Edge, Opera) keeps the device's icon.
+ * (core's http/user-agent.ts); any other (Edge, Opera) keeps the device's icon.
  */
 const browserMarks: Partial<Record<string, IconData>> = {
   Chrome: BrandChrome,

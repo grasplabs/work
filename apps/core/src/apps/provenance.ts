@@ -1,8 +1,6 @@
-import { connectionAccessMax } from "@grasp-os/shared/connect";
-import type {
-  ConnectionAudience,
-  ConnectionOwner,
-} from "@grasp-os/shared/connect";
+import type { ConnectionAudience } from "@grasp-os/shared/connection-audience";
+import { connectionAccessMax } from "@grasp-os/shared/connections";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, errorName, log } from "@grasp-os/shared/log";
@@ -15,12 +13,13 @@ import { union } from "drizzle-orm/sqlite-core";
 
 import { memberReads, teamsOf } from "../auth/identity.ts";
 import { storedTeamsOf, unreadableTeam } from "../brain/grant-teams.ts";
+import { connectionOfSource } from "../brain/source-connections.ts";
 import {
   audienceOf,
   audiencesRead,
   sameAudience,
-} from "../connection-audiences.ts";
-import { connectionOwnersOf } from "../connection-owners.ts";
+} from "../connections/audiences.ts";
+import { connectionOwnersOf } from "../connections/owners.ts";
 import {
   apps as appsTable,
   brainDefaultReads,
@@ -31,7 +30,6 @@ import {
   workflowCatalogContracts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { connectionOfSource } from "../source-connections.ts";
 
 /** What the walk reads: core's database, members' teams and connect's owners. */
 type ProvenanceEnv = Pick<Env, "DB" | "SIGN_IN" | "CONNECT">;
@@ -80,12 +78,12 @@ type ProvenanceEnv = Pick<Env, "DB" | "SIGN_IN" | "CONNECT">;
 // pages, which it keeps once the share ends; but not for guests, whom it
 // doesn't keep from one another. A schedule's trigger starts runs with its own fixed
 // input, which brings nothing in. An App's store is its own and no grant
-// reaches another's (data-stores.ts), so stores add no edge. Once granted
-// counts for good, revoked or not: the App may still hold what it read. An
-// App the graph reaches that has no row fails closed, as an unresolved
+// reaches another's (data-stores/data-stores.ts), so stores add no edge. Once
+// granted counts for good, revoked or not: the App may still hold what it read.
+// An App the graph reaches that has no row fails closed, as an unresolved
 // source (`app:<id>`), and so does a graph past the caps below (`app:*`).
 // Who may read each: a personal connection (such as a mailbox) only its
-// owner; a shared connection its audience (connection-audiences.ts,
+// owner; a shared connection its audience (connections/audiences.ts,
 // GRA-2322), as it is now: nobody until an admin chooses, one team, or
 // everyone, the group that alone may use it in chat too. One being erased
 // or closed by a disconnect has none, so nobody.

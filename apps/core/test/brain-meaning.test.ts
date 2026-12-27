@@ -29,13 +29,14 @@ import type {
   SourceReaders,
   SourceRef,
 } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { questionVectorMs } from "../src/embedder.ts";
+import { questionVectorMs } from "../src/models/embedder.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { soleReadersOf } from "./brain-sole-readers.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { logsOf } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
 import { meantAs } from "./meaning-vectors.ts";
+import { recallFrom } from "./recall-from.ts";
 import { signedInWithRole } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
@@ -117,7 +118,7 @@ describe("recall by meaning, through core", () => {
    * each item citing its source as core does.
    */
   const withoutMeaning = async (asked: string): Promise<RecalledPack> => {
-    const pack: Pack = await store().recall({
+    const pack: Pack = await recallFrom(store(), {
       question: asked,
       reader: {
         person: personId,

@@ -14,12 +14,12 @@ import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { firstAgentId } from "../src/agents.ts";
+import { firstAgentId } from "../src/agents/agents.ts";
 import {
   authorize,
   grantPermission,
   revokePermission,
-} from "../src/permissions.ts";
+} from "../src/permissions/permissions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { grantReviewed, outlook, reviewedOf } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";

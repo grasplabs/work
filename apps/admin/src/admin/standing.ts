@@ -1,5 +1,5 @@
 /**
- * Where an organization stands, from its summary (core's admin-summary.ts,
+ * Where an organization stands, from its summary (core's staff/summary.ts,
  * counts and dates only): the phase of its onboarding, whether it is at
  * risk, and its standing in one word, for Home and, from the snapshot by
  * the same rule, an organization's own page. Pure.
@@ -18,14 +18,14 @@ export const phases = ["setting_up", "interviews", "waiting", "live"] as const;
 export type Phase = (typeof phases)[number];
 
 /** How an organization stands: its phase, at risk, or why its summary isn't read. */
-export type Standing =
+export type OrgStanding =
   | Phase
   | "at_risk"
   | "older"
   | "not_deployed"
   | "unreachable";
 
-export const standingWords: Readonly<Record<Standing, string>> = {
+export const orgStandingWords: Readonly<Record<OrgStanding, string>> = {
   setting_up: "Setting up",
   interviews: "Interviews",
   waiting: "Waiting to open",
@@ -37,7 +37,7 @@ export const standingWords: Readonly<Record<Standing, string>> = {
 };
 
 /** Its Badge: amber for what waits on someone, red for what goes wrong. */
-export const standingTones: Readonly<Record<Standing, BadgeVariant>> = {
+export const orgStandingTones: Readonly<Record<OrgStanding, BadgeVariant>> = {
   setting_up: "default",
   interviews: "info",
   waiting: "warning",
@@ -116,7 +116,7 @@ const atRisk = (onboarding: Onboarding): boolean => {
 };
 
 /** How organization `entry` stands now. */
-export const standingOf = (entry: ClientSummary): Standing => {
+export const orgStandingOf = (entry: ClientSummary): OrgStanding => {
   if (entry.state !== "answered") {
     return entry.state;
   }
@@ -140,10 +140,10 @@ export const interviewDay = (
  * a go: a deployment can start open), enough known is waiting for the go,
  * the team told is the interviews, at risk while they are behind.
  */
-export const standingOfView = (
+export const orgStandingOfView = (
   view: AdminView,
   gateOpen: boolean
-): Standing => {
+): OrgStanding => {
   if (view.open || gateOpen) {
     return "live";
   }

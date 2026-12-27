@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { createApp } from "../../src/apps/apps.ts";
 import { loadRelease } from "../../src/apps/versions/releases.ts";
 import type { Release } from "../../src/apps/versions/releases.ts";
-import { sandboxOwnerHeader } from "../../src/sandbox-headers.ts";
+import { sandboxOwnerHeader } from "../../src/sandbox/headers.ts";
 import { commitDefined } from "../apps.ts";
 import { makeLive } from "../live-version.ts";
 import { person } from "../sealed-apps.ts";

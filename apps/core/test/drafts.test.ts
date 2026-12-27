@@ -1,9 +1,9 @@
 import { definitionText } from "@grasp-os/runtime/definition";
-import { readOnlyRevision } from "@grasp-os/shared/chat";
 import { listedCheckpoints } from "@grasp-os/shared/drafts";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, ChatId } from "@grasp-os/shared/ids";
 import { frameSocketCloseCodes } from "@grasp-os/shared/page-limits";
+import { readOnlyRevision } from "@grasp-os/shared/previews";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -21,7 +21,7 @@ import {
   writeToObject,
 } from "../src/apps/drafts/object-drafts.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { appPreview } from "../src/durable-objects.ts";
+import { appPreview } from "../src/platform/durable-objects.ts";
 import { gatedFilesDuring } from "./agent-builds-harness.ts";
 import type { FilesGate } from "./agent-builds-harness.ts";
 import { changesOf, testApp, withFiles } from "./app-definitions.ts";

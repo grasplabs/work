@@ -22,9 +22,9 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { allowingPermissionSql } from "../permissions.ts";
-import { workflowRoleSql } from "../workflow-roles.ts";
+import { allowingPermissionSql } from "../permissions/permissions.ts";
 import { accountOf } from "./quotas.ts";
+import { workflowRoleSql } from "./roles.ts";
 
 // The authority behind each named call of a run of an independent workflow
 // (platform specification 13.2, 13.6): what its start froze names the
@@ -38,7 +38,7 @@ import { accountOf } from "./quotas.ts";
 // - the approval its start froze for the alias is still active: an
 //   approval is of a declaration (alias, kind, contract, fingerprint),
 //   and for connectors of the exact version the run started on
-//   (binding-approvals.ts, `servesBinding`);
+//   (bindings/approvals.ts, `servesBinding`);
 // - the permission that approval names (a connector's or an operation's)
 //   is still active and still the workflow's own;
 // - for a start by code, the `start` grant that let it start still holds:
@@ -100,7 +100,7 @@ const frozenBindingsSchema = z.array(catalogBindingSchema);
  * `version.outdated` for a receipt an earlier platform release
  * froze, such as one with a binding of a kind there is no more
  * (`knowledge`): a receipt never changes, so such a run is refused as its
- * version is (workflow-builds.ts), never read as this release's.
+ * version is (builds.ts), never read as this release's.
  */
 export const frozenBindingsOf = (
   text: string
@@ -153,12 +153,12 @@ export interface CallingRun {
   /**
    * Whether its row says it is paused: nothing of it runs then, the
    * engine's say, but what a person does for it (confirming a call it
-   * holds) waits for its resume (pending-actions.ts).
+   * holds) waits for its resume (connections/held-actions/pending-actions.ts).
    */
   readonly paused?: boolean;
   /**
    * For a run an App's test started (fixture-runs.ts): it calls nothing
-   * real. Its host answers its model and store calls from its test
+   * real. Its host answers its model calls from its test
    * (fixture-calls.ts), and `makeCall` refuses every call of it.
    */
   readonly fixture?: true;
@@ -258,8 +258,8 @@ const invokerSql = (run: CallingRun): SQL => {
     }
     case "agent": {
       // A chat's grant holds only for the person who asked for it there
-      // (permissions.ts, `holdsIn`): another person's never keeps this
-      // run's start standing.
+      // (permissions/permissions.ts, `holdsIn`): another person's never keeps
+      // this run's start standing.
       return sql`EXISTS (SELECT 1 FROM permissions AS held
         WHERE held.subject_type = 'agent' AND held.subject_id = ${invoker.id}
           AND held.object_type = 'workflow' AND held.object_id = ${run.workflowId}

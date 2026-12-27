@@ -14,18 +14,18 @@ import {
   resultAsDeclared,
 } from "../apps/pages/workflows.ts";
 import type { Release } from "../apps/versions/releases.ts";
-import type { Swept } from "../cleanup.ts";
+import type { Swept } from "../clock/cleanup.ts";
 import { appTestRuns } from "../db/core/schema.ts";
-import { loadRunVersion, loadWorkflowBuild } from "../workflow-builds.ts";
-import { fixtureParams } from "../workflow-params.ts";
-import { acceptedInput, liveVersionOf } from "../workflow-starts.ts";
+import { loadRunVersion, loadWorkflowBuild } from "./builds.ts";
 import { runEngine } from "./engine.ts";
 import type { PinnedResourceRun } from "./engine.ts";
 import { taskIdSchema } from "./fixture-decisions.ts";
-import type { RunStep } from "./host.ts";
+import { fixtureParams } from "./params.ts";
 import { quotaLimits } from "./quotas.ts";
 import { runActivation } from "./resource-runs.ts";
 import type { HostedActivation, ResourceRunMemory } from "./resource-runs.ts";
+import type { RunStep } from "./run-kind.ts";
+import { acceptedInput, liveVersionOf } from "./starts.ts";
 
 // Runs an App's tests start (spec 28.2, `appTest`): a test identity
 // starts a workflow the release under test binds, and the run is real:
@@ -50,12 +50,11 @@ import type { HostedActivation, ResourceRunMemory } from "./resource-runs.ts";
 // - It reaches what a test may not: the run acts for the fixture's
 //   principal, no member of anything, and its host refuses every call that
 //   leaves its own sealed modules (sealed-run.ts, `fixtureCalls`):
-//   connections, Knowledge, files, actions and events. It holds no binding, approval or
-//   grant, and none is read or written. Its decisions ask its fixture's
-//   principals alone (fixture-decisions.ts; on the run host too,
-//   `openFixtureDecision`); its model calls are answered by its fixture,
-//   and its store calls run on its test's own fixture store, never a real
-//   model or store (fixture-calls.ts).
+//   connections, the Brain, files, actions and events. It holds no binding,
+//   approval or grant, and none is read or written. Its decisions ask its
+//   fixture's principals alone (fixture-decisions.ts; on the run host too,
+//   `openFixtureDecision`); its model calls are answered by its fixture, never
+//   a real model (fixture-calls.ts).
 // - It takes the organization's quotas or shares: nothing of it is
 //   admitted against a lineage or the slots (`unadmitted`); its
 //   isolate takes a share of the sandbox of the App's test runs' own

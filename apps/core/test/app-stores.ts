@@ -2,7 +2,7 @@ import type { StoreId } from "@grasp-os/shared/ids";
 
 import { createApp } from "../src/apps/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { appStoreFor } from "../src/data-stores.ts";
+import { appStoreFor } from "../src/data-stores/data-stores.ts";
 
 /** Stores `by` as a member in their role, unless they are one already. */
 const memberFor = async (env: Env, by: Acting): Promise<void> => {
@@ -18,7 +18,7 @@ const memberFor = async (env: Env, by: Acting): Promise<void> => {
 
 /**
  * The store of a new App `by` builds, made as its first seal makes it
- * (data-stores.ts, `appStoreFor`): for tests of the store itself.
+ * (data-stores/data-stores.ts, `appStoreFor`): for tests of the store itself.
  */
 export const storeOfNewApp = async (env: Env, by: Acting): Promise<StoreId> => {
   await memberFor(env, by);

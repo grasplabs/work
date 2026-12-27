@@ -10,7 +10,7 @@ import {
   keepAuditEvent,
   keepEvent,
   uuidFromHash,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 
 // A Brain write as the audit log keeps it (a person's own memories,
 // brain/memory-actions.ts; an App's code's, brain/app-write-gate.ts): its attempt,

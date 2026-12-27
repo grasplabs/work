@@ -12,8 +12,8 @@ import { z } from "zod";
 
 import { GateStore } from "../src/apps/drafts/gate.ts";
 import { compiledPreview } from "../src/apps/versions/builds.ts";
-import { appPreview } from "../src/durable-objects.ts";
-import { platformRunner } from "../src/platform-sandbox.ts";
+import { appPreview } from "../src/platform/durable-objects.ts";
+import { platformRunner } from "../src/sandbox/platform-sandbox.ts";
 
 // What a draft's pages build reuses of earlier ones (GRA-958,
 // apps/drafts/gate.ts and the compiler's increments.ts): each module's

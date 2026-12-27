@@ -1,4 +1,4 @@
-import type { AppRequest } from "@grasp-os/shared/connect";
+import type { AppRequest } from "@grasp-os/shared/connections";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
@@ -52,7 +52,7 @@ import { logoOf } from "./saved-logos.ts";
 // button beside the search on the Connectors page, with a dot while any
 // wait, that opens them in a dialog (Ruben, 15 Dec 2026: the list on the
 // page itself cluttered the catalog). Core lists them for everyone in the
-// organization (catalog-requests.ts), latest first.
+// organization (staff/catalog-requests.ts), latest first.
 
 const styles = stylex.create({
   // What the dot stands on: the button's own box, no larger.

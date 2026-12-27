@@ -11,7 +11,7 @@ import { RowAlert, SettingRow } from "../settings/section.tsx";
 import { useCore } from "../use-core.ts";
 import { controlStyles } from "./styles.ts";
 
-// Settings › Workspace › Address for Apps, for admins of an install on its
+// Settings › Company › Address for Apps, for admins of an install on its
 // own premises alone (`orgSettings.appsAddress`, null where Grasp hosts
 // the deployment): the wildcard name every App opens below, as the install
 // set it up (one DNS record and one certificate for it, from the install's

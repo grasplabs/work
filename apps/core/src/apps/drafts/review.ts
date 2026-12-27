@@ -28,19 +28,13 @@ import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import {
-  defineInDraft,
-  draftDefinitions,
-  planBasisOf,
-  saveDraftChanges,
-} from "../../agent-builds.ts";
 import type { Member } from "../../auth/identity.ts";
 import {
   workflowResources,
   workflowResourceVersions,
 } from "../../db/core/schema.ts";
 import { inList } from "../../db/d1.ts";
-import { permissionsOpenTo } from "../../permissions-open.ts";
+import { permissionsOpenTo } from "../../permissions/open.ts";
 import { takesStartFiles } from "../../workflows/start-files.ts";
 import {
   appFor,
@@ -64,6 +58,12 @@ import { symbolicCode } from "../versions/inspection.ts";
 import { fixturesFailedMessage } from "../versions/migration-run.ts";
 import { versionManifest } from "../versions/releases.ts";
 import type { Release } from "../versions/releases.ts";
+import {
+  defineInDraft,
+  draftDefinitions,
+  planBasisOf,
+  saveDraftChanges,
+} from "./changes.ts";
 import { draftOf } from "./drafted.ts";
 import { filesOf, nextLabel } from "./drafts.ts";
 import { draftRelease } from "./runs.ts";
@@ -75,7 +75,7 @@ import type { DraftState } from "./store.ts";
 // from whoever wrote it; its data model; and a change of its definition
 // by the person themselves, as a chat's agent's definition tools make
 // one. Each checks the person builds the App. Whether the draft passes
-// its checks is every kind's (publish.ts, `check`).
+// its checks is every kind's (versions/publish.ts, `check`).
 //
 // What publishing an App's draft changes (`reviewDraft`) is worked out
 // from the draft and the App as they are now, never taken from whoever
@@ -112,9 +112,9 @@ const contractTakesFile = (contract: string): boolean => {
 /**
  * Whether the live version of any workflow the draft of an App binds once
  * live takes a file in its args, as that version's contract says: what
- * its release seals (`sealed`, bound-workflows.ts). A workflow deleted,
- * or whose contract doesn't read, takes none: one workflow never blanks
- * the rest of the review.
+ * its release seals (`sealed`, bindings/bound-workflows.ts). A workflow
+ * deleted, or whose contract doesn't read, takes none: one workflow never
+ * blanks the rest of the review.
  */
 const boundTakesFile = async (
   env: Env,
@@ -582,7 +582,7 @@ export const draftDataModel = async (
  * Writes `changes` (new content by path, or null to delete a file) into
  * App `app`'s draft for `by`, one of its builders, over `revision`, the
  * one they read (`draft.conflict` otherwise), as their own checkpoint,
- * refused as a chat's agent's write is (agent-builds.ts,
+ * refused as a chat's agent's write is (changes.ts,
  * `saveDraftChanges`): TypeScript fixed and formatted as the lint does
  * safely (`drafts.write`). Its definition changes only through
  * `defineDraft`: a write of a file generated from it is refused
@@ -615,7 +615,7 @@ export const writeAppDraft = async (
 
 /**
  * Changes the definition in App `app`'s draft by `operation`, by `by`
- * themselves, as a chat's agent's definition tools do (agent-builds.ts,
+ * themselves, as a chat's agent's definition tools do (changes.ts,
  * `defineInDraft`), or writes it whole (`setDefinition`), audited as
  * theirs: only while they build the App and it isn't archived, and over
  * `revision`, the one they read (`draft.conflict` otherwise), as

@@ -22,7 +22,6 @@ import { buildCachePrefix } from "../src/apps/versions/build-cache.ts";
 import { inspectAppCode, buildPages } from "../src/apps/versions/builds.ts";
 import { filesManifest } from "../src/apps/versions/inspection.ts";
 import { appVersions } from "../src/db/core/schema.ts";
-import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
 import {
   newPackageWork,
   packageTypesKept,
@@ -33,7 +32,8 @@ import { packageFileKey, packageFilesPrefix } from "../src/packages/files.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs, rescanPackages } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { publish as publishDraft } from "../src/publish.ts";
+import { appPreview, inJurisdiction } from "../src/platform/durable-objects.ts";
+import { publish as publishDraft } from "../src/versions/publish.ts";
 import { withFiles } from "./app-definitions.ts";
 import {
   appFiles,

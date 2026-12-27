@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { loadRelease } from "../src/apps/versions/releases.ts";
-import { readStored } from "../src/versions.ts";
+import { readStored } from "../src/versions/versions.ts";
 import { boundIn, publishApp } from "./app-definitions.ts";
 import { rewrite } from "./app-releases-harness.ts";
 import { storedVersionRow } from "./apps.ts";

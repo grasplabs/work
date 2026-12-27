@@ -23,7 +23,11 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { actionInvocations } from "../../db/core/schema.ts";
-import { appHost, CoreObject, inJurisdiction } from "../../durable-objects.ts";
+import {
+  appHost,
+  CoreObject,
+  inJurisdiction,
+} from "../../platform/durable-objects.ts";
 import { functionRoles } from "../access.ts";
 import type { FunctionRoles } from "../access.ts";
 import { currentVersionOf } from "../apps.ts";

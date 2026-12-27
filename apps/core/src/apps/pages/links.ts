@@ -8,7 +8,7 @@ import type { AppId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxed } from "../../audit-outbox.ts";
+import { auditedBatch, outboxed } from "../../audit/outbox.ts";
 import { usableApp } from "../apps.ts";
 import { requireInForce } from "../versions/release-in-force.ts";
 import { loadRelease } from "../versions/releases.ts";

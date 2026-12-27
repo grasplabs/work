@@ -21,9 +21,9 @@ import type { StreamCallAction } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { idempotencyKeySchema } from "@grasp-os/shared/submissions";
 
-import { appPreview } from "../../durable-objects.ts";
-import { errorResponse } from "../../errors.ts";
-import { routeMember } from "../../staff-audit.ts";
+import { routeMember } from "../../audit/staff-audit.ts";
+import { errorResponse } from "../../http/errors.ts";
+import { appPreview } from "../../platform/durable-objects.ts";
 import { functionRoles } from "../access.ts";
 import { currentVersionOf } from "../apps.ts";
 import { callDraftOn } from "../drafts/runs.ts";
@@ -91,9 +91,9 @@ import type { FrameCaller } from "./hosts.ts";
 // - A session that ended. The connection reads it again with a call
 //   once its reading is a few seconds old, at once when the person's
 //   object says it may have ended, and again before the answer goes back
-//   (src/rpc.ts, call-context.ts). Who they are now (a member and their role
-//   and teams, or a guest) is read with the call's admission, in its own
-//   batch (`callerNow`), and a keyed action's answer goes out only on a
+//   (src/rpc.ts, platform/call-context.ts). Who they are now (a member and
+//   their role and teams, or a guest) is read with the call's admission, in its
+//   own batch (`callerNow`), and a keyed action's answer goes out only on a
 //   reading made for it (`recheckCall`).
 // - Skipping the rate limits. Every call is counted against the person's
 //   requests of the App's pages, whether on the release or a draft, by the
@@ -266,7 +266,7 @@ const admitMember = async (
     .catch((error: unknown) => ({ unread: error }));
   const rows = await readCall(env, userId, app, buildOf(run));
   // A staff member's ask is in the client's audit log, refused or
-  // not (staff-audit.ts).
+  // not (audit/staff-audit.ts).
   const person = await routeMember(
     env,
     callerNow(caller.person, rows),

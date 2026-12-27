@@ -38,11 +38,11 @@ import { hostFunctionCall } from "../src/apps/functions/host.ts";
 import type { Runner } from "../src/apps/functions/host.ts";
 import { loadRelease } from "../src/apps/versions/releases.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import type { MigrationRow } from "../src/data-stores/host.ts";
 import { appMembers, teamMembers, teams } from "../src/db/core/schema.ts";
-import type { SessionCheck } from "../src/session-check.ts";
-import type { MigrationRow } from "../src/store-host.ts";
+import type { SessionCheck } from "../src/rpc/session-check.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
@@ -60,8 +60,8 @@ import {
   newRecordId,
 } from "./store-schemas.ts";
 
-// Row rules (`defineTable(...).access`, store-rules.ts): who reads and who
-// changes which rows of a table, by owner, by a person field, by a team
+// Row rules (`defineTable(...).access`, data-stores/rules.ts): who reads and
+// who changes which rows of a table, by owner, by a person field, by a team
 // field and by App role. Asked as App code asks (`ctx.db` in a real App's
 // functions), through the function host and the store, with each
 // caller's roles and teams read from core's own records as every call

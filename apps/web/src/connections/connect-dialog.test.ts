@@ -1,4 +1,4 @@
-import type { ListedConnection } from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { describe, expect, it } from "vite-plus/test";
 

@@ -2,13 +2,10 @@ import type {
   InterviewLocale,
   RosterPerson,
 } from "@grasp-os/shared/onboarding";
-import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { companyNameIn } from "../company-name.ts";
-import { organizations } from "../db/core/schema.ts";
-import { modelSettings, defaultModelOf, models } from "../models.ts";
-import { promptJsonOf } from "../prompt-text.ts";
+import { modelSettings, defaultModelOf, models } from "../models/models.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import { tookOf } from "./took.ts";
 import type { Took } from "./usage.ts";
 
@@ -16,7 +13,7 @@ import type { Took } from "./usage.ts";
 // takes care of, the recurring pieces of work it does, and who does which.
 // Then everyone in the team is asked about one piece of work
 // (`assignWork`), so every piece is heard from several people. The
-// careful model draws it, because nobody waits for it, and only sorts what
+// model draws it, because nobody waits for it, and only sorts what
 // the lead said. Ported from the prototype (grasplabs/prototype,
 // packages/grasp: mapTeam in worker/org-drawing.ts, assignWork in
 // src/lib/org-record.ts).
@@ -172,21 +169,7 @@ export const mapOf = (
 };
 
 /**
- * What the company is called: the deployment's one organization, once
- * someone signed in. Read here rather than through organization.ts, which
- * reaches back to the onboarding store.
- */
-export const companyName = async (env: Env): Promise<string> => {
-  const [row] = await drizzle(env.DB)
-    .select({ name: organizations.name })
-    .from(organizations)
-    .limit(1);
-  // Never the placeholder core made it with: the name its domain spells.
-  return companyNameIn(env, row?.name ?? "") ?? "";
-};
-
-/**
- * Draws a team's map through the model gateway: the deployment's careful
+ * Draws a team's map through the model gateway: the deployment's
  * model, by the system, for `onboarding.drawing`. `count` is told what it
  * took, as the onboarding counts it.
  */

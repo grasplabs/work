@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { chatTurnPurpose } from "../src/model-spend.ts";
+import { chatTurnPurpose } from "../src/models/spend.ts";
 import {
   chatObjectOf,
   chatOf,

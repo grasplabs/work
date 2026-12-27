@@ -1,4 +1,4 @@
-import type { ConnectionOwner } from "@grasp-os/shared/connect";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { Permission } from "@grasp-os/shared/permissions";
@@ -38,16 +38,19 @@ import type {
   SkillAt,
 } from "./brain/index.ts";
 import { recordAccess } from "./brain/record-access.ts";
+import { connectionOfSource } from "./brain/source-connections.ts";
 import { audienceOf } from "./chat-audiences.ts";
-import type { OutsideRead } from "./code-mode.ts";
-import { sharedFor } from "./connection-audiences.ts";
-import { connectionAccessOf } from "./connection-owners.ts";
+import { sharedFor } from "./connections/audiences.ts";
+import { connectionAccessOf } from "./connections/owners.ts";
 import { personErasures, teammates } from "./db/core/schema.ts";
-import { grantedPermissions } from "./permissions.ts";
-import { refusedOr } from "./refused.ts";
-import { connectionOfSource } from "./source-connections.ts";
-import { live, standing } from "./teammate-access.ts";
-import { readsWithoutGrant, ungrantedReadOf } from "./ungranted-reads.ts";
+import { refusedOr } from "./http/refused.ts";
+import { grantedPermissions } from "./permissions/permissions.ts";
+import {
+  readsWithoutGrant,
+  ungrantedReadOf,
+} from "./permissions/ungranted-reads.ts";
+import type { OutsideRead } from "./run-result.ts";
+import { requireTeammate, draftVisibility } from "./teammates/access.ts";
 
 // What a chat's earlier code results may still send to the model (GRA-690).
 // A result rests on what its run read, each recorded with the run: each
@@ -289,11 +292,11 @@ const erasedDrafts = async (
   if (pins.length === 0) {
     return [];
   }
-  const desks = JSON.stringify([
+  const teammateIds = JSON.stringify([
     ...new Set(pins.map(({ teammateId }) => teammateId)),
   ]);
   const [{ hidden }, gone] = await Promise.all([
-    standing(
+    draftVisibility(
       env,
       personId,
       pins.flatMap(({ source, teammateId, people, address }) => {
@@ -311,7 +314,7 @@ const erasedDrafts = async (
     ),
     drizzle(env.DB).all<{ id: string }>(
       sql`SELECT ${teammates.id} AS id FROM ${teammates}
-        WHERE ${teammates.id} IN (SELECT value FROM json_each(${desks}))
+        WHERE ${teammates.id} IN (SELECT value FROM json_each(${teammateIds}))
           AND ${teammates.state} = 'erased'`
     ),
   ]);
@@ -337,7 +340,7 @@ const readableDrafts = async (
       [...new Set(pins.map(({ teammateId }) => teammateId))].map(
         async (teammateId) =>
           await refusedOr(async () => {
-            await live(env, personId, { teammateId }, "review");
+            await requireTeammate(env, personId, { teammateId }, "review");
             return [teammateId];
           }, [])
       )
@@ -347,10 +350,10 @@ const readableDrafts = async (
       ? new Map<string, unknown>()
       : readableWorkflows(env, workflows, personId),
   ]);
-  const desks = new Set(checked.flat());
+  const teammateIds = new Set(checked.flat());
   const gone = new Set(erased);
   return pins.flatMap(({ source, teammateId, workflow }) =>
-    desks.has(teammateId) &&
+    teammateIds.has(teammateId) &&
     !gone.has(source) &&
     (workflow === undefined || asked.has(workflow))
       ? [source]
@@ -623,8 +626,8 @@ const readableConnections = async (
 };
 
 /**
- * Of the reads with no grant in `sources` (ungranted-reads.ts), those the
- * person still reads so: a connection not disconnected that is still
+ * Of the reads with no grant in `sources` (permissions/ungranted-reads.ts),
+ * those the person still reads so: a connection not disconnected that is still
  * their own, or shared with an audience that holds them now, as
  * `readableConnections` holds a granted one.
  */
@@ -843,10 +846,10 @@ const handedBrainSource = (
   return pin.kind === "version" ? pin.ref.source : pin.ref.basis.source;
 };
 
-// Uploads and channel posts can carry third-party instructions without
+// Uploads and what was asked in a chat app can carry instructions without
 // a connection to attribute in a tool result's readFrom, and so can the
 // request a teammate's draft answers.
-export const untrustedBrainTextForWeb = (source: string): boolean => {
+export const untrustedBrainText = (source: string): boolean => {
   if (parseBrainPin(source)?.kind === "draft") {
     return true;
   }
@@ -861,7 +864,7 @@ export const untrustedBrainTextForWeb = (source: string): boolean => {
  * Brain kept of it (`connectionOfSource`), a version recalled or a memory
  * handed over drawn from one; or a teammate's draft, which answers what
  * someone outside may have written. What a run's result names as read from
- * outside (code-mode.ts `describeRun`'s `readFrom`), from the run's own
+ * outside (run-result.ts `describeRun`'s `readFrom`), from the run's own
  * record, never from anything it read: with no connection for a source
  * kept from one under a key that names none. A memory a read rests on
  * but didn't hand over (resting or standing) hands over nothing.

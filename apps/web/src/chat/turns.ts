@@ -1,9 +1,5 @@
-import type {
-  ChatCode,
-  ChatMessage,
-  ChatPartial,
-  ChatToolCall,
-} from "@grasp-os/shared/chat";
+import type { ChatMessage, ChatPartial } from "@grasp-os/shared/chat";
+import type { ChatCode, ChatToolCall } from "@grasp-os/shared/chat-tools";
 
 // How long Grasp worked on each question, from what the thread already
 // knows: when the question was asked, when each reply and step result

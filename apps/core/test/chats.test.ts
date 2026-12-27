@@ -10,8 +10,8 @@ import type {
   ChatUpdate,
   ChatWaits,
 } from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import { routerSecretHeader } from "@grasp-os/shared/router";
@@ -23,13 +23,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { bindingsFor } from "../src/bindings.ts";
+import { bindingsFor } from "../src/bindings/bindings.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { personOf } from "../src/connections.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
-import { chatTurnPurpose } from "../src/model-spend.ts";
-import { confirmPendingAction } from "../src/pending-actions.ts";
-import { sessionRecheckMs } from "../src/session-check.ts";
+import { confirmPendingAction } from "../src/connections/held-actions/pending-actions.ts";
+import { personOf } from "../src/connections/person.ts";
+import { chatTurnPurpose } from "../src/models/spend.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
+import { sessionRecheckMs } from "../src/rpc/session-check.ts";
 import {
   chatObjectOf,
   codeStep,

@@ -10,8 +10,6 @@
 // below must stay an error.
 import { expectTypeOf } from "vite-plus/test";
 
-import { defineSchema } from "../src/app/define-schema.ts";
-import { defineTable } from "../src/app/define-table.ts";
 import { defineApp, binding } from "../src/app/index.ts";
 import type {
   BrainCard,
@@ -21,6 +19,8 @@ import type {
   ConnectorAction,
   ConnectorContract,
 } from "../src/app/index.ts";
+import { defineSchema } from "../src/app/schema/define-schema.ts";
+import { defineTable } from "../src/app/schema/define-table.ts";
 import { serverModule } from "../src/app/server.ts";
 import type { ActionCtx } from "../src/app/server.ts";
 import type { MemberName } from "../src/common/member-names.ts";

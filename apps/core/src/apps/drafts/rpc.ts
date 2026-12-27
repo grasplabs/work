@@ -17,9 +17,13 @@ import { roleErrors } from "@grasp-os/shared/roles";
 import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
-import { writeConnectorDraft } from "../../client-connectors.ts";
-import { draftFollowed } from "../../durable-objects.ts";
-import { PageFollows } from "../../page-follows.ts";
+import { writeConnectorDraft } from "../../connections/client-connectors.ts";
+import { draftFollowed } from "../../platform/durable-objects.ts";
+import { PageFollows } from "../../rpc/page-follows.ts";
+import { withPerson } from "../../rpc/session-check.ts";
+import type { SessionCheck } from "../../rpc/session-check.ts";
+import type { Subscription } from "../../rpc/subscription.ts";
+import { CoreRpcTarget } from "../../rpc/target.ts";
 import {
   check as checkDraft,
   draftKinds,
@@ -27,11 +31,7 @@ import {
   outdatedLive,
   publish,
   subjectOf,
-} from "../../publish.ts";
-import { CoreRpcTarget } from "../../rpc-target.ts";
-import { withPerson } from "../../session-check.ts";
-import type { SessionCheck } from "../../session-check.ts";
-import type { Subscription } from "../../subscription.ts";
+} from "../../versions/publish.ts";
 import { draftToldSchema } from "./followers.ts";
 import type { PreviewTold } from "./followers.ts";
 import {
@@ -51,7 +51,7 @@ import { writeAppDraft } from "./review.ts";
 // audited as theirs. Every change tells every page that follows the
 // draft (`watch`), from the object that holds it (followers.ts), and
 // so does each build of an App's preview, with what an open frame takes
-// of it. Publishing it is publish.ts's.
+// of it. Publishing it is versions/publish.ts's.
 
 /**
  * Most drafts one connection follows at once, as a connection follows at
@@ -91,8 +91,8 @@ const checkpointSchema = z.int().min(1);
 
 /**
  * Whether the version live of the draft `drafted` is one this release no
- * longer opens (publish.ts `outdatedLive`). A read of it that fails (its
- * storage out of reach) says not, logged: it only turns Publish on, and
+ * longer opens (versions/publish.ts `outdatedLive`). A read of it that fails
+ * (its storage out of reach) says not, logged: it only turns Publish on, and
  * the draft itself was read; opening or publishing the version meets the
  * same failure and says it.
  */
@@ -132,7 +132,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
    * Whether the person behind the connection may still `may` `subject`
    * (build it: `readable`; preview it: `editable`), by who they are now:
    * the connection's latest reading of them, at most `sessionRecheckMs`
-   * old (session-check.ts), as its calls read it, never the identity a
+   * old (rpc/session-check.ts), as its calls read it, never the identity a
    * follow began with. So a role lowered or a team left reaches a follow's
    * next push as it reaches the next call. False once they may not, or
    * their session ended; a reading that failed for any other reason is
@@ -268,7 +268,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
    * Follows the draft for one page: `onTold` hears its revision after
    * each write, whoever made it, and, with `builds`, each build of an
    * App's preview (followers.ts), over a socket to the draft's
-   * object that hibernates with it (upstream.ts). Only while the person
+   * object that hibernates with it (rpc/upstream.ts). Only while the person
    * builds the subject, checked as they are now before each push reaches
    * the page (`#mayNow`; `#previewOf` for a build): once they don't, the
    * push is refused and the follow ends. Counts as one of the
@@ -333,7 +333,9 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     return { preview };
   }
 
-  /** The draft checked as publishing checks it (publish.ts, `check`). */
+  /**
+   * The draft checked as publishing checks it (versions/publish.ts, `check`).
+   */
   async check(subject: Subject): Promise<DraftCheck> {
     return await withPerson(this.#check, async (by) => {
       const { kind, id } = subjectOf(subject);
@@ -342,7 +344,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
   }
 
   /**
-   * Publishes the draft at `revision` (publish.ts), by the person
+   * Publishes the draft at `revision` (versions/publish.ts), by the person
    * themselves: only while they may write it.
    */
   async publish(subject: Subject, revision: number): Promise<LiveVersion> {

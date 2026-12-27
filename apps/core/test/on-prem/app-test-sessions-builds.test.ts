@@ -3,9 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { findApp } from "../../src/apps/apps.ts";
 import { sealRelease } from "../../src/apps/versions/releases.ts";
-import { platformPlaceWaitMs } from "../../src/platform-sandbox.ts";
-import { sandboxSubOwnerHeader } from "../../src/sandbox-headers.ts";
-import { SandboxUnavailableError } from "../../src/sandboxed.ts";
+import { sandboxSubOwnerHeader } from "../../src/sandbox/headers.ts";
+import { platformPlaceWaitMs } from "../../src/sandbox/platform-sandbox.ts";
+import { SandboxUnavailableError } from "../../src/sandbox/sandboxed.ts";
 import { makeLive } from "../live-version.ts";
 import {
   appWith,

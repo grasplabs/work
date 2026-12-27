@@ -8,9 +8,9 @@ import {
   ownWordsOf,
   redactMail,
   writingHabitsOf,
-} from "../src/home-mail-text.ts";
+} from "../src/home/mail-text.ts";
 
-// What a mail says before any model reads it (home-mail-text.ts). The ways
+// What a mail says before any model reads it (home/mail-text.ts). The ways
 // it can fail: a mail that asks for something is left out as a machine's or
 // as a mere thank-you, so nobody is told it waits; or the conversation
 // quoted below a mail is paid for, and judged, as its own words.

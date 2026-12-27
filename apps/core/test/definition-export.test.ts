@@ -13,8 +13,8 @@ import { z } from "zod";
 
 import { exportAppDefinition } from "../src/apps/definition-export.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { boundIn, testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { published as publishedApp } from "./apps.ts";

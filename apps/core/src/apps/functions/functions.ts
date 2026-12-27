@@ -29,30 +29,30 @@ import { waitUntil } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { keepAuditEvent } from "../../audit-outbox.ts";
-import { appMemoryEpoch } from "../../brain/index.ts";
-import { listedStore } from "../../data-stores.ts";
-import { invocationSources } from "../../resource-adapter.ts";
+import { keepAuditEvent } from "../../audit/outbox.ts";
+import { invocationSources } from "../../bindings/resource-adapter.ts";
 import type {
   InvocationOrigin,
   InvocationProvenance,
   InvocationSources,
-} from "../../resource-adapter.ts";
-import { resourceBindingsFor } from "../../resource-bindings.ts";
-import { keptSensitiveReads } from "../../sensitive-reads.ts";
-import { appWorkflowEventSends } from "../../workflow-event-sends.ts";
+} from "../../bindings/resource-adapter.ts";
+import { resourceBindingsFor } from "../../bindings/resource-bindings.ts";
+import { appMemoryEpoch } from "../../brain/index.ts";
+import { listedStore } from "../../data-stores/data-stores.ts";
+import { keptSensitiveReads } from "../../data-stores/sensitive-reads.ts";
+import { appWorkflowEventSends } from "../../workflows/event-sends.ts";
 import {
   callWorkflowQuery,
   isDecisionQueryPath,
   isWorkflowQueryPath,
   workflowQueryOf,
-} from "../../workflow-reference-queries.ts";
+} from "../../workflows/reference-queries.ts";
 import type {
   ResolvedWorkflowQuery,
   WorkflowQueryCaller,
-} from "../../workflow-reference-queries.ts";
-import { appWorkflowStarts } from "../../workflow-start-intents.ts";
-import type { CallingAgent } from "../../workflow-start-intents.ts";
+} from "../../workflows/reference-queries.ts";
+import { appWorkflowStarts } from "../../workflows/start-intents.ts";
+import type { CallingAgent } from "../../workflows/start-intents.ts";
 import { decidedFunctionRoles, functionRoleReads } from "../access.ts";
 import type { FunctionRoles } from "../access.ts";
 import { releaseFunctionsOf } from "../apps.ts";
@@ -296,7 +296,6 @@ export const invocationFor = (
     context: { type: "app", appId: app },
     sources,
     actor: delegateActorOf(authority),
-    admit: authorize,
   });
   const store =
     release.store === null
@@ -577,7 +576,7 @@ const callAllowed = (
 /**
  * What `reference` names in `release`: a public function's path, or a
  * workflow reference's query, which is core's to answer, never the App's
- * (workflow-reference-queries.ts). No App function shadows one: the SDK
+ * (workflows/reference-queries.ts). No App function shadows one: the SDK
  * keeps the top-level `workflows` segment for the platform, so a release
  * that registers a function there never seals.
  */
@@ -1215,7 +1214,7 @@ export const callPageFunction = async (
 
 /**
  * Whether `request` calls one of a workflow reference's queries
- * (workflow-reference-queries.ts): they read no store, so a live one is
+ * (workflows/reference-queries.ts): they read no store, so a live one is
  * read again when the person's runs of the App change, not on a write.
  */
 export const callsWorkflowQuery = (request: unknown): boolean => {

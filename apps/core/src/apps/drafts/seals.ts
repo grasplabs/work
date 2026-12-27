@@ -12,9 +12,9 @@ import { z } from "zod";
 
 import sealCode from "#seal-code";
 
-import { appPreview } from "../../durable-objects.ts";
 import { appPackageModules } from "../../packages/build.ts";
 import { PackageFileGoneError } from "../../packages/files.ts";
+import { appPreview } from "../../platform/durable-objects.ts";
 import { appKind, draftDefinition, draftOwnDefinition } from "../apps.ts";
 import {
   buildCachePrefix,

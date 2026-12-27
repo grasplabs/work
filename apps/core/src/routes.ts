@@ -15,11 +15,8 @@ import {
   brainReportPath,
 } from "@grasp-os/shared/brain-report";
 import { channelPlatformOf } from "@grasp-os/shared/channels";
-import { webIconPath } from "@grasp-os/shared/chat";
-import {
-  connectionCallbackPath,
-  connectorClientMetadataPath,
-} from "@grasp-os/shared/connect";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
+import { connectorClientMetadataPath } from "@grasp-os/shared/connectors";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { eventSourceTokenAt } from "@grasp-os/shared/event-source-path";
@@ -33,16 +30,11 @@ import {
 } from "@grasp-os/shared/provision-probe";
 import { boundedBytes } from "@grasp-os/shared/request-body";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
+import { webIconPath } from "@grasp-os/shared/web-sources";
 
-import { adminCommandResponse } from "./admin-command.ts";
-import { adminDeckResponse } from "./admin-deck.ts";
-import { adminKickoffResponse } from "./admin-kickoff.ts";
-import { adminSnapshotResponse } from "./admin-snapshot.ts";
-import { adminSummaryResponse } from "./admin-summary.ts";
-import { aiStatusReportResponse } from "./ai-status-report.ts";
 import { appHostResponse } from "./apps/pages/hosts.ts";
 import { appPictureResponse } from "./apps/pictures.ts";
-import { auditExportResponse } from "./audit-rpc.ts";
+import { auditExportResponse } from "./audit/rpc.ts";
 import { authBasePath } from "./auth/auth.ts";
 import { handleAuthRequest } from "./auth/routes.ts";
 import {
@@ -57,25 +49,33 @@ import {
 } from "./brain/report-routes.ts";
 import { chatFileResponse } from "./chat-file-route.ts";
 import {
-  catalogLogoResponse,
   clientMetadataResponse,
   handleConnectionCallback,
+} from "./connections/callback.ts";
+import {
+  catalogLogoResponse,
   isCatalogLogoPath,
-} from "./connections.ts";
-import { errorReportResponse } from "./error-reports.ts";
-import { errorResponse } from "./errors.ts";
-import { frontendResponse } from "./frontend.ts";
+} from "./connections/catalog-logos.ts";
+import { errorReportResponse } from "./http/error-reports.ts";
+import { errorResponse } from "./http/errors.ts";
+import { frontendResponse } from "./http/frontend.ts";
+import { webIconResponse } from "./http/web-icons.ts";
 import { mailIngressResponse } from "./mail-ingress.ts";
 import { leaveResponse } from "./onboarding/leave.ts";
 import { speechResponse } from "./onboarding/speech.ts";
 import { onboardingSummaryResponse } from "./onboarding/summary.ts";
 import { transcriptionResponse } from "./onboarding/transcription.ts";
-import { logoResponse } from "./organization-logo.ts";
+import { logoResponse } from "./organization/logo.ts";
 import {
   connectVersionResponse,
   provisionProbeResponse,
 } from "./provision-probe.ts";
-import { webIconResponse } from "./web-icons.ts";
+import { aiStatusReportResponse } from "./staff/ai-status-report.ts";
+import { adminCommandResponse } from "./staff/command.ts";
+import { adminDeckResponse } from "./staff/deck.ts";
+import { adminKickoffResponse } from "./staff/kickoff.ts";
+import { adminSnapshotResponse } from "./staff/snapshot.ts";
+import { adminSummaryResponse } from "./staff/summary.ts";
 import {
   runFileResponse,
   runFileRouteOf,

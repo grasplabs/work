@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { personalWorkspaceId } from "../../src/chats-rpc.ts";
-import { workspace } from "../../src/durable-objects.ts";
+import { workspace } from "../../src/platform/durable-objects.ts";
 import {
   askIn,
   codeResults,

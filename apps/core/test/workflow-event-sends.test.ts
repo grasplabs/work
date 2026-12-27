@@ -42,36 +42,39 @@ import { invocationFor } from "../src/apps/functions/functions.ts";
 import { hostFunctionCall } from "../src/apps/functions/host.ts";
 import type { HostedApp, Runner } from "../src/apps/functions/host.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import { addSource, changeSourceReaders } from "../src/brain/index.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
+import { storeOutboxConsumers } from "../src/data-stores/outbox-consumers.ts";
 import { appRead, brainVersionRead } from "../src/history-access.ts";
-import type { DrainOptions, OutboxConsumer } from "../src/outbox-delivery.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
+import { erasePerson } from "../src/organization/erasure/person-erasure.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { erasePerson } from "../src/person-erasure.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { StoreHost } from "../src/store-host.ts";
-import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { dispatchSendEventIntent } from "../src/workflow-event-sends.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { appWorkflowStarts } from "../src/workflow-start-intents.ts";
-import type { CallingAgent } from "../src/workflow-start-intents.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import type {
+  DrainOptions,
+  OutboxConsumer,
+} from "../src/platform/outbox-delivery.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { runEngine } from "../src/workflows/engine.ts";
+import { dispatchSendEventIntent } from "../src/workflows/event-sends.ts";
 import {
   resourceRunFor,
   terminateResourceRun,
 } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
+import { appWorkflowStarts } from "../src/workflows/start-intents.ts";
+import type { CallingAgent } from "../src/workflows/start-intents.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { admittedCallOf } from "./admitted-call.ts";
 import { chatObjectOf, openTestRun } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
@@ -79,9 +82,9 @@ import { endEarlierChatGrants, standInBinding, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { teamOf } from "./brain-writing-app.ts";
 import { chatIn } from "./contexts.ts";
+import { losingDb, racingDb } from "./d1-faults.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { grantSharedMail } from "./mail-connection.ts";
-import { losingDb, racingDb } from "./racing-db.ts";
 import { liveStatus, runObject } from "./runs.ts";
 import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
@@ -90,7 +93,7 @@ import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // The events a mutation sends workflow runs (spec 10.7.4;
-// apps/functions/host.ts stages them, workflow-event-sends.ts admits and
+// apps/functions/host.ts stages them, workflows/event-sends.ts admits and
 // delivers them), from their threat model: a sent event commits with its
 // mutation's records and receipt or not at all; it is delivered from the
 // store's outbox into the run's inbox once, its event's ID from the receipt and

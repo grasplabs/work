@@ -13,8 +13,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { chainHash } from "../src/audit-chain.ts";
-import { auditLog } from "../src/audit-log.ts";
+import { chainHash } from "../src/audit/chain.ts";
+import { auditLog } from "../src/audit/log.ts";
 import { appendStored, exportReader, verifyAll } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import {

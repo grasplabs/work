@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import type { PageFrameRpc } from "../src/apps/pages/frame-rpc.ts";
-import { openStore } from "../src/data-stores.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { signedInGuest } from "./guests.ts";
@@ -13,7 +13,6 @@ import { makeLive } from "./live-version.ts";
 import { apiOf, notesFiles } from "./notes-client-app.ts";
 import {
   clientFor,
-  eventually,
   mockSessionIdp,
   openedApp,
   pushSchema,
@@ -41,6 +40,25 @@ import { memberRoles, newRecordId } from "./store-schemas.ts";
 // build's look, or a look begun before the read was asked for.
 
 const idp = mockSessionIdp();
+
+/**
+ * Once `look` passes, looked at on the runtime's own clock: `vi.waitFor`
+ * would move the clock a test stopped (`clockStopped`) on at each look.
+ */
+const eventually = async (look: () => void): Promise<void> => {
+  for (let looks = 0; ; looks += 1) {
+    try {
+      look();
+      return;
+    } catch (error) {
+      if (looks === 400) {
+        throw error;
+      }
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one look after the other
+    await scheduler.wait(50);
+  }
+};
 
 /**
  * The opened App's frames' connections as core holds them, their
@@ -335,6 +353,8 @@ describe("a live query's push after its read", { timeout: 120_000 }, () => {
     const followed = await Promise.all(
       sizes.map(async (size) => await connection.follow(size))
     );
+    // The clock stands still, so a look kept for the next query stays kept.
+    clockStopped();
     counted.seen.batches = 0;
     await committedNote(opened, "Seen by every query");
     await eventually(() => {
@@ -342,9 +362,9 @@ describe("a live query's push after its read", { timeout: 120_000 }, () => {
         sizes.map(() => ["Seen by every query"])
       );
     });
-    // Each query's read is let in by a look and its push by another: two
-    // a query, were nothing shared.
-    expect(counted.seen.batches).toBeLessThan(2 * sizes.length);
+    // Each query's read is let in by a look and its push by another: two a
+    // query, were nothing shared. Shared, the reads take one between them.
+    expect(counted.seen.batches).toBeLessThanOrEqual(sizes.length + 1);
   });
 
   it("never admits a read on a look begun before it was asked for, though that look is still under way", async () => {

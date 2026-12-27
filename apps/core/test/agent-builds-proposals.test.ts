@@ -6,7 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
 import { addSource } from "../src/brain/index.ts";
-import { appPreview } from "../src/durable-objects.ts";
+import { appPreview } from "../src/platform/durable-objects.ts";
 import {
   createdApp,
   fixed,

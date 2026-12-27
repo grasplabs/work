@@ -4,8 +4,8 @@ import { env } from "cloudflare:workers";
 
 import type { DraftWriter } from "../src/apps/drafts/drafts.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { chatSession } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { testRunOpening } from "./agent-chat.ts";
 
 /**

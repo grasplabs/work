@@ -28,9 +28,13 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed, outboxedWhere } from "../audit-outbox.ts";
-import { activeMember, mayAct, organizationId } from "../auth/auth.ts";
+import { auditedBatch, outboxed, outboxedWhere } from "../audit/outbox.ts";
 import { appUserOf } from "../auth/identity.ts";
+import {
+  activeMember,
+  mayAct,
+  organizationId,
+} from "../auth/membership-sql.ts";
 import {
   appMembers,
   apps,
@@ -42,11 +46,14 @@ import {
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { notificationWhere } from "../notifications.ts";
-import { defaultMaxAttempts } from "../outbox-delivery.ts";
-import type { OutboxEntry } from "../outbox-delivery.ts";
-import { requireAgentAllowed, requireLive } from "../workflow-start-intents.ts";
-import type { CallingAgent } from "../workflow-start-intents.ts";
+import { notificationWhere } from "../organization/notifications.ts";
+import { defaultMaxAttempts } from "../platform/outbox-delivery.ts";
+import type { OutboxEntry } from "../platform/outbox-delivery.ts";
+import {
+  requireAgentAllowed,
+  requireLive,
+} from "../workflows/start-intents.ts";
+import type { CallingAgent } from "../workflows/start-intents.ts";
 import { decidedAppRole, functionRoles, isOpenToUsers } from "./access.ts";
 import type { AppOpening } from "./access.ts";
 import { readerOf, sourcesOf, unreadableBy } from "./provenance.ts";
@@ -55,8 +62,8 @@ import { requireInForce } from "./versions/release-in-force.ts";
 
 // Apps telling people (`ctx.notifyPeople`, of an action or a mutation): a
 // notification in the person's Grasp notifications
-// (src/notifications.ts, `app_message`), which their inbox lists and which
-// opens the App. It is the one
+// (organization/notifications.ts, `app_message`), which their inbox lists and
+// which opens the App. It is the one
 // channel the platform tells people through; nothing here sends mail or
 // chat messages. Threat model, and how each is closed:
 //
@@ -89,7 +96,7 @@ import { requireInForce } from "./versions/release-in-force.ts";
 //   `app.notification.sent` event is written only with the rows its own
 //   attempt wrote, so it is logged once.
 // - A send after a mutation that didn't commit: it is an outbox entry
-//   written in its commit's transaction, or not at all (store-host.ts),
+//   written in its commit's transaction, or not at all (data-stores/host.ts),
 //   and is decided again as it is dispatched: the release not revoked, the
 //   person it acts for still in the App, an agent's permission on it still
 //   held. One refused then is settled undeliverable and audited.

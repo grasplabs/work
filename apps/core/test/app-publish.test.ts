@@ -12,7 +12,7 @@ import { addMember, removeMember } from "../src/apps/members.ts";
 import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import { loadRelease, sealRelease } from "../src/apps/versions/releases.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { publish, restoreVersion } from "../src/publish.ts";
+import { publish, restoreVersion } from "../src/versions/publish.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import {

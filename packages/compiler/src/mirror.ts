@@ -25,7 +25,7 @@ import {
   specListSchema,
   specSchemeSchema,
   specUrlSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-specs";
 import { canonicalText } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
@@ -537,7 +537,7 @@ export type OperationNames = ReadonlyMap<string, string | null>;
 export const operationNamesFile = "operations.json";
 
 /**
- * The `operationNamesFile`, as scripts/connector-operations.ts derives it:
+ * The `operationNamesFile`, as scripts/connectors/connector-operations.ts derives it:
  * the vendor's documents it read, each at its URL with the SHA-256 of its
  * content, and each route's name.
  */

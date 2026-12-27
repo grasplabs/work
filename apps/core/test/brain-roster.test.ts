@@ -255,7 +255,7 @@ describe("the company's teams in the new Brain", { timeout: 180_000 }, () => {
       exported: await exported(),
     });
     const before = await readNow();
-    // Grasp's staff still read the map's words, as before (admin-snapshot.ts);
+    // Grasp's staff still read the map's words, as before (staff/snapshot.ts);
     // the company's admin's own roster never holds them as theirs.
     const asMapped = JSON.stringify(await store.rosterAsMapped());
     const adminView = JSON.stringify(await admin.api.onboarding.view());

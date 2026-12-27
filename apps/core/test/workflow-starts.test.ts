@@ -15,35 +15,35 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appFor } from "../src/apps/apps.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { permissionsOpenTo } from "../src/permissions-open.ts";
+import { permissionsOpenTo } from "../src/permissions/open.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import {
-  createTriggerResource,
-  setTriggerEnabled,
-} from "../src/trigger-resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
-} from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/workflows/members.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   admitWorkflowStart,
   decideWorkflowStart,
   isStaleRefusal,
   startWorkflow,
-} from "../src/workflow-starts.ts";
+} from "../src/workflows/starts.ts";
 import type {
   StartAuthorization,
   StartInvoker,
-} from "../src/workflow-starts.ts";
-import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+} from "../src/workflows/starts.ts";
+import {
+  createTriggerResource,
+  setTriggerEnabled,
+} from "../src/workflows/trigger-resources.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -58,12 +58,12 @@ import { outcome, refusal, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import { alteredVersion, publishDefinition } from "./workflow-publishing.ts";
 
-// Starting an independent workflow (workflow-starts.ts), and the
-// permissions of independent resources it relies on (permissions.ts),
-// from their threat model: who may start a workflow and as whom, a stale
-// or revoked grant, "latest", team membership and revocation changing
-// under a start, and the triggers that start one on their own. Each test
-// makes its own people, workflows and grants.
+// Starting an independent workflow (workflows/starts.ts), and the
+// permissions of independent resources it relies on
+// (permissions/permissions.ts), from their threat model: who may start a
+// workflow and as whom, a stale or revoked grant, "latest", team membership and
+// revocation changing under a start, and the triggers that start one on their
+// own. Each test makes its own people, workflows and grants.
 
 type Person = Identity;
 

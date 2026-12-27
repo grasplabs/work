@@ -11,9 +11,9 @@ import {
   sweepReleases,
 } from "../src/apps/versions/release-retention.ts";
 import { loadRelease } from "../src/apps/versions/releases.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
+import { confirmPendingAction } from "../src/connections/held-actions/pending-actions.ts";
 import { bindingApprovals } from "../src/db/core/schema.ts";
-import { confirmPendingAction } from "../src/pending-actions.ts";
 import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { inboxHeld } from "./held-in-connect.ts";

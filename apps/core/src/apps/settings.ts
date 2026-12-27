@@ -10,9 +10,12 @@ import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
-import { activeMember, organizationId } from "../auth/auth.ts";
-import { memberMayAct } from "../auth/membership-sql.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
+import {
+  activeMember,
+  memberMayAct,
+  organizationId,
+} from "../auth/membership-sql.ts";
 import {
   appMembers,
   apps,

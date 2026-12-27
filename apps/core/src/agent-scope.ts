@@ -5,7 +5,8 @@ import {
   delegateActorOf,
 } from "@grasp-os/shared/audit";
 import type { AuditDetailValue, AuditEntry } from "@grasp-os/shared/audit";
-import type { ChatChannel, ChatToolOutcome } from "@grasp-os/shared/chat";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
+import type { ChatToolOutcome } from "@grasp-os/shared/chat-tools";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { connectionIdSchema, identifierSchema } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
@@ -22,7 +23,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import type { Capability } from "./agent-capabilities.ts";
-import { keepAuditEvent } from "./audit-outbox.ts";
+import { keepAuditEvent } from "./audit/outbox.ts";
+import { requireActs } from "./channels/stephen-reach.ts";
 import type { Rests } from "./chat-code-runs.ts";
 import { ofChat } from "./chat-ref.ts";
 import {
@@ -30,10 +32,9 @@ import {
   toolSummaryEntriesMax,
 } from "./chat-tool-events.ts";
 import { permissions } from "./db/core/schema.ts";
-import { conversation } from "./durable-objects.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
-import { isChannelWorkspace } from "./personal-workspace.ts";
-import { requireActs } from "./stephen-reach.ts";
+import { conversation } from "./platform/durable-objects.ts";
+import { isChannelWorkspace } from "./platform/personal-workspace.ts";
 
 // What every API of a chat's code (agent-apis.ts) knows of the call: who
 // the agent acts for and where, which code run made it, and whether that
@@ -44,7 +45,7 @@ import { requireActs } from "./stephen-reach.ts";
  * The platform's assistant, which every chat and every chat app's
  * conversation runs as: the organization's ID, the subject admins grant
  * to, audit events name and held starts are kept under. Never one of the
- * company's agents (agents.ts): nothing on the agents pages changes what
+ * company's agents (agents/agents.ts): nothing on the agents pages changes what
  * a chat does.
  */
 export { organizationId as chatAgentId } from "./auth/membership-sql.ts";
@@ -152,9 +153,9 @@ export interface AgentApi {
  * the script's sandbox reaches it only through pi's exchange with its run
  * (codemode/sandbox-host.ts `codemodeRemote`), and everything the API keeps with the chat
  * (the run's lease, the calls it shows, what it read) is kept in that same
- * object, in process (`withOwnObject` in durable-objects.ts), never through
- * a call back into it. What the code and the model may call of it are the
- * capabilities defined over its methods (agent-capabilities.ts).
+ * object, in process (`withOwnObject` in platform/durable-objects.ts), never
+ * through a call back into it. What the code and the model may call of it are
+ * the capabilities defined over its methods (agent-capabilities.ts).
  */
 export abstract class RunApi<S extends AgentScope = AgentScope> {
   /** The chat's object's env (`withOwnObject`). */
@@ -213,7 +214,7 @@ export const chatContext = ({
 
 /**
  * Where a model call for the chat works and for whom, and the Soul whose
- * spend it is (model-spend.ts `spendKeysOf`). The Soul grants nothing, so
+ * spend it is (models/spend.ts `spendKeysOf`). The Soul grants nothing, so
  * it is no part of the context.
  */
 export const chatWork = (
@@ -649,7 +650,7 @@ export const endedBy = (
  * whether it ended, was cancelled, ran out of time or lost a permission
  * meanwhile; in the build of an approved plan, once that approval was
  * paused or is over; and, from a chat app, while Stephen only answers
- * there (stephen-reach.ts `requireActs`), unless the call only `reads`
+ * there (channels/stephen-reach.ts `requireActs`), unless the call only `reads`
  * and is admitted as a write is for its other checks. Counts no call. The slow read of revocations comes
  * first and the chat's own check last, of the lease and the approval at
  * once, right before the effect. A write into the chat's object checks the

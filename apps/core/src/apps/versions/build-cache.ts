@@ -8,7 +8,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { waitUntil } from "cloudflare:workers";
 
-import { derivedHmacKey } from "../../derived-keys.ts";
+import { derivedHmacKey } from "../../platform/derived-keys.ts";
 
 // What the toolchain makes of App code, kept in R2 (in the EU) under the
 // hash of what it was made from and the toolchain's version: a whole
@@ -61,7 +61,7 @@ export const isHeld = (kept: {
   customMetadata?: Record<string, string>;
 }): boolean => kept.customMetadata?.held === heldMark;
 
-/** The purpose its MACs are derived for (derived-keys.ts). */
+/** The purpose its MACs are derived for (platform/derived-keys.ts). */
 const macPurpose = "build-cache";
 
 /** What the cache reads and writes from core's env. */

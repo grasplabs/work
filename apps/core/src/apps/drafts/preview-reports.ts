@@ -1,8 +1,8 @@
-import type { PreviewProblem } from "@grasp-os/shared/chat";
 import { isDraftFault } from "@grasp-os/shared/functions";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import type { ServerLog } from "@grasp-os/shared/pages";
 import { isOutOfReach } from "@grasp-os/shared/preview-reach";
+import type { PreviewProblem } from "@grasp-os/shared/previews";
 
 // What an App's preview of its draft ran into (preview.ts), for the
 // next check of the draft by any builder's agent (agent-builds.ts): a
@@ -21,7 +21,7 @@ import { isOutOfReach } from "@grasp-os/shared/preview-reach";
 // the preview reported on that revision at all (a problem, or a server
 // call of its page; never the agent's calls or logs): a check right
 // after a write waits a moment for the preview to catch up
-// (agent-builds.ts), and says when it didn't. It waits only while
+// (check.ts), and says when it didn't. It waits only while
 // someone has the preview open (loaded, called or reported on lately):
 // any builder's open preview takes the draft's writes at once
 // (preview.ts); the agent's own calls don't count.

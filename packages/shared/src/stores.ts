@@ -18,12 +18,12 @@ import {
 import { valueDepth } from "./value-depth.ts";
 
 // Business stores: a deployment's structured records, each store one
-// Durable Object with its own SQLite database (apps/core/src/data-store.ts),
-// independent of the Apps and workflows that use it. A store holds logical
-// tables; a table holds records, each one JSON document of the fields its
-// schema declares plus the managed fields only the host sets. These are
-// the shapes core hands a store: never App code, which reaches records
-// only through the functions of its pinned schema.
+// Durable Object with its own SQLite database
+// (apps/core/src/data-stores/data-store.ts), independent of the Apps and
+// workflows that use it. A store holds logical tables; a table holds records,
+// each one JSON document of the fields its schema declares plus the managed
+// fields only the host sets. These are the shapes core hands a store: never App
+// code, which reaches records only through the functions of its pinned schema.
 
 /** A logical table's name, as the schema's map key gives it. */
 export const tableNameSchema = z
@@ -92,7 +92,8 @@ export const commitMaxWrites = 100;
  * The most records one commit's deletions delete by cascade (records whose
  * `v.id` field says `onDelete: "cascade"`), across every level, in the
  * commit itself. More, up to `cascadeJobMaxRecords`, the store deletes in
- * batches of this many after the commit, as a cascade job (store-host.ts).
+ * batches of this many after the commit, as a cascade job
+ * (data-stores/host.ts).
  */
 export const commitMaxCascade = 100;
 
@@ -321,7 +322,7 @@ export const writerRolesSchema = z.strictObject({
    * Set only for a test's own transaction (`t.run`, apps/versions/tests.ts):
    * the App's access modes and row rules don't hold it back. Core sets it on
    * no other call, and the store takes it only on a store core recorded
-   * as a test's fixture and no inventory lists (data-store.ts).
+   * as a test's fixture and no inventory lists (data-stores/data-store.ts).
    */
   unrestricted: z.literal(true).optional(),
 });
@@ -386,7 +387,8 @@ export const commitSchema = z
     /**
      * The App's files resources that declare `attach`, as its sealed
      * release says: a record may newly hold only a file uploaded through
-     * one of them (core's file-host.ts). None, and it may newly hold none.
+     * one of them (core's data-stores/file-host.ts). None, and it may newly
+     * hold none.
      */
     attachable: z
       .array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u))

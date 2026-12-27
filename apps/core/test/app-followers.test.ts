@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { appFollowUrl, appToldSchema } from "../src/apps/followers.ts";
 import type { AppTold } from "../src/apps/followers.ts";
-import { appHost } from "../src/durable-objects.ts";
+import { appHost } from "../src/platform/durable-objects.ts";
 
 // The connections that follow an App's live queries, as its host object
 // knows them (apps/followers.ts): each a socket as core's Worker opens one,

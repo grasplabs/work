@@ -1,16 +1,16 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { workBrain } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { removeLostRunSources } from "../src/brain/run-sources.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
-} from "../src/workflow-members.ts";
+} from "../src/workflows/members.ts";
 import {
   answersOf,
   embeddedThrough,
@@ -28,8 +28,8 @@ import {
   readsOfTeamSource,
   unreadable,
 } from "./brain-leaks-harness.ts";
-import { recallFixture } from "./brain-surfaces.ts";
-import type { Probe, Probing } from "./brain-surfaces.ts";
+import type { Probe, Probing } from "./brain-surfaces/probe.ts";
+import { recallFixture } from "./brain-surfaces/recall-fixture.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";

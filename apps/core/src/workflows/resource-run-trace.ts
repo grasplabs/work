@@ -17,19 +17,19 @@ import { drizzle } from "drizzle-orm/d1";
 import { mayReadWorkflowData } from "../apps/provenance.ts";
 import type { Acting } from "../auth/identity.ts";
 import { workflowStartReceipts } from "../db/core/schema.ts";
-import type { LoadedBuild } from "../workflow-builds.ts";
-import { loadWorkflowBuild } from "../workflow-builds.ts";
-import { checkedDocument } from "../workflow-diagram.ts";
-import { requireWorkflowRole } from "../workflow-resources.ts";
-import { workflowDefinition } from "../workflow-versions.ts";
 import { aiWaitsOf } from "./ai-waits.ts";
+import type { LoadedBuild } from "./builds.ts";
+import { loadWorkflowBuild } from "./builds.ts";
+import { checkedDocument } from "./diagram.ts";
 import { runEngine, runObjectOf } from "./engine.ts";
-import { waitKeyOf, waitStepOf } from "./host.ts";
 import { readableRun } from "./resource-runs.ts";
+import { requireWorkflowRole } from "./resources.ts";
 import { detailsRemoved } from "./retention.ts";
 import { sealedStepOf, sealedStepsOf } from "./sealed-steps.ts";
 import type { SealedSteps } from "./sealed-steps.ts";
 import { drawnFor } from "./step-apps.ts";
+import { waitKeyOf, waitStepOf } from "./step-waits.ts";
+import { workflowDefinition } from "./versions.ts";
 
 // A run of an independent workflow laid over its version's diagram
 // (platform specification 13.10): the tasks its journal reached, read from
@@ -39,7 +39,7 @@ import { drawnFor } from "./step-apps.ts";
 // loop's items on its count after `@`, each placed by its build's table
 // of tasks (sealed-steps.ts), and core
 // adds steps of its own to a step of a task, by the step's key under its
-// prefix (`$grasp:wait:<key>:…`, host.ts), read here as part of that step:
+// prefix (`$grasp:wait:<key>:…`, step-waits.ts), read here as part of that step:
 //
 // - a try's retry of a failed step runs it again
 //   (`…:retry:<n>:run`), after a backoff sleep (`…:retry:<n>:wait`) it
@@ -422,7 +422,7 @@ export const tracedSteps = async (
     if (!isExpectedError(error)) {
       throw error;
     }
-    // Refused as it loads (workflow-builds.ts: a version from before a
+    // Refused as it loads (builds.ts: a version from before a
     // format change, damaged or gone): with no table to place its steps
     // by, it shows none.
     log.error("workflow.trace_build_unreadable", {

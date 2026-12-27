@@ -1,10 +1,10 @@
 import type { DraftCheckpoint } from "@grasp-os/shared/drafts";
 import type { SubjectKind } from "@grasp-os/shared/subject";
 
-import { wakeFor } from "../../alarms.ts";
 import { loneNotesPerDrain } from "../../brain/handover-notes.ts";
-import { CoreObject } from "../../durable-objects.ts";
-import { watcherHandlers } from "../../socket-watchers.ts";
+import { wakeFor } from "../../platform/alarms.ts";
+import { CoreObject } from "../../platform/durable-objects.ts";
+import { watcherHandlers } from "../../rpc/socket-watchers.ts";
 import { DraftFollowers } from "./followers.ts";
 import { DraftStore } from "./store.ts";
 import type {
@@ -22,13 +22,13 @@ import type {
 
 // A subject's draft object, named `<kind>:<id>`: it holds the subject's
 // draft (store.ts), which core calls having checked the caller
-// (a workflow's: workflow-editor.ts; a client connector's:
-// client-connectors.ts), and the pages that follow it
+// (a workflow's: workflows/editor.ts; a client connector's:
+// connections/client-connectors.ts), and the pages that follow it
 // (followers.ts), each told of every change the draft lands. A
-// workflow's is `DraftWatch` (draft-watch.ts), a client connector's
-// `ConnectorDraft` (connector-draft.ts): one class each, so an object of
-// one kind never holds another's draft. An App's draft and its followers
-// are the App's own object's (preview.ts).
+// workflow's is `DraftWatch` (workflows/draft-object.ts), a client connector's
+// `ConnectorDraft` (connections/connector-draft.ts): one class each, so an
+// object of one kind never holds another's draft. An App's draft and its
+// followers are the App's own object's (preview.ts).
 
 /** What differs between the kinds of draft object. */
 export interface DraftObjectKind {

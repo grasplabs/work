@@ -1,4 +1,4 @@
-import { models } from "../src/models.ts";
+import { models } from "../src/models/models.ts";
 import type { BrainEvalQuestion } from "./fixtures/brain-eval/company.ts";
 import {
   answerInput,

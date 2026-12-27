@@ -5,8 +5,8 @@ import { env } from "cloudflare:workers";
 
 import { createApp, findApp } from "../../src/apps/apps.ts";
 import type { Acting } from "../../src/auth/identity.ts";
-import { noPlaceOf, runInSession } from "../../src/sandbox-session.ts";
-import { SandboxUnavailableError } from "../../src/sandboxed.ts";
+import { SandboxUnavailableError } from "../../src/sandbox/sandboxed.ts";
+import { noPlaceOf, runInSession } from "../../src/sandbox/session.ts";
 import { appOf, withFiles } from "../app-definitions.ts";
 import type { TestApp } from "../app-definitions.ts";
 import { commitDefined } from "../apps.ts";
@@ -121,7 +121,7 @@ const noPlace = "no place";
 /**
  * How often `heldPlace` asks for a place, each ask waiting about 3 s for
  * one: a minute in all, far longer than a process takes to go and a new
- * one to start (scripts/workerd-sandbox.ts, `startupMs`), and well inside
+ * one to start (packages/sandbox, `startupMs`), and well inside
  * the file's timeout, so a place that never frees fails with its refusal.
  */
 const placeAsks = 20;
@@ -171,7 +171,7 @@ export class Spin extends WorkerEntrypoint { run() { for (;;) {} } }
 /**
  * `owner`'s place held (`holdPlace`), once it is: how it ends. Asked for
  * again while the sandbox has no place for it: a session that just ended
- * keeps its place until its process is gone (scripts/workerd-sandbox.ts),
+ * keeps its place until its process is gone (packages/sandbox),
  * which on a busy runner can take longer than one ask waits.
  */
 export const heldPlace = async (

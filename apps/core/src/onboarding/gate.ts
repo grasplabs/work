@@ -31,10 +31,10 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
 import { activeMember } from "../auth/membership-sql.ts";
 import { onboardingGate, sessions, users } from "../db/core/schema.ts";
-import { identityChanged } from "../identity-changes.ts";
+import { identityChanged } from "../rpc/identity-changes.ts";
 import { closesOn } from "./rules.ts";
 import { onboardingStore } from "./store-stub.ts";
 

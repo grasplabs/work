@@ -13,7 +13,7 @@ import {
   unknown,
 } from "@earendil-works/pi-schema";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
-import { catalogSourceSchema } from "@grasp-os/shared/connect";
+import { catalogSourceSchema } from "@grasp-os/shared/connector-catalog";
 import { decisionLimits } from "@grasp-os/shared/decisions";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";
@@ -59,36 +59,36 @@ import { requireTarget } from "./agent-targets.ts";
 import { appFor } from "./apps/apps.ts";
 import type { ChatWriter } from "./apps/drafts/store.ts";
 import type { Acting } from "./auth/identity.ts";
-import { conversation } from "./durable-objects.ts";
-import { requireResourceRole } from "./permission-resources.ts";
-import { requestPermission } from "./permissions.ts";
-import { teammatesNow } from "./teammate-access.ts";
+import { requestPermission } from "./permissions/permissions.ts";
+import { requireResourceRole } from "./permissions/resources.ts";
+import { conversation } from "./platform/durable-objects.ts";
+import { teammatesNow } from "./teammates/access.ts";
 import { rankTools } from "./tool-search.ts";
 import {
   prepareWorkflowAction,
   workflowActionInput,
   workflowActions,
   workflowAppFunctions,
-} from "./workflow-actions.ts";
-import { actionKeyPrefix, catalogContractTerms } from "./workflow-catalog.ts";
-import type { CatalogContractTerms } from "./workflow-catalog.ts";
-import {
-  editWorkflowDraft,
-  editWorkflowStep,
-  workflowDraft,
-} from "./workflow-editor.ts";
-import {
-  prepareWorkflowStart,
-  workflowStarts,
-} from "./workflow-start-setup.ts";
-import type {
-  PreparedStart,
-  WorkflowStartSetup,
-} from "./workflow-start-setup.ts";
+} from "./workflows/actions.ts";
 import {
   candidateRunFor,
   startCandidateRun,
 } from "./workflows/candidate-runs.ts";
+import { actionKeyPrefix, catalogContractTerms } from "./workflows/catalog.ts";
+import type { CatalogContractTerms } from "./workflows/catalog.ts";
+import {
+  editWorkflowDraft,
+  editWorkflowStep,
+  workflowDraft,
+} from "./workflows/editor.ts";
+import {
+  prepareWorkflowStart,
+  workflowStarts,
+} from "./workflows/start-setup.ts";
+import type {
+  PreparedStart,
+  WorkflowStartSetup,
+} from "./workflows/start-setup.ts";
 
 // Building independent workflows from a chat: `await tools.editWorkflow({
 // workflow, revision, source })`. The chat's agent edits the
@@ -97,11 +97,11 @@ import {
 // checkpoint of its turn's in the draft every builder shares
 // (apps/drafts/drafts.ts), test-runs the draft and asks for the permissions it
 // needs, each step exactly the function a person's session calls
-// (workflow-resources-rpc.ts), as the chat's person, read again on every
+// (workflows/resources-rpc.ts), as the chat's person, read again on every
 // call. Binding the workflow to an App is a change to the App's draft
 // (`bindWorkflow`, agent-builds.ts), which takes effect only when a
 // person publishes the App. Nothing here grants, approves, publishes or
-// starts anything: only a person publishes a draft (publish.ts).
+// starts anything: only a person publishes a draft (versions/publish.ts).
 //
 // Threat model (failure modes and attacks first), and how each is closed:
 //
@@ -123,7 +123,7 @@ import {
 //   something with a grant starts it; each catalog binding it declares
 //   (a connector, model or decision) waits for an
 //   admin's approval of that binding, whichever version declares it
-//   (binding-approvals.ts); an App
+//   (bindings/approvals.ts); an App
 //   starts it only through its own `start` permission, which an admin
 //   grants; and a request asks for a permission for the workflow it
 //   names, never for the agent (`subject` is set here, whatever the code
@@ -141,7 +141,7 @@ import {
 // - A turn that runs away. It creates nothing: a workflow is made only by
 //   Build it, once, from a plan the person saw. Test runs have their own
 //   limits per person; the rest is bounded by the calls a code run may
-//   make and the runs a turn may make (code-mode.ts).
+//   make (code-mode.ts).
 // - Two editors at once. An edit names the revision it read and is
 //   refused if anyone, the person in Grasp included, saved since
 //   (`draft.conflict`): nobody's edit is overwritten.
@@ -273,7 +273,7 @@ export class WorkflowBuildApi extends RunApi {
    * What a definition can bind: the host catalog's contracts with their
    * terms, for a model, a person's decision, a connector, an event, the
    * Brain or the run's files; and the best for `find` of the apps' actions
-   * the canvas offers too (workflow-actions.ts), each to be prepared for
+   * the canvas offers too (workflows/actions.ts), each to be prepared for
    * its contract. Only those found are handed over: a connector's are its
    * server's words, which mark the chat (`noteOutsideText`). And the Souls
    * at work, which any colleague sees, and Grasp's staff don't. A workflow
@@ -501,7 +501,10 @@ export class WorkflowBuildApi extends RunApi {
     return draft;
   }
 
-  /** What starts the workflow, without an address, a secret or a value (workflow-start-setup.ts). */
+  /**
+   * What starts the workflow, without an address, a secret or a value
+   * (workflows/start-setup.ts).
+   */
   async starts(
     workflow: unknown,
     connection?: unknown

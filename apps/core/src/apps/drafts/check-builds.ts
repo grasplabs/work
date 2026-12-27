@@ -98,8 +98,8 @@ const packagesRefusal = (error: unknown): string | undefined => {
  * build threw (the compiler couldn't be reached, or ran out of CPU) or
  * didn't finish (`stopped`, or a type check that couldn't, `rule:
  * "check"`), with what it found so far: it runs again at its next check. It runs as long as its isolate's calls
- * may (platform-sandbox.ts): whoever waits on the gate waits at most the
- * build wait (preview.ts `checked`), and the gate keeps what it finds
+ * may (sandbox/platform-sandbox.ts): whoever waits on the gate waits at most
+ * the build wait (preview.ts `checked`), and the gate keeps what it finds
  * for the next to ask.
  */
 export const checkedBuild = async (

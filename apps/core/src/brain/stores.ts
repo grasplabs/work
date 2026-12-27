@@ -16,7 +16,7 @@ import { and, eq, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { brainOwnStores } from "../db/core/schema.ts";
-import { inJurisdiction } from "../durable-objects.ts";
+import { inJurisdiction } from "../platform/durable-objects.ts";
 
 export type BrainEnv = Pick<Env, "BRAIN_STORE" | "DURABLE_OBJECT_JURISDICTION">;
 

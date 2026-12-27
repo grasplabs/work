@@ -14,15 +14,18 @@ import {
   readWorkflowDefinition,
   readWorkflowVersion,
   releaseDefinitionOf,
-} from "../src/versions.ts";
-import { loadRunVersion } from "../src/workflow-builds.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { liveInputsOf, workflowStartForm } from "../src/workflow-start-form.ts";
+} from "../src/versions/versions.ts";
+import { loadRunVersion } from "../src/workflows/builds.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import {
+  liveInputsOf,
+  workflowStartForm,
+} from "../src/workflows/start-form.ts";
 import {
   versionContract,
   workflowVersion,
   workflowVersions,
-} from "../src/workflow-versions.ts";
+} from "../src/workflows/versions.ts";
 import { definitionOf } from "./app-definitions.ts";
 import { aroundTrigger } from "./around-trigger.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
@@ -34,7 +37,7 @@ import {
   storedBefore,
 } from "./workflow-publishing.ts";
 
-// Reading a version (versions.ts), an App's and a workflow's, from its
+// Reading a version (versions/versions.ts), an App's and a workflow's, from its
 // threat model: what doesn't match the hash it was stored with is
 // corruption, an internal error, never read on; what an earlier Grasp
 // stored, its hash checking out, is `version.outdated`, the same refusal

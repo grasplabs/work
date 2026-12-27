@@ -1,5 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import { applyPartial, chatToolEventsKept } from "@grasp-os/shared/chat";
+import { applyPartial } from "@grasp-os/shared/chat";
 import type {
   ChatBinding,
   ChatHistoryPage,
@@ -9,11 +9,12 @@ import type {
   ChatQueued,
   ChatReading,
   ChatStop,
-  ChatToolEvent,
   ChatUpdate,
   ChatWaits,
   ChatWork,
 } from "@grasp-os/shared/chat";
+import { chatToolEventsKept } from "@grasp-os/shared/chat-tools";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import { authErrors } from "@grasp-os/shared/errors";
 import type { ModelWait } from "@grasp-os/shared/models";
 import type { SubscriptionApi } from "@grasp-os/shared/pages";

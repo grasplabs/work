@@ -40,15 +40,15 @@ import {
   dispatchAppNotifyIntent,
 } from "../src/apps/notifications.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
+import { storeOutboxConsumers } from "../src/data-stores/outbox-consumers.ts";
 import {
   listNotifications,
   waitingNotifications,
-} from "../src/notifications.ts";
-import { StoreHost } from "../src/store-host.ts";
-import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
+} from "../src/organization/notifications.ts";
 import { admittedCallOf } from "./admitted-call.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { racingDb, standInLive } from "./apps.ts";
@@ -828,7 +828,8 @@ describe("a mutation's ctx.notifyPeople", () => {
     const fx = await fixture();
     const outsider = await person("user");
     // A guest (GRA-2235): an App's user from outside the company, whose
-    // identity only the routes open to guests make (guest-access.ts).
+    // identity only the routes open to guests make
+    // (organization/guest-access.ts).
     await env.DB.batch([
       env.DB.prepare(
         "UPDATE members SET role = 'guest' WHERE user_id = ?"

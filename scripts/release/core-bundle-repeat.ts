@@ -15,7 +15,7 @@ import { rmSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { bundleCore, mainModule } from "../../apps/core/bundle.ts";
+import { bundleCore, mainModule } from "../../apps/core/build-steps/bundle.ts";
 import { collectModules } from "./hash-lib.ts";
 import { verifyRelease } from "./manifest-lib.ts";
 

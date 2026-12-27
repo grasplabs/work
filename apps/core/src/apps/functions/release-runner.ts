@@ -34,23 +34,26 @@ import { tracing, waitUntil } from "cloudflare:workers";
 import type { RpcTarget } from "cloudflare:workers";
 import { z } from "zod";
 
-import type { OpenStore } from "../../data-stores.ts";
-import { derivedHmacKey } from "../../derived-keys.ts";
-import { envelopeModule, envelopeSource } from "../../isolate-envelope.ts";
-import { packageRoomWaitMs } from "../../load-slots.ts";
+import type { OpenStore } from "../../data-stores/data-stores.ts";
+import { derivedHmacKey } from "../../platform/derived-keys.ts";
+import { packageRoomWaitMs } from "../../platform/load-slots.ts";
 import {
-  capability,
-  runInSession,
-  sessionEndedError,
-} from "../../sandbox-session.ts";
-import type { NestedRun, SessionCall } from "../../sandbox-session.ts";
-import { sandbox } from "../../sandbox.ts";
+  envelopeModule,
+  envelopeSource,
+} from "../../sandbox/isolate-envelope.ts";
+import { sandbox } from "../../sandbox/sandbox.ts";
 import {
   refsOf,
   SandboxUnavailableError,
   sessionHost,
   storedOnHost,
-} from "../../sandboxed.ts";
+} from "../../sandbox/sandboxed.ts";
+import {
+  capability,
+  runInSession,
+  sessionEndedError,
+} from "../../sandbox/session.ts";
+import type { NestedRun, SessionCall } from "../../sandbox/session.ts";
 import { inOrder } from "../versions/build-cache.ts";
 import type { Release } from "../versions/releases.ts";
 import {
@@ -152,7 +155,7 @@ import type { HostedApp, Runner } from "./host.ts";
 //   read again by `settledSchema`, and a platform error's code counts
 //   only when the host raised it in that call). The run module reads an
 //   error's `code` and `details` only where they are its own
-//   (isolate-envelope.ts), so nothing a module planted on
+//   (sandbox/isolate-envelope.ts), so nothing a module planted on
 //   `Object.prototype` as it loaded rides on a platform error. Measured
 //   on local workerd: no difference a typical call shows end to end (a
 //   query that reads and answers a list, a mutation, an `AppError`);
@@ -214,7 +217,7 @@ import type { HostedApp, Runner } from "./host.ts";
 //   depends on how RPC carries errors, and App code can't send core a
 //   value larger than any answer may be.
 //
-// On-prem each call runs in a sandbox session (sandbox-session.ts), on a
+// On-prem each call runs in a sandbox session (sandbox/session.ts), on a
 // process the supervisor keeps loaded for the release's key between its
 // calls (`releaseKeyOf`: the same name and content hash as the isolate
 // above), so what crosses between calls there is what crosses on
@@ -222,7 +225,7 @@ import type { HostedApp, Runner } from "./host.ts";
 // lands on it, and the process goes rather than serve another call once a
 // call on it crashed, passed a bound or was given up on, after so many
 // calls, once idle, or once it uses CPU time or memory while idle
-// (scripts/workerd-sandbox.ts). A child session (an App function a Code
+// (packages/sandbox). A child session (an App function a Code
 // Mode run calls) runs on a fresh process, and a function nested in a call
 // in an isolate of its own in its caller's process, as before.
 
@@ -236,7 +239,7 @@ const answerMaxLength = functionResultMaxBytes;
  * The isolate's main module: the SDK's runner, over the invocation's
  * channel, each channel call's settled answer turned back into a value or
  * an error, and the function's own answer or failure sent back as data,
- * with what the call wrote (isolate-envelope.ts). Everything in the
+ * with what the call wrote (sandbox/isolate-envelope.ts). Everything in the
  * isolate is untrusted, this module too: core checks all of it again.
  */
 const runMain = `import { hardenBuiltIns, runCall, jsonAnswer, stringify } from ${JSON.stringify(callModule)};
@@ -720,7 +723,7 @@ const isolateOf = async (
 
 /**
  * The key of the release whose isolate `isolateOf` names, for the on-prem
- * sandbox (sandbox-session.ts `release`): the digest of that name and
+ * sandbox (sandbox/session.ts `release`): the digest of that name and
  * content hash, so the supervisor keeps a process loaded for exactly the
  * isolate Cloudflare's Loader would keep warm, and no two Apps, kinds or
  * server codes share one.
@@ -827,7 +830,10 @@ const giveBackStart = (key: string): void => {
   load?.giveBack();
 };
 
-/** The purpose of the MAC a stand-in carries (derived-keys.ts): its key is core's alone, never an App isolate's. */
+/**
+ * The purpose of the MAC a stand-in carries (platform/derived-keys.ts): its key
+ * is core's alone, never an App isolate's.
+ */
 const standInPurpose = "grasp-os function isolate stand-in";
 
 /** What a stand-in's MAC is over: the isolate's name and content hash, and the generation it stands in at. */
@@ -1075,9 +1081,9 @@ const inLoader = async (
 /**
  * Runs `call` in a sandbox session on-prem, whose modules go with each
  * call: its packages' files stored on the sandbox host first, only those
- * it lacks (sandboxed.ts `storedOnHost`), and named in the call by their SHA-256.
- * What storing them threw is core's: a file gone or changed, or the
- * sandbox host refusing (`packageFilesFailure`).
+ * it lacks (sandbox/sandboxed.ts `storedOnHost`), and named in the call by
+ * their SHA-256. What storing them threw is core's: a file gone or changed, or
+ * the sandbox host refusing (`packageFilesFailure`).
  */
 const inSessionWithPackages = async (
   host: Fetcher,
@@ -1167,7 +1173,7 @@ const serverLogsOf = (given: unknown, method: string): ServerLog[] => {
  * release's verified modules and the SDK modules sealed with it (never
  * the SDK the host serves now) once, core's own modules beside them, with
  * no network and an empty env. On-prem it runs in a sandbox session
- * (sandbox-session.ts), its process killed past the CPU time Cloudflare's
+ * (sandbox/session.ts), its process killed past the CPU time Cloudflare's
  * runtime would give it.
  */
 export const releaseRunner =
@@ -1213,7 +1219,7 @@ export const releaseRunner =
     };
     const isolateChannel = new IsolateChannel(channel);
     // On-prem, in a sandbox session, where a busy loop costs only its own
-    // process (sandbox-session.ts); on Cloudflare, whose runtime ends it
+    // process (sandbox/session.ts); on Cloudflare, whose runtime ends it
     // at the CPU limit, in the build's Loader isolate.
     const host = sessionHost(env);
     const answered =

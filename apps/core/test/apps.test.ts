@@ -18,7 +18,7 @@ import { appKind, findApp } from "../src/apps/apps.ts";
 import { operationDetail } from "../src/apps/definition.ts";
 import { reviewDraft, reviewFiles } from "../src/apps/drafts/review.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { readStored } from "../src/versions.ts";
+import { readStored } from "../src/versions/versions.ts";
 import {
   appOf,
   definitionInput,
@@ -786,8 +786,7 @@ export const Route = createFileRoute("/archive")({ component: Page });
         "AGENTS.md": "# Secret plans\n",
       });
     });
-    // The App's own events but its draft's; indexing it into the Apps
-    // collection records its entry's (apps-collection.test.ts).
+    // The App's own events but its draft's.
     const events = recorded.filter(
       ({ action, target: on }) =>
         on?.type === "app" && !action.startsWith("draft.")

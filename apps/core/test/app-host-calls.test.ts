@@ -15,7 +15,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import { apiOf } from "./notes-client-app.ts";
 import {
   clientFor,
@@ -121,7 +121,7 @@ const listRequest = (opened: Awaited<ReturnType<typeof openedApp>>) =>
 
 /**
  * The sockets `userId`'s object holds for them now, a tab's connections
- * and a frame's apart (person-connections.ts).
+ * and a frame's apart (rpc/person-connections.ts).
  */
 const heldSockets = async (userId: string) =>
   await runInDurableObject(

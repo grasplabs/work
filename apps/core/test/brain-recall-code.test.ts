@@ -32,9 +32,8 @@ import { updateApp } from "../src/apps/settings.ts";
 import { setArchived } from "../src/apps/status.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
 import { resetAppData } from "../src/apps/versions/schema.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { teamsOf } from "../src/auth/identity.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import {
   entitiesCallFor,
   recallFor,
@@ -53,20 +52,24 @@ import {
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { uploadToBrain } from "../src/brain/uploads.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { permissionsOpenTo } from "../src/permissions-open.ts";
-import { requestPermission, revokePermission } from "../src/permissions.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { permissionsOpenTo } from "../src/permissions/open.ts";
+import {
+  requestPermission,
+  revokePermission,
+} from "../src/permissions/permissions.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   candidateRunFor,
   startCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import {
   chatOf,
   codeResults,

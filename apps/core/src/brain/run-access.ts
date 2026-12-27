@@ -15,7 +15,7 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { chunks, inList } from "../db/d1.ts";
-import { workflowRoleSql } from "../workflow-roles.ts";
+import { workflowRoleSql } from "../workflows/roles.ts";
 import { detailsRemoved } from "../workflows/run-retention.ts";
 
 // Threat model: what a workflow run handed a person's own Brain store

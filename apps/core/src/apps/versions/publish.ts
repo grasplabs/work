@@ -13,12 +13,14 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { checkedDraft, planBasisOf } from "../../agent-builds.ts";
-import type { DraftCheck } from "../../agent-builds.ts";
-import { auditedBatch, outboxedIfChanged } from "../../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../../audit/outbox.ts";
 import { appVersions } from "../../db/core/schema.ts";
-import type { PublishSteps } from "../../publish.ts";
-import { findVersion, isOutdated, readAppVersion } from "../../versions.ts";
+import type { PublishSteps } from "../../versions/publish.ts";
+import {
+  findVersion,
+  isOutdated,
+  readAppVersion,
+} from "../../versions/versions.ts";
 import {
   activateVersion,
   changeEntry,
@@ -38,6 +40,9 @@ import {
   functionIdsOf,
   refusalMessage,
 } from "../definition.ts";
+import { planBasisOf } from "../drafts/changes.ts";
+import { checkedDraft } from "../drafts/check.ts";
+import type { DraftCheck } from "../drafts/check.ts";
 import { draftRelease } from "../drafts/runs.ts";
 import type { DraftState } from "../drafts/store.ts";
 import { requireBoundFunctionsServed } from "../function-bindings.ts";
@@ -46,8 +51,8 @@ import { requireMigrationEvidence } from "./migration-run.ts";
 import { sealedEvidence, sealedPages, sealRelease } from "./releases.ts";
 import { requireAppTestsPass } from "./tests.ts";
 
-// Publishing an App (spec 8, 16, 22, GRA-1665): its steps of src/publish.ts's
-// publish (`appSteps`). Building a version seals its
+// Publishing an App (spec 8, 16, 22, GRA-1665): its steps of
+// versions/publish.ts's publish (`appSteps`). Building a version seals its
 // release, bound to the App's store (releases.ts), checks its
 // migrations passed on their fixtures, runs its App tests on fixture
 // stores (tests.ts), and marks it published (`buildRelease`);
@@ -91,12 +96,13 @@ import { requireAppTestsPass } from "./tests.ts";
 //   (`actingNow`), and by the statement that makes the version live, which
 //   holds only while they build the App (`stillEditableSql`).
 //   What an admin granted the App stays granted, whichever version runs;
-//   new access a version declares waits for an admin (permissions.ts).
+//   new access a version declares waits for an admin
+//   (permissions/permissions.ts).
 // - A store another App's data is in, or a second store of its own: no
 //   request names a store. Sealing binds the App's one store, keyed by the
-//   App (data-stores.ts, `appStoreFor`); a version whose release went is
-//   sealed again on that same store, or on its replacement once an admin
-//   deleted it.
+//   App (data-stores/data-stores.ts, `appStoreFor`); a version whose release
+//   went is sealed again on that same store, or on its replacement once an
+//   admin deleted it.
 
 /**
  * Builds, seals and tests `version` of `app` for `by`, then marks it
@@ -113,8 +119,8 @@ const buildRelease = async (
   // The exact code of a revoked version isn't published again.
   await requireVersionContentUnrevoked(env, app, version);
   const files = await versionFiles(env, app, version);
-  // Sealed on the App's one store (data-stores.ts `appStoreFor`, created
-  // the first time a version needs it).
+  // Sealed on the App's one store (data-stores/data-stores.ts `appStoreFor`,
+  // created the first time a version needs it).
   const { manifestHash } = await sealRelease(env, { app, version, by });
   requireMigrationEvidence((await sealedEvidence(env, app, version)) ?? []);
   await requireAppTestsPass(env, app, version, files);
@@ -282,7 +288,7 @@ const publishRefusals = async (
 };
 
 /**
- * How an App's draft is published (src/publish.ts): checked as
+ * How an App's draft is published (versions/publish.ts): checked as
  * a chat's agent's turn checks it (`checkedDraft`: its gate's verdict of
  * the exact revision published, looked up, with what the App's preview of
  * it ran into) and for what making it live would refuse
@@ -374,9 +380,10 @@ export const appSteps: PublishSteps = {
     }
     return live.liveLabel;
   },
-  // Its definition (versions.ts) or its release (releases.ts) stored
-  // in a format this release doesn't read: `version.outdated`. It no longer opens, and nothing but
-  // a new version of the same source makes it open again.
+  // Its definition (versions/versions.ts) or its release (releases.ts)
+  // stored in a format this release doesn't read: `version.outdated`. It no
+  // longer opens, and nothing but a new version of the same source makes it
+  // open again.
   outdated: async (env, id, version) => {
     const app = appIdSchema.parse(id);
     try {

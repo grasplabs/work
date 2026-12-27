@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { loadRelease } from "../src/apps/versions/releases.ts";
-import { personOf } from "../src/connections.ts";
-import { classesOn } from "../src/tool-classes.ts";
+import { personOf } from "../src/connections/person.ts";
+import { classesOn } from "../src/connections/tool-classes.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp, publishDefined } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";

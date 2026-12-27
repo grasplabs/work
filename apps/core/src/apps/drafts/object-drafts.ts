@@ -9,7 +9,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import type { Acting } from "../../auth/identity.ts";
 import { apps, auditOutbox, workflowResources } from "../../db/core/schema.ts";
-import { callObject } from "../../durable-objects.ts";
+import { callObject } from "../../platform/durable-objects.ts";
 import type {
   ChatWriter,
   DraftChange,
@@ -24,15 +24,16 @@ import type {
 } from "./store.ts";
 
 // Core's side of a draft kept in its subject's own object (store.ts;
-// a workflow's: draft-watch.ts): each call made once its caller's kind
-// let them in (a workflow's: workflow-editor.ts `workflowDrafted`), with
+// a workflow's: workflows/draft-object.ts): each call made once its caller's
+// kind let them in (a workflow's: workflows/editor.ts `workflowDrafted`), with
 // what is live of the subject as that check read it. Each call is made
 // again should a restart break it on its way (`callObject`), which a
 // change's key makes safe: there is no other place a draft is kept.
 
 /**
  * A subject's draft object, as core calls it (store.ts, behind each
- * kind's object: a workflow's draft-watch.ts, an App's preview.ts).
+ * kind's object: a workflow's workflows/draft-object.ts, an App's
+ * preview.ts).
  */
 export interface DraftObject {
   draft: (live: Live) => Promise<DraftMeta>;
@@ -72,7 +73,10 @@ export interface Drafted {
   object: () => DraftObject;
 }
 
-/** The kinds that publish (publish.ts `kinds`), by the row each keeps what is live in. */
+/**
+ * The kinds that publish (versions/publish.ts `kinds`), by the row each keeps
+ * what is live in.
+ */
 const liveRows = { app: apps, workflow: workflowResources } as const;
 
 /**

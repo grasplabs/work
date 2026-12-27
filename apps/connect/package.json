@@ -6,7 +6,7 @@
   "type": "module",
   "imports": {
     "#connectors": {
-      "types": "./src/connectors-bundle.d.ts",
+      "types": "./src/connectors/connectors-bundle.d.ts",
       "default": "./dist/connectors.js"
     }
   },

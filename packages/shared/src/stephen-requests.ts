@@ -9,7 +9,7 @@
 // question it was in Grasp's own wording (named only once five or more
 // people asked it), the tools he called and how each ended, and the thumb
 // the person gave. Core keeps one record per request (core's
-// stephen-requests.ts) and builds Stephen's week from them with
+// channels/stephen-report.ts) and builds Stephen's week from them with
 // `unansweredIn`: a question is named only once five or more people
 // asked it, and never anyone one by one. Everything here is pure.
 

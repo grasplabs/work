@@ -22,14 +22,14 @@ import {
 } from "@grasp-os/ui/components/radio-group";
 import { Text } from "@grasp-os/ui/components/text";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { ErrorText } from "@grasp-os/web/error-text";
+import { localeNames } from "@grasp-os/web/i18n";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
-import { ErrorText } from "../../web/src/error-text.tsx";
-import { localeNames } from "../../web/src/i18n.ts";
 import { Choice } from "./choice.tsx";
 import { enrollmentOf } from "./enrollment.ts";
 import type { Role } from "./enrollment.ts";

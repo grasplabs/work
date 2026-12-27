@@ -1,5 +1,5 @@
 import { brainOf } from "@grasp-os/brain/contract";
-import { chatFilePath } from "@grasp-os/shared/chat";
+import { chatFilePath } from "@grasp-os/shared/chat-files";
 import { guestRole } from "@grasp-os/shared/roles";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
@@ -13,7 +13,7 @@ import { addSource, eraseSource } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { captureGroupOf } from "../src/brain/origins.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   codeResults,
   codeStep,

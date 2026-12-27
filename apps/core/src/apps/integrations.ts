@@ -6,20 +6,20 @@ import type {
   AppIntegrationsApi,
 } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
-import { catalogEntryRefSchema } from "@grasp-os/shared/connect";
-import type { CatalogEntryRef } from "@grasp-os/shared/connect";
+import { catalogEntryRefSchema } from "@grasp-os/shared/connector-catalog";
+import type { CatalogEntryRef } from "@grasp-os/shared/connector-catalog";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
-import { connectionAccessOf } from "../connection-owners.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
+import { entryKey } from "../connections/hidden-connectors.ts";
+import { connectionAccessOf } from "../connections/owners.ts";
 import { appIntegrations, permissions } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { entryKey } from "../hidden-connectors.ts";
-import { CoreRpcTarget } from "../rpc-target.ts";
-import { withPerson } from "../session-check.ts";
-import type { SessionCheck } from "../session-check.ts";
+import { withPerson } from "../rpc/session-check.ts";
+import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import { stillBuiltBy } from "./access.ts";
 import { appFor, stillBuiltApp } from "./apps.ts";
 

@@ -68,26 +68,26 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed } from "../../audit-outbox.ts";
+import { auditedBatch, outboxed } from "../../audit/outbox.ts";
 import type { Acting } from "../../auth/identity.ts";
-import { sealedWorkflowBindings } from "../../bound-workflows.ts";
-import { appStoreFor, openStore } from "../../data-stores.ts";
+import { sealedWorkflowBindings } from "../../bindings/bound-workflows.ts";
+import { targetKindOf } from "../../bindings/resource-adapter.ts";
+import {
+  declarationHash,
+  declaredContract,
+} from "../../bindings/resource-declarations.ts";
+import { appStoreFor, openStore } from "../../data-stores/data-stores.ts";
+import { liveStoreSql } from "../../data-stores/deletion.ts";
 import {
   appReleaseStores,
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "../../db/core/schema.ts";
 import { isUniqueViolation, notNullFailed } from "../../db/d1.ts";
-import { keepRecent, readRecent } from "../../keep-recent.ts";
 import { forgetManifests } from "../../packages/build.ts";
 import { copyPackageFile, PackageFileGoneError } from "../../packages/files.ts";
-import { targetKindOf } from "../../resource-adapter.ts";
-import {
-  declarationHash,
-  declaredContract,
-} from "../../resource-declarations.ts";
-import { liveStoreSql } from "../../store-deletion.ts";
-import { readAppVersion, storedDefinition } from "../../versions.ts";
+import { keepRecent, readRecent } from "../../platform/keep-recent.ts";
+import { readAppVersion, storedDefinition } from "../../versions/versions.ts";
 import { appFor, versionFiles, versionTree } from "../apps.ts";
 import { pageModulesOf, withReferencesText } from "../drafts/references.ts";
 import {
@@ -167,7 +167,7 @@ import type { PackageReader, ServerPackage } from "./server-packages.ts";
 //   nothing references it (sealed-artifacts.ts).
 // - A release reaches a store it shouldn't: no App code, request or
 //   manifest field names a store. The seal binds its App's own store, the
-//   one `app_default_stores` keys by the App (data-stores.ts,
+//   one `app_default_stores` keys by the App (data-stores/data-stores.ts,
 //   `appStoreFor`), and records the binding apart from the manifest
 //   (`app_release_stores`), only while `app_default_stores` still names the
 //   store for the App and it is live; loading requires both to agree. A
@@ -262,9 +262,9 @@ export interface Release {
   /** The store it reads and writes, if it declares tables. */
   readonly store: DataStoreBinding | null;
   /**
-   * What its seal resolved of each workflow it declares (bound-workflows.ts),
-   * as its contracts seal it: what its references were generated with,
-   * whatever the App's bindings say now.
+   * What its seal resolved of each workflow it declares
+   * (bindings/bound-workflows.ts), as its contracts seal it: what its
+   * references were generated with, whatever the App's bindings say now.
    */
   readonly workflows: readonly WorkflowBindingExtras[];
 }
@@ -2064,7 +2064,7 @@ export const sealRelease = async (
           alias,
           kind,
           // A contract, by its key: what serves it is an approval's
-          // (resource-bindings.ts), never this row's.
+          // (bindings/resource-bindings.ts), never this row's.
           targetId: contractId,
           contractId,
           schemaHash: fingerprint,

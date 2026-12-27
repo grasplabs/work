@@ -255,17 +255,14 @@ const actorText = (
   switch (actor.type) {
     case "person":
     case "staff": {
-      return (
-        people.get(actor.userId) ?? i18n._(msg`Someone in the organization`)
-      );
+      return people.get(actor.userId) ?? i18n._(msg`Someone in the company`);
     }
     case "teammate": {
       return i18n._(msg`Soul`);
     }
     case "agent": {
       const person =
-        people.get(actor.onBehalfOf) ??
-        i18n._(msg`someone in the organization`);
+        people.get(actor.onBehalfOf) ?? i18n._(msg`someone in the company`);
       return i18n._(msg`Agent for ${person}`);
     }
     case "app": {

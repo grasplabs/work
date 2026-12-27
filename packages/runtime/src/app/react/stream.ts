@@ -1,19 +1,19 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-import { clientInternals } from "../client-core.ts";
+import { clientInternals } from "../client/client-core.ts";
 import type {
   CallArguments,
   GraspClient,
   StreamReference,
   SubmitOptions,
-} from "../client-core.ts";
-import { clientError, GraspError } from "../client-error.ts";
-import { referenceName } from "../function-references.ts";
+} from "../client/client-core.ts";
+import { clientError, GraspError } from "../client/client-error.ts";
+import { referenceName } from "../functions/function-references.ts";
 import type {
   ProgressOf,
   FunctionReturn,
   Streaming,
-} from "../function-references.ts";
+} from "../functions/function-references.ts";
 import { useClient } from "./provider.ts";
 
 /**

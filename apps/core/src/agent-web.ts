@@ -16,14 +16,14 @@ import {
   webQueryMaxLength,
   webUrlMaxLength,
 } from "@grasp-os/shared/capability";
-import {
-  webSourceExcerptMaxLength,
-  webSourceSchema,
-} from "@grasp-os/shared/chat";
-import type { WebSource } from "@grasp-os/shared/chat";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { goalOf } from "@grasp-os/shared/routines";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
+import {
+  webSourceExcerptMaxLength,
+  webSourceSchema,
+} from "@grasp-os/shared/web-sources";
+import type { WebSource } from "@grasp-os/shared/web-sources";
 import { z } from "zod";
 
 import {
@@ -40,12 +40,8 @@ import { ProfileEntry, questionKind } from "./chat-entries.ts";
 import type { ChatOwn, TurnRequest } from "./chat-harness.ts";
 import { resultLimits } from "./code-mode.ts";
 import { WebSearchDecided, webCheckpoint } from "./held-web-search.ts";
-import {
-  brainReadsAreCompanyWide,
-  untrustedBrainTextForWeb,
-  webRead,
-} from "./history-access.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import { brainReadsAreCompanyWide, webRead } from "./history-access.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 import {
   batchQueryGuard,
   connectedLabelsOf,
@@ -507,9 +503,7 @@ export const webFor = async (
             asked.length > 0 &&
             !held &&
             !groundedQueries(asked, latest) &&
-            (reads.readOutside() ||
-              reads.readAttachment() ||
-              reads.heldSources().some(untrustedBrainTextForWeb)) &&
+            reads.readUntrusted() &&
             !(await brainReadsAreCompanyWide(
               env,
               scope.personId,

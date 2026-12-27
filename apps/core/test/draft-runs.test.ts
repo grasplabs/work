@@ -11,8 +11,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { callDraftOn } from "../src/apps/drafts/runs.ts";
 import { buildCachePrefix } from "../src/apps/versions/build-cache.ts";
-import { keepThrowawayStore } from "../src/data-stores.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { keepThrowawayStore } from "../src/data-stores/data-stores.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { appOf, testApp, withFiles } from "./app-definitions.ts";
 import type { AppSpec, TestApp } from "./app-definitions.ts";
 import { mockIdp } from "./idp.ts";

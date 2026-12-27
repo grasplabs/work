@@ -11,9 +11,9 @@ import { inTeams } from "../src/channels/inert.ts";
 import { say } from "../src/channels/words.ts";
 import { piTablePrefix } from "../src/chat-entries.ts";
 import { heldOutcomes } from "../src/chat-held-calls.ts";
-import { workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   askIn,
   codeStep,

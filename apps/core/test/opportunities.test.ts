@@ -17,13 +17,14 @@ import {
   listOpportunities,
   restoreOpportunity,
   proposerOf,
-} from "../src/opportunities.ts";
+} from "../src/opportunities/opportunities.ts";
 import { publishApp } from "./app-definitions.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { intakesWith } from "./brain-intakes.ts";
 import { routinesReadAnew } from "./brain-routines.ts";
 import { consentCode } from "./connect-providers.ts";
+import { racingDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import {
   answering,
@@ -49,7 +50,6 @@ import {
 } from "./onboarding-team.ts";
 import type { Ids, Key } from "./onboarding-team.ts";
 import type { ProviderReply } from "./provider-streams.ts";
-import { racingDb } from "./racing-db.ts";
 import { seedResourceRun } from "./runs.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {

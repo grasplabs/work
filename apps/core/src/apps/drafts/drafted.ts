@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import type { Acting } from "../../auth/identity.ts";
 import { apps, appVersions } from "../../db/core/schema.ts";
-import { appPreview, callObject } from "../../durable-objects.ts";
+import { appPreview, callObject } from "../../platform/durable-objects.ts";
 import { appFor, editableApp } from "../apps.ts";
 import { stagesSoFar } from "../versions/build-stages.ts";
 import type { DraftWriter } from "./drafts.ts";

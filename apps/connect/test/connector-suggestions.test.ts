@@ -1,8 +1,8 @@
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { setConnectorSuggested } from "../src/connector-suggestions.ts";
+import { setConnectorSuggested } from "../src/connectors/connector-suggestions.ts";
 import { auditEvents, outcome, someone } from "./connect.ts";
 import { madeBeforeRelease } from "./connector-before-release.ts";
 import { linearMcpFake } from "./linear-mcp-fake.ts";
@@ -22,8 +22,8 @@ import {
 import { racingBatch } from "./racing-db.ts";
 
 // A server the company added by its URL, suggested to Grasp's catalog
-// (src/connector-suggestions.ts), end to end in workerd: what may reach
-// Grasp's admin, and only once an admin chose it. From its threat model:
+// (src/connectors/connector-suggestions.ts), end to end in workerd: what may
+// reach Grasp's admin, and only once an admin chose it. From its threat model:
 // someone who isn't an admin suggests one; a server inside the company's
 // network or at a host with no public domain, or one the catalog has,
 // reaches Grasp; more than the stored address, the name and the time

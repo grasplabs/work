@@ -1,5 +1,5 @@
 import type { Team, Tool } from "@grasp-os/shared/brain";
-import type { AppRequest } from "@grasp-os/shared/connect";
+import type { AppRequest } from "@grasp-os/shared/connections";
 
 import { beyond, plain } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";

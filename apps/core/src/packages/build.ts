@@ -38,10 +38,10 @@ import {
   writeCache,
 } from "../apps/versions/build-cache.ts";
 import type { CacheEnv } from "../apps/versions/build-cache.ts";
-import { auditedBatch, outboxed } from "../audit-outbox.ts";
-import type { OutboxEnv } from "../audit-outbox.ts";
+import { auditedBatch, outboxed } from "../audit/outbox.ts";
+import type { OutboxEnv } from "../audit/outbox.ts";
 import { packageTypes } from "../db/core/schema.ts";
-import { brokeOnTheWay, objectNamed } from "../durable-objects.ts";
+import { brokeOnTheWay, objectNamed } from "../platform/durable-objects.ts";
 import {
   approvedLock,
   auditMalware,
@@ -454,7 +454,7 @@ export const bundlePackages = async (
 
 /**
  * `bundlePackages` in App `app`'s object, wherever it is asked from: in
- * process within the object's own work (durable-objects.ts
+ * process within the object's own work (platform/durable-objects.ts
  * `objectNamed`), through its stub otherwise, so a build outlives a call
  * that ends first, and is asked once per change however many ask. An
  * object that resets or goes as it builds (`brokeOnTheWay`) is the

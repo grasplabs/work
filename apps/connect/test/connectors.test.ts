@@ -1,16 +1,24 @@
 import { isSuite } from "@grasp-os/runtime/connector";
-import { companyToolClasses, toolClassOf } from "@grasp-os/shared/connect";
+import { companyToolClasses } from "@grasp-os/shared/company-tool-classes";
+import { toolClassOf } from "@grasp-os/shared/tool-classes";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appRecords, nativeConnector } from "../src/bundled-connectors.ts";
+import {
+  appRecords,
+  nativeConnector,
+} from "../src/connectors/bundled-connectors.ts";
+import {
+  rightKey,
+  rightsFor,
+  rightsHeld,
+} from "../src/credentials/provider-rights.ts";
+import { providerFor } from "../src/credentials/providers.ts";
+import { accessTokenFor } from "../src/credentials/tokens.ts";
 import { connectionTokens } from "../src/db/schema.ts";
-import { rightKey, rightsFor, rightsHeld } from "../src/provider-rights.ts";
-import { providerFor } from "../src/providers.ts";
-import { accessTokenFor } from "../src/tokens.ts";
 import {
   agentFor,
   callAs,
@@ -692,9 +700,9 @@ describe("a native connector", () => {
   });
 
   // Each tool's class, from whom its manifest says it reaches, is the
-  // table core reads (apps/core/src/native-tool-classes.gen.ts, made from
-  // these manifests and reviewed as it changes); core refuses a call of a
-  // class that is off for its person (tool-classes.ts).
+  // table core reads (apps/core/src/connections/native-tool-classes.gen.ts,
+  // made from these manifests and reviewed as it changes); core refuses a call
+  // of a class that is off for its person (tool-classes.ts).
   it("of each suite asks its provider for rights of its own once a tool's class is on", () => {
     const suiteTools = suiteConfigs.flatMap((config) =>
       Object.entries(

@@ -25,12 +25,12 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
+import { routeMember } from "../audit/staff-audit.ts";
 import { actingNow, identify } from "../auth/identity.ts";
 import { apps, appVersions } from "../db/core/schema.ts";
-import { errorResponse } from "../errors.ts";
-import { routeMember } from "../staff-audit.ts";
-import { findVersion } from "../versions.ts";
+import { errorResponse } from "../http/errors.ts";
+import { findVersion } from "../versions/versions.ts";
 import {
   appFor,
   appKind,
@@ -139,7 +139,7 @@ export const setPicture = async (
   versionInput: unknown,
   image: unknown
 ): Promise<string> => {
-  // Whoever publishing lets in, as publish.ts asks.
+  // Whoever publishing lets in, as src/versions/publish.ts asks.
   const app = appIdSchema.parse(await appKind.editable(env, by, input));
   const { version } = await findVersion(env, app, versionInput);
   if (!(await isPublished(env, app, version))) {
@@ -321,7 +321,7 @@ export const appPictureResponse = async (
     return notFound();
   }
   // `nosniff` and a policy that runs nothing come with every answer on
-  // this path (security-headers.ts).
+  // this path (http/security-headers.ts).
   return new Response(kept.body, {
     headers: {
       "content-type": type,

@@ -7,10 +7,10 @@ import type { LogFields } from "@grasp-os/shared/log";
 
 import { appsOriginOf, isAppHost } from "./apps/pages/apps-origin.ts";
 import { signInConfig } from "./auth/config.ts";
-import { errorResponse } from "./errors.ts";
-import { frontendResponse, isFrontendFile } from "./frontend.ts";
-import { checkRouterSecret } from "./router-secret.ts";
-import { setSecurityHeaders } from "./security-headers.ts";
+import { errorResponse } from "./http/errors.ts";
+import { frontendResponse, isFrontendFile } from "./http/frontend.ts";
+import { checkRouterSecret } from "./http/router-secret.ts";
+import { setSecurityHeaders } from "./http/security-headers.ts";
 
 /** Grasp's own host name, where sign-in is configured. */
 const graspHostOf = (env: Env): string | undefined => {
@@ -21,7 +21,7 @@ const graspHostOf = (env: Env): string | undefined => {
 /**
  * Answers a request that has passed the router-secret check. The
  * frontend's page and built files, which every first load asks for by
- * the hundred, are answered here (frontend.ts); a browser's connection
+ * the hundred, are answered here (http/frontend.ts); a browser's connection
  * (`/rpc`) by its own code (rpc.ts); anything else by core's routes
  * (routes.ts). Each loads with the first request that needs it, as each
  * Durable Object's code does (index.ts). So a new isolate answers a static

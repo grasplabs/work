@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { revokeBinding } from "../src/binding-approvals.ts";
+import { revokeBinding } from "../src/bindings/approvals.ts";
 import { bindingApprovals } from "../src/db/core/schema.ts";
 import { mockIdp } from "./idp.ts";
 import {

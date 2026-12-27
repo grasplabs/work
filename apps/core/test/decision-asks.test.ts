@@ -10,20 +10,23 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { approveBinding } from "../src/binding-approvals.ts";
-import { pendingBindings, pendingBindingsOf } from "../src/binding-requests.ts";
-import { workflowAsks } from "../src/decision-asks.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
+import {
+  pendingBindings,
+  pendingBindingsOf,
+} from "../src/bindings/requests.ts";
+import { workflowAsks } from "../src/decisions/asks.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { racingDb } from "./apps.ts";
 import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { namedTeam, newTeam } from "./teams.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// Whom a workflow's live version asks to decide (decision-asks.ts), as an
+// Whom a workflow's live version asks to decide (decisions/asks.ts), as an
 // admin approving its decision is told, from its threat model: only those
 // its published definition names are told, never its draft's, nor anything
 // else of a step; only its builders and the admins are told; whether an

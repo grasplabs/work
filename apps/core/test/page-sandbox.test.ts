@@ -18,8 +18,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { withStages } from "../src/apps/versions/build-stages.ts";
 import type { StageFields } from "../src/apps/versions/build-stages.ts";
 import { buildPages } from "../src/apps/versions/builds.ts";
-import { sandbox } from "../src/sandbox.ts";
-import { callStub } from "../src/sandboxed.ts";
+import { sandbox } from "../src/sandbox/sandbox.ts";
+import { callStub } from "../src/sandbox/sandboxed.ts";
 import { probeModule } from "./isolate-probe.ts";
 
 /** A page with this code before its component. */

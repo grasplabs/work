@@ -1,7 +1,7 @@
 import {
   sandboxCallIdHeader,
   sandboxCpuHeader,
-} from "../src/sandbox-headers.ts";
+} from "../src/sandbox/headers.ts";
 
 // The test's own sandbox host: it takes a session and stops its call as
 // its supervisor would, keeping the verdict for core to ask

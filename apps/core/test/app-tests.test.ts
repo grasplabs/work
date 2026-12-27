@@ -17,8 +17,8 @@ import {
   discardFixtureStore,
   openFixtureStore,
   openStore,
-} from "../src/data-stores.ts";
-import { watchEnds } from "../src/socket-watchers.ts";
+} from "../src/data-stores/data-stores.ts";
+import { watchEnds } from "../src/rpc/socket-watchers.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";

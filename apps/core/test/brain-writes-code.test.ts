@@ -30,7 +30,7 @@ import {
   applyVersionSchema,
   resetAppData,
 } from "../src/apps/versions/schema.ts";
-import { uuidFromHash } from "../src/audit-outbox.ts";
+import { uuidFromHash } from "../src/audit/outbox.ts";
 import { appUsersReadBy, appWriteFor } from "../src/brain/app-write-gate.ts";
 import {
   codeCardAs,
@@ -39,9 +39,13 @@ import {
   memoriesAs,
   recallAs,
 } from "../src/brain/index.ts";
-import { deleteStore, liveStoreOf, openStore } from "../src/data-stores.ts";
-import { appHost, inJurisdiction } from "../src/durable-objects.ts";
-import { StoreHost } from "../src/store-host.ts";
+import {
+  deleteStore,
+  liveStoreOf,
+  openStore,
+} from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
+import { appHost, inJurisdiction } from "../src/platform/durable-objects.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import {
@@ -68,9 +72,9 @@ import {
   teamOf,
 } from "./brain-writing-app.ts";
 import type { App, Member } from "./brain-writing-app.ts";
+import { racingDb, steppedDb } from "./d1-faults.ts";
 import { insertAll } from "./notes-stores.ts";
 import { triggerFed } from "./outside-fed.ts";
-import { racingDb, steppedDb } from "./racing-db.ts";
 import { failure as failureOf, person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";

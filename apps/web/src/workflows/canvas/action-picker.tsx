@@ -55,7 +55,9 @@ import { integrationKey } from "../../connections/integrations.ts";
 import { ErrorText } from "../../error-text.tsx";
 import { failureText } from "../../error-words.ts";
 import { belowPhone } from "../../use-narrow.ts";
+import type { CallableMember } from "../insert-action.ts";
 import type { Soul } from "../souls.ts";
+import type { ActionChoice, FileAction } from "../step-bindings.ts";
 import {
   actionName,
   fileActions,
@@ -65,11 +67,6 @@ import {
   useActions,
 } from "../workflow-actions.ts";
 import type { ActionList, CallableApp, Searched } from "../workflow-actions.ts";
-import type {
-  ActionChoice,
-  CallableMember,
-  FileAction,
-} from "../workflow-edit.ts";
 import { stepAppOf } from "./step-app.tsx";
 import type { StepApp, StepCatalog } from "./step-app.tsx";
 import { groupOf, kindIconOf, Mark, toneOf } from "./step-mark.tsx";
@@ -82,7 +79,7 @@ import { humanized } from "./step-words.ts";
 // each opening its own actions, then the workflow's own steps, with one
 // group of them a press away however many apps come before it; a search
 // goes through every one of them at once. What a step may call is core's
-// one catalog (workflow-actions.ts), the same Grasp's chat reads. An app
+// one catalog (workflows/actions.ts), the same Grasp's chat reads. An app
 // that isn't connected says so and where to connect it, and what Grasp
 // can't check says that: neither adds a step that could never run. Each row
 // has the mark its step has on the canvas (step-mark.tsx), and one that

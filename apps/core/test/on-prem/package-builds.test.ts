@@ -10,7 +10,7 @@ import { appWith } from "../sealed-apps.ts";
 import { onPrem } from "./builds-harness.ts";
 
 // An App's approved packages on-prem: built by the package builder the
-// sandbox supervisor serves beside the sandbox (scripts/workerd-sandbox.ts),
+// sandbox supervisor serves beside the sandbox (packages/sandbox),
 // which answers its version and names it on each answer as the gateway
 // does on Cloudflare, so core keeps what it made the same way.
 

@@ -25,7 +25,7 @@ import { work } from "./db/chat/schema.ts";
 // - Erased with the chat (the object's `deleteAll`). It names a subject by
 //   its ID alone: whoever reads it is told the name, if at all, by what
 //   they may still see of it (the page, from the person's own lists;
-//   `turnCheck` and instruction-files.ts, on their role read then).
+//   `turnCheck` and skills/instruction-files.ts, on their role read then).
 // - Started empty: nothing is filled in from the checkpoints kept before.
 
 /** How many subjects a chat's work keeps: those it worked on last. */

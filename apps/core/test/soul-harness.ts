@@ -28,7 +28,7 @@ import {
   teachesNothing,
 } from "./teammate-review.ts";
 
-/** The mail and what goes with it (src/teammate-writing.ts), as JSON. */
+/** The mail and what goes with it (src/teammates/writing.ts), as JSON. */
 const inputSchema = z
   .string()
   .transform((text): unknown => JSON.parse(text))

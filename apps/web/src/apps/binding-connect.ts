@@ -6,12 +6,12 @@ import type {
   BindingSubject,
   DeclaredResource,
 } from "@grasp-os/shared/binding-approvals";
-import { urlConnectorIdSchema } from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import type {
   CatalogSource,
-  ListedConnection,
   OfferedCatalog,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-catalog";
+import { urlConnectorIdSchema } from "@grasp-os/shared/connectors";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
 import type {
   GrantReview,
@@ -31,7 +31,7 @@ import type { Session } from "../core.ts";
 // Resolving an app's declared connector and Brain bindings in one click:
 // parsing a generated connector contract into the catalog provider it
 // comes from and the exact tool names its actions need (matching connect's
-// contracts.ts and runtime/connector's manifest.ts), picking a safe
+// connectors/contracts.ts and runtime/connector's manifest.ts), picking a safe
 // binding name, and orchestrating request -> grant -> approve for admins
 // (or request alone for non-admin builders).
 

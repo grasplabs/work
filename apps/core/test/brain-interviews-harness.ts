@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { drainObjectOutbox } from "../src/audit-outbox.ts";
+import { drainObjectOutbox } from "../src/audit/outbox.ts";
 import {
   addSource,
   listSourcesAs,
@@ -14,10 +14,10 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import { settleOnboardingBrain } from "../src/onboarding/brain-bridge.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { createIdp } from "./fake-idp.ts";
 import { accountOf, answering, answeringWith } from "./interview-link.ts";
 import { objectIn } from "./loaded-object.ts";

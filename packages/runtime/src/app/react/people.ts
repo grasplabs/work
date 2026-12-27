@@ -1,4 +1,4 @@
-import type { GraspClient } from "../client-core.ts";
+import type { GraspClient } from "../client/client-core.ts";
 import { peopleDirectory, peopleReferences } from "../people.ts";
 import type { PeopleDirectory, User } from "../people.ts";
 import { useClient } from "./provider.ts";

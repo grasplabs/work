@@ -20,11 +20,11 @@ import { canonicalText } from "@grasp-os/shared/json";
 import { holdsKnownCredential } from "@grasp-os/shared/redact";
 import { workflowNamespace } from "@grasp-os/shared/workflow-resources";
 
-import { appendAuditEvent } from "../audit-outbox.ts";
+import { appendAuditEvent } from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
-import { readAppVersion } from "../versions.ts";
-import { liveWorkflow } from "../workflow-resources.ts";
-import { exportedWorkflowVersion } from "../workflow-versions.ts";
+import { readAppVersion } from "../versions/versions.ts";
+import { liveWorkflow } from "../workflows/resources.ts";
+import { exportedWorkflowVersion } from "../workflows/versions.ts";
 import { appFor, versionFiles, versionTree } from "./apps.ts";
 import { loadRelease } from "./versions/releases.ts";
 

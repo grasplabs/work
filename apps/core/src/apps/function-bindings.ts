@@ -8,7 +8,7 @@ import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { readAppVersion } from "../versions.ts";
+import { readAppVersion } from "../versions/versions.ts";
 import { findApp, releaseFunctionsOf } from "./apps.ts";
 import { loadRelease } from "./versions/releases.ts";
 import type { Release } from "./versions/releases.ts";
@@ -16,8 +16,8 @@ import type { Release } from "./versions/releases.ts";
 // The workflows bound to an App's functions (GRA-1663): each an
 // independent workflow's grant on one function, active or asked for
 // again, by the stable ID
-// the App's definition gives it (permissions.ts, an `app` object with its
-// `function`). What a workflow's run calls through it is
+// the App's definition gives it (permissions/permissions.ts, an `app` object
+// with its `function`). What a workflow's run calls through it is
 // workflows/app-calls.ts's; this keeps an App's publish from breaking it.
 //
 // Threat model, and how each is closed:
@@ -39,7 +39,7 @@ import type { Release } from "./versions/releases.ts";
 //   the function's code, which its builders may: the publish still
 //   compares what it takes and answers. Before the grant lands, the
 //   grant holds to the version of the App the admin reviewed
-//   (permissions.ts, `grantPermission`).
+//   (permissions/permissions.ts, `grantPermission`).
 // - A grant landing between that check and the switch: the statement
 //   that makes the version current holds only while every binding grant (`boundSql`)
 //   on the App's functions names one the version serves as checked
@@ -55,7 +55,7 @@ import type { Release } from "./versions/releases.ts";
 // - A grant requested before a version removed its function, granted
 //   after, or as another version is made current: the grant checks the
 //   function in the current version again, and lands only while the
-//   version the admin reviewed is still current (permissions.ts,
+//   version the admin reviewed is still current (permissions/permissions.ts,
 //   `grantPermission`); a run's call resolves the ID in the current
 //   release as it calls, and fails clearly
 //   (`workflow.app_function_unavailable`) when nothing serves it.
@@ -286,7 +286,7 @@ export const requireAppFunction = async (
 
 /**
  * The paths App `app`'s current version gives its functions, by ID: the
- * readable hint a permission on one of them carries (permissions-open.ts).
+ * readable hint a permission on one of them carries (permissions/open.ts).
  * None for an App with no current version, or one whose definition can't
  * be read.
  */

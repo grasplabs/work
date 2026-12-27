@@ -2,7 +2,7 @@ import {
   droppedEventsMetaKey,
   maxEventCursorBytes,
 } from "@grasp-os/runtime/connector";
-import type { EventListener } from "@grasp-os/shared/connect";
+import type { EventListener } from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env, exports } from "cloudflare:workers";
@@ -19,13 +19,10 @@ import {
 import { z } from "zod";
 
 import { connections } from "../src/db/schema.ts";
-import { pollTimeoutMs } from "../src/declared-events.ts";
-import {
-  failedLimit,
-  outboxMax,
-  pollIntervalMs,
-  primeMaxWaitMs,
-} from "../src/events.ts";
+import { pollTimeoutMs } from "../src/events/declared-events.ts";
+import { outboxMax } from "../src/events/event-outbox.ts";
+import { pollIntervalMs, primeMaxWaitMs } from "../src/events/event-polling.ts";
+import { failedLimit } from "../src/events/event-sources.ts";
 import {
   auditEvents,
   classesNow,
@@ -1437,8 +1434,8 @@ describe("events a connector declares", () => {
         first: [1, 60 * 60_000],
         failed: ["relay-cursor", failedLimit, 60 * 60_000],
         // Each says which, for the inbox to say what to do (core's
-        // connector-source-notices.ts): Grasp support switches a service
-        // on; only the company lifts its own block.
+        // workflows/connector-source-notices.ts): Grasp support switches a
+        // service on; only the company lifts its own block.
         recorded: [
           {
             action: "connection.events.failed",

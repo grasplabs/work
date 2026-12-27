@@ -1,8 +1,8 @@
-import type { ToolClassAudience } from "@grasp-os/shared/connect";
 import type {
   PlaceAudience,
   StephenReach,
 } from "@grasp-os/shared/stephen-reach";
+import type { ToolClassAudience } from "@grasp-os/shared/tool-classes";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
 import { Field, FieldContent, FieldLabel } from "@grasp-os/ui/components/field";
 import {

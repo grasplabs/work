@@ -14,11 +14,11 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedWhere } from "../audit-outbox.ts";
+import { auditedBatch, outboxedWhere } from "../audit/outbox.ts";
 import { brainTeamGroupSaves, brainTeamGroups } from "../db/core/schema.ts";
 import { insertWhere, value } from "../db/insert-where.ts";
-import { defaultModelOf, modelSettings, models } from "../models.ts";
-import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
+import { defaultModelOf, modelSettings, models } from "../models/models.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
 
 // The company's own groups of teams (GRA-1273): the brain's regions, the
 // prototype's `Workspace.teamGroups`. The kickoff's teams (GRA-528) carry
@@ -51,7 +51,7 @@ import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
 //   and as Grasp never moves a placed team, the model could never group
 //   them once a provider is connected.
 // - What a group may name: the brain's teams as an admin reads them
-//   (`brainTeams`, brain/rpc.ts), each in one group at most, so a group
+//   (`brainTeams`, brain/workspace.ts), each in one group at most, so a group
 //   never invents a team.
 // - What the model is given: the teams' names and the regions' names,
 //   nothing anyone said. Its answer is checked: a team it leaves out,

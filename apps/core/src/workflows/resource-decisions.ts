@@ -22,7 +22,6 @@ import {
   prepareDecision,
 } from "../decisions/decisions.ts";
 import type { DecisionOutcome, DecisionRun } from "../decisions/decisions.ts";
-import { sourceAudienceHolds } from "../workflow-source-access.ts";
 import {
   callDenied,
   callInvalid,
@@ -44,6 +43,7 @@ import {
   requireResourceRunEvidenceReadable,
   runEvidenceHolds,
 } from "./resource-reads.ts";
+import { sourceAudienceHolds } from "./source-access.ts";
 
 // The decisions a run of an independent workflow waits for: its
 // `grasp.decision` calls (platform specification 13.6), each on the

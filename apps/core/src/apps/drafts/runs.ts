@@ -18,15 +18,15 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { WriterRoles } from "@grasp-os/shared/stores";
 import { waitUntil } from "cloudflare:workers";
 
-import { throwawayStore } from "../../data-stores.ts";
-import type { OpenStore } from "../../data-stores.ts";
-import { appPreview, callObject } from "../../durable-objects.ts";
-import { keepRecent } from "../../keep-recent.ts";
-import type { SchemaIds } from "../../schema-changes.ts";
+import { throwawayStore } from "../../data-stores/data-stores.ts";
+import type { OpenStore } from "../../data-stores/data-stores.ts";
+import type { SchemaIds } from "../../data-stores/schema-changes.ts";
+import { appPreview, callObject } from "../../platform/durable-objects.ts";
+import { keepRecent } from "../../platform/keep-recent.ts";
 import {
   isWorkflowQueryPath,
   workflowQueryOf,
-} from "../../workflow-reference-queries.ts";
+} from "../../workflows/reference-queries.ts";
 import { memberFunctionRoles } from "../access.ts";
 import { editableApp } from "../apps.ts";
 import { testDataOf } from "../data.ts";

@@ -18,9 +18,8 @@ import {
 import { buildPages } from "../src/apps/versions/builds.ts";
 import { versionManifest } from "../src/apps/versions/releases.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import type { SourceRef } from "../src/brain/index.ts";
-import { startOfCompanyDay } from "../src/company-day.ts";
 import {
   answerDecision,
   confirmDecision,
@@ -31,22 +30,26 @@ import {
   waitingDecisions,
   withheldAskText,
 } from "../src/decisions/decisions.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainVersionRead } from "../src/history-access.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { startOfCompanyDay } from "../src/organization/company-day.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   publishCatalogContract,
   resolveCatalogKeys,
-} from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/workflows/catalog.ts";
 import {
   confirmPageDecision,
   decidePageRun,
   reviewPageDecision,
 } from "../src/workflows/page-decisions.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { withRespond } from "../src/workflows/run-waits.ts";
 import { workflowsToday } from "../src/workflows/today.ts";
 import { repairWakes } from "../src/workflows/wakes.ts";
@@ -626,7 +629,7 @@ const companySource = async (): Promise<SourceRef> => {
 /**
  * Pins version 1 of `source` to run `runId`, as a chat of `personId`'s
  * whose agent started the run had read it: a real chat with its agent,
- * pinned as a start from a chat pins what it read (workflow-starts.ts).
+ * pinned as a start from a chat pins what it read (workflows/starts.ts).
  */
 const startedFromChat = async (
   runId: string,

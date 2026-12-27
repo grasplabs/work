@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { reopenJitter } from "../src/upstream.ts";
+import { reopenJitter } from "../src/rpc/upstream.ts";
 import { definedWith, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp, pastAccessRecheck } from "./apps.ts";
@@ -142,7 +142,7 @@ describe("live queries", { timeout: 120_000 }, () => {
     expect(first).toBeUndefined();
   });
 
-  it("never lets a late answer of a read replace a newer push, followed or no longer", async () => {
+  it("never lets a late answer of a read replace a newer push, though nobody follows it any more", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     const counted = countingTransport(pageTransport(opened.frame));
@@ -155,7 +155,11 @@ describe("live queries", { timeout: 120_000 }, () => {
 
     // A read whose answer is held back while the note moves on.
     const open = counted.hold();
+    const before = counted.answers();
     const late = client.query(api.get, { id });
+    await eventually(() => {
+      expect(counted.answers()).toBe(before + 1);
+    });
     const other = clientFor(opened.frame).client;
     await other.mutation(api.update, {
       id,
@@ -170,9 +174,11 @@ describe("live queries", { timeout: 120_000 }, () => {
     note.stop();
     await scheduler.wait(0);
     open();
-    await late;
 
-    expect(note.now().value).toMatchObject({ title: "Second" });
+    expect({
+      late: await late,
+      shown: note.now().value,
+    }).toMatchObject({ late: { title: "First" }, shown: { title: "Second" } });
   });
 
   it("clears what a page shows once the person loses access, before anything more reaches it", async () => {
@@ -509,7 +515,7 @@ describe("live queries: what goes out, and when", { timeout: 180_000 }, () => {
   });
 
   it("shows a change saved while the store was reset once its socket opens again, and the next one live", async () => {
-    // The pause before core opens the socket again (upstream.ts), its
+    // The pause before core opens the socket again (rpc/upstream.ts), its
     // jitter's draw fixed at none: the test waits on no draw.
     const { draw } = reopenJitter;
     reopenJitter.draw = () => 0;
@@ -1319,7 +1325,7 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
       // A watch of the test's own, told of the same writes as the page's,
       // at once as it opens (it read nothing yet), then of each write. The
       // store tells every watch of a write in the one pass, as the write's
-      // transaction ends (store-watches.ts `tellStoreWatches`), so once
+      // transaction ends (data-stores/watches.ts `tellStoreWatches`), so once
       // this one has every telling, the page's watch was sent them too;
       // core's own socket is out of the test's reach.
       const told = await watchStore(store, storeId, opened.userId, {

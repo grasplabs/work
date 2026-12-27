@@ -4,19 +4,21 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import {
   chatSecretInputSchema,
   chatSecretRequestSchema,
-} from "@grasp-os/shared/chat";
-import type { ChatSecretInput } from "@grasp-os/shared/chat";
-import { canConnect, connectionErrors } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/chat-asks";
+import type { ChatSecretInput } from "@grasp-os/shared/chat-asks";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
 import { z } from "zod";
 
 import type { AgentScope } from "./agent-scope.ts";
 import { resultLimits } from "./code-mode.ts";
-import { catalogEntries, memberOf } from "./connections.ts";
+import { catalogEntries } from "./connections/offered.ts";
+import { memberOf } from "./connections/person.ts";
 import {
   classesOnIn,
   readToolClasses,
   withdrawReadsChangedSince,
-} from "./tool-classes.ts";
+} from "./connections/tool-classes.ts";
 
 // Never let model text choose a server, change the scope or designate a
 // credential as public. Only a catalog login's account is shown in clear.

@@ -24,7 +24,7 @@ import {
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "../src/db/core/schema.ts";
-import { readAppVersion } from "../src/versions.ts";
+import { readAppVersion } from "../src/versions/versions.ts";
 import { appOf, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { appFiles, approved, chart, mathsOf } from "./app-packages-harness.ts";
@@ -1128,7 +1128,7 @@ describe("server code a seal type-checks", { timeout: 120_000 }, () => {
     ],
     [
       "a path into the kit's packages, for its types",
-      'import type { runPage } from "../node_modules/@grasp-os/runtime/src/app/page-runtime.ts";\nexport type Reached = typeof runPage;\n',
+      'import type { runPage } from "../node_modules/@grasp-os/runtime/src/app/page/page-runtime.ts";\nexport type Reached = typeof runPage;\n',
     ],
     [
       "a module of the kit's pages, for its types",

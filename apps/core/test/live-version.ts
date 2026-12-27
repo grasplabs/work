@@ -5,7 +5,7 @@ import { env as testEnv } from "cloudflare:workers";
 
 import { appKind } from "../src/apps/apps.ts";
 import { appDraftedAt, draftOf } from "../src/apps/drafts/drafted.ts";
-import { kinds, publish, restoreVersion } from "../src/publish.ts";
+import { kinds, publish, restoreVersion } from "../src/versions/publish.ts";
 
 /**
  * Makes App `app`'s committed `version` the one live, for `by`, one of its
@@ -39,7 +39,7 @@ export const makeLive = async (
 
 /**
  * Version `version` of App `app` restored from History as its draft by
- * `by`, and published, as a builder goes back to it (publish.ts).
+ * `by`, and published, as a builder goes back to it (versions/publish.ts).
  */
 export const restoredAndPublished = async (
   env: Env,

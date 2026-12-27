@@ -1,11 +1,11 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { builtins, fingerprintOf, thisRelease } from "../src/builtins-start.ts";
 import {
   approvalContract,
   modelStepContract,
-} from "../src/release-contracts.ts";
+} from "../src/builtins/release-contracts.ts";
+import { builtins, fingerprintOf, thisRelease } from "../src/builtins/start.ts";
 import { confirmedAnswer } from "./decisions.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -33,12 +33,8 @@ import { fakeProviderFor } from "./model-provider.ts";
 // replay or past its schema, is workflow-calls' "asks the gateway once for
 // the task's structured output…" and "sends one request per model call…".
 // A workflow with a model task and a decision end to end is below, bound
-// to the general contracts every release ships (release-contracts.ts), as
-// a fresh deployment's builder or chat writes one. Only App workflows had the
-// rest, and they go with them: the sample App's invoice workflow, an App's
-// model resource whose declared bound a model can't give, and a version
-// made current with AI steps through anything but a text model it
-// declares.
+// to the general contracts every release ships (builtins/release-contracts.ts),
+// as a fresh deployment's builder or chat writes one.
 
 const idp = mockIdp();
 const { signedIn } = jsonWorkflowAppsOf(idp);

@@ -37,8 +37,8 @@ import type {
   Runner,
 } from "../src/apps/functions/host.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import { appMembers } from "../src/db/core/schema.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { published } from "./apps.ts";

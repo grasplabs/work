@@ -106,7 +106,7 @@ export const alarmHostOf = async (
   return {
     ask: askModel(env),
     // Which runs a skill's draft is drawn from, as core picks them for its
-    // person as it runs (skill-proposals.ts): the queue names none.
+    // person as it runs (skills/proposals.ts): the queue names none.
     proposalSources: async (subject) => {
       const runs = await proposalRuns(kind.person, subject);
       return runs.map((source) =>

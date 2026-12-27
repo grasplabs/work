@@ -1,10 +1,9 @@
+import type { ChatMessage, ChatPartial } from "@grasp-os/shared/chat";
 import type {
   ChatCode,
-  ChatMessage,
-  ChatPartial,
   ChatToolCall,
   ChatToolEvent,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-tools";
 
 // What Grasp is doing on a question it works on now, as the thread's
 // working line says it (grasplabs/prototype `lib/sign.ts`).

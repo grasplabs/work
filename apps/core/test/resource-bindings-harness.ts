@@ -10,13 +10,16 @@ import { drizzle } from "drizzle-orm/d1";
 import { appFor } from "../src/apps/apps.ts";
 import { callAppFunction } from "../src/apps/functions/functions.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import {
   bindingApprovals,
   permissions as permissionRows,
 } from "../src/db/core/schema.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { testApp } from "./app-definitions.ts";
 import type { AppSpec, TestApp, TestSource } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";

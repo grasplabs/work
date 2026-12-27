@@ -1,11 +1,11 @@
-import "../../web/src/styles.css";
-import "../../web/src/theme.js";
+import "@grasp-os/web/styles.css";
+import "@grasp-os/web/theme.js";
+import { UiWords } from "@grasp-os/web/frame/ui-words";
+import { startI18n } from "@grasp-os/web/i18n";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { createRoot } from "react-dom/client";
 
-import { UiWords } from "../../web/src/frame/ui-words.tsx";
-import { startI18n } from "../../web/src/i18n.ts";
 import { InterviewVisit, privateLinkOf } from "./interview.tsx";
 import { Pages } from "./pages.tsx";
 import { useAddress } from "./router.ts";

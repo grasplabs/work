@@ -1,5 +1,5 @@
-import { stripIgnorables } from "./chat.ts";
 import { recipientEmailSchema } from "./held-edits.ts";
+import { stripIgnorables } from "./visible-text.ts";
 
 // What a pasted message says of itself: who wrote it, where exactly one
 // address stands in it, and what it is about, from its subject line or its

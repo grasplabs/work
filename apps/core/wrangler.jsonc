@@ -1,7 +1,7 @@
 // Released, never deployed from here: CI builds it into every release, and
-// the admin deploys each client's core from it, creating the D1 databases
-// and R2 buckets below in the EU jurisdiction;
-// Durable Objects run in it through `jurisdiction("eu")` (src/durable-objects.ts),
+// the deployer deploys each client's core from it, creating the D1 databases
+// and R2 buckets below in the client's jurisdiction, the EU's unless it has
+// none. Durable Objects run in the same one (src/platform/durable-objects.ts),
 // workflow runs included: each is a Durable Object of its own.
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
@@ -44,7 +44,7 @@
   // Minified, core is less than half its size (23 MB to 11 MB): a faster
   // upload, a lighter deploy, and more room under Cloudflare's startup
   // limit. Class and function names stay (esbuild's keepNames), as core
-  // reads them at run time (src/staff-audit.ts), and so do its libraries;
+  // reads them at run time (src/audit/staff-audit.ts), and so do its libraries;
   // the on-prem smoke run fails a bundle that loses one. Its source map
   // goes up with it, so Cloudflare's logs show stack traces with real
   // files and functions.
@@ -85,21 +85,21 @@
   // loads only these from .dev.vars. ROUTER_SECRET is the one the router
   // sends on every request, which it derives from its key for this client
   // (@grasp-os/shared/router); while it rotates, core also accepts
-  // ROUTER_SECRET_PREVIOUS (optional, src/router-secret.ts).
+  // ROUTER_SECRET_PREVIOUS (optional, src/http/router-secret.ts).
   // BETTER_AUTH_SECRET signs session cookies
   // and encrypts sign-in state. CAPABILITY_SIGNING_KEY is shared with
   // connect: core signs the capability every call to connect carries.
   // ERASURE_KEY keys the hashes that keep erased people out
-  // (src/erased-people.ts): unlike the others it never rotates, so it is
+  // (src/auth/erased-people.ts): unlike the others it never rotates, so it is
   // set once, hosted by the deployer and on-prem by the install, and never
   // replaced.
   //
   // What the admin's calls are signed from, ADMIN_CALL_SECRET
-  // (src/console-signed.ts), is not listed here either: the admin gives it
+  // (src/http/console-signed.ts), is not listed here either: the admin gives it
   // on every client deploy, with ADMIN_CALL_SECRET_PREVIOUS while it
   // rotates. A core on its own premises has no admin and is set none: it
   // refuses every admin call. Locally, `vp run dev` gives it from
-  // .dev.vars as a `--var` (scripts/core-dev-vars.ts).
+  // .dev.vars as a `--var` (scripts/dev/core-dev-vars.ts).
   //
   // Sign-in is deployment config, not listed here: the `SIGN_IN` var
   // (src/auth/config.ts), which the admin sets. A Grasp-hosted core signs
@@ -113,17 +113,17 @@
   // Until an admin connects an AI provider, model calls fail as
   // `model.no_provider`.
   //
-  // So is `PLATFORM_CHANGE` (src/platform-updates.ts): who made this
+  // So is `PLATFORM_CHANGE` (src/builtins/platform-updates.ts): who made this
   // version, and what they changed, which core records in the audit log
   // once per version, the first time an isolate sees it.
   //
-  // And who the mail core sends is from, `MAIL_FROM` (src/mail.ts): a
+  // And who the mail core sends is from, `MAIL_FROM` (src/platform/mail.ts): a
   // name and an address on a sending domain, hosted the stage's one sender
   // the gateway sends from. Without it core sends no mail, and each mail
   // it means to send fails, saying why.
   //
   // And the one address the organization receives mail at, `MAIL_INBOX`
-  // (src/mail.ts, text): hosted, its client id at the stage's inbound mail
+  // (src/platform/mail.ts, text): hosted, its client id at the stage's inbound mail
   // domain (`acme@joingrasp.email`), which the router sorts its mail to it
   // by; on-prem, the address the install's own mail server hands core mail
   // for, signed, at /platform/mail (@grasp-os/shared/mail-ingress). Mail
@@ -135,7 +135,7 @@
   // `cloudflare` makes Code Mode's run record claim the CPU limit as
   // enforced. Not a var here, which local dev and tests read too: the admin
   // sets it on every client deploy (apps/deployer/src/deploy/core-config.ts). Plain workerd
-  // and on-prem say `workerd` (scripts/workerd-smoke-config.ts).
+  // and on-prem say `workerd` (scripts/workerd/workerd-smoke-config.ts).
   //
   // Local dev reads none of these from .dev.vars (Wrangler loads only the
   // required secrets and declared vars from it): pass them with
@@ -158,24 +158,24 @@
       // (src/apps/drafts/preview.ts).
       { "name": "APP_PREVIEWS", "class_name": "AppPreview" },
       // One object per workflow's draft, named by its subject: the draft
-      // and the pages that follow it (src/draft-watch.ts).
+      // and the pages that follow it (src/workflows/draft-object.ts).
       { "name": "DRAFT_WATCHES", "class_name": "DraftWatch" },
       { "name": "TEAMMATES", "class_name": "Teammate" },
       // One object per client connector's draft, named by its subject: the
-      // draft and the pages that follow it (src/connector-draft.ts).
+      // draft and the pages that follow it (src/connections/connector-draft.ts).
       { "name": "CONNECTOR_DRAFTS", "class_name": "ConnectorDraft" },
       { "name": "AUDIT_LOG", "class_name": "AuditLog" },
       // The one object that installs what ships with each release
-      // (src/builtins.ts).
+      // (src/builtins/builtins.ts).
       { "name": "BUILTINS", "class_name": "Builtins" },
-      // The client's maintenance clock also arms the workflow queues (src/clock.ts).
+      // The client's maintenance clock also arms the workflow queues (src/clock/clock.ts).
       { "name": "CLOCK", "class_name": "Clock" },
-      // Each workflow queue has its own alarm and D1 budget (src/workflow-clock.ts).
+      // Each workflow queue has its own alarm and D1 budget (src/clock/workflow-clock.ts).
       { "name": "WORKFLOW_CLOCKS", "class_name": "WorkflowClock" },
       // The onboarding's one store (src/onboarding/store.ts).
       { "name": "ONBOARDING", "class_name": "Onboarding" },
       // One object per business store, named by the store's ID
-      // (src/data-store.ts, src/data-stores.ts).
+      // (src/data-stores/data-store.ts, src/data-stores/data-stores.ts).
       { "name": "DATA_STORES", "class_name": "DataStore" },
       // One object per workflow run, App's and core's own alike: the
       // engine (src/workflows/engine.ts, run-object.ts). Its definition is
@@ -193,13 +193,13 @@
       { "name": "CHAT_SESSIONS", "class_name": "ChatSession" },
       // One object per person and chat app thread: the platform's
       // assistant answering them there, never a chat in Grasp
-      // (src/channel-conversation.ts).
+      // (src/channels/conversation.ts).
       { "name": "CHANNEL_CONVERSATIONS", "class_name": "ChannelConversation" },
       // The Brain's one store (@grasp-os/brain), reached only through
       // its contract (src/brain.ts).
       { "name": "BRAIN_STORE", "class_name": "BrainStore" },
       // Our own embedding model, run from MODEL_FILES (@grasp-os/embed):
-      // questions have an object of their own (src/embedder.ts).
+      // questions have an object of their own (src/models/embedder.ts).
       { "name": "EMBEDDER", "class_name": "Embedder" },
     ],
   },
@@ -215,7 +215,7 @@
     { "tag": "v9", "new_sqlite_classes": ["ChatState"] },
     { "tag": "v10", "new_sqlite_classes": ["ChatSession"] },
     // The model ledger, and its storage: spend is recorded after each
-    // response, in D1 (src/model-usage.ts).
+    // response, in D1 (src/models/usage.ts).
     { "tag": "v11", "deleted_classes": ["ModelLedger"] },
     { "tag": "v12", "new_sqlite_classes": ["BrainStore"] },
     { "tag": "v13", "new_sqlite_classes": ["Embedder"] },
@@ -242,7 +242,7 @@
       "jurisdiction": "eu",
     },
     // Audit events past retention, moved out of the AuditLog object as they
-    // were stored (src/audit-log.ts). Only core writes it.
+    // were stored (src/audit/log.ts). Only core writes it.
     {
       "binding": "AUDIT_ARCHIVE",
       "bucket_name": "grasp-os-audit-archive",
@@ -250,8 +250,8 @@
     },
     // The Brain's files: its original source files, one per content hash
     // under `sources/` (@grasp-os/brain's files.ts), and what its
-    // stores keep beside them. One bucket per deployment, private, in the
-    // EU; only core reads and writes it.
+    // stores keep beside them. One bucket per deployment, private;
+    // only core reads and writes it.
     {
       "binding": "BRAIN_OBJECTS",
       "bucket_name": "grasp-os-brain-objects",
@@ -267,23 +267,23 @@
       "jurisdiction": "eu",
     },
   ],
-  // Sends mail, through the mail outbox (src/mail-outbox.ts), from
+  // Sends mail, through the mail outbox (src/platform/mail-outbox.ts), from
   // `MAIL_FROM`. Hosted, the admin binds `EMAIL` to the gateway's `Mail`
   // entrypoint instead (apps/gateway). On-prem binds it to a service of its
   // own that takes the same message, or leaves it unbound, and core then
-  // sends nothing (src/mail.ts). Mail in comes to the organization's inbox
+  // sends nothing (src/platform/mail.ts). Mail in comes to the organization's inbox
   // (`MAIL_INBOX`, below): hosted, through the router's mail sorter, which
   // posts each message, signed, to core's raw-mail ingress
   // (src/mail-ingress.ts); on-prem, from whatever the install's mail
   // server posts there the same way.
   "send_email": [{ "name": "EMAIL" }],
   // The running version's ID, which core records once per version to
-  // audit platform updates (src/platform-updates.ts).
+  // audit platform updates (src/builtins/platform-updates.ts).
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   // `PACKAGE_BUILDER` builds an App's approved npm packages
   // (src/packages/builder.ts). Hosted, the admin binds it to the gateway's
   // `Builder`, its props naming the organization (apps/gateway); on-prem
-  // to the builder the sandbox supervisor serves (scripts/workerd-sandbox.ts).
+  // to the builder the sandbox supervisor serves (packages/sandbox).
   "services": [
     { "binding": "CONNECT", "service": "grasp-os-connect" },
     { "binding": "PACKAGE_BUILDER", "service": "grasp-package-builder" },

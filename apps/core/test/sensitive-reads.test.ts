@@ -33,8 +33,8 @@ import {
 import { signedInApi } from "./sign-in.ts";
 
 // Reads of a table its schema declares sensitive (core's
-// sensitive-reads.ts), from its threat model: every read App code makes
-// of one is recorded, once a call for each function and table however
+// data-stores/sensitive-reads.ts), from its threat model: every read App code
+// makes of one is recorded, once a call for each function and table however
 // many reads and records, with who read, through which function and how
 // many records; a read of any other table records nothing; a read that
 // answered none is recorded too; a live query's every push is; and App

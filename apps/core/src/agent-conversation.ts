@@ -10,17 +10,13 @@ import type {
   AuditEvent,
 } from "@grasp-os/shared/audit";
 import { createAuditEvent, delegateActorOf } from "@grasp-os/shared/audit";
-import type {
-  ChatChannel,
-  ChatHeldStep,
-  KeptChatMake,
-  ChatProvenance,
-  ChatStop,
-  ChatToolEvent,
-  ChatWork,
-} from "@grasp-os/shared/chat";
-import { withoutFileReferences } from "@grasp-os/shared/chat";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ChatProvenance, ChatStop, ChatWork } from "@grasp-os/shared/chat";
+import { withoutFileReferences } from "@grasp-os/shared/chat-files";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
+import type { KeptChatMake } from "@grasp-os/shared/chat-plans";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatRef } from "@grasp-os/shared/ids";
@@ -46,10 +42,9 @@ import type {
   CodeRunCall,
 } from "./agent-scope.ts";
 import type { CodeRunEnd, QuestionSubject } from "./agent.ts";
-import { drainObjectOutbox } from "./audit-outbox.ts";
+import { drainObjectOutbox } from "./audit/outbox.ts";
 import { memberRole } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
-import { doublingMs } from "./backoff.ts";
 import { eraseChat } from "./brain/origins.ts";
 import { heldWriteRefusal } from "./channels/stephen-rules.ts";
 import type { HeldWriteRefusal } from "./channels/stephen-rules.ts";
@@ -129,12 +124,9 @@ import type {
 import type { ChatState } from "./chat-updates.ts";
 import { ChatWorkRecord } from "./chat-work.ts";
 import { codeRuntime } from "./code-mode.ts";
-import type { OutsideRead } from "./code-mode.ts";
-import type { CodeRunStatus } from "./code-run-statuses.ts";
 import migrations from "./db/chat/migrations/migrations.js";
 import { auditOutbox } from "./db/chat/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
-import { DeliveryMarks } from "./delivery-marks.ts";
 import { dropHeldStarts, withdrawHeldStarts } from "./held-starts.ts";
 import { heldStateOf } from "./held-steps.ts";
 import {
@@ -143,15 +135,19 @@ import {
   withheldDetail,
 } from "./history-access.ts";
 import type { HistoryCache } from "./history-access.ts";
-import { allInOrder } from "./in-order.ts";
-import { models } from "./models.ts";
-import type { AdmittedSession } from "./models.ts";
+import { models } from "./models/models.ts";
+import type { AdmittedSession } from "./models/models.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { PendingWrite } from "./pending-write.ts";
 import type { PendingWriteRow } from "./pending-write.ts";
+import { doublingMs } from "./platform/backoff.ts";
+import type { CodeRunStatus } from "./platform/code-run-statuses.ts";
+import { DeliveryMarks } from "./platform/delivery-marks.ts";
+import { allInOrder } from "./platform/in-order.ts";
 import { privateReadEntry } from "./private-reads.ts";
+import type { OutsideRead } from "./run-result.ts";
 import { forgettingSettledCalls } from "./settled-calls.ts";
-import { soulsOf } from "./teammate-access.ts";
+import { soulsOf } from "./teammates/access.ts";
 import { recordTurn } from "./turn-records.ts";
 import type { ChatTurn } from "./turn-records.ts";
 
@@ -519,8 +515,8 @@ export class AgentConversation {
 
   /**
    * What the object delivers outside it, a mark a destination
-   * (delivery-marks.ts): its own audit's, and its surface's (the list, a
-   * chat app's posts).
+   * (platform/delivery-marks.ts): its own audit's, and its surface's (the list,
+   * a chat app's posts).
    */
   readonly marks: DeliveryMarks;
 
@@ -2366,7 +2362,7 @@ export class AgentConversation {
 
   /**
    * Whether the chat handed over something only its person may read, or
-   * what a run of it read from outside (`ChatCodeRuns.readOutside`): what
+   * what someone else may have written (`ChatCodeRuns.readUntrusted`): what
    * its agent then writes where others read waits for its person
    * (private-reads.ts `mustConfirmForOthers`).
    */
@@ -2374,7 +2370,7 @@ export class AgentConversation {
     const facts = await this.factsOrNone();
     return facts === undefined
       ? undefined
-      : facts.privateRead || this.runs.readOutside();
+      : facts.privateRead || this.runs.readUntrusted();
   }
 
   /**
@@ -2764,7 +2760,7 @@ export class AgentConversation {
    * then sets up the turn a restart cut short and resumes it, before any
    * call reaches pi (each waits on this open, `#harness`). The setup is
    * after the block, as admitting the turn's model reads core's database
-   * and the gateway's routes (models.ts): slow work the block would hold
+   * and the gateway's routes (models/models.ts): slow work the block would hold
    * every call to this object behind, and reset it past 30 s. A failure in the block is handed out of it, never
    * thrown in it, which would reset the object and lose what it wrote: the
    * count of failed opens, which the alarm backs off by (`#retry`), and
@@ -3187,7 +3183,7 @@ export class AgentConversation {
    * waiting: `ended` hears how it ended, or what stopped it after pi had
    * its question. How a chat
    * and a chat app conversation both take a question (chat-session.ts
-   * `send`, channel-conversation.ts `receive`).
+   * `send`, channels/conversation.ts `receive`).
    */
   async ask(
     chat: TurnChat,

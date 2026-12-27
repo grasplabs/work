@@ -7,7 +7,7 @@ import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { errorReportsPerMinute } from "../src/error-reports.ts";
+import { errorReportsPerMinute } from "../src/http/error-reports.ts";
 import { logsOf } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant, clientOrigin } from "./sign-in-config.ts";

@@ -10,7 +10,7 @@ import { z } from "zod";
 import { findApp } from "../src/apps/apps.ts";
 import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import { loadRelease } from "../src/apps/versions/releases.ts";
-import { callMaxNested } from "../src/call-limits.ts";
+import { callMaxNested } from "../src/sandbox/call-limits.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";

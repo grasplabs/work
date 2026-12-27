@@ -1,4 +1,4 @@
-import { isOneEmoji } from "@grasp-os/shared/chat";
+import { isOneEmoji } from "@grasp-os/shared/visible-text";
 import { describe, expect, it } from "vite-plus/test";
 
 import { emojiIn } from "./emoji-data.ts";

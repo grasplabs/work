@@ -41,7 +41,7 @@ import { useCoreAction } from "../use-core-action.ts";
 import { useHeldDialog } from "./held-dialog.ts";
 import { SectionCard } from "./section-card.tsx";
 
-// What a workflow keeps between its runs (core's workflow-state.ts): each
+// What a workflow keeps between its runs (core's workflows/state.ts): each
 // key with its value, the run that set it last and when, for its builders
 // and the organization's admins, as its runs' results are. A key whose run
 // read what may no longer be read is withheld, its value never served.

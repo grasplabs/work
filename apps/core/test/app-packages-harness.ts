@@ -18,7 +18,6 @@ import {
   compiledPreview,
   sweepBuilds,
 } from "../src/apps/versions/builds.ts";
-import { appPreview } from "../src/durable-objects.ts";
 import { appPackageModules } from "../src/packages/build.ts";
 import {
   packageFileKey,
@@ -27,6 +26,7 @@ import {
 } from "../src/packages/files.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
+import { appPreview } from "../src/platform/durable-objects.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { previewsNoBuildReaches } from "./app-preview-harness.ts";

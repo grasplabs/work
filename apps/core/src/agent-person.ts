@@ -6,8 +6,8 @@ import { auditedCall, chatAuthority, requireOpenRun } from "./agent-scope.ts";
 import type { AgentCall, AgentScope, CallOutcome } from "./agent-scope.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
-import { forSandbox } from "./bindings.ts";
-import { grantedPermissions } from "./permissions.ts";
+import { forSandbox } from "./bindings/bindings.ts";
+import { grantedPermissions } from "./permissions/permissions.ts";
 
 // Calls of a chat's code that go through the functions of the person's own
 // session (reading Apps and workflows, building Apps and workflows): as the

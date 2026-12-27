@@ -1,7 +1,7 @@
 import { onTestFinished } from "vite-plus/test";
 
-import type { DataStore } from "../src/data-store.ts";
-import { storeToldSchema, storeWatchUrl } from "../src/store-watches.ts";
+import type { DataStore } from "../src/data-stores/data-store.ts";
+import { storeToldSchema, storeWatchUrl } from "../src/data-stores/watches.ts";
 
 /**
  * A live query's socket to a store, opened as core's Worker opens one

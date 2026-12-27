@@ -25,16 +25,19 @@ import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 
-import { outboxedWhere } from "../audit-outbox.ts";
+import { outboxedWhere } from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
-import { boundWorkflowsOf, versionEventContract } from "../bound-workflows.ts";
-import type { VersionEventContract } from "../bound-workflows.ts";
+import {
+  boundWorkflowsOf,
+  versionEventContract,
+} from "../bindings/bound-workflows.ts";
+import type { VersionEventContract } from "../bindings/bound-workflows.ts";
 import { apps, appWorkflowBindings } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { appHost } from "../durable-objects.ts";
-import { liveWorkflow, requireWorkflowRole } from "../workflow-resources.ts";
-import { startWorkflow } from "../workflow-starts.ts";
-import type { StartingAgent, StartOptions } from "../workflow-starts.ts";
+import { appHost } from "../platform/durable-objects.ts";
+import { liveWorkflow, requireWorkflowRole } from "../workflows/resources.ts";
+import { startWorkflow } from "../workflows/starts.ts";
+import type { StartingAgent, StartOptions } from "../workflows/starts.ts";
 import { appFor } from "./apps.ts";
 import type { Release } from "./versions/releases.ts";
 
@@ -44,7 +47,7 @@ import type { Release } from "./versions/releases.ts";
 // follows it; a run keeps the version it started on). The App never
 // owns the workflow nor gains its grants. A binding is part of the App's
 // version: a builder binds a workflow in the App's draft (`bindWorkflow`,
-// agent-builds.ts), which declares what the App relies on of it and
+// apps/drafts/changes.ts), which declares what the App relies on of it and
 // records the workflow in its binding in the draft's definition
 // (`bindings.workflows.<alias>.workflow`),
 // and publishing the draft binds it, in the batch that makes the version
@@ -54,7 +57,7 @@ import type { Release } from "./versions/releases.ts";
 //
 // - Grouping or binding as a grant: a binding names a workflow and
 //   nothing more. Starting through it still takes the App's own `start`
-//   permission on the workflow, granted by an admin (workflow-starts.ts).
+//   permission on the workflow, granted by an admin (workflows/starts.ts).
 // - Binding a workflow you can't use: only someone who builds the App and
 //   has a role in the workflow binds it in the draft, once it has a live
 //   version; anyone else is told the workflow doesn't exist. A definition
@@ -69,7 +72,7 @@ import type { Release } from "./versions/releases.ts";
 //   keeps what the App's live version declares of its workflow
 //   (`contract`), set as each App version is made current. A workflow
 //   version goes live only if it gives everything each binding keeps
-//   (`requireBoundAppsDeclare`, workflow-publish.ts), whatever else it
+//   (`requireBoundAppsDeclare`, workflows/publish.ts), whatever else it
 //   has, read from the bindings alone: an App whose release can't load
 //   (revoked, or a dependency revoked) holds no workflow back. An App
 //   version is made current only if the live version of each workflow it
@@ -92,7 +95,7 @@ import type { Release } from "./versions/releases.ts";
 // - A binding removed under a start: the start's admitting statement
 //   requires the binding still active, as it requires the grant.
 // - Deleting a workflow an App relies on: an active binding whose App
-//   holds `start` on it keeps it from being deleted (workflow-deletion.ts),
+//   holds `start` on it keeps it from being deleted (workflows/deletion.ts),
 //   until the App's builders publish a version that doesn't bind it. One
 //   whose App can't start it holds nothing, so no builder of some App
 //   keeps a workflow alive by binding it.
@@ -144,7 +147,7 @@ const bindableWorkflow = async (
  * The events, listen tasks and decisions the live version of workflow
  * `id` has, for `by`, who may bind it (`bindableWorkflow`), and the
  * workflow: what a draft declares and records when they bind it there
- * (`bindWorkflow`, agent-builds.ts).
+ * (`bindWorkflow`, apps/drafts/changes.ts).
  */
 export const bindableContract = async (
   env: Env,
@@ -218,7 +221,7 @@ const declaredContract = (declared: DeclaredWorkflow): string | null => {
  * aside: what it has besides is no App's concern. A binding follows its workflow's
  * live version, so a version that drops what an App's pages name never
  * goes live, refused naming each such App and what it uses
- * (`workflow.app_binding_contract_changed`; workflow-publish.ts). Read
+ * (`workflow.app_binding_contract_changed`; workflows/publish.ts). Read
  * from the bindings alone, never an App's release. Answers what the
  * batch making the version live requires still holds, as SQL: the same
  * bindings constraining it, each keeping the contract read, so an App
@@ -795,7 +798,7 @@ export const startAppBinding = async (
  * as SQL, whichever of its versions a run is of: a binding follows the
  * workflow's live version, and a run keeps the one it started on. What a
  * page's run, and a run a mutation sends an event, are read through
- * (apps/pages/workflows.ts, workflow-event-sends.ts).
+ * (apps/pages/workflows.ts, workflows/event-sends.ts).
  */
 export const bindingNamesSql = (
   app: AppId,

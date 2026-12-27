@@ -5,18 +5,19 @@ import {
   personWatcherSchema,
   sendFrame,
   watchersOf,
-} from "../socket-watchers.ts";
+} from "../rpc/socket-watchers.ts";
 
 // The connections that follow an App's live queries, as its host object
 // (app.ts) knows them: each connection of a person's that follows a query
 // of the App (apps/pages/query-subscriptions.ts) holds a socket core's Worker
-// opened to the host (upstream.ts), which hibernates with it
-// (socket-watchers.ts), so an App with pages open and nothing happening costs
-// nothing. The host tells each, over its socket, when their role in the App may
-// have dropped (a revocation: access-revocations.ts), when another of its
-// versions was made current, and when its runs or their decisions changed
-// (run-changes.ts); the connection looks again as its person, and nothing
-// of the App goes with a telling. Threat model, and how each is closed:
+// opened to the host (rpc/upstream.ts), which hibernates with it
+// (rpc/socket-watchers.ts), so an App with pages open and nothing happening
+// costs nothing. The host tells each, over its socket, when their role in the
+// App may have dropped (a revocation: permissions/access-revocations.ts), when
+// another of its versions was made current, and when its runs or their
+// decisions changed (run-changes.ts); the connection looks again as its person,
+// and nothing of the App goes with a telling. Threat model, and how each is
+// closed:
 //
 // - A telling missed while a socket was down (the host reset, a deploy):
 //   core opens the socket again and makes up for every kind of telling as

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { connectorContractIdSchema } from "./connect.ts";
+import { connectorContractIdSchema } from "./connector-contracts.ts";
 import { decidersSchema, decisionLimits } from "./decisions.ts";
 import { defineErrorFamily } from "./errors.ts";
 import { resourceAliasPattern } from "./function-limits.ts";
@@ -66,7 +66,7 @@ export const bindingTargetSchema = z.discriminatedUnion("kind", [
   }),
   // An event binding, and for one whose contract takes types from a
   // webhook source, the event source whose events reach it (core's
-  // event-sources.ts): only that one's, only as those types. For one
+  // workflows/event-sources.ts): only that one's, only as those types. For one
   // whose contract takes a connection's own events, the workflow's own
   // grant to read the connection, on the part of it whose events reach
   // it (core's workflows/event-waits.ts). At most one of the two.
@@ -83,7 +83,8 @@ export const bindingTargetSchema = z.discriminatedUnion("kind", [
     ),
   // The Brain, read only: an App's actions and a workflow's runs recall
   // what everyone in the company may read, besides the teams the
-  // permission names for an App (core's resource-brain.ts, brain/code-recall.ts).
+  // permission names for an App (core's bindings/resource-brain.ts,
+  // brain/code-recall.ts).
   z.strictObject({
     kind: z.literal("brain"),
     permissionId: identifierSchema,

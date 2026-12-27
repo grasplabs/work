@@ -1375,7 +1375,7 @@ test("a page's workers and WebAssembly run under the App's own origin, or none, 
   };
   const expected = {
     // None from `data:`, whose opaque origin WebKit gives every App's
-    // frame one Cache Storage for (core's security-headers.ts): its
+    // frame one Cache Storage for (core's http/security-headers.ts): its
     // address passes no Trusted Types policy (core's apps/pages/frame.ts).
     started: {
       classicData: "refused",

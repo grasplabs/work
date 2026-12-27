@@ -88,7 +88,7 @@ export interface ModuleRecord {
  * How much of a build was done now and how much reused: counts, as the
  * compiler's isolate can't time its own work (a Worker's clock stands
  * still while it computes). Core times what it can: putting the build
- * together from what it kept, and the compiler's run (apps/versions/builds.ts).
+ * together from what it kept, and the compiler's run (builds.ts).
  */
 export interface BuildMetrics {
   /** Modules transformed now, and reused. */

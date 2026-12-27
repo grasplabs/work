@@ -4,13 +4,13 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { sweptBoth, sweptNothing } from "../../cleanup.ts";
-import type { Swept } from "../../cleanup.ts";
+import { sweptBoth, sweptNothing } from "../../clock/cleanup.ts";
+import type { Swept } from "../../clock/cleanup.ts";
 import { sdkArtifactRefs, sdkArtifacts } from "../../db/core/schema.ts";
 import { inList } from "../../db/d1.ts";
 
 // The artifacts seals name: an App release's (releases.ts) and a
-// JSON workflow build's (workflow-builds.ts), content-addressed and
+// JSON workflow build's (workflows/builds.ts), content-addressed and
 // shared, collected once nothing references them. The standard scheme, a
 // generation per artifact: each artifact is a row (`sdk_artifacts`), one
 // live row per SHA-256, with a random generation made as the row is, and

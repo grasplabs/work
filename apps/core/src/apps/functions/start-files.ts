@@ -6,9 +6,9 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { drizzle } from "drizzle-orm/d1";
 
-import { outboxedWhere } from "../../audit-outbox.ts";
+import { outboxedWhere } from "../../audit/outbox.ts";
 import { memberOf } from "../../auth/identity.ts";
-import { storeFiles } from "../../data-stores.ts";
+import { storeFiles } from "../../data-stores/data-stores.ts";
 import type { StartFiles } from "../../workflows/start-files.ts";
 import { functionRoles } from "../access.ts";
 import type { Release } from "../versions/releases.ts";

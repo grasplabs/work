@@ -45,7 +45,7 @@ import { WriterNotes, WrittenBy } from "./home-writer.tsx";
 // address isn't whole, a gap in [brackets] is left or nothing is written
 // yet; what Grasp could do beside it in another app is shown with exactly
 // what it would send, one button each. Core checks all of it again (core's
-// home-send.ts).
+// home/send.ts).
 
 const styles = stylex.create({
   // What follows the reply stands on the card's edge, a step apart.

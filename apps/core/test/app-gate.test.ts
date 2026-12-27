@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
 import type { GateAnswer } from "../src/apps/drafts/gate.ts";
-import { appPreview } from "../src/durable-objects.ts";
+import { appPreview } from "../src/platform/durable-objects.ts";
 import { buildingApisIn, chatOf, says, setObjectEnv } from "./agent-chat.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";

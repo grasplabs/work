@@ -7,11 +7,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { DraftFollowers } from "../src/apps/drafts/followers.ts";
-import { appPreview, workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { appPreview, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { sessionEndedCloseCode, sessionExpiredCloseCode } from "../src/rpc.ts";
-import { sessionRecheckMs } from "../src/session-check.ts";
-import { reopenJitter } from "../src/upstream.ts";
+import { sessionRecheckMs } from "../src/rpc/session-check.ts";
+import { reopenJitter } from "../src/rpc/upstream.ts";
 import { newTeam } from "./admin-teams.ts";
 import { heldClock } from "./held-clock.ts";
 import { mockIdp } from "./idp.ts";
@@ -32,10 +32,10 @@ import {
 import { startedChat } from "./started-chats.ts";
 
 // What an open connection does as an admin changes who someone is: it
-// hears it from the person's object (person-connections.ts), told by the
-// change (identity-changes.ts), and reads its session at once. Each test
+// hears it from the person's object (rpc/person-connections.ts), told by the
+// change (rpc/identity-changes.ts), and reads its session at once. Each test
 // holds the clock still, so nothing here is found by a reading running out
-// (session-check.ts `sessionRecheckMs`): a removed person's idle tab
+// (rpc/session-check.ts `sessionRecheckMs`): a removed person's idle tab
 // closes, and a changed role or team answers from the next call. Starts
 // from the ways it can fail: a removal, a role or team taken away, a guest
 // removed, each reaching a tab that is open and idle, or one still

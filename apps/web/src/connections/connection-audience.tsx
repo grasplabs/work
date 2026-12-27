@@ -1,9 +1,9 @@
 import type {
   ConnectionAudience,
   ConnectionAudienceSetting,
-  ListedConnection,
-} from "@grasp-os/shared/connect";
-import { connectionErrors } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connection-audience";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,
@@ -42,9 +42,9 @@ import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
 import { failureText } from "../error-words.ts";
 import { InfoTip } from "../frame/info-tip.tsx";
+import { RowAlert } from "../settings/section.tsx";
 import { useCore } from "../use-core.ts";
 import { useTabShown } from "../use-tab-shown.ts";
-import { RowAlert } from "./app/rows.tsx";
 import { SyncPlaces } from "./sync-places.tsx";
 import { useReadsAllowed } from "./tool-choice-reads.ts";
 import type { PageChoices } from "./tool-choice-reads.ts";
@@ -54,10 +54,10 @@ import { useChange } from "./use-change.ts";
 // one team, everyone or nobody, who may use it in chats and Apps (and the
 // workflows an App reaches) and read in the Brain what came from it, and erasing what the
 // Brain kept of it. Core decides who may change it and checks every choice
-// (connection-audiences.ts, shared-reads.ts); the card only asks. Opening
-// it or widening it is confirmed first, in a whole sentence that says what
-// was kept before is shown too; back to nobody closes it and keeps what
-// was kept, so it needs none. Erasing is for good.
+// (connections/audiences.ts, connections/captures/shared-reads.ts); the card
+// only asks. Opening it or widening it is confirmed first, in a whole sentence
+// that says what was kept before is shown too; back to nobody closes it and
+// keeps what was kept, so it needs none. Erasing is for good.
 // Beside it, which of the connection's shared drives or libraries Grasp
 // may copy into the Brain (sync-places.tsx): what comes in, and who may
 // read it, are decided in one place.

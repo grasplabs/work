@@ -13,7 +13,7 @@ import guides from "#agent-docs";
 
 import { fileLines } from "./agent-builds.ts";
 import { resultLimits } from "./code-mode.ts";
-import { docsPath } from "./security-headers.ts";
+import { docsPath } from "./http/security-headers.ts";
 
 // What the chat's agent knows of building with Grasp: the SDK docs
 // (apps/docs) of the release its deployment runs, as people read them at
@@ -28,9 +28,9 @@ import { docsPath } from "./security-headers.ts";
 // of thousands of tokens, which a question about one's mail shouldn't wait
 // on. Each is the same text for every chat that gets it
 // (build-agent-docs.ts embeds them at build time), which the gateway
-// caches apart (prompt-cache.ts). The rest, the API reference above all,
+// caches apart (models/prompt-cache.ts). The rest, the API reference above all,
 // the agent finds with `searchDocs` and reads with `readDocs`, from the
-// release's own docs among core's static files, the files docs.ts serves:
+// release's own docs among core's static files, the files http/docs.ts serves:
 // a page's Markdown is read at each call, the list of pages and its index
 // once an isolate (`docsPages`).
 

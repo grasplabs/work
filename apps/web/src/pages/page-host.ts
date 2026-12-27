@@ -1,5 +1,4 @@
 import type { LinkDecision } from "@grasp-os/shared/app-links";
-import type { PreviewAt } from "@grasp-os/shared/chat";
 import { decisionErrors } from "@grasp-os/shared/decisions";
 import { authErrors } from "@grasp-os/shared/errors";
 import { outOfForce } from "@grasp-os/shared/in-force";
@@ -10,6 +9,7 @@ import type {
   PageDelivery,
   PreviewStart,
 } from "@grasp-os/shared/pages";
+import type { PreviewAt } from "@grasp-os/shared/previews";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { reconnectDelay, wait as pauseFor } from "../core.ts";
@@ -39,7 +39,7 @@ import type { FrameLink } from "./tab-link.ts";
 // the page, and which runs that build's modules and nothing else. The frame
 // reaches its App itself, at that address, as the person its cookie names: its
 // calls, live queries, streams, files and problems never pass through the page
-// (runtime/src/app/frame-link.ts). The page hands it a Cap'n Web bridge
+// (runtime/src/app/page/frame-link.ts). The page hands it a Cap'n Web bridge
 // over a `MessagePort` for what is the page's alone (page-bridge.ts): a
 // decision the person confirms in the page's own dialog, a link the page
 // opens, a key that renews the frame's cookie once the session it named
@@ -491,7 +491,7 @@ export const runFrame = <Bundle extends FrameCode>(
   // before the page hears `ready`, or after), a link to a part of it
   // (WebKit fires one), or the page sending its frame to another address,
   // which the sandbox allows (Grasp's policy keeps it to the Apps'
-  // addresses, core's security-headers.ts), where nothing of ours runs,
+  // addresses, core's http/security-headers.ts), where nothing of ours runs,
   // whatever it says. A browser doesn't say which, so the page asks the
   // frame at each: only the document it started answers (core's
   // apps/pages/frame.ts), and a frame that doesn't in a stage's time is

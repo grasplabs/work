@@ -6,8 +6,8 @@ import { z } from "zod";
 
 import { addSource, recallAs } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
-import { readerGroupRequestsPerTick } from "../src/source-readers.ts";
-import { landingAt } from "./d1-landing.ts";
+import { readerGroupRequestsPerTick } from "../src/brain/source-readers.ts";
+import { landingAt } from "./d1-faults.ts";
 import {
   connectedDirectory,
   directoryGroup as group,

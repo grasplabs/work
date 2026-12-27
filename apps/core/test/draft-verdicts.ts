@@ -8,7 +8,7 @@ import type {
   GateVerdict,
 } from "../src/apps/drafts/gate.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { appPreview } from "../src/durable-objects.ts";
+import { appPreview } from "../src/platform/durable-objects.ts";
 
 // A draft's builds as its App's gate made them (apps/drafts/gate.ts), in the
 // App's object: what the write that made a revision, the turn's check and

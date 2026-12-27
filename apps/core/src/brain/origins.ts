@@ -2,7 +2,7 @@ import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 
-import { uuidFromHash } from "../audit-outbox.ts";
+import { uuidFromHash } from "../audit/outbox.ts";
 import { isKeyPart } from "../chat-source-keys.ts";
 import { eraseOwnGroup, eraseSource, removeOwnSources } from "./index.ts";
 import type { SourceReaders, SourceRef } from "./index.ts";
@@ -69,7 +69,7 @@ export const removeRunSources = async (
 /**
  * Who adds the turns of a person's own conversations with the platform's
  * assistant: `chat` for their chats in Grasp, `channel` for their direct
- * message in a chat app (channel-conversation.ts). Both are keyed alike.
+ * message in a chat app (channels/conversation.ts). Both are keyed alike.
  */
 type OwnProducer = "chat" | "channel";
 
@@ -166,7 +166,7 @@ export const eraseChat = async (
 
 /**
  * The group every capture through the connection `connectionId` is added
- * in, in its person's own store (connection-capture.ts), and what
+ * in, in its person's own store (connections/captures/capture.ts), and what
  * disconnecting the connection erases (`eraseCaptures`). Throws for an id
  * holding "/", which could make one connection's group another's capture:
  * connect's ids never do.
@@ -185,7 +185,7 @@ export const captureGroupOf = (connectionId: string): SourceRef => {
  * call, however many captures it had, as `eraseChat`. Answers how many
  * it erased, the same each time it is repeated. Throws when it failed:
  * the connect event that asked for it stays to be drained again
- * (audit-outbox.ts). Safe to repeat.
+ * (audit/outbox.ts). Safe to repeat.
  */
 export const eraseCaptures = async (
   env: Pick<Env, "BRAIN_STORE" | "DURABLE_OBJECT_JURISDICTION">,

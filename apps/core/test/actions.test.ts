@@ -44,10 +44,13 @@ import type {
 import { hostedRelease } from "../src/apps/functions/release-runner.ts";
 import { loadRelease } from "../src/apps/versions/releases.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { callMaxNested, callMaxResourceRequests } from "../src/call-limits.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import { appMembers } from "../src/db/core/schema.ts";
+import {
+  callMaxNested,
+  callMaxResourceRequests,
+} from "../src/sandbox/call-limits.ts";
 import { admittedCallOf } from "./admitted-call.ts";
 import { testApp } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";

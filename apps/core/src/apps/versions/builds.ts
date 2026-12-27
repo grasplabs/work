@@ -45,7 +45,7 @@ import { sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import { z } from "zod";
 
-import type { Swept } from "../../cleanup.ts";
+import type { Swept } from "../../clock/cleanup.ts";
 import { appPackageModules, packageTypesOf } from "../../packages/build.ts";
 import type {
   PackageBuildEnv,
@@ -57,9 +57,15 @@ import {
   packageFilesKeepMs,
   packageFilesPrefix,
 } from "../../packages/files.ts";
-import { PlatformBoundError, platformRunner } from "../../platform-sandbox.ts";
-import type { PlatformEnv, PlatformRunner } from "../../platform-sandbox.ts";
-import { sessionHost } from "../../sandboxed.ts";
+import {
+  PlatformBoundError,
+  platformRunner,
+} from "../../sandbox/platform-sandbox.ts";
+import type {
+  PlatformEnv,
+  PlatformRunner,
+} from "../../sandbox/platform-sandbox.ts";
+import { sessionHost } from "../../sandbox/sandboxed.ts";
 import type { ArtifactCode, FrameCode } from "../pages/frame.ts";
 import {
   buildCachePrefix,
@@ -77,7 +83,7 @@ import { noteStages, timedStage } from "./build-stages.ts";
  * compiler, about a second. The compiler bounds a build's CPU, not how
  * long it takes, so this is what keeps a build that never answers from
  * holding a save, an open, a review or a preview. A chat's check builds
- * this way too (agent-builds.ts), in a code run that has 30 seconds and
+ * this way too (apps/drafts/check.ts), in a code run that has 30 seconds and
  * runs the tests after the builds, so the wait leaves it room.
  */
 const buildWaitMs = 15_000;
@@ -681,7 +687,7 @@ const typeCheckBuild = async (
  * its author: the generator, not a builder, writes its types, so no stop
  * is a verdict on it. Any stop of its build is thrown as it is, never a
  * failed build and never cached, for its publication to be tried again
- * (`workflow.build_slow`, workflow-builds.ts).
+ * (`workflow.build_slow`, workflows/builds.ts).
  */
 const runCompiler = async (
   env: CacheEnv,
@@ -896,7 +902,7 @@ const cachedBuild = async <Build>(
   // The compiler parses, transforms and type-checks App source, and
   // TypeScript's checker alone can be held for good by a type built to
   // recurse, whatever the source's size: it runs only where it is bounded
-  // (platform-sandbox.ts). Where nothing bounds it, refused before the
+  // (sandbox/platform-sandbox.ts). Where nothing bounds it, refused before the
   // cache is read: a deployment where nothing compiles has nothing cached
   // to serve.
   const runner = platformRunner(env, whose);
@@ -1165,7 +1171,7 @@ export const buildAppTests = async (
 
 /**
  * Builds the module the host generated from a JSON workflow
- * (`.grasp/workflow.ts`, workflow-builds.ts) into one ES module, in the
+ * (`.grasp/workflow.ts`, workflows/builds.ts) into one ES module, in the
  * compiler's isolate, type-checked against its SDK. Cached in R2 like the
  * others: the same generated module builds the same with the same
  * compiler, so identical definitions share one build.
@@ -1220,7 +1226,7 @@ export const checkWorkflowExpressions = async (
   noteChecks("expressions", 1, runs, Date.now() - started);
   // A check that couldn't run (tsrs failed, its answer unread) is no
   // verdict on the expressions: thrown (and never kept), for the
-  // publication to be tried again (workflow-definition-checks.ts).
+  // publication to be tried again (workflows/definition-checks.ts).
   const stop = stopOf(diagnostics);
   if (stop !== undefined) {
     throw new Error("The type checker couldn't check the expressions.", {

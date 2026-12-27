@@ -6,12 +6,12 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appTestRuns } from "../db/core/schema.ts";
-import { versionBindingsOf } from "../workflow-versions.ts";
 import { callDenied } from "./call-receipts.ts";
 import { taskIdSchema } from "./fixture-decisions.ts";
 import type { FixtureDecisionRun } from "./fixture-decisions.ts";
 import { requireModelRequest, requireShape } from "./resource-calls.ts";
 import type { BuiltCall, Effect } from "./resource-calls.ts";
+import { versionBindingsOf } from "./versions.ts";
 
 // The model calls of a run an App's test started (fixture-runs.ts,
 // `appTest`): the run's host builds each as it builds a real one, holds

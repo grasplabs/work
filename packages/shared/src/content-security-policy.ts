@@ -1,6 +1,7 @@
-// Content Security Policies core sends (apps/core/src/security-headers.ts),
-// here so the frontend's dev server sends the frontend's too
-// (apps/web/vite.config.ts), and a fault it refuses shows in development.
+// Content Security Policies core sends
+// (apps/core/src/http/security-headers.ts), here so the frontend's dev server
+// sends the frontend's too (apps/web/vite.config.ts), and a fault it refuses
+// shows in development.
 
 /** A policy of `directives`, each a name and its sources. */
 export const policy = (directives: Record<string, string>): string =>

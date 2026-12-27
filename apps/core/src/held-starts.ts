@@ -30,27 +30,27 @@ import { z } from "zod";
 
 import { chatAuthority, chatContext } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import type { Member } from "./auth/identity.ts";
 import { chatRefOf, ofChat } from "./chat-ref.ts";
-import type { Swept } from "./cleanup.ts";
+import type { Swept } from "./clock/cleanup.ts";
 import {
   agentHeldStarts,
   workflowResources,
   workflowStartReceipts,
 } from "./db/core/schema.ts";
-import { chatSession } from "./durable-objects.ts";
+import { chatSession } from "./platform/durable-objects.ts";
 import { requireWorkContext } from "./work-contexts.ts";
-import { requireWorkflowRole } from "./workflow-resources.ts";
+import { startResourceRun } from "./workflows/resource-runs.ts";
+import { requireWorkflowRole } from "./workflows/resources.ts";
 import {
   decideWorkflowStart,
   isStaleRefusal,
   refusedForNow,
   receiptOf,
   startWorkflow,
-} from "./workflow-starts.ts";
-import type { StartInvoker } from "./workflow-starts.ts";
-import { startResourceRun } from "./workflows/resource-runs.ts";
+} from "./workflows/starts.ts";
+import type { StartInvoker } from "./workflows/starts.ts";
 
 // Starts of independent workflows a chat's agent asks for (agent-
 // workflows.ts, `start`), held until the person it acts for confirms them
@@ -86,7 +86,7 @@ import { startResourceRun } from "./workflows/resource-runs.ts";
 //   retention, workflows/retention.ts); the clock empties a lapsed one's
 //   (`sweepHeldStartInputs`); and the rows go with their chat
 //   (`dropHeldStarts`, workspace.ts) and their person's erasure
-//   (person-erasure.ts).
+//   (organization/erasure/person-erasure.ts).
 // - A start whose input came from what its chat can no longer read: once
 //   the chat finds something it read erased (agent-conversation.ts
 //   `withholdErased`), its open held starts are withdrawn

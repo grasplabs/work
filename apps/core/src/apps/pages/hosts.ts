@@ -52,11 +52,14 @@ import { signInConfig } from "../../auth/config.ts";
 import { memberFrom, memberReads, sessionPerson } from "../../auth/identity.ts";
 import { guestNow } from "../../auth/membership-sql.ts";
 import { apps, sessions, users } from "../../db/core/schema.ts";
-import { derivedHmacKey } from "../../derived-keys.ts";
-import { appHost } from "../../durable-objects.ts";
-import { errorResponse } from "../../errors.ts";
-import { RecentChecks } from "../../recent-checks.ts";
-import { inertAppPolicy, savedFilePolicy } from "../../security-headers.ts";
+import { errorResponse } from "../../http/errors.ts";
+import {
+  inertAppPolicy,
+  savedFilePolicy,
+} from "../../http/security-headers.ts";
+import { derivedHmacKey } from "../../platform/derived-keys.ts";
+import { appHost } from "../../platform/durable-objects.ts";
+import { RecentChecks } from "../../platform/recent-checks.ts";
 import { decidedFunctionRoles, functionRoleReads } from "../access.ts";
 import { fileStatusOf, fileStatusRead } from "../versions/release-in-force.ts";
 import type { FileStatus, ServedFrom } from "../versions/release-in-force.ts";

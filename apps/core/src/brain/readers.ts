@@ -1,6 +1,6 @@
 import { principalMaxLength, readerGroupsMax } from "@grasp-os/brain/contract";
 import type { Access, PersonReader, Reader } from "@grasp-os/brain/contract";
-import { brainConnectionIdSchema } from "@grasp-os/shared/connect";
+import { brainConnectionIdSchema } from "@grasp-os/shared/brain-sync";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { sourceReaderSchema } from "@grasp-os/shared/source-readers";
@@ -14,8 +14,8 @@ import {
   activeAudiences,
   audiencesRead,
   sharedPlacesRead,
-} from "../connection-audiences.ts";
-import type { AudienceRow } from "../connection-audiences.ts";
+} from "../connections/audiences.ts";
+import type { AudienceRow } from "../connections/audiences.ts";
 import {
   directoryGroupsRead,
   heldPrincipalsOf,
@@ -23,7 +23,7 @@ import {
   plainPrincipalOf,
   readerPrincipalsOf,
   signInAccountsRead,
-} from "../source-readers.ts";
+} from "./source-readers.ts";
 import { checked, idSchema, teamGroup, teamPrefix } from "./validation.ts";
 
 /**

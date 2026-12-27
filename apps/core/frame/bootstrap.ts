@@ -88,7 +88,7 @@ import { markupAllowed } from "./markup.ts";
 // of the page's code runs. A nested document, even an empty
 // `about:blank` one, which `frame-src 'none'` doesn't stop, is a realm
 // with its own WebRTC (a peer connection to a TURN server is a way out no
-// policy closes, security-headers.ts) and its own network. The frame's
+// policy closes, http/security-headers.ts) and its own network. The frame's
 // policy makes every sink of the HTML parser (`innerHTML`,
 // `insertAdjacentHTML`, `DOMParser`, `document.write`, `srcdoc`, …) take
 // a string only through the one Trusted Types policy it allows,
@@ -134,7 +134,7 @@ import { markupAllowed } from "./markup.ts";
 //   is refused as well; charts, styles and SVG name none.
 // - Script addresses pass only from `blob:`: what a worker starts from,
 //   under the App's own origin, whose storage no other App reaches
-//   (security-headers.ts says why not `data:`). For a script element,
+//   (http/security-headers.ts says why not `data:`). For a script element,
 //   `script-src` refuses it still. The policy makes no script from a
 //   string, so `eval`, `new Function` and a timer's string are refused by
 //   Trusted Types as well as by `script-src`. A worker has no such
@@ -180,7 +180,7 @@ import { markupAllowed } from "./markup.ts";
 //   its property and every way an attribute is set, so a link connects
 //   nowhere. Pages style with the kit, and load nothing a link would.
 //   A page may load an image from any https address, which carries data
-//   out as well (security-headers.ts says why it may): what this closes
+//   out as well (http/security-headers.ts says why it may): what this closes
 //   beyond that is a plain-http host, and a lookup or a handshake made
 //   without a request.
 // - Markup pasted or dropped never becomes nodes: the window's first

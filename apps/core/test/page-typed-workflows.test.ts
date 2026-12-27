@@ -4,10 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { admitCall } from "../src/apps/functions/call-admission.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { repairResourceTerminations } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { tellQueryFollowers } from "../src/workflows/run-changes.ts";
 import { mockIdpWith } from "./idp.ts";
 import {

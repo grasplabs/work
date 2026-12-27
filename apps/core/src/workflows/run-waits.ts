@@ -14,11 +14,11 @@ import {
   publishedDecision,
   resourceDecisionPending,
 } from "../decisions/decisions.ts";
-import { loadWorkflowBuild } from "../workflow-builds.ts";
+import { loadWorkflowBuild } from "./builds.ts";
 import { runObjectOf } from "./engine.ts";
-import { waitKeyOf, waitStepOf } from "./host.ts";
 import { sealedStepOf } from "./sealed-steps.ts";
 import type { SealedSteps } from "./sealed-steps.ts";
+import { waitKeyOf, waitStepOf } from "./step-waits.ts";
 
 // What an independent run waits on now, as its pages are shown it (spec
 // 10.7.2), read from the engine's journal (workerflow's `pendingWaits`),
@@ -34,7 +34,7 @@ import type { SealedSteps } from "./sealed-steps.ts";
 //   task whose step has that key in the run's journal;
 // - a hold of the platform's (`blocked`): a step waiting for a share of
 //   what runs at once (`quota`), as core's own
-//   steps of that are named (`$grasp:wait:<key>:busy:<round>…`, host.ts),
+//   steps of that are named (`$grasp:wait:<key>:busy:<round>…`, step-waits.ts),
 //   or for the time an outside system asked its call to wait (`quota`,
 //   `…:throttled:<round>`), once a step; each of the task whose step has the key it goes by, or
 //   of the run if none has;
@@ -353,7 +353,7 @@ const sealedTasks = async (
       })
     );
   } catch (error) {
-    // Logged where it loads (workflow-builds.ts): its waits name no task.
+    // Logged where it loads (builds.ts): its waits name no task.
     log.error("workflow.waits_build_unreadable", {
       workflowId: run.workflowId,
       version: run.version,

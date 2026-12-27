@@ -10,7 +10,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   erasePersonShared,
@@ -20,14 +20,14 @@ import {
   rememberAs,
 } from "../src/brain/index.ts";
 import type { PinnedMemory } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   brainReadsAreCompanyWide,
   erasedSources,
   readableSources,
   encodeBrainPin,
 } from "../src/history-access.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   chatObjectOf,
   chatOf,

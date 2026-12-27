@@ -42,32 +42,35 @@ import { eq, lt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { sweptBoth } from "../../cleanup.ts";
-import type { Swept } from "../../cleanup.ts";
-import { discardFixtureStore, openFixtureStore } from "../../data-stores.ts";
-import type { OpenStore } from "../../data-stores.ts";
-import { appTestFixtures } from "../../db/core/schema.ts";
+import { sweptBoth } from "../../clock/cleanup.ts";
+import type { Swept } from "../../clock/cleanup.ts";
 import {
-  capability,
-  noPlaceOf,
-  runInSession,
-  sandboxVerdictOf,
-} from "../../sandbox-session.ts";
-import type {
-  SessionCall,
-  SessionCapability,
-  SessionOptions,
-} from "../../sandbox-session.ts";
-import { sandbox } from "../../sandbox.ts";
+  discardFixtureStore,
+  openFixtureStore,
+} from "../../data-stores/data-stores.ts";
+import type { OpenStore } from "../../data-stores/data-stores.ts";
+import type { SchemaIds } from "../../data-stores/schema-changes.ts";
+import { appTestFixtures } from "../../db/core/schema.ts";
+import { Subscription } from "../../rpc/subscription.ts";
+import { sandbox } from "../../sandbox/sandbox.ts";
 import {
   refsOf,
   SandboxUnavailableError,
   sandboxWaitMs,
   sessionHost,
   storedOnHost,
-} from "../../sandboxed.ts";
-import type { SchemaIds } from "../../schema-changes.ts";
-import { Subscription } from "../../subscription.ts";
+} from "../../sandbox/sandboxed.ts";
+import {
+  capability,
+  noPlaceOf,
+  runInSession,
+  sandboxVerdictOf,
+} from "../../sandbox/session.ts";
+import type {
+  SessionCall,
+  SessionCapability,
+  SessionOptions,
+} from "../../sandbox/session.ts";
 import { fixtureModelRequests } from "../../workflows/fixture-calls.ts";
 import {
   answerFixtureDecision,
@@ -157,7 +160,7 @@ import type { TestTransaction } from "./test-transactions.ts";
 //   test didn't before it discards its store, and its principals' reads
 //   are refused from then on, which ends any read already under way.
 // - App tests run where nothing bounds them: off Cloudflare each suite runs
-//   in a sandbox session of its own (`sessionHost`, sandbox-session.ts),
+//   in a sandbox session of its own (`sessionHost`, sandbox/session.ts),
 //   its CPU time, memory and wall clock bounded by the supervisor, owned
 //   by the App's tests (`appTestOwnerOf`), so the App holds at most that
 //   owner's share of the pool for them, and its open runs (an owner of
@@ -758,7 +761,7 @@ const waitedTooLong = (): Error =>
  * Runs a suite's calls one at a time, in the order they came: on-prem,
  * where each runs in a child session of the suite's, and the sandbox runs
  * one child of a session and lets one more wait, refusing any past them
- * (scripts/workerd-sandbox.ts, `#childRoom`). A test that makes three at
+ * (packages/sandbox/src/pool.ts, `#childRoom`). A test that makes three at
  * once (`Promise.all`, or a live query read again meanwhile) would have
  * the third refused for the sandbox's reasons, not its own.
  */
@@ -1986,7 +1989,7 @@ const runInSuiteSession = async (
  * unavailability. No ask starts that could still be waiting past that
  * (its backoff and `askMs`, the longest one ask waits, together), and
  * nothing is queued in core: the supervisor's waiting room is the one
- * queue, as for builds (platform-sandbox.ts).
+ * queue, as for builds (sandbox/platform-sandbox.ts).
  */
 const askingForPlace = async <T>(
   attempt: () => Promise<T>,
@@ -2249,7 +2252,8 @@ export const appTestFailures = async (
   };
   // In hand for each suite only as its isolate starts, in a slot of the
   // App's, and let go of once handed over (server-packages.ts); on-prem
-  // stored on the sandbox host and named in its call (sandboxed.ts `storedOnHost`).
+  // stored on the sandbox host and named in its call (sandbox/sandboxed.ts
+  // `storedOnHost`).
   const loaded = packageFilesOf(release.readPackages, packages, app);
   const failures: string[] = [];
   // The suites' time: the build is the compiler's, bounded on its own, its

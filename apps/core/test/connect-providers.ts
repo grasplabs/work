@@ -231,7 +231,7 @@ export const googleAddressUrl = "https://google-control.test/address";
  * holds the next request whose URL starts with \`prefix\` until POST
  * \`{ hold: false }\`, and then answers it as ever; GET answers
  * \`{ reached }\`, whether a held one is waiting. By default the look-up of an account's addresses (connect's
- * account-addresses.ts, which goes on without them): a connection's
+ * connectors/account-addresses.ts, which goes on without them): a connection's
  * finishing, after Google's code exchange and before connect stores it.
  */
 export const googleHoldUrl = "https://google-control.test/hold";
@@ -394,7 +394,7 @@ export const slackPostedUrl = "https://slack-control.test/posted";
 
 /**
  * A company's webhook receiver (core's apps/webhooks.ts, connect's
- * webhooks.ts), on a public-looking host: it answers 200, but a path
+ * network/webhooks.ts), on a public-looking host: it answers 200, but a path
  * `/status/<code>` with that status, `/redirect` with a redirect,
  * `/fail-<n>/...` with 503 its first `n` times, and `/after/<ms>` only
  * that many milliseconds later.
@@ -1260,7 +1260,7 @@ const handler = {
     }
     if (request.method === "GET" && url.hostname === "gmail.googleapis.com" && url.pathname === "/gmail/v1/users/me/settings/sendAs") {
       // Gmail's send-as addresses, as connect reads them on connecting
-      // (account-addresses.ts): the token's account's own address alone,
+      // (connectors/account-addresses.ts): the token's account's own address alone,
       // its primary, which Google lists without a verification status.
       // Reading them takes a Gmail scope that reads settings.
       const account = googleAccounts.get(subjectOf(request));

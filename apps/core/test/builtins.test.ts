@@ -13,26 +13,29 @@ import {
   readSkillFor,
   skillsFor,
 } from "../src/brain/skill-selection.ts";
-import { blueprintsDigestText } from "../src/builtin-digest.ts";
+import {
+  installBuiltins,
+  loadBuiltinRelease,
+} from "../src/builtins/builtins.ts";
+import { blueprintsDigestText } from "../src/builtins/digest.ts";
+import { releaseContracts } from "../src/builtins/release-contracts.ts";
+import { shippedSkills } from "../src/builtins/shipped-skills.ts";
+import type { ShippedSkill } from "../src/builtins/shipped-skills.ts";
 import {
   builtins,
   builtinsInstaller,
   builtinsRetryMs,
   fingerprintOf,
   thisRelease,
-} from "../src/builtins-start.ts";
-import { installBuiltins, loadBuiltinRelease } from "../src/builtins.ts";
+} from "../src/builtins/start.ts";
 import worker from "../src/index.ts";
-import { releaseContracts } from "../src/release-contracts.ts";
-import { shippedSkills } from "../src/shipped-skills.ts";
-import type { ShippedSkill } from "../src/shipped-skills.ts";
 import { actingFor } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, signedInWithRole, unique } from "./sign-in.ts";
 import { holdsNothing } from "./stored-skills.ts";
 
 // What ships with the release, installed once per release on the first
-// request (src/builtins.ts). These tests start from the ways that can
+// request (src/builtins/builtins.ts). These tests start from the ways that can
 // fail: a failed start is never tried again, or tried on every request; an
 // isolate of another release counts the object's install as its own; a
 // request starts another install once the isolate's is done; an unchanged

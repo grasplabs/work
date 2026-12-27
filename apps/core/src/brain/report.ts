@@ -20,7 +20,7 @@ import type {
   BrainWithoutMeaningReason,
 } from "@grasp-os/shared/brain-report";
 
-import { brainSpendByPurpose, spendMonth } from "../model-spend.ts";
+import { brainSpendByPurpose, spendMonth } from "../models/spend.ts";
 import { brain, ownStoresTotals } from "./stores.ts";
 import type { BrainEnv } from "./stores.ts";
 

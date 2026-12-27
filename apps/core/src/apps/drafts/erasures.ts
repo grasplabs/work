@@ -15,8 +15,8 @@ import {
   callObject,
   connectorDraft,
   draftWatch,
-} from "../../durable-objects.ts";
-import { erasureOverdue } from "../../owed-erasures.ts";
+} from "../../platform/durable-objects.ts";
+import { erasureOverdue } from "../../platform/owed-erasures.ts";
 
 // Erasing the draft of a removed App, a deleted workflow or a deleted
 // client connector, kept in the subject's own object (store.ts),

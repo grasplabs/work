@@ -10,7 +10,7 @@ import { listenDays } from "@grasp-os/shared/admin/onboarding-admin";
 import type { Need } from "@grasp-os/shared/admin/onboarding-admin";
 
 import { dayCount, daysBetween, interviewDay } from "./standing.ts";
-import type { Standing } from "./standing.ts";
+import type { OrgStanding } from "./standing.ts";
 
 /** The day its interviews closed, or will: the plan's start and its days. */
 const interviewsEnd = (snapshot: AdminSnapshot): string | null => {
@@ -29,7 +29,7 @@ const interviewsEnd = (snapshot: AdminSnapshot): string | null => {
  * kept, and the interviews count their own days instead.
  */
 const standingSince = (
-  standing: Standing,
+  standing: OrgStanding,
   snapshot: AdminSnapshot
 ): string | null => {
   switch (standing) {
@@ -56,7 +56,7 @@ const standingSince = (
 
 /** How long it has been in its standing, in a few words: "For 21 days", "Day 8 of 14". */
 export const standingTime = (
-  standing: Standing,
+  standing: OrgStanding,
   view: AdminView,
   snapshot: AdminSnapshot
 ): string | null => {
@@ -127,7 +127,7 @@ export const partyWords: Readonly<Record<Party, string>> = {
  */
 export const needSince = (
   need: Need,
-  standing: Standing,
+  standing: OrgStanding,
   snapshot: AdminSnapshot
 ): string | null => {
   if (need.kind === "go") {

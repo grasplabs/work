@@ -27,9 +27,9 @@ import {
   unfinishedPublish,
 } from "../src/apps/versions/schema.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { deleteStore } from "../src/data-stores.ts";
+import { deleteStore } from "../src/data-stores/data-stores.ts";
 import { appDefaultStores } from "../src/db/core/schema.ts";
-import { publish, restoreVersion } from "../src/publish.ts";
+import { publish, restoreVersion } from "../src/versions/publish.ts";
 import {
   changesOf,
   definedWith,
@@ -833,7 +833,7 @@ export default defineMigration({
 /**
  * App `app`'s store as a minute after its schema was last applied, past
  * the settle window in which a publish over another version waits
- * (store-host.ts, `publishSettleMs`): "Publish again in a moment".
+ * (data-stores/host.ts, `publishSettleMs`): "Publish again in a moment".
  */
 const aMinuteLater = async (app: AppId): Promise<void> => {
   const [own] = await defaultStores(app);

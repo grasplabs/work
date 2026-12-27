@@ -11,8 +11,8 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { WorkflowsApi } from "../src/agent-workflows.ts";
 import { withheldResult } from "../src/agent.ts";
-import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   eraseSource,
@@ -21,19 +21,19 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
-import { channelThreadsOf } from "../src/channel-threads.ts";
+import { channelThreadsOf } from "../src/channels/threads.ts";
 import { ChatTranscript } from "../src/chat-transcript.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
+import { brainVersionRead } from "../src/history-access.ts";
 import {
   channelConversation,
   chatSession,
   inJurisdiction,
   workspace,
-} from "../src/durable-objects.ts";
-import { brainVersionRead } from "../src/history-access.ts";
-import { personOfWorkspace } from "../src/personal-workspace.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/platform/durable-objects.ts";
+import { personOfWorkspace } from "../src/platform/personal-workspace.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   activeTurnIn,
   chatObjectOf,

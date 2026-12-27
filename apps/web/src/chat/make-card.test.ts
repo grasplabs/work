@@ -1,4 +1,5 @@
-import type { ChatMessage, ChatPlanned } from "@grasp-os/shared/chat";
+import type { ChatMessage } from "@grasp-os/shared/chat";
+import type { ChatPlanned } from "@grasp-os/shared/chat-plans";
 import { describe, expect, it } from "vite-plus/test";
 
 import { pendingCard } from "./make-card.tsx";

@@ -1,7 +1,7 @@
 import type { AppVersion, FileChanges, FileDiff } from "./apps.ts";
-import type { PreviewBuilt } from "./chat.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { SubscriptionApi } from "./pages.ts";
+import type { PreviewBuilt } from "./previews.ts";
 import type { Subject } from "./subject.ts";
 import type { WorkflowResourceVersion } from "./workflow-resources.ts";
 
@@ -10,7 +10,7 @@ import type { WorkflowResourceVersion } from "./workflow-resources.ts";
 // write lands over the revision it read, so a stale one is refused
 // (`draft.conflict`) and rereads; each agent turn and each person's edit
 // keeps a checkpoint to step back to. Only a person publishes a draft as
-// the subject's next version (core's publish.ts); a version is rolled
+// the subject's next version (core's versions/publish.ts); a version is rolled
 // back to the same way. A workflow's draft is its definition alone, as
 // an App's definition is beside its files.
 
@@ -298,7 +298,7 @@ export interface DraftsApi {
  * apart by its `kind`. Not narrowed by the subject's kind in the API's
  * types: a generic method's types don't survive an RPC stub.
  */
-export type Version = AppVersion | WorkflowResourceVersion;
+export type SubjectVersion = AppVersion | WorkflowResourceVersion;
 
 /**
  * The versions of Apps and workflows (`versions`), for their builders:
@@ -306,8 +306,8 @@ export type Version = AppVersion | WorkflowResourceVersion;
  */
 export interface VersionsApi {
   /** The subject's versions, newest first, a page at a time. */
-  list: (subject: Subject, before?: number) => Promise<Version[]>;
-  get: (subject: Subject, version: number) => Promise<Version>;
+  list: (subject: Subject, before?: number) => Promise<SubjectVersion[]>;
+  get: (subject: Subject, version: number) => Promise<SubjectVersion>;
   /** Every file of `version`, exactly as published. */
   files: (subject: Subject, version: number) => Promise<Record<string, string>>;
   /**

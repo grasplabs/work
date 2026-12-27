@@ -19,14 +19,18 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import { batchesOf, callSplitting, ultraciteBatch } from "../../batches.ts";
 import migrations from "../../db/draft-store/migrations/migrations.js";
 import { buildRecords, gateResults } from "../../db/draft-store/schema.ts";
 import { migrateOnWake } from "../../db/migrate.ts";
-import { allInOrder } from "../../in-order.ts";
 import { packageTypesNow } from "../../packages/build.ts";
 import type { PackageTypesNow } from "../../packages/build.ts";
-import { platformRunner } from "../../platform-sandbox.ts";
+import { allInOrder } from "../../platform/in-order.ts";
+import {
+  batchesOf,
+  callSplitting,
+  ultraciteBatch,
+} from "../../sandbox/batches.ts";
+import { platformRunner } from "../../sandbox/platform-sandbox.ts";
 import { appKind } from "../apps.ts";
 import { generatedPaths } from "../definition.ts";
 import { countStages, timedStage } from "../versions/build-stages.ts";
@@ -180,7 +184,7 @@ const storedKey = (key: string): string => `${compilerVersion}/${key}`;
 
 /**
  * Most findings a gate answers and keeps of each build, what breaks the
- * App first: far more than any answer names (agent-builds.ts
+ * App first: far more than any answer names (check.ts
  * `maxReported`), and a verdict's row far within SQLite's limit however
  * many a build found. The write that waited for the gate and a later
  * lookup of its verdict answer the same.

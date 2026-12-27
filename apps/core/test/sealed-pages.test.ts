@@ -29,9 +29,9 @@ import {
 } from "../src/apps/versions/releases.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { appVersions, sdkReleaseManifests } from "../src/db/core/schema.ts";
-import { appHost } from "../src/durable-objects.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
+import { appHost } from "../src/platform/durable-objects.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import {

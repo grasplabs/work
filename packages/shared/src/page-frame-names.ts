@@ -19,7 +19,7 @@ export const pageEnteredPath = "/_grasp/entered";
 
 /**
  * The WebRTC interfaces that open a peer connection: the one way out of a
- * page's frame its policy doesn't close (core's security-headers.ts).
+ * page's frame its policy doesn't close (core's http/security-headers.ts).
  * The compiler refuses them in a page (no-peer-connections), and the
  * frame's bootstrap takes them away before the page's code runs (core's
  * frame/bootstrap.ts).

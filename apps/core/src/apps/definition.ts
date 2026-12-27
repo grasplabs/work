@@ -36,12 +36,12 @@ import type {
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { z } from "zod";
 
-import { planSchemaChange } from "../schema-changes.ts";
+import { planSchemaChange } from "../data-stores/schema-changes.ts";
 import type {
   HeldSchema,
   RefusalReason,
   SchemaIds,
-} from "../schema-changes.ts";
+} from "../data-stores/schema-changes.ts";
 
 // An App's definition (@grasp-os/runtime's definition-types.ts), what the App is,
 // and the code generated among its files. The definition is no file:
@@ -178,8 +178,8 @@ const idsOf = (definition: AppDefinition): SchemaIds =>
 
 /**
  * The stable IDs of `schema`'s tables and fields, from `definition`, the
- * version's or draft's own (schema-changes.ts): what its store matches
- * them by. `app.definition_invalid` when the definition doesn't name
+ * version's or draft's own (data-stores/schema-changes.ts): what its store
+ * matches them by. `app.definition_invalid` when the definition doesn't name
  * every one: the schema is generated from it, so only code that drifted
  * from its definition misses one.
  */
@@ -251,7 +251,7 @@ export interface PlanBasis {
 
 /**
  * What publishing `after` does to the App's records over what its store
- * holds (`basis`), as the store plans it (schema-changes.ts)
+ * holds (`basis`), as the store plans it (data-stores/schema-changes.ts)
  * (`DefinitionPlan`): what applies on its own, which records need a
  * value (`checks`, until the field is `answered`), and what needs a
  * migration in code.

@@ -8,17 +8,17 @@ import { packageFileOf } from "@grasp-os/shared/packages";
 import { pageErrors } from "@grasp-os/shared/pages";
 
 import {
-  LoadSlots,
-  packageLoadsAtOnce,
-  packageRoomWaitMs,
-} from "../../load-slots.ts";
-import type { Slot } from "../../load-slots.ts";
-import {
   PackageFileGoneError,
   hasSha256,
   packageFileKey,
 } from "../../packages/files.ts";
-import { SandboxUnavailableError } from "../../sandboxed.ts";
+import {
+  LoadSlots,
+  packageLoadsAtOnce,
+  packageRoomWaitMs,
+} from "../../platform/load-slots.ts";
+import type { Slot } from "../../platform/load-slots.ts";
+import { SandboxUnavailableError } from "../../sandbox/sandboxed.ts";
 import { verifiedArtifactBytes } from "./sealed-artifacts.ts";
 
 // The files of an App's approved packages its server code loads: never
@@ -29,12 +29,12 @@ import { verifiedArtifactBytes } from "./sealed-artifacts.ts";
 // Worker Loader asks for the isolate's modules, which it then keeps under
 // the isolate's name, so a warm isolate's calls read nothing. On-prem the
 // sandbox keeps them as files and core sends only those it lacks
-// (sandboxed.ts `storedOnHost`).
+// (sandbox/sandboxed.ts `storedOnHost`).
 // Nothing is kept here after: a load runs in one of the isolate's few
 // slots (`packageLoadSlots`), taken once one is free, until the
 // caller's deadline, and held until the isolate started: whichever call
 // enters it first says so (`started`, before App code runs), as the
-// Loader holds its copy of the texts until then (load-slots.ts).
+// Loader holds its copy of the texts until then (platform/load-slots.ts).
 // Its texts are held in one place (`PackageLoad`), emptied as they are
 // handed over.
 
@@ -106,7 +106,7 @@ export const packageFilesReader =
 
 /**
  * The slots this core isolate loads package files in, for every call and
- * App together (load-slots.ts).
+ * App together (platform/load-slots.ts).
  */
 export const packageLoadSlots = new LoadSlots(packageLoadsAtOnce);
 

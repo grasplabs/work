@@ -53,43 +53,46 @@ import { hostFunctionCall } from "../src/apps/functions/host.ts";
 import type { HostedApp, Runner } from "../src/apps/functions/host.ts";
 import { cancelArchivedRuns, setArchived } from "../src/apps/status.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
-import { personOf } from "../src/connections.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { personOf } from "../src/connections/person.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
 import { appRead } from "../src/history-access.ts";
-import {
-  defaultMaxAttempts,
-  UnconfirmedDeliveryError,
-} from "../src/outbox-delivery.ts";
-import type { DrainOptions, OutboxConsumer } from "../src/outbox-delivery.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { StoreHost } from "../src/store-host.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import {
-  appWorkflowStarts,
-  dispatchStartIntent,
-} from "../src/workflow-start-intents.ts";
-import type { CallingAgent } from "../src/workflow-start-intents.ts";
-import {
-  admitWorkflowStart,
-  coreStartKey,
-  decideWorkflowStart,
-  startWorkflow,
-} from "../src/workflow-starts.ts";
+  defaultMaxAttempts,
+  UnconfirmedDeliveryError,
+} from "../src/platform/outbox-delivery.ts";
+import type {
+  DrainOptions,
+  OutboxConsumer,
+} from "../src/platform/outbox-delivery.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { runEngine } from "../src/workflows/engine.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
 import {
   repairResourceStarts,
   resourceRunFor,
   stopRetryMs,
 } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import {
+  appWorkflowStarts,
+  dispatchStartIntent,
+} from "../src/workflows/start-intents.ts";
+import type { CallingAgent } from "../src/workflows/start-intents.ts";
+import {
+  admitWorkflowStart,
+  coreStartKey,
+  decideWorkflowStart,
+  startWorkflow,
+} from "../src/workflows/starts.ts";
 import { admittedCallOf } from "./admitted-call.ts";
 import { chatObjectOf, openTestRun } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
@@ -101,10 +104,10 @@ import {
 } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chatIn } from "./contexts.ts";
+import { losingDb, steppedDb } from "./d1-faults.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
 import { grantSharedMail } from "./mail-connection.ts";
-import { losingDb, steppedDb } from "./racing-db.ts";
 import { runObject, sleeping, woken } from "./runs.ts";
 import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
@@ -113,7 +116,7 @@ import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Starting independent workflows from an App's server functions
-// (apps/functions/host.ts, workflow-start-intents.ts): an action's
+// (apps/functions/host.ts, workflows/start-intents.ts): an action's
 // `ctx.workflows.<alias>.start` and a mutation's, staged with its commit,
 // from
 // their threat model. App code runs as the SDK's runner runs it, against
@@ -1178,7 +1181,8 @@ describe("an action starting a workflow", () => {
     const fx = await fixture();
     const outsider = await person("user");
     // A guest (GRA-2235): an App's user from outside the company, whose
-    // identity only the routes open to guests make (guest-access.ts).
+    // identity only the routes open to guests make
+    // (organization/guest-access.ts).
     await env.DB.batch([
       env.DB.prepare(
         "UPDATE members SET role = 'guest' WHERE user_id = ?"

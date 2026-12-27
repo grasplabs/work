@@ -6,14 +6,14 @@
  * Connect keeps a version only when its source is exactly this, generated
  * from the fields of the manifest its code makes, so no code a person
  * or an agent wrote gets in this way. Theirs is proposed, and runs once an
- * admin approved it (connect's client-connectors.ts).
+ * admin approved it (connect's connectors/client-connectors.ts).
  *
  * Each value goes in as a JSON string literal, which is a JavaScript one
  * (ECMAScript's JSON superset), so no text an admin typed is ever code;
  * the URL as the URL parser writes it.
  */
 
-import type { AddConnector } from "@grasp-os/shared/connect";
+import type { AddConnector } from "@grasp-os/shared/connectors";
 
 /** The manifest fields a connector made from a URL is generated from. */
 export interface McpConnectorFields {

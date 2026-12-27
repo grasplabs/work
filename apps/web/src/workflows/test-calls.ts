@@ -2,9 +2,9 @@ import type { WorkflowActionInput } from "@grasp-os/shared/workflow-actions";
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 import { useEffect, useEffectEvent, useState } from "react";
 
+import { documentOrEmpty, stepRecordAt } from "./draft-document.ts";
 import { callOf, settled, useActions } from "./workflow-actions.ts";
 import type { ActionSource, WorkflowActionCall } from "./workflow-actions.ts";
-import { documentOrEmpty, stepRecordAt } from "./workflow-edit.ts";
 
 // What the actions and App functions a draft calls take and answer, by
 // step, as core has them (`workflowResources.actionInput`): a test's sample

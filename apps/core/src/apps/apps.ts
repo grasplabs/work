@@ -56,17 +56,18 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { versionMadeCurrent } from "../access-revocations.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
   outboxedIfChanged,
   outboxedWhere,
   storedEvent,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import { actingNow } from "../auth/identity.ts";
 import type { Acting, Member } from "../auth/identity.ts";
 import { activeMember } from "../auth/membership-sql.ts";
+import { liveStoreSql } from "../data-stores/deletion.ts";
+import type { SchemaIds } from "../data-stores/schema-changes.ts";
 import {
   appMembers,
   appReleaseStores,
@@ -75,9 +76,8 @@ import {
 } from "../db/core/schema.ts";
 import { isUniqueViolation, retriedBatch } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { pathCollisions } from "../path-collisions.ts";
-import type { SchemaIds } from "../schema-changes.ts";
-import { liveStoreSql } from "../store-deletion.ts";
+import { versionMadeCurrent } from "../permissions/access-revocations.ts";
+import { pathCollisions } from "../platform/path-collisions.ts";
 import {
   findVersion,
   isOutdated,
@@ -86,12 +86,12 @@ import {
   releaseDefinitionOf,
   storedDefinition,
   versionColumns,
-} from "../versions.ts";
+} from "../versions/versions.ts";
 import type {
   AppVersionRow,
   StoredDefinition,
   VersionRow,
-} from "../versions.ts";
+} from "../versions/versions.ts";
 import {
   appRoleRead,
   appRoleReads,
@@ -170,7 +170,7 @@ import { queuedWebhookDeliveries } from "./webhook-queue.ts";
 // - The App's draft and a version made live meanwhile both change the
 //   definition: the draft keeps its own copy (apps/drafts/drafts.ts), and is
 //   published only over the version it is based on while that is live
-//   (publish.ts, `publish`), else refused as a conflict.
+//   (src/versions/publish.ts, `publish`), else refused as a conflict.
 
 /** An App's row as it is read: with its live version's label (`appColumns`). */
 export type AppRow = typeof apps.$inferSelect & { liveLabel: string | null };
@@ -582,7 +582,7 @@ export const versionTree = async (
  * Version `version` of App `app` as a draft and the commit of it build on
  * it (its base, its parent, the version live): its row, and its
  * definition (`readAppVersion`), none for one an earlier Grasp stored
- * (versions.ts, `version.outdated`). Such a version's draft starts its
+ * (versions/versions.ts, `version.outdated`). Such a version's draft starts its
  * definition anew, as an App's first draft does, and publishing it
  * replaces the version: nothing else would let its builders go on.
  */
@@ -620,7 +620,7 @@ export const definitionToBuildOn = async (
 /**
  * The stable IDs `release`'s schema is applied by (definition.ts,
  * `schemaIdsOf`): its version's definition's, only while that is the
- * definition the release was sealed with (versions.ts
+ * definition the release was sealed with (versions/versions.ts
  * `releaseDefinitionOf`).
  */
 export const releaseIdsOf = async (
@@ -1200,7 +1200,7 @@ export interface DraftCommit {
   /**
    * Whether it may be `parent` again, the same files and definition: a
    * version live in a format this release doesn't read, sealed again
-   * (publish.ts `PublishSteps.outdated`).
+   * (src/versions/publish.ts `PublishSteps.outdated`).
    */
   again: boolean;
 }
@@ -1380,9 +1380,9 @@ export const diffFiles = (
 /**
  * Holds while `version` of `app` has a sealed release in force
  * (apps/versions/release-in-force.ts), and whose bound store, if any,
- * is neither deleted nor being deleted (data-stores.ts), as the statement
- * runs: a deletion marks the store closing first, in a statement of its
- * own that requires no current version to bind it, so of a deletion and
+ * is neither deleted nor being deleted (data-stores/data-stores.ts), as the
+ * statement runs: a deletion marks the store closing first, in a statement of
+ * its own that requires no current version to bind it, so of a deletion and
  * an activation of a version bound to the store, one wins.
  */
 const runnableReleaseSql = (app: AppId, version: number) =>
@@ -1703,7 +1703,7 @@ export const activateVersion = async (
         label,
         previous,
         // What its schema did to the store, counted; each change by name is
-        // the store's own entry (store-host.ts, `app.data.*`).
+        // the store's own entry (data-stores/host.ts, `app.data.*`).
         ...(applied === null
           ? {}
           : {
@@ -1873,10 +1873,10 @@ export const activateVersion = async (
 };
 
 /**
- * An App as drafts and versions see it (apps/drafts/drafts.ts, publish.ts): its
- * draft, kept in its own object (apps/drafts/drafted.ts), written by its
- * builders while it isn't archived. How it is published is
- * apps/versions/publish.ts' `appSteps`.
+ * An App as drafts and versions see it (apps/drafts/drafts.ts,
+ * src/versions/publish.ts): its draft, kept in its own object
+ * (apps/drafts/drafted.ts), written by its builders while it isn't archived.
+ * How it is published is apps/versions/publish.ts' `appSteps`.
  */
 export const appKind: DraftKind = {
   kind: "app",

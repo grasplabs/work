@@ -31,7 +31,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { stillBuiltBy } from "../apps/access.ts";
 import { packagesApproved } from "../apps/drafts/drafts.ts";
-import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxed, outboxedIfChanged } from "../audit/outbox.ts";
 import { actingNow } from "../auth/identity.ts";
 import type { Acting } from "../auth/identity.ts";
 import { dependencyRequests, users } from "../db/core/schema.ts";
@@ -41,8 +41,8 @@ import {
   channelConversation,
   chatSession,
   workspace,
-} from "../durable-objects.ts";
-import { isChannelWorkspace } from "../personal-workspace.ts";
+} from "../platform/durable-objects.ts";
+import { isChannelWorkspace } from "../platform/personal-workspace.ts";
 import {
   latestRequest,
   ofSubject,

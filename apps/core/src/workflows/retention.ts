@@ -4,10 +4,10 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { auditedBatch } from "../audit-outbox.ts";
+import { auditedBatch } from "../audit/outbox.ts";
 import { eraseSources, runSource } from "../brain/origins.ts";
-import { sweptBoth, sweptNothing } from "../cleanup.ts";
-import type { Swept } from "../cleanup.ts";
+import { sweptBoth, sweptNothing } from "../clock/cleanup.ts";
+import type { Swept } from "../clock/cleanup.ts";
 import {
   workflowResourceParams,
   workflowStartReceipts,
@@ -66,7 +66,7 @@ import { orphanedSnapshotsRemoved } from "./state-snapshots.ts";
 // `removedText`), never an empty answer passed off as the run's.
 //
 // Kept, each by rules of its own, not this retention's:
-// - The audit log: it has its own retention (audit-log.ts), and its
+// - The audit log: it has its own retention (audit/log.ts), and its
 //   events of a run's steps name them as the workflow did, keys and all.
 // - What a workflow wrote elsewhere: an App's own storage, Knowledge,
 //   mail it sent.
@@ -75,7 +75,7 @@ import { orphanedSnapshotsRemoved } from "./state-snapshots.ts";
 //   at most.
 // - What a run read, by identifiers (its evidence), while a key of its
 //   workflow's state names the run: that key is read only while what the
-//   run read holds (workflow-state.ts, GRA-1996), which a check without
+//   run read holds (state.ts, GRA-1996), which a check without
 //   the evidence would always find. Released once no key names it
 //   (`keptEvidenceReleased`).
 //
@@ -236,9 +236,9 @@ const unnamedSql = (runId: SQLiteColumn): SQL =>
  * run is still unnamed. Picked once, so a release that lets a writer of
  * one of them go never takes that writer's mark and leaves its evidence:
  * it is freed whole at the next sweep. A run past its details has ended:
- * a key is set only by a run that hasn't (workflow-state.ts), and a start
+ * a key is set only by a run that hasn't (state.ts), and a start
  * that froze its key is admitted only while it keeps its evidence
- * (workflow-starts.ts), so none of them is named again meanwhile.
+ * (starts.ts), so none of them is named again meanwhile.
  */
 const keptEvidenceReleased = async (env: Env): Promise<Swept> => {
   const db = drizzle(env.DB);
@@ -336,10 +336,10 @@ const startDetailsRemoved = async (
     // chunks deleted by `sweepRunFiles`.
     runFilesRemoved(db, due),
     // What its recalls cited, what its entity reads rested on (GRA-1985)
-    // and what the chat that had it started had read (workflow-starts.ts)
+    // and what the chat that had it started had read (starts.ts)
     // gate no new call of its, so they go, unless a key of its workflow's
     // state names it: that key is read only while they hold
-    // (workflow-state.ts, GRA-1996), so they are kept until no key does
+    // (state.ts, GRA-1996), so they are kept until no key does
     // (`keptEvidenceReleased`); and so are those of a run another run
     // started from, while that run's own keeps (`runStateWriters`: its
     // checks cover them). Marked first, in this batch, so the keys and
@@ -409,7 +409,7 @@ const startDetailsRemoved = async (
     // that ended while it waited is woken by no key replacement.
     db.delete(workflowAiWaits).where(inArray(workflowAiWaits.runId, due)),
     // And the receipts of what its steps kept between the workflow's runs
-    // (workflow-state.ts): they only keep a replay from writing twice, and
+    // (state.ts): they only keep a replay from writing twice, and
     // no step of a run this long ended replays. What it wrote stays.
     db
       .delete(workflowStateWrites)

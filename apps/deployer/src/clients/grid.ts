@@ -10,7 +10,7 @@
  */
 import type { DeployedLive } from "@grasp-os/shared/deployer";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
-import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
+import { configuredClientDomain } from "@grasp-os/shared/deployer/client-domain";
 import {
   defaultLiveReadLimits,
   within,
@@ -346,7 +346,7 @@ export const clientGrid = async (
   env: Env,
   only?: string
 ): Promise<GridRow[]> => {
-  const domain = clientDomain(env);
+  const domain = configuredClientDomain(env);
   const db = adminDatabase(env.DB);
   const [recorded, failed, targets, stopped, built] = await Promise.all([
     recordedClients(db, only),
@@ -404,7 +404,7 @@ const liveOf = async (
         clientId,
         secrets === null
           ? undefined
-          : { dispatcher: env.DISPATCHER, secrets, signal }
+          : { dispatcher: env.CLIENT_DISPATCHER, secrets, signal }
       ),
     null,
     "grid.drift_unread",

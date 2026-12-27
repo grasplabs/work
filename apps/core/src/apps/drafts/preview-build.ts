@@ -1,6 +1,6 @@
-import type { PreviewRefresh } from "@grasp-os/shared/chat";
 import { buildFailed as codeBuildFailed } from "@grasp-os/shared/functions";
 import type { AppId } from "@grasp-os/shared/ids";
+import type { PreviewRefresh } from "@grasp-os/shared/previews";
 
 import { forgetManifests } from "../../packages/build.ts";
 import { PackageFileGoneError } from "../../packages/files.ts";

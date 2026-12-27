@@ -16,9 +16,9 @@ import type {
 import type { DefinitionPackage } from "@grasp-os/shared/definition-packages";
 import type { AppId } from "@grasp-os/shared/ids";
 
-import { CoreRpcTarget } from "../rpc-target.ts";
-import { withPerson } from "../session-check.ts";
-import type { SessionCheck } from "../session-check.ts";
+import { withPerson } from "../rpc/session-check.ts";
+import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import {
   appContents,
   createApp,

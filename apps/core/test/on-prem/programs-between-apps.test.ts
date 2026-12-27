@@ -4,12 +4,12 @@ import { buildPages } from "../../src/apps/versions/builds.ts";
 import {
   sandboxCallIdHeader,
   sandboxProgramHeader,
-} from "../../src/sandbox-headers.ts";
+} from "../../src/sandbox/headers.ts";
 import { sandboxStopping } from "../sandbox-stopping.ts";
 import { onPrem, page } from "./builds-harness.ts";
 
 // The App compiler and the type checker on the sandbox host this project
-// starts, kept loaded between calls (scripts/workerd-sandbox.ts, program
+// starts, kept loaded between calls (packages/sandbox, program
 // processes): one process per program and release, every App's calls in
 // turn, as hosted shares a warm isolate of the type checker. Nothing of one
 // App's build may reach another's, or the same App's next: each build

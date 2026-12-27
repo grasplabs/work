@@ -32,7 +32,7 @@ import type { ClipboardEvent } from "react";
 import { isOutputLimit, OutputLimitField } from "../ai-provider-fields.tsx";
 import { submitOnPaste } from "../paste-key.tsx";
 import type { AddConnectionProvider, AddConnectionStatus } from "./model.ts";
-import { ProviderMark, ProviderWords } from "./parts.tsx";
+import { ProviderMedia, ProviderWords } from "./parts.tsx";
 import type { AddConnectionWords } from "./words.ts";
 
 /** What the key step's fields hold. */
@@ -251,7 +251,7 @@ export const KeyStep = ({
       </Button>
     )}
     <Item variant="outline" size="sm">
-      <ProviderMark provider={provider} />
+      <ProviderMedia provider={provider} />
       <ProviderWords provider={provider} />
     </Item>
     {fields.status === "done" ? (

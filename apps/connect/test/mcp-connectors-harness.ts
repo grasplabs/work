@@ -4,12 +4,13 @@ import {
 } from "@grasp-os/compiler/connector-source";
 import type { McpConnectorFields } from "@grasp-os/compiler/connector-source";
 import { mcpManifestSchema } from "@grasp-os/runtime/connector";
-import { addConnectorSchema, connectionErrors } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import { addConnectorSchema } from "@grasp-os/shared/connectors";
 import type {
   AddBuiltConnector,
   AddConnector,
-  ConnectionPerson,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
@@ -32,7 +33,7 @@ import { asFetchAnswers } from "./redirects.ts";
 import { urlConnectorPlaceholders } from "./url-connector-placeholders.ts";
 
 // The internet as the tests of connectors served through an MCP server
-// see it (src/mcp-connectors.ts, threat model on GRA-1375): Linear's MCP
+// see it (src/mcp/mcp-connectors.ts, threat model on GRA-1375): Linear's MCP
 // server (test/linear-mcp-fake.ts), which the built-in Linear serves; the
 // same server at an address of its own, which admins add by its URL; any
 // other server a test stands up by its origin; and the DNS resolver
@@ -235,8 +236,8 @@ export const urlConnectorId = (): string =>
 
 /**
  * What core sends connect when `person` asks for the connector `request`
- * names (core's connections.ts `addConnector`), with `origin` as the
- * deployment's: refused, as core refuses them, for fields that aren't a
+ * names (core's connections/connections.ts `addConnector`), with `origin` as
+ * the deployment's: refused, as core refuses them, for fields that aren't a
  * connector's; it leaves the role for connect to refuse.
  */
 export const generatedConnector = (

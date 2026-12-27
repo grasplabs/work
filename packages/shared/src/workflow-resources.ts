@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import type { BusinessProcess } from "./business-processes.ts";
-import { askLine } from "./chat.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { EventSourcesApi } from "./event-sources.ts";
 import { resourceAliasPattern } from "./function-limits.ts";
@@ -17,6 +16,7 @@ import { platformLimits } from "./platform-limits.ts";
 import type { RunFileListing } from "./run-files.ts";
 import { isEventType } from "./sealed-builds.ts";
 import type { MemberRole, SubjectMembersApi } from "./subject-members.ts";
+import { askLine } from "./visible-text.ts";
 import type {
   PreparedWorkflowAction,
   WorkflowAction,
@@ -283,9 +283,9 @@ const catalogContractMaxBytes = 512 * 1024;
  * Where outsiders send an event contract's type from: a reply to mail the
  * run sent (`email`), to the run's own reply address (core's
  * run-inboxes.ts), the workflow's `inbox.<alias>`; or an event source an
- * admin made (`webhook`, core's event-sources.ts), the one the binding's
- * approval names, matched to a waiting run by a field of its data (core's
- * workflows/event-waits.ts); or a connection's own event (`connector`,
+ * admin made (`webhook`, core's workflows/event-sources.ts), the one the
+ * binding's approval names, matched to a waiting run by a field of its data
+ * (core's workflows/event-waits.ts); or a connection's own event (`connector`,
  * the type as connect reports it, its data the event's payload), from
  * the connection and part the binding's approval's grant names, matched
  * the same way.
@@ -1296,7 +1296,7 @@ export interface WorkflowResourcesApi {
    * checkpoint; `draft.conflict` once the draft moved past the revision
    * read. For builders. Nothing in the product calls it: people don't
    * write a workflow by hand, Grasp's chat writes it in core
-   * (`editWorkflowDraft`). Its only callers are the seed (`scripts/seed.ts`)
+   * (`editWorkflowDraft`). Its only callers are the seed (`scripts/seed/seed.ts`)
    * and the browser journeys that set a workflow up (`e2e/`), as
    * `drafts.write` and `apps.define` are for Apps.
    */

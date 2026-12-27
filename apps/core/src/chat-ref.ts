@@ -2,7 +2,7 @@ import type { ChatRef } from "@grasp-os/shared/ids";
 import { sql } from "drizzle-orm";
 import type { AnyColumn, SQL } from "drizzle-orm";
 
-import { personalWorkspacePrefix } from "./personal-workspace.ts";
+import { personalWorkspacePrefix } from "./platform/personal-workspace.ts";
 
 // A chat outside its Workspace object is its `ChatRef` (workspace and chat
 // ID), never its ID alone: every table of core's that names a chat keys it
@@ -18,7 +18,7 @@ interface ChatTable {
 /**
  * `personalWorkspacePrefix` as an SQL literal, not a bound value: a check
  * of a start's grants inlines a chat's once per grant, in one statement
- * at D1's limit of bound values (permissions.ts, `holdsIn`).
+ * at D1's limit of bound values (permissions/permissions.ts, `holdsIn`).
  */
 const personalPrefixSql = sql.raw(`'${personalWorkspacePrefix}'`);
 

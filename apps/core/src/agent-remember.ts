@@ -27,8 +27,8 @@ import {
 import type { Remembered } from "./brain/index.ts";
 import { rememberFor } from "./brain/memory-actions.ts";
 import { resultLimits } from "./code-mode.ts";
-import { models } from "./models.ts";
-import type { AdmittedSession } from "./models.ts";
+import { models } from "./models/models.ts";
+import type { AdmittedSession } from "./models/models.ts";
 
 // The agent remembers on its own (GRA-1814, the plan's decision 13): in a
 // person's own chat, in a turn they started, it may keep what they said

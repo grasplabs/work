@@ -13,10 +13,10 @@ import { findApp } from "../apps/apps.ts";
 import { holdingsOf, readerOf, unreadableBy } from "../apps/provenance.ts";
 import type { AppSources } from "../apps/provenance.ts";
 import { loadRelease } from "../apps/versions/releases.ts";
-import { appendAuditEvent, auditedIdOf } from "../audit-outbox.ts";
+import { appendAuditEvent, auditedIdOf } from "../audit/outbox.ts";
 import { memberOf } from "../auth/identity.ts";
-import { authorize } from "../permissions.ts";
-import type { InvocationOrigin } from "../resource-adapter.ts";
+import type { InvocationOrigin } from "../bindings/resource-adapter.ts";
+import { authorize } from "../permissions/permissions.ts";
 import { audited, inHostBrainWords, landed } from "./audited.ts";
 import type { MemoryCaller } from "./audited.ts";
 import {

@@ -1,6 +1,6 @@
 import { addDays } from "@grasp-os/shared/admin/org-record";
 import type { AiProvidersListing } from "@grasp-os/shared/ai-providers";
-import type { CatalogSource } from "@grasp-os/shared/connect";
+import type { CatalogSource } from "@grasp-os/shared/connector-catalog";
 import type { Plan } from "@grasp-os/shared/onboarding";
 import type { DocumentSourceId } from "@grasp-os/shared/onboarding-choices";
 import type { OnboardingContext } from "@grasp-os/shared/onboarding-context";

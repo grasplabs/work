@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { guestRead } from "../../auth/guest-codes.ts";
 import { memberFrom, memberReads } from "../../auth/identity.ts";
 import type { Member } from "../../auth/identity.ts";
-import { listedStoreRead } from "../../data-stores.ts";
+import { listedStoreRead } from "../../data-stores/data-stores.ts";
 import { appRoleReads, decidedFunctionRoles } from "../access.ts";
 import type { FunctionRoles } from "../access.ts";
 import { appRead, currentVersionSql, toApp } from "../apps.ts";

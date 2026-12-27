@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 
-import type { PreviewBundle } from "@grasp-os/shared/chat";
 import type { Draft } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import type { PreviewBundle } from "@grasp-os/shared/previews";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {

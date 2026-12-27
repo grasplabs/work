@@ -84,7 +84,7 @@ const PersonalAiStatusCard = ({
           <ItemDescription>
             {enabled
               ? t`Your provider charges your own account for your chats. If My AI fails, your chats stop — Grasp won’t switch providers automatically.`
-              : t`Your chats use Workspace AI. The Brain, apps, workflows, and background tasks always use Workspace AI.`}
+              : t`Your chats use your company’s AI. The Brain, apps, workflows, and background tasks always use it.`}
           </ItemDescription>
         </ItemContent>
         {enabled ? (
@@ -97,7 +97,7 @@ const PersonalAiStatusCard = ({
               size="sm"
               variant="outline"
             >
-              {t`Use Workspace AI`}
+              {t`Use your company’s AI`}
             </Button>
           </ItemActions>
         ) : null}
@@ -178,8 +178,8 @@ export const PersonalAiSettings = ({
       {access ? null : (
         <Alert variant="warning">
           {enabled
-            ? t`My AI is disabled for your organization, so your chats are paused. To continue, select “Use Workspace AI” or delete your keys.`
-            : t`My AI is disabled for your organization. Contact Grasp support to enable it.`}
+            ? t`My AI is disabled for your company, so your chats are paused. To continue, select “Use your company’s AI” or delete your keys.`
+            : t`My AI is disabled for your company. Contact Grasp support to enable it.`}
         </Alert>
       )}
 
@@ -207,7 +207,7 @@ export const PersonalAiSettings = ({
           )}
           <FirstProvider
             connect={connect}
-            description={t`Your provider charges your own account for your chats. The Brain, apps, workflows, and background tasks still use Workspace AI.`}
+            description={t`Your provider charges your own account for your chats. The Brain, apps, workflows, and background tasks still use your company’s AI.`}
             offered={addable}
             title={t`Providers`}
           />
@@ -264,7 +264,7 @@ export const PersonalAiSettings = ({
                   />
                 ) : null}
                 <SettingRow
-                  help={t`Your default model when My AI is active. You can switch between My AI and Workspace AI in chat.`}
+                  help={t`Your default model when My AI is active. You can switch between My AI and your company’s AI in chat.`}
                   label={t`Default model`}
                   onRetry={() => {
                     if (lastModel !== undefined) {
@@ -284,7 +284,7 @@ export const PersonalAiSettings = ({
                 </SettingRow>
                 {enabled && defaultModel === null ? (
                   <RowAlert variant="warning">
-                    {t`Choose a default model to continue using My AI, or switch back to Workspace AI.`}
+                    {t`Choose a default model to continue using My AI, or switch back to your company’s AI.`}
                   </RowAlert>
                 ) : null}
               </FieldGroup>

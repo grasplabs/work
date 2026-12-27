@@ -10,8 +10,8 @@ import { checkWorkflowExpressions } from "../../src/apps/versions/builds.ts";
 import { onPrem } from "./builds-harness.ts";
 
 // A workflow's expressions, type-checked on the sandbox host this project
-// starts (src/platform-sandbox.ts), as a draft's check on-prem runs them:
-// core's own Loader here throws if the check reaches for it.
+// starts (src/sandbox/platform-sandbox.ts), as a draft's check on-prem runs
+// them: core's own Loader here throws if the check reaches for it.
 
 describe("a workflow's expressions on-prem", () => {
   it("finds the expression that compares a string with a number on the sandbox host, and none in the one that reads as declared", async () => {
