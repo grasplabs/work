@@ -88,8 +88,8 @@ export const startConnectionSchema = z.strictObject({
   /**
    * The classes the company turned on for anyone (core's tool-classes.ts):
    * a suite asks its provider only for their rights (connect's
-   * provider-rights.ts). Absent from a core that predates them, which
-   * gets the rights of the classes on by default.
+   * credentials/provider-rights.ts). Absent from a core that predates them,
+   * which gets the rights of the classes on by default.
    */
   classes: z
     .array(companyToolClassSchema)
@@ -119,7 +119,7 @@ export type StartConnection = z.input<typeof startConnectionSchema>;
 
 /**
  * What a suite's consent asks for now (core's tool-classes.ts), whose
- * rights its grant must hold (connect's provider-rights.ts).
+ * rights its grant must hold (connect's credentials/provider-rights.ts).
  */
 export const consentAskedSchema = z.strictObject({
   /** The classes the company has on for anyone. */
@@ -148,7 +148,7 @@ export const finishConnectionSchema = z.strictObject({
   iss: z.string().min(1).max(2048).optional(),
   /**
    * What a consent asks for now, as it comes back: a suite's grant must
-   * hold its rights, or nothing is connected (connect's oauth.ts).
+   * hold its rights, or nothing is connected (connect's credentials/oauth.ts).
    */
   ...consentAskedSchema.shape,
 });
@@ -346,8 +346,8 @@ export type ConnectWithKey = z.input<typeof connectWithKeySchema>;
 /**
  * A connection a flow or a key made or mended: its ID, and whether
  * connecting stored it new with Reads it starts allowed (connect's
- * oauth.ts `storeConnection`), which core takes back for a class that
- * changed meanwhile (`ConnectApi.withdrawStartedReads`). Never for one
+ * credentials/oauth.ts `storeConnection`), which core takes back for a class
+ * that changed meanwhile (`ConnectApi.withdrawStartedReads`). Never for one
  * signed in to again, reconnected, renewed in place or given a new key.
  */
 export interface Connected {
@@ -615,7 +615,7 @@ export interface PersonalAccount {
   /**
    * The groups the account is in at the provider, nested ones included,
    * as the last whole read with its own token said (connect's
-   * reader-groups.ts); none until one was. Each by the ID a reader list
+   * sync/reader-groups.ts); none until one was. Each by the ID a reader list
    * names it by: an Entra object ID, a Google group's address.
    */
   groups: string[];

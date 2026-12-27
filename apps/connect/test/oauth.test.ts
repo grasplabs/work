@@ -11,12 +11,16 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { accountAddressesOf } from "../src/account-addresses.ts";
-import { releaseManifests } from "../src/bundled-connectors.ts";
+import { accountAddressesOf } from "../src/connectors/account-addresses.ts";
+import { releaseManifests } from "../src/connectors/bundled-connectors.ts";
+import {
+  disconnect,
+  finishConnection,
+  startConnection,
+} from "../src/credentials/oauth.ts";
+import { providerFor } from "../src/credentials/providers.ts";
+import { accessTokenFor } from "../src/credentials/tokens.ts";
 import { connections, connectionTokens, oauthFlows } from "../src/db/schema.ts";
-import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
-import { providerFor } from "../src/providers.ts";
-import { accessTokenFor } from "../src/tokens.ts";
 import {
   auditEvents,
   classesNow,

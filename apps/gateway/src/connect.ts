@@ -15,7 +15,7 @@ const unavailable = (): Error => new Error("connect unavailable");
 const workerNotFound = "Worker not found";
 
 interface GatewayEnv {
-  CLIENTS: DispatchNamespace;
+  CLIENT_DISPATCHER: DispatchNamespace;
 }
 
 /**
@@ -30,7 +30,7 @@ const connectOf = (env: GatewayEnv, props: unknown): Fetcher => {
     throw unavailable();
   }
   try {
-    return env.CLIENTS.get(script);
+    return env.CLIENT_DISPATCHER.get(script);
   } catch {
     throw unavailable();
   }

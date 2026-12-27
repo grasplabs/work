@@ -87,7 +87,12 @@ import type { ClientSummary } from "../clients/summary.ts";
 import { PageLoading, useLoadAgain } from "./failure.tsx";
 import { GraspMark } from "./grasp-mark.ts";
 import { ListFilters } from "./list-filters.tsx";
-import { needsCoverage, needCount, needsOf, summaryNeedsOf } from "./needs.ts";
+import {
+  needsCoverage,
+  needCount,
+  orgNeedsOf,
+  summaryNeedsOf,
+} from "./needs.ts";
 import type { OrgNeed } from "./needs.ts";
 import type { OrgRead } from "./org-reads.ts";
 import { platformCounts } from "./platform.ts";
@@ -601,7 +606,7 @@ const levelNeeds = (
   openRead: OrgRead | undefined
 ): OrgNeed[] => {
   if (openRead !== undefined) {
-    return needsOf(organizationOf(openRead.admin));
+    return orgNeedsOf(organizationOf(openRead.admin));
   }
   return entry === undefined ? [] : summaryNeedsOf(entry);
 };

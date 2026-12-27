@@ -45,7 +45,7 @@ import {
 } from "./brain-sync-world.ts";
 import type { Person } from "./brain-sync-world.ts";
 import { ownAlarmRun, ownStoreSettled } from "./brain-worked.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
 import {
   certificateAlert,
   correctedAlert,
@@ -67,7 +67,7 @@ import {
 mockIdpWith(idp);
 
 // A person's own calendar in the Brain, from connect's declared sync of it
-// (brain/sync.ts `applyBrainPages`, the threat model of the Brain's
+// (brain/sync/pages.ts `applyBrainPages`, the threat model of the Brain's
 // declared syncs): whose a page is comes from the connection, as connect
 // says, never from the page or an address its events name, and all of it
 // goes to its person's own store. The ways it can go wrong come first:
@@ -300,7 +300,7 @@ const erasureBegins = async (personId: string): Promise<void> => {
     .run();
 };
 
-/** The Home due row core keeps for `userId`, if any (brain/sync.ts `marksHomeDue`). */
+/** The Home due row core keeps for `userId`, if any (brain/sync/applying.ts `marksHomeDue`). */
 const homeDueOf = async (userId: string) =>
   await env.DB.prepare(
     "SELECT due_at AS dueAt, marked_at AS markedAt FROM home_brief_due WHERE user_id = ?"

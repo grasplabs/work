@@ -1,4 +1,3 @@
-import { parseCompatibleModelRef } from "@grasp-os/shared/ai-providers";
 import type {
   ChatQuestionCredential,
   ModelEffort,
@@ -8,13 +7,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
 import { Kbd } from "@grasp-os/ui/components/kbd";
@@ -28,7 +23,6 @@ import {
   PromptInputBody,
   PromptInputFooter,
   PromptInputHeader,
-  PromptInputMenuChip,
   PromptInputNote,
   PromptInputSpeechButton,
   PromptInputSubmit,
@@ -44,14 +38,12 @@ import {
   Icon,
   ListChecksIcon,
   MessageSquareIcon,
-  SparklesIcon,
   UsersIcon,
   WrenchIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
-import { msg, select } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useShortcutHint } from "@ui-sdk/react/shortcuts";
@@ -62,7 +54,6 @@ import type { TriggerMenuController } from "@ui-sdk/react/trigger-menu";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { makerMark } from "../frame/brands.ts";
 import { useAdmin } from "../use-admin.ts";
 import { useNarrow } from "../use-narrow.ts";
 import { loadVoiceHill } from "../voice/voice-hill-load.ts";
@@ -72,6 +63,7 @@ import { askedWords, fileMediaType, TrayFiles } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
 import { promptStatusOf } from "./chat-states.ts";
 import type { AnswerUnderWay, PromptStatus } from "./chat-states.ts";
+import { choiceLines } from "./choice-lines-styles.ts";
 import { useOwnComposerLight } from "./composer-light.ts";
 import { ConnectAiProvider } from "./connect-ai-provider.tsx";
 import { useDictation } from "./dictation.ts";
@@ -86,7 +78,7 @@ import {
   valueFor,
 } from "./mentions.tsx";
 import type { BoxMention, BoxValue } from "./mentions.tsx";
-import { isEffort } from "./model-choice.ts";
+import { ModelPicker, showsModelPicker } from "./model-picker.tsx";
 import { RetryModels } from "./models-unavailable.tsx";
 import { NoProviderBox } from "./no-provider-box.tsx";
 import type { PendingFile } from "./pending-question.ts";
@@ -98,18 +90,18 @@ import { QuotedInBox } from "./quoted.tsx";
 // line (or Shift+Enter), and closes to the row again once they fit. At its
 // start the + menu (files or photos, also pasted or dropped; a mention); at
 // its end the model that answers, by its short name, quiet, whose menu
-// lists the models, each that thinks with how hard in a submenu beside it;
-// then the microphone, a quiet round button that dictates (dictation.ts),
-// there in every state, out of use with why where the box can't; then one
-// circle: Send, pale green while nothing is typed or attached and full green
-// once something is, Stop while Grasp answers (its status from the chat:
-// chat-states.ts), and what the page adds. Each keeps its place whatever
-// the state: nothing at the end moves. While a dictation runs, Damsko's bar
-// takes the row, its microphone (mute) where the microphone stood and Done
-// in the circle's place. Docked beside a page the words have the width to
-// themselves and the controls a row under them, all together at its start,
-// with Send alone at its end. While
-// Grasp answers the box still takes a question, which core queues for it
+// lists the models, each that thinks with how hard in a submenu beside it
+// (model-picker.tsx); then the microphone, a quiet round button that
+// dictates (dictation.ts), there in every state, out of use with why where
+// the box can't; then one circle: Send, pale green while nothing is typed
+// or attached and full green once something is, Stop while Grasp answers
+// (its status from the chat: chat-states.ts), and what the page adds. Each
+// keeps its place whatever the state: nothing at the end moves. While a
+// dictation runs, Damsko's bar takes the row, its microphone (mute) where
+// the microphone stood and Done in the circle's place. Docked beside a
+// page the words have the width to themselves and the controls a row under
+// them, all together at its start, with Send alone at its end. While Grasp
+// answers the box still takes a question, which core queues for it
 // (`ChatsApi.send`): once something is typed or attached, Send takes
 // Stop's place and sends it; stopping waits until the box is empty again,
 // as no key stops an answer. On a phone the model shows only once something is typed, so
@@ -120,35 +112,9 @@ import { QuotedInBox } from "./quoted.tsx";
 // (a kind it doesn't take is said under the box) and inserts each accepted file at the
 // caret. Only files without a position appear in the tray over the capsule.
 // While the organization has no AI provider, the box is one quiet line that
-// says so, the way to connect one for whoever can (no-provider-box.tsx). A maker's mark is the product's own only
-// for an AI provider whose id is exactly one it has a mark for
-// (frame/brands.ts), else Damsko's first letter.
-
-// At the minimum width a translated mode name and a model name compete for the same space.
-// Keep the full accessible name, and show the maker's mark beside the menu chevron.
-const TIGHT_DOCK = "@container app-shell-panels (width < 23rem)";
-// In one row, a box too narrow for the model's name beside its words (on a phone, in the floating
-// chat): the name folds to its maker's mark, so the words keep their room. Damsko names the container.
-const NARROW_ROW = "@container prompt-input-row (width < 26rem)";
-// The same with the mode, or the way back to the questions, in the row too.
-const NARROW_FULL_ROW = "@container prompt-input-row (width < 32rem)";
+// says so, the way to connect one for whoever can (no-provider-box.tsx).
 
 const styles = stylex.create({
-  unfoldedMark: { display: "none" },
-  dockMark: { display: { default: "none", [TIGHT_DOCK]: "inline-flex" } },
-  dockName: { display: { default: null, [TIGHT_DOCK]: "none" } },
-  rowMark: { display: { default: "none", [NARROW_ROW]: "inline-flex" } },
-  rowName: {
-    display: { default: null, [NARROW_ROW]: "none" },
-    maxWidth: "10rem",
-  },
-  fullRowMark: {
-    display: { default: "none", [NARROW_FULL_ROW]: "inline-flex" },
-  },
-  fullRowName: {
-    display: { default: null, [NARROW_FULL_ROW]: "none" },
-    maxWidth: "10rem",
-  },
   modeHint: {
     paddingInline: space["2"],
     paddingBlock: space["1"],
@@ -160,12 +126,6 @@ const styles = stylex.create({
   // Docked, the tools take the room Send leaves, and the model's name is
   // what gives way in it.
   footerStart: { flexBasis: 0, flexGrow: 1 },
-  modelChip: {
-    flexBasis: 0,
-    flexGrow: 1,
-    maxWidth: "max-content",
-    minWidth: 0,
-  },
   // Send with nothing to send, in the green of the person's own bubble: the
   // names Damsko draws its pale blue with, for Send alone.
   send: {
@@ -173,37 +133,8 @@ const styles = stylex.create({
     "--damsko-info-subtle": colors.bubbleTinted,
     "--damsko-info": colors.mintDeep,
   },
-  modelName: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
   planIcon: { display: "inline-flex", color: colors.mint },
-  // A thinking level: its name, and what it means on a quiet line under it.
-  level: { display: "grid", gap: "1px" },
-  levelWords: {
-    color: colors.mutedForeground,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    fontWeight: font.weightNormal,
-  },
 });
-
-/**
- * How the model's name folds to its mark: docked (`inFooter`) it has a row of
- * its own, and gives way only where more stands beside it (`crowded`); in one
- * row with the words always, and sooner beside more.
- */
-const foldOf = (inFooter: boolean, crowded: boolean) => {
-  if (inFooter) {
-    return crowded
-      ? { mark: styles.dockMark, name: styles.dockName }
-      : { mark: styles.unfoldedMark, name: null };
-  }
-  return crowded
-    ? { mark: styles.fullRowMark, name: styles.fullRowName }
-    : { mark: styles.rowMark, name: styles.rowName };
-};
 
 /**
  * The longest question core takes (`questionSchema` in
@@ -211,460 +142,6 @@ const foldOf = (inFooter: boolean, crowded: boolean) => {
  * makes the round trip only to fail.
  */
 const maxQuestionLength = 100_000;
-
-/**
- * How a model is named wherever the app shows one: the last part of its ID,
- * with GPT in capitals as OpenAI writes it (`gpt-5.5` is GPT-5.5).
- */
-export const modelName = (model: string): string => {
-  const custom = parseCompatibleModelRef(model);
-  const raw =
-    custom === undefined
-      ? (model.split("/").at(-1) ?? model)
-      : custom.modelName;
-  return raw.replace(/^gpt(?=-|$)/iu, "GPT");
-};
-
-/** A version's parts, as an ID writes them (`5`, `5.5`). */
-const versionPart = /^\d+(?:\.\d+)*$/u;
-
-/**
- * A model's short name, as the box shows it in its narrow row: its name
- * without the maker's own prefix, a release date or a tag, each word
- * capitalised and a version's parts joined by dots (`anthropic/claude-opus-5-5`
- * is Opus 5.5, `claude-sonnet-4-5-20250929` Sonnet 4.5); GPT as
- * `modelName` writes it (GPT-5.5).
- */
-export const shortModelName = (model: string): string => {
-  const name = modelName(model)
-    .replace(/[@:].*$/u, "")
-    .replace(/-(?:\d{8}|latest)$/u, "");
-  if (name.startsWith("GPT")) {
-    return name;
-  }
-  const words: string[] = [];
-  for (const word of name.replace(/^claude-(?=.)/iu, "").split(/[-_\s]+/u)) {
-    const last = words.at(-1);
-    if (
-      /^\d{1,2}$/u.test(word) &&
-      last !== undefined &&
-      versionPart.test(last)
-    ) {
-      words[words.length - 1] = `${last}.${word}`;
-    } else if (/^[a-z]+$/iu.test(word)) {
-      words.push(`${word.charAt(0).toUpperCase()}${word.slice(1)}`);
-    } else if (word !== "") {
-      words.push(word);
-    }
-  }
-  return words.length === 0 ? name : words.join(" ");
-};
-
-const customEndpointLabel = (
-  model: string,
-  endpointLabels?: Readonly<Record<string, string>>
-): string | undefined => {
-  if (endpointLabels === undefined) {
-    return undefined;
-  }
-  const parsed = parseCompatibleModelRef(model);
-  if (
-    parsed === undefined ||
-    !Object.hasOwn(endpointLabels, parsed.endpointId)
-  ) {
-    return undefined;
-  }
-  return endpointLabels[parsed.endpointId];
-};
-
-/**
- * `model`'s name among `models`, as the box's picker and its trigger say
- * it: its short name where no other offered model shares it; else its name
- * with its tag kept (`llama:8b` beside `llama:70b`); else with its custom
- * endpoint label (`Llama 3.3 70b · Azure EU`); else its whole ID, so no
- * two of them ever read the same.
- */
-export const shownModelName = (
-  model: string,
-  models: readonly string[],
-  endpointLabels?: Readonly<Record<string, string>>
-): string => {
-  const sharing = (name: (each: string) => string): boolean =>
-    models.some((each) => each !== model && name(each) === name(model));
-  if (!sharing(shortModelName)) {
-    return shortModelName(model);
-  }
-  if (!sharing(modelName)) {
-    return modelName(model);
-  }
-  const shortWithEndpoint = (each: string): string => {
-    const label = customEndpointLabel(each, endpointLabels);
-    return label === undefined
-      ? shortModelName(each)
-      : `${shortModelName(each)} · ${label}`;
-  };
-  if (!sharing(shortWithEndpoint)) {
-    return shortWithEndpoint(model);
-  }
-  const withEndpoint = (each: string): string => {
-    const label = customEndpointLabel(each, endpointLabels);
-    return label === undefined
-      ? modelName(each)
-      : `${modelName(each)} · ${label}`;
-  };
-  return sharing(withEndpoint) ? model : withEndpoint(model);
-};
-
-/** Who makes `model`: the first part of its ID (`anthropic/…`). */
-const makerOf = (model: string): string => model.split("/")[0] ?? "";
-
-/** How each effort is called, least first. */
-const effortNames = {
-  low: msg({ message: "Low", context: "thinking effort" }),
-  medium: msg({ message: "Medium", context: "thinking effort" }),
-  high: msg({ message: "High", context: "thinking effort" }),
-  xhigh: msg({ message: "Extra high", context: "thinking effort" }),
-  max: msg({ message: "Max", context: "thinking effort" }),
-} as const;
-
-/** What each effort means, on a quiet line under its name in a model's levels. */
-const effortWords = {
-  low: msg({ message: "Quickest answer", context: "thinking effort" }),
-  medium: msg({
-    message: "Balanced for most work",
-    context: "thinking effort",
-  }),
-  high: msg({ message: "Thinks it through first", context: "thinking effort" }),
-  xhigh: msg({ message: "Thinks longer, slower", context: "thinking effort" }),
-  max: msg({ message: "Most thorough, slowest", context: "thinking effort" }),
-} as const;
-
-/** Where a model doesn't think. */
-const noLevels: readonly ModelEffort[] = [];
-
-/** The efforts `model` takes, least first: none for one that doesn't think. */
-const levelsOf = (
-  efforts: Readonly<Record<string, ModelEfforts>>,
-  model: string
-): readonly ModelEffort[] =>
-  Object.hasOwn(efforts, model)
-    ? (efforts[model]?.levels ?? noLevels)
-    : noLevels;
-
-/**
- * A model that thinks, in the Model menu: a click picks it as it is (its
- * effort carried over where it takes it, else its default), and hovering
- * it, a tap or the arrow toward it open how hard it thinks beside the menu,
- * on whichever side has room (to the left in the docked chat at the
- * window's edge), a level there picking the model at that level. The
- * chosen one says its level quietly at its end, by its check.
- */
-const ThinkingModel = ({
-  each,
-  shown,
-  chosen,
-  effort,
-  levels,
-  onPick,
-  onLevel,
-}: {
-  each: string;
-  /** Its name in the menu (`shownModelName`). */
-  shown: string;
-  chosen: boolean;
-  effort: ModelEffort | undefined;
-  levels: readonly ModelEffort[];
-  onPick: () => void;
-  onLevel: (effort: ModelEffort) => void;
-}) => {
-  const { t } = useLingui();
-  return (
-    <DropdownMenuSub>
-      <DropdownMenuSubTrigger
-        checked={chosen}
-        detail={
-          chosen && effort !== undefined ? t(effortNames[effort]) : undefined
-        }
-        icon={makerMark(makerOf(each))}
-        onSelect={onPick}
-      >
-        {shown}
-      </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent>
-        <DropdownMenuRadioGroup
-          onValueChange={(next) => {
-            if (isEffort(next) && levels.includes(next)) {
-              onLevel(next);
-            }
-          }}
-          value={chosen ? (effort ?? null) : null}
-        >
-          <DropdownMenuLabel>{t`How hard it thinks`}</DropdownMenuLabel>
-          {levels.map((level) => (
-            <DropdownMenuRadioItem
-              closeOnSelect
-              key={level}
-              label={t(effortNames[level])}
-              value={level}
-            >
-              <span {...stylex.props(styles.level)}>
-                <span>{t(effortNames[level])}</span>
-                <span {...stylex.props(styles.levelWords)}>
-                  {t(effortWords[level])}
-                </span>
-              </span>
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuSubContent>
-    </DropdownMenuSub>
-  );
-};
-
-const ModelMenuItems = ({
-  items,
-  allModels,
-  endpointLabels,
-  groupCredential,
-  activeModel,
-  activeCredential,
-  efforts,
-  effort,
-  onPick,
-  onLevel,
-}: {
-  items: readonly string[];
-  allModels: readonly string[];
-  endpointLabels?: Readonly<Record<string, string>> | undefined;
-  groupCredential: ChatQuestionCredential | undefined;
-  activeModel: string;
-  activeCredential: ChatQuestionCredential | undefined;
-  efforts: Readonly<Record<string, ModelEfforts>>;
-  effort: ModelEffort | undefined;
-  onPick: (
-    model: string,
-    credential: ChatQuestionCredential | undefined
-  ) => void;
-  onLevel:
-    | ((
-        model: string,
-        effort: ModelEffort,
-        credential?: ChatQuestionCredential
-      ) => void)
-    | undefined;
-}) =>
-  items.map((each) => {
-    const itemValue =
-      groupCredential === undefined ? each : `${groupCredential}:${each}`;
-    const chosen =
-      each === activeModel &&
-      (groupCredential === undefined || groupCredential === activeCredential);
-    const shown = shownModelName(each, allModels, endpointLabels);
-    const levels = levelsOf(efforts, each);
-    if (levels.length > 0 && onLevel !== undefined) {
-      return (
-        <ThinkingModel
-          chosen={chosen}
-          each={each}
-          effort={effort}
-          key={itemValue}
-          levels={levels}
-          shown={shown}
-          onLevel={(level) => {
-            onLevel(each, level, groupCredential);
-          }}
-          onPick={() => {
-            onPick(each, groupCredential);
-          }}
-        />
-      );
-    }
-    return (
-      <DropdownMenuRadioItem
-        closeOnSelect
-        icon={makerMark(makerOf(each))}
-        key={itemValue}
-        label={shown}
-        value={itemValue}
-      >
-        {shown}
-      </DropdownMenuRadioItem>
-    );
-  });
-
-/**
- * Which model answers the next question, and how hard it thinks first: a
- * quiet trigger with the model's short name, whose menu lists the models,
- * each with its maker's mark; one that thinks opens its levels beside it
- * (`ThinkingModel`), one that doesn't is a plain choice. When both Personal
- * AI and Organization AI models are available, renders two clear sections so
- * the user can switch per message without ambiguity.
- */
-const ModelPicker = ({
-  inFooter,
-  crowded,
-  models,
-  personalModels,
-  organizationModels,
-  endpointLabels,
-  model,
-  credential,
-  onModel,
-  efforts,
-  effort,
-  onEffort,
-}: {
-  inFooter: boolean;
-  /** More stands beside it: the mode, or the way back to the questions. */
-  crowded: boolean;
-  models: readonly string[];
-  personalModels?: readonly string[] | undefined;
-  organizationModels?: readonly string[] | undefined;
-  endpointLabels?: Readonly<Record<string, string>> | undefined;
-  model: string;
-  credential?: ChatQuestionCredential | undefined;
-  onModel: (model: string, credential?: ChatQuestionCredential) => void;
-  efforts: Readonly<Record<string, ModelEfforts>>;
-  effort: ModelEffort | undefined;
-  onEffort:
-    | ((
-        model: string,
-        effort: ModelEffort,
-        credential?: ChatQuestionCredential
-      ) => void)
-    | undefined;
-}) => {
-  const { t } = useLingui();
-  // Held here, as a model that thinks is picked from its submenu's trigger,
-  // which closes nothing itself.
-  const [open, setOpen] = useState(false);
-  const personal = personalModels ?? [];
-  const organization = organizationModels ?? [];
-  const grouped = personal.length > 0 && organization.length > 0;
-  const allModels = grouped
-    ? [...new Set([...personal, ...organization])]
-    : models;
-  const activeCredential: ChatQuestionCredential | undefined = grouped
-    ? (credential ?? "personal")
-    : undefined;
-  const shown = shownModelName(model, allModels, endpointLabels);
-  const fold = foldOf(inFooter, crowded);
-  const handlePick = (
-    pickedModel: string,
-    pickedCredential: ChatQuestionCredential | undefined
-  ): void => {
-    onModel(pickedModel, pickedCredential);
-    setOpen(false);
-  };
-  let name = shown;
-  let triggerText = shown;
-  if (activeCredential === "personal") {
-    name = t`${shown} (My AI)`;
-    triggerText = t`${shown} · My AI`;
-  } else if (activeCredential === "organization") {
-    name = t`${shown} (Workspace AI)`;
-    triggerText = t`${shown} · Workspace`;
-  }
-  return (
-    <DropdownMenu onOpenChange={setOpen} open={open}>
-      <PromptInputMenuChip
-        style={inFooter ? styles.modelChip : undefined}
-        aria-label={
-          effort !== undefined && levelsOf(efforts, model).length > 0
-            ? t`Model: ${name}, thinking ${select(effort, {
-                low: "low",
-                medium: "medium",
-                high: "high",
-                xhigh: "extra high",
-                other: "max",
-              })}. Change model or thinking`
-            : t`Model: ${name}. Change model`
-        }
-      >
-        <span {...stylex.props(fold.mark)}>
-          <Icon icon={makerMark(makerOf(model)) ?? SparklesIcon} />
-        </span>
-        <span {...stylex.props(styles.modelName, fold.name)}>
-          {triggerText}
-        </span>
-      </PromptInputMenuChip>
-      <DropdownMenuContent align="end" side="top">
-        {grouped ? (
-          <>
-            <DropdownMenuRadioGroup
-              onValueChange={(next) => {
-                onModel(next.slice("personal:".length), "personal");
-              }}
-              value={
-                activeCredential === "personal" ? `personal:${model}` : null
-              }
-            >
-              <DropdownMenuLabel>{t`My AI`}</DropdownMenuLabel>
-              <ModelMenuItems
-                activeCredential={activeCredential}
-                activeModel={model}
-                allModels={allModels}
-                effort={effort}
-                efforts={efforts}
-                endpointLabels={endpointLabels}
-                groupCredential="personal"
-                items={personal}
-                onLevel={onEffort}
-                onPick={handlePick}
-              />
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuRadioGroup
-              onValueChange={(next) => {
-                onModel(next.slice("organization:".length), "organization");
-              }}
-              value={
-                activeCredential === "organization"
-                  ? `organization:${model}`
-                  : null
-              }
-            >
-              <DropdownMenuLabel>{t`Workspace AI`}</DropdownMenuLabel>
-              <ModelMenuItems
-                activeCredential={activeCredential}
-                activeModel={model}
-                allModels={allModels}
-                effort={effort}
-                efforts={efforts}
-                endpointLabels={endpointLabels}
-                groupCredential="organization"
-                items={organization}
-                onLevel={onEffort}
-                onPick={handlePick}
-              />
-            </DropdownMenuRadioGroup>
-          </>
-        ) : (
-          <DropdownMenuRadioGroup
-            onValueChange={(next) => {
-              onModel(next);
-            }}
-            value={model}
-          >
-            <DropdownMenuLabel>{t`Models`}</DropdownMenuLabel>
-            <ModelMenuItems
-              activeCredential={undefined}
-              activeModel={model}
-              allModels={allModels}
-              effort={effort}
-              efforts={efforts}
-              endpointLabels={endpointLabels}
-              groupCredential={undefined}
-              items={models}
-              onLevel={onEffort}
-              onPick={handlePick}
-            />
-          </DropdownMenuRadioGroup>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-};
 
 /**
  * Puts the caret at the end of the words and starts a mention there, as
@@ -841,10 +318,10 @@ const ModeMenu = ({ plan, disabled }: { plan: BoxPlan; disabled: boolean }) => {
             label={build}
             value="build"
           >
-            <span {...stylex.props(styles.level)}>
+            <span {...stylex.props(choiceLines.both)}>
               <span>{build}</span>
               <span
-                {...stylex.props(styles.levelWords)}
+                {...stylex.props(choiceLines.words)}
               >{t`Make changes directly`}</span>
             </span>
           </DropdownMenuRadioItem>
@@ -854,10 +331,10 @@ const ModeMenu = ({ plan, disabled }: { plan: BoxPlan; disabled: boolean }) => {
             label={planLabel}
             value="plan"
           >
-            <span {...stylex.props(styles.level)}>
+            <span {...stylex.props(choiceLines.both)}>
               <span>{planLabel}</span>
               <span
-                {...stylex.props(styles.levelWords)}
+                {...stylex.props(choiceLines.words)}
               >{t`Write a plan before changing the app`}</span>
             </span>
           </DropdownMenuRadioItem>
@@ -975,37 +452,6 @@ const BoxTools = ({
     </>
   );
 };
-
-/** What the box shows of the model: the Model selector, when it has one to pick. */
-interface ModelShown {
-  models: readonly string[] | undefined;
-  model: string | undefined;
-  onModel:
-    | ((model: string, credential?: ChatQuestionCredential) => void)
-    | undefined;
-  efforts: Readonly<Record<string, ModelEfforts>>;
-  onEffort:
-    | ((
-        model: string,
-        effort: ModelEffort,
-        credential?: ChatQuestionCredential
-      ) => void)
-    | undefined;
-}
-
-/** Whether the box shows the Model selector: models offered, one picked, and a way to pick. */
-const showsModelPicker = ({ models, model, onModel }: ModelShown): boolean =>
-  models !== undefined &&
-  models.length > 0 &&
-  model !== undefined &&
-  onModel !== undefined;
-
-/** Whether the box shows how hard the model thinks, in its Model selector. */
-export const showsThinking = (shown: ModelShown): boolean =>
-  showsModelPicker(shown) &&
-  shown.model !== undefined &&
-  levelsOf(shown.efforts, shown.model).length > 0 &&
-  shown.onEffort !== undefined;
 
 /** The model to answer with, to pick. */
 const modelPicker = ({

@@ -24,9 +24,9 @@ import {
 } from "../src/workflow-resources.ts";
 import { resetWorkflowState } from "../src/workflow-state.ts";
 import { setRole } from "./apps.ts";
+import { racingDb } from "./d1-faults.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { configuredLimits, withQuotas } from "./quota-limits.ts";
-import { racingDb } from "./racing-db.ts";
 import { failure, person } from "./sealed-apps.ts";
 import { auditedDuring, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";

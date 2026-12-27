@@ -54,7 +54,7 @@
     ],
   },
   "version_metadata": {
-    "binding": "VERSION_METADATA",
+    "binding": "CF_VERSION_METADATA",
   },
   "r2_buckets": [
     {
@@ -121,7 +121,7 @@
         ],
       },
       "version_metadata": {
-        "binding": "VERSION_METADATA",
+        "binding": "CF_VERSION_METADATA",
       },
       "r2_buckets": [
         {

@@ -162,7 +162,7 @@ export const connectCallSchema = z.strictObject({
    * those the chat's person typed in the chat, as core finds them: on a
    * call of a chat's agent whose input names any, empty when they typed
    * none. Connect holds a read of a remote server that names any other for
-   * the person, as a visit (call.ts `visitsOf`).
+   * the person, as a visit (calls/call.ts `visitsOf`).
    */
   typedAddresses: z.array(z.string().min(1)).optional(),
 });
@@ -217,7 +217,10 @@ export interface PendingReference {
   id: string;
 }
 
-/** Sending an App's events to a company's webhooks (connect's webhooks.ts). */
+/**
+ * Sending an App's events to a company's webhooks (connect's
+ * network/webhooks.ts).
+ */
 export interface WebhookApi {
   /**
    * POSTs one delivery core signed (`WebhookPost`) to its URL, checked
@@ -492,7 +495,7 @@ export interface ConnectApi
   /**
    * Reads, with each person's own token, the groups of the personal suite
    * connections whose token was minted since their last read, or whose
-   * read is under way (connect's reader-groups.ts), sending at most
+   * read is under way (connect's sync/reader-groups.ts), sending at most
    * `requests` requests to the providers and starting no turn once it made
    * `queries` D1 queries: core's clock asks every minute, with its shares
    * of the platform's limits. Nothing of the connections `paused` people
@@ -831,7 +834,7 @@ export interface ConnectApi
   /**
    * Where each source of the Brain's stands, in one call
    * (`BrainSyncState`): of every connection, for the staff's view of the
-   * Brain (core's brain/sync.ts `syncForStaff`), or of `connections`
+   * Brain (core's brain/sync/staff-view.ts `syncForStaff`), or of `connections`
    * alone, for their owner's Home. Never a workflow's source, nor one of
    * a disconnected connection.
    */

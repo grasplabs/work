@@ -8,8 +8,8 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
+import { finishConnection } from "../src/credentials/oauth.ts";
 import { connections, connectionTokens } from "../src/db/schema.ts";
-import { finishConnection } from "../src/oauth.ts";
 import {
   auditEvents,
   classesNow,
@@ -463,7 +463,7 @@ describe("a class turned on", () => {
 const googleScope = (name: string): string =>
   `https://www.googleapis.com/auth/${name}`;
 
-// The sign-in, and the groups the account is in (reader-groups.ts).
+// The sign-in, and the groups the account is in (sync/reader-groups.ts).
 const googleSignIn = [
   "openid",
   "email",

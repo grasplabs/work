@@ -44,7 +44,7 @@ import { integrationKey } from "./integrations.ts";
 
 // A search of the catalog that found nothing, for an admin: they type the
 // app's website, and on their press core has connect look for the vendor's
-// own MCP server there (connect's src/server-lookup.ts, with the threats).
+// own MCP server there (connect's src/mcp/server-lookup.ts, with the threats).
 // Nothing is sent while they type, nor for what the page's address holds.
 // What is found leads with its exact address and where people sign in,
 // never with a name or logo of the server's, which a look-alike would have

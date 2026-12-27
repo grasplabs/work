@@ -11,11 +11,14 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { SourceError, requestBudget } from "../src/event-kinds.ts";
-import { outboxMax } from "../src/event-outbox.ts";
-import { pollIntervalMs, requestsPerSync } from "../src/event-polling.ts";
-import { failedLimit } from "../src/event-sources.ts";
-import { accessTokenFor } from "../src/tokens.ts";
+import { accessTokenFor } from "../src/credentials/tokens.ts";
+import { SourceError, requestBudget } from "../src/events/event-kinds.ts";
+import { outboxMax } from "../src/events/event-outbox.ts";
+import {
+  pollIntervalMs,
+  requestsPerSync,
+} from "../src/events/event-polling.ts";
+import { failedLimit } from "../src/events/event-sources.ts";
 import {
   auditEvents,
   classesNow,

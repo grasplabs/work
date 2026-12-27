@@ -26,6 +26,7 @@ import {
 } from "./entity-helpers.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
 import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
 import { copyOf, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
@@ -512,7 +513,7 @@ const readsBetweenParts = async (
               reader,
             }),
           async () =>
-            await shared().recall({
+            await recallFrom(shared(), {
               question: at.anna,
               reader,
               budget: { tokens: recallBudgetMax },

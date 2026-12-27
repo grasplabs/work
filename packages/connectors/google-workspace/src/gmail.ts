@@ -66,7 +66,7 @@ export const ownMessage = `${ownMessages}/{message}`;
  * What each Gmail tool's description says of its mailbox, as no argument
  * carries words of its own: Google names it `userId` and takes `me`, which
  * no call here does (`checkAddressed`), nor connect's check of a chat's
- * agent (its mailboxes.ts).
+ * agent (its calls/mailboxes.ts).
  */
 const mailboxNamed =
   "Name the mailbox in userId by its email address, such as name@company.com: Google's alias me isn't taken.";

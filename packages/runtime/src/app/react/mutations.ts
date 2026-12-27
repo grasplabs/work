@@ -4,8 +4,11 @@ import type {
   MutationOptions,
   MutationReference,
   SubmitOptions,
-} from "../client-core.ts";
-import type { FunctionArgs, FunctionReturn } from "../function-references.ts";
+} from "../client/client-core.ts";
+import type {
+  FunctionArgs,
+  FunctionReturn,
+} from "../functions/function-references.ts";
 import { useClient } from "./provider.ts";
 
 /** A mutation or action as a function: its arguments, then its options. */

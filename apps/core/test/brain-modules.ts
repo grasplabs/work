@@ -1,7 +1,7 @@
 /**
  * Core callers of the Brain, through src/brain/index.ts,
  * each with the surface of the Brain's permission harness that probes
- * what it hands on (`brainSurfaces`, brain-surfaces.ts). The lint
+ * what it hands on (`brainSurfaces`, brain-surfaces/index.ts). The lint
  * config (the root vite.config.ts) lets these callers reach
  * the Brain, so no module reaches the Brain without its probes,
  * and the harness fails when one names a surface it doesn't have. Plain
@@ -73,18 +73,22 @@ export const brainModules = {
   "apps/core/src/brain/uploads.ts": "sources",
   // Forgets one of a person's own captures with core's eraseSource, once
   // core's ownCaptureKeyState says their own store holds it and core's
-  // record of the forget is written, and lets its item be kept again,
-  // recording a forget core's database lost again only by what
-  // brainErasureForStaff says of that very key: reached only through the
-  // Sources page's methods (brain/sources-rpc.ts), whose probes call each
-  // of them, the clock and a person's erasure; it answers nothing of the
-  // Brain.
+  // record of the forget is written: reached only through the Sources
+  // page's methods (brain/sources-rpc.ts), whose probes call each of them,
+  // the clock and a person's erasure; it answers nothing of the Brain.
   "apps/core/src/capture-forgetting.ts": "sources",
   // Native sync's run (GRA-1758): adds what a connected system holds with
   // core's addSource, changes its readers with changeSourceReaders and
   // erases it with eraseSource and eraseOwnGroup, on the clock and the
   // disconnect drain, and hands nothing of the Brain on.
-  "apps/core/src/brain/sync.ts": "core",
+  "apps/core/src/brain/sync/adding.ts": "core",
+  "apps/core/src/brain/sync/applying.ts": "core",
+  "apps/core/src/brain/sync/disconnects.ts": "core",
+  "apps/core/src/brain/sync/dropped-places.ts": "core",
+  "apps/core/src/brain/sync/items.ts": "core",
+  "apps/core/src/brain/sync/keys.ts": "core",
+  "apps/core/src/brain/sync/leaving.ts": "core",
+  "apps/core/src/brain/sync/placement.ts": "core",
   // A person's Home brief: reads what their chosen connections' syncs
   // kept with core's ownSyncedReaderAs, whose probe holds what it
   // returns, and hands it on only to the model call made for them and the

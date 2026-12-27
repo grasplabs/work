@@ -512,6 +512,13 @@
       "when": 1798229941265,
       "tag": "0072_violet_slyde",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "6",
+      "when": 1798310512704,
+      "tag": "0073_known_stone_men",
+      "breakpoints": true
     }
   ]
 }

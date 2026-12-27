@@ -31,7 +31,7 @@ import type { Session } from "../core.ts";
 // Resolving an app's declared connector and Brain bindings in one click:
 // parsing a generated connector contract into the catalog provider it
 // comes from and the exact tool names its actions need (matching connect's
-// contracts.ts and runtime/connector's manifest.ts), picking a safe
+// connectors/contracts.ts and runtime/connector's manifest.ts), picking a safe
 // binding name, and orchestrating request -> grant -> approve for admins
 // (or request alone for non-admin builders).
 

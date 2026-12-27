@@ -25,7 +25,7 @@ import { z } from "zod";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { bindingsFor } from "../src/bindings.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { personOf } from "../src/connections.ts";
+import { personOf } from "../src/connection-person.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { chatTurnPurpose } from "../src/model-spend.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";

@@ -109,9 +109,9 @@ const brainStoppedTitle = (name: string | undefined): string =>
 
 /**
  * What each sync the Brain takes reads one source of, by its type
- * (core's brain/sync.ts `brainSyncsTaken`). Its part is the provider's own
- * ID of a library or a folder, which says nothing to a person and is
- * never shown.
+ * (core's brain/sync/taken.ts `brainSyncsTaken`). Its part is the provider's
+ * own ID of a library or a folder, which says nothing to a person and is never
+ * shown.
  */
 const brainSourceNames: Readonly<Partial<Record<string, MessageDescriptor>>> = {
   "microsoft-365/libraries": msg`One document library`,

@@ -3,8 +3,8 @@ import { revocationsListed } from "@grasp-os/shared/connections";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { givenUpShownMs } from "../src/revocations-by-hand.ts";
-import { owedForMs, stuckAttempts } from "../src/revocations.ts";
+import { givenUpShownMs } from "../src/credentials/revocations-by-hand.ts";
+import { owedForMs, stuckAttempts } from "../src/credentials/revocations.ts";
 import { connectApp, fakeApps } from "./app-provider.ts";
 import {
   auditEvents,

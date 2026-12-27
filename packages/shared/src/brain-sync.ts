@@ -98,7 +98,7 @@ const brainSyncProgressSchema = z.strictObject({
  * disconnect), and the release syncs of Brain items it takes, each by its
  * type (`<connector>/<sync>`), the syncs it can apply. Connect reads only
  * those syncs on those connections, each only where its own rules let it
- * (its brain-sources.ts): a sync core no longer names stops as one the release
+ * (its sync/brain-sources.ts): a sync core no longer names stops as one the release
  * no longer declares as the Brain's does. And the places core dropped and
  * hasn't erased yet (`dropped`): connect reads none of them at this call,
  * picked again or not, and stops its source there, its index erased, so

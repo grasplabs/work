@@ -5,8 +5,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { accessTokenFor, grantedScopesOf } from "../src/credentials/tokens.ts";
 import { connectionTokens } from "../src/db/schema.ts";
-import { accessTokenFor, grantedScopesOf } from "../src/tokens.ts";
 import { attach, bytesOf } from "./attachments.ts";
 import {
   agentFor,

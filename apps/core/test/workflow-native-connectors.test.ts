@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { approveBinding } from "../src/binding-approvals.ts";
-import { personOf } from "../src/connections.ts";
+import { personOf } from "../src/connection-person.ts";
 import { classesOn } from "../src/tool-classes.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
@@ -21,9 +21,9 @@ import {
   candidateRunFor,
   startCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
-import { waitStepPrefix } from "../src/workflows/host.ts";
 import { resourceRunTrace } from "../src/workflows/resource-run-trace.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { waitStepPrefix } from "../src/workflows/step-waits.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import {
   consentCode,

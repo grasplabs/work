@@ -1,10 +1,10 @@
 import type { AdminFailingJob } from "../admin-snapshot.ts";
 import type { ReviewTotals } from "../interview-review.ts";
+import type { Json } from "../json.ts";
+import type { DocumentReading } from "../onboarding-documents.ts";
 import type { InterviewLocale as Locale } from "../onboarding.ts";
-import type { DocumentReading } from "./document-reading.ts";
-import type { InterviewFact, InterviewLine } from "./interview-turn.ts";
 import type { PersonState, Phase } from "./interviews.ts";
-import type { Member } from "./onboarding-admin.ts";
+import type { OrgMember } from "./onboarding-admin.ts";
 
 /**
  * An organization as Grasp's admin works with it: who it is, what its admin did in their own
@@ -50,8 +50,6 @@ export interface KeptDocument {
   reading?: DocumentReading;
   /** Why it could not be read. */
   problem?: string;
-  /** Their answer to the one question Stephen had about it. */
-  answer?: string;
 }
 
 /** Where the company's own admin is in their onboarding, and what they shared. */
@@ -98,7 +96,7 @@ export const NEW_CLIENT: ClientRecord = {
 };
 
 /** A team, as the staff list and its admin have it. */
-export interface RosterTeam {
+interface RosterTeam {
   id: string;
   name: string;
   /** Its lead, by person: with several, the first. */
@@ -114,7 +112,7 @@ export interface RosterTeam {
 }
 
 /** Someone who works there. */
-export interface RosterPerson {
+interface RosterPerson {
   id: string;
   name: string;
   email: string;
@@ -127,13 +125,13 @@ export interface RosterPerson {
   work: string | null;
 }
 
-export interface Roster {
+interface Roster {
   teams: RosterTeam[];
   people: RosterPerson[];
 }
 
 /** When the interviews run: from the start day, for so many days. */
-export interface Plan {
+interface Plan {
   /** The first day, as an ISO day: the leads get their link that morning. */
   start: string;
   days: number;
@@ -165,12 +163,10 @@ export interface LinkRecord {
 }
 
 /** Where someone's interview is: the same as the page keeps while they talk. */
-export interface InterviewProgress {
+interface InterviewProgress {
   person: PersonState;
   told: boolean;
   mode: "talk" | "type" | null;
-  lines: InterviewLine[];
-  facts: InterviewFact[];
   phase: Phase;
   wants: "answer" | "file" | "readback" | "end";
   startedAt: number | null;
@@ -187,8 +183,6 @@ export const NOTHING_SAID: InterviewProgress = {
   person: "invited",
   told: false,
   mode: null,
-  lines: [],
-  facts: [],
   phase: "open",
   wants: "answer",
   startedAt: null,
@@ -201,7 +195,7 @@ export const NOTHING_SAID: InterviewProgress = {
 export const RATINGS = [1, 2, 3, 4, 5] as const;
 
 /** A lead talks about the team's work; everyone else about one piece of their own. */
-export type InterviewKind = "lead" | "employee";
+type InterviewKind = "lead" | "employee";
 
 /** One person's interview as the Worker keeps it. */
 export interface HeldInterview {
@@ -217,12 +211,11 @@ export interface HeldInterview {
   /** When they last left in the middle, and in which part. */
   stopped: { at: string; phase: Phase } | null;
   /**
-   * What Stephen wrote down, as numbers alone, where what was said stays elsewhere: a client's
-   * core keeps it behind its audited transcript read, and its admin snapshot carries only the
-   * counts (`admin-snapshot-adapter.ts`). Every fact written down, and how many of those the person
-   * took out in the read-back. With it, `progress` holds no lines or facts, and none are missing.
+   * What Stephen wrote down, as numbers alone: every fact, and how many of those the person took
+   * out in the read-back. What was said stays in the client's core, behind its audited transcript
+   * read; its admin snapshot carries only the counts (`admin-snapshot-adapter.ts`).
    */
-  counted?: { facts: number; out: number };
+  counted: { facts: number; out: number };
 }
 
 /** What one person said about a piece of work, as positions in the drawn work: what the admin's record counts. */
@@ -369,15 +362,6 @@ export interface WorkRecord {
   stale: boolean;
 }
 
-/** Anything that can go as JSON: what Grasp's staff keep per organization is kept as it comes. */
-export type Json =
-  | string
-  | number
-  | boolean
-  | null
-  | Json[]
-  | { [key: string]: Json };
-
 /** What the Worker counts AI use under: the company's own onboarding and what it shared, the interviews, the work drawn from them, and the company's opinions put together from them. */
 export const METER_PURPOSES = [
   "reading",
@@ -431,7 +415,7 @@ export interface StaffSnapshot {
   usage: MeterDay[];
   now: string;
   /** Who is in the company's platform, where that is known: a client's core names its members; the prototype's Worker had none. */
-  members?: Member[];
+  members?: OrgMember[];
   /** How much Grasp knows, in percent, as a client's core counts it for its gate. */
   known: number;
   /** Grasp's staff paused the interviews, where the organization holds that itself, as a client's core does. */

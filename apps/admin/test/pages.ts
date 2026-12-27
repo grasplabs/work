@@ -20,6 +20,20 @@ import type { Part } from "../src/admin/settled.tsx";
 
 const origin = "https://ops.grasp.test";
 
+/**
+ * A request to the admin at `url`, as Access passes on a staff member's:
+ * signed in to its MCP's application at `/mcp`, to its pages' elsewhere.
+ */
+export const asStaff = async (url: string, init: RequestInit = {}) => {
+  const headers = new Headers(init.headers);
+  const application = new URL(url).pathname === "/mcp" ? "mcp" : "pages";
+  headers.set(
+    "cf-access-jwt-assertion",
+    await accessJwt("staff@grasp.test", { application })
+  );
+  return new Request(url, { ...init, headers });
+};
+
 /** A page's scripts: not what it shows. */
 const scripts = /<script\b[^>]*>[\s\S]*?<\/script>/gu;
 

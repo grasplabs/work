@@ -1,6 +1,6 @@
 import { isolateBase } from "@grasp-os/shared/runtime";
 
-import { loadConnector } from "../../src/connector-isolate.ts";
+import { loadConnector } from "../../src/connectors/connector-isolate.ts";
 
 // A stand-in connect on plain workerd (scripts/workerd-connector-console
 // .test.ts, GRA-940), served `--verbose`, which prints an isolate's console
@@ -165,7 +165,8 @@ const answerOf = async (route: string, env: ConnectEnv): Promise<unknown> => {
     return null;
   }
   const response = await env.LOADER.load({
-    // As a connector's isolate runs (connector-isolate.ts), unsilenced.
+    // As a connector's isolate runs (connectors/connector-isolate.ts),
+    // unsilenced.
     ...isolateBase,
     mainModule: "connector.js",
     modules: { "connector.js": connectorOf(values.control) },

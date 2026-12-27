@@ -4,8 +4,8 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { accessTokenFor } from "../src/credentials/tokens.ts";
 import { connections, erasedPeople } from "../src/db/schema.ts";
-import { accessTokenFor } from "../src/tokens.ts";
 import {
   addConnection,
   connectAccount,

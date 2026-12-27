@@ -85,14 +85,14 @@ import { build, defaultClientConditions } from "vite-plus";
 import type { Plugin, Rolldown } from "vite-plus";
 import { z } from "zod";
 
-import { typesDeclaredBy } from "./src/declared-types.ts";
-import { publicDomainOf } from "./src/logo-domain.ts";
+import { typesDeclaredBy } from "./src/events/declared-types.ts";
+import { publicDomainOf } from "./src/logos/logo-domain.ts";
 import {
   callTimeoutMs,
   McpError,
   mcpServer,
   nativeResponseBytes,
-} from "./src/mcp.ts";
+} from "./src/mcp/mcp.ts";
 
 const root = import.meta.dirname;
 const checkout = path.resolve(root, "../..");
@@ -501,7 +501,7 @@ const textUpTo = async (
  * What connector `code` says of itself, as its server answers it in an
  * isolate that reaches nothing (`isolateOptions`), unchecked: its manifest
  * (`manifestMethod`), as connect reads one from code in an isolate
- * (connectors.ts `manifestIn`), and what it declares besides
+ * (connectors/connectors.ts `manifestIn`), and what it declares besides
  * (`declarationMethod`), undefined if it declares nothing. Whatever its
  * code does as it loads reaches nothing of the build's or CI's, and code
  * that throws as it loads, I/O at the top level included, which workerd
@@ -681,7 +681,7 @@ export const bundleIsolate = async (
 
 /** The shared GET runner may load only platform code, all at build time. */
 const buildHttpRunner = async (): Promise<string> => {
-  const entry = path.join(root, "src/http-runner.ts");
+  const entry = path.join(root, "src/calls/http-runner.ts");
   const chunk = await bundleIsolate(entry);
   checkIsolateModules([chunk]);
   if (importsAsItRuns(chunk.code)) {

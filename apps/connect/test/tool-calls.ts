@@ -24,7 +24,7 @@ export type Extra = Partial<Omit<Call, "connectionId" | "action" | "input">>;
 /**
  * Calls `action` as an agent's workflow run for the connection's owner,
  * whose company pointed it at `mailboxes` (by default the fixtures'
- * shared mailbox), as core signs them (src/mailboxes.ts).
+ * shared mailbox), as core signs them (src/calls/mailboxes.ts).
  */
 export const callTool = async (
   connection: Connection,

@@ -48,7 +48,7 @@ const severity: readonly ClientDriftState[] = [
  */
 export interface HealthReads {
   /**
-   * The dispatch namespace the router binds (`DISPATCHER`): core is asked
+   * The dispatch namespace the router binds (`CLIENT_DISPATCHER`): core is asked
    * through it, never over the internet (`@grasp-os/shared/deployer/core-address`).
    * Without it, every Worker is `unknown`.
    */

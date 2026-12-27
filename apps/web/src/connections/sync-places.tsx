@@ -42,7 +42,7 @@ import { useChange } from "./use-change.ts";
 // (GRA-2207). So a save that picks a place asks the admin to tick, for
 // the audience held now, that they know it; another audience asks again.
 // Core and connect decide who may pick and check every pick, the tick
-// too (sync-picks.ts, connect's sync.ts); the card only asks. It promises
+// too (sync-picks.ts, connect's sync/sync.ts); the card only asks. It promises
 // nothing about when a copy is made or taken away.
 //
 // A save changes only what the admin ticked or unticked: it starts from

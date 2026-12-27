@@ -36,7 +36,7 @@ import { Fragment, useState } from "react";
 import { holderName } from "../activity/pending.tsx";
 import { formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
-import { RowAlert, SettingsRows } from "./app/rows.tsx";
+import { RowAlert } from "../settings/section.tsx";
 import { canReconnect, ConnectDialog } from "./connect-dialog.tsx";
 import { AudienceChoice } from "./connection-audience.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
@@ -548,16 +548,14 @@ export const ConnectionsAccess = ({
         title={several ? label : t`Access`}
       >
         {stuck ? (
-          <SettingsRows>
-            <RowAlert variant="warning">
-              {ranOutText(
-                signsInAgainHere(connection, integration),
-                integration.offered,
-                mayDisconnect(connection, identity) &&
-                  canConnect(integration, identity)
-              )}
-            </RowAlert>
-          </SettingsRows>
+          <RowAlert variant="warning">
+            {ranOutText(
+              signsInAgainHere(connection, integration),
+              integration.offered,
+              mayDisconnect(connection, identity) &&
+                canConnect(integration, identity)
+            )}
+          </RowAlert>
         ) : null}
         {chooses ? (
           <AudienceChoice

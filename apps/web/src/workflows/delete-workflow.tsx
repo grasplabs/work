@@ -20,7 +20,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { ErrorText } from "../error-text.tsx";
-import { SettingRow } from "../frame/setting-row.tsx";
+import { SettingRow } from "../settings/section.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useHeldDialog } from "./held-dialog.ts";
 

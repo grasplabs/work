@@ -3,7 +3,7 @@ import type { ChatAsked } from "@grasp-os/shared/chat";
 import { wordsOfItem } from "./asked-questions-data.ts";
 
 // The person's answers to the agent's questions, as the thread shows them
-// (thread.tsx): their message is the answers as text (`answersText` in
+// (thread-question.tsx): their message is the answers as text (`answersText` in
 // asked-questions.tsx, so it reads right wherever else it is read), each
 // "n. Question — Answer" on a line of its own; the thread shows it as the
 // questions and their answers, compact. A message that isn't exactly that

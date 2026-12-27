@@ -228,7 +228,7 @@ export const pageFramePolicy = ({
 };
 
 /**
- * The policy of every answer on the path of catalog logos (connections.ts):
+ * The policy of every answer on the path of catalog logos (catalog-logos.ts):
  * Logo.dev's logos, raster images only. Were one an SVG,
  * which can carry script: shown in an `<img>`, an SVG runs none; opened on
  * its own, as a document, this policy runs none either: nothing

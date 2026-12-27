@@ -257,9 +257,9 @@ export const ownSourceOf = (specifier: string): string | undefined => {
  * alone (`serverRunner`, kit.ts).
  */
 const runtimeFiles: Readonly<Record<string, string>> = {
-  [previewRuntime]: "src/app/preview-runtime.ts",
-  [previewRefresh]: "src/app/preview-refresh.ts",
-  [serverRunner]: "src/app/runner.ts",
+  [previewRuntime]: "src/app/page/preview-runtime.ts",
+  [previewRefresh]: "src/app/page/preview-refresh.ts",
+  [serverRunner]: "src/app/isolate/runner.ts",
 };
 
 /** The runtime file a kit module no package exports is built from, if it is one. */

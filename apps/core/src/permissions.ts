@@ -49,9 +49,9 @@ import {
   outboxedIfChanged,
   storedEvent,
 } from "./audit-outbox.ts";
-import { organizationId } from "./auth/auth.ts";
 import { memberRole } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain/grant-teams.ts";
 import { personalWorkspaceSql } from "./chat-ref.ts";
 import {

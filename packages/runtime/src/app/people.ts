@@ -2,7 +2,7 @@ import { descriptorOf } from "../common/sealed-descriptors.ts";
 import type { Infer, InferInput } from "../common/value-types.ts";
 import { v } from "../common/values.ts";
 import type { FunctionManifest } from "./app-types.ts";
-import type { FunctionReference } from "./function-references.ts";
+import type { FunctionReference } from "./functions/function-references.ts";
 
 // Who calls an App, and the organization's people: what an
 // App's server functions read as `ctx.auth.getUser()` and `ctx.people`,

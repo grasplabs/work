@@ -180,7 +180,7 @@ export const connectionToolChoicesRequestSchema = z.strictObject({
  * allows as Read in one go (`ConnectApi.allowReadTools`), but those core
  * leaves out (`except`): a suite's tools whose class is off for everyone,
  * of a suite's own fixed list. Connect finds the rest itself. A new native
- * connection starts with these allowed already (connect's oauth.ts
+ * connection starts with these allowed already (connect's credentials/oauth.ts
  * `storeConnection`); this is for a connector's, and for reads listed or
  * turned on since.
  */

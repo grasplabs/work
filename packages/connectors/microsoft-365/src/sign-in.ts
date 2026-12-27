@@ -25,7 +25,7 @@ const Profile = v.object({
  *
  * A consent asks only the rights of the classes a company turned on, and
  * turning a class on asks the connections that lack its rights to connect
- * again (connect's provider-rights.ts):
+ * again (connect's credentials/provider-rights.ts):
  * - Always: the sign-in, a refresh token, and the person's profile and
  *   groups (`User.Read`).
  * - Read own: their mailbox and its categories, calendar, OneDrive,

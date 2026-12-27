@@ -2,7 +2,10 @@ import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
-import { releaseManifests, suiteRecords } from "../src/bundled-connectors.ts";
+import {
+  releaseManifests,
+  suiteRecords,
+} from "../src/connectors/bundled-connectors.ts";
 import {
   agentFor,
   appFor,
@@ -22,8 +25,8 @@ import { racingDb } from "./racing-db.ts";
 // choice. These start from a connection with nothing chosen
 // (`connectionTo`); what connecting starts allowed is in
 // tool-choices-connecting.test.ts. The threat model is in
-// src/tool-choices.ts: a tool runs that nobody allowed; a Read runs a tool
-// that changes something; someone who may not sets a choice; a change
+// src/calls/tool-choices.ts: a tool runs that nobody allowed; a Read runs a
+// tool that changes something; someone who may not sets a choice; a change
 // leaves no trace. A connector's are in tool-choices-connector.test.ts.
 
 const audit = auditEvents();

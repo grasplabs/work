@@ -12,7 +12,7 @@ import { byUrgency } from "@grasp-os/shared/admin/admin-view";
 import type {
   Need,
   OrgView,
-  Stage,
+  OnboardingStage,
 } from "@grasp-os/shared/admin/onboarding-admin";
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
@@ -54,7 +54,7 @@ export const workflowNeeds: NeedKinds = new Set(["blocked", "split", "few"]);
 
 /** Where a need is settled, and that place in a few words. */
 type Place =
-  | { at: "stage"; stage: Stage }
+  | { at: "stage"; stage: OnboardingStage }
   | { at: "team"; team: string; name: string }
   | { at: "workflows" }
   | { at: "contract" };

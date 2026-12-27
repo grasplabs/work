@@ -91,9 +91,9 @@ import { wakeAiWaits } from "./workflows/ai-waits.ts";
 
 // The organization's own AI providers, for its admins (@grasp-os/shared/
 // ai-providers, `AiProvidersApi`): its keys, which live only in connect,
-// sealed (connect's ai-provider-keys.ts), and the models its calls use, which
-// core's model gateway routes by (models.ts, ai-model-choice.ts). Its
-// admins read and change them (a Grasp staff member's every view is
+// sealed (connect's credentials/ai-provider-keys.ts), and the models its calls
+// use, which core's model gateway routes by (models.ts, ai-model-choice.ts).
+// Its admins read and change them (a Grasp staff member's every view is
 // audited, staff-audit.ts). Threat model, and how
 // each is closed:
 //

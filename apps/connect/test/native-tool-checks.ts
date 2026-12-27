@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { filePart } from "../../../scripts/test-file-parts.ts";
-import { nativeConnector } from "../src/bundled-connectors.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
 import { appFor, callAsIs, outcome } from "./connect.ts";
 import { api, connectionOf, tenantApp, tools } from "./connectors-harness.ts";
 import { callTool as call, toolError } from "./tool-calls.ts";
@@ -71,7 +71,7 @@ export const everyNativeTool = (file: string): void => {
             [other]: { [field]: "b@acme.test" },
           }));
         // Pointed at its mailbox, so the tool's own check answers, not
-        // connect's of the mailbox (src/mailboxes.ts).
+        // connect's of the mailbox (src/calls/mailboxes.ts).
         const pointed = ["a@acme.test"];
         const paid = tool?.paid === true;
         const asAgent = async (input: Input) =>

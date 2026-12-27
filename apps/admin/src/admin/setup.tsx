@@ -77,7 +77,7 @@ import {
   dayOf,
   deployWords,
   History,
-  needsOf,
+  setupNeedsOf,
   placedOf,
   releaseOf,
   secretsWaiting,
@@ -797,7 +797,7 @@ export const OrgSetup = ({
         <Status
           aiStatus={ai}
           clientId={clientId}
-          needs={needsOf(setup)}
+          needs={setupNeedsOf(setup)}
           progress={progress}
           setup={setup}
         />

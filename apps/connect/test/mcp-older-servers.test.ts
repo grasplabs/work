@@ -3,7 +3,7 @@ import { exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callTimeoutMs } from "../src/mcp.ts";
+import { callTimeoutMs } from "../src/mcp/mcp.ts";
 import {
   callAs,
   callAsIs,
@@ -27,7 +27,7 @@ import type { FakeTool } from "./mcp-server.ts";
 import { retryable } from "./tool-calls.ts";
 
 // A connector whose server speaks only revisions of MCP older than
-// 2026-07-28, which begin with a handshake (mcp.ts): connect asks in
+// 2026-07-28, which begin with a handshake (mcp/mcp.ts): connect asks in
 // 2026-07-28 reading its tool list, speaks the handshake only where the
 // answer says, as the specification defines it, that the server speaks
 // only older ones, and keeps the version the list was read in with it. A
@@ -539,7 +539,7 @@ describe("a connector whose server speaks only older revisions", () => {
         connectionId,
         // A key of the agent's own, freed for the same call again: the one
         // connect makes for a chat keeps why its send was refused instead,
-        // for the chat to read (pending.ts `keyMadeFor`).
+        // for the chat to read (calls/pending.ts `keyMadeFor`).
         idempotencyKey: crypto.randomUUID(),
         action: "create_note",
         input: { title: "Agenda" },
@@ -600,7 +600,7 @@ describe("a connector whose server speaks only older revisions", () => {
       connectionId,
       // A key of the agent's own, freed for the same call again: the one
       // connect makes for a chat keeps why its send was refused instead,
-      // for the chat to read (pending.ts `keyMadeFor`).
+      // for the chat to read (calls/pending.ts `keyMadeFor`).
       idempotencyKey: crypto.randomUUID(),
       action: "create_note",
       input: { title: "Agenda" },
@@ -822,7 +822,7 @@ describe("a connector whose server speaks only older revisions", () => {
       connectionId,
       // A key of the agent's own, freed for the same call again: the one
       // connect makes for a chat keeps why its send was refused instead,
-      // for the chat to read (pending.ts `keyMadeFor`).
+      // for the chat to read (calls/pending.ts `keyMadeFor`).
       idempotencyKey: crypto.randomUUID(),
       action: "create_note",
       input: { title: "Agenda" },

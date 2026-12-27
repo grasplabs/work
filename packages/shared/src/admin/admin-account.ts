@@ -3,7 +3,7 @@ import type {
   Agreed,
   Contact,
   ContactRole,
-  Member,
+  OrgMember,
   Org,
   OrgState,
   OrgView,
@@ -73,7 +73,7 @@ export const agreementsOf = (state: OrgState): AgreementView[] =>
 /** Where a member stands with the platform: ready for when it opens, or in. */
 export type MemberState = "ready" | "active";
 
-export interface MemberView extends Member {
+export interface MemberView extends OrgMember {
   state: MemberState;
 }
 

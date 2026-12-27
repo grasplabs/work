@@ -23,10 +23,10 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { declaredSyncTypes } from "../src/declared-events.ts";
-import { maxDeliveryAttempts, outboxMax } from "../src/event-outbox.ts";
-import { pollIntervalMs, syncTimeMs } from "../src/event-polling.ts";
-import { recordHash, syncIndex } from "../src/sync-index.ts";
+import { declaredSyncTypes } from "../src/events/declared-events.ts";
+import { maxDeliveryAttempts, outboxMax } from "../src/events/event-outbox.ts";
+import { pollIntervalMs, syncTimeMs } from "../src/events/event-polling.ts";
+import { recordHash, syncIndex } from "../src/sync/sync-index.ts";
 import {
   addConnection,
   auditEvents,
@@ -41,9 +41,10 @@ import {
 } from "./fixtures/sample-places-connector.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
+import { queryPlansOf } from "./query-plans.ts";
 
-// The Brain's sources (brain-sources.ts `syncBrainSources`,
-// event-outbox.ts `takeBrainPages`, `ackBrainPages`), through connect's
+// The Brain's sources (sync/brain-sources.ts `syncBrainSources`,
+// events/event-outbox.ts `takeBrainPages`, `ackBrainPages`), through connect's
 // public path as core's clock will drive it, the app faked at the
 // network's edge. The ways it can go wrong come first:
 //
@@ -739,6 +740,37 @@ describe("the Brain's sources", () => {
     });
   });
 
+  it("finds a source's waiting events by their index", async () => {
+    const connection = await connected("personal");
+    await syncBrain([connection]);
+    const steps = await queryPlansOf(async () => {
+      await syncBrain([connection]);
+      await exports.default.syncBrainDelta({
+        ownerUserId: owner.userId,
+        connections: [connection],
+        syncs: [notes],
+      });
+      // Core no longer names it: the source stops, and its events go.
+      await syncBrain([]);
+    });
+    await expect(sources()).resolves.toStrictEqual([]);
+    expect({
+      // The Brain's extra read wakes, then picks, the sources with nothing
+      // waiting; stopping one counts its events, then drops them.
+      bySource: steps.filter((each) =>
+        each.some((step) => step.includes("connector_events_source_idx"))
+      ).length,
+      // At most the first queue is read whole, never the events put off.
+      scans: steps
+        .flat()
+        .filter(
+          (step) =>
+            step.startsWith("SCAN connector_events") &&
+            !step.includes("connector_events_fresh_idx")
+        ),
+    }).toStrictEqual({ bySource: 4, scans: [] });
+  });
+
   it("stops revoked IDs in gaps and at the end before polling every range", async () => {
     const first = await connected("personal");
     const second = await connected("personal", owner, otherKey);
@@ -984,7 +1016,7 @@ describe("the Brain's sources", () => {
       beforeSiteItems = undefined;
     }
     const { results } = await env.DB.prepare(
-      "SELECT DISTINCT s.resource AS resource FROM connector_events AS e JOIN event_sources AS s ON s.id = json_extract(e.key, '$[0]')"
+      "SELECT DISTINCT s.resource AS resource FROM connector_events AS e JOIN event_sources AS s ON s.id = e.source_id"
     ).all<{ resource: string }>();
     expect({
       reads: sent
@@ -1723,6 +1755,7 @@ describe("the Brain's sources", () => {
   it("reads the content of a relist's page core took, a note new since the listing included, and none once core rejects it as the read goes", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const personal = await connected("personal");
+    await clearOfRelists(personal);
     await runs(personal, 3);
     await pastRelistTime(personal);
     notePages.first = { ids: ["n1", "n2", "n4"], next: "2" };
@@ -1772,6 +1805,36 @@ describe("the Brain's sources", () => {
         ],
       }
     );
+  });
+
+  it("reads a page of the changes and then one of the relist a run, so a relist takes a run a page, never two", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    notePages = {
+      first: { ids: ["n1"], next: "2" },
+      "2": { ids: ["n2"], next: "3" },
+      "3": { ids: ["n3"], next: null },
+    };
+    const personal = await connected("personal");
+    await clearOfRelists(personal);
+    await runs(personal, 4);
+    await pastRelistTime(personal);
+    const relist = [];
+    for (let at = 0; at < 4; at += 1) {
+      const before = noteReads().length;
+      // oxlint-disable-next-line no-await-in-loop -- a run at a time
+      const told = await run(personal);
+      relist.push({ read: noteReads().slice(before), told });
+      vi.setSystemTime(Date.now() + pollIntervalMs);
+    }
+    expect(relist).toStrictEqual([
+      { read: ["/v1/notes"], told: [] },
+      { read: ["/v1/notes?from=end", "/v1/notes?from=2"], told: [] },
+      {
+        read: ["/v1/notes?from=end", "/v1/notes?from=3"],
+        told: [["listing", false, [], []]],
+      },
+      { read: ["/v1/notes?from=end"], told: [] },
+    ]);
   });
 
   it("hands the Brain again at the relist each item that names its readers once the account they name the connection's by changes, and no other", async () => {
@@ -1931,6 +1994,7 @@ describe("the Brain's sources", () => {
   it("tells a first listing's end though its last page holds nothing, never a page of changes that holds nothing, and a relist that saw nothing as a gap, deleting nothing", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const personal = await connected("personal");
+    await clearOfRelists(personal);
     notePages["2"] = { ids: [], next: null };
     const listing = await runs(personal, 3);
     notePages = {};
@@ -2132,7 +2196,8 @@ describe("the Brain's sources", () => {
     const read = Date.now();
     await readBefore("workflows", listed, notesPages, []);
     await exports.default.disconnect({ person: owner, connectionId: gone });
-    // Marked as tokens.ts `markDead` marks it; then read on as before.
+    // Marked as credentials/tokens.ts `markDead` marks it; then read on as
+    // before.
     await env.DB.prepare(
       "UPDATE connections SET status = 'needs_reauth', updated_at = ? WHERE id = ?"
     )

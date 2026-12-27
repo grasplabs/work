@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { nativeConnector } from "../src/bundled-connectors.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
 import { connections, connectionTokens } from "../src/db/schema.ts";
 import {
   agentFor,
@@ -421,7 +421,7 @@ export const accessDenied = { error: { code: "ErrorAccessDenied" } };
 
 /**
  * How a chat agent's list of `mailbox` ends, with `mailboxes` signed in
- * as pointed at for its person (src/mailboxes.ts).
+ * as pointed at for its person (src/calls/mailboxes.ts).
  */
 export const listAs = async (
   connection: Connection,

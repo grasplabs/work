@@ -1697,7 +1697,8 @@ describe(
         says("It needs connecting again.")
       );
       await chat.ask("Find the mail.");
-      // The provider refused the grant (connect's tokens.ts `markDead`).
+      // The provider refused the grant (connect's credentials/tokens.ts
+      // `markDead`).
       await connectDb()
         .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
         .bind(mail.id)

@@ -5,7 +5,7 @@
  * client's core (core's src/channels/door.ts, `/api/channels/slack`).
  *
  * It asks for no more than connect lets core send (connect's
- * src/channels.ts, `slackMethods`) and the door reads: writing its own
+ * src/network/channels.ts, `slackMethods`) and the door reads: writing its own
  * messages, reading the direct messages people send it and their
  * conversations' kind, and who someone is, with their address. No
  * channel history, no files, no user scopes, no admin, and nothing in

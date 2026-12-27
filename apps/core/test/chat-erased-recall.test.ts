@@ -11,8 +11,8 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { WorkflowsApi } from "../src/agent-workflows.ts";
 import { withheldResult } from "../src/agent.ts";
-import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   eraseSource,

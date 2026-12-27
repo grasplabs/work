@@ -1,13 +1,16 @@
 import { useSyncExternalStore } from "react";
 
-import { clientInternals } from "../client-core.ts";
-import type { QueryReference } from "../client-core.ts";
-import { loading } from "../client-query-entry.ts";
-import type { QuerySnapshot } from "../client-query-entry.ts";
-import type { FunctionArgs, FunctionReturn } from "../function-references.ts";
-import { skippedPage } from "../pager.ts";
-import type { PaginatedQueryView, PagerSnapshot } from "../pager.ts";
-import type { PaginationResult } from "../query-reads.ts";
+import { clientInternals } from "../client/client-core.ts";
+import type { QueryReference } from "../client/client-core.ts";
+import { loading } from "../client/client-query-entry.ts";
+import type { QuerySnapshot } from "../client/client-query-entry.ts";
+import { skippedPage } from "../client/pager.ts";
+import type { PaginatedQueryView, PagerSnapshot } from "../client/pager.ts";
+import type {
+  FunctionArgs,
+  FunctionReturn,
+} from "../functions/function-references.ts";
+import type { PaginationResult } from "../queries/query-reads.ts";
 import { useClient } from "./provider.ts";
 
 export const noSubscription = (): (() => void) => () => {

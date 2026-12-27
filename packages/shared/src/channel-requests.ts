@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * The chat platforms connect sends to as a client's own bot
  * (`ChannelApi.channelFetch`). Each is added with its hosts and its
- * credential in connect's src/channels.ts when it is switched on.
+ * credential in connect's src/network/channels.ts when it is switched on.
  */
 export const channelPlatformSchema = z.enum(["teams", "slack"]);
 

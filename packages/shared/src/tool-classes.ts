@@ -71,7 +71,8 @@ const inOwnMailbox: Readonly<Record<CompanyToolClass, CompanyToolClass>> = {
  * `mail`), null for one that takes no mailbox, undefined for a tool that
  * isn't a mail tool. Only for a release's connectors: a client's new
  * version may not declare `mail`, and one approved before that has no
- * class lowered by it (connect's client-connectors.ts, tool-choices.ts).
+ * class lowered by it (connect's connectors/client-connectors.ts,
+ * calls/tool-choices.ts).
  */
 export const mailboxOf = (declared: {
   mail?: unknown;
@@ -84,7 +85,7 @@ export const mailboxOf = (declared: {
  * a mail tool's whose resource is its mailbox (`mailbox`, `mailboxOf`)
  * counts as in its person's own mailbox. Core checks a chat's call against
  * it (tool-classes.ts `checkedClassOf`), and connect decides by it whether
- * connecting starts the tool allowed (tool-choices.ts). The mailbox a call
+ * connecting starts the tool allowed (its calls/tool-choices.ts). The mailbox a call
  * reaches is checked in connect, which knows it: its own, or one the
  * company pointed the agent at.
  */

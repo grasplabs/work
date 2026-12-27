@@ -27,7 +27,7 @@ import {
 } from "./mcp-connectors-harness.ts";
 
 // What adding a server needs, asked before it is added (the threats are
-// on src/mcp-discovery.ts): how each kind of server signs in, what it is
+// on src/mcp/mcp-discovery.ts): how each kind of server signs in, what it is
 // called, and the ways asking could be abused: by a member, at an address
 // inside a network, through a redirect, by an answer that is huge or never
 // ends, and by a name that is hostile text.

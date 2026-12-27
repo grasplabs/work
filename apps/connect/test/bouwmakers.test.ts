@@ -2,7 +2,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { connectorCredentialFor } from "../src/tokens.ts";
+import { connectorCredentialFor } from "../src/credentials/tokens.ts";
 import { classesNow, outcome, someone } from "./connect.ts";
 import { egressProps } from "./connectors-harness.ts";
 import { fakeInternet, json } from "./internet.ts";

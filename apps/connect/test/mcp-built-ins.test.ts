@@ -9,18 +9,25 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { vendorServers } from "../../../packages/connectors/testing.ts";
-import { nativeConnector } from "../src/bundled-connectors.ts";
+import { allowReadTools, setToolChoices } from "../src/calls/tool-choices.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
+import {
+  disconnect,
+  finishConnection,
+  startConnection,
+} from "../src/credentials/oauth.ts";
+import { retryRevocations } from "../src/credentials/revocations.ts";
+import {
+  accessTokenFor,
+  connectorCredentialFor,
+} from "../src/credentials/tokens.ts";
+import { connections } from "../src/db/schema.ts";
+import { connectorAction, currentTools } from "../src/mcp/mcp-connectors.ts";
 import {
   builtIns,
   offAddress,
   prepareBuiltIn,
-} from "../src/connector-providers.ts";
-import { connections } from "../src/db/schema.ts";
-import { connectorAction, currentTools } from "../src/mcp-connectors.ts";
-import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
-import { retryRevocations } from "../src/revocations.ts";
-import { accessTokenFor, connectorCredentialFor } from "../src/tokens.ts";
-import { allowReadTools, setToolChoices } from "../src/tool-choices.ts";
+} from "../src/mcp/server-providers.ts";
 import {
   auditEvents,
   callAs,

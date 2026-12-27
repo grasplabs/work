@@ -11,14 +11,14 @@ import { takesPlaceOf } from "./connection-list.tsx";
 // corner rather than a dialog to close: that the app is connected (again,
 // where it took the place of one of its connections that stopped working,
 // `returnedOf`), and who may use it. A new connection to a suite or an app
-// starts with its tools that only read allowed (connect's tool-choices.ts):
-// the toast says so once it read that some are (`useReadsAllowed`). What
-// Grasp may do there, the company network and its tools stay on the app's
-// own page. Where the app was signed in to with Grasp's own app at its
-// vendor, which reaches nothing until an owner there installs it, and the
-// vendor still counted no installation when the person came back from its
-// install page, core's callback adds `approval=pending`, and the toast says
-// that an owner there still has to approve it.
+// starts with its tools that only read allowed (connect's
+// calls/tool-choices.ts): the toast says so once it read that some are
+// (`useReadsAllowed`). What Grasp may do there, the company network and its
+// tools stay on the app's own page. Where the app was signed in to with Grasp's
+// own app at its vendor, which reaches nothing until an owner there installs
+// it, and the vendor still counted no installation when the person came back
+// from its install page, core's callback adds `approval=pending`, and the toast
+// says that an owner there still has to approve it.
 
 /**
  * What a flow came back with, from what the page lists, never from the

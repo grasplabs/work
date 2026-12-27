@@ -11,9 +11,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeConnector } from "../src/bundled-connectors.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
+import { accessTokenFor } from "../src/credentials/tokens.ts";
 import { connections, connectionTokens } from "../src/db/schema.ts";
-import { accessTokenFor } from "../src/tokens.ts";
 import {
   agentFor,
   appFor,
@@ -2055,7 +2055,7 @@ describe("the Google Workspace connector's calendar writes", () => {
   it("report a connection granted without the right to write events for reconnecting, in place, and go through once it is", async () => {
     const person = someone();
     // Connected while Change own was off; a call of its class comes after
-    // (turned on, its connections are asked again: class-rights.ts).
+    // (turned on, its connections are asked again: calls/class-rights.ts).
     const id = await connectAccount(
       providers,
       person,
@@ -2078,7 +2078,7 @@ describe("the Google Workspace connector's calendar writes", () => {
       .filter(({ action }) => action === "connection.needs_reauth")
       .map(({ detail }) => detail);
     // Its grant is still valid: revoked as owed, should they not come back
-    // (src/revocations.ts).
+    // (src/credentials/revocations.ts).
     const owed = await env.DB.prepare(
       "SELECT reason FROM token_revocations WHERE connection_id = ?"
     )

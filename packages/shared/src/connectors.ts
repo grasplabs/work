@@ -7,7 +7,7 @@ import { isRoutingHeader } from "./request-headers.ts";
 
 /**
  * A connector made from an MCP server's URL (connect's
- * src/mcp-connectors.ts): `mcp_` and 32 random hex digits, which core
+ * src/mcp/mcp-connectors.ts): `mcp_` and 32 random hex digits, which core
  * makes as it generates the connector's source, and which that source
  * names it by. Never a release connector's name, which takes no
  * underscore.

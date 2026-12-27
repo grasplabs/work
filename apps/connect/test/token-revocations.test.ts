@@ -2,8 +2,8 @@ import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { owedForMs } from "../src/revocations.ts";
-import { accessTokenFor, resealTokens } from "../src/tokens.ts";
+import { owedForMs } from "../src/credentials/revocations.ts";
+import { accessTokenFor, resealTokens } from "../src/credentials/tokens.ts";
 import { connectApp, fakeApps } from "./app-provider.ts";
 import {
   addConnection,

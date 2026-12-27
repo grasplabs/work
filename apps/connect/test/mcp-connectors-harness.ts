@@ -33,7 +33,7 @@ import { asFetchAnswers } from "./redirects.ts";
 import { urlConnectorPlaceholders } from "./url-connector-placeholders.ts";
 
 // The internet as the tests of connectors served through an MCP server
-// see it (src/mcp-connectors.ts, threat model on GRA-1375): Linear's MCP
+// see it (src/mcp/mcp-connectors.ts, threat model on GRA-1375): Linear's MCP
 // server (test/linear-mcp-fake.ts), which the built-in Linear serves; the
 // same server at an address of its own, which admins add by its URL; any
 // other server a test stands up by its origin; and the DNS resolver

@@ -16,21 +16,21 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeConnector } from "../src/bundled-connectors.ts";
-import { eventServer } from "../src/connectors.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
+import { eventServer } from "../src/connectors/connectors.ts";
+import { rightsFor } from "../src/credentials/provider-rights.ts";
 import { connections, eventSources } from "../src/db/schema.ts";
-import { declaredSyncOf } from "../src/declared-events.ts";
+import { declaredSyncOf } from "../src/events/declared-events.ts";
+import { requestBudget } from "../src/events/event-kinds.ts";
+import { requestsPerSync } from "../src/events/event-polling.ts";
+import { McpError } from "../src/mcp/mcp.ts";
 import {
   commitTakenPage,
   pageOfEvent,
   readSyncPage,
   syncPositionOf,
-} from "../src/declared-syncs.ts";
-import { requestBudget } from "../src/event-kinds.ts";
-import { requestsPerSync } from "../src/event-polling.ts";
-import { McpError } from "../src/mcp.ts";
-import { rightsFor } from "../src/provider-rights.ts";
-import { recordHash, syncIndex } from "../src/sync-index.ts";
+} from "../src/sync/declared-syncs.ts";
+import { recordHash, syncIndex } from "../src/sync/sync-index.ts";
 import {
   connectAccount,
   ownAccount,
@@ -495,7 +495,7 @@ const restarted = { code: "restart", retryAfterSeconds: undefined };
 
 /**
  * Drops `id` from `items` as the Brain drops an item said gone: with the
- * parts it holds of it (`partOf`, core's brain/sync.ts `unnamedParts`).
+ * parts it holds of it (`partOf`, core's brain/sync/items.ts `unnamedParts`).
  */
 const dropped = <Item extends object>(
   items: Map<string, Item>,
@@ -2447,7 +2447,7 @@ describe("a person's own mailbox's content", () => {
 
 describe("a person's own mailbox's pages, on a clock", () => {
   // The sync's read itself, with a stub API: connect gives a page's poll
-  // ten seconds (declared-events.ts `pollTimeoutMs`), which no read
+  // ten seconds (events/declared-events.ts `pollTimeoutMs`), which no read
   // through connect's fake can show without a wall clock. Each message
   // read takes 300 ms on the clock the read is handed.
   it("reads a page's messages a few at a time, stops taking more once its time share is spent, and goes on after the last it said, skipping and repeating none", async () => {

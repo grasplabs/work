@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
 
 import type { FunctionManifest } from "../src/app/app-types.ts";
-import { functionBreak } from "../src/app/function-change.ts";
+import { functionBreak } from "../src/app/host/function-change.ts";
 import { descriptorOf } from "../src/common/sealed-descriptors.ts";
 import type { AnySchema } from "../src/common/value-schema.ts";
 import { v } from "../src/common/values.ts";
