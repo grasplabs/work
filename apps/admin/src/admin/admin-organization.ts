@@ -5,7 +5,7 @@ import type {
   TeamView,
   Work,
   WorkEvidence,
-} from "./onboarding-admin.ts";
+} from "@grasp-os/shared/admin/onboarding-admin";
 
 /**
  * The organization as Grasp knows it, for its own page in the admin: every team with its lead, its

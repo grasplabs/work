@@ -1,6 +1,9 @@
-import type { AccountEvent, AdminView } from "./admin-view.ts";
-import { historyOf } from "./admin-view.ts";
-import type { LogEvent } from "./onboarding-admin-record.ts";
+import type {
+  AccountEvent,
+  AdminView,
+} from "@grasp-os/shared/admin/admin-view";
+import { historyOf } from "@grasp-os/shared/admin/admin-view";
+import type { LogEvent } from "@grasp-os/shared/admin/onboarding-admin-record";
 
 /**
  * The log of one organization as one list: what happened at the company, day by day, and when

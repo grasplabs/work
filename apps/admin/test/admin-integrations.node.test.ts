@@ -4,8 +4,8 @@ import {
   askedBy,
   firstAsked,
   sortAsked,
-} from "../../src/admin/admin-integrations.ts";
-import type { AskedApp } from "../../src/admin/admin-integrations.ts";
+} from "../src/admin/admin-integrations.ts";
+import type { AskedApp } from "../src/admin/admin-integrations.ts";
 
 const app = (
   id: string,

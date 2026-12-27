@@ -1,5 +1,5 @@
-import type { OrgView } from "./onboarding-admin.ts";
-import { listenDays } from "./onboarding-admin.ts";
+import type { OrgView } from "@grasp-os/shared/admin/onboarding-admin";
+import { listenDays } from "@grasp-os/shared/admin/onboarding-admin";
 
 /**
  * Where the interviews of an organization stand, as numbers to draw: how far everyone who is asked

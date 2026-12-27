@@ -1,5 +1,10 @@
-import { mayInvite } from "./onboarding-admin.ts";
-import type { Need, OrgView, Stage } from "./onboarding-admin.ts";
+import "@tanstack/react-start/server-only";
+import { mayInvite } from "@grasp-os/shared/admin/onboarding-admin";
+import type {
+  Need,
+  OrgView,
+  Stage,
+} from "@grasp-os/shared/admin/onboarding-admin";
 
 /**
  * What the stage an organization is at asks of Grasp, as a list to tick off: everything that has

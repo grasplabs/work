@@ -1,4 +1,4 @@
-import type { AskedApp } from "../../../src/admin/admin-integrations.ts";
+import type { AskedApp } from "../src/admin/admin-integrations.ts";
 
 /** Apps the sample companies asked Grasp to add, as their cores said it. */
 export const SAMPLE_ASKED: AskedApp[] = [
