@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import type { ChatQuestion } from "@grasp-os/shared/chat";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import type {
   CatalogTool,
-  ListedConnection,
   OfferedCatalog,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-catalog";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectorSkill } from "@grasp-os/shared/skills";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";

@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
-import { catalogLogoUrl } from "@grasp-os/shared/connect";
-import type { CatalogEntry, CatalogSource } from "@grasp-os/shared/connect";
+import { catalogLogoUrl } from "@grasp-os/shared/connector-catalog";
+import type {
+  CatalogEntry,
+  CatalogSource,
+} from "@grasp-os/shared/connector-catalog";
 import type {
   DiagramScope,
   DiagramTask,

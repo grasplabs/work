@@ -1,12 +1,12 @@
 import { heldOn } from "@grasp-os/brain/skill-needs";
 import type { HeldCapabilities } from "@grasp-os/brain/skill-needs";
 import { busyOn } from "@grasp-os/shared/calendar-busy";
-import type { ConnectionOwner } from "@grasp-os/shared/connect";
 import {
   connectErrors,
   homeSignatureRead,
   homeReadPermission,
 } from "@grasp-os/shared/connect";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { replyRecipientsMax } from "@grasp-os/shared/home-preferences";
 import type { HomeRecipients } from "@grasp-os/shared/home-preferences";

@@ -1,13 +1,11 @@
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
-import {
-  brainConnectionIdSchema,
-  connectionAudienceSchema,
-  connectionErrors,
-} from "@grasp-os/shared/connect";
+import { brainConnectionIdSchema } from "@grasp-os/shared/brain-sync";
+import { connectionAudienceSchema } from "@grasp-os/shared/connection-audience";
 import type {
   ConnectionAudience,
   ConnectionAudienceSetting,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connection-audience";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { syncErrors } from "@grasp-os/shared/sync";

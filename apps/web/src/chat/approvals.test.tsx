@@ -10,7 +10,7 @@ import type {
 import type {
   ActionDescription,
   PendingAction,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/held-actions";
 import type { HeldStart } from "@grasp-os/shared/held-starts";
 import {
   agentIdSchema,

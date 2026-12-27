@@ -1,24 +1,26 @@
 import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
-import {
-  companyToolClasses,
-  defaultToolClassAudiences,
-} from "@grasp-os/shared/connect";
+import { companyToolClasses } from "@grasp-os/shared/company-tool-classes";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import type { ConnectionAudienceSetting } from "@grasp-os/shared/connection-audience";
 import type {
-  CompanyToolClass,
-  ConnectionAudienceSetting,
+  ListedConnection,
+  RevocationToDo,
+} from "@grasp-os/shared/connections";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
+import type {
   ConnectionToolChoice,
   ConnectionToolChoices,
   ConnectorTools,
   ConnectorToolView,
   ToolListState,
-  ListedConnection,
-  OfferedCatalog,
-  RevocationToDo,
   ToolChoice,
+} from "@grasp-os/shared/connector-tools";
+import type { Identity } from "@grasp-os/shared/rpc";
+import { defaultToolClassAudiences } from "@grasp-os/shared/tool-classes";
+import type {
   ToolClassAudience,
   ToolClassSetting,
-} from "@grasp-os/shared/connect";
-import type { Identity } from "@grasp-os/shared/rpc";
+} from "@grasp-os/shared/tool-classes";
 // @vitest-environment happy-dom
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { toast, Toaster } from "@grasp-os/ui/components/toast";

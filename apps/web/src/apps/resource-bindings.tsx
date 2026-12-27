@@ -10,7 +10,7 @@ import type {
 import type {
   ConnectionScope,
   ListedConnection,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,

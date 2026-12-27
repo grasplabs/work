@@ -1,7 +1,7 @@
 import type {
   ConnectionToolChoices,
   ConnectorTools,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-tools";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";

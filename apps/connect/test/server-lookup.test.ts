@@ -1,4 +1,4 @@
-import type { ServerSearch } from "@grasp-os/shared/connect";
+import type { ServerSearch } from "@grasp-os/shared/connectors";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 

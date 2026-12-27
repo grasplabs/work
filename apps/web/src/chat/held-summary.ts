@@ -1,5 +1,5 @@
 import { shownVisibly } from "@grasp-os/shared/chat";
-import type { ActionDescription } from "@grasp-os/shared/connect";
+import type { ActionDescription } from "@grasp-os/shared/held-actions";
 import { editablePath } from "@grasp-os/shared/held-edits";
 import { isRecord } from "@grasp-os/shared/json";
 

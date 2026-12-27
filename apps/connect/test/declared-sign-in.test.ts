@@ -1,6 +1,6 @@
 import { auth, signInSchema } from "@grasp-os/runtime/connector";
 import type { OAuth2Declaration } from "@grasp-os/runtime/connector";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";

@@ -10,10 +10,8 @@ import type {
   Route,
 } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
-import {
-  clientConnectorIdSchema,
-  connectErrors,
-} from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { clientConnectorIdSchema } from "@grasp-os/shared/connectors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { exports } from "cloudflare:workers";
 

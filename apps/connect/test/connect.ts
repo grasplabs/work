@@ -15,14 +15,15 @@ import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { capabilityErrors, signCapability } from "@grasp-os/shared/capability";
 import type { CapabilityScope } from "@grasp-os/shared/capability";
-import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
 import type {
-  ConnectionPerson,
   ConnectResult,
-  StartConnection,
-  ToolChoice,
   connectCallSchema,
 } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import type { StartConnection } from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import type { ToolChoice } from "@grasp-os/shared/connector-tools";
 import { fromBase64Url, toBase64Url } from "@grasp-os/shared/encoding";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";

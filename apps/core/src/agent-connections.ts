@@ -12,19 +12,20 @@ import {
   unknown,
 } from "@earendil-works/pi-schema";
 import { agentErrors } from "@grasp-os/shared/agent";
-import { companyToolClasses, connectErrors } from "@grasp-os/shared/connect";
+import { companyToolClasses } from "@grasp-os/shared/company-tool-classes";
+import { connectErrors } from "@grasp-os/shared/connect";
+import type { ConnectResult, PendingReference } from "@grasp-os/shared/connect";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import type {
   ActionShape,
-  ConnectionOwner,
   ConnectionTool,
-  ConnectResult,
+} from "@grasp-os/shared/connector-contracts";
+import { isExpectedError } from "@grasp-os/shared/errors";
+import type {
   HeldCall,
   HeldOutcome,
-  PendingReference,
-  ToolClass,
   UnwaitedRequest,
-} from "@grasp-os/shared/connect";
-import { isExpectedError } from "@grasp-os/shared/errors";
+} from "@grasp-os/shared/held-actions";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -33,6 +34,7 @@ import {
   permissionErrors,
 } from "@grasp-os/shared/permissions";
 import { serviceWordsOf } from "@grasp-os/shared/service-words";
+import type { ToolClass } from "@grasp-os/shared/tool-classes";
 import { waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 

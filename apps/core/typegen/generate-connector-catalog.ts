@@ -28,8 +28,8 @@ import {
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import { connectorCatalogSource } from "@grasp-os/runtime/host";
 import type { CatalogAction } from "@grasp-os/runtime/host";
-import { mailboxOf, toolClassOf } from "@grasp-os/shared/connect";
-import type { ToolClass } from "@grasp-os/shared/connect";
+import { mailboxOf, toolClassOf } from "@grasp-os/shared/tool-classes";
+import type { ToolClass } from "@grasp-os/shared/tool-classes";
 
 import { connectorEntries, connectorManifests } from "../../connect/build.ts";
 

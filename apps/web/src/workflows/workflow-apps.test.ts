@@ -1,8 +1,6 @@
 import type { BindingApproval } from "@grasp-os/shared/binding-approvals";
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import type { WorkflowVersionBinding } from "@grasp-os/shared/workflow-resources";
 import { describe, expect, it } from "vite-plus/test";
 

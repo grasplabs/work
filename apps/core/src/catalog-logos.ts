@@ -1,7 +1,7 @@
 import {
   catalogLogoPath,
   catalogLogoRequestSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-catalog";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 
 import { identify } from "./auth/identity.ts";

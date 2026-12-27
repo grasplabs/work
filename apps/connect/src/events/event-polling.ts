@@ -1,9 +1,7 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import {
-  connectErrors,
-  syncEventSourcesSchema,
-} from "@grasp-os/shared/connect";
-import type { CompanyToolClass } from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { syncEventSourcesSchema } from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { SourceEventDetail } from "@grasp-os/shared/notifications";

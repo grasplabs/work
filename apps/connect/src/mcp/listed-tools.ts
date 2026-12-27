@@ -1,6 +1,6 @@
 import { isJsonArray } from "@grasp-os/runtime/connector";
 import type { ToolHints } from "@grasp-os/runtime/connector";
-import { connectorToolNameSchema } from "@grasp-os/shared/connect";
+import { connectorToolNameSchema } from "@grasp-os/shared/connector-tools";
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 

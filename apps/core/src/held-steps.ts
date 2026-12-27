@@ -21,7 +21,7 @@ import { connectErrors } from "@grasp-os/shared/connect";
 import type {
   HeldOutcome as ConnectOutcome,
   HeldCall,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/held-actions";
 
 import { heldCallOf, heldReadOf } from "./agent-connections.ts";
 import type { HeldRead } from "./agent-connections.ts";

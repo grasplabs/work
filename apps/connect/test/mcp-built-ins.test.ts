@@ -1,8 +1,6 @@
 import { mcpServerKey } from "@grasp-os/runtime/connector";
-import {
-  connectErrors,
-  connectionCallbackPath,
-} from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";

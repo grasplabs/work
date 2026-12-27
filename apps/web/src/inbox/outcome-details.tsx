@@ -1,4 +1,4 @@
-import type { UnknownOutcome } from "@grasp-os/shared/connect";
+import type { UnknownOutcome } from "@grasp-os/shared/unknown-outcomes";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans } from "@lingui/react/macro";

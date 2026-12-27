@@ -16,10 +16,8 @@ import {
 } from "@grasp-os/shared/brain-report";
 import { channelPlatformOf } from "@grasp-os/shared/channels";
 import { webIconPath } from "@grasp-os/shared/chat";
-import {
-  connectionCallbackPath,
-  connectorClientMetadataPath,
-} from "@grasp-os/shared/connect";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
+import { connectorClientMetadataPath } from "@grasp-os/shared/connectors";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { eventSourceTokenAt } from "@grasp-os/shared/event-source-path";

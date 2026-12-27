@@ -1,7 +1,5 @@
-import {
-  companyToolClasses,
-  connectionCallbackPath,
-} from "@grasp-os/shared/connect";
+import { companyToolClasses } from "@grasp-os/shared/company-tool-classes";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 

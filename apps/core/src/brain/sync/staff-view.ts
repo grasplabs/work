@@ -1,5 +1,5 @@
 import type { BrainSyncConnection } from "@grasp-os/shared/brain-report";
-import type { BrainSyncState } from "@grasp-os/shared/connect";
+import type { BrainSyncState } from "@grasp-os/shared/brain-sync";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";

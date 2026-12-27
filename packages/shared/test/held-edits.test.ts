@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { chatHeldDecisionSchema } from "../src/chat.ts";
-import { confirmActionSchema } from "../src/connect.ts";
+import { confirmActionSchema } from "../src/held-actions.ts";
 import { editedInput, heldEditsSchema } from "../src/held-edits.ts";
 
 // A forged decision could change the dispatch target, replace an unrelated

@@ -1,4 +1,4 @@
-import { connectionCallbackPath } from "@grasp-os/shared/connect";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
 import {
   Field,
   FieldDescription,

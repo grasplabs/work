@@ -1,16 +1,14 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import {
-  connectionErrors,
   sharedMailboxesMax,
   sharedMailboxSchema,
-  toolClassAudienceSchema,
-} from "@grasp-os/shared/connect";
-import type {
-  SharedMailboxSetting,
-  ToolClassAudience,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connection-audience";
+import type { SharedMailboxSetting } from "@grasp-os/shared/connection-audience";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { toolClassAudienceSchema } from "@grasp-os/shared/tool-classes";
+import type { ToolClassAudience } from "@grasp-os/shared/tool-classes";
 import { and, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 

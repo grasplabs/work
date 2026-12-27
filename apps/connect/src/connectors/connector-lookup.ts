@@ -1,5 +1,5 @@
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
-import { clientConnectorIdSchema } from "@grasp-os/shared/connect";
+import { clientConnectorIdSchema } from "@grasp-os/shared/connectors";
 
 import { nativeConnector, releaseManifest } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";

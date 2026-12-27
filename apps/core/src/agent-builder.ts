@@ -3,7 +3,7 @@ import type {
   AgentDetails,
   AgentSettings,
 } from "@grasp-os/shared/agents";
-import { companyToolClasses } from "@grasp-os/shared/connect";
+import { companyToolClasses } from "@grasp-os/shared/company-tool-classes";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";

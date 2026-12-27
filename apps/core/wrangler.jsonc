@@ -1,7 +1,7 @@
 // Released, never deployed from here: CI builds it into every release, and
-// the admin deploys each client's core from it, creating the D1 databases
-// and R2 buckets below in the EU jurisdiction;
-// Durable Objects run in it through `jurisdiction("eu")` (src/durable-objects.ts),
+// the deployer deploys each client's core from it, creating the D1 databases
+// and R2 buckets below in the client's jurisdiction, the EU's unless it has
+// none. Durable Objects run in the same one (src/durable-objects.ts),
 // workflow runs included: each is a Durable Object of its own.
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
@@ -250,8 +250,8 @@
     },
     // The Brain's files: its original source files, one per content hash
     // under `sources/` (@grasp-os/brain's files.ts), and what its
-    // stores keep beside them. One bucket per deployment, private, in the
-    // EU; only core reads and writes it.
+    // stores keep beside them. One bucket per deployment, private;
+    // only core reads and writes it.
     {
       "binding": "BRAIN_OBJECTS",
       "bucket_name": "grasp-os-brain-objects",

@@ -1,8 +1,8 @@
+import { connectorToolNameSchema } from "@grasp-os/shared/connector-tools";
 import {
   connectorKeyHeaderSchema,
-  connectorToolNameSchema,
   connectorUrlMaxLength,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import { z } from "zod";
 
 import {

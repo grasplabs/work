@@ -1,10 +1,10 @@
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import {
-  connectErrors,
-  connectionErrors,
   connectorRequestSchema,
   urlConnectorIdSchema,
-} from "@grasp-os/shared/connect";
-import type { ConnectorRequest } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
+import type { ConnectorRequest } from "@grasp-os/shared/connectors";
 import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";

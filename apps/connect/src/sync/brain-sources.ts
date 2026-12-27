@@ -2,16 +2,16 @@ import {
   brainDeltaRequestSchema,
   brainDroppedMax,
   brainSourcesSchema,
-  connectErrors,
-  connectorEventsTakeMax,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/brain-sync";
 import type {
   BrainDeltaResult,
   BrainPlace,
   BrainSources,
   BrainSourcesHeld,
   BrainSyncState,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/brain-sync";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectorEventsTakeMax } from "@grasp-os/shared/connector-events";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { syncPlaceSchema } from "@grasp-os/shared/sync";

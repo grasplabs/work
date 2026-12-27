@@ -6,10 +6,8 @@ import type {
   BindingSubject,
   DeclaredResource,
 } from "@grasp-os/shared/binding-approvals";
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import {
   appIdSchema,
   connectionIdSchema,
