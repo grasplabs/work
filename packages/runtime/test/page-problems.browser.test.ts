@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { GraspError } from "../src/app/client-error.ts";
+import { GraspError } from "../src/app/client/client-error.ts";
 import {
   describe as describeProblem,
   fallbackOf,
@@ -11,7 +11,7 @@ import {
   PageBoundary,
   reportProblems,
   reportTo,
-} from "../src/app/page-problems.ts";
+} from "../src/app/page/page-problems.ts";
 
 // What a frame's page reports to its App's error log as it runs
 // (page-problems.ts), in a real browser: a module the browser couldn't

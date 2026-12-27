@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { fileChannel } from "../src/app/file-channel.ts";
+import { fileChannel } from "../src/app/page/file-channel.ts";
 
 // How long the file channel waits before it asks again after a refusal for
 // the request budget (file-requests.ts).
