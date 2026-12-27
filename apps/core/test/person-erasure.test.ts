@@ -14,11 +14,6 @@ import type { Acting } from "../src/auth/identity.ts";
 import { organizationId } from "../src/auth/membership-sql.ts";
 import { addSource } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import {
-  chatSession,
-  inJurisdiction,
-  workspace,
-} from "../src/durable-objects.ts";
 import { emailHashOf, emailKeyVersion } from "../src/erased-people.ts";
 import { brainVersionRead } from "../src/history-access.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
@@ -27,6 +22,11 @@ import {
   erasureAreas,
   erasureInventory,
 } from "../src/person-erasure-inventory.ts";
+import {
+  chatSession,
+  inJurisdiction,
+  workspace,
+} from "../src/platform/durable-objects.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { readWorkflowState, readableStateOf } from "../src/workflow-state.ts";
 import { model, restartedAsTurnBegan, says } from "./agent-chat.ts";

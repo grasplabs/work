@@ -1,7 +1,7 @@
 /**
  * Core's Durable Object classes as they load on plain workerd: each a shell
  * that loads its class as its first object is made (apps/core/src/
- * lazy-object.ts), bundled split as core is
+ * platform/lazy-object.ts), bundled split as core is
  * (apps/core/build-steps/bundle.ts). The Workers Vitest pool makes an object
  * inside its first event and loads every lazy import before a test runs, so
  * core's own tests can't show this: a load started outside
@@ -27,7 +27,7 @@ import type { Served } from "./workerd-test-server.ts";
 
 const lazyObjectModule = path.join(
   import.meta.dirname,
-  "../../apps/core/src/lazy-object.ts"
+  "../../apps/core/src/platform/lazy-object.ts"
 );
 
 /** The Worker: three classes as core exports its own, and a way to reach them. */

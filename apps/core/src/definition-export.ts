@@ -22,7 +22,7 @@ import { workflowNamespace } from "@grasp-os/shared/workflow-resources";
 
 import { loadRelease } from "./app-releases.ts";
 import { appFor, versionFiles, versionTree } from "./apps.ts";
-import { appendAuditEvent } from "./audit-outbox.ts";
+import { appendAuditEvent } from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { readAppVersion } from "./versions.ts";
 import { liveWorkflow } from "./workflow-resources.ts";

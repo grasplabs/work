@@ -25,16 +25,16 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appsOriginOf } from "./apps-origin.ts";
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import { providerIds, signInConfig, signInProviders } from "./auth/config.ts";
 import { organizationId } from "./auth/membership-sql.ts";
-import { adminReaches } from "./console-signed.ts";
 import { orgSettings, sessions } from "./db/core/schema.ts";
-import { identityChanged } from "./identity-changes.ts";
+import { adminReaches } from "./http/console-signed.ts";
 import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { identityChanged } from "./rpc/identity-changes.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import {
   staffAccessKind,
   staffAccessOn,
@@ -46,7 +46,7 @@ import {
 // sign in (staff-access.ts), each a row in `org_settings`; and, read only,
 // how people sign in, from the deployment's config. Its admins read and
 // change them, Grasp staff included (whose every view and change is
-// audited, staff-audit.ts), but for Grasp's staff access, which only the
+// audited, audit/staff-audit.ts), but for Grasp's staff access, which only the
 // organization's own admins change: staff never decide whether they may
 // be here. A change writes only while the admin still is one and the
 // setting is as it was read, with its audit event in the same batch, naming
@@ -213,7 +213,7 @@ const saveSetting = async <T extends object>(
 
 /**
  * Ends every staff session while Grasp's staff access is off, and tells
- * their connections (identity-changes.ts), so they are out at once rather
+ * their connections (rpc/identity-changes.ts), so they are out at once rather
  * than at their next call. The switch itself is what keeps them out: a
  * staff session is nobody's while it is off (auth/identity.ts), so this
  * holds the condition in its own statement and needs no batch with it.

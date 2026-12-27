@@ -24,7 +24,6 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceReaders } from "../src/brain/index.ts";
 import { companyDayOf, daysAround } from "../src/company-day.ts";
-import { workspace } from "../src/durable-objects.ts";
 import {
   autoRefreshHomeBrief,
   drainDueHomeBriefs,
@@ -41,7 +40,8 @@ import {
   projectedSpendOf,
   soulsShareOf,
 } from "../src/home-spend.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { allEvents } from "./audit-events.ts";
 import { newSource, newTeam, sharedStore } from "./brain-leaks-harness.ts";
 import {

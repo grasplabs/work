@@ -11,7 +11,7 @@ import type { PersonalConnection } from "@grasp-os/shared/sync";
 import { and, isNotNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { auditedBatch, outboxedEventWhere } from "../../audit-outbox.ts";
+import { auditedBatch, outboxedEventWhere } from "../../audit/outbox.ts";
 import { erasureBegan, mayAct } from "../../auth/membership-sql.ts";
 import { connectionAccessOf } from "../../connection-owners.ts";
 import {

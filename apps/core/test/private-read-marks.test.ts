@@ -23,7 +23,7 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { chatTurnSource } from "../src/brain/origins.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
 import {
   ownStoreOf,

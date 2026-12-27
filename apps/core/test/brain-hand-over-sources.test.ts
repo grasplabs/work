@@ -20,7 +20,7 @@ import {
   drainLogged,
   drainMaxBatches,
   outboxedEvent,
-} from "../src/audit-outbox.ts";
+} from "../src/audit/outbox.ts";
 import {
   handOverNotes,
   loneNotesPerDrain,
@@ -46,7 +46,7 @@ import {
   runBrainVersions,
 } from "../src/db/core/schema.ts";
 import { statementsWithin } from "../src/db/d1.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { countedWork } from "../src/workflows/clock-batch.ts";
 import { brainDefaultId } from "../src/workflows/resource-authority.ts";

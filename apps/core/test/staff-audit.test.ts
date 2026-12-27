@@ -12,7 +12,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { PageFrameRpc } from "../src/app-frame-rpc.ts";
-import { staffAudited } from "../src/staff-audit.ts";
+import { staffAudited } from "../src/audit/staff-audit.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";

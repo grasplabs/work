@@ -4,7 +4,7 @@ import { buildPages } from "../../src/builds.ts";
 import {
   sandboxCallIdHeader,
   sandboxProgramHeader,
-} from "../../src/sandbox-headers.ts";
+} from "../../src/sandbox/headers.ts";
 import { sandboxStopping } from "../sandbox-stopping.ts";
 import { onPrem, page } from "./builds-harness.ts";
 

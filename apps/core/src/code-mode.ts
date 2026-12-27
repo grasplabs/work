@@ -71,7 +71,7 @@ export const resultLimits = {
  * date, and whether the runtime enforces the isolate's CPU limit. Only a
  * deployment that says `RUNTIME_PROFILE=cloudflare` is taken to, or one
  * that binds `SANDBOX_HOST`, whose supervisor ends a run past its CPU time
- * (sandbox-session.ts): anything else (unset, plain workerd in tests,
+ * (sandbox/session.ts): anything else (unset, plain workerd in tests,
  * local development, a typo) records `cpu_limit_unsupported`, so a record
  * never claims a limit nobody vouched for. On plain workerd without the
  * sandbox, a synchronous busy loop isn't even bounded by the wall clock:

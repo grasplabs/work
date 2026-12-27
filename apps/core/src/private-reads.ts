@@ -4,7 +4,7 @@ import type { AuditEntry } from "@grasp-os/shared/audit";
 
 import { chatAuthority } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { conversation } from "./durable-objects.ts";
+import { conversation } from "./platform/durable-objects.ts";
 
 // A chat that gave its model or code something restricted is marked
 // for good (GRA-1843), so the person reviews what will be sent to others

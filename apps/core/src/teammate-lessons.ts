@@ -661,7 +661,7 @@ export const lessonFrom = async (
   const from = all.map(({ id }) => id);
   const corrections = all.map(({ correction }) => correction);
   const typed = corrections.flatMap(({ typed: words }) => words).join("\n");
-  const { models } = await import("./models.ts");
+  const { models } = await import("./models/models.ts");
   const { output } = await models(env).small({
     system: instructions,
     input: JSON.stringify({

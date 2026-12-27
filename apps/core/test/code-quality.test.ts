@@ -9,7 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { GateStore } from "../src/app-gate.ts";
 import { createApp } from "../src/apps.ts";
-import { appPreview } from "../src/durable-objects.ts";
+import { appPreview } from "../src/platform/durable-objects.ts";
 import { savedVerdict } from "./draft-verdicts.ts";
 import { person } from "./sealed-apps.ts";
 import { stoppingUltracite } from "./ultracite-stops.ts";

@@ -4,8 +4,8 @@ import { querySubscriptionLimits } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { storeMaxWatches } from "../src/store-watches.ts";
-import { reopenJitter } from "../src/upstream.ts";
+import { storeMaxWatches } from "../src/data-stores/watches.ts";
+import { reopenJitter } from "../src/rpc/upstream.ts";
 import { apiOf } from "./notes-client-app.ts";
 import {
   mockSessionIdp,

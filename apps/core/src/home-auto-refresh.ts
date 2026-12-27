@@ -8,7 +8,6 @@ import { standing } from "./auth/membership-sql.ts";
 import { daysAround } from "./company-day.ts";
 import { memberOf } from "./connection-person.ts";
 import { accounts, homeBriefDue } from "./db/core/schema.ts";
-import { workspace } from "./durable-objects.ts";
 import {
   homeBriefAutoMinIntervalMs,
   homeCardRetryMs,
@@ -20,7 +19,8 @@ import { withStandingDrafts } from "./home-knowledge.ts";
 import { refreshHomeBrief } from "./home-refresh.ts";
 import { setAsideAmong } from "./home-set-aside.ts";
 import { activeSmallModel, HomeSpentError } from "./home-spend.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import { workspace } from "./platform/durable-objects.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 
 // The Home briefs refreshed in the background, on the clock task
 // `home.auto_refresh` (clock.ts): whose, when, and what is made ready in

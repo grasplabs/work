@@ -49,7 +49,6 @@ import {
 import { syncPersonalHomeDelta } from "./brain/sync/home-delta.ts";
 import { homeItemState } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { workspace } from "./durable-objects.ts";
 import {
   homeChoicesOf,
   homeConnectionsOf,
@@ -61,11 +60,12 @@ import { originalEmailOf, signatureOf } from "./home-mail-read.ts";
 import { refreshHomeBrief, unlessErased } from "./home-refresh.ts";
 import { rewriteDraft } from "./home-rewrite.ts";
 import { clearReplyFiles, runFollowUp, sendReply } from "./home-send.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
-import { outOfSubrequests } from "./subrequests.ts";
+import { workspace } from "./platform/durable-objects.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
+import { outOfSubrequests } from "./platform/subrequests.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import { runFileTypeShown } from "./workflows/office-files.ts";
 import { isRunFileText } from "./workflows/run-files.ts";
 

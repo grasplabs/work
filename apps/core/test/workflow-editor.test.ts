@@ -9,8 +9,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { memberOf } from "../src/auth/identity.ts";
-import { draftWatch } from "../src/durable-objects.ts";
 import { draftOfObject } from "../src/object-drafts.ts";
+import { draftWatch } from "../src/platform/durable-objects.ts";
 import { publish } from "../src/publish.ts";
 import { readWorkflowVersion } from "../src/versions.ts";
 import { compileWorkflow } from "../src/workflow-builds.ts";

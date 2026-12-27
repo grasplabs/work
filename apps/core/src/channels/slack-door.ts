@@ -5,7 +5,7 @@ import { Chat } from "chat";
 import type { StateAdapter } from "chat";
 import { z } from "zod";
 
-import { inJurisdiction } from "../durable-objects.ts";
+import { inJurisdiction } from "../platform/durable-objects.ts";
 import { stephenFor } from "../stephen-reach.ts";
 import { offerChannelLink } from "./accounts.ts";
 import { answerInChat } from "./answer.ts";

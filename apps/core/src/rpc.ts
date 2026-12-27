@@ -14,33 +14,33 @@ import { RpcSession, WebSocketTransport } from "capnweb";
 
 import { providerIds, signInConfig, signInProviders } from "./auth/config.ts";
 import { memberOf, readSession, sessionNow } from "./auth/identity.ts";
-import { checkedInCall } from "./call-context.ts";
-import { workspace } from "./durable-objects.ts";
-import { errorResponse } from "./errors.ts";
-import { frontendBuild } from "./frontend.ts";
 import { connectionSession } from "./guest-access.ts";
-import { mailSends } from "./mail.ts";
+import { errorResponse } from "./http/errors.ts";
+import { frontendBuild } from "./http/frontend.ts";
+import { isOwnOrigin } from "./http/own-origin.ts";
 import type { CallCount, InterviewRpc } from "./onboarding/interview-rpc.ts";
-import { isOwnOrigin } from "./own-origin.ts";
-import { recheckFrameSchema } from "./person-connections.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import { checkedInCall } from "./platform/call-context.ts";
+import { workspace } from "./platform/durable-objects.ts";
+import { mailSends } from "./platform/mail.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
+import { outOfSubrequests } from "./platform/subrequests.ts";
+import { recheckFrameSchema } from "./rpc/person-connections.ts";
+import {
+  coalesced,
+  recheckedEvery,
+  sessionRecheckMs,
+} from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
 import {
   coreRpcAccounting,
   CoreRpcTarget,
   interviewRpcAccounting,
   isolateRpcHeld,
   signedOutRpcAccounting,
-} from "./rpc-target.ts";
-import {
-  coalesced,
-  recheckedEvery,
-  sessionRecheckMs,
-} from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+} from "./rpc/target.ts";
+import { followObject } from "./rpc/upstream.ts";
 import type { SessionRpc } from "./session-rpc.ts";
 import { staffAccessOn } from "./staff-access.ts";
-import { outOfSubrequests } from "./subrequests.ts";
-import { followObject } from "./upstream.ts";
 
 /** What the frontend reaches over `/rpc`, signed in or not. */
 export class CoreRpc extends CoreRpcTarget implements CoreApi {
@@ -171,7 +171,7 @@ export interface ConnectionReading {
   env: Env;
   /**
    * Whose connection it is: a tab's own, or an App frame's, which the
-   * person's object keeps apart (person-connections.ts).
+   * person's object keeps apart (rpc/person-connections.ts).
    */
   kind: "connection" | "frame";
   connectedAs: Identity;
@@ -250,8 +250,8 @@ const personSocketRetryMs = [1000, 2000, 5000, 15_000, 30_000] as const;
  * it.
  *
  * Whatever ends the session or changes who they are tells their object
- * (identity-changes.ts), which tells this connection over its socket to
- * the object (person-connections.ts): it reads at once, so a signed-out or
+ * (rpc/identity-changes.ts), which tells this connection over its socket to
+ * the object (rpc/person-connections.ts): it reads at once, so a signed-out or
  * removed person's tab closes within about a second, idle or not, and a
  * new role or team holds from the next call. The session's own end needs
  * no telling: a timer closes the connection then. Threat model, and how
@@ -390,7 +390,7 @@ export const connectionAuthority = (
     check.forget();
   });
   /**
-   * Reads the session again, told to (person-connections.ts): closes the
+   * Reads the session again, told to (rpc/person-connections.ts): closes the
    * connection if it ended. Tellings that come together share readings
    * (`coalesced`), so a person whose many sessions end at once costs each
    * of their connections two readings at most, not one per session ended.
@@ -410,8 +410,8 @@ export const connectionAuthority = (
     }
   });
   /**
-   * Checks the session again as a call answers (call-context.ts): a call
-   * that ran past its reading's window never answers someone whose session
+   * Checks the session again as a call answers (platform/call-context.ts): a
+   * call that ran past its reading's window never answers someone whose session
    * ended meanwhile. Only its answer is withheld: what it wrote has
    * committed. A reading that can't be made then (the database away
    * a moment) closes the connection as unverified, and the answer goes
@@ -448,7 +448,7 @@ export const connectionAuthority = (
   let following: Disposable | undefined;
   /**
    * Opens the socket to the person's object that tells this connection to
-   * read its session again (person-connections.ts), trying again while it
+   * read its session again (rpc/person-connections.ts), trying again while it
    * can't, for as long as the connection is open.
    */
   const follow = async (): Promise<void> => {
@@ -637,7 +637,7 @@ export const browserApi = async (
  * (which then checks no size of its own, only depth and digits), and ends
  * the connection once what the messages copy or hold would outgrow one
  * message's budget or the connection's (`accounting`). What a value held
- * by a target gets is bounded again where it lands (rpc-target.ts), and a
+ * by a target gets is bounded again where it lands (rpc/target.ts), and a
  * page's call to its bytes (pages-rpc.ts). Every connection of the
  * isolate together holds no more than `isolateRpcHeld`.
  */
@@ -748,7 +748,7 @@ export const serveRpc = (
  * stateless Worker invocation for as long as the socket is open, where
  * Cap'n Web means it to end: it keeps its state in memory and has no
  * hibernation (capnweb issue #36), and the objects behind it are reached
- * over Workers RPC and hibernate on their own (socket-watchers.ts). The
+ * over Workers RPC and hibernate on their own (rpc/socket-watchers.ts). The
  * platform may end such a long invocation at any moment (`loadShed`), so
  * the page connects again and makes again what is safe twice
  * (apps/web core-connection.ts).

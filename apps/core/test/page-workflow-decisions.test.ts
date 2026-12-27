@@ -28,11 +28,11 @@ import {
   waitingDecisions,
   withheldAskText,
 } from "../src/decisions/decisions.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainVersionRead } from "../src/history-access.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   publishCatalogContract,
   resolveCatalogKeys,

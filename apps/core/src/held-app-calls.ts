@@ -23,12 +23,12 @@ import { memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
 import { heldAppCallsPage } from "./chat-held-calls.ts";
 import type { HeldAppCallRow } from "./chat-held-calls.ts";
-import { conversation } from "./durable-objects.ts";
 import { grantedPermissions } from "./permissions.ts";
+import { conversation } from "./platform/durable-objects.ts";
 import {
   channelWorkspaceId,
   personalWorkspaceId,
-} from "./personal-workspace.ts";
+} from "./platform/personal-workspace.ts";
 import { requireActs } from "./stephen-reach.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 

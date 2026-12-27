@@ -15,7 +15,7 @@ import {
   responseTimes,
 } from "../../../scripts/seed/documents.ts";
 import { addSource, forgetAs, rememberAs } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   chatObjectOf,
   chatOf,

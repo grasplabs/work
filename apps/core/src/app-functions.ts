@@ -45,7 +45,7 @@ import {
   formSubmissionOf,
 } from "./app-webhook-queue.ts";
 import { releaseFunctionsOf } from "./apps.ts";
-import { keepAuditEvent } from "./audit-outbox.ts";
+import { keepAuditEvent } from "./audit/outbox.ts";
 import { appMemoryEpoch } from "./brain/index.ts";
 import {
   admitCall,
@@ -54,7 +54,8 @@ import {
   rolesAdmitted,
 } from "./call-admission.ts";
 import type { AdmittedCall } from "./call-admission.ts";
-import { listedStore } from "./data-stores.ts";
+import { listedStore } from "./data-stores/data-stores.ts";
+import { keptSensitiveReads } from "./data-stores/sensitive-reads.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation, ProgressSink, UseRefusal } from "./function-host.ts";
 import {
@@ -70,7 +71,6 @@ import type {
   InvocationSources,
 } from "./resource-adapter.ts";
 import { resourceBindingsFor } from "./resource-bindings.ts";
-import { keptSensitiveReads } from "./sensitive-reads.ts";
 import { appWorkflowEventSends } from "./workflow-event-sends.ts";
 import {
   callWorkflowQuery,

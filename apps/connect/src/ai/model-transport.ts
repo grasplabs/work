@@ -29,8 +29,8 @@ import {
 
 // The one place a model request leaves for a provider with its credential
 // (src/credentials/ai-provider-keys.ts). Core's model gateway decides each
-// call, audits it and records what it used (core's models.ts); it runs pi's
-// adapter for the provider's API with a fetch that hands each request here
+// call, audits it and records what it used (core's models/models.ts); it runs
+// pi's adapter for the provider's API with a fetch that hands each request here
 // (`modelFetch`), with a grant it signed for that request
 // (@grasp-os/shared/capability, `signModelGrant`). Connect adds the key
 // and sends it. Core never holds a key. Threat model, and how each is
@@ -355,7 +355,7 @@ const unstoredBody = (
 
 /**
  * A signal that aborts when core stops the request (`modelFetch`'s
- * `stop`, core's model-transport-connect.ts): a byte arrives, or the
+ * `stop`, core's models/transport-connect.ts): a byte arrives, or the
  * stream breaks, as when core went away; and `release`, once the answer
  * began, after which cancelling its body stops it. Never aborts without
  * a stream.
@@ -550,8 +550,8 @@ const closeEnd = (socket: WebSocket, code: number): void => {
 
 /**
  * Opens a realtime WebSocket of a model call core's gateway decided (a
- * listening or a line said, core's model-voice.ts) to the provider, with
- * Grasp's key, and
+ * listening or a line said, core's models/voice/gateway.ts) to the provider,
+ * with Grasp's key, and
  * relays it: the upgrade carries its grant (`aiGrantHeader`) and the
  * placeholder where the key goes, to the provider's own realtime URL.
  * Its client end, or connect's refusal (`aiRefusedHeader`).

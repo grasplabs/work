@@ -3,8 +3,8 @@
  * kept by the supervisor in a folder of its own directory (mode 0700, so
  * no other user on the host reads them), each named by its bytes' SHA-256
  * and checked against it as it is written: core sends only the files the
- * store lacks (apps/core/src/sandboxed.ts `storedOnHost`). A call's files
- * are linked into the folder of its own process, read-only, which is all
+ * store lacks (apps/core/src/sandbox/sandboxed.ts `storedOnHost`). A call's
+ * files are linked into the folder of its own process, read-only, which is all
  * of the disk its sandbox host is given (`--directory-path`), so App code
  * that stays inside V8 can never name another call's files.
  *

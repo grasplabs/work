@@ -75,13 +75,13 @@ import { callDraft, draftRunOf } from "./draft-runs.ts";
 import type { DraftRun } from "./draft-runs.ts";
 import type { DraftFile, DraftState } from "./draft-store.ts";
 import { changesAnything, filesOf } from "./drafts.ts";
-import { conversation } from "./durable-objects.ts";
 import { fileOfObject } from "./object-drafts.ts";
 import { resolveDependencies } from "./packages/resolve.ts";
 import { countedRequest } from "./pages-rpc.ts";
 import { requireResourceRole } from "./permission-resources.ts";
 import { requestPermission } from "./permissions.ts";
-import type { AppAnswer } from "./plain-data.ts";
+import { conversation } from "./platform/durable-objects.ts";
+import type { AppAnswer } from "./platform/plain-data.ts";
 import { requireWorkContext } from "./work-contexts.ts";
 
 // Building Apps from a chat: `await tools.buildWrite({ app, changes, revision })`. The

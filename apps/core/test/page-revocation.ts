@@ -5,8 +5,8 @@ import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { retryAccessRevocations } from "../src/access-revocations.ts";
-import { appHost } from "../src/durable-objects.ts";
-import { sessionRecheckMs } from "../src/session-check.ts";
+import { appHost } from "../src/platform/durable-objects.ts";
+import { sessionRecheckMs } from "../src/rpc/session-check.ts";
 import { writes } from "./d1-faults.ts";
 import { apiOf } from "./notes-client-app.ts";
 import type { Opened } from "./page-client.ts";
@@ -166,7 +166,7 @@ export const promotedBeforeTheChange = (userId: string): D1Database => {
 
 /**
  * The people's objects behind `namespace`, none of which can be told that
- * someone's session or role changed (identity-changes.ts): what is left to
+ * someone's session or role changed (rpc/identity-changes.ts): what is left to
  * clear a page is the App's own revocation, as when that telling is lost.
  */
 export const untoldPeople = (namespace: Env["WORKSPACES"]): Env["WORKSPACES"] =>

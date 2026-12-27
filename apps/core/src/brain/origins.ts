@@ -2,7 +2,7 @@ import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 
-import { uuidFromHash } from "../audit-outbox.ts";
+import { uuidFromHash } from "../audit/outbox.ts";
 import { isKeyPart } from "../chat-source-keys.ts";
 import { eraseOwnGroup, eraseSource, removeOwnSources } from "./index.ts";
 import type { SourceReaders, SourceRef } from "./index.ts";
@@ -185,7 +185,7 @@ export const captureGroupOf = (connectionId: string): SourceRef => {
  * call, however many captures it had, as `eraseChat`. Answers how many
  * it erased, the same each time it is repeated. Throws when it failed:
  * the connect event that asked for it stays to be drained again
- * (audit-outbox.ts). Safe to repeat.
+ * (audit/outbox.ts). Safe to repeat.
  */
 export const eraseCaptures = async (
   env: Pick<Env, "BRAIN_STORE" | "DURABLE_OBJECT_JURISDICTION">,

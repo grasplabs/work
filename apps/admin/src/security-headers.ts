@@ -3,7 +3,7 @@
  * every answer its Worker makes (src/server.ts): its pages, server
  * functions, MCP, refusals and failures alike, so a route added later is
  * covered too. The admin's own copy of the platform's pattern (core's
- * security-headers.ts), through the shared policy builder. The built
+ * http/security-headers.ts), through the shared policy builder. The built
  * client files are served before the Worker and carry none of them: they
  * are the open-source app's own scripts and styles, which no policy
  * governs.

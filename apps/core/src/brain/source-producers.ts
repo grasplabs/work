@@ -12,7 +12,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { workflowsWithoutSources } from "../app-provenance.ts";
-import { auditedBatch, outboxedWhere } from "../audit-outbox.ts";
+import { auditedBatch, outboxedWhere } from "../audit/outbox.ts";
 import { membersAmong } from "../auth/identity.ts";
 import { chatTurnOf, chatsOf } from "../chat-source-keys.ts";
 import {
@@ -21,7 +21,6 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { channelConversation, workspace } from "../durable-objects.ts";
 import {
   claimOf,
   drawingOf,
@@ -34,10 +33,11 @@ import {
 } from "../onboarding/brain-bridge.ts";
 import { opinionSource } from "../onboarding/company-opinions.ts";
 import { claimSource } from "../onboarding/team-claims.ts";
+import { channelConversation, workspace } from "../platform/durable-objects.ts";
 import {
   channelWorkspaceId,
   personalWorkspaceId,
-} from "../personal-workspace.ts";
+} from "../platform/personal-workspace.ts";
 import { proposeAfterRuns } from "../skill-proposals.ts";
 import { resultsOf } from "../workflows/resource-runs.ts";
 import type { RunRow } from "../workflows/resource-runs.ts";

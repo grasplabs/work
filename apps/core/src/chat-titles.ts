@@ -10,9 +10,9 @@ import {
 
 import { chatWork } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { chatTitlePurpose } from "./model-spend.ts";
-import { models } from "./models.ts";
-import type { AdmittedSession } from "./models.ts";
+import { models } from "./models/models.ts";
+import type { AdmittedSession } from "./models/models.ts";
+import { chatTitlePurpose } from "./models/spend.ts";
 
 // A chat's title, as T3 Code and Vercel's chat template name a thread: the
 // page names a new chat after the start of its first question (its seed,

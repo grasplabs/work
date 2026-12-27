@@ -398,7 +398,7 @@ const noOnboarding: OnboardingSummary = {
 
 /**
  * What the admin's signed `request` asks, or how core refuses it (core's
- * src/console-signed.ts `adminAsked`): 401 for one signed otherwise than
+ * src/http/console-signed.ts `adminAsked`): 401 for one signed otherwise than
  * with the key the live version's admin call secret gives for `purpose`,
  * 403 for one that doesn't parse.
  */

@@ -23,7 +23,7 @@ import {
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { syncForStaff } from "../src/brain/sync/staff-view.ts";
 import { personOf } from "../src/connection-person.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { completeOwedErasures } from "../src/shared-reads.ts";
 import { pickSyncPlaces } from "../src/sync-picks.ts";
 import { allEvents } from "./audit-events.ts";

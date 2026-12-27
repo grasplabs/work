@@ -50,7 +50,7 @@ import {
   outboxedIfChanged,
   outboxedWhere,
   storedEvent,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import { actingNow } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";

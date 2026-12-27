@@ -19,8 +19,8 @@ import type {
   TransformOutcome,
   TransformRelease,
 } from "../../src/migration-run.ts";
-import { SandboxUnavailableError } from "../../src/sandboxed.ts";
-import type { SandboxedEnv } from "../../src/sandboxed.ts";
+import { SandboxUnavailableError } from "../../src/sandbox/sandboxed.ts";
+import type { SandboxedEnv } from "../../src/sandbox/sandboxed.ts";
 import { callRuntimeStandIn } from "./call-runtime-stand-in.ts";
 
 // A seal's inspection and a migration's transform on plain workerd

@@ -16,7 +16,7 @@ import {
   putVectorsIn,
 } from "../../../packages/brain/test/vectors-in.ts";
 import { searchBrainBudget } from "../src/brain/search.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { killStore } from "./brain-store-copy.ts";
 import { recallFrom } from "./recall-from.ts";
 import { resetStorage } from "./reset-storage.ts";

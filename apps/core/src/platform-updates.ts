@@ -5,7 +5,7 @@ import { platformChangeSchema } from "@grasp-os/shared/platform-change";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { outboxedIfChanged } from "./audit-outbox.ts";
+import { outboxedIfChanged } from "./audit/outbox.ts";
 import { platformVersions } from "./db/core/schema.ts";
 
 // Platform updates in the client's Activity: every version the admin

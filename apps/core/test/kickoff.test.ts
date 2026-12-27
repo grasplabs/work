@@ -2,9 +2,9 @@ import type { KickoffInput } from "@grasp-os/shared/kickoff";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { promptJsonOf } from "../src/models/prompt-text.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { tookOf } from "../src/onboarding/took.ts";
-import { promptJsonOf } from "../src/prompt-text.ts";
 import { adminKickoff } from "./admin-kickoff.ts";
 import { signedInGuest } from "./guests.ts";
 import { mockIdp } from "./idp.ts";

@@ -6,10 +6,10 @@ import type { RoutineInput, RoutinesApi } from "@grasp-os/shared/routines";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { holds } from "./db/d1.ts";
-import { workspace } from "./durable-objects.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import { workspace } from "./platform/durable-objects.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 import type { AskedRoutine } from "./routines.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import { mayActSql, requireTeammate } from "./teammate-access.ts";
 import type { Run } from "./teammate-blueprints.ts";
 

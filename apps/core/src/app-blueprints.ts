@@ -42,7 +42,7 @@ import {
   toVersion,
   versionTree,
 } from "./apps.ts";
-import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxed, outboxedIfChanged } from "./audit/outbox.ts";
 import { actingNow } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
@@ -60,9 +60,9 @@ import {
   toPermission,
   workflowStartRequests,
 } from "./permissions.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import { readAppVersion, readStored } from "./versions.ts";
 import type { AppVersionRow } from "./versions.ts";
 import { ensureReleaseContract } from "./workflow-catalog.ts";

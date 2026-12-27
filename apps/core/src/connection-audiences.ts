@@ -20,7 +20,7 @@ import {
   auditedBatch,
   outboxedEventWhere,
   storedEvent,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import { teamsOf } from "./auth/identity.ts";
 import { organizationId } from "./auth/membership-sql.ts";
 import { connectionAccessOf } from "./connection-owners.ts";

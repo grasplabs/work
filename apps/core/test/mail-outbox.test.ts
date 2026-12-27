@@ -2,9 +2,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { mailAbout, mailsByAbout } from "../src/mail-outbox.ts";
-import type { MailToQueue } from "../src/mail-outbox.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { mailAbout, mailsByAbout } from "../src/platform/mail-outbox.ts";
+import type { MailToQueue } from "../src/platform/mail-outbox.ts";
 import { adminCommands } from "./admin-command.ts";
 import {
   captureMail,
@@ -17,8 +17,8 @@ import {
 import { onboardingLog } from "./onboarding-log.ts";
 import { mailOf, queued } from "./onboarding-state.ts";
 
-// The mail outbox (src/mail-outbox.ts), in the onboarding's store, with
-// Email Sending stood in for (test/mail-capture.ts). The ways it can fail,
+// The mail outbox (src/platform/mail-outbox.ts), in the onboarding's store,
+// with Email Sending stood in for (test/mail-capture.ts). The ways it can fail,
 // tried here:
 //
 // - A mail going twice: queued twice, or delivered twice.

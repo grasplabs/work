@@ -10,7 +10,7 @@ import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   interviewRpcAccounting,
   signedOutRpcAccounting,
-} from "../src/rpc-target.ts";
+} from "../src/rpc/target.ts";
 import { adminCommands } from "./admin-command.ts";
 import { membershipRead, membershipWritten, steppedDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";

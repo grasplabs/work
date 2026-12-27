@@ -49,8 +49,8 @@ import {
   writeConnectorDraft,
 } from "./client-connectors.ts";
 import type { ChatWriter } from "./draft-store.ts";
-import { conversation } from "./durable-objects.ts";
 import { filesOfObject } from "./object-drafts.ts";
+import { conversation } from "./platform/durable-objects.ts";
 
 // The company's own connectors for a chat's code, in a chat that builds
 // (agent-apis.ts `buildingApiNames`): `await tools.connectorBuildList()`.

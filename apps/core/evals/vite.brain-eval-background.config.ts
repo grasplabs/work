@@ -1,4 +1,4 @@
-import { parseModelRef, smallModelFor } from "../src/model-catalog.ts";
+import { parseModelRef, smallModelFor } from "../src/models/catalog.ts";
 import { realProviderTakes, unreachableModel } from "../test/real-providers.ts";
 import { coreProject } from "../vite.config.ts";
 import { budgetOf, checkoutOf, keyOf } from "./guards.ts";

@@ -16,7 +16,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 
 import { tellKept } from "./access-revocations.ts";
-import { auditedBatch, outboxedEventWithDetailWhere } from "./audit-outbox.ts";
+import { auditedBatch, outboxedEventWithDetailWhere } from "./audit/outbox.ts";
 import { signInConfig } from "./auth/config.ts";
 import {
   madeMemberStatements,
@@ -50,8 +50,8 @@ import {
 } from "./directory-ties.ts";
 import type { DirectoryKind } from "./directory-ties.ts";
 import { subjectHashOf, subjectKeyVersion } from "./erased-people.ts";
-import { identityChanged } from "./identity-changes.ts";
 import { connectionOf } from "./onboarding/directory.ts";
+import { identityChanged } from "./rpc/identity-changes.ts";
 
 // The organization's directory, read once a day (GRA-2056, slice 1; the
 // design and its threat model are on the issue): everyone it lists, by
@@ -538,7 +538,7 @@ const apply = async (
   ]);
   await tellKept(env, keptIn(results[1 + own.length + placing.revocation]));
   // Whom the read suspended now: signed out in its batch, their open
-  // connections close (identity-changes.ts). The read landed whatever
+  // connections close (rpc/identity-changes.ts). The read landed whatever
   // comes of this; a connection reads its session within seconds anyway.
   identityChanged(env, leftIn(results[1 + own.length + placing.leaves]));
   try {

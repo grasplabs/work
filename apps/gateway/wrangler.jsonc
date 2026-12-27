@@ -51,7 +51,7 @@
   // One organization's mail a minute (src/mail.ts), keyed by its id: the
   // sending domain is every organization's, so none floods it at the
   // others' cost. Core's outbox sends at most 100 a minute (core's
-  // src/mail-outbox.ts: a roster of 2,000 goes out in about 20 minutes),
+  // src/platform/mail-outbox.ts: a roster of 2,000 goes out in about 20 minutes),
   // so this is twice that: room beside a roster for mail sent at once (a
   // guest's sign-in code), while a flood, by abuse or a bug, is refused as
   // a burst (`E_RATE_LIMIT_EXCEEDED`), which the outbox tries again a

@@ -1,7 +1,7 @@
 import { homeBriefLimits } from "@grasp-os/shared/home-preferences";
 import { stripIgnorables } from "@grasp-os/shared/visible-text";
 
-import { promptJsonOf } from "./prompt-text.ts";
+import { promptJsonOf } from "./models/prompt-text.ts";
 
 // The words Home shows and what of them reaches a model: a mail's or an
 // invitation's text as one plain line that names no address, and cut to

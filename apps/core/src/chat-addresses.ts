@@ -5,7 +5,7 @@ import type { Json } from "@grasp-os/shared/json";
 import { isIpLiteral } from "@grasp-os/shared/private-hosts";
 
 import type { AgentScope } from "./agent-scope.ts";
-import { conversation } from "./durable-objects.ts";
+import { conversation } from "./platform/durable-objects.ts";
 
 // The web addresses a chat's call may visit unasked (connect's calls/call.ts
 // `visitsOf`): connect holds a read of a remote server whose input names

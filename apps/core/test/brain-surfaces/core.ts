@@ -19,7 +19,7 @@ import {
   producersOf,
   resultForBookmark,
 } from "../../src/brain/source-producers.ts";
-import { inJurisdiction } from "../../src/durable-objects.ts";
+import { inJurisdiction } from "../../src/platform/durable-objects.ts";
 import { shippedSkills } from "../../src/shipped-skills.ts";
 import { ageOwnErasure } from "../brain-own-store.ts";
 import { routinesReadAnew } from "../brain-routines.ts";

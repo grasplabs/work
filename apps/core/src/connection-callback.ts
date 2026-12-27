@@ -20,15 +20,15 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { platformChangeSchema } from "@grasp-os/shared/platform-change";
 import { roleErrors } from "@grasp-os/shared/roles";
 
+import { routeMember } from "./audit/staff-audit.ts";
 import { signInConfig } from "./auth/config.ts";
 import { identify } from "./auth/identity.ts";
 import { personOf } from "./connection-person.ts";
-import { relayedAuthorizationUrl } from "./oauth-relay.ts";
+import { relayedAuthorizationUrl } from "./http/oauth-relay.ts";
 import {
   claimConnectedTokens,
   rememberPersonalAccount,
 } from "./source-readers.ts";
-import { routeMember } from "./staff-audit.ts";
 import {
   anyMailboxPointed,
   classesOnIn,
@@ -255,7 +255,7 @@ export const handleConnectionCallback = async (
     return failed("connection.flow_invalid");
   }
   // A staff member's ask is in the client's audit log, refused or
-  // not (staff-audit.ts).
+  // not (audit/staff-audit.ts).
   const identity = await routeMember(
     env,
     await identify(env, request.headers),

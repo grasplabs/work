@@ -7,14 +7,14 @@ import { retriedBatch } from "./db/d1.ts";
 // One record per chat turn (`chat_turns`), written once as the turn
 // settles in its chat's object (chat-harness.ts): what the person waited
 // for and what the turn spent, for staff to read where they read spend
-// (model-spend.ts). It is what Codex keeps per turn (its `turn.ttft` and
+// (models/spend.ts). It is what Codex keeps per turn (its `turn.ttft` and
 // `turn.e2e_duration_ms`, tool calls and token use) and Claude Code per
 // prompt (its `prompt.id` joining each request's `ttft_ms`, tokens, cost
 // and `attempt`, and each tool's `duration_ms`), and T3 Code on each run
 // (requested, started, completed, its token use): times, counts and
 // identifiers, never what was said. Built from what pi committed of the
 // turn and from what the model gateway charged and told the chat as it
-// went (models.ts `onWait`); nothing here sits on the turn's path. The
+// went (models/models.ts `onWait`); nothing here sits on the turn's path. The
 // chat's object keeps each record until it is written, and writes it
 // again from its alarm while core's database is out of reach
 // (agent-conversation.ts `keepTurnRecord`).

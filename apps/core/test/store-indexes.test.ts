@@ -10,21 +10,21 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import {
   fieldExpression,
   filterSql,
   nullSentinel,
   rangeSql,
   tableIdLiteral,
-} from "../src/store-expressions.ts";
-import type { FieldTypes } from "../src/store-expressions.ts";
-import { cascadingInto } from "../src/store-host.ts";
+} from "../src/data-stores/expressions.ts";
+import type { FieldTypes } from "../src/data-stores/expressions.ts";
+import { cascadingInto } from "../src/data-stores/host.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { appliedTables } from "./store-schemas.ts";
 
-// A store's declared indexes as real SQLite indexes (store-indexes.ts):
+// A store's declared indexes as real SQLite indexes (data-stores/indexes.ts):
 // installed when a store is handed a schema, named by their definitions,
 // kept for older schemas, capped per store, and read through by SQLite's
 // own plans. Everything here goes through core's way into a store and its

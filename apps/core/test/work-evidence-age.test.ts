@@ -6,11 +6,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { embedderModel } from "../src/embedder.ts";
+import { embedderModel } from "../src/models/embedder.ts";
 import { settleOnboardingBrain } from "../src/onboarding/brain-bridge.ts";
 import { intakeIds } from "../src/onboarding/brain-intake.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   chatObjectOf,
   personalChatsOf,

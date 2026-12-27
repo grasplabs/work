@@ -6,12 +6,12 @@ import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { modelUsage } from "../src/db/core/schema.ts";
-import { monthSpend } from "../src/model-spend.ts";
-import { recordResponse } from "../src/model-usage.ts";
-import { models } from "../src/models.ts";
-import type { ModelCall } from "../src/models.ts";
-import { platformAi } from "../src/platform-ai.ts";
-import { platformSpeech } from "../src/speech.ts";
+import { models } from "../src/models/models.ts";
+import type { ModelCall } from "../src/models/models.ts";
+import { platformAi } from "../src/models/platform-ai.ts";
+import { monthSpend } from "../src/models/spend.ts";
+import { recordResponse } from "../src/models/usage.ts";
+import { platformSpeech } from "../src/models/voice/speech.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -33,12 +33,12 @@ import {
 import { outcome, signedInApi } from "./sign-in.ts";
 import { setup } from "./teammate-review.ts";
 
-// Model spend, recorded after each response (src/model-usage.ts): the
+// Model spend, recorded after each response (src/models/usage.ts): the
 // request goes straight to the provider, and once it answered, what it
 // used and cost is written in the same D1 batch as its audit event, in
 // the background. Nothing is reserved before a request, and nothing in the
 // record can fail or hold up a call. The spend overview is a query over
-// the rows (src/model-spend.ts). The model provider behind connect is the
+// the rows (src/models/spend.ts). The model provider behind connect is the
 // outside system (test/model-provider.ts). The usage rows, the audit log
 // and the runs are real; where a test needs the record to fail, core's
 // database refuses its writes, as an unreachable one would. A run's calls

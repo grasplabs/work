@@ -1,6 +1,6 @@
 import { errorFields, log } from "@grasp-os/shared/log";
 
-import { teammateObject } from "./durable-objects.ts";
+import { teammateObject } from "./platform/durable-objects.ts";
 
 interface Pending {
   teammate_id: string;

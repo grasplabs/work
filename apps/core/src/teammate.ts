@@ -33,22 +33,22 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { wakeFor } from "./alarms.ts";
 import { mayReadWorkflowData } from "./app-provenance.ts";
+import { ObjectOutbox } from "./audit/object-outbox.ts";
 import type { Check, Evidence } from "./company-evidence.ts";
 import { memberOf } from "./connection-person.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/teammate/migrations/migrations.js";
 import { addedIn } from "./draft-facts.ts";
-import { CoreObject } from "./durable-objects.ts";
 import {
   emailHashOf,
   emailKeyVersion,
   normalizedEmail,
 } from "./erased-people.ts";
 import type { DraftAbout } from "./history-access.ts";
-import { allInOrder } from "./in-order.ts";
-import { ObjectOutbox } from "./object-outbox.ts";
+import { wakeFor } from "./platform/alarms.ts";
+import { CoreObject } from "./platform/durable-objects.ts";
+import { allInOrder } from "./platform/in-order.ts";
 import {
   checkAddresses,
   changeProfile,

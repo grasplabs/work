@@ -5,8 +5,9 @@
  * its SHA-256, served read-only by workerd's disk service and bound to core
  * as `MODEL_SOURCE`. Core's clock, at each start, copies the files of the
  * model it runs from there into its file-backed `MODEL_FILES` bucket,
- * each checked by its hash (apps/core/src/clock.ts, embedder.ts). No Grasp credential and no call
- * out: the files arrive with the release the install already holds.
+ * each checked by its hash (apps/core/src/clock.ts, models/embedder.ts). No
+ * Grasp credential and no call out: the files arrive with the release the
+ * install already holds.
  */
 import path from "node:path";
 

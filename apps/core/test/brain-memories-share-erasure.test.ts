@@ -12,7 +12,7 @@ import {
   startBrainExport,
   workBrain,
 } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { personalChatsOf, says } from "./agent-chat.ts";
 import { finishedByTheClock } from "./brain-own-store.ts";
 import { mockIdp } from "./idp.ts";

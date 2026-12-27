@@ -24,8 +24,8 @@ import {
 } from "../brain/uploads.ts";
 import { localExtractor } from "../files/extract.ts";
 import { signatures } from "../files/upload-checks.ts";
-import { modelSettings, defaultModelOf, models } from "../models.ts";
-import { promptJsonOf } from "../prompt-text.ts";
+import { modelSettings, defaultModelOf, models } from "../models/models.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import { onboardingStore } from "./store-stub.ts";
 import { tidy } from "./tidy.ts";
 import { tookOf } from "./took.ts";

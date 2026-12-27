@@ -45,7 +45,7 @@ import {
   untrustedBrainTextForWeb,
   webRead,
 } from "./history-access.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 import {
   batchQueryGuard,
   connectedLabelsOf,

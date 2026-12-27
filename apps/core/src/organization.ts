@@ -17,21 +17,21 @@ import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import { signInConfig } from "./auth/config.ts";
 import { organizationId } from "./auth/membership-sql.ts";
 import { companyNameIn } from "./company-name.ts";
 import { organizations, teams } from "./db/core/schema.ts";
-import { keepsDataInEu } from "./durable-objects.ts";
-import { mailInbox } from "./mail.ts";
 import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import {
   removeOrganizationLogo,
   setOrganizationLogo,
 } from "./organization-logo.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { keepsDataInEu } from "./platform/durable-objects.ts";
+import { mailInbox } from "./platform/mail.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // The organization's own settings, as the prototype's Workspace section
 // has them (`routes/settings/workspace.tsx`): its name and the time zone

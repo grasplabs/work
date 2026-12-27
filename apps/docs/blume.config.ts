@@ -18,7 +18,7 @@ export default defineConfig({
   description: "Build Apps, workflows and connectors with Grasp.",
   content: { root: "content" },
   // Each deployment serves its own docs at /docs, from core's static files
-  // (apps/core/src/docs.ts).
+  // (apps/core/src/http/docs.ts).
   deployment: { base: "/docs" },
   theme: {
     // The theme's tokens are Grasp's own (theme.css), light and dark.

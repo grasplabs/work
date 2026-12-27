@@ -43,7 +43,6 @@ import type { HomeSkillCard } from "./brain/skill-selection.ts";
 import { companyDayOf, daysAround } from "./company-day.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
 import { homeItemState, users } from "./db/core/schema.ts";
-import { workspace } from "./durable-objects.ts";
 import { homeBriefMailWindowMs, homeThreadPrefix } from "./home-brief-cache.ts";
 import type {
   HomeBriefThreadDecision,
@@ -103,9 +102,10 @@ import {
   trimWholeWords,
 } from "./home-text.ts";
 import { htmlToPlainText } from "./html-text.ts";
-import { fewAtATime, inTurns } from "./in-turns.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
-import { promptJsonOf } from "./prompt-text.ts";
+import { promptJsonOf } from "./models/prompt-text.ts";
+import { workspace } from "./platform/durable-objects.ts";
+import { fewAtATime, inTurns } from "./platform/in-turns.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 import { ownedBy } from "./ungranted-reads.ts";
 
 // A person's Home brief, refreshed when they ask ("Look again", preceded by a

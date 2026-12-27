@@ -2,7 +2,7 @@ import { BrainStore as Store } from "@grasp-os/brain/store";
 import type { AlarmHost } from "@grasp-os/brain/store";
 import { graspVocabulary } from "@grasp-os/shared/brain-code";
 
-import { objectEnv } from "../durable-objects.ts";
+import { objectEnv } from "../platform/durable-objects.ts";
 import { proposalRunsFor } from "../skill-proposals.ts";
 import {
   alarmHostOf,

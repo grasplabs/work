@@ -34,8 +34,8 @@ import { z } from "zod";
 
 import { dropOwnAgentsOf } from "./agent-builder.ts";
 import { dropAgentWakesFor } from "./agent-wakes.ts";
-import { auditLog } from "./audit-log.ts";
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditLog } from "./audit/log.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import { directoryProviderId } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
 import { isStaffUser } from "./auth/identity.ts";
@@ -99,12 +99,6 @@ import { inList } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
 import { forgetDirectoryPeople } from "./directory-ties.ts";
 import {
-  appPreview,
-  channelConversation,
-  workspace,
-  inJurisdiction,
-} from "./durable-objects.ts";
-import {
   emailHashOf,
   addressKeptOutSql,
   emailKeyVersion,
@@ -115,13 +109,19 @@ import {
   subjectsOf,
 } from "./erased-people.ts";
 import { dropHeldStarts } from "./held-starts.ts";
-import { identityChanged } from "./identity-changes.ts";
 import { eraseOnboardingAccount } from "./onboarding/brain-bridge.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import { companyAdmin, stillAdminSql } from "./organization-admin.ts";
 import { brainErasureAreas } from "./person-erasure-inventory.ts";
 import type { ErasureAreaName } from "./person-erasure-inventory.ts";
-import { channelWorkspaceId } from "./personal-workspace.ts";
+import {
+  appPreview,
+  channelConversation,
+  workspace,
+  inJurisdiction,
+} from "./platform/durable-objects.ts";
+import { channelWorkspaceId } from "./platform/personal-workspace.ts";
+import { identityChanged } from "./rpc/identity-changes.ts";
 import { forgetTokens, keptAccountKeysOf } from "./source-readers.ts";
 import { StuckAreaError } from "./stuck-erasure-area.ts";
 import { deleteKeptOfOwner, noneKeptOf } from "./workflows/event-waits.ts";

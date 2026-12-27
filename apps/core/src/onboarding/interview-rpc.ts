@@ -32,7 +32,7 @@ import { log } from "@grasp-os/shared/log";
 import type { z } from "zod";
 
 import { organizationName } from "../company-name.ts";
-import { CoreRpcTarget } from "../rpc-target.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import { eraseOwedOfPersonQuietly } from "./brain-bridge.ts";
 import { sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";

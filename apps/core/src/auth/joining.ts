@@ -15,7 +15,7 @@ import {
   outboxedIfChanged,
   outboxedWhere,
   storedEvent,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import { accounts, invitations, members, users } from "../db/core/schema.ts";
 import { isBannedRefusal, retriedBatch } from "../db/d1.ts";
 import {

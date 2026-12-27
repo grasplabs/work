@@ -14,12 +14,12 @@ import type {
 } from "@grasp-os/shared/provision-probe";
 
 import { clock } from "./clock-start.ts";
-import { deployerSigned } from "./console-signed.ts";
-import { inJurisdiction } from "./durable-objects.ts";
-import { holdsModelFiles } from "./embedder.ts";
+import { deployerSigned } from "./http/console-signed.ts";
+import { holdsModelFiles } from "./models/embedder.ts";
 import { startsClosed } from "./onboarding/gate.ts";
 import { builderVersion } from "./packages/builder.ts";
-import { callSandboxed } from "./sandboxed.ts";
+import { inJurisdiction } from "./platform/durable-objects.ts";
+import { callSandboxed } from "./sandbox/sandboxed.ts";
 
 // The admin's provisioning probe (spec 40.2 step 7,
 // @grasp-os/shared/provision-probe): before it publishes a client's
@@ -29,7 +29,7 @@ import { callSandboxed } from "./sandboxed.ts";
 //
 // - Anyone reaching core through the router: the router adds its secret to
 //   every public request, so the probe also wants the admin's signature
-//   (console-signed.ts), with a key derived from this client's auth secret
+//   (http/console-signed.ts), with a key derived from this client's auth secret
 //   for the probe alone. A signature for another client, or for the
 //   onboarding summary or a platform update, is made with another key and
 //   doesn't verify.
@@ -118,7 +118,7 @@ const registration = async (
 /**
  * The sandbox's no-op: a fresh isolate of a module that answers one
  * constant, on whichever sandbox this deployment runs App code in (the
- * Loader on Cloudflare, the sandbox host elsewhere: sandboxed.ts). It
+ * Loader on Cloudflare, the sandbox host elsewhere: sandbox/sandboxed.ts). It
  * reaches nothing: no env, no network. Fresh on purpose, one billed
  * Dynamic Worker a probe: the admin probes only to let a deploy go live
  * (its provisioning step 7), and only a cold start proves the sandbox
@@ -265,7 +265,7 @@ type PrivateBinding = Exclude<
  * its clock (`probed`). Typed by every private binding core has, so a
  * binding added to wrangler.jsonc and not here fails the type check
  * rather than the deploy. Durable Object namespaces are asked in the
- * jurisdiction core makes its objects in (durable-objects.ts).
+ * jurisdiction core makes its objects in (platform/durable-objects.ts).
  */
 const noOps = (
   env: Env

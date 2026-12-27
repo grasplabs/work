@@ -23,8 +23,8 @@ import {
 } from "../src/brain/index.ts";
 import { heldAppCallsPage } from "../src/chat-held-calls.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { newTeam } from "./admin-teams.ts";

@@ -27,13 +27,13 @@ import {
   readCompanyEvidence,
 } from "../src/company-evidence.ts";
 import { brainRecords, teamMembers } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   erasedSources,
   readableSources,
   brainVersionRead,
 } from "../src/history-access.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { answering, withEnv } from "./chat-env-faults.ts";
 import { conversationSearch } from "./conversation-search.ts";
 import { steppedDb } from "./d1-faults.ts";

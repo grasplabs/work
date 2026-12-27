@@ -1,7 +1,7 @@
 import { openAnswer, quietLoader } from "@grasp-os/shared/quiet-loader";
 import { DurableObject } from "cloudflare:workers";
 
-import type { SandboxedEnv } from "../../src/sandboxed.ts";
+import type { SandboxedEnv } from "../../src/sandbox/sandboxed.ts";
 
 // The host of an App's server class, as core's `App` object is
 // (apps/core/src/app.ts, `loadServer`): the class from a Loader isolate,

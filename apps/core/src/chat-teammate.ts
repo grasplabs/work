@@ -5,7 +5,7 @@ import type { AgentScope } from "./agent-scope.ts";
 import type { SoulNamed, TurnContext } from "./agent.ts";
 import type { Member } from "./auth/identity.ts";
 import { isRoutineKey } from "./chat-entries.ts";
-import { teammateObject } from "./durable-objects.ts";
+import { teammateObject } from "./platform/durable-objects.ts";
 import {
   requireTeammate,
   readsPlaybook,

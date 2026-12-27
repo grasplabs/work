@@ -22,9 +22,9 @@ import { taken } from "./agent-task.ts";
 import { callAs } from "./agent-tools.ts";
 import type { CodeTurn } from "./agent.ts";
 import { codeLimits, resultLimits } from "./code-mode.ts";
-import { chatReadAlonePurpose } from "./model-spend.ts";
-import { models, noUsage } from "./models.ts";
-import type { AdmittedSession } from "./models.ts";
+import { models, noUsage } from "./models/models.ts";
+import type { AdmittedSession } from "./models/models.ts";
+import { chatReadAlonePurpose } from "./models/spend.ts";
 
 // Many files of a chat judged by the same questions (forty applications,
 // ten offers): each is read by itself, in a model call that sees nothing of

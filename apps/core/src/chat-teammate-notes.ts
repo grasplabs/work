@@ -15,7 +15,7 @@ import { isTheirWords } from "./agent-remember.ts";
 import type { Said } from "./agent-remember.ts";
 import { resultLimits } from "./code-mode.ts";
 import { unfoundedIn } from "./draft-facts.ts";
-import { teammateObject } from "./durable-objects.ts";
+import { teammateObject } from "./platform/durable-objects.ts";
 import { requireTeammate } from "./teammate-access.ts";
 import { toldTo } from "./teammate-lessons.ts";
 

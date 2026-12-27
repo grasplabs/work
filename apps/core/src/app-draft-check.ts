@@ -9,7 +9,7 @@ import type { PreviewProblem } from "@grasp-os/shared/previews";
 
 import { buildPassed } from "./app-gate.ts";
 import type { GateAnswer } from "./app-gate.ts";
-import { appPreview, brokeOnTheWay } from "./durable-objects.ts";
+import { appPreview, brokeOnTheWay } from "./platform/durable-objects.ts";
 
 // Checking an App's draft, as publishing it does (app-publish.ts), and as
 // a chat's agent does before it answers (agent-builds.ts).

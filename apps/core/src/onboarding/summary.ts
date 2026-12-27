@@ -9,13 +9,13 @@ import {
 } from "@grasp-os/shared/onboarding-summary";
 import type { OnboardingSummary } from "@grasp-os/shared/onboarding-summary";
 
-import { adminAsked } from "../console-signed.ts";
+import { adminAsked } from "../http/console-signed.ts";
 import { gateView } from "./gate.ts";
 import { closesOn } from "./rules.ts";
 import { onboardingStore } from "./store-stub.ts";
 
 // The onboarding as the admin's grid shows it (GRA-325): where it
-// stands, in numbers only, for the admin alone (console-signed.ts). The
+// stands, in numbers only, for the admin alone (http/console-signed.ts). The
 // admin holds no client data, and nothing here is any: no name, no team,
 // no word anyone said, and no number for anything smaller than the whole.
 

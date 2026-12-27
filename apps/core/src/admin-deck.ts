@@ -6,9 +6,9 @@ import {
   adminDeckRequestSchema,
 } from "@grasp-os/shared/opportunity-deck";
 
-import { appendAuditEvent } from "./audit-outbox.ts";
+import { appendAuditEvent } from "./audit/outbox.ts";
 import { organizationId } from "./auth/membership-sql.ts";
-import { adminAsked } from "./console-signed.ts";
+import { adminAsked } from "./http/console-signed.ts";
 import { deckSourcesFor } from "./onboarding/opportunity-deck.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 
@@ -19,7 +19,7 @@ import { onboardingStore } from "./onboarding/store-stub.ts";
 // stands until it is in.
 //
 // - Only the admin's request signed for this purpose with this company's
-//   key reaches it (console-signed.ts); anything else is 401 or 403.
+//   key reaches it (http/console-signed.ts); anything else is 401 or 403.
 // - Grasp's staff act here only while the company lets them in
 //   (staff-access.ts), checked again by the alarm before it begins.
 // - A deck shown though what it was made from changed (a take-back, a

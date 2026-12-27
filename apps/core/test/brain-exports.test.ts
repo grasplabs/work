@@ -20,7 +20,7 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { chatSource, chatTurnSource, eraseChat } from "../src/brain/origins.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { brainWorkedNow, ownAlarmRun } from "./brain-worked.ts";
 import { answering } from "./chat-env-faults.ts";
@@ -225,7 +225,7 @@ const downloadHeaders = (response: Response) => ({
 
 /**
  * A file saved, never shown, that no page of another site reads, as every
- * file core sends (security-headers.ts).
+ * file core sends (http/security-headers.ts).
  */
 const asDownloaded = { attachment: true, resourcePolicy: "same-origin" };
 

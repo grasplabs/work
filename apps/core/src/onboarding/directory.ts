@@ -19,7 +19,7 @@ import { onboardingPeopleMax } from "@grasp-os/shared/onboarding";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { appendAuditEvent } from "../audit-outbox.ts";
+import { appendAuditEvent } from "../audit/outbox.ts";
 import { signInConfig } from "../auth/config.ts";
 import { tenantOf } from "../provider-tenant.ts";
 import { startOnboardingConnection, workingFirst } from "./connections.ts";

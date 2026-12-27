@@ -75,21 +75,29 @@ import { builtSubject } from "./chat-subjects.ts";
 import { mayChatWith } from "./chat-teammate.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connection-person.ts";
-import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
-import { chatModelSettings, modelSettings, modelEffortsOf } from "./models.ts";
-import { stillOpenWhile } from "./page-callbacks.ts";
-import type { StillOpen } from "./page-callbacks.ts";
-import { PageFollows } from "./page-follows.ts";
+import {
+  chatModelSettings,
+  modelSettings,
+  modelEffortsOf,
+} from "./models/models.ts";
 import {
   confirmPendingAction,
   declinePendingAction,
 } from "./pending-actions.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
-import type { Subscription } from "./subscription.ts";
+import {
+  callObject,
+  chatSession,
+  workspace,
+} from "./platform/durable-objects.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
+import { stillOpenWhile } from "./rpc/page-callbacks.ts";
+import type { StillOpen } from "./rpc/page-callbacks.ts";
+import { PageFollows } from "./rpc/page-follows.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import type { Subscription } from "./rpc/subscription.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import { refuse, rightsOf } from "./teammate-access.ts";
 import {
   createWorkflowResource,
@@ -257,7 +265,7 @@ const workflowNameOf = (planned: string, id: string): string => {
 // its agent asked for (chat-connections.ts).
 
 // Where it is: the leaf module, which what this module imports can import.
-export { personalWorkspaceId } from "./personal-workspace.ts";
+export { personalWorkspaceId } from "./platform/personal-workspace.ts";
 
 /**
  * Most chats one connection follows at once: a page shows one, and a page
@@ -284,7 +292,7 @@ const chatIdOf = (chatId: unknown): ChatId => {
 
 /**
  * What the person's object sends a follower of their list (`ChatListUpdate`,
- * person-connections.ts): checked before anything reaches the page.
+ * rpc/person-connections.ts): checked before anything reaches the page.
  */
 const listedChatSchema = z.looseObject({ id: z.string(), lastAt: z.string() });
 const listUpdateSchema = z.discriminatedUnion("kind", [
@@ -403,7 +411,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * Whether this connection may still follow chats, before each push: its
    * session holds, as the connection's own check last read it, the same
    * reading its calls share (at most `sessionRecheckMs` old,
-   * session-check.ts).
+   * rpc/session-check.ts).
    */
   readonly #stillOpen: StillOpen;
   /** `closed`: aborted once the connection closes, which lets go of every watch of it. */
@@ -1395,7 +1403,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * Follows the person's own chat for the page: its first page (or what
    * came after `after`, the last message the page has) and the chat as it
    * is now, then what changes, over a socket to the chat's own object
-   * that hibernates with it (chat-sockets.ts, upstream.ts), followed again
+   * that hibernates with it (chat-sockets.ts, rpc/upstream.ts), followed again
    * from where the page got to. One of the connection's few watches.
    */
   async watch(
@@ -1465,7 +1473,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   /**
    * Follows the person's list of chats for the page: its first page, then
    * each change in it, over a socket to their object that hibernates
-   * with it (person-connections.ts, upstream.ts). Each push is checked
+   * with it (rpc/person-connections.ts, rpc/upstream.ts). Each push is checked
    * against the connection's session before it reaches the page; one of
    * the connection's few watches.
    */

@@ -13,7 +13,7 @@ import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import type { chatSession } from "../src/durable-objects.ts";
+import type { chatSession } from "../src/platform/durable-objects.ts";
 
 // A page's follow of a chat, as the tests open it: a socket on the chat's
 // own object (chat-session.ts `fetch`), sent the chat's updates as JSON

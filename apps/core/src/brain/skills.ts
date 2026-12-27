@@ -27,7 +27,7 @@ import { skillErrors } from "@grasp-os/shared/skills";
 import { z } from "zod";
 
 import type { Member } from "../auth/identity.ts";
-import { allInOrder } from "../in-order.ts";
+import { allInOrder } from "../platform/in-order.ts";
 import { shippedNames } from "../shipped-skills.ts";
 import { ownSkillPrefix } from "./access.ts";
 import { companyGroup, readerMemberOf } from "./readers.ts";

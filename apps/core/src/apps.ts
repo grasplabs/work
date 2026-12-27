@@ -83,10 +83,12 @@ import {
   outboxedIfChanged,
   outboxedWhere,
   storedEvent,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import { actingNow } from "./auth/identity.ts";
 import type { Acting, Member } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
+import { liveStoreSql } from "./data-stores/deletion.ts";
+import type { SchemaIds } from "./data-stores/schema-changes.ts";
 import {
   appMembers,
   appReleaseStores,
@@ -100,7 +102,7 @@ import { nextLabel, subjectEntry } from "./drafts.ts";
 import type { DraftKind } from "./drafts.ts";
 import { landedLive, madeLiveStatement } from "./object-drafts.ts";
 import type { MadeLive } from "./object-drafts.ts";
-import { pathCollisions } from "./path-collisions.ts";
+import { pathCollisions } from "./platform/path-collisions.ts";
 import {
   releaseInForceSql,
   releaseRevocationRead,
@@ -108,8 +110,6 @@ import {
   requireInForce,
   requireInForceIn,
 } from "./release-in-force.ts";
-import type { SchemaIds } from "./schema-changes.ts";
-import { liveStoreSql } from "./store-deletion.ts";
 import {
   findVersion,
   isOutdated,
@@ -1378,9 +1378,9 @@ export const diffFiles = (
 /**
  * Holds while `version` of `app` has a sealed release in force
  * (release-in-force.ts), and whose bound store, if any,
- * is neither deleted nor being deleted (data-stores.ts), as the statement
- * runs: a deletion marks the store closing first, in a statement of its
- * own that requires no current version to bind it, so of a deletion and
+ * is neither deleted nor being deleted (data-stores/data-stores.ts), as the
+ * statement runs: a deletion marks the store closing first, in a statement of
+ * its own that requires no current version to bind it, so of a deletion and
  * an activation of a version bound to the store, one wins.
  */
 const runnableReleaseSql = (app: AppId, version: number) =>
@@ -1700,7 +1700,7 @@ export const activateVersion = async (
         label,
         previous,
         // What its schema did to the store, counted; each change by name is
-        // the store's own entry (store-host.ts, `app.data.*`).
+        // the store's own entry (data-stores/host.ts, `app.data.*`).
         ...(applied === null
           ? {}
           : {

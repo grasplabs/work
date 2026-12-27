@@ -4,11 +4,11 @@ import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity, SessionApi } from "@grasp-os/shared/rpc";
 import { RpcPromise } from "capnweb";
 
+import { staffAudited } from "./audit/staff-audit.ts";
 import { membersOnly, openToGuests } from "./guest-access.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
-import { staffAudited } from "./staff-audit.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import type { WaitingRpc } from "./waiting-rpc.ts";
 
 /**
@@ -40,7 +40,7 @@ const once = <T>(
   };
 };
 
-/** What every area is: a target a browser may call, bounded (rpc-target.ts). */
+/** What every area is: a target a browser may call, bounded (rpc/target.ts). */
 type Bounded = InstanceType<typeof CoreRpcTarget>;
 
 /**
@@ -117,7 +117,7 @@ export const sessionAreas = (
   ended: AbortSignal = closed
 ) => {
   // Every view and action of Grasp's staff, in every area, is in the
-  // client's audit log (staff-audit.ts): the one check they all ask.
+  // client's audit log (audit/staff-audit.ts): the one check they all ask.
   const audited = staffAudited(env, connectionCheck);
   // A guest's connection is answered as nobody's everywhere but where
   // guest-access.ts opens it to them (`openToGuests`).
@@ -248,19 +248,19 @@ export const sessionAreas = (
       return new StephenRequestsRpc(env, check);
     }),
     audit: once(ended, async () => {
-      const { AuditRpc } = await import("./audit-rpc.ts");
+      const { AuditRpc } = await import("./audit/rpc.ts");
       return new AuditRpc(env, check);
     }),
     models: once(ended, async () => {
-      const { ModelsRpc } = await import("./models-rpc.ts");
+      const { ModelsRpc } = await import("./models/rpc.ts");
       return new ModelsRpc(env, check);
     }),
     aiProviders: once(ended, async () => {
-      const { AiProvidersRpc } = await import("./ai-providers.ts");
+      const { AiProvidersRpc } = await import("./models/ai-providers.ts");
       return new AiProvidersRpc(env, check);
     }),
     personalAi: once(ended, async () => {
-      const { PersonalAiRpc } = await import("./personal-ai-rpc.ts");
+      const { PersonalAiRpc } = await import("./models/personal-ai-rpc.ts");
       return new PersonalAiRpc(env, check);
     }),
     pendingActions: once(ended, async () => {

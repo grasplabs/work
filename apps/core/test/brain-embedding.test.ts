@@ -8,7 +8,7 @@ import {
   actOnBrainForStaff,
   workBrain,
 } from "../src/brain/index.ts";
-import { embedderModel } from "../src/embedder.ts";
+import { embedderModel } from "../src/models/embedder.ts";
 import { noProducers } from "./no-producers.ts";
 
 // The new Brain's embedding as core drives it (GRA-1768): core's clock

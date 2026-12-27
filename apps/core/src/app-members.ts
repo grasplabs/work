@@ -43,7 +43,7 @@ import {
   outboxed,
   outboxedEventWhere,
   storedEvent,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import { isGuestNow } from "./auth/guest-codes.ts";
 import { actingNow } from "./auth/identity.ts";
 import {
@@ -52,9 +52,9 @@ import {
   organizationId,
 } from "./auth/membership-sql.ts";
 import { apps, appMembers, teams, users } from "./db/core/schema.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import {
   shareReaders,
   memberEntry,

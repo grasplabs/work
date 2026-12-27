@@ -19,7 +19,7 @@ import {
   chats as chatRows,
   routines,
 } from "../src/db/workspace/schema.ts";
-import { conversation, workspace } from "../src/durable-objects.ts";
+import { conversation, workspace } from "../src/platform/durable-objects.ts";
 import {
   codeStep,
   conversationIn,

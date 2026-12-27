@@ -22,7 +22,7 @@ import {
   outboxedEventWhere,
   outboxedEventWithDetailWhere,
   uuidFromHash,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import { isBrainRestoring } from "./brain/index.ts";
 import { erasingAtOnce, eraseSources } from "./brain/origins.ts";
 import { audienceRevocations } from "./connection-audiences.ts";
@@ -36,7 +36,7 @@ import {
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
-import { logErasureOwed } from "./owed-erasures.ts";
+import { logErasureOwed } from "./platform/owed-erasures.ts";
 
 // The records the Brain kept from what agents read through a shared
 // connection (GRA-1831; the threat model and the decisions are on the

@@ -4,7 +4,6 @@ import { teammateErrors } from "@grasp-os/shared/teammates";
 
 import { stateOf, verifyCompanyEvidenceOfEach } from "./company-evidence.ts";
 import type { Check, Pin } from "./company-evidence.ts";
-import { teammateObject, workspace } from "./durable-objects.ts";
 import { emailHashOf } from "./erased-people.ts";
 import type {
   HomeCard,
@@ -12,7 +11,8 @@ import type {
   Looked,
   Noted,
 } from "./home-brief-cache.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import { teammateObject, workspace } from "./platform/durable-objects.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 import { requireTeammate, mayAllRead } from "./teammate-access.ts";
 
 // What a draft of a person's Home rests on of the company's knowledge

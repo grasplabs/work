@@ -4,7 +4,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { keepAuditEvent } from "../audit-outbox.ts";
+import { keepAuditEvent } from "../audit/outbox.ts";
 import { workflowRunWakes } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { rowsPerAlarm, runDue } from "./clock-batch.ts";

@@ -8,6 +8,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import deckFixture from "../../admin/test/opportunity-deck.fixture.json";
+import { platformAi } from "../src/models/platform-ai.ts";
 import {
   deckSourcesFor,
   makeOpportunityDeck,
@@ -18,7 +19,6 @@ import {
   writeOpportunityMap,
 } from "../src/onboarding/opportunity-map.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { platformAi } from "../src/platform-ai.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { erasuresFailing } from "./brain-erasures-failing.ts";
 import { platformMistralKey, platformOpenAiKey } from "./connect-providers.ts";

@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import type { PageFrameRpc } from "../src/app-frame-rpc.ts";
-import { openStore } from "../src/data-stores.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { signedInGuest } from "./guests.ts";

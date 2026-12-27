@@ -48,8 +48,8 @@ import {
   teamMembers,
   teams,
 } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import { revokePermission } from "../src/permissions.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import {

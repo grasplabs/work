@@ -18,8 +18,8 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { aiModelsKind, aiSourceKind } from "../src/ai-model-choice.ts";
 import { orgSettings } from "../src/db/core/schema.ts";
+import { aiModelsKind, aiSourceKind } from "../src/models/ai-model-choice.ts";
 import { adminCommands } from "./admin-command.ts";
 import { bridgeUrl, compatibleHost } from "./ai-providers-fake.ts";
 import type { BridgeCommand, BridgedRequest } from "./ai-providers-fake.ts";

@@ -19,7 +19,7 @@ import {
 import { Markdown } from "../src/components/markdown.tsx";
 
 // The kit's Markdown under what an App page's frame refuses (core's
-// security-headers.ts, pageFramePolicy), each refusal made here as the
+// http/security-headers.ts, pageFramePolicy), each refusal made here as the
 // frame makes it: innerHTML throws (Trusted Types with no policy), so
 // does document.cookie (an opaque origin), nothing reaches the network
 // (`connect-src 'none'`: fetch and XMLHttpRequest throw here), and an

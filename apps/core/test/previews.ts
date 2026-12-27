@@ -23,7 +23,7 @@ import {
   appPreview,
   inJurisdiction,
   workspace,
-} from "../src/durable-objects.ts";
+} from "../src/platform/durable-objects.ts";
 import { sourceParts } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { agentWriting } from "./draft-writers.ts";

@@ -30,7 +30,7 @@ import { z } from "zod";
 import { requireStepKey, runStubCall } from "../bindings.ts";
 import { captureRunRead } from "../connection-capture.ts";
 import { permissions } from "../db/core/schema.ts";
-import { models } from "../models.ts";
+import { models } from "../models/models.ts";
 import { resolveCatalogKeys } from "../workflow-catalog.ts";
 import { writeJson } from "./bounded-json.ts";
 import {

@@ -78,13 +78,14 @@ import {
   withPackagesKept,
 } from "./app-inspection.ts";
 import { appFor, versionFiles, versionTree } from "./apps.ts";
-import { auditedBatch, outboxed } from "./audit-outbox.ts";
+import { auditedBatch, outboxed } from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { sealedWorkflowBindings } from "./bound-workflows.ts";
 import { buildAppTests, pageArtifact, versionPages } from "./builds.ts";
 import type { BuildProfile, BuiltPage } from "./builds.ts";
 import { checkEvidenceText, evidenceMatches } from "./check-evidence.ts";
-import { appStoreFor, openStore } from "./data-stores.ts";
+import { appStoreFor, openStore } from "./data-stores/data-stores.ts";
+import { liveStoreSql } from "./data-stores/deletion.ts";
 import {
   appReleaseStores,
   sdkReleaseManifests,
@@ -93,7 +94,6 @@ import {
 import { isUniqueViolation, notNullFailed } from "./db/d1.ts";
 import { pageModulesOf, withReferencesText } from "./draft-references.ts";
 import { hostModules } from "./host-modules.ts";
-import { keepRecent, readRecent } from "./keep-recent.ts";
 import {
   evidenceFits,
   migrationEvidence,
@@ -107,6 +107,7 @@ import {
   preloadAddresses,
 } from "./page-frame.ts";
 import type { PublishedPages, SealedPages } from "./page-frame.ts";
+import { keepRecent, readRecent } from "./platform/keep-recent.ts";
 import {
   releaseRevocationRead,
   releaseRevocationSql,
@@ -126,7 +127,6 @@ import {
 } from "./sealed-artifacts.ts";
 import { packageFilesReader, readsAtOnce } from "./server-packages.ts";
 import type { PackageReader, ServerPackage } from "./server-packages.ts";
-import { liveStoreSql } from "./store-deletion.ts";
 import { readAppVersion, storedDefinition } from "./versions.ts";
 
 // Sealing an App's release (spec 8, 16): turning one version of an App of
@@ -164,7 +164,7 @@ import { readAppVersion, storedDefinition } from "./versions.ts";
 //   nothing references it (sealed-artifacts.ts).
 // - A release reaches a store it shouldn't: no App code, request or
 //   manifest field names a store. The seal binds its App's own store, the
-//   one `app_default_stores` keys by the App (data-stores.ts,
+//   one `app_default_stores` keys by the App (data-stores/data-stores.ts,
 //   `appStoreFor`), and records the binding apart from the manifest
 //   (`app_release_stores`), only while `app_default_stores` still names the
 //   store for the App and it is live; loading requires both to agree. A

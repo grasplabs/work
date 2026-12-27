@@ -16,9 +16,9 @@ import {
 } from "vite-plus/test";
 
 import { addSource, eraseSource } from "../src/brain/index.ts";
-import { teammateObject, workspace } from "../src/durable-objects.ts";
 import { encodeBrainPin, erasedSources } from "../src/history-access.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { teammateObject, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";
