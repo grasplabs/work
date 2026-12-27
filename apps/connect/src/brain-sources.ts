@@ -589,7 +589,7 @@ export const syncBrainDelta = async (
       }
       try {
         // oxlint-disable-next-line no-await-in-loop -- bounded delta pass, one source at a time
-        const kept = await readSyncSource(
+        const read = await readSyncSource(
           env,
           listened,
           source,
@@ -597,11 +597,11 @@ export const syncBrainDelta = async (
           budget,
           refusals
         );
-        if (kept === null) {
+        if (read === null) {
           break;
         }
         polled += 1;
-        room -= kept;
+        room -= read.kept;
       } catch (error) {
         log.warn("events.delta_source_failed", {
           type: source.type,
