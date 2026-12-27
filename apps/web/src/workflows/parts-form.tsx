@@ -14,9 +14,9 @@ import type { Part, ShapeRow } from "./kind-parts.tsx";
 import { NamedRows, PanelRow } from "./panel-frame.tsx";
 import { panelStyles } from "./panel.styles.ts";
 import { SoulPicker } from "./soul-picker.tsx";
+import { soulAsked } from "./step-bindings.ts";
 import { FieldEditor, hasText } from "./step-fields.tsx";
 import type { FieldOf } from "./step-fields.tsx";
-import { soulAsked } from "./workflow-edit.ts";
 
 // The parts of a step's panel (kind-parts.tsx) as a form that saves as a field
 // is left, with what the Start's and the End's panels share of it: a value's

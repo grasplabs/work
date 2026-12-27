@@ -7,6 +7,7 @@ import { useLingui } from "@lingui/react/macro";
 import { formatList } from "../format.ts";
 import { isAddress } from "../home/home-recipients.ts";
 import { humanized } from "./canvas/step-words.ts";
+import { expressionOf } from "./draft-document.ts";
 import { awaitedOf } from "./event-field.tsx";
 import { useValueKindWords } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
@@ -32,7 +33,6 @@ import type { FieldOf, StepRecord, Written } from "./step-fields.tsx";
 import { namedApart, valueOfWords, wordsOf } from "./text-with-data.ts";
 import { isDetails } from "./value-editor.tsx";
 import { callOf } from "./workflow-actions.ts";
-import { expressionOf } from "./workflow-edit.ts";
 
 // What each kind of step's panel holds: the fields it is decided by, the
 // rest of what defines it, and what More options has for it.
