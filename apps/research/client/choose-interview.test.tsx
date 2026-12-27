@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import type {
   InterviewChoice,
   PersonaBrief,
@@ -6,6 +5,9 @@ import type {
 } from "@grasp-os/shared/interview-lab";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import type { InterviewDeleted } from "@grasp-os/shared/interview-links";
+import { UiWords } from "@grasp-os/web/frame/ui-words";
+import { localeNames } from "@grasp-os/web/i18n";
+import type { Locale } from "@grasp-os/web/i18n";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act } from "react";
@@ -13,26 +15,18 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { ChooseInterview } from "../../../research/client/choose.tsx";
-import {
-  InterviewVisit,
-  privateLinkOf,
-} from "../../../research/client/interview.tsx";
-import type { Claimed } from "../../../research/client/transport.ts";
-import { UiWords } from "../frame/ui-words.tsx";
-import { localeNames } from "../i18n.ts";
-import type { Locale } from "../i18n.ts";
+import { ChooseInterview } from "./choose.tsx";
+import { InterviewVisit, privateLinkOf } from "./interview.tsx";
+import type { Claimed } from "./transport.ts";
 
 // A staff invitation's first screen on the research site: the language,
 // and whom the participant will be, before any notice, guide or microphone.
 
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-
 // The catalogs the page loads as a language is picked (i18n.ts
 // `chooseLocale`): fetched while this file loads, before any test runs.
 await Promise.all([
-  import("../locales/fr/messages.po"),
-  import("../locales/nl/messages.po"),
+  import("@grasp-os/web/locales/fr/messages.po"),
+  import("@grasp-os/web/locales/nl/messages.po"),
 ]);
 
 const mara: PersonaOption = {

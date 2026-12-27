@@ -945,6 +945,7 @@ export default defineConfig({
       "!apps/deployer",
       "!apps/research",
       "apps/research/vite.workerd.config.ts",
+      "apps/research/vite.client.config.ts",
       "apps/admin/vite.test.config.ts",
       "apps/deployer/vite.test.config.ts",
       "apps/admin/vite.components.config.ts",
