@@ -290,11 +290,12 @@ const noAlarm = async (): Promise<void> => {
 /**
  * A model that holds every call until the test answers it, by the order
  * asked: with a reply, or with none, which fails the call. `start` begins
- * a run and waits until it asks or ends without asking; `failRest` fails
- * every call still held.
+ * a run and waits until it asks or ends without asking; `settle` fails
+ * every call still held and waits for every run started.
  */
 const answeredInTurn = () => {
   const answers: ((answer?: ProviderReply) => void)[] = [];
+  const runs: Promise<unknown>[] = [];
   let asking = Promise.withResolvers<null>();
   return {
     respond: async (): Promise<ProviderReply | undefined> => {
@@ -310,6 +311,7 @@ const answeredInTurn = () => {
     ): Promise<{ asked: boolean; running: Promise<T> }> => {
       asking = Promise.withResolvers<null>();
       const running = run();
+      runs.push(running);
       const asked = await Promise.race([
         asking.promise.then(() => true),
         running.then(() => false),
@@ -322,10 +324,11 @@ const answeredInTurn = () => {
     fail: (call: number): void => {
       answers[call]?.();
     },
-    failRest: (): void => {
+    settle: async (): Promise<void> => {
       for (const answer of answers) {
         answer();
       }
+      await Promise.allSettled(runs);
     },
   };
 };
@@ -787,43 +790,47 @@ describe("an interview's review", () => {
     const model = answeredInTurn();
     const now = Date.now();
     const { result } = await answeringWith(model.respond, async () => {
-      // Max's first run asks and is held past its claim; a run a day on
-      // claims his interview anew and writes its review; then the first
-      // fails.
-      const firstForMax = await model.start(
-        async () => await store.reviewNext(now)
-      );
-      const secondForMax = await model.start(
-        async () => await store.reviewNext(now + dayMs)
-      );
-      model.answer(1, reply(review));
-      await secondForMax.running;
-      model.fail(0);
-      await firstForMax.running;
-      const max = await keptOf([ids.max]);
-      // Mia's the same, but the first fails while the later run is still
-      // asking: its claim stands, and a run after it asks nothing.
-      const firstForMia = await model.start(
-        async () => await store.reviewNext(now)
-      );
-      const secondForMia = await model.start(
-        async () => await store.reviewNext(now + dayMs)
-      );
-      model.fail(2);
-      await firstForMia.running;
-      const third = await model.start(
-        async () => await store.reviewNext(now + dayMs + 60_000)
-      );
-      model.answer(3, reply(review));
-      model.failRest();
-      await Promise.all([secondForMia.running, third.running]);
-      return {
-        asked: [firstForMax, secondForMax, firstForMia, secondForMia].map(
-          ({ asked }) => asked
-        ),
-        max,
-        thirdAsked: third.asked,
-      };
+      // Whatever happens, no call is left held on the shared store.
+      try {
+        // Max's first run asks and is held past its claim; a run a day on
+        // claims his interview anew and writes its review; then the first
+        // fails.
+        const firstForMax = await model.start(
+          async () => await store.reviewNext(now)
+        );
+        const secondForMax = await model.start(
+          async () => await store.reviewNext(now + dayMs)
+        );
+        model.answer(1, reply(review));
+        await secondForMax.running;
+        model.fail(0);
+        await firstForMax.running;
+        const max = await keptOf([ids.max]);
+        // Mia's the same, but the first fails while the later run is still
+        // asking: its claim stands, and a run after it asks nothing.
+        const firstForMia = await model.start(
+          async () => await store.reviewNext(now)
+        );
+        const secondForMia = await model.start(
+          async () => await store.reviewNext(now + dayMs)
+        );
+        model.fail(2);
+        await firstForMia.running;
+        const third = await model.start(
+          async () => await store.reviewNext(now + dayMs + 60_000)
+        );
+        model.answer(3, reply(review));
+        await secondForMia.running;
+        return {
+          asked: [firstForMax, secondForMax, firstForMia, secondForMia].map(
+            ({ asked }) => asked
+          ),
+          max,
+          thirdAsked: third.asked,
+        };
+      } finally {
+        await model.settle();
+      }
     });
 
     expect({
