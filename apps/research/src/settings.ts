@@ -23,7 +23,7 @@ export interface Settings extends AccessEnv {
   LAB_MISTRAL_KEY?: Secret;
   DURABLE_OBJECT_JURISDICTION?: string;
   LAB_ORIGIN?: string;
-  VERSION_METADATA?: WorkerVersionMetadata;
+  CF_VERSION_METADATA?: WorkerVersionMetadata;
   STAGE?: string;
 }
 
