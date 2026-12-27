@@ -33,6 +33,7 @@ import migrations from "../src/db/migrations/migrations.js";
 import { embedBatch } from "../src/embedding.ts";
 import { workAttemptsMax, workParkedMs, workParksMax } from "../src/work.ts";
 import { workRequest } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 /** The test models' identities, as their embedders give them. */
@@ -368,11 +369,15 @@ describe("embedding through the queue", () => {
     const original = await store().find(dutch);
     expect(original.memories.words).toStrictEqual([]);
     expect(original.memories.meaning).toMatchObject([{ id: first, score: 1 }]);
-    const crossLanguage = await store().recall(dutch);
-    const paraphrase = await store().recall(
+    const crossLanguage = await recallFrom(store(), dutch);
+    const paraphrase = await recallFrom(
+      store(),
       searchReports("rocket rollout", [0, 1])
     );
-    const both = await store().recall(searchReports("Polaris launch", [0, 1]));
+    const both = await recallFrom(
+      store(),
+      searchReports("Polaris launch", [0, 1])
+    );
     expect({
       crossLanguage: crossLanguage.memories,
       paraphrase: paraphrase.memories,
@@ -482,7 +487,10 @@ describe("embedding through the queue", () => {
       codes: 271,
       blocks: 2,
     });
-    const pack = await store().recall(searchReports("verlofbeleid", [1, 0]));
+    const pack = await recallFrom(
+      store(),
+      searchReports("verlofbeleid", [1, 0])
+    );
     expect(pack.memories).toMatchObject([
       { statement: "Current policy", found: "meaning" },
     ]);
@@ -586,7 +594,10 @@ describe("embedding through the queue", () => {
       codes: 1,
       blocks: 0,
     });
-    const pack = await store().recall(searchReports("verlofbeleid", [1, 0]));
+    const pack = await recallFrom(
+      store(),
+      searchReports("verlofbeleid", [1, 0])
+    );
     expect(pack.memories).toStrictEqual([]);
   });
 
@@ -641,7 +652,7 @@ describe("embedding through the queue", () => {
     const statement = "A question of existence";
     await writeReports("anna", [statement]);
     await tick(semanticHost());
-    const pack = await store().recall({
+    const pack = await recallFrom(store(), {
       ...searchReports('"to be or not to be"', [1, 0]),
       only: "memories",
     });
@@ -663,10 +674,10 @@ describe("embedding through the queue", () => {
             }),
         only: "memories" as const,
       };
-      const initial = await store().recall(request);
+      const initial = await recallFrom(store(), request);
       expect(initial.memories).toMatchObject([{ found: way }]);
       await withholdPolicy(source);
-      const denied = await store().recall(request);
+      const denied = await recallFrom(store(), request);
       expect(denied.memories).toStrictEqual([]);
       const finding = await store().find(request);
       expect(finding.subjects).toStrictEqual([]);
@@ -1091,7 +1102,7 @@ describe("embedding through the queue", () => {
 
     await store().rebuildWords();
     await tick(embeddersOf(int8));
-    const { items } = await store().recall({
+    const { items } = await recallFrom(store(), {
       question: '"Rotterdam"',
       reader: { person: "anna", groups: [groupOf("anna")] },
       budget: { tokens: 4000 },
@@ -1464,7 +1475,7 @@ describe("embedding through the queue", () => {
     );
     await held.reached;
 
-    const { items: byWords } = await store().recall({
+    const { items: byWords } = await recallFrom(store(), {
       question: "Haarlem supplier",
       reader: { person: "anna", groups: [groupOf("anna")] },
       budget: { tokens: 4000 },

@@ -37,6 +37,7 @@ import { BrainStore } from "../src/store.ts";
 import { called, readableIds, shared } from "./entity-helpers.ts";
 import type { Store } from "./entity-helpers.ts";
 import { tick } from "./quiet-host.ts";
+import { recallFrom, recallWithOwn } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
 import { drawsOf } from "./seeded-draws.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
@@ -347,7 +348,13 @@ describe("a person's own store", () => {
     const refused = /answers only the person whose it is/u;
 
     await expect(
-      called(own().recall({ question: "Marker", reader: other, budget: whole }))
+      called(
+        recallWithOwn(own(), {
+          question: "Marker",
+          reader: other,
+          budget: whole,
+        })
+      )
     ).rejects.toThrow(refused);
     await expect(
       called(own().find({ question: "Marker", reader: other, budget: whole }))
@@ -372,11 +379,14 @@ describe("a person's own store", () => {
         })
       )
     ).rejects.toThrow(refused);
-    const { items } = await personalBrainOf(env.BRAIN_STORE, person).recall({
-      question: "Marker",
-      reader: readerOf(person),
-      budget: whole,
-    });
+    const { items } = await recallWithOwn(
+      personalBrainOf(env.BRAIN_STORE, person),
+      {
+        question: "Marker",
+        reader: readerOf(person),
+        budget: whole,
+      }
+    );
     expect(items.map(({ source }) => source)).toStrictEqual([kept.source]);
   });
 
@@ -648,7 +658,7 @@ describe("a person's own store", () => {
         store.readCurrent({ sources: [source, file], reader: me() })
       );
       const { items } = await called(
-        store.recall({ question: text, reader: me(), budget: whole })
+        recallWithOwn(store, { question: text, reader: me(), budget: whole })
       );
       return {
         current: current.map((version) => version.text),
@@ -755,7 +765,7 @@ describe("a person's own store", () => {
     const refused = /name doesn't say whose it is/u;
     await expect(
       called(
-        unnamed.recall({
+        recallWithOwn(unnamed, {
           question: "x",
           reader: readerOf(person),
           budget: whole,
@@ -814,7 +824,9 @@ describe("a person's own store", () => {
       env.BRAIN_STORE.idFromString(named.toString())
     );
     await expect(
-      called(unnamed.recall({ question: "x", reader: me(), budget: whole }))
+      called(
+        recallWithOwn(unnamed, { question: "x", reader: me(), budget: whole })
+      )
     ).rejects.toThrow(/name doesn't say whose it is/u);
 
     const kept = await add(own(), "Theirs, by name", theirs());
@@ -827,14 +839,14 @@ describe("a person's own store", () => {
     const reader = me();
     const asked = { question: "Where is the invoice PO-12345?", budget: whole };
     // The shared store, holding nothing this reader may read.
-    const expected = await brainOf(env.BRAIN_STORE).recall({
+    const expected = await recallFrom(brainOf(env.BRAIN_STORE), {
       ...asked,
       reader,
     });
 
-    await expect(own().recall({ ...asked, reader })).resolves.toStrictEqual(
-      expected
-    );
+    await expect(
+      recallWithOwn(own(), { ...asked, reader })
+    ).resolves.toStrictEqual(expected);
     await expect(own().find({ ...asked, reader })).resolves.toStrictEqual(
       nothingFound
     );
@@ -847,7 +859,11 @@ describe("a person's own store", () => {
   });
 
   it("keeps nothing, in its storage or the bucket, until its first write", async () => {
-    await own().recall({ question: "Anything", reader: me(), budget: whole });
+    await recallWithOwn(own(), {
+      question: "Anything",
+      reader: me(),
+      budget: whole,
+    });
     const overview = await own().workOverview();
     expect(overview.storeBytes).toBe(0);
     await expect(own().requeueWork(1)).resolves.toBe("nothing");
@@ -1007,7 +1023,7 @@ describe("a person's own store", () => {
     const packs = await Promise.all(
       requests.map(async (asking) => {
         const [single, mine, everyone] = await Promise.all([
-          called(shared().recall({ ...asking, reader: one.reader })),
+          called(recallFrom(shared(), { ...asking, reader: one.reader })),
           called(own().find({ ...asking, reader: two.reader })),
           called(shared().find({ ...asking, reader: two.reader })),
         ]);
@@ -1378,7 +1394,9 @@ describe("a person's own store", () => {
     const first = await own().accessEpoch(me());
     await expect(own().accessEpoch(me())).resolves.not.toBe(first);
     await expect(
-      called(own().recall({ question: "Work", reader: me(), budget: whole }))
+      called(
+        recallWithOwn(own(), { question: "Work", reader: me(), budget: whole })
+      )
     ).rejects.toThrow(/can't read its erasure ledger/u);
   });
 
@@ -1750,9 +1768,6 @@ const leavingWork: Record<string, (who: string) => Promise<void>> = {
   find: async (who) => {
     await own(who).find(byMeaningOf(splitModel, who));
   },
-  recall: async (who) => {
-    await own(who).recall(byMeaningOf(splitModel, who));
-  },
   // Vectors of a build other than the one the store saw: to remove.
   putVectors: async (who) => {
     const kept = await add(own(who), "With a vector", theirs(who));
@@ -2077,7 +2092,7 @@ describe("a person's own store's alarm", () => {
     await settled();
     await sawModel(splitModelName);
     await own().find(byMeaningOf(splitModel));
-    await own().recall(byMeaningOf(splitModel));
+    await recallWithOwn(own(), byMeaningOf(splitModel));
     asleep.sameModel = await alarmOf(own());
     expect(asleep).toStrictEqual({ neverKept: null, sameModel: null });
   });
@@ -2100,7 +2115,7 @@ describe("a person's own store's alarm", () => {
             access: theirs(),
           }),
         async () =>
-          await own().recall({
+          await recallWithOwn(own(), {
             question: "Not yet",
             reader: me(),
             budget: whole,
@@ -2368,7 +2383,9 @@ describe("recall by meaning across stores", () => {
       budget: whole,
       meaning: { model: splitModel, vector, floor },
     };
-    const single = await called(shared().recall({ ...asking, reader: one }));
+    const single = await called(
+      recallFrom(shared(), { ...asking, reader: one })
+    );
     const split = packAcross(asking.question, asking.budget.tokens, [
       await called(shared().find({ ...asking, reader: two })),
       await called(own().find({ ...asking, reader: two })),
@@ -2417,7 +2434,7 @@ const addIn = async (
 
 /** The sources a recall of `question` finds for this test's person. */
 const foundFor = async (question: string): Promise<string[]> => {
-  const { items } = await own().recall({
+  const { items } = await recallWithOwn(own(), {
     question,
     reader: me(),
     budget: whole,
@@ -2762,7 +2779,11 @@ describe("a group in a person's own store", () => {
     // Calls on one stub reach the store in the order they were made: once
     // this read answers, the erasure is in the store, the add still
     // writing its file.
-    await store.recall({ question: "Wombat", reader: me(), budget: whole });
+    await recallWithOwn(store, {
+      question: "Wombat",
+      reader: me(),
+      budget: whole,
+    });
     // Done at once, counting what was stored: it waits for no add.
     const erased = await erasing;
     release();
