@@ -43,11 +43,11 @@ import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
 
 import { activeMember as activeMemberCondition } from "./auth/auth.ts";
+import { standing } from "./auth/membership-sql.ts";
 import { syncPersonalHomeDelta } from "./brain/sync.ts";
 import { homeItemState } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { workspace } from "./durable-objects.ts";
-import { standing } from "./home-brief.ts";
 import {
   homeChoicesOf,
   homeConnectionsOf,
