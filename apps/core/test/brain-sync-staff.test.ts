@@ -9,6 +9,7 @@ import type {
 } from "@grasp-os/shared/brain-report";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
+import { env } from "cloudflare:workers";
 import {
   afterEach,
   beforeEach,
@@ -18,6 +19,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { syncForStaff } from "../src/brain/sync.ts";
 import { signerFor } from "./admin-signing.ts";
 import {
   pickedLibrary,
@@ -32,6 +34,7 @@ import {
   ownSourcesOnly,
 } from "./brain-sync-world.ts";
 import { mockIdpWith } from "./idp.ts";
+import { planOf, recordedQueries } from "./query-plans.ts";
 import { auditedDuring, routed, signedInApi } from "./sign-in.ts";
 
 mockIdpWith(idp);
@@ -157,6 +160,17 @@ describe("sync as Grasp's staff see it", () => {
       });
     }
   );
+
+  it("counts each sync's items from an index alone, never reading the items", async () => {
+    const asked = await recordedQueries(async () => await syncForStaff(env));
+    const counted = asked.find(({ query }) =>
+      query.includes('from "brain_sync_items"')
+    );
+
+    expect(counted && (await planOf(counted))).toStrictEqual([
+      "SCAN brain_sync_items USING COVERING INDEX brain_sync_items_store_idx",
+    ]);
+  });
 
   it("shows nothing to a signed-in admin of the company without the admin's signature, and records nothing", async () => {
     const person = await signedInApi(idp, "admin");
