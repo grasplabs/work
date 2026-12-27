@@ -86,7 +86,7 @@ const targetKeyOf = (target: object): string => {
 /**
  * A target's name as a surface's: `BrainSourcesRpc` is `brainSources`. Read from
  * its class's name, which the minified bundle keeps (`keep_names`,
- * wrangler.jsonc; scripts/workerd-minified-checks.ts checks it).
+ * wrangler.jsonc; scripts/workerd/workerd-minified-checks.ts checks it).
  */
 const namespaceOf = (target: object): string => {
   const name = target.constructor.name.replace(/Rpc$/u, "");

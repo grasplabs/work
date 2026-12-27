@@ -2,7 +2,7 @@ import { isolateBase } from "@grasp-os/shared/runtime";
 
 import { loadConnector } from "../../src/connectors/connector-isolate.ts";
 
-// A stand-in connect on plain workerd (scripts/workerd-connector-console
+// A stand-in connect on plain workerd (scripts/workerd/workerd-connector-console
 // .test.ts, GRA-940), served `--verbose`, which prints an isolate's console
 // and its uncaught errors with their message.
 //

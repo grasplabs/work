@@ -1,4 +1,4 @@
-// The Worker scripts/workerd-model-files.test.ts serves on plain workerd, as the
+// The Worker scripts/workerd/workerd-model-files.test.ts serves on plain workerd, as the
 // on-prem profile runs core: core's own copy of the model's files from the
 // release directory (src/embedder.ts) into the file-backed
 // bucket, and the embedder reading them there, on the embed package's tiny

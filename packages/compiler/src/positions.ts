@@ -1,6 +1,6 @@
 /**
  * Where an offset of a text is, by line and column. It imports nothing: a
- * standalone definition project (scripts/package-definition-lib.ts)
+ * standalone definition project (scripts/package-definition/package-definition-lib.ts)
  * carries this very file beside its own check.
  */
 

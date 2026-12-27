@@ -35,8 +35,11 @@ import {
   sandboxVerdictHeader,
   sandboxWaitHeader,
 } from "../../../apps/core/src/sandbox-headers.ts";
-import { smokeConfig } from "../../../scripts/workerd-smoke-config.ts";
-import { cleanUp, tempDir } from "../../../scripts/workerd-test-server.ts";
+import { smokeConfig } from "../../../scripts/workerd/workerd-smoke-config.ts";
+import {
+  cleanUp,
+  tempDir,
+} from "../../../scripts/workerd/workerd-test-server.ts";
 import { npmRegistryOrigin } from "../../shared/src/dependencies.ts";
 import { packageBuilderContract } from "../../shared/src/packages.ts";
 import { platformLimits } from "../../shared/src/platform-limits.ts";
