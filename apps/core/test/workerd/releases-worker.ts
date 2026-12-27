@@ -1,4 +1,4 @@
-import { runInSession } from "../../src/sandbox-session.ts";
+import { runInSession } from "../../src/sandbox/session.ts";
 
 // App releases on plain workerd (packages/sandbox/test/releases.test.ts):
 // a call of an App's function as core's release runner makes one on-prem

@@ -78,7 +78,7 @@ import type { Workspace } from "./workspace.ts";
 //   (`AgentScope.unattended`), at most four times, 1, 3, 7 and 15 minutes
 //   after it stopped, each by rights read anew, and never once its person
 //   did something there, archived it or switched the routine off, nor for
-//   what asking again won't change (models.ts `failurePasses`).
+//   what asking again won't change (models/models.ts `failurePasses`).
 // - It asks for someone who left, or a Soul that is gone or paused. Both
 //   are read before each try, and the chat reads them again.
 // - Costs run away. It names days and one time, so by itself it asks at most

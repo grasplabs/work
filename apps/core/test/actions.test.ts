@@ -34,9 +34,8 @@ import { invocationFor } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { callMaxNested, callMaxResourceRequests } from "../src/call-limits.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import { appMembers } from "../src/db/core/schema.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type {
@@ -48,6 +47,10 @@ import type {
   UseRefusal,
 } from "../src/function-host.ts";
 import { hostedRelease } from "../src/release-runner.ts";
+import {
+  callMaxNested,
+  callMaxResourceRequests,
+} from "../src/sandbox/call-limits.ts";
 import { admittedCallOf } from "./admitted-call.ts";
 import { testApp } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";

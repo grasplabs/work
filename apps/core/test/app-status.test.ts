@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { addMember } from "../src/app-members.ts";
 import { setArchived } from "../src/app-status.ts";
-import { deleteStore } from "../src/data-stores.ts";
+import { deleteStore } from "../src/data-stores/data-stores.ts";
 import {
   repairResourceStarts,
   stopRunsStartedBy,

@@ -22,12 +22,12 @@ import { signInConfig } from "./auth/config.ts";
 import { signedHomeCall } from "./bindings.ts";
 import { dayStart } from "./company-day.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
-import { workspace } from "./durable-objects.ts";
 import type { ReplyFiles } from "./home-attachments.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import type { HomeConnections } from "./home-choices.ts";
 import { automaticSubject } from "./home-mail-text.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import { workspace } from "./platform/durable-objects.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 import {
   checkedClassOf,
   classesOn,

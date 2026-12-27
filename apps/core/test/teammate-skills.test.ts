@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource } from "../src/brain/index.ts";
-import { teammateObject } from "../src/durable-objects.ts";
+import { teammateObject } from "../src/platform/durable-objects.ts";
 import { newTeam } from "./admin-teams.ts";
 import { newSource } from "./brain-leaks-harness.ts";
 import { answering, withEnv } from "./chat-env-faults.ts";

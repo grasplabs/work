@@ -5,10 +5,8 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { wakeFor } from "../src/alarms.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import type { DraftChange, Writer } from "../src/draft-store.ts";
-import { draftWatch } from "../src/durable-objects.ts";
 import type { Drafted } from "../src/object-drafts.ts";
 import {
   checkpointsOfObject,
@@ -18,7 +16,9 @@ import {
   whoOf,
   writeToObject,
 } from "../src/object-drafts.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { wakeFor } from "../src/platform/alarms.ts";
+import { draftWatch } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { publish } from "../src/publish.ts";
 import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
 import {

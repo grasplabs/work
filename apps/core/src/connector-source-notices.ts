@@ -13,8 +13,8 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { uuidFromHash } from "./audit-outbox.ts";
-import type { Held } from "./audit-outbox.ts";
+import { uuidFromHash } from "./audit/outbox.ts";
+import type { Held } from "./audit/outbox.ts";
 import { organizationId } from "./auth/membership-sql.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
 import { members } from "./db/core/schema.ts";
@@ -72,7 +72,7 @@ import { triggerListeners } from "./workflows/connector-triggers.ts";
 // - Never told, as the notice failed once (core's database or connect out
 //   of reach) and connect says a stop once a stretch: the stop's event is
 //   held in connect's outbox, and the next drain tells it. It holds up no
-//   other event, and is in the audit log already (audit-outbox.ts
+//   other event, and is in the audit log already (audit/outbox.ts
 //   `required`). A poll that left records out is never held: the next one
 //   says the same.
 //
@@ -337,7 +337,7 @@ const writeNotices = async (
  * handed over. And whoever can fix a source the Brain reads that connect
  * stopped reading (`brainNoticesOf`), one notice each per stop. Triggers'
  * and the Brain's each on its own: one that fails is logged, and answers
- * its stops as held, for the next drain to tell (audit-outbox.ts
+ * its stops as held, for the next drain to tell (audit/outbox.ts
  * `required`).
  */
 export const noticeSources = async (

@@ -34,8 +34,8 @@ import {
   teamMembers,
   teams,
 } from "../src/db/core/schema.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { returnedOf, says, toolResults } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { loseBrainReply } from "./brain-lost-reply.ts";

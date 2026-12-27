@@ -8,12 +8,12 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { z } from "zod";
 
 import { ownSyncedReaderAs } from "./brain/index.ts";
-import { workspace } from "./durable-objects.ts";
 import type { HomeCard } from "./home-brief-cache.ts";
 import { messageAsWeighed } from "./home-brief.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import { mailBodyMax } from "./home-mail-text.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import { workspace } from "./platform/durable-objects.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 
 // What a person opens on a mail card of their Home: the mail it answers,
 // and the signature its mailbox adds. Read only when they ask, so neither

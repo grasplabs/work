@@ -22,12 +22,12 @@ import {
 import type { AgentScope } from "./agent-scope.ts";
 import { callAs } from "./agent-tools.ts";
 import type { CodeTurn, SoulNamed } from "./agent.ts";
-import { doublingMs } from "./backoff.ts";
 import type { Question } from "./chat-turn.ts";
 import { resultLimits } from "./code-mode.ts";
-import { conversation, workspace } from "./durable-objects.ts";
 import { readableSources } from "./history-access.ts";
-import { noUsage } from "./models.ts";
+import { noUsage } from "./models/models.ts";
+import { doublingMs } from "./platform/backoff.ts";
+import { conversation, workspace } from "./platform/durable-objects.ts";
 import { describeRun } from "./run-result.ts";
 import { soulsOf } from "./teammate-access.ts";
 

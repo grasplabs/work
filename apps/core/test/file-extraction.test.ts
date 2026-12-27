@@ -16,7 +16,7 @@ import {
 } from "../src/files/extract.ts";
 import { extractorAssets } from "../src/files/extractor/asset.ts";
 import { markdownMaxBytes } from "../src/files/extractor/plain-text.ts";
-import { lookAgainMs } from "../src/load-slots.ts";
+import { lookAgainMs } from "../src/platform/load-slots.ts";
 import { sandboxStopping } from "./sandbox-stopping.ts";
 import { outcome } from "./sign-in.ts";
 

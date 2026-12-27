@@ -4,8 +4,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { chatSession } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import { chatOf } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";

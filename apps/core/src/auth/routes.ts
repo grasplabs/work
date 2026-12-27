@@ -3,8 +3,8 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { emailMissing } from "@grasp-os/shared/sign-in";
 import { z } from "zod";
 
-import { errorResponse } from "../errors.ts";
-import { mailSends } from "../mail.ts";
+import { errorResponse } from "../http/errors.ts";
+import { mailSends } from "../platform/mail.ts";
 import { authBasePath, authFor, notOpenYet } from "./auth.ts";
 import { signInConfig } from "./config.ts";
 import {

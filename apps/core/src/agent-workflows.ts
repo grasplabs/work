@@ -22,9 +22,9 @@ import { admitEffect, fromChatApp, RunApi } from "./agent-scope.ts";
 import type { AgentApi } from "./agent-scope.ts";
 import { askableFor } from "./channels/askable-workflows.ts";
 import type { AskableWorkflow } from "./channels/askable-workflows.ts";
-import { chatSession } from "./durable-objects.ts";
 import { holdStart, withdrawHeldStarts } from "./held-starts.ts";
 import type { AgentStart } from "./held-starts.ts";
+import { chatSession } from "./platform/durable-objects.ts";
 import { listWorkflowResources } from "./workflow-resources.ts";
 import { listResourceRuns } from "./workflows/resource-runs.ts";
 

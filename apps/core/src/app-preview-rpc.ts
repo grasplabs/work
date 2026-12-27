@@ -33,7 +33,7 @@ import {
   editableApp,
   isPublished,
 } from "./apps.ts";
-import { auditedBatch, outboxed } from "./audit-outbox.ts";
+import { auditedBatch, outboxed } from "./audit/outbox.ts";
 import {
   draftReferences,
   draftTestData,
@@ -41,16 +41,16 @@ import {
 } from "./draft-runs.ts";
 import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
-import { appPreview } from "./durable-objects.ts";
 import { checkpointOfObject } from "./object-drafts.ts";
+import { appPreview } from "./platform/durable-objects.ts";
 import {
   previewBuild,
   stagedPreview,
   withPackageFileRetry,
 } from "./preview-build.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import { findVersion } from "./versions.ts";
 
 // A signed-in person's `apps.preview` (GRA-1665): each App's one preview

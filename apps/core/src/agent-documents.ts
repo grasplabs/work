@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { changeableAgent, firstAgentId } from "./agents.ts";
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import { activeMember } from "./auth/membership-sql.ts";
 import { agentDocuments, agents } from "./db/core/schema.ts";
 

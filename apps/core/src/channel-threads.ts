@@ -8,12 +8,15 @@ import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { outboxed } from "./audit-outbox.ts";
+import { outboxed } from "./audit/outbox.ts";
 import type { ChatFacts } from "./chat-transcript.ts";
 import { channelThreads } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import { channelConversation } from "./durable-objects.ts";
-import { channelWorkspaceId, personOfChannel } from "./personal-workspace.ts";
+import { channelConversation } from "./platform/durable-objects.ts";
+import {
+  channelWorkspaceId,
+  personOfChannel,
+} from "./platform/personal-workspace.ts";
 
 // Which object holds each person's conversation in a chat app thread
 // (channel-conversation.ts): one row per person, platform and thread, in

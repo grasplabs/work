@@ -11,7 +11,7 @@ import type { ConnectionGrant } from "./bindings.ts";
  *
  * Exported by index.ts as it is, so it loads its work as its first call
  * runs: an entrypoint is made for each call, and its method looked up at
- * once, with no place to load a class before (lazy-object.ts), so its
+ * once, with no place to load a class before (platform/lazy-object.ts), so its
  * method is where it loads.
  */
 export class ConnectionBinding extends WorkerEntrypoint<

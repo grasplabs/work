@@ -675,7 +675,7 @@ export const verifyWebIcon = async (
 // The model grant: core's capability for one provider request of a model
 // call, which connect makes with a credential it holds (connect's
 // ai/model-transport.ts). Core signs it only once the model gateway decided the
-// call (core's models.ts), for exactly that request: the credential (the
+// call (core's models/models.ts), for exactly that request: the credential (the
 // organization's, Grasp's or a person's exact revision), the provider, host,
 // request's ID and the hash of its body. Made with the same key and scheme as a capability, under a
 // context of its own, so one never passes for the other. A grant isn't
@@ -689,9 +689,9 @@ const modelGrantContext = "grasp-os model grant v1\n";
 
 /**
  * The longest a model request may stream, as its grant bounds it: a
- * listening's realtime socket (core's model-voice.ts, `listen`), open for up to
- * an hour, is the longest. A text call's grant ends at its own deadline,
- * 15 minutes at most, well before.
+ * listening's realtime socket (core's models/voice/gateway.ts, `listen`), open
+ * for up to an hour, is the longest. A text call's grant ends at its own
+ * deadline, 15 minutes at most, well before.
  */
 export const modelGrantMaxStreamMs = 61 * 60_000;
 

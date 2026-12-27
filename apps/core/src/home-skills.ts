@@ -5,7 +5,7 @@ import type { PageLanguage } from "@grasp-os/shared/page-limits";
 
 import type { HomeSkillCard } from "./brain/skill-selection.ts";
 import { knowledgeRules } from "./knowledge-rules.ts";
-import { promptJsonOf } from "./prompt-text.ts";
+import { promptJsonOf } from "./models/prompt-text.ts";
 
 // Home's skills, hub and spokes: `home-triage` turns what changed in a
 // person's mail and calendar into cards, `home-draft` prepares one card,

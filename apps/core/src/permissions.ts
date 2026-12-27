@@ -48,7 +48,7 @@ import {
   outboxedEventWhere,
   outboxedIfChanged,
   storedEvent,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import { memberRole } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { organizationId } from "./auth/membership-sql.ts";
@@ -63,14 +63,14 @@ import {
 } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
 import {
   appHost,
   callObject,
   chatSession,
   workspace,
-} from "./durable-objects.ts";
-import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+} from "./platform/durable-objects.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 import { reachWidened } from "./reach-widened.ts";
 import {
   deletedPayloadsGone,

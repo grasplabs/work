@@ -25,7 +25,7 @@ import type { ChatSkill, ConnectorSkill } from "@grasp-os/shared/skills";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { keepAuditEvent } from "../audit-outbox.ts";
+import { keepAuditEvent } from "../audit/outbox.ts";
 import type { Member } from "../auth/identity.ts";
 import { shippedNames, shippedSkills } from "../shipped-skills.ts";
 import type { ShippedSkill } from "../shipped-skills.ts";

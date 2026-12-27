@@ -3,7 +3,7 @@ import type { WorkflowResource } from "@grasp-os/shared/workflow-resources";
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import { workflowResourceLifecycles } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";

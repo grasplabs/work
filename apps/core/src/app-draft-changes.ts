@@ -44,14 +44,17 @@ import {
   draftOwnDefinition,
 } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
-import { batchesOf, callSplitting, ultraciteBatch } from "./batches.ts";
 import { timedStage, withStages } from "./build-stages.ts";
-import { liveStoreOf, openStore } from "./data-stores.ts";
+import { liveStoreOf, openStore } from "./data-stores/data-stores.ts";
 import { draftRelease } from "./draft-runs.ts";
 import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
 import type { DraftWriter } from "./drafts.ts";
-import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
+import { batchesOf, callSplitting, ultraciteBatch } from "./sandbox/batches.ts";
+import {
+  PlatformBoundError,
+  platformRunner,
+} from "./sandbox/platform-sandbox.ts";
 
 // Changing an App's draft: its files and its definition, by a chat's agent
 // (agent-builds.ts) or a person (app-review.ts), by the same rules.
@@ -286,7 +289,7 @@ export const draftDefinitions = async (
   }
   // An answer belongs to the version it is committed with: what that
   // version's move gives the records that don't fit it, used once, as
-  // the store applies it (store-host.ts, `applySchema`).
+  // the store applies it (data-stores/host.ts, `applySchema`).
   return {
     draft,
     files,

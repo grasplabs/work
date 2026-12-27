@@ -23,18 +23,18 @@ import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
 import { memberMayAct } from "../auth/membership-sql.ts";
 import { forgetChatApps } from "../channel-threads.ts";
 import type { Swept } from "../cleanup.ts";
 import { personOf } from "../connection-person.ts";
 import { channelAccounts, channelLinks } from "../db/core/schema.ts";
 import { value } from "../db/insert-where.ts";
-import { derivedHmacKey } from "../derived-keys.ts";
 import { normalizedEmail } from "../erased-people.ts";
-import { CoreRpcTarget } from "../rpc-target.ts";
-import { withPerson } from "../session-check.ts";
-import type { SessionCheck } from "../session-check.ts";
+import { derivedHmacKey } from "../platform/derived-keys.ts";
+import { withPerson } from "../rpc/session-check.ts";
+import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 
 // A person's accounts on chat platforms whose messages carry no Entra
 // object id (Slack), linked to their Grasp person,

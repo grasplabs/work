@@ -13,7 +13,6 @@ import { toolCallSchema, toolEventOf } from "./chat-tool-events.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { codeLimits } from "./code-mode.ts";
 import type { codeRuntime } from "./code-mode.ts";
-import type { CodeRunStatus } from "./code-run-statuses.ts";
 import {
   codeRuns,
   maxToolCallIdChars,
@@ -25,6 +24,7 @@ import { inList } from "./db/d1.ts";
 import { outsideReadOf, untrustedBrainText } from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
+import type { CodeRunStatus } from "./platform/code-run-statuses.ts";
 import type { OutsideRead } from "./run-result.ts";
 
 // A chat's code runs, kept in the chat's own object (chat-session.ts):

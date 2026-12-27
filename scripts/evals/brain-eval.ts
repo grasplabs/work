@@ -17,16 +17,16 @@
  * (`node scripts/evals/brain-eval.ts --out <dir>` works alike: the one `--` that
  * `vp run` passes on is dropped before the options are read.)
  *
- * It runs apps/core/vite.brain-eval.config.ts: core on workerd, as in the
- * tests, with the evaluation's company (apps/core/test/fixtures/brain-eval/)
- * added through core's own `addSource` and every question asked through
- * `recallAs`. It prints a compact table and writes the result, one JSON
- * file per run, which the next run compares with: per group, better or
- * worse than last time only beyond the margin. Latency is measured on
- * this machine's workerd, not on production. Exits 1 when the run failed:
- * anything reached an asker who may not read it, the Brain returned a chunk
- * the set didn't cut, or anything else; a failed run's result is not kept,
- * so it never becomes the baseline.
+ * It runs apps/core/evals/vite.brain-eval.config.ts: core on workerd, as in
+ * the tests, with the evaluation's company
+ * (apps/core/test/fixtures/brain-eval/) added through core's own `addSource`
+ * and every question asked through `recallAs`. It prints a compact table and
+ * writes the result, one JSON file per run, which the next run compares with:
+ * per group, better or worse than last time only beyond the margin. Latency
+ * is measured on this machine's workerd, not on production. Exits 1 when the
+ * run failed: anything reached an asker who may not read it, the Brain
+ * returned a chunk the set didn't cut, or anything else; a failed run's
+ * result is not kept, so it never becomes the baseline.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -87,7 +87,7 @@ const runInWorkerd = (): { ok: boolean; output: string } => {
       "apps/core",
       "test",
       "-c",
-      "vite.brain-eval.config.ts",
+      "evals/vite.brain-eval.config.ts",
       "--maxWorkers=1",
     ],
     { cwd: root, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 }

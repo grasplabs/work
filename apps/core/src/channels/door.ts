@@ -70,7 +70,7 @@
 import { requestErrors } from "@grasp-os/shared/errors";
 import { boundedText } from "@grasp-os/shared/request-body";
 
-import { errorResponse } from "../errors.ts";
+import { errorResponse } from "../http/errors.ts";
 import type { DoorOptions } from "./door-steps.ts";
 import { isSetUp } from "./set-up.ts";
 import { slackResponse } from "./slack-door.ts";

@@ -17,7 +17,6 @@ import { homeFeeds } from "./brain/sync/taken.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { brainSyncItems, brainSyncSources } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import { workspace } from "./durable-objects.ts";
 import { expired } from "./home-brief.ts";
 import { suiteOf } from "./home-calls.ts";
 import {
@@ -29,9 +28,10 @@ import {
 import { withDueFollowUps } from "./home-follow-ups.ts";
 import { withStandingDrafts } from "./home-knowledge.ts";
 import { keepHomeLanguage } from "./home-refresh.ts";
-import { modelSettings } from "./models.ts";
+import { modelSettings } from "./models/models.ts";
 import { offeredAmong } from "./offered-connections.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import { workspace } from "./platform/durable-objects.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 import { classesOn } from "./tool-classes.ts";
 import type { PartRead, Reader, WaitingSources } from "./waiting-rpc.ts";
 

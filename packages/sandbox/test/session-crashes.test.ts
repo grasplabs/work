@@ -26,7 +26,7 @@ import {
   sandboxOwnerHeader,
   sandboxParentHeader,
   sandboxWaitHeader,
-} from "../../../apps/core/src/sandbox-headers.ts";
+} from "../../../apps/core/src/sandbox/headers.ts";
 import { serveStandIn } from "../../../scripts/workerd/workerd-stand-in.ts";
 import {
   cleanUp,

@@ -1,33 +1,37 @@
 /**
  * Checks that minifying core changes nothing it does, on bundles minified
- * as core's is (apps/core/bundle.ts: `minify` and `keep_names`, read from
- * apps/core/wrangler.jsonc), run by `workerd test` on core's own
- * compatibility date and flags. The on-prem smoke run (workerd-smoke.ts)
- * runs it on the bundle it serves.
+ * as core's is (apps/core/build-steps/bundle.ts: `minify` and `keep_names`,
+ * read from apps/core/wrangler.jsonc), run by `workerd test` on core's own
+ * compatibility date and flags. The on-prem smoke run (workerd-smoke.ts) runs
+ * it on the bundle it serves.
  *
- * - Names: core reads class names at run time (src/staff-audit.ts names a
- *   staff audit entry's surface after its target's class), and so do its
+ * - Names: core reads class names at run time (src/audit/staff-audit.ts names
+ *   a staff audit entry's surface after its target's class), and so do its
  *   libraries. A worker imports core's shipped bundle, and its test fails
  *   naming every class or function core exports under a name other than
  *   its own: minifying without `keep_names` renames them all.
  * - A staff view's audit: a minified bundle renames every parameter, so
  *   the names a staff view is audited by come from their source
- *   (apps/core/build-rpc-params.ts). apps/core/minified-staff-audit.ts,
- *   bundled as core is, calls a real target's method and fails unless the
- *   view would be audited under its target's surface with the ID its
- *   parameter is named for.
+ *   (apps/core/typegen/generate-rpc-params.ts).
+ *   apps/core/build-steps/minified-staff-audit.ts, bundled as core is, calls
+ *   a real target's method and fails unless the view would be audited under
+ *   its target's surface with the ID its parameter is named for.
  * - Every class: a worker binds every Durable Object class core's
  *   wrangler.jsonc binds, as the bundle exports it, and wakes one object of
  *   each on plain workerd, where each loads its own code as its first
- *   object is made (apps/core/src/lazy-object.ts). Its test fails naming
- *   every class whose object didn't come up, with what it answered: a
+ *   object is made (apps/core/src/platform/lazy-object.ts). Its test fails
+ *   naming every class whose object didn't come up, with what it answered: a
  *   class whose code fails to load, or that waits for ever as it loads.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { bundleCore, coreBundling, isChunk } from "../../apps/core/bundle.ts";
+import {
+  bundleCore,
+  coreBundling,
+  isChunk,
+} from "../../apps/core/build-steps/bundle.ts";
 import { coreWranglerConfig } from "./workerd-smoke-config.ts";
 
 const coreDir = path.dirname(coreWranglerConfig);
@@ -36,11 +40,11 @@ const coreDir = path.dirname(coreWranglerConfig);
 const bundling = coreBundling();
 
 /**
- * The modules core's bundle (apps/core/bundle.ts) writes beside its
- * index.js in `dir`, as capnp module entries: its chunks, text (its
+ * The modules core's bundle (apps/core/build-steps/bundle.ts) writes beside
+ * its index.js in `dir`, as capnp module entries: its chunks, text (its
  * migrations, skills and the App kit's changelog) and WebAssembly
- * (oxc-parse.wasm, by the name Wrangler would give it), as core's rules
- * make them.
+ * (oxc-parse.wasm, by the name Wrangler would give it), as core's rules make
+ * them.
  */
 export const bundledModules = (dir: string): string[] =>
   readdirSync(dir).flatMap((file) => {
@@ -114,13 +118,13 @@ export default {
 `;
 
 /**
- * apps/core/minified-staff-audit.ts bundled into `out`/bundle as core is
- * bundled (apps/core/bundle.ts), with its settings.
+ * apps/core/build-steps/minified-staff-audit.ts bundled into `out`/bundle as
+ * core is bundled (apps/core/build-steps/bundle.ts), with its settings.
  */
 const bundleStaffAuditCheck = async (out: string): Promise<void> => {
   mkdirSync(out);
   await bundleCore(path.join(out, "bundle"), {
-    entry: path.join(coreDir, "minified-staff-audit.ts"),
+    entry: path.join(coreDir, "build-steps/minified-staff-audit.ts"),
   });
 };
 

@@ -25,8 +25,8 @@ import { sharedFor } from "./connection-audiences.ts";
 import { personOf } from "./connection-person.ts";
 import { unfoundedIn } from "./draft-facts.ts";
 import { companyEvidenceRead } from "./history-access.ts";
-import { allInOrder } from "./in-order.ts";
 import { offeredConnections } from "./offered-connections.ts";
+import { allInOrder } from "./platform/in-order.ts";
 import { skillFor } from "./teammate-skill.ts";
 import { readsWithoutGrant } from "./ungranted-reads.ts";
 
@@ -185,7 +185,7 @@ const write = async (
   const company = found.filter(
     ({ pin }) => !fromOutside(pin) && !pin.contested
   );
-  const { models } = await import("./models.ts");
+  const { models } = await import("./models/models.ts");
   const writeFrom = async (
     pieces: typeof company,
     timeoutMs: number
@@ -330,7 +330,7 @@ export const suggestedFor = async (
     late.abort();
   }, suggestMs);
   try {
-    const { models } = await import("./models.ts");
+    const { models } = await import("./models/models.ts");
     const { output } = await models(env).small({
       system: suggesting,
       input: {

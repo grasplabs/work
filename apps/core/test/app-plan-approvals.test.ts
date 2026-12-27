@@ -21,7 +21,7 @@ import { appDraftedAt } from "../src/app-drafted.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { writeToObject } from "../src/object-drafts.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   chatObjectOf,
   codeResults,

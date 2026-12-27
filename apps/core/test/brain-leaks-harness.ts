@@ -15,7 +15,7 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { brainSurfaces } from "./brain-surfaces/index.ts";
 import { textOf } from "./brain-surfaces/probe.ts";
 import type { Answer, Probe, Probing } from "./brain-surfaces/probe.ts";

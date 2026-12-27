@@ -12,9 +12,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { companyDay } from "./channels/stephen-requests.ts";
 import { stephenRequestQuestions, stephenRequests } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // Stephen's requests as owners and admins read them (GRA-1267, GRA-1275):
 // Stephen's week in Settings › Chat apps. Built from the request records
@@ -27,7 +27,7 @@ import type { SessionCheck } from "./session-check.ts";
 //   it is shown with, never the whole list: it goes again when its people
 //   fall under five, an erased person's requests going with them.
 // - Anyone else reading it: admins only, Grasp staff's every view audited
-//   (staff-audit.ts); members get `role.forbidden`.
+//   (audit/staff-audit.ts); members get `role.forbidden`.
 // - Words: none are kept (channels/stephen-requests.ts).
 
 const requireReader = (by: Identity): void => {

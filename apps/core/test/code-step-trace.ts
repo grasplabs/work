@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { drainObjectOutbox } from "../src/audit-outbox.ts";
+import { drainObjectOutbox } from "../src/audit/outbox.ts";
 import { transcript } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { runRecords } from "./agent-code-runs.ts";

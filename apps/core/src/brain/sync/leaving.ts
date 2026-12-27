@@ -1,8 +1,8 @@
 import { and, eq, isNotNull, lt, sql } from "drizzle-orm";
 
 import { brainSyncItems, brainSyncSources } from "../../db/core/schema.ts";
-import { workspace } from "../../durable-objects.ts";
-import { personalWorkspaceId } from "../../personal-workspace.ts";
+import { workspace } from "../../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../../platform/personal-workspace.ts";
 import { eraseSource, sourceKeyOf } from "../index.ts";
 import type { SourceReaders } from "../index.ts";
 import {

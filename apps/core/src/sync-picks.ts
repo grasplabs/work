@@ -12,7 +12,7 @@ import {
 } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
-import { appendAuditEvent } from "./audit-outbox.ts";
+import { appendAuditEvent } from "./audit/outbox.ts";
 import { hideUnpickedPlaces } from "./brain/sync/dropped-places.ts";
 import {
   connectionAudienceOf,

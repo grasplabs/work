@@ -4,8 +4,8 @@ import { redact } from "@grasp-os/shared/redact";
 import { unseenShown, unseenShownIn } from "@grasp-os/shared/unseen-shown";
 
 import { codeLimits } from "./code-mode.ts";
-import type { CodeRunStatus } from "./code-run-statuses.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
+import type { CodeRunStatus } from "./platform/code-run-statuses.ts";
 
 // What the model reads of a run, and of a tool's call told as one: what
 // came back is data, redacted, with the outside systems it was read from,

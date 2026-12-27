@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 
-import { isDrainQuery } from "../src/audit-outbox.ts";
+import { isDrainQuery } from "../src/audit/outbox.ts";
 
 // Core's database with something happening at a chosen moment between the
 // code's own statements: another request's change landing, D1 refusing, its
@@ -238,7 +238,10 @@ export const racingDb = (
     return answered;
   });
 
-/** What the audit log does in the background: core's drain, and its own look at who was erased (audit-log.ts). */
+/**
+ * What the audit log does in the background: core's drain, and its own look at
+ * who was erased (audit/log.ts).
+ */
 const isAudits = (query: string): boolean =>
   isDrainQuery(query) || query.startsWith("SELECT user_id AS userId FROM");
 

@@ -3,7 +3,7 @@ import type { Brain } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 
 import type { SourceRef } from "../../src/brain/index.ts";
-import { inJurisdiction } from "../../src/durable-objects.ts";
+import { inJurisdiction } from "../../src/platform/durable-objects.ts";
 import type { Probing } from "./probe.ts";
 
 // The Brain's stores as the probes reach them, and the sources in them.

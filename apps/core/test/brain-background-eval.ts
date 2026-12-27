@@ -7,11 +7,11 @@ import { vi } from "vite-plus/test";
 
 import { isTheirWords, statedByThem } from "../src/agent-remember.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
-import { aiSmallModelKind } from "../src/ai-model-choice.ts";
 import { asQuestion } from "../src/brain/index.ts";
 import { modelUsage, orgSettings } from "../src/db/core/schema.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { aiSmallModelKind } from "../src/models/ai-model-choice.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { analysisWaitMs, analysisPurpose } from "../src/turn-recall.ts";
 import {
   isReadCall,

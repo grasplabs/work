@@ -10,7 +10,7 @@ import {
   normalizedEmail,
 } from "./erased-people.ts";
 import { companyAddresses } from "./home-calls.ts";
-import { mailInbox, mailDomain } from "./mail.ts";
+import { mailInbox, mailDomain } from "./platform/mail.ts";
 import { mayActSql, personEdges, refuse } from "./teammate-access.ts";
 import type { Edge } from "./teammate-access.ts";
 
@@ -110,7 +110,7 @@ const anchorSchema = z.tuple([z.union([z.int(), z.string()]), z.string()]);
  * One page of a list. Its cursor is plain: it only says where in the list
  * a page starts, by its last item's time or name and ID, and every page is
  * read under its reader's rights, so one made up reads nothing they
- * couldn't (as store-cursors.ts says of its own).
+ * couldn't (as data-stores/cursors.ts says of its own).
  */
 export const pageOf = ({
   cursor,

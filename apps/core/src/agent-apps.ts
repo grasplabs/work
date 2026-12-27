@@ -45,7 +45,7 @@ import { appRead } from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { markPrivateRead, mustConfirmForOthers } from "./private-reads.ts";
-import { inTurn, runSessionOf } from "./run-sessions.ts";
+import { inTurn, runSessionOf } from "./sandbox/run-sessions.ts";
 
 // Apps for a chat's code: `await tools.appsList()`. What the chat's person
 // sees of Apps themselves (agent-person.ts): the Apps the person has a

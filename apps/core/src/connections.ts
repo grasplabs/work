@@ -80,7 +80,7 @@ import {
   auditedBatch,
   keepAuditEvent,
   outboxedIfChanged,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import { signInConfig } from "./auth/config.ts";
 import { eraseCaptures } from "./brain/origins.ts";
 import { fenceDisconnect } from "./brain/sync/disconnects.ts";
@@ -96,25 +96,28 @@ import { mayHoldCapturesOf } from "./connection-capture-key.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
 import { personOf } from "./connection-person.ts";
 import { connectorBuildSchema } from "./connector-build.ts";
-import { adminReaches } from "./console-signed.ts";
 import { hiddenConnectors, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { entryKey } from "./hidden-connectors.ts";
+import { adminReaches } from "./http/console-signed.ts";
+import { startOAuthConnection } from "./http/oauth-relay.ts";
 import { memberNamesOf } from "./member-names.ts";
-import { startOAuthConnection } from "./oauth-relay.ts";
 import { catalogListing, requireOffered } from "./offered-connections.ts";
 import {
   requireStillAdmin,
   stillAdmin,
   stillAdminSql,
 } from "./organization-admin.ts";
-import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import { tenantOf } from "./provider-tenant.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { SandboxUnavailableError } from "./sandboxed.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
+import {
+  PlatformBoundError,
+  platformRunner,
+} from "./sandbox/platform-sandbox.ts";
+import { SandboxUnavailableError } from "./sandbox/sandboxed.ts";
 import { pointSharedMailbox, readSharedMailboxes } from "./shared-mailboxes.ts";
 import {
   closeOnDisconnect,

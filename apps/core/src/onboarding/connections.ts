@@ -9,7 +9,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { signInConfig } from "../auth/config.ts";
 import { onOrigin } from "../connection-callback.ts";
 import { personOf } from "../connection-person.ts";
-import { startOAuthConnection } from "../oauth-relay.ts";
+import { startOAuthConnection } from "../http/oauth-relay.ts";
 import { tenantOf } from "../provider-tenant.ts";
 import {
   classesOnIn,

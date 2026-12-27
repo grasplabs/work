@@ -8,9 +8,9 @@ import {
   instructionFileToEdit,
   saveInstructionFile,
 } from "./instruction-files.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // Instruction files over `/rpc` (`session.instructions`), for the pages
 // where people edit them. Each call passes the session's own `Identity`

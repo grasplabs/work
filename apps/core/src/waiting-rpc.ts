@@ -53,7 +53,6 @@ import type { ConnectionsRpc } from "./connections.ts";
 import { notifications } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import type { DecisionsRpc } from "./decisions/rpc.ts";
-import { workspace } from "./durable-objects.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
 import { refreshHomeFirst } from "./home-auto-refresh.ts";
 import { suiteProductOf } from "./home-choices.ts";
@@ -65,15 +64,16 @@ import {
   takeBack,
   withoutAnswered,
 } from "./home-set-aside.ts";
-import { allInOrder } from "./in-order.ts";
 import { waitingNotifications, withinRole } from "./notifications.ts";
 import type { NotificationsRpc } from "./notifications.ts";
 import type { PendingActionsRpc } from "./pending-actions.ts";
 import type { PermissionsRpc } from "./permissions-rpc.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+import { workspace } from "./platform/durable-objects.ts";
+import { allInOrder } from "./platform/in-order.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import type { SkillsRpc } from "./skills-rpc.ts";
 import type { UnknownOutcomesRpc } from "./unknown-outcomes.ts";
 import { briefPart, dedupBriefItems } from "./waiting-brief.ts";

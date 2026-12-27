@@ -451,7 +451,7 @@ describe("the UI kit", () => {
       .toStrictEqual({ ada: false, grace: true });
   });
 
-  // What an App page's frame refuses (core's security-headers.ts,
+  // What an App page's frame refuses (core's http/security-headers.ts,
   // pageFramePolicy): innerHTML, under Trusted Types with no policy, and
   // cookies, in its opaque origin. Each refusal is made here as the frame
   // makes it, a throw, around the kit's changes that avoid it

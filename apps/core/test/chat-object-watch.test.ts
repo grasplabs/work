@@ -11,9 +11,9 @@ import { ChatCodeRuns } from "../src/chat-code-runs.ts";
 import { ChatTranscript, frameBytes } from "../src/chat-transcript.ts";
 import { ChatWorkRecord } from "../src/chat-work.ts";
 import { maxQueuedChat } from "../src/chats-rpc.ts";
-import { chatSession } from "../src/durable-objects.ts";
 import { encodeBrainPin, brainVersionRead } from "../src/history-access.ts";
-import { watchEnds } from "../src/socket-watchers.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
+import { watchEnds } from "../src/rpc/socket-watchers.ts";
 import {
   askIn,
   model,

@@ -9,13 +9,13 @@ import type {
 import { and, desc, eq, gt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import { sessions } from "./db/core/schema.ts";
-import { identityChanged } from "./identity-changes.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
-import { deviceOf } from "./user-agent.ts";
+import { deviceOf } from "./http/user-agent.ts";
+import { identityChanged } from "./rpc/identity-changes.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // A person's own sessions, over `/rpc`: the browsers they are signed in
 // on, and ending one, say on a device they lost. Only their own, as the
@@ -102,7 +102,7 @@ export class SessionsRpc extends CoreRpcTarget implements SessionsApi {
       if (ended.length === 0) {
         return "not_found";
       }
-      // The ended session's open connections close (identity-changes.ts).
+      // The ended session's open connections close (rpc/identity-changes.ts).
       identityChanged(this.#env, [person.userId]);
       return "ended";
     });

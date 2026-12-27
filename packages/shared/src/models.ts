@@ -29,7 +29,7 @@ export const modelErrors = defineErrorFamily({
    * The organization's AI provider account has no credit left, or reached
    * its spending limit: asking again fails the same until an admin adds
    * credit or raises the limit at the provider. What a chat's answer
-   * fails with (core's models.ts `streamFailureMessage`); a call that
+   * fails with (core's models/models.ts `streamFailureMessage`); a call that
    * throws says `model.rate_limited` with no wait to keep for the same.
    */
   "model.provider_out_of_credit":

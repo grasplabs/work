@@ -35,7 +35,7 @@ import {
   auditedBatch,
   keepAuditEvent,
   outboxedIfChanged,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import { memberOf } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
 import { chatRefOf, ofChat } from "./chat-ref.ts";
@@ -43,7 +43,6 @@ import { personOf } from "./connection-person.ts";
 import { permissions, users } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
-import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import {
   offeredAmong,
   offeredConnections,
@@ -58,6 +57,11 @@ import {
   tellChat,
   toPermission,
 } from "./permissions.ts";
+import {
+  callObject,
+  chatSession,
+  workspace,
+} from "./platform/durable-objects.ts";
 
 // Connections a chat's agent asks for, each granted in that chat alone.
 // The agent asks (`tools.requestConnection`); the chat's person grants or

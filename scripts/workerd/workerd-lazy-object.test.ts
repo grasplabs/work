@@ -1,11 +1,12 @@
 /**
  * Core's Durable Object classes as they load on plain workerd: each a shell
  * that loads its class as its first object is made (apps/core/src/
- * lazy-object.ts), bundled split as core is (apps/core/bundle.ts). The
- * Workers Vitest pool makes an object inside its first event and loads
- * every lazy import before a test runs, so core's own tests can't show
- * this: a load started outside `blockConcurrencyWhile` passed them all,
- * and woke no object on workerd or on Cloudflare (December 2026).
+ * platform/lazy-object.ts), bundled split as core is
+ * (apps/core/build-steps/bundle.ts). The Workers Vitest pool makes an object
+ * inside its first event and loads every lazy import before a test runs, so
+ * core's own tests can't show this: a load started outside
+ * `blockConcurrencyWhile` passed them all, and woke no object on workerd or
+ * on Cloudflare (December 2026).
  */
 import { once } from "node:events";
 import { writeFileSync } from "node:fs";
@@ -14,7 +15,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { bundleCore } from "../../apps/core/bundle.ts";
+import { bundleCore } from "../../apps/core/build-steps/bundle.ts";
 import { bundledModules } from "./workerd-minified-checks.ts";
 import {
   cleanUp,
@@ -26,7 +27,7 @@ import type { Served } from "./workerd-test-server.ts";
 
 const lazyObjectModule = path.join(
   import.meta.dirname,
-  "../../apps/core/src/lazy-object.ts"
+  "../../apps/core/src/platform/lazy-object.ts"
 );
 
 /** The Worker: three classes as core exports its own, and a way to reach them. */

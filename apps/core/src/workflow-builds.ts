@@ -28,7 +28,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { buildGeneratedWorkflow, withinBuildWait } from "./builds.ts";
 import { workflowResourceVersions } from "./db/core/schema.ts";
-import { keepRecent, readRecent } from "./keep-recent.ts";
+import { keepRecent, readRecent } from "./platform/keep-recent.ts";
 import {
   artifactKey,
   generationsOf,

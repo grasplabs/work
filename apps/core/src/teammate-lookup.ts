@@ -13,7 +13,7 @@ import { z } from "zod";
 import { memberOf } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { normalizedEmail } from "./erased-people.ts";
-import { allInOrder } from "./in-order.ts";
+import { allInOrder } from "./platform/in-order.ts";
 import { mayAllRead } from "./teammate-access.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 import { startWorkflow } from "./workflow-starts.ts";

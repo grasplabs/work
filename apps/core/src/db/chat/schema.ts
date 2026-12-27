@@ -28,8 +28,8 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
-import { codeRunStatuses } from "../../code-run-statuses.ts";
 import type { OutsideTextNote } from "../../outside-text.ts";
+import { codeRunStatuses } from "../../platform/code-run-statuses.ts";
 
 export { auditOutbox } from "../object-outbox.ts";
 

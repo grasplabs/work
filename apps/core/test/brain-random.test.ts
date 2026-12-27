@@ -30,7 +30,7 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { mockIdp } from "./idp.ts";
 import { withoutEmbedder } from "./question-embedder.ts";
 import { signedInWithRole } from "./sign-in.ts";
@@ -1445,7 +1445,7 @@ describe("recall, against a brute-force answer", { timeout: 60_000 }, () => {
 
       expect(
         problems,
-        `seed ${seed}; again with BRAIN_RANDOM_FROM=${seed} BRAIN_RANDOM_SEEDS=1 vp -C apps/core test -c vite.brain-random.config.ts`
+        `seed ${seed}; again with BRAIN_RANDOM_FROM=${seed} BRAIN_RANDOM_SEEDS=1 vp -C apps/core test -c evals/vite.brain-random.config.ts`
       ).toStrictEqual([]);
     }
   );

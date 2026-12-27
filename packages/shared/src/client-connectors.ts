@@ -39,7 +39,7 @@ export const clientConnectorTitleSchema = z
  * runs to a megabyte or more (a 1.06 MB one, with the connector's source
  * beside it, fits). Bounded by what one read of the whole draft carries:
  * `drafts.files` answers it in one message to the browser, of at most
- * 14 MiB in UTF-16 code units (core's rpc-target.ts), and JSON escapes a
+ * 14 MiB in UTF-16 code units (core's rpc/target.ts), and JSON escapes a
  * character to at most 6 of them, so a draft at this limit always fits
  * (measured in core's connector-drafts.test.ts). And by the draft's
  * store, which keeps a content of at most 7 MB of UTF-8 (core's

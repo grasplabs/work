@@ -32,7 +32,7 @@ import type { AgentApi } from "./agent-scope.ts";
 import type { TurnContext } from "./agent.ts";
 import { readableIn } from "./chat-ask-soul.ts";
 import { resultLimits } from "./code-mode.ts";
-import { conversation, workspace } from "./durable-objects.ts";
+import { conversation, workspace } from "./platform/durable-objects.ts";
 import {
   removeRoutine,
   routinesOf,

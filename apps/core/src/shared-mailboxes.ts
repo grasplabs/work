@@ -12,7 +12,7 @@ import type { ToolClassAudience } from "@grasp-os/shared/tool-classes";
 import { and, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import { teamsOf } from "./auth/identity.ts";
 import { sharedMailboxPointers, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";

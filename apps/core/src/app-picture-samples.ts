@@ -5,9 +5,9 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
 import { loadRelease } from "./app-releases.ts";
-import { appPicturePurpose } from "./model-spend.ts";
-import { models } from "./models.ts";
-import type { AppAnswer } from "./plain-data.ts";
+import { models } from "./models/models.ts";
+import { appPicturePurpose } from "./models/spend.ts";
+import type { AppAnswer } from "./platform/plain-data.ts";
 
 // The made-up records a card picture's page reads (threat model in
 // app-pictures.ts): written by the small model for exactly the queries the

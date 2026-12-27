@@ -8,7 +8,7 @@ import { erasureInventory } from "../src/person-erasure-inventory.ts";
 import {
   channelWorkspaceId,
   personalWorkspaceId,
-} from "../src/personal-workspace.ts";
+} from "../src/platform/personal-workspace.ts";
 import { finishedByTheClock } from "./brain-own-store.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";

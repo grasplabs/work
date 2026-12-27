@@ -3,7 +3,7 @@ import { clockStarter as starter } from "@grasp-os/workerflow/clock";
 import type { ClockReport } from "@grasp-os/workerflow/clock";
 
 import type { Clock } from "./clock.ts";
-import { inJurisdiction } from "./durable-objects.ts";
+import { inJurisdiction } from "./platform/durable-objects.ts";
 
 // Keep the stub separate from clock.ts so the first request in an
 // isolate, inbound mail and the provisioning probe can arm the clock

@@ -21,7 +21,7 @@ import {
   queueFormSent,
 } from "../src/app-webhook-queue.ts";
 import { drainWebhookDeliveries } from "../src/app-webhooks.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";

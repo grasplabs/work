@@ -23,21 +23,21 @@ import { documentMaxBytes, migrationErrors } from "@grasp-os/shared/stores";
 import type { StoreFields } from "@grasp-os/shared/stores";
 
 import type { Release } from "./app-releases.ts";
-import type { OpenStore } from "./data-stores.ts";
+import type { OpenStore } from "./data-stores/data-stores.ts";
+import type { HeldTable, MigrationStart } from "./data-stores/host.ts";
+import { audienceKey, audienceOf } from "./data-stores/rules.ts";
+import type { Audience } from "./data-stores/rules.ts";
+import type { SchemaIds } from "./data-stores/schema-changes.ts";
 import { PackageFileGoneError } from "./packages/files.ts";
-import { callSandboxed, SandboxUnavailableError } from "./sandboxed.ts";
-import type { SandboxedEnv, SandboxedWorker } from "./sandboxed.ts";
-import type { SchemaIds } from "./schema-changes.ts";
+import { callSandboxed, SandboxUnavailableError } from "./sandbox/sandboxed.ts";
+import type { SandboxedEnv, SandboxedWorker } from "./sandbox/sandboxed.ts";
 import { packageFilesOf } from "./server-packages.ts";
-import type { HeldTable, MigrationStart } from "./store-host.ts";
-import { audienceKey, audienceOf } from "./store-rules.ts";
-import type { Audience } from "./store-rules.ts";
 
 // Running an App's explicit migrations (spec 17.2): on their fixtures as
 // the release is sealed (`migrationEvidence`), and once on the store's
 // records as the version is published (`runMigrations`), its output staged
 // in the store and applied with the schema in one transaction
-// (store-host.ts, `applySchema`), so a migration that fails anywhere
+// (data-stores/host.ts, `applySchema`), so a migration that fails anywhere
 // changes nothing. The transform is App code, so it runs only in an
 // isolate with no env and no network, on the sandbox host on-prem
 // (`callSandboxed`), and nothing it answers is trusted. Threat model, and
@@ -73,8 +73,8 @@ import type { Audience } from "./store-rules.ts";
 // - The transform carries one person's or team's data into a record
 //   others see: module state survives between the rows of one call (a
 //   fresh isolate per call ends it between calls), so a batch holds rows
-//   of one audience only (store-rules.ts, `audienceKey`): one owner's on a
-//   table whose access mode or a rule reads the owner, and one value of
+//   of one audience only (data-stores/rules.ts, `audienceKey`): one owner's on
+//   a table whose access mode or a rule reads the owner, and one value of
 //   each field its row rules read. Each row carries its owner, which the
 //   host supplies and the handler never sees, and a batch that mixes
 //   audiences is refused as a caller's bug. A migration still reads and
@@ -83,7 +83,7 @@ import type { Audience } from "./store-rules.ts";
 // - The transform moves a record into other people's sight by rewriting a
 //   field a row rule reads (a team, an assignee): refused (`rule_changed`)
 //   by the store as it applies the output, by each field's stable ID
-//   (store-host.ts), so a field renamed in the same change is compared
+//   (data-stores/host.ts), so a field renamed in the same change is compared
 //   with itself; it also refuses one that rewrites a reference behind its
 //   reference index (`reference_changed`). Not here: a transform sees
 //   field names only, which a rename changes. Who a record reaches

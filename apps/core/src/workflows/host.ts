@@ -18,7 +18,7 @@ import { RpcTarget } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed } from "../audit-outbox.ts";
+import { auditedBatch, outboxed } from "../audit/outbox.ts";
 import { forSandbox } from "../bindings.ts";
 import {
   decisionDeadline,

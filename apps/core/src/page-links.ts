@@ -10,7 +10,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { loadRelease } from "./app-releases.ts";
 import { usableApp } from "./apps.ts";
-import { auditedBatch, outboxed } from "./audit-outbox.ts";
+import { auditedBatch, outboxed } from "./audit/outbox.ts";
 import { requireInForce } from "./release-in-force.ts";
 
 // Core's side of an App's links (spec 10.7.7, 32.3): whether a running

@@ -4,10 +4,10 @@ import {
 } from "@grasp-os/shared/connector-catalog";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 
+import { routeMember } from "./audit/staff-audit.ts";
 import { identify } from "./auth/identity.ts";
-import { errorResponse } from "./errors.ts";
+import { errorResponse } from "./http/errors.ts";
 import { catalogListing } from "./offered-connections.ts";
-import { routeMember } from "./staff-audit.ts";
 
 /** A logo's address: `catalogLogoUrl`'s path, with the entry it names. */
 const catalogLogoPattern = new RegExp(
@@ -44,7 +44,7 @@ export const catalogLogoResponse = async (
     return notFound();
   }
   // A staff member's ask is in the client's audit log, refused or
-  // not (staff-audit.ts).
+  // not (audit/staff-audit.ts).
   const person = await routeMember(
     env,
     await identify(env, request.headers),

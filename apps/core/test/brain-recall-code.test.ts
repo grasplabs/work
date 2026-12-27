@@ -53,9 +53,9 @@ import {
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { uploadToBrain } from "../src/brain/uploads.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import { permissionsOpenTo } from "../src/permissions-open.ts";
 import { requestPermission, revokePermission } from "../src/permissions.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";

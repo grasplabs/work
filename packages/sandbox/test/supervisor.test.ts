@@ -34,7 +34,7 @@ import {
   sandboxUnstartedHeader,
   sandboxVerdictHeader,
   sandboxWaitHeader,
-} from "../../../apps/core/src/sandbox-headers.ts";
+} from "../../../apps/core/src/sandbox/headers.ts";
 import { smokeConfig } from "../../../scripts/workerd/workerd-smoke-config.ts";
 import {
   cleanUp,

@@ -13,7 +13,7 @@ import type { StageFields } from "./build-stages.ts";
 import { appVersions, workflowResourceVersions } from "./db/core/schema.ts";
 import { applyChanges, targetTypes } from "./draft-store.ts";
 import type { ChatWriter, DraftState } from "./draft-store.ts";
-import { appPreview } from "./durable-objects.ts";
+import { appPreview } from "./platform/durable-objects.ts";
 
 // The drafts of Apps and workflows, as their kinds see them (GRA-1665).
 // Each draft is kept in its subject's own object (draft-store.ts; an

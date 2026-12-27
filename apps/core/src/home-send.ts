@@ -16,7 +16,6 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
 import { daysAround } from "./company-day.ts";
-import { workspace } from "./durable-objects.ts";
 import type { HomeCard, KeptPrepared } from "./home-brief-cache.ts";
 import {
   homeCall,
@@ -32,7 +31,8 @@ import type { HomeReach, HomeSuite, LatestMessage } from "./home-calls.ts";
 import { preparedFor, takenTimesOf } from "./home-drafts.ts";
 import { requireLooked, requireStanding } from "./home-knowledge.ts";
 import { timingOf } from "./home-mail-facts.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
+import { workspace } from "./platform/durable-objects.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 
 // What a person presses on a mail card of their Home: Send, and a
 // follow-up. Each press names the very draft it was made on (`revision`),

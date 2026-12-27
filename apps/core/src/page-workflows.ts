@@ -48,7 +48,7 @@ import { loadRelease } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { appStartFiles } from "./app-start-files.ts";
 import { bindingNamesSql, startAppBinding } from "./app-workflow-bindings.ts";
-import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
+import { auditedBatch, outboxed, outboxedWhere } from "./audit/outbox.ts";
 import { admittedRelease, requireAdmitted } from "./call-admission.ts";
 import type { AdmittedCall } from "./call-admission.ts";
 import {

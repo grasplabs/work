@@ -20,8 +20,8 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
-import { derivedHmacKey } from "./derived-keys.ts";
 import { entra } from "./directory-ties.ts";
+import { derivedHmacKey } from "./platform/derived-keys.ts";
 
 // Readers copied from where an item lives (GRA-1761; the threat model and
 // the decisions are on the issue). A sync hands core each item's readers as

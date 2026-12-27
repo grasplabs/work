@@ -236,7 +236,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.grasp_ai_months": { none: "an organization's monthly sums" },
   // A turn's times and counts, by its chat's ref, whose workspace is its
   // person's by ID (`person:<id>`), as a usage row names them: no name or
-  // words, swept with the usage rows (model-usage.ts).
+  // words, swept with the usage rows (models/usage.ts).
   "core.chat_turns": { kept: "accounting of a chat's turns, by ID" },
   "core.provider_health": noPerson,
   "core.run_inboxes": noPerson,
@@ -678,15 +678,15 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "dataStore.sdk_mutation_receipts": { company: "writes of the App's records" },
   "dataStore.sdk_files": { company: "the App's files they own" },
   "dataStore.sdk_file_delete_keys": { company: "the App's files they own" },
-  // A store's change history (store-changes.ts): the values of changes
+  // A store's change history (data-stores/changes.ts): the values of changes
   // made for or by them go with their erasure (`forgetPerson`); who acted,
   // when and which fields changed stay, the company's record of its
   // records' writes.
   "dataStore.sdk_record_changes": { erased: "apps" },
-  // An import's rows waiting to land (store-host.ts, `stageImport`): theirs
-  // go with their erasure, and every one an hour after it was staged.
+  // An import's rows waiting to land (data-stores/host.ts, `stageImport`):
+  // theirs go with their erasure, and every one an hour after it was staged.
   "dataStore.sdk_import_rows": { erased: "apps" },
-  // A migration's output, staged while its publish runs (store-host.ts,
+  // A migration's output, staged while its publish runs (data-stores/host.ts,
   // `stageMigration`): the App's records as they will be, gone as the
   // schema applies or the next migration begins.
   "dataStore.sdk_migration_rows": {
@@ -699,7 +699,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "dataStore.sdk_record_refs": noPerson,
   // The resource, version and schema whose rules the store owes.
   // Record IDs and the number each has in the search indexes. The indexes
-  // themselves (`sdk_fts_*`, store-search.ts) are no Drizzle tables: they
+  // themselves (`sdk_fts_*`, data-stores/search.ts) are no Drizzle tables: they
   // hold a copy of `sdk_records`' text fields, kept in step by triggers
   // with secure-delete, so erasing or changing a record erases its text
   // there in the same write.

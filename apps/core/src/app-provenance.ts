@@ -78,9 +78,9 @@ type ProvenanceEnv = Pick<Env, "DB" | "SIGN_IN" | "CONNECT">;
 // pages, which it keeps once the share ends; but not for guests, whom it
 // doesn't keep from one another. A schedule's trigger starts runs with its own fixed
 // input, which brings nothing in. An App's store is its own and no grant
-// reaches another's (data-stores.ts), so stores add no edge. Once granted
-// counts for good, revoked or not: the App may still hold what it read. An
-// App the graph reaches that has no row fails closed, as an unresolved
+// reaches another's (data-stores/data-stores.ts), so stores add no edge. Once
+// granted counts for good, revoked or not: the App may still hold what it read.
+// An App the graph reaches that has no row fails closed, as an unresolved
 // source (`app:<id>`), and so does a graph past the caps below (`app:*`).
 // Who may read each: a personal connection (such as a mailbox) only its
 // owner; a shared connection its audience (connection-audiences.ts,

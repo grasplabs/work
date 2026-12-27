@@ -23,7 +23,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import type { Capability } from "./agent-capabilities.ts";
-import { keepAuditEvent } from "./audit-outbox.ts";
+import { keepAuditEvent } from "./audit/outbox.ts";
 import type { Rests } from "./chat-code-runs.ts";
 import { ofChat } from "./chat-ref.ts";
 import {
@@ -31,9 +31,9 @@ import {
   toolSummaryEntriesMax,
 } from "./chat-tool-events.ts";
 import { permissions } from "./db/core/schema.ts";
-import { conversation } from "./durable-objects.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
-import { isChannelWorkspace } from "./personal-workspace.ts";
+import { conversation } from "./platform/durable-objects.ts";
+import { isChannelWorkspace } from "./platform/personal-workspace.ts";
 import { requireActs } from "./stephen-reach.ts";
 
 // What every API of a chat's code (agent-apis.ts) knows of the call: who
@@ -153,9 +153,9 @@ export interface AgentApi {
  * the script's sandbox reaches it only through pi's exchange with its run
  * (codemode/sandbox-host.ts `codemodeRemote`), and everything the API keeps with the chat
  * (the run's lease, the calls it shows, what it read) is kept in that same
- * object, in process (`withOwnObject` in durable-objects.ts), never through
- * a call back into it. What the code and the model may call of it are the
- * capabilities defined over its methods (agent-capabilities.ts).
+ * object, in process (`withOwnObject` in platform/durable-objects.ts), never
+ * through a call back into it. What the code and the model may call of it are
+ * the capabilities defined over its methods (agent-capabilities.ts).
  */
 export abstract class RunApi<S extends AgentScope = AgentScope> {
   /** The chat's object's env (`withOwnObject`). */
@@ -214,7 +214,7 @@ export const chatContext = ({
 
 /**
  * Where a model call for the chat works and for whom, and the Soul whose
- * spend it is (model-spend.ts `spendKeysOf`). The Soul grants nothing, so
+ * spend it is (models/spend.ts `spendKeysOf`). The Soul grants nothing, so
  * it is no part of the context.
  */
 export const chatWork = (

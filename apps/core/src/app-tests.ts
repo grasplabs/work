@@ -53,8 +53,12 @@ import type { Release } from "./app-releases.ts";
 import { releaseIdsOf } from "./apps.ts";
 import { sweptBoth } from "./cleanup.ts";
 import type { Swept } from "./cleanup.ts";
-import { discardFixtureStore, openFixtureStore } from "./data-stores.ts";
-import type { OpenStore } from "./data-stores.ts";
+import {
+  discardFixtureStore,
+  openFixtureStore,
+} from "./data-stores/data-stores.ts";
+import type { OpenStore } from "./data-stores/data-stores.ts";
+import type { SchemaIds } from "./data-stores/schema-changes.ts";
 import { appTestFixtures } from "./db/core/schema.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation } from "./function-host.ts";
@@ -66,29 +70,28 @@ import type {
 } from "./query-subscriptions.ts";
 import { hostedRelease, noStore } from "./release-runner.ts";
 import type { IsolateKind } from "./release-runner.ts";
-import {
-  capability,
-  noPlaceOf,
-  runInSession,
-  sandboxVerdictOf,
-} from "./sandbox-session.ts";
-import type {
-  SessionCall,
-  SessionCapability,
-  SessionOptions,
-} from "./sandbox-session.ts";
-import { sandbox } from "./sandbox.ts";
+import { Subscription } from "./rpc/subscription.ts";
+import { sandbox } from "./sandbox/sandbox.ts";
 import {
   refsOf,
   SandboxUnavailableError,
   sandboxWaitMs,
   sessionHost,
   storedOnHost,
-} from "./sandboxed.ts";
-import type { SchemaIds } from "./schema-changes.ts";
+} from "./sandbox/sandboxed.ts";
+import {
+  capability,
+  noPlaceOf,
+  runInSession,
+  sandboxVerdictOf,
+} from "./sandbox/session.ts";
+import type {
+  SessionCall,
+  SessionCapability,
+  SessionOptions,
+} from "./sandbox/session.ts";
 import { packageFilesOf } from "./server-packages.ts";
 import type { PackageFiles } from "./server-packages.ts";
-import { Subscription } from "./subscription.ts";
 import { openTestTransaction } from "./test-transactions.ts";
 import type { TestTransaction } from "./test-transactions.ts";
 import { fixtureModelRequests } from "./workflows/fixture-calls.ts";
@@ -157,7 +160,7 @@ import type { FixtureRunStarted } from "./workflows/fixture-runs.ts";
 //   test didn't before it discards its store, and its principals' reads
 //   are refused from then on, which ends any read already under way.
 // - App tests run where nothing bounds them: off Cloudflare each suite runs
-//   in a sandbox session of its own (`sessionHost`, sandbox-session.ts),
+//   in a sandbox session of its own (`sessionHost`, sandbox/session.ts),
 //   its CPU time, memory and wall clock bounded by the supervisor, owned
 //   by the App's tests (`appTestOwnerOf`), so the App holds at most that
 //   owner's share of the pool for them, and its open runs (an owner of
@@ -1986,7 +1989,7 @@ const runInSuiteSession = async (
  * unavailability. No ask starts that could still be waiting past that
  * (its backoff and `askMs`, the longest one ask waits, together), and
  * nothing is queued in core: the supervisor's waiting room is the one
- * queue, as for builds (platform-sandbox.ts).
+ * queue, as for builds (sandbox/platform-sandbox.ts).
  */
 const askingForPlace = async <T>(
   attempt: () => Promise<T>,
@@ -2249,7 +2252,8 @@ export const appTestFailures = async (
   };
   // In hand for each suite only as its isolate starts, in a slot of the
   // App's, and let go of once handed over (server-packages.ts); on-prem
-  // stored on the sandbox host and named in its call (sandboxed.ts `storedOnHost`).
+  // stored on the sandbox host and named in its call (sandbox/sandboxed.ts
+  // `storedOnHost`).
   const loaded = packageFilesOf(release.readPackages, packages, app);
   const failures: string[] = [];
   // The suites' time: the build is the compiler's, bounded on its own, its

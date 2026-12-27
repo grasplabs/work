@@ -10,11 +10,11 @@ import { confirmAction } from "../src/channels/cards.tsx";
 import { inertOn } from "../src/channels/inert.ts";
 import { heldWriteRefusal } from "../src/channels/stephen-rules.ts";
 import { say } from "../src/channels/words.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import {
   channelWorkspaceId,
   personalWorkspaceId,
-} from "../src/personal-workspace.ts";
+} from "../src/platform/personal-workspace.ts";
 import {
   askIn,
   callsInto,

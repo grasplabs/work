@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { defaultModelOf, modelSettings, models } from "../models.ts";
-import { promptJsonOf } from "../prompt-text.ts";
+import { defaultModelOf, modelSettings, models } from "../models/models.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import { tookOf } from "./took.ts";
 import type { Took } from "./usage.ts";
 

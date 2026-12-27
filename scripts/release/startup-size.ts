@@ -6,8 +6,8 @@
  * upload whose startup takes over 1 s of CPU (10021,
  * https://developers.cloudflare.com/workers/platform/limits/#worker-startup-time);
  * a module behind an `await import()` waits for the request that needs it
- * (apps/core/bundle.ts). Unlike a time, a size measures the same on every
- * machine: a change that pulls more into core's startup fails in the
+ * (apps/core/build-steps/bundle.ts). Unlike a time, a size measures the same
+ * on every machine: a change that pulls more into core's startup fails in the
  * merge queue here (release-checks in ci.yml), and says by how much.
  * startup-time.ts times the whole.
  *
@@ -42,8 +42,8 @@ import type { VerifiedRelease } from "./manifest-lib.ts";
 /**
  * The most JavaScript core may import as it starts, in bytes. Core's main
  * module exports each of its classes and handlers as a shell that loads
- * its code on first use (apps/core/src/index.ts, lazy-object.ts), so it
- * imports the shells alone: 6,067 bytes (December 2026, with Teammate),
+ * its code on first use (apps/core/src/index.ts, platform/lazy-object.ts), so
+ * it imports the shells alone: 6,067 bytes (December 2026, with Teammate),
  * against 6.9 MB when it imported every class and route. About 330 bytes
  * above that: room for two more shells, while a static import of any module
  * of core's own work, the smallest a few kilobytes, fails. Change it here,
@@ -56,7 +56,7 @@ export const startupSizeBudget = 6400;
  * frontend's files, its page or a file its build named, in bytes: what it
  * imports as it starts, and what its fetch handler imports
  * (`staticFileModules`). Core answers those without its routes
- * (apps/core/src/entry.ts, frontend.ts), so a new copy of core answers the
+ * (apps/core/src/entry.ts, http/frontend.ts), so a new copy of core answers the
  * hundred-odd files of a first load without first loading the code of
  * every route: 633,852 bytes (December 2026), against 5.2 MB when every
  * request imported the routes. About 65 KB above that: room for what
@@ -543,7 +543,7 @@ if (import.meta.main) {
       parts: staticFileModules(release, "core"),
       budget: staticFileSizeBudget,
       advice:
-        "What answers every request (apps/core/src/entry.ts, frontend.ts) imports only what the frontend's files need: import anything else in routes.ts, which loads for a request that needs it.",
+        "What answers every request (apps/core/src/entry.ts, http/frontend.ts) imports only what the frontend's files need: import anything else in routes.ts, which loads for a request that needs it.",
     },
     {
       what: "Core imports, to open a browser's connection",

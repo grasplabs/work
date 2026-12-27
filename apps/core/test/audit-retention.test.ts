@@ -9,8 +9,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import type { AuditLog } from "../src/audit-log.ts";
-import { auditLog } from "../src/audit-log.ts";
+import type { AuditLog } from "../src/audit/log.ts";
+import { auditLog } from "../src/audit/log.ts";
 import { allEvents, exportReader, verifyAll } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";

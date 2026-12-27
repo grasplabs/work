@@ -21,12 +21,12 @@ import { drizzle } from "drizzle-orm/d1";
 
 import type { Acting } from "../auth/identity.ts";
 import { eventSources, triggerResources } from "../db/core/schema.ts";
-import { errorResponse } from "../errors.ts";
 import {
   liveSource,
   sourceSecretKeyOf,
   sourceUnavailable,
 } from "../event-sources.ts";
+import { errorResponse } from "../http/errors.ts";
 import { startsPublished, triggersOnSource } from "../trigger-resources.ts";
 import { startOnce } from "./connector-triggers.ts";
 import type { Outcome, Taker } from "./connector-triggers.ts";

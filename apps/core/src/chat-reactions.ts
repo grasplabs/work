@@ -1,7 +1,7 @@
 import type { ChatRating } from "@grasp-os/shared/chat";
 import { z } from "zod";
 
-import { quotedPromptText } from "./prompt-text.ts";
+import { quotedPromptText } from "./models/prompt-text.ts";
 
 // What the model is told of the reactions a chat's person gave its answers
 // (`ChatsApi.rate`), with their next question: those given, changed or

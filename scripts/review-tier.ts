@@ -62,6 +62,9 @@ const securityPaths: readonly RegExp[] = [
   /^packages\/sandbox\/src\//u,
   // What each Worker binds, and at which addresses it answers.
   /^apps\/[^/]+\/(?:wrangler\.jsonc|cloudflare\.config\.ts)$/u,
+  // Core's folders that guard, whatever a file in them is called: the audit
+  // log's chain, and what an App or a workflow may use.
+  /^apps\/core\/src\/(?:audit|bindings)\//u,
   // Guards whose names don't say so: where App code and pages run and what
   // they reach, which App an address is, what only one person may read, and
   // which servers and company networks connect may reach.

@@ -15,7 +15,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { moduleCheckMs } from "../src/app-hosts.ts";
-import { appHost } from "../src/durable-objects.ts";
 import { packageFileKey, packageFilesVouchMs } from "../src/packages/files.ts";
 import {
   deletePreviewBuilds,
@@ -27,6 +26,7 @@ import {
   stageFrame,
 } from "../src/page-frame.ts";
 import type { ModuleGate } from "../src/page-frame.ts";
+import { appHost } from "../src/platform/durable-objects.ts";
 import { refreshOf, stagedPreview } from "../src/preview-build.ts";
 import { PreviewResults } from "../src/preview-results.ts";
 import { fileStatusOf, fileStatusRead } from "../src/release-in-force.ts";

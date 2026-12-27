@@ -969,7 +969,7 @@ export const auditOutbox = sqliteTable("audit_outbox", {
  * `refused` (not an event to the release that drained it, or over the size
  * cap) or `conflict` (the log holds its ID with other content, a bug or a
  * forgery). Kept as they were, for someone to look at; the chain records
- * each with an `audit.gap` naming its ID and reason (src/audit-outbox.ts in
+ * each with an `audit.gap` naming its ID and reason (src/audit/outbox.ts in
  * core). Nothing reads them.
  */
 export const auditOutboxRejected = sqliteTable(

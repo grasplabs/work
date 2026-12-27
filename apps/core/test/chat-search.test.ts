@@ -9,7 +9,7 @@ import { z } from "zod";
 import { ChatSearchIndex } from "../src/chat-search-index.ts";
 import { saidOf, snippetOf } from "../src/chat-search.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import { conversationIn, model, says, transcript } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";

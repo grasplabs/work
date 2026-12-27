@@ -11,7 +11,7 @@ import type { CodeSubject, WorkContext } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { signedCall, signedHomeCall, signedUngrantedCall } from "./bindings.ts";
-import { conversation } from "./durable-objects.ts";
+import { conversation } from "./platform/durable-objects.ts";
 import { requireHeldBinding } from "./resource-bindings.ts";
 
 // A person deciding a call that waits for them, from their own session:

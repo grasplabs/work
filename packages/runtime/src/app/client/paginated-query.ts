@@ -31,7 +31,7 @@ import type { ListPage, Pager } from "./pager.ts";
 //
 // - Records move between pages, so one shows twice or not at all: every
 //   page but the last ends at the cursor the next starts at, read by the
-//   store as a bound (core's store-queries.ts, `readPage`), so a page
+//   store as a bound (core's data-stores/queries.ts, `readPage`), so a page
 //   grows or shrinks as records move in and out of it, and the pages
 //   tile the query whatever changes. The last page is bounded by its
 //   size: a record moved past it shows once more is loaded.

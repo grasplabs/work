@@ -40,7 +40,7 @@ import { withinTime } from "@grasp-os/shared/deadline";
 import { z } from "zod";
 
 import type { Member } from "../auth/identity.ts";
-import { quotedPromptText } from "../prompt-text.ts";
+import { quotedPromptText } from "../models/prompt-text.ts";
 import { landed } from "./audited.ts";
 import { personReaderOf, readerMemberOf } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";

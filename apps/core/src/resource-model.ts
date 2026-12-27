@@ -9,7 +9,7 @@ import { modelErrors } from "@grasp-os/shared/models";
 import { z } from "zod";
 
 import type { ResourceContext } from "./function-host.ts";
-import { modelSettings, models, usableAnswerTokens } from "./models.ts";
+import { modelSettings, models, usableAnswerTokens } from "./models/models.ts";
 import type {
   BindingCaller,
   BindingRecord,
@@ -25,7 +25,7 @@ import { modelContractId } from "./resource-declarations.ts";
 // applies the organization's models, counts the call's spend (the
 // deployment's, the person's it acts for, the binding's, and for a
 // workflow run's call its workflow's and its run lineage's,
-// model-spend.ts), and audits it as metadata only. The declaration bounds
+// models/spend.ts), and audits it as metadata only. The declaration bounds
 // the answer's tokens. A request that asks for a value sends its
 // descriptor: the model is told its JSON Schema, asked once more when an
 // answer doesn't fit, and the function host checks the answer against

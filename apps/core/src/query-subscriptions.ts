@@ -33,26 +33,26 @@ import type { Commit, EvaluatedQuery } from "./app-functions.ts";
 import { usableApp } from "./apps.ts";
 import { admittedFrom, readCall } from "./call-admission.ts";
 import type { AdmittedCall } from "./call-admission.ts";
+import { storeToldSchema, storeWatchUrl } from "./data-stores/watches.ts";
 import { callDraftOn } from "./draft-runs.ts";
-import { appHost, inJurisdiction } from "./durable-objects.ts";
 import { checkDelivery, runKey } from "./page-delivery.ts";
 import type { FrameBuild, FrameRun } from "./page-delivery.ts";
-import type { SessionCheck } from "./session-check.ts";
-import { storeToldSchema, storeWatchUrl } from "./store-watches.ts";
-import { Subscription } from "./subscription.ts";
-import { followObject } from "./upstream.ts";
+import { appHost, inJurisdiction } from "./platform/durable-objects.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { Subscription } from "./rpc/subscription.ts";
+import { followObject } from "./rpc/upstream.ts";
 
 // Live queries (spec 11): what one page's connection to core (one browser
 // tab) follows of its Apps' public queries, kept fresh by core. A page
 // asks to follow a query (`watchQuery`); core reads it as the person and
 // pushes the result; the App's store tells core of every write that
-// changed a table the query read (store-watches.ts), and core reads it
+// changed a table the query read (data-stores/watches.ts), and core reads it
 // again and pushes the new result. The page never asks again, and no
 // App code subscribes or broadcasts.
 // A paginated list (`usePaginatedQuery`) follows each of its pages the
 // same way, as a query of its own: a page's request carries its cursor
 // and, once a page follows it, the cursor it ends at, so it keeps its
-// bounds as records move in and out (store-queries.ts, `readPage`), and
+// bounds as records move in and out (data-stores/queries.ts, `readPage`), and
 // a write re-reads and pushes only the pages whose answer changed.
 //
 // Who a connection reads for, and how, is its `LiveReads`: a page's are
@@ -117,7 +117,7 @@ import { followObject } from "./upstream.ts";
 //   that tightens a table's access mode or row rules is made current,
 //   for a workflow store too, which other people may read): no record is
 //   written, but applying the change moves the generation of every table
-//   whose rules changed (store-host.ts, `#applyIn`), so every query that
+//   whose rules changed (data-stores/host.ts, `#applyIn`), so every query that
 //   read one is read again, under the new rules, and drops the rows it no
 //   longer may see.
 // - A subscription outlives its session or the App's version: a session
@@ -133,9 +133,9 @@ import { followObject } from "./upstream.ts";
 //   hide): a read again whose result is the one shown, by the digest of
 //   its canonical JSON, under the same roles, pushes nothing (`#publish`).
 // - A snapshot can't be kept fresh: a query is watched over a socket to
-//   its store that hibernates with it (store-watches.ts), which core opens
-//   again whenever it closes (a reset, a deploy: upstream.ts), from what
-//   the query last read, so a write made meanwhile is told as it opens.
+//   its store that hibernates with it (data-stores/watches.ts), which core
+//   opens again whenever it closes (a reset, a deploy: rpc/upstream.ts), from
+//   what the query last read, so a write made meanwhile is told as it opens.
 //   When the store won't take the watch (discarded, at its bound) nothing
 //   more is pushed, and core lets go of the page's callbacks, which tells
 //   the page to follow again, from a fresh read, later.
@@ -160,13 +160,13 @@ import { followObject } from "./upstream.ts";
 //   as one, and at most `perPerson` subscriptions in all, every page
 //   counted; a person follows `perPerson` of one App's store, held by
 //   the store. So one list holds up to about `perPerson` pages, each kept
-//   near its size by splitting (store-queries.ts, `readPage`). Reads a write causes are charged to the person's
-//   `liveReads` budget of the App, held by the App's host across tabs;
-//   past it a read waits and gathers every change meanwhile; each page a
-//   paginated list follows is one live query, charged as one. A connection
-//   runs `concurrentReads` reads at once, the rest queued, each gathering
-//   its query's changes while it waits. A query is never read twice at
-//   once.
+//   near its size by splitting (data-stores/queries.ts, `readPage`). Reads a
+//   write causes are charged to the person's `liveReads` budget of the App,
+//   held by the App's host across tabs; past it a read waits and gathers every
+//   change meanwhile; each page a paginated list follows is one live query,
+//   charged as one. A connection runs `concurrentReads` reads at once, the rest
+//   queued, each gathering its query's changes while it waits. A query is never
+//   read twice at once.
 // - Memory: what waits to be pushed is at most one replacement per
 //   subscription and `unsentBytes` for the whole connection; past that,
 //   results in between are dropped, and the subscription gets the latest
@@ -423,8 +423,8 @@ interface Settling {
 
 /**
  * A query's watch in its store: a socket to the store's object
- * (store-watches.ts), held by `following` once open, which a socket opened
- * again opens from `readSet`, what the query last read.
+ * (data-stores/watches.ts), held by `following` once open, which a socket
+ * opened again opens from `readSet`, what the query last read.
  */
 interface StoreWatch {
   readonly storeId: StoreId;
@@ -460,7 +460,7 @@ interface Following {
  * How long a connection waits for its socket to an App's host to open
  * (again) before it gives up and lets go of the App's queries and
  * callbacks, which their pages follow again later: as long as the longest
- * pause between two tries to open it (upstream.ts), so a host that is
+ * pause between two tries to open it (rpc/upstream.ts), so a host that is
  * away for good never leaves a page waiting on it.
  */
 export const appFollowWaitMs = 15_000;
@@ -1343,8 +1343,8 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     }
     // Watched from what this read saw, its result pushed while the watch
     // opens: the store compares the read's generations with its own as it
-    // takes the watch (store-watches.ts), so a write that lands in between
-    // is told as it takes it, and the query read again (`#changed`).
+    // takes the watch (data-stores/watches.ts), so a write that lands in
+    // between is told as it takes it, and the query read again (`#changed`).
     const { reads } = evaluated;
     evaluation.seen = reads?.readSet;
     let watching = Promise.resolve(true);
@@ -1381,7 +1381,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
 
   /**
    * Whether `evaluation` is read again for a read writes tore. Writes
-   * landed while it read, each run of it (store-reader.ts): one writer's
+   * landed while it read, each run of it (data-stores/reader.ts): one writer's
    * writes one after another do that as surely as concurrent ones. Its
    * watch, if any, and what it pushed stay; it is read again once a
    * longer wait has passed (`#changed`), and let go of only once
@@ -1576,7 +1576,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
   }
 
   /**
-   * Watches what `evaluation` read in its store (store-watches.ts): keeps
+   * Watches what `evaluation` read in its store (data-stores/watches.ts): keeps
    * its socket when it read the same tables of the same store, from this
    * read should it open again, and opens one anew otherwise. A telling
    * reads the query again; a watch the store ends for good (discarded, or
@@ -1604,7 +1604,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       watch.tables === tables
     ) {
       // The socket stays: the store moves what it holds as read on with
-      // each telling (store-watches.ts), and a socket opened again opens
+      // each telling (data-stores/watches.ts), and a socket opened again opens
       // from this read.
       watch.readSet = readSet;
       return true;

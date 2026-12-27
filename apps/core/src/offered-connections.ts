@@ -15,7 +15,7 @@ import { isAdmin } from "@grasp-os/shared/roles";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { keepAuditEvent } from "./audit-outbox.ts";
+import { keepAuditEvent } from "./audit/outbox.ts";
 import { hiddenConnectors } from "./db/core/schema.ts";
 import { entryKey, hiddenAmong, hiddenEntries } from "./hidden-connectors.ts";
 

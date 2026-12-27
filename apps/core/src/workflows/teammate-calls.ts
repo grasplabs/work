@@ -11,7 +11,7 @@ import { z } from "zod";
 
 import { signInConfig } from "../auth/config.ts";
 import { memberOf } from "../auth/identity.ts";
-import { teammateObject } from "../durable-objects.ts";
+import { teammateObject } from "../platform/durable-objects.ts";
 import { requireTeammate } from "../teammate-access.ts";
 import { requireRunStands } from "./resource-authority.ts";
 import type { CallingRun } from "./resource-authority.ts";

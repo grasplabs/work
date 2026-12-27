@@ -56,8 +56,8 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import { deleteOutside, storageFull } from "./agent-conversation.ts";
-import { drainObjectOutbox } from "./audit-outbox.ts";
-import { doublingMs } from "./backoff.ts";
+import { ObjectOutbox } from "./audit/object-outbox.ts";
+import { drainObjectOutbox } from "./audit/outbox.ts";
 import { loneNotesPerDrain } from "./brain/handover-notes.ts";
 import { erasedHomeSources, repeatedChatRequestsAs } from "./brain/index.ts";
 import { turnNotedEvent } from "./brain/origins.ts";
@@ -93,31 +93,31 @@ import {
   deletedChats,
   keptEventPayloads,
 } from "./db/workspace/schema.ts";
+import type { AutoRefreshOutcome } from "./home-auto-refresh.ts";
+import { HomeStore } from "./home-store.ts";
+import { packagesDecidedNote } from "./packages/requests.ts";
+import { doublingMs } from "./platform/backoff.ts";
 import {
   callObject,
   chatSession,
   CoreObject,
   withOwnObject,
-} from "./durable-objects.ts";
-import type { AutoRefreshOutcome } from "./home-auto-refresh.ts";
-import { HomeStore } from "./home-store.ts";
-import { ObjectOutbox } from "./object-outbox.ts";
-import { packagesDecidedNote } from "./packages/requests.ts";
+} from "./platform/durable-objects.ts";
+import {
+  personalWorkspaceId,
+  personalWorkspacePrefix,
+  personOfWorkspace,
+} from "./platform/personal-workspace.ts";
+import { Routines } from "./routines.ts";
+import type { AskedRoutine } from "./routines.ts";
 import {
   acceptPersonSocket,
   endListFollows,
   listFollowed,
   pushList,
   recheckConnections,
-} from "./person-connections.ts";
-import {
-  personalWorkspaceId,
-  personalWorkspacePrefix,
-  personOfWorkspace,
-} from "./personal-workspace.ts";
-import { Routines } from "./routines.ts";
-import type { AskedRoutine } from "./routines.ts";
-import { watcherHandlers } from "./socket-watchers.ts";
+} from "./rpc/person-connections.ts";
+import { watcherHandlers } from "./rpc/socket-watchers.ts";
 
 export type Chat = typeof chats.$inferSelect;
 
@@ -3004,7 +3004,7 @@ export class Workspace extends CoreObject {
    * renamed, archived or deleted, asked in, answered, running or not,
    * read. Once a tick, however many changes it made, with those chats'
    * rows alone (`#changesOf`), the same to every follower
-   * (person-connections.ts `pushList`): the list is never read whole.
+   * (rpc/person-connections.ts `pushList`): the list is never read whole.
    */
   #listChanged(...changed: ChatId[]): void {
     if (!listFollowed(this.ctx)) {
@@ -3303,7 +3303,7 @@ export class Workspace extends CoreObject {
 
   /**
    * A connection of the person's opens its socket to their object, or a
-   * page follows their list of chats (person-connections.ts).
+   * page follows their list of chats (rpc/person-connections.ts).
    */
   override fetch(request: Request): Response {
     return acceptPersonSocket(
@@ -3316,7 +3316,7 @@ export class Workspace extends CoreObject {
 
   /**
    * The person's session or who they are may have changed (signed out,
-   * removed, a new role or team; identity-changes.ts): every connection of
+   * removed, a new role or team; rpc/identity-changes.ts): every connection of
    * theirs reads its session again now.
    */
   identityChanged(): void {

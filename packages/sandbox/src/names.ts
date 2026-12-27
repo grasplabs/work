@@ -1,7 +1,7 @@
 /**
  * Whom a session says it runs for, and what its process may be kept for: an
  * owner, its sub-owner, a platform program or an App release, each read
- * from the headers core sends (apps/core/src/sandbox-headers.ts) and
+ * from the headers core sends (apps/core/src/sandbox/headers.ts) and
  * refused where core couldn't have named it so.
  */
 import type { IncomingMessage } from "node:http";
@@ -10,7 +10,7 @@ import {
   sandboxProgramHeader,
   sandboxReleaseHeader,
   sandboxSubOwnerHeader,
-} from "../../../apps/core/src/sandbox-headers.ts";
+} from "../../../apps/core/src/sandbox/headers.ts";
 
 /** An owner as core names one: an App's ID, or `person:` and a person's. */
 export const ownerPattern = /^[A-Za-z0-9:_.-]{1,200}$/u;

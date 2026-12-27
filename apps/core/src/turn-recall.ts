@@ -25,9 +25,9 @@ import {
 } from "./brain/search.ts";
 import type { Reads } from "./brain/search.ts";
 import { questionText, withheldSummary } from "./chat-agent.ts";
-import type { CodeRunStatus } from "./code-run-statuses.ts";
-import { models } from "./models.ts";
-import type { AdmittedSession } from "./models.ts";
+import { models } from "./models/models.ts";
+import type { AdmittedSession } from "./models/models.ts";
+import type { CodeRunStatus } from "./platform/code-run-statuses.ts";
 import { describeRun } from "./run-result.ts";
 
 // One bounded analysis decides whether the latest request needs the
@@ -64,7 +64,7 @@ const handoverReserveMs = 500;
 
 /**
  * What the analysis is recorded as, in the audit log and its spend: a
- * Brain purpose (model-spend.ts `brainPurposePrefix`), so staff see what
+ * Brain purpose (models/spend.ts `brainPurposePrefix`), so staff see what
  * it spent in the Brain's report.
  */
 export const analysisPurpose = "brain.recall_analysis";

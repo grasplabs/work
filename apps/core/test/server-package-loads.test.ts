@@ -23,15 +23,15 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { inspected } from "../src/app-inspection.ts";
-import type { OpenStore } from "../src/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
+import { transformBatch } from "../src/migration-run.ts";
 import {
   lookAgainMs,
   packageLoadsAtOnce,
   packageRoomWaitMs,
   slotMs,
-} from "../src/load-slots.ts";
-import { transformBatch } from "../src/migration-run.ts";
+} from "../src/platform/load-slots.ts";
 import {
   coldReadHintsMax,
   releaseRunner,

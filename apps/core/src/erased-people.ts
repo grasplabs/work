@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { erasedSubjects, personErasures } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import { hmacKeyFrom } from "./derived-keys.ts";
+import { hmacKeyFrom } from "./platform/derived-keys.ts";
 
 // Who was erased (GRA-903, person-erasure.ts), by the email that was
 // theirs: their address is gone from `users`, so this is what keeps them

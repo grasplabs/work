@@ -11,7 +11,7 @@ import { signInConfig } from "../auth/config.ts";
 import { memberMayAct, organizationId } from "../auth/membership-sql.ts";
 import { personOf } from "../connection-person.ts";
 import { members, users } from "../db/core/schema.ts";
-import { inJurisdiction } from "../durable-objects.ts";
+import { inJurisdiction } from "../platform/durable-objects.ts";
 import { tenantOf } from "../provider-tenant.ts";
 import { connectOwnCard } from "./cards.tsx";
 import type { Conversation } from "./poster.ts";

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { withheldResponse, withheldResult } from "../src/agent.ts";
 import { addSource } from "../src/brain/index.ts";
 import type { SourceReaders } from "../src/brain/index.ts";
-import { chatTurnPurpose } from "../src/model-spend.ts";
+import { chatTurnPurpose } from "../src/models/spend.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
 import { newTeam } from "./admin-teams.ts";
 import {

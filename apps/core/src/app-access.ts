@@ -631,7 +631,7 @@ export const decidedFunctionRoles = async (
  * a member of the App with any role in it, a
  * builder with that role (what `appMembers` and `appBuilders` tables
  * require), and the IDs of the teams they are in now (what a table's
- * `team` row rules match, store-rules.ts: read here on every call, never
+ * `team` row rules match, data-stores/rules.ts: read here on every call, never
  * from the session, so a team left or joined counts from the next read or
  * commit). Refuses as `requireAppRole` does, `app.not_found` when they
  * have no role. For the function host, which asks again just before a

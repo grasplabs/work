@@ -54,7 +54,7 @@ import type {
   SourceRef,
   StorePlace,
 } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { memoriesAs as memoriesRpcAs } from "./brain-surfaces/memories-rpc.ts";
 import { textOf } from "./brain-surfaces/probe.ts";
 import { sourcesAs as sourcesRpcAs } from "./brain-surfaces/sources.ts";

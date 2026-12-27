@@ -63,7 +63,7 @@
  *   together never pass the pool's places. Between two calls of one key it
  *   keeps the program's own module state, as a warm isolate on Cloudflare
  *   does, which keeps nothing of an App's input (apps/core/src/
- *   platform-sandbox.ts, `programKey`).
+ *   sandbox/platform-sandbox.ts, `programKey`).
  * - An App's process carries something of one call into another App's,
  *   another kind's or another release's call. A top-level session may
  *   name the App release whose function it runs (`sandboxReleaseHeader`): core's
@@ -100,7 +100,8 @@
  *
  * Every answer meant for the App's code is a 200 with a well-formed body:
  * any other status (its own refusals, a proxy's 504) is the sandbox being
- * unavailable to core (apps/core/src/sandboxed.ts), never the App's fault.
+ * unavailable to core (apps/core/src/sandbox/sandboxed.ts), never the App's
+ * fault.
  *
  * It serves core's package builder too (packages/builder, core's
  * `PACKAGE_BUILDER`), on a socket of its own in the same directory
