@@ -16,6 +16,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { recallBudgetMax, vectorModelNameOf } from "../src/contract.ts";
+import { recallFrom } from "./recalls.ts";
 
 /** This test's store: one of its own. */
 const store = () => env.BRAIN_STORE.getByName("brain");
@@ -52,7 +53,7 @@ const addWithVector = async (text: string): Promise<void> => {
 
 /** Recalls `question` as the reader, whole, with `more`. */
 const recall = async (question: string, more: Partial<RecallRequest> = {}) =>
-  await store().recall({
+  await recallFrom(store(), {
     question,
     reader,
     budget: { tokens: recallBudgetMax },

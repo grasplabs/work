@@ -15,10 +15,9 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { cleanTeammateText } from "@grasp-os/shared/teammates";
 import type { z } from "zod";
 
-import { companyDayOf } from "./company-day.ts";
+import { companyDayOf, daysAround } from "./company-day.ts";
 import { teammateObject } from "./durable-objects.ts";
 import { companyEvidenceRead } from "./history-access.ts";
-import { daysAround } from "./home-brief.ts";
 import {
   requirePins,
   requireStanding,
@@ -122,7 +121,7 @@ export const rewriteDraft = async (
   if (
     reply.length > homeBriefLimits.maxReplyLength ||
     protectedParts(reply) !== protectedParts(body) ||
-    // A mail can ask for the playbook by way of the passage: it goes out from here no more than from the desk.
+    // A mail can ask for the playbook by way of the passage: it goes out from here no more than from the Soul.
     reveals(replacement, guidesOf(playbook))
   ) {
     throw homePreferencesErrors.create("home.rewrite_failed");
