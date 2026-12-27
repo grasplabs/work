@@ -63,12 +63,6 @@ import {
   answerableByNow,
   resourceDecisionPending,
 } from "./decisions/decisions.ts";
-import {
-  appSendHoldsSql,
-  appStartHoldsSql,
-  coreStartKey,
-  decidedAgain,
-} from "./workflow-starts.ts";
 import { aiWaitsOf } from "./workflows/ai-waits.ts";
 import { runEngine } from "./workflows/engine.ts";
 import {
@@ -85,6 +79,12 @@ import { admitRunEvent, unlessAccepted } from "./workflows/run-events.ts";
 import type { AdmittedEvent } from "./workflows/run-events.ts";
 import { runWaits, withRespond } from "./workflows/run-waits.ts";
 import { unended } from "./workflows/runs.ts";
+import {
+  appSendHoldsSql,
+  appStartHoldsSql,
+  coreStartKey,
+  decidedAgain,
+} from "./workflows/starts.ts";
 
 // What an App's page asks of the workflows its App binds, through each
 // generated workflow reference's ordinary functions (spec 10.4;
@@ -93,7 +93,7 @@ import { unended } from "./workflows/runs.ts";
 // `send`, answered here as a page's calls (`answerWorkflowMutation`), and
 // its queries `run` and `canStart`, read here as any of its queries is,
 // live or not (`readRun`, `mayStartNow`, through
-// workflow-reference-queries.ts). All of these are a person's page's
+// workflows/reference-queries.ts). All of these are a person's page's
 // alone (app-functions.ts, `callPageFunction`): an agent's, a
 // Code Mode run's or the App's own server code's call of them names no
 // function (`function.not_found`), and a preview's is its side effect (`app.preview_side_effect`). Threat
@@ -121,7 +121,7 @@ import { unended } from "./workflows/runs.ts";
 //   App's active binding still names the sealed workflow, whose live
 //   version it starts; a run is seen only while it does. A version whose
 //   contract differs from what an App binding it declares never goes live
-//   (workflow-publish.ts).
+//   (workflows/publish.ts).
 // - Another person's run, or another App's: a run is seen only when its
 //   start receipt says this App started it for the caller, and it acts for
 //   them, of the sealed workflow, started by an App version that

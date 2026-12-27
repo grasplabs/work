@@ -33,7 +33,7 @@ import {
   workspace,
 } from "../src/platform/durable-objects.ts";
 import { personOfWorkspace } from "../src/platform/personal-workspace.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   activeTurnIn,
   chatObjectOf,

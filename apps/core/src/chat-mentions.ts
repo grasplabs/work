@@ -22,7 +22,7 @@ import { entryKey } from "./connections/hidden-connectors.ts";
 import { catalogListing } from "./connections/offered.ts";
 import { members, users } from "./db/core/schema.ts";
 import { chatSkills } from "./skills/rpc.ts";
-import { requireWorkflowRole } from "./workflow-resources.ts";
+import { requireWorkflowRole } from "./workflows/resources.ts";
 
 // What a question mentions (`ChatQuestion.mentions`): what the person
 // picked with `/` or `@` as they wrote it, by ID, found here by name for the
@@ -42,7 +42,7 @@ import { requireWorkflowRole } from "./workflow-resources.ts";
 //   IDs alone; every name in the note is core's.
 // - A mention says more of a member than the person sees: their name and
 //   ID, which whoever shares or starts a workflow picks people by
-//   (workflow-members.ts `candidates`); their role and teams only for the
+//   (workflows/members.ts `candidates`); their role and teams only for the
 //   organization's admins, whose member list shows those.
 
 /** A current member of the organization, by name, or `member.not_found`. */

@@ -40,7 +40,6 @@ import {
 } from "../audit/outbox.ts";
 import { triggerResources } from "../db/core/schema.ts";
 import { mailInbox } from "../platform/mail.ts";
-import { startsPublished } from "../trigger-resources.ts";
 import {
   authenticationOf,
   domainOf,
@@ -69,6 +68,7 @@ import {
 import type { RunInbox } from "./run-inboxes.ts";
 import { jsonBytes, maxInputBytes } from "./runs.ts";
 import type { StartFiles } from "./start-files.ts";
+import { startsPublished } from "./trigger-resources.ts";
 
 // Mail to independent workflows' email triggers (trigger-resources.ts).
 // The organization receives mail at one inbox (`mailInbox`), and each
@@ -175,7 +175,7 @@ import type { StartFiles } from "./start-files.ts";
 //   carries itself. A run with no sender whose workflow takes its sender
 //   as an email address refuses to start, audited.
 // - A trigger acting on authority it lost: each message is a start as any
-//   trigger's (workflow-starts.ts), acting for its creator, read again as
+//   trigger's (starts.ts), acting for its creator, read again as
 //   it is admitted: the trigger live and enabled, its creator still with
 //   a role, its own `start` grant active. A refusal for good is audited
 //   (`workflow.email.refused`) and the message dropped, never bounced. A

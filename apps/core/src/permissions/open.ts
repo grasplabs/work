@@ -11,8 +11,11 @@ import type { Member } from "../auth/identity.ts";
 import { connectionOwnersOf } from "../connections/owners.ts";
 import { workflowResources } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { managedTriggers, triggerSummaries } from "../trigger-resources.ts";
-import { workflowRoles } from "../workflow-resources.ts";
+import { workflowRoles } from "../workflows/resources.ts";
+import {
+  managedTriggers,
+  triggerSummaries,
+} from "../workflows/trigger-resources.ts";
 import { listPermissions } from "./permissions.ts";
 
 // The permissions a person may see: the one filter every reader of them

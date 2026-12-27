@@ -38,8 +38,8 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { errorResponse } from "../http/errors.ts";
-import { requireWorkflowRole } from "../workflow-resources.ts";
 import { runEvidenceHolds } from "./resource-reads.ts";
+import { requireWorkflowRole } from "./resources.ts";
 import { detailsRemoved } from "./retention.ts";
 
 // Downloading a run's finished files from its run sheet (GRA-1306). A

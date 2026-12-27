@@ -10,7 +10,7 @@ import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
-} from "../src/workflow-members.ts";
+} from "../src/workflows/members.ts";
 import {
   answersOf,
   embeddedThrough,

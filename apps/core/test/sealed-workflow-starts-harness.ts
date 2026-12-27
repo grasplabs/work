@@ -12,8 +12,8 @@ import {
   requestPermission,
 } from "../src/permissions/permissions.ts";
 import { requireResourceRole } from "../src/permissions/resources.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { activeBinding } from "./apps.ts";

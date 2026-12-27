@@ -50,28 +50,14 @@ import {
   releaseSealQuietly,
   sealReferencedSql,
 } from "../sealed-artifacts.ts";
-import {
-  loadCandidateBuild,
-  releaseBuild,
-  storeBuild,
-} from "../workflow-builds.ts";
-import { draftText } from "../workflow-editor.ts";
-import { workflowManifestFormat } from "../workflow-manifests.ts";
-import { candidateParams } from "../workflow-params.ts";
-import { liveWorkflow, requireWorkflowRole } from "../workflow-resources.ts";
-import { sourceAudienceHolds } from "../workflow-source-access.ts";
-import {
-  acceptedInput,
-  writersAdmitted,
-  writersHeldSql,
-} from "../workflow-starts.ts";
-import { readableStateOf } from "../workflow-state.ts";
-import { candidateBuildOf } from "../workflow-versions.ts";
-import type { CandidateBuild } from "../workflow-versions.ts";
+import { loadCandidateBuild, releaseBuild, storeBuild } from "./builds.ts";
 import { candidateAnswers } from "./candidate-answers.ts";
+import { draftText } from "./editor.ts";
 import { runEngine, tellRunFollowersOf } from "./engine.ts";
 import type { PinnedCandidateRun } from "./engine.ts";
 import { modelCallLimitOf } from "./host.ts";
+import { workflowManifestFormat } from "./manifests.ts";
+import { candidateParams } from "./params.ts";
 import { endedRunResultWithheld } from "./resource-reads.ts";
 import { tracedSteps } from "./resource-run-trace.ts";
 import {
@@ -80,10 +66,16 @@ import {
   runActivation,
 } from "./resource-runs.ts";
 import type { HostedActivation, ResourceRunMemory } from "./resource-runs.ts";
+import { liveWorkflow, requireWorkflowRole } from "./resources.ts";
 import type { RunStep } from "./run-kind.ts";
 import type { EngineStatus } from "./runs.ts";
 import type { HostedResourceRun } from "./sealed-run.ts";
+import { sourceAudienceHolds } from "./source-access.ts";
+import { acceptedInput, writersAdmitted, writersHeldSql } from "./starts.ts";
 import { snapshotFrom, snapshotOf, snapshotStored } from "./state-snapshots.ts";
+import { readableStateOf } from "./state.ts";
+import { candidateBuildOf } from "./versions.ts";
+import type { CandidateBuild } from "./versions.ts";
 
 // Test runs of a workflow's draft, never published (GRA-815,
 // spec 13.10 and 22.7): a builder runs the exact revision they checked,
@@ -371,7 +363,7 @@ export const startCandidateRun = async (
   const inputText = acceptedInput(JSON.stringify(built.contract.args), given);
   const paramsText = candidateParams(built.contract, params);
   // What the workflow keeps between its runs that its builder may read
-  // (workflow-state.ts `readableStateOf`), read once and frozen with the
+  // (state.ts `readableStateOf`), read once and frozen with the
   // row, as a start's receipt freezes it: the test reads it, and writes
   // nothing back (sealed-run.ts, `stepRecording`). The runs that set its
   // keys are recorded as a start records them (`writersAdmitted`), so what

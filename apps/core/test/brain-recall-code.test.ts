@@ -59,17 +59,17 @@ import {
   revokePermission,
 } from "../src/permissions/permissions.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
 import {
   candidateRunFor,
   startCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import {
   chatOf,
   codeResults,

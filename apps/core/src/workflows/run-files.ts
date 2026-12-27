@@ -72,7 +72,7 @@ import type { Slot } from "../platform/load-slots.ts";
 //   there does. A file's ID is a random UUID; holding one grants nothing
 //   outside its run. What a file is (its name, type and size) is listed
 //   only to whom its run's results are shown: the person it acted for,
-//   and admins (workflow-own.ts). A run's files permissions all reach
+//   and admins (own.ts). A run's files permissions all reach
 //   all of its files: the permission says that the workflow works on its
 //   runs' files, and the run, never the alias, is what scopes them.
 // - Data leaving through a file: it has no way out but the run's own

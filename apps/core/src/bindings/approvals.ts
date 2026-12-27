@@ -48,9 +48,7 @@ import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
 import { tellKept } from "../permissions/access-revocations.ts";
 import { dropHeldFor } from "../permissions/permissions.ts";
 import { reachWidened } from "../permissions/reach-widened.ts";
-import type { PinnedBinding } from "../workflow-definition-checks.ts";
-import { nextGeneration, requireWorkflowRole } from "../workflow-resources.ts";
-import { versionBindingsOf } from "../workflow-versions.ts";
+import type { PinnedBinding } from "../workflows/definition-checks.ts";
 import { eventListenSchema } from "../workflows/event-waits.ts";
 import type { EventListen } from "../workflows/event-waits.ts";
 import {
@@ -58,6 +56,8 @@ import {
   deletedPayloadsGone,
   unusedKeptDeleted,
 } from "../workflows/kept-events.ts";
+import { nextGeneration, requireWorkflowRole } from "../workflows/resources.ts";
+import { versionBindingsOf } from "../workflows/versions.ts";
 import { targetKindOf, unchecked } from "./resource-adapter.ts";
 import { declarationHash, declaredContract } from "./resource-declarations.ts";
 import {

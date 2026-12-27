@@ -515,7 +515,7 @@ const refuseRequest = (issue: string): never => {
  * Moves workflow `id`'s policy generation on, for the batch of a grant or
  * revocation on it, only when `landed` says the batch changed it: who may
  * start or follow it changed, so a start decided before is refused
- * (workflow-starts.ts). One that changed nothing refuses nothing.
+ * (workflows/starts.ts). One that changed nothing refuses nothing.
  */
 const workflowGenerationMoved = (
   db: ReturnType<typeof drizzle>,
@@ -789,7 +789,7 @@ export const revokedWhere = (
 /**
  * The statements revoking, for `by`, every permission that isn't revoked
  * yet of the triggers `triggers` finds (SQL rows of their IDs), for the
- * batch that deletes them (triggers-deleted.ts), each audited
+ * batch that deletes them (workflows/triggers-deleted.ts), each audited
  * (`revokedWhere`).
  */
 export const revokedWith = (
@@ -1148,8 +1148,8 @@ export const workflowStartRequests = (
 
 /**
  * The requests of trigger `trigger`, made by `by` as they create it
- * (trigger-resources.ts): to start workflow `workflowId`, the one it pins,
- * and, for a connector trigger, to hear its event on its connection
+ * (workflows/trigger-resources.ts): to start workflow `workflowId`, the one it
+ * pins, and, for a connector trigger, to hear its event on its connection
  * (`events`: its connection and its event's read action, as it keeps
  * it). The rows and their audit
  * entries, for the batch that creates the trigger, so no trigger is left
@@ -1330,7 +1330,7 @@ export const grantPermission = async (
       storedEvent(event.id)
     ),
     // Who may start or follow a workflow changed: starts decided before
-    // are refused (workflow-starts.ts).
+    // are refused (workflows/starts.ts).
     ...(found.objectType === "workflow"
       ? [workflowGenerationMoved(db, found.objectId, storedEvent(event.id))]
       : []),

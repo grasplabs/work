@@ -8,7 +8,7 @@ import {
 // A draft's workflow/1 document as the canvas reads it: its steps, its lists
 // of steps and its expressions.
 //
-// It is walked as core walks it (workflow-steps.ts): by own keys and array
+// It is walked as core walks it (workflows/steps.ts): by own keys and array
 // indexes only, so no pointer token reaches a prototype; a list a step may
 // hold but doesn't yet (an `if`'s first `else` step) is created. Every
 // top-level key the text holds is kept, in its order. A step's ID never

@@ -75,7 +75,7 @@ import { takesStartFiles } from "./workflows/start-files.ts";
 // from whoever wrote it; its data model; and a change of its definition
 // by the person themselves, as a chat's agent's definition tools make
 // one. Each checks the person builds the App. Whether the draft passes
-// its checks is every kind's (publish.ts, `check`).
+// its checks is every kind's (versions/publish.ts, `check`).
 //
 // What publishing an App's draft changes (`reviewDraft`) is worked out
 // from the draft and the App as they are now, never taken from whoever

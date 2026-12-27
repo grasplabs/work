@@ -41,16 +41,16 @@ import {
   workflowResources,
 } from "../src/db/core/schema.ts";
 import {
+  deleteWorkflowResource,
+  releaseWorkflowName,
+} from "../src/workflows/deletion.ts";
+import {
   createEventSource,
   deleteEventSource,
   revokeSourceSecret,
   rotateSourceSecret,
-} from "../src/event-sources.ts";
-import {
-  deleteWorkflowResource,
-  releaseWorkflowName,
-} from "../src/workflow-deletion.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/workflows/event-sources.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sendTestEvent } from "../src/workflows/source-events.ts";
 import { testApp } from "./app-definitions.ts";
 import { appConnection } from "./mail-connection.ts";

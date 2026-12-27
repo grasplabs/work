@@ -14,7 +14,7 @@ import {
   publishedDecision,
   resourceDecisionPending,
 } from "../decisions/decisions.ts";
-import { loadWorkflowBuild } from "../workflow-builds.ts";
+import { loadWorkflowBuild } from "./builds.ts";
 import { runObjectOf } from "./engine.ts";
 import { sealedStepOf } from "./sealed-steps.ts";
 import type { SealedSteps } from "./sealed-steps.ts";
@@ -353,7 +353,7 @@ const sealedTasks = async (
       })
     );
   } catch (error) {
-    // Logged where it loads (workflow-builds.ts): its waits name no task.
+    // Logged where it loads (builds.ts): its waits name no task.
     log.error("workflow.waits_build_unreadable", {
       workflowId: run.workflowId,
       version: run.version,

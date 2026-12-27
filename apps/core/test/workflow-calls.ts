@@ -22,12 +22,12 @@ import {
   requestPermission,
 } from "../src/permissions/permissions.ts";
 import { requireResourceRole } from "../src/permissions/resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
-import { workflowVersions } from "../src/workflow-versions.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { workflowVersions } from "../src/workflows/versions.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { appConnection } from "./mail-connection.ts";

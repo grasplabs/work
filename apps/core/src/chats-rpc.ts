@@ -102,7 +102,7 @@ import { refuse, rightsOf } from "./teammates/access.ts";
 import {
   createWorkflowResource,
   requireWorkflowRole,
-} from "./workflow-resources.ts";
+} from "./workflows/resources.ts";
 
 /** The page's key for a request it may repeat (`ChatQuestion.key`). */
 const requestKeySchema = z.uuid();

@@ -509,7 +509,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   "core.workflow_ai_waits": noPerson,
   // A key may hold what its run read of a person's card: read only while
-  // what that run read holds (workflow-state.ts, GRA-1996), so withheld
+  // what that run read holds (workflows/state.ts, GRA-1996), so withheld
   // for good once their erasure took it.
   "core.workflow_state": {
     company:

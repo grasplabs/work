@@ -12,8 +12,8 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { resourceDecisionPending } from "../decisions/decisions.ts";
-import { listWorkflowResources } from "../workflow-resources.ts";
 import type { RunRow } from "./resource-runs.ts";
+import { listWorkflowResources } from "./resources.ts";
 
 // The one view of runs the Workflows page, its Runs tab, its activity and
 // Today read: the runs of independent

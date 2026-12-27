@@ -3,20 +3,20 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   workflowStartForm,
   workflowStartPeople,
-} from "../src/workflow-start-form.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+} from "../src/workflows/start-form.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { person } from "./sealed-apps.ts";
 import { auditedDuring, outcome, unique } from "./sign-in.ts";
 import { publishDefinition, republish } from "./workflow-publishing.ts";
 
 // Starting an independent workflow by hand from its page (GRA-1305): what
-// the page reads to start one (src/workflow-start-form.ts), and that the
+// the page reads to start one (src/workflows/start-form.ts), and that the
 // start it then makes goes through for those, and only those, who may
 // start the workflow. From the ways it can fail: someone with no role
 // learning of the workflow or starting it; a form for a version other

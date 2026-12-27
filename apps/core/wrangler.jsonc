@@ -158,7 +158,7 @@
       // (src/app-preview.ts).
       { "name": "APP_PREVIEWS", "class_name": "AppPreview" },
       // One object per workflow's draft, named by its subject: the draft
-      // and the pages that follow it (src/draft-watch.ts).
+      // and the pages that follow it (src/workflows/draft-object.ts).
       { "name": "DRAFT_WATCHES", "class_name": "DraftWatch" },
       { "name": "TEAMMATES", "class_name": "Teammate" },
       // One object per client connector's draft, named by its subject: the

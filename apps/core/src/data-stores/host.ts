@@ -110,7 +110,6 @@ import {
   store,
   tables,
 } from "../db/data-store/schema.ts";
-import { liveRuns } from "../live-runs.ts";
 import {
   assertTimeout,
   attemptsExhausted,
@@ -126,6 +125,7 @@ import type {
   DrainOptions,
   OutboxConsumers,
 } from "../platform/outbox-delivery.ts";
+import { liveRuns } from "../workflows/live-runs.ts";
 import {
   historyDueAt,
   admittedHistoryOf,

@@ -11,7 +11,7 @@ import {
 } from "../app-blueprints.ts";
 import { installShippedSkills } from "../brain/skill-selection.ts";
 import { CoreObject } from "../platform/durable-objects.ts";
-import { ensureReleaseContract } from "../workflow-catalog.ts";
+import { ensureReleaseContract } from "../workflows/catalog.ts";
 import { fingerprintOf, thisRelease } from "./start.ts";
 import type { ReleaseFingerprint } from "./start.ts";
 

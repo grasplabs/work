@@ -118,12 +118,12 @@ import {
   releaseDefinitionOf,
   storedDefinition,
   versionColumns,
-} from "./versions.ts";
+} from "./versions/versions.ts";
 import type {
   AppVersionRow,
   StoredDefinition,
   VersionRow,
-} from "./versions.ts";
+} from "./versions/versions.ts";
 
 // The App registry and each App's code. The registry and the versions are
 // rows in the core database. A version is its code and its definition. Its
@@ -170,7 +170,7 @@ import type {
 // - The App's draft and a version made live meanwhile both change the
 //   definition: the draft keeps its own copy (drafts.ts), and is
 //   published only over the version it is based on while that is live
-//   (publish.ts, `publish`), else refused as a conflict.
+//   (versions/publish.ts, `publish`), else refused as a conflict.
 
 /** An App's row as it is read: with its live version's label (`appColumns`). */
 export type AppRow = typeof apps.$inferSelect & { liveLabel: string | null };
@@ -582,7 +582,7 @@ export const versionTree = async (
  * Version `version` of App `app` as a draft and the commit of it build on
  * it (its base, its parent, the version live): its row, and its
  * definition (`readAppVersion`), none for one an earlier Grasp stored
- * (versions.ts, `version.outdated`). Such a version's draft starts its
+ * (versions/versions.ts, `version.outdated`). Such a version's draft starts its
  * definition anew, as an App's first draft does, and publishing it
  * replaces the version: nothing else would let its builders go on.
  */
@@ -620,7 +620,7 @@ export const definitionToBuildOn = async (
 /**
  * The stable IDs `release`'s schema is applied by (app-definition.ts,
  * `schemaIdsOf`): its version's definition's, only while that is the
- * definition the release was sealed with (versions.ts
+ * definition the release was sealed with (versions/versions.ts
  * `releaseDefinitionOf`).
  */
 export const releaseIdsOf = async (
@@ -1197,7 +1197,7 @@ export interface DraftCommit {
   /**
    * Whether it may be `parent` again, the same files and definition: a
    * version live in a format this release doesn't read, sealed again
-   * (publish.ts `PublishSteps.outdated`).
+   * (versions/publish.ts `PublishSteps.outdated`).
    */
   again: boolean;
 }
@@ -1870,8 +1870,8 @@ export const activateVersion = async (
 };
 
 /**
- * An App as drafts and versions see it (drafts.ts, publish.ts): its draft,
- * kept in its own object (app-drafted.ts), written by its builders while
+ * An App as drafts and versions see it (drafts.ts, versions/publish.ts): its
+ * draft, kept in its own object (app-drafted.ts), written by its builders while
  * it isn't archived. How it is published is app-publish.ts' `appSteps`.
  */
 export const appKind: DraftKind = {

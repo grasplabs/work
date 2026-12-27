@@ -12,10 +12,10 @@ import {
   grantPermission,
   requestPermission,
 } from "../src/permissions/permissions.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import {

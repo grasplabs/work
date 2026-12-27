@@ -23,7 +23,7 @@ import { finished, sleeping, woken } from "./runs.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
-// The actions a builder adds to a workflow (workflow-actions.ts). First the
+// The actions a builder adds to a workflow (workflows/actions.ts). First the
 // ways it can go wrong: someone who doesn't build, or another person,
 // learning what an account offers; an app or a tool an admin closed still
 // offered, or prepared by its name; a pattern a server wrote reaching

@@ -26,7 +26,6 @@ import { z } from "zod";
 
 import worker from "../src/index.ts";
 import { revokePermission } from "../src/permissions/permissions.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
 import {
   deleteExpiredEmail,
   stagedAttachmentKey,
@@ -34,6 +33,7 @@ import {
 import { stampedMail } from "../src/workflows/mail-stamps.ts";
 import { resultOf, runOf } from "../src/workflows/resource-runs.ts";
 import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import { allEvents } from "./audit-events.ts";
 import {
   addedSince,

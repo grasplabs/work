@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { approveBinding } from "../src/bindings/approvals.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import {
   projectResourceRun,

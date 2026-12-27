@@ -16,10 +16,10 @@ import {
   SessionRpc,
 } from "../src/session-rpc.ts";
 import type { SessionArea, SessionAreaName } from "../src/session-rpc.ts";
-import { workflowDraft } from "../src/workflow-editor.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
 import { startCandidateRun } from "../src/workflows/candidate-runs.ts";
+import { workflowDraft } from "../src/workflows/editor.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { release } from "./apps.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { mockSessionIdp, openedApp } from "./page-client.ts";

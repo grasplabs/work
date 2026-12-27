@@ -11,7 +11,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { loadRelease } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { findApp, releaseFunctionsOf } from "./apps.ts";
-import { readAppVersion } from "./versions.ts";
+import { readAppVersion } from "./versions/versions.ts";
 
 // The workflows bound to an App's functions (GRA-1663): each an
 // independent workflow's grant on one function, active or asked for

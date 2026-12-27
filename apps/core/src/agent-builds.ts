@@ -118,8 +118,8 @@ import { requireWorkContext } from "./work-contexts.ts";
 // sealed into a draft release, on the preview's one store of test data,
 // never the App's live data (draft-runs.ts). Tests run in isolates with an empty
 // env: nothing they do leaves them. The agent never publishes: a builder
-// of the App does, in Grasp, as themselves (publish.ts, `publish`), and what
-// the App asks for waits for an admin to grant it.
+// of the App does, in Grasp, as themselves (versions/publish.ts, `publish`),
+// and what the App asks for waits for an admin to grant it.
 //
 // The repair loop is the agent loop itself: a write answers with what
 // doesn't compile, the turn's check with what else fails, and the agent

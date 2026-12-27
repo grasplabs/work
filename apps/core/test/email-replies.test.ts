@@ -12,13 +12,13 @@ import {
   emailReplyType,
   releaseContracts,
 } from "../src/builtins/release-contracts.ts";
-import { ensureReleaseContract } from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
 import { trustedAuthservId } from "../src/workflows/authentication-results.ts";
+import { ensureReleaseContract } from "../src/workflows/catalog.ts";
 import { frozenBindingsOf } from "../src/workflows/resource-authority.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { inboxesAdmitted, inboxOf } from "../src/workflows/run-inboxes.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { allEvents } from "./audit-events.ts";
 import { arcSet, deliver } from "./email-triggers.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";

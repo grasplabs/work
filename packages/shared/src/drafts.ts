@@ -10,7 +10,7 @@ import type { WorkflowResourceVersion } from "./workflow-resources.ts";
 // write lands over the revision it read, so a stale one is refused
 // (`draft.conflict`) and rereads; each agent turn and each person's edit
 // keeps a checkpoint to step back to. Only a person publishes a draft as
-// the subject's next version (core's publish.ts); a version is rolled
+// the subject's next version (core's versions/publish.ts); a version is rolled
 // back to the same way. A workflow's draft is its definition alone, as
 // an App's definition is beside its files.
 

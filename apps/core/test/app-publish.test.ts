@@ -11,8 +11,8 @@ import { addMember, removeMember } from "../src/app-members.ts";
 import { loadRelease, sealRelease } from "../src/app-releases.ts";
 import { activateVersion, appKind, findApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { publish, restoreVersion } from "../src/publish.ts";
 import { revokeRelease } from "../src/release-retention.ts";
+import { publish, restoreVersion } from "../src/versions/publish.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import {

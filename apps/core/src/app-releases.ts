@@ -130,7 +130,7 @@ import {
 } from "./sealed-artifacts.ts";
 import { packageFilesReader, readsAtOnce } from "./server-packages.ts";
 import type { PackageReader, ServerPackage } from "./server-packages.ts";
-import { readAppVersion, storedDefinition } from "./versions.ts";
+import { readAppVersion, storedDefinition } from "./versions/versions.ts";
 
 // Sealing an App's release (spec 8, 16): turning one version of an App of
 // spec 8's layout into an immutable manifest and the content-addressed

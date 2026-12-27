@@ -5,7 +5,7 @@ import { pageLimits } from "@grasp-os/shared/pages";
 // grows as records move into it. Past a bound, its answer says where to
 // split it (`splitCursor`), and the list follows its two halves instead.
 // The store's pages (queries.ts, `readPage`) and the workflow
-// queries' (workflow-reference-queries.ts) are cut by the same rule.
+// queries' (workflows/reference-queries.ts) are cut by the same rule.
 //
 // What a `splitCursor` means, whichever rule set it: the answer holds
 // every record of the page up to that place, and may hold those after

@@ -14,21 +14,21 @@ import {
   revokePermission,
 } from "../src/permissions/permissions.ts";
 import { requireResourceRole } from "../src/permissions/resources.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import {
+  resourceRunFor,
+  terminateResourceRun,
+} from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import {
   createTriggerResource,
   deleteTriggerResource,
   listWorkflowTriggers,
   setTriggerEnabled,
-} from "../src/trigger-resources.ts";
-import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
-import {
-  resourceRunFor,
-  terminateResourceRun,
-} from "../src/workflows/resource-runs.ts";
-import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
+} from "../src/workflows/trigger-resources.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";

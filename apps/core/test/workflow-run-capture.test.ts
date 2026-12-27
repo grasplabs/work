@@ -18,10 +18,10 @@ import {
   sharedReadHashOf,
 } from "../src/connections/captures/key.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import { allEvents } from "./audit-events.ts";
 import { racingDb } from "./d1-faults.ts";
 import { gmailConnection, gmailMessage } from "./gmail-mailbox.ts";

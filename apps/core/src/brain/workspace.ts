@@ -24,7 +24,7 @@ import { kickoffSaid } from "../onboarding/kickoff-company.ts";
 import type { CompanyKickoff } from "../onboarding/kickoff-company.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
 import { organizationName } from "../organization/company-name.ts";
-import { listWorkflowResources } from "../workflow-resources.ts";
+import { listWorkflowResources } from "../workflows/resources.ts";
 import {
   countedConversations,
   namedSources,

@@ -24,7 +24,7 @@ import {
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "../src/db/core/schema.ts";
-import { readAppVersion } from "../src/versions.ts";
+import { readAppVersion } from "../src/versions/versions.ts";
 import { appOf, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { appFiles, approved, chart, mathsOf } from "./app-packages-harness.ts";

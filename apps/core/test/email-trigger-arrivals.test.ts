@@ -2,9 +2,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { revokePermission } from "../src/permissions/permissions.ts";
-import { triggerArrivals } from "../src/trigger-resources.ts";
 import { sweepConnectorTriggerHolds } from "../src/workflows/connector-triggers.ts";
 import { emailKeyPrefix } from "../src/workflows/email-addresses.ts";
+import { triggerArrivals } from "../src/workflows/trigger-resources.ts";
 import {
   deliver,
   emailTriggerFor,
@@ -16,8 +16,8 @@ import { testInbox } from "./sign-in-config.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
 // What became of an email trigger's latest messages
-// (trigger-resources.ts `triggerArrivals`), from the ways it can fail:
-// read by someone who doesn't build the workflow, an owner who no longer
+// (workflows/trigger-resources.ts `triggerArrivals`), from the ways it can
+// fail: read by someone who doesn't build the workflow, an owner who no longer
 // does included; telling who wrote, what they wrote or which run it
 // started; another trigger's messages; one message shown twice; and a
 // refusal told for another reason than its own.

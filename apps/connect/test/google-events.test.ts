@@ -737,7 +737,7 @@ describe("Google Workspace connector events", () => {
         ["google.file.created", "unprimed", failedLimit + 1, 60 * 60_000],
       ],
       // Each one not switched on says so, for the inbox to say what to
-      // do (core's connector-source-notices.ts).
+      // do (core's workflows/connector-source-notices.ts).
       recorded: [
         ["connection.events.failed", "google.file.created", 403, true],
         ["connection.events.failed", "google.file.created", 403, true],
@@ -826,7 +826,7 @@ describe("Google Workspace connector events", () => {
         ["google.file.created", "unprimed", failedLimit + 1, 60 * 60_000],
       ],
       // Each says the company's own settings blocked it, for the inbox to
-      // say whom to ask (core's connector-source-notices.ts).
+      // say whom to ask (core's workflows/connector-source-notices.ts).
       recorded: [
         ["connection.events.failed", "google.file.created", 403, true],
         ["connection.events.failed", "google.file.created", 403, true],

@@ -139,7 +139,7 @@ const typeRules: readonly {
   // was disconnected (`disconnected`, with their `count`); and one event
   // core refused (`invalid`) or that ran out of deliveries (`attempts`).
   { action: "connection.events.dropped", type: "action" },
-  // Event sources (core's src/event-sources.ts): an admin reading the
+  // Event sources (core's src/workflows/event-sources.ts): an admin reading the
   // payload of a delivery one kept and sending one a test event (core's
   // src/workflows/source-deliveries.ts), then creating one, rotating or
   // revoking its secret, and deleting it.
@@ -476,7 +476,7 @@ const typeRules: readonly {
   { action: "dependency.revoked", type: "decision" },
   // Someone with a role in a workflow reading the organization's people
   // and teams, to name one in its start form (core's
-  // src/workflow-start-form.ts): how many it answered, never whom.
+  // src/workflows/start-form.ts): how many it answered, never whom.
   { action: "workflow.people.read", type: "read" },
   // An attachment of a message an independent workflow's email trigger
   // received, copied into the run it started as a file of the run.
@@ -494,10 +494,10 @@ const typeRules: readonly {
   { action: "workflow.wake.repaired", type: "action" },
   { action: "workflow.step", type: "action" },
   // What a workflow keeps between its runs: a step writing it, a builder
-  // resetting it (core's src/workflow-state.ts).
+  // resetting it (core's src/workflows/state.ts).
   { action: "workflow.state", type: "action" },
-  // An independent workflow's own settings (core's workflow-resources.ts,
-  // workflow-deletion.ts, workflow-params.ts, workflow-pause.ts): made,
+  // An independent workflow's own settings (core's workflows/resources.ts,
+  // workflows/deletion.ts, workflows/params.ts, workflows/pause.ts): made,
   // named, described, who may ask for it, its parameters, paused or resumed,
   // its name released, its contract published, and deleted, or refused one
   // of those.
@@ -522,7 +522,7 @@ const typeRules: readonly {
   // ran (core's workflows/sealed-run.ts).
   { action: "workflow.call.checked", type: "permission" },
   // A run's start held for a person's word, admitted, refused or withdrawn,
-  // and that person confirming or declining it (core's workflow-starts.ts,
+  // and that person confirming or declining it (core's workflows/starts.ts,
   // held-starts.ts).
   { action: "workflow.start.confirmed", type: "decision" },
   { action: "workflow.start.declined", type: "decision" },
@@ -539,13 +539,14 @@ const typeRules: readonly {
   { action: "workflow.email.dropped", type: "action" },
   // A schedule trigger's start refused for good, and its schedule stopped
   // after its starts kept failing (core's workflows/schedule-triggers.ts);
-  // and a person starting a stopped schedule again (trigger-resources.ts).
+  // and a person starting a stopped schedule again
+  // (workflows/trigger-resources.ts).
   { action: "trigger.schedule.refused", type: "action" },
   { action: "trigger.schedule.stopped", type: "action" },
   { action: "trigger.schedule.restarted", type: "config" },
   // The draft of an App or a workflow saved, restored or discarded, and a
   // version of one published (core's drafts.ts and
-  // publish.ts), each naming its App or workflow as the target.
+  // versions/publish.ts), each naming its App or workflow as the target.
   { action: "draft", type: "config" },
   { action: "version", type: "config" },
   // A client's own connector created or deleted by its builders (core's

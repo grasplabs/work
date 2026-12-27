@@ -43,12 +43,11 @@ import { z } from "zod";
 import { auditedBatch, outboxed } from "../audit/outbox.ts";
 import { memberRole } from "../auth/identity.ts";
 import type { DecisionOutcome } from "../decisions/decisions.ts";
-import { generatedModule } from "../workflow-builds.ts";
-import type { LoadedBuild } from "../workflow-builds.ts";
-import { writeWorkflowState } from "../workflow-state.ts";
 import { AttemptHost } from "./attempt-host.ts";
 import type { AttemptCalls } from "./attempt-host.ts";
 import { writeJson } from "./bounded-json.ts";
+import { generatedModule } from "./builds.ts";
+import type { LoadedBuild } from "./builds.ts";
 import { callInvalid } from "./call-receipts.ts";
 import { eventTypeKey, matchAttribute } from "./event-envelopes.ts";
 import { matchHashOf } from "./event-matches.ts";
@@ -108,6 +107,7 @@ import type {
 import { sealedMainModules } from "./sealed-isolate.ts";
 import type { Settled, StepError } from "./sealed-isolate.ts";
 import { engineStepOf } from "./sealed-steps.ts";
+import { writeWorkflowState } from "./state.ts";
 import { isCoreMarker, unbilledAiWaitOf } from "./step-waits.ts";
 import { tookNothing } from "./teammate-calls.ts";
 
@@ -128,7 +128,7 @@ import { tookNothing } from "./teammate-calls.ts";
 //   (resource-runs.ts, `loadedRun`, or a test run's `loadedCandidateRun`,
 //   then `sealedRunFrom`): the build its start's receipt pins, every artifact
 //   checked against the manifest and the manifest against the pin
-//   (workflow-builds.ts, `loadWorkflowBuild`), and the build's identity
+//   (builds.ts, `loadWorkflowBuild`), and the build's identity
 //   against the manifest's, which is the hash its row pins, before its
 //   isolate can be loaded with exactly that build's modules
 //   (`sealedRunModules`, which takes only a run so loaded). A
@@ -152,7 +152,7 @@ import { tookNothing } from "./teammate-calls.ts";
 //   anything but `for` tasks, have no steps in the table. The table holds
 //   only what the generator writes (@grasp-os/workflow-schema's
 //   sealed.ts): one that holds anything else doesn't load
-//   (workflow-builds.ts).
+//   (builds.ts).
 // - A task run out of its order, or more often than its place allows. A
 //   task in no loop runs once: its names carry no count. A task inside a
 //   loop's items runs again only after its run before, each run once, its
@@ -350,7 +350,7 @@ import { tookNothing } from "./teammate-calls.ts";
 //   (`requireWait`): one past it fails the run, and no catch takes it. One
 //   that simulates its waits sits through none: each passes at once, its
 //   object's clock moved on by it (host.ts, `#waits`; run-object.ts).
-// - State a step keeps between its workflow's runs (workflow-state.ts)
+// - State a step keeps between its workflow's runs (state.ts)
 //   that the build didn't seal, or kept by a step that didn't succeed. A
 //   task keeps only its sealed `state`'s keys, by its task step alone, and
 //   only a call that doesn't wait (`keepsState`), whose record must be its record with `state` beside, of exactly those keys, each
@@ -1964,7 +1964,7 @@ class SealedRun implements SealedRunKind {
     }
     // Past what its workflow's state takes in all, it fails, a test run's
     // too. A run that writes is counted by its write, with what the state
-    // holds as it lands (workflow-state.ts); one that never writes counts
+    // holds as it lands (state.ts); one that never writes counts
     // what its snapshot holds besides, so a draft's test fails a step
     // whose state passes the cap with its snapshot (not with what its own
     // earlier steps kept, which it never wrote).
@@ -2002,7 +2002,7 @@ class SealedRun implements SealedRunKind {
    * (`stillHolds`, read again as it writes), never a failed, refused,
    * caught or held one. Under the step's idempotency key,
    * the same on every attempt, round and replay, so it lands once
-   * (workflow-state.ts). A test run writes nothing. The write's refusal
+   * (state.ts). A test run writes nothing. The write's refusal
    * fails the step: after its call took effect, as
    * `workflow.failed_after_effect`.
    */

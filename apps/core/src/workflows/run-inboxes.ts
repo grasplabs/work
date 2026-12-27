@@ -16,7 +16,7 @@ import { runInboxes } from "../db/core/schema.ts";
 import { value } from "../db/insert-where.ts";
 import { derivedHmacKey } from "../platform/derived-keys.ts";
 import { mailInbox } from "../platform/mail.ts";
-import { resolveCatalogKeys } from "../workflow-catalog.ts";
+import { resolveCatalogKeys } from "./catalog.ts";
 import type { CallingRun } from "./resource-authority.ts";
 
 // A run's inboxes (GRA-1560): where outsiders send its events, for an

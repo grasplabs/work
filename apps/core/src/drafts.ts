@@ -17,21 +17,21 @@ import { appPreview } from "./platform/durable-objects.ts";
 
 // The drafts of Apps and workflows, as their kinds see them (GRA-1665).
 // Each draft is kept in its subject's own object (draft-store.ts; an
-// App's: app-preview.ts, a workflow's: draft-watch.ts), whose revisions,
-// conflicts, checkpoints and audit are the store's; core calls it through
-// object-drafts.ts, having checked the caller may (app-drafted.ts,
-// workflow-editor.ts). Here: what differs by kind (`DraftKind`, in apps.ts
-// and workflow-versions.ts), an App's draft as its builders' tools read
+// App's: app-preview.ts, a workflow's: workflows/draft-object.ts), whose
+// revisions, conflicts, checkpoints and audit are the store's; core calls it
+// through object-drafts.ts, having checked the caller may (app-drafted.ts,
+// workflows/editor.ts). Here: what differs by kind (`DraftKind`, in apps.ts
+// and workflows/versions.ts), an App's draft as its builders' tools read
 // and write it (app-drafted.ts), its preview's build
 // (`preparePreview`), and the label and audit entry a version or change
-// takes. Publishing a draft is publish.ts's, with each kind's
+// takes. Publishing a draft is versions/publish.ts's, with each kind's
 // `PublishSteps`.
 
 /**
  * One kind of subject, an App or a workflow, as drafts and versions see
  * it: who reads and writes its draft and the versions a draft is over
- * (apps.ts' `appKind`, workflow-versions.ts' `workflowKind`). How a
- * draft of it is published is its `PublishSteps` (publish.ts).
+ * (apps.ts' `appKind`, workflows/versions.ts' `workflowKind`). How a
+ * draft of it is published is its `PublishSteps` (versions/publish.ts).
  */
 export interface DraftKind {
   kind: SubjectKind;
@@ -54,7 +54,7 @@ export interface DraftKind {
    * A version's own definition text, an App's or a workflow's, as its
    * draft builds on it; null for a kind without one (a client
    * connector), or a version whose draft builds on none (one an earlier
-   * Grasp stored, versions.ts).
+   * Grasp stored, versions/versions.ts).
    */
   versionDefinition: (
     env: Env,
@@ -94,7 +94,7 @@ export type DraftWriter = { by: Acting } & (
  * The label the next version of `subject` to go live takes at `at`
  * (`YY.MM.N`, @grasp-os/shared/release-id): N one past the highest its
  * versions hold in that month. Taken only by the batch that makes the
- * version live (its kind's `activate`, publish.ts), so a publish that
+ * version live (its kind's `activate`, versions/publish.ts), so a publish that
  * fails takes none; of two at once, only the one whose compare and set of
  * the live version lands takes it.
  */

@@ -11,7 +11,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
 import { CoreRpcTarget } from "../rpc/target.ts";
-import { requireWorkflowRole } from "../workflow-resources.ts";
+import { requireWorkflowRole } from "../workflows/resources.ts";
 import {
   answerDecision,
   confirmDecision,

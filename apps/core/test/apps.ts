@@ -29,8 +29,8 @@ import {
 import { appVersions } from "../src/db/core/schema.ts";
 import { filesOf } from "../src/drafts.ts";
 import { appPreview } from "../src/platform/durable-objects.ts";
-import { publish } from "../src/publish.ts";
 import { sessionRecheckMs } from "../src/rpc/session-check.ts";
+import { publish } from "../src/versions/publish.ts";
 import {
   definitionInput,
   sourceParts,
@@ -45,7 +45,7 @@ import { signedInApi } from "./sign-in.ts";
 /**
  * Version `version` of App `app`'s row as stored, its definition as text,
  * unchecked: what a test of how a stored definition is read, or of one
- * an earlier Grasp stored, starts from (versions.ts `readStored`).
+ * an earlier Grasp stored, starts from (versions/versions.ts `readStored`).
  */
 export const storedVersionRow = async (
   app: string,
@@ -66,8 +66,8 @@ export const storedVersionRow = async (
  * A test's publish of `source` by `by`, in core, as `publishApp` does it
  * over RPC: its definition, when it is a test's App, written whole into
  * App `app`'s draft (`defineDraft`), then its files over the revision
- * read (`writeAppDraft`), then the draft published (publish.ts). Answers
- * the version made live.
+ * read (`writeAppDraft`), then the draft published (versions/publish.ts).
+ * Answers the version made live.
  */
 export const publishDefined = async (
   on: Env,

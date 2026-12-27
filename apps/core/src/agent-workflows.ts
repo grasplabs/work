@@ -25,8 +25,8 @@ import type { AskableWorkflow } from "./channels/askable-workflows.ts";
 import { holdStart, withdrawHeldStarts } from "./held-starts.ts";
 import type { AgentStart } from "./held-starts.ts";
 import { chatSession } from "./platform/durable-objects.ts";
-import { listWorkflowResources } from "./workflow-resources.ts";
 import { listResourceRuns } from "./workflows/resource-runs.ts";
+import { listWorkflowResources } from "./workflows/resources.ts";
 
 // Workflows for a chat's code: `await tools.workflowsIndependentRuns({
 // workflow })`.
@@ -47,7 +47,7 @@ import { listResourceRuns } from "./workflows/resource-runs.ts";
 //
 // The agent may also ask to start an independent workflow itself
 // (`start`, platform specification 15.1), through the one start contract
-// and receipt every start has (workflow-starts.ts). Its start waits for
+// and receipt every start has (workflows/starts.ts). Its start waits for
 // its person to confirm it in Grasp (held-starts.ts), as a change an
 // agent makes always does. Threat model, and how each is closed:
 //
@@ -78,7 +78,7 @@ import { listResourceRuns } from "./workflows/resource-runs.ts";
 /**
  * Whether the agent may follow the runs of independent workflow
  * `workflow`: `read` on it, a permission of its own an admin grants
- * (workflow-resources.ts), as a person follows it with a role in it.
+ * (workflows/resources.ts), as a person follows it with a role in it.
  */
 const followsWorkflow =
   (workflow: unknown) =>
@@ -221,7 +221,7 @@ export class WorkflowsApi extends RunApi {
   ): Promise<AgentStart> {
     return await asPerson(this.env, this.scope, {
       // Its own `start` grant on the workflow is read as the start is
-      // decided, held and admitted (workflow-starts.ts).
+      // decided, held and admitted (workflows/starts.ts).
       allowed: () => true,
       action: "write",
       method: "workflows.start",

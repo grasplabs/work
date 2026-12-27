@@ -28,12 +28,8 @@ import {
   eventSources,
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import {
-  liveSource,
-  sourceEntry,
-  sourceUnavailable,
-} from "../event-sources.ts";
 import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
+import { liveSource, sourceEntry, sourceUnavailable } from "./event-sources.ts";
 
 // What an event source received, for its admins to see (GRA-1997): after
 // adding a source an admin couldn't tell whether anything arrived, what it

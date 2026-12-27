@@ -1434,8 +1434,8 @@ describe("events a connector declares", () => {
         first: [1, 60 * 60_000],
         failed: ["relay-cursor", failedLimit, 60 * 60_000],
         // Each says which, for the inbox to say what to do (core's
-        // connector-source-notices.ts): Grasp support switches a service
-        // on; only the company lifts its own block.
+        // workflows/connector-source-notices.ts): Grasp support switches a
+        // service on; only the company lifts its own block.
         recorded: [
           {
             action: "connection.events.failed",

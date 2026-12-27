@@ -27,7 +27,7 @@ import { notNullFailed } from "../db/d1.ts";
 import { readableSources } from "../history-access.ts";
 import { conversation } from "../platform/durable-objects.ts";
 import { requireWorkContext } from "../work-contexts.ts";
-import { requireWorkflowRole } from "../workflow-resources.ts";
+import { requireWorkflowRole } from "../workflows/resources.ts";
 import {
   acceptedInput,
   decidedAgain,
@@ -36,7 +36,7 @@ import {
   refusalWriter,
   refusedForNow,
   startWorkflow,
-} from "../workflow-starts.ts";
+} from "../workflows/starts.ts";
 import { startOfferCard } from "./cards.tsx";
 import { inertOn } from "./inert.ts";
 import type { Conversation } from "./poster.ts";
@@ -57,7 +57,7 @@ import type { ChannelLocale, LineName } from "./words.ts";
 //   again is refused in the statement that admits the start (`stillAskable`).
 // - The agent starting something on its own: it only offers. Nothing
 //   starts until the person it acts for presses Start, and the start is
-//   theirs, admitted as any start of theirs is (workflow-starts.ts): their
+//   theirs, admitted as any start of theirs is (workflows/starts.ts): their
 //   role in the workflow, read then, the live version's contract, its
 //   bindings.
 // - A chat app where Settings › Chat apps has him only answer: nothing is

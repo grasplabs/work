@@ -315,7 +315,7 @@ export const recordRunVersions = async (
 /**
  * The query of what the runs `ofRuns` picks (a condition on the run's ID
  * column) were handed, as their evidence keeps it: for a caller that
- * reads it in one batch with what names them (workflow-state.ts).
+ * reads it in one batch with what names them (state.ts).
  */
 export const versionEvidenceQuery = (
   db: DrizzleD1Database,

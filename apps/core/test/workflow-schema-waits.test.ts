@@ -11,10 +11,10 @@ import { releaseContracts } from "../src/builtins/release-contracts.ts";
 import {
   ensureReleaseContract,
   publishCatalogContract,
-} from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/workflows/catalog.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import { eventTypeKey } from "../src/workflows/event-envelopes.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { admitRunEvent } from "../src/workflows/run-events.ts";
 import { readAnythingOf } from "../src/workflows/run-evidence.ts";
 import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";

@@ -79,7 +79,7 @@ import { humanized } from "./step-words.ts";
 // each opening its own actions, then the workflow's own steps, with one
 // group of them a press away however many apps come before it; a search
 // goes through every one of them at once. What a step may call is core's
-// one catalog (workflow-actions.ts), the same Grasp's chat reads. An app
+// one catalog (workflows/actions.ts), the same Grasp's chat reads. An app
 // that isn't connected says so and where to connect it, and what Grasp
 // can't check says that: neither adds a step that could never run. Each row
 // has the mark its step has on the canvas (step-mark.tsx), and one that

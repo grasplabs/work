@@ -14,8 +14,8 @@ import {
   requestPermission,
 } from "../src/permissions/permissions.ts";
 import { requireResourceRole } from "../src/permissions/resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import type { Idp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";

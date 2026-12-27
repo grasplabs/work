@@ -9,9 +9,9 @@ import { z } from "zod";
 import type { Acting } from "../src/auth/identity.ts";
 import { sweepReleases } from "../src/release-retention.ts";
 import { sandboxCpuHeader } from "../src/sandbox/headers.ts";
-import { loadRunVersion, loadWorkflowBuild } from "../src/workflow-builds.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { versionContract, workflowSource } from "../src/workflow-versions.ts";
+import { loadRunVersion, loadWorkflowBuild } from "../src/workflows/builds.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { versionContract, workflowSource } from "../src/workflows/versions.ts";
 import { lostAnswerDb, racingDb } from "./apps.ts";
 import { recordedQueries } from "./query-plans.ts";
 import { artifactKey, person } from "./sealed-apps.ts";
@@ -19,7 +19,7 @@ import { outcome, refusal, unique } from "./sign-in.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Compiling JSON workflows into SDK TypeScript and sealed JavaScript
-// (workflow-builds.ts, @grasp-os/workflow-schema's generate.ts), from the
+// (workflows/builds.ts, @grasp-os/workflow-schema's generate.ts), from the
 // threat model: definition text never becomes code, the code imports the
 // SDK alone, the same program always has the same identity, a build is
 // what its version names or nothing, and what the generator doesn't lower

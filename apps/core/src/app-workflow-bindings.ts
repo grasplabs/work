@@ -37,9 +37,9 @@ import type { VersionEventContract } from "./bindings/bound-workflows.ts";
 import { apps, appWorkflowBindings } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { appHost } from "./platform/durable-objects.ts";
-import { liveWorkflow, requireWorkflowRole } from "./workflow-resources.ts";
-import { startWorkflow } from "./workflow-starts.ts";
-import type { StartingAgent, StartOptions } from "./workflow-starts.ts";
+import { liveWorkflow, requireWorkflowRole } from "./workflows/resources.ts";
+import { startWorkflow } from "./workflows/starts.ts";
+import type { StartingAgent, StartOptions } from "./workflows/starts.ts";
 
 // Apps binding independent workflows (platform specification 3, 13.1,
 // 15.1): an App names a workflow by an alias of its own, and its code
@@ -57,7 +57,7 @@ import type { StartingAgent, StartOptions } from "./workflow-starts.ts";
 //
 // - Grouping or binding as a grant: a binding names a workflow and
 //   nothing more. Starting through it still takes the App's own `start`
-//   permission on the workflow, granted by an admin (workflow-starts.ts).
+//   permission on the workflow, granted by an admin (workflows/starts.ts).
 // - Binding a workflow you can't use: only someone who builds the App and
 //   has a role in the workflow binds it in the draft, once it has a live
 //   version; anyone else is told the workflow doesn't exist. A definition
@@ -72,7 +72,7 @@ import type { StartingAgent, StartOptions } from "./workflow-starts.ts";
 //   keeps what the App's live version declares of its workflow
 //   (`contract`), set as each App version is made current. A workflow
 //   version goes live only if it gives everything each binding keeps
-//   (`requireBoundAppsDeclare`, workflow-publish.ts), whatever else it
+//   (`requireBoundAppsDeclare`, workflows/publish.ts), whatever else it
 //   has, read from the bindings alone: an App whose release can't load
 //   (revoked, or a dependency revoked) holds no workflow back. An App
 //   version is made current only if the live version of each workflow it
@@ -95,7 +95,7 @@ import type { StartingAgent, StartOptions } from "./workflow-starts.ts";
 // - A binding removed under a start: the start's admitting statement
 //   requires the binding still active, as it requires the grant.
 // - Deleting a workflow an App relies on: an active binding whose App
-//   holds `start` on it keeps it from being deleted (workflow-deletion.ts),
+//   holds `start` on it keeps it from being deleted (workflows/deletion.ts),
 //   until the App's builders publish a version that doesn't bind it. One
 //   whose App can't start it holds nothing, so no builder of some App
 //   keeps a workflow alive by binding it.
@@ -221,7 +221,7 @@ const declaredContract = (declared: DeclaredWorkflow): string | null => {
  * aside: what it has besides is no App's concern. A binding follows its workflow's
  * live version, so a version that drops what an App's pages name never
  * goes live, refused naming each such App and what it uses
- * (`workflow.app_binding_contract_changed`; workflow-publish.ts). Read
+ * (`workflow.app_binding_contract_changed`; workflows/publish.ts). Read
  * from the bindings alone, never an App's release. Answers what the
  * batch making the version live requires still holds, as SQL: the same
  * bindings constraining it, each keeping the contract read, so an App
@@ -798,7 +798,7 @@ export const startAppBinding = async (
  * as SQL, whichever of its versions a run is of: a binding follows the
  * workflow's live version, and a run keeps the one it started on. What a
  * page's run, and a run a mutation sends an event, are read through
- * (page-workflows.ts, workflow-event-sends.ts).
+ * (page-workflows.ts, workflows/event-sends.ts).
  */
 export const bindingNamesSql = (
   app: AppId,

@@ -13,7 +13,7 @@ import {
   bindingApprovals,
   workflowResources,
 } from "../db/core/schema.ts";
-import { listWorkflowResources } from "../workflow-resources.ts";
+import { listWorkflowResources } from "./resources.ts";
 import { connectionsOfPermissions } from "./step-apps.ts";
 
 // Which independent workflows use each connection, for Integrations: each

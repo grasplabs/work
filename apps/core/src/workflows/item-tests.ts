@@ -23,11 +23,11 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { draftText } from "../workflow-editor.ts";
-import { requireWorkflowRole } from "../workflow-resources.ts";
-import { candidateBuildOf } from "../workflow-versions.ts";
 import { candidateRunFor, startCandidateRun } from "./candidate-runs.ts";
+import { draftText } from "./editor.ts";
+import { requireWorkflowRole } from "./resources.ts";
 import { detailsRemoved } from "./retention.ts";
+import { candidateBuildOf } from "./versions.ts";
 
 // A test of a workflow's draft over recent real items (GRA-513): the
 // draft runs once on the input of each of the tester's most recent

@@ -2,7 +2,7 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import { release, requestGranted } from "./apps.ts";
 import { mockIdp } from "./idp.ts";

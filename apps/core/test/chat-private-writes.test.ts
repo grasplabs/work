@@ -26,7 +26,7 @@ import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { heldStartMs } from "../src/held-starts.ts";
 import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   askHolding,

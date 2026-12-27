@@ -51,7 +51,7 @@ import {
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
 import { CoreRpcTarget } from "./rpc/target.ts";
-import { findVersion } from "./versions.ts";
+import { findVersion } from "./versions/versions.ts";
 
 // A signed-in person's `apps.preview` (GRA-1665): each App's one preview
 // of its draft (app-preview.ts), which every builder shares, on one store

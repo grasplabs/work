@@ -13,13 +13,13 @@ import {
   emailReplyType,
   releaseContracts,
 } from "../src/builtins/release-contracts.ts";
-import { createEventSource } from "../src/event-sources.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
 import {
   ensureReleaseContract,
   publishCatalogContract,
-} from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/workflows/catalog.ts";
+import { createEventSource } from "../src/workflows/event-sources.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import {
   definitionOf as messageDefinition,
   mapping as messageMapping,

@@ -64,15 +64,15 @@ import {
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { value } from "../db/insert-where.ts";
-import {
-  workflowSourcesHold,
-  workflowPolicyHolds,
-} from "../workflow-source-access.ts";
 import { takesExactly } from "../workflows/exact-values.ts";
 import { runsEvidenceWithSources } from "../workflows/resource-reads.ts";
 import type { EvidenceState } from "../workflows/resource-reads.ts";
 import { detailsRemoved, removedText } from "../workflows/retention.ts";
 import { tellDecisionFollowers } from "../workflows/run-changes.ts";
+import {
+  workflowSourcesHold,
+  workflowPolicyHolds,
+} from "../workflows/source-access.ts";
 import { oweWake, sendWake } from "../workflows/wakes.ts";
 import type { Wake } from "../workflows/wakes.ts";
 import {

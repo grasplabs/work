@@ -21,15 +21,14 @@ import { drizzle } from "drizzle-orm/d1";
 
 import type { Acting } from "../auth/identity.ts";
 import { eventSources, triggerResources } from "../db/core/schema.ts";
+import { errorResponse } from "../http/errors.ts";
+import { startOnce } from "./connector-triggers.ts";
+import type { Outcome, Taker } from "./connector-triggers.ts";
 import {
   liveSource,
   sourceSecretKeyOf,
   sourceUnavailable,
-} from "../event-sources.ts";
-import { errorResponse } from "../http/errors.ts";
-import { startsPublished, triggersOnSource } from "../trigger-resources.ts";
-import { startOnce } from "./connector-triggers.ts";
-import type { Outcome, Taker } from "./connector-triggers.ts";
+} from "./event-sources.ts";
 import { handSourceEvent, keepSourceEvent } from "./event-waits.ts";
 import type { SourceEvent } from "./event-waits.ts";
 import {
@@ -37,6 +36,7 @@ import {
   recordDelivery,
   recordTest,
 } from "./source-deliveries.ts";
+import { startsPublished, triggersOnSource } from "./trigger-resources.ts";
 
 // Events from outside (GRA-1560): an event source (event-sources.ts) takes
 // POSTs at `/api/hooks/<token>`, each a delivery Standard Webhooks signs
@@ -91,7 +91,7 @@ import {
 //   take it, each start needing `start` on its workflow, a grant of its
 //   own only an admin gives, which names the source and type it starts on;
 //   each start reads the trigger, its grant and its person live as it is
-//   admitted (workflow-starts.ts). A grant revoked meanwhile starts
+//   admitted (starts.ts). A grant revoked meanwhile starts
 //   nothing, audited.
 // - A payload too large, malformed or of the wrong shape. The body is read
 //   as it arrives and never past `eventSourceLimits.bodyBytes` (413); it

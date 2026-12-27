@@ -31,11 +31,11 @@ import {
   saveOwnSkill,
   shareOwnSkill,
 } from "../src/skills/shares.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import {
   chatOf,
   codeResults,

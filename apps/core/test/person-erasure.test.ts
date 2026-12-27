@@ -27,8 +27,8 @@ import {
   inJurisdiction,
   workspace,
 } from "../src/platform/durable-objects.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { readWorkflowState, readableStateOf } from "../src/workflow-state.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { readWorkflowState, readableStateOf } from "../src/workflows/state.ts";
 import { model, restartedAsTurnBegan, says } from "./agent-chat.ts";
 import { testApp } from "./app-definitions.ts";
 import { allEvents, eventsAfter, logHead } from "./audit-events.ts";
@@ -542,7 +542,7 @@ const referralWhileErased = async (
  * evidence kept past its details, as a key keeps it, unless the run is
  * `recent` (within its 30 days): with the pin of a real chat of
  * `personId`'s when given, as a start from that chat pins what it read
- * (workflow-starts.ts). The run's ID.
+ * (workflows/starts.ts). The run's ID.
  */
 const keptKey = async (
   workflowId: string,

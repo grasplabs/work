@@ -64,7 +64,7 @@ import { hostedRelease, noStore } from "./release-runner.ts";
 import {
   isWorkflowQueryPath,
   workflowQueryOf,
-} from "./workflow-reference-queries.ts";
+} from "./workflows/reference-queries.ts";
 
 // An App's preview of its one shared draft (GRA-1665): the draft, sealed
 // as the version it would become, run by the function host as a version

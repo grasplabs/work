@@ -74,25 +74,25 @@ import type {
   OutboxConsumer,
 } from "../src/platform/outbox-delivery.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import {
-  appWorkflowStarts,
-  dispatchStartIntent,
-} from "../src/workflow-start-intents.ts";
-import type { CallingAgent } from "../src/workflow-start-intents.ts";
-import {
-  admitWorkflowStart,
-  coreStartKey,
-  decideWorkflowStart,
-  startWorkflow,
-} from "../src/workflow-starts.ts";
 import { runEngine } from "../src/workflows/engine.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
 import {
   repairResourceStarts,
   resourceRunFor,
   stopRetryMs,
 } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import {
+  appWorkflowStarts,
+  dispatchStartIntent,
+} from "../src/workflows/start-intents.ts";
+import type { CallingAgent } from "../src/workflows/start-intents.ts";
+import {
+  admitWorkflowStart,
+  coreStartKey,
+  decideWorkflowStart,
+  startWorkflow,
+} from "../src/workflows/starts.ts";
 import { admittedCallOf } from "./admitted-call.ts";
 import { chatObjectOf, openTestRun } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
@@ -116,7 +116,7 @@ import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Starting independent workflows from an App's server functions
-// (function-host.ts, workflow-start-intents.ts): an action's
+// (function-host.ts, workflows/start-intents.ts): an action's
 // `ctx.workflows.<alias>.start` and a mutation's, staged with its commit,
 // from
 // their threat model. App code runs as the SDK's runner runs it, against

@@ -199,7 +199,7 @@ export const sessionAreas = (
       return new ClientConnectorsRpc(env, check);
     }),
     versions: once(ended, async () => {
-      const { VersionsRpc } = await import("./versions-rpc.ts");
+      const { VersionsRpc } = await import("./versions/rpc.ts");
       return new VersionsRpc(env, check);
     }),
     workflows: once(ended, async () => {
@@ -208,7 +208,7 @@ export const sessionAreas = (
     }),
     workflowResources: once(ended, async () => {
       const { WorkflowResourcesRpc } =
-        await import("./workflow-resources-rpc.ts");
+        await import("./workflows/resources-rpc.ts");
       return new WorkflowResourcesRpc(env, check, closed);
     }),
     decisions: once(ended, async () => {

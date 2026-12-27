@@ -40,7 +40,7 @@ import { routeMember } from "./audit/staff-audit.ts";
 import { actingNow, identify } from "./auth/identity.ts";
 import { apps, appVersions } from "./db/core/schema.ts";
 import { errorResponse } from "./http/errors.ts";
-import { findVersion } from "./versions.ts";
+import { findVersion } from "./versions/versions.ts";
 
 // One picture of each App's published version, for its card, taken once.
 // While a builder has the workspace open and the current version has none,
@@ -139,7 +139,7 @@ export const setPicture = async (
   versionInput: unknown,
   image: unknown
 ): Promise<string> => {
-  // Whoever publishing lets in, as publish.ts asks.
+  // Whoever publishing lets in, as versions/publish.ts asks.
   const app = appIdSchema.parse(await appKind.editable(env, by, input));
   const { version } = await findVersion(env, app, versionInput);
   if (!(await isPublished(env, app, version))) {

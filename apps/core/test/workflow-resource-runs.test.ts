@@ -4,10 +4,10 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { generatedModule } from "../src/workflow-builds.ts";
-import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
+import { generatedModule } from "../src/workflows/builds.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import { runRetentionDays } from "../src/workflows/engine.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
 import {
   sweepRunDetails,
   sweptPerBatch,

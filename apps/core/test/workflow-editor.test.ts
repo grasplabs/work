@@ -11,26 +11,26 @@ import { z } from "zod";
 import { memberOf } from "../src/auth/identity.ts";
 import { draftOfObject } from "../src/object-drafts.ts";
 import { draftWatch } from "../src/platform/durable-objects.ts";
-import { publish } from "../src/publish.ts";
-import { readWorkflowVersion } from "../src/versions.ts";
-import { compileWorkflow } from "../src/workflow-builds.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
+import { publish } from "../src/versions/publish.ts";
+import { readWorkflowVersion } from "../src/versions/versions.ts";
+import { compileWorkflow } from "../src/workflows/builds.ts";
+import { startCandidateRun } from "../src/workflows/candidate-runs.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import {
   editWorkflowDraft,
   editWorkflowStep,
   workflowDraft,
   workflowDrafted,
-} from "../src/workflow-editor.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/workflows/editor.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   workflowKind,
   definitionProblems,
   starterDefinition,
   workflowVersions,
-} from "../src/workflow-versions.ts";
-import { startCandidateRun } from "../src/workflows/candidate-runs.ts";
+} from "../src/workflows/versions.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { person } from "./sealed-apps.ts";
@@ -44,7 +44,7 @@ import {
   storedBefore,
 } from "./workflow-publishing.ts";
 
-// A workflow's draft as its editor writes it (workflow-editor.ts, on
+// A workflow's draft as its editor writes it (workflows/editor.ts, on
 // drafts.ts), from its threat model: two edits at once never both land,
 // text that doesn't pass is kept but never drawn or published, only
 // builders read it, and it goes with its workflow. Each test makes its own
@@ -1213,7 +1213,7 @@ describe("a draft of another format", () => {
   });
 });
 
-// One step edited by a chat's agent (workflow-steps.ts,
+// One step edited by a chat's agent (workflows/steps.ts,
 // `editWorkflowStep`): saved as the draft's next revision and checked like
 // any edit, from the draft before any edit too; only a step, or a list of
 // steps, as the diagram names them, never anything else of the definition

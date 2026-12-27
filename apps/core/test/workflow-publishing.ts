@@ -7,9 +7,9 @@ import { env as testEnv } from "cloudflare:workers";
 
 import type { Acting } from "../src/auth/identity.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { publish, restoreVersion } from "../src/publish.ts";
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { workflowKind, workflowVersion } from "../src/workflow-versions.ts";
+import { publish, restoreVersion } from "../src/versions/publish.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
+import { workflowKind, workflowVersion } from "../src/workflows/versions.ts";
 import { aroundTrigger } from "./around-trigger.ts";
 
 /**
@@ -27,7 +27,7 @@ export const idleStep = {
 /**
  * Publishes `definition` as workflow `id`'s next version for `by`, as a
  * person does in Grasp, in core: written into its draft over the
- * revision read, then the draft published (publish.ts). Answers the
+ * revision read, then the draft published (versions/publish.ts). Answers the
  * version made live.
  */
 export const publishDefinition = async (

@@ -22,8 +22,8 @@ import {
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { teammatesNow } from "../teammates/access.ts";
-import { workflowDiagram } from "../workflow-diagram.ts";
-import type { StepApps } from "../workflow-diagram.ts";
+import { workflowDiagram } from "./diagram.ts";
+import type { StepApps } from "./diagram.ts";
 
 // Which app each `call` step of a workflow acts in, for the person
 // reading its diagram: what its card shows the logo and name of. What
@@ -117,7 +117,7 @@ const connectionApps = async (
       )
     )
     // The declaration's fingerprint is its key's: a key's contract never
-    // changes (workflow-catalog.ts).
+    // changes (catalog.ts).
     .innerJoin(
       workflowCatalogContracts,
       and(
