@@ -2661,6 +2661,13 @@
       "when": 1798271468669,
       "tag": "0379_held_trigger_reason",
       "breakpoints": true
+    },
+    {
+      "idx": 380,
+      "version": "6",
+      "when": 1798273690687,
+      "tag": "0380_indexes_for_the_artifact_sweep",
+      "breakpoints": true
     }
   ]
 }

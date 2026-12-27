@@ -205,14 +205,6 @@ export abstract class ClockObject<E> extends DurableObject<E> {
 
   constructor(ctx: DurableObjectState, env: E) {
     super(ctx, env);
-    // The record of a clock that ran each task once per slot of its
-    // period (`clock_tasks`, by the slot each last ran for) is dropped:
-    // what a task owes lives in its own tables, never here, so a clock
-    // with no record of a task runs it at its first alarm and goes on from
-    // there. The drop is removed in the release that ends the clock's move
-    // to due times (no task left polling each minute); a deployment that
-    // skipped this one then keeps the old table, unread.
-    ctx.storage.sql.exec("DROP TABLE IF EXISTS clock_tasks");
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS clock_schedule (
       name TEXT PRIMARY KEY,
       due_at INTEGER NOT NULL,

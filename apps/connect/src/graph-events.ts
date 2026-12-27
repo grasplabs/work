@@ -267,7 +267,7 @@ const driveItemFields = [
  * and a first poll that comes late misses nothing. Files created while a
  * source has no position (its first poll from now failing, or its cursor
  * gone) aren't reported: priming is tried again within five minutes, and
- * a late one is recorded (`connection.events.primed_late`, events.ts).
+ * a late one is recorded (`connection.events.primed_late`, event-polling.ts).
  */
 const fileCreated: EventKind = {
   provider: "microsoft",

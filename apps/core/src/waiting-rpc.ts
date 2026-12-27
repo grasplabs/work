@@ -576,14 +576,14 @@ const sendingOf = (
   return allowed ? "on" : "off";
 };
 
-// Transfers stay visible until the owner resumes the Desk. Orphaned
+// Transfers stay visible until the owner resumes the teammate. Orphaned
 // profiles have no reviewer, so admins receive no information about work.
 const handovers = async (
   { env, person, forMe }: Reader,
   /** Which of their drafts its new owner may be shown (teammate-lists.ts `draftsShown`). */
   shown: SQL
 ): Promise<TeammateHandoverItem[]> => {
-  const { eligible, erasing, face, handedTo } =
+  const { mayActSql, erasing, face, handedTo } =
     await import("./teammate-access.ts");
   const user = person.userId;
   const rows = await drizzle(env.DB).all<
@@ -593,8 +593,8 @@ const handovers = async (
       case when teammates.owner_id is null then teammates.updated_at else teammates.handover_at end at,
       case when teammates.owner_id=${user} and not ${erasing(sql`teammates.id`)} then
         (select count(*) from teammate_drafts d where d.teammate_id=teammates.id and ${shown})
-      end waiting from teammates where (${handedTo(user)} and ${eligible(user)})
-        or (teammates.state='paused' and teammates.owner_id is null and ${eligible(user, true)})`
+      end waiting from teammates where (${handedTo(user)} and ${mayActSql(user)})
+        or (teammates.state='paused' and teammates.owner_id is null and ${mayActSql(user, true)})`
   );
   return rows.map(({ at, ...teammate }) => ({
     kind: "teammateHandover",
@@ -627,13 +627,13 @@ const soulItems = async ({
   if (news.length === 0) {
     return [];
   }
-  const { eligible, face } = await import("./teammate-access.ts");
+  const { mayActSql, face } = await import("./teammate-access.ts");
   const ids = [...new Set(news.map(({ teammateId }) => teammateId))];
   // Only those the person can open: none while its owner is suspended.
   const faces = await drizzle(env.DB).all<NonNullable<RoutineItem["teammate"]>>(
     sql`select id teammateId,${face} from teammates
       where ${inList(sql`id`, ids)} and state!='erased'
-        and (owner_id is null or ${eligible(sql`teammates.owner_id`)})`
+        and (owner_id is null or ${mayActSql(sql`teammates.owner_id`)})`
   );
   const itemOf = ({ at, teammateId }: (typeof news)[number]) => ({
     at,
