@@ -1205,8 +1205,8 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     }
     // Their own connection, captures and sync alike: closed in core's
     // database before this answers, also when it was already stopped, so
-    // no forget or choice about one of its captures, and no sync, writes
-    // anything from then on, whenever connect's record of it is drained
+    // no forget of one of its captures, and no sync, writes anything from
+    // then on, whenever connect's record of it is drained
     // (brain/sync.ts `fenceDisconnect`). Last, so a close that fails
     // holds back none of the work above; it fails the disconnect, and
     // disconnecting again closes it.

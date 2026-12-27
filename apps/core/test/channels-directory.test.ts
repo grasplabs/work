@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ChannelMessage } from "../src/channels/door.ts";
+import type { ChannelMessage } from "../src/channels/door-steps.ts";
 import { teamsMembers } from "../src/channels/who.ts";
 import { says } from "./agent-chat.ts";
 import {

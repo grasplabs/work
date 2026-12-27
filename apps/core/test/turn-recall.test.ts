@@ -27,7 +27,7 @@ import {
 } from "../../../packages/shared/test/tagged-text.ts";
 import { chatAgentId, recordRunReads } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addAs,
   addSource,
@@ -47,7 +47,7 @@ import type {
 } from "../src/brain/index.ts";
 import { captureGroupOf } from "../src/brain/origins.ts";
 import { forModel, turnRecallMethod } from "../src/brain/search.ts";
-import type { ChannelPlace } from "../src/channels/door.ts";
+import type { ChannelPlace } from "../src/channels/door-steps.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
   chatAudiences,
@@ -4556,9 +4556,8 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     const incidental = "Parking is available near the station.";
     const readers = owner(chat.personId);
     const source = await added(incidental, readers);
-    const own = personalBrainOf(
-      inJurisdiction(env, env.BRAIN_STORE),
-      chat.personId
+    const own = inJurisdiction(env, env.BRAIN_STORE).getByName(
+      `person:${chat.personId}`
     );
     await meantAs(own, source, 1, question);
     const subject = word();

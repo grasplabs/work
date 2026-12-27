@@ -13,15 +13,20 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { readerOf } from "./app-provenance.ts";
 import type { Reader } from "./app-provenance.ts";
-import { activeMember, guestNow, mayAct, organizationId } from "./auth/auth.ts";
 import { isGuestNow } from "./auth/guest-codes.ts";
 import { nameableRole } from "./auth/identity.ts";
+import {
+  activeMember,
+  guestNow,
+  mayAct,
+  organizationId,
+} from "./auth/membership-sql.ts";
 import { members, teams, teamMembers, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 
 // Sharing a resource with people and teams of the organization, the same
 // for every kind that is shared (Apps, app-members.ts; workflows,
-// workflow-resources.ts): who a member row is, who is still a member, whom a
+// workflow-members.ts): who a member row is, who is still a member, whom a
 // resource can be shared with, and what the audit log records. Each kind
 // keeps its own table of members, with a `member_type` and a `member_id`
 // column.

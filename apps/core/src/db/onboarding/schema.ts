@@ -510,8 +510,8 @@ export const drawnWorks = sqliteTable("drawn_works", {
 /**
  * The pieces of work the company asked to hear more people about
  * (GRA-1253, `brain.askMorePeople`): whoever is asked about a piece of
- * work next is asked about these first. Who asked is the audit log's,
- * never kept here.
+ * work next is asked about these first. Who asked is in the logs (the
+ * audit log and `events`), never kept here.
  */
 export const moreVoices = sqliteTable("more_voices", {
   work: text().primaryKey(),
@@ -931,7 +931,7 @@ export const opinionCandidates = sqliteTable(
  * (`team:<id>`, a team's candidates; `merge`, the company's merge), so an
  * input that didn't change asks no model again. A hash over people's
  * lines and ids: it goes whenever what it was taken over loses one of
- * them (the store's `#forgetOpinionsOf`), and all of it once the company
+ * them (`OnboardingOpinions.forget`), and all of it once the company
  * can have no opinions.
  */
 export const opinionInputs = sqliteTable("opinion_inputs", {

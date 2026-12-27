@@ -13,6 +13,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 /** The shared store, from empty storage, its SQL's reads counted. */
@@ -121,7 +122,11 @@ const readsAfter = async (times: number): Promise<Record<string, number>> => {
     ),
     recall: await rowsReadBy(
       async () =>
-        await stub.recall({ question: name, reader, budget: { tokens: 4000 } })
+        await recallFrom(stub, {
+          question: name,
+          reader,
+          budget: { tokens: 4000 },
+        })
     ),
   };
 };

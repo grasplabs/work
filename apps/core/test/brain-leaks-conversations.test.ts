@@ -33,6 +33,7 @@ import { chatIdsOf, codeStepTrace } from "./code-step-trace.ts";
 import { mockIdpWith } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { noProducers } from "./no-producers.ts";
+import { recallFrom } from "./recall-from.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { signedInWithRole, unique } from "./sign-in.ts";
 import {
@@ -709,7 +710,7 @@ describe(
        */
       const sharedGives = async (person: string) => {
         const reader = { person, groups: [team, "company"] };
-        const { items, memories } = await sharedStore().recall({
+        const { items, memories } = await recallFrom(sharedStore(), {
           question: `${word} depot ${depot}`,
           reader,
           budget: { tokens: recallBudgetMax },
