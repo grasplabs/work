@@ -85,7 +85,7 @@ import type { SettingRowState } from "./section.tsx";
 import { useProviderKeys } from "./use-provider-keys.ts";
 
 // Settings › AI providers:
-// 1. Source card: Grasp AI (managed, monthly limit) vs Organization AI (own keys).
+// 1. Source card: Grasp AI (managed, monthly limit) vs Company AI (own keys).
 // 2. AI providers card (using the shared components from ai-provider-list.tsx):
 //    - First-party providers: at most 1 key per provider.
 //    - OpenAI-compatible endpoints: multiple allowed, each with name, address,
@@ -279,7 +279,7 @@ const SmallModel = ({
   if (onGrasp !== undefined) {
     return (
       <ReadOnlyRow
-        help={t`Your organization uses Grasp AI`}
+        help={t`Your company uses Grasp AI`}
         label={label}
         value={onGrasp}
       />
@@ -556,7 +556,7 @@ const useMainHelp = (
 ): string => {
   const { t } = useLingui();
   if (onGrasp !== undefined) {
-    return t`Used once you switch to Organization AI.`;
+    return t`Used once you switch to Company AI.`;
   }
   const onItsOwn =
     (small.chosen === null || !small.usable) &&
@@ -748,18 +748,18 @@ const useSwitchConsequence = () => {
       return said.filter((each) => each !== undefined).join(" ");
     }
     if (providers.length === 0) {
-      return t`You have no provider connected, so AI stops for requests using Organization AI until you add one.`;
+      return t`You have no provider connected, so AI stops for requests using Company AI until you add one.`;
     }
     const [first] = chosenOf(choice);
     if (first === undefined) {
-      return t`You haven’t chosen a main model, so AI stops for requests using Organization AI until you choose one.`;
+      return t`You haven’t chosen a main model, so AI stops for requests using Company AI until you choose one.`;
     }
     const model = modelDisplayName(
       first,
       providers,
       customEndpointsOf(providers)
     );
-    return t`Your organization pays its provider directly for requests using ${model}.`;
+    return t`Your company pays its provider directly for requests using ${model}.`;
   };
 };
 
@@ -787,7 +787,7 @@ const SwitchQuestion = ({
     <>
       <AlertDialogHeader>
         <AlertDialogTitle>
-          {toGrasp ? t`Switch to Grasp AI?` : t`Switch to Organization AI?`}
+          {toGrasp ? t`Switch to Grasp AI?` : t`Switch to Company AI?`}
         </AlertDialogTitle>
         <AlertDialogDescription>
           {consequenceOf(to, listing)}
@@ -814,7 +814,7 @@ const SwitchQuestion = ({
           status={change.status}
           successText={change.labels.success}
         >
-          {toGrasp ? t`Switch to Grasp AI` : t`Switch to Organization AI`}
+          {toGrasp ? t`Switch to Grasp AI` : t`Switch to Company AI`}
         </Button>
       </AlertDialogFooter>
     </>
@@ -846,9 +846,7 @@ const SwitchSource = ({
         size="sm"
         variant="outline"
       >
-        {other === "grasp"
-          ? t`Switch to Grasp AI`
-          : t`Switch to Organization AI`}
+        {other === "grasp" ? t`Switch to Grasp AI` : t`Switch to Company AI`}
       </Button>
       <AlertDialog
         onOpenChange={(next, details) => {
@@ -949,17 +947,17 @@ const Source = ({
                 ) : null}
               </span>
             ) : (
-              t`Organization AI`
+              t`Company AI`
             )}
           </ItemTitle>
           {onGrasp ? (
             <ItemDescription>
-              {t`Managed by Grasp. Usage counts toward your organization’s monthly limit.`}
+              {t`Managed by Grasp. Usage counts toward your company’s monthly limit.`}
             </ItemDescription>
           ) : (
             <ItemDescription>
               {listing.access.organization
-                ? t`Your organization pays its provider directly.`
+                ? t`Your company pays its provider directly.`
                 : disabled}
             </ItemDescription>
           )}
@@ -1071,7 +1069,7 @@ export const AiProvidersSettings = ({
       {unanswered && !editable ? (
         <SettingsGroup title={t`AI providers`}>
           <Text color="muted" size="sm">
-            {t`The organization's own admins connect its AI provider here.`}
+            {t`The company's own admins connect its AI provider here.`}
           </Text>
         </SettingsGroup>
       ) : null}

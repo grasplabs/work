@@ -74,7 +74,7 @@ export const bundleConnect = async (
   rmSync(out, { recursive: true, force: true });
   // Its output is only shown if bundling fails, in the error. Not
   // blocking: the builder builds the App compiler meanwhile
-  // (scripts/build-core-test-prebuilt.ts).
+  // (scripts/test-runs/build-core-test-prebuilt.ts).
   await runNode(
     [
       wrangler,

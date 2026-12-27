@@ -537,7 +537,7 @@ export type OperationNames = ReadonlyMap<string, string | null>;
 export const operationNamesFile = "operations.json";
 
 /**
- * The `operationNamesFile`, as scripts/connector-operations.ts derives it:
+ * The `operationNamesFile`, as scripts/connectors/connector-operations.ts derives it:
  * the vendor's documents it read, each at its URL with the SHA-256 of its
  * content, and each route's name.
  */

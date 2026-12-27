@@ -43,7 +43,7 @@ import { callTool } from "./tool-calls.ts";
 //       the connection's setting: an ordinary connection whose name
 //       resolves to an internal address reaching it through the company
 //       network (DNS rebinding). On-prem the networks themselves are kept
-//       apart too (scripts/workerd-connect-networks.test.ts).
+//       apart too (scripts/workerd/workerd-connect-networks.test.ts).
 // CN-D  The address changed apart from the key, or a change unaudited.
 // CN-E  A deployment without a route sending such a connection's
 //       requests, its key included, to the public internet instead.

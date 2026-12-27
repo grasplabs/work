@@ -28,8 +28,8 @@ export const isNotOffered = (integration: Integration): boolean =>
 export const useNotOfferedTip = (identity: Pick<Identity, "role">): string => {
   const { t } = useLingui();
   return isAdmin(identity.role)
-    ? t`Not offered in your organization yet. Open to enable it.`
-    : t`Not offered in your organization. Ask an admin to enable it.`;
+    ? t`Not offered in your company yet. Open to enable it.`
+    : t`Not offered in your company. Ask an admin to enable it.`;
 };
 
 /** The translated catalog category. Unclassified entries have no label. */

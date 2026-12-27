@@ -665,7 +665,7 @@ describe(AppSettings, () => {
     }).toStrictEqual({
       header: [
         "Link to Invoices",
-        "Opens the App for the workspace's members who may use it, while it is published.",
+        "Opens the App for everyone in the company who may use it, while it is published.",
       ],
       address: `${window.location.host}/`,
       actions: ["Cancel", "Save link"],

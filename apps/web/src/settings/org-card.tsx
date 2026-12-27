@@ -33,7 +33,7 @@ import type { IdentityCardFact } from "./identity-card.tsx";
 import { useOrganizationLogo } from "./organization-logo.ts";
 import { OwnWords } from "./section.tsx";
 
-// The organization's card, at the head of Settings › Workspace, on the
+// The organization's card, at the head of Settings › Company, on the
 // library's Identity card: a cover across the top, the logo over its lower
 // edge, the name beside it in the serif with Edit after it, and the facts the
 // deployment decides as small tags.
@@ -68,7 +68,7 @@ export const OrgCardLoading = ({ canChange }: { canChange: boolean }) => {
         {...(canChange
           ? { action: <span {...stylex.props(waits.pencil)} /> }
           : {})}
-        aria-label={t`Organization`}
+        aria-label={t`Company`}
         cover
         loading
         mark={<WaitingWell />}
@@ -106,11 +106,11 @@ const RenameForm = ({ name, onDone }: { name: string; onDone: () => void }) => {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{t`Organization name`}</DialogTitle>
+        <DialogTitle>{t`Company name`}</DialogTitle>
       </DialogHeader>
       <DialogBody>
         <Form
-          aria-label={t`Organization name`}
+          aria-label={t`Company name`}
           id={formId}
           onSubmit={(event) => {
             event.preventDefault();
@@ -127,7 +127,7 @@ const RenameForm = ({ name, onDone }: { name: string; onDone: () => void }) => {
               required
               value={draft}
             />
-            <FieldError match="valueMissing">{t`Enter a name for the organization.`}</FieldError>
+            <FieldError match="valueMissing">{t`Enter a name for the company.`}</FieldError>
             {failure === undefined ? null : (
               <FieldError match>{failure}</FieldError>
             )}
@@ -193,7 +193,7 @@ export const OrgCard = ({
       {...(canChange
         ? { action: <RenameOrganization name={organization.name} /> }
         : {})}
-      aria-label={t`Organization`}
+      aria-label={t`Company`}
       cover
       facts={facts}
       mark={

@@ -4,7 +4,7 @@
  * `vitest`), with the pages' own rules on pages and their components
  * (src/page-rules.ts), and its oxfmt config, as Grasp's isolate runs them (src/ultracite.ts, with
  * oxlint and oxfmt compiled to WebAssembly) and as an exported App's own
- * oxlint and oxfmt read them (scripts/package-definition-lib.ts). Worked
+ * oxlint and oxfmt read them (scripts/package-definition/package-definition-lib.ts). Worked
  * out once, when the compiler is built, into `#ultracite-config`: the
  * isolate only reads it.
  */

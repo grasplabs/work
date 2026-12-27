@@ -492,9 +492,8 @@ describe("the Connectors overview", () => {
       ...entry("notion", "Notion", "connector"),
       offered: false,
     };
-    const memberTip =
-      "Not offered in your organization. Ask an admin to enable it.";
-    const adminTip = "Not offered in your organization yet. Open to enable it.";
+    const memberTip = "Not offered in your company. Ask an admin to enable it.";
+    const adminTip = "Not offered in your company yet. Open to enable it.";
 
     const forMember = await opened([], member, nothingKnown, [notion]);
     const memberRow = rowOf(forMember.host, "Apps", "Notion");
@@ -631,8 +630,7 @@ describe("the Connectors overview", () => {
     }
     const itemTips = await tipOf(itemLink);
     const itemNav = await pressed(router, itemLink);
-    const memberTip =
-      "Not offered in your organization. Ask an admin to enable it.";
+    const memberTip = "Not offered in your company. Ask an admin to enable it.";
     expect({
       connectedMuted:
         connectedRow?.querySelector<HTMLElement>("[data-connector-row]")

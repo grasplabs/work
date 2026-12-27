@@ -22,7 +22,7 @@ export default defineProject({
     // default runs them at once), so the check reports before the
     // migrations fail on their `cloudflare:` imports.
     setupFiles: [
-      "../../scripts/assert-workerd.ts",
+      "../../scripts/test-runs/assert-workerd.ts",
       "./test/apply-migrations.ts",
     ],
     sequence: { setupFiles: "list" },

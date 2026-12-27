@@ -18,7 +18,7 @@ import { useOrganizationName } from "../frame/organization-name.tsx";
 import { useCore } from "../use-core.ts";
 import { OrgCard } from "./org-card.tsx";
 
-// Settings › Workspace's card, its name against core's organization as the page
+// Settings › Company's card, its name against core's organization as the page
 // reaches it over RPC, faked: it keeps a new name, or refuses it, and the
 // page's next read answers with what it keeps. Beside the field, the
 // sidebar's line as frame/organization-name.tsx shows it.
@@ -187,7 +187,7 @@ const rename = async (name: string): Promise<void> => {
 const sidebar = (): string =>
   document.querySelector('[data-testid="sidebar"]')?.textContent ?? "";
 
-describe("Settings › Workspace › Name", () => {
+describe("Settings › Company › Name", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { filePart } from "../../../scripts/test-file-parts.ts";
+import { filePart } from "../../../scripts/test-runs/test-file-parts.ts";
 import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
 import { appFor, callAsIs, outcome } from "./connect.ts";
 import { api, connectionOf, tenantApp, tools } from "./connectors-harness.ts";
@@ -10,7 +10,7 @@ import type { Input } from "./tool-calls.ts";
 // The check of every native tool's input, which
 // native-tools-<part>-of-<parts>.test.ts share out: it took longer than
 // one file may, so each file checks the part of the tools its name says
-// (scripts/test-file-parts.ts), every `parts`-th from its `part`th, each
+// (scripts/test-runs/test-file-parts.ts), every `parts`-th from its `part`th, each
 // part a mix of connectors. connectors.test.ts reads every such file's
 // name and checks that together they check every tool once.
 

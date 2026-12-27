@@ -275,7 +275,7 @@ const ensureDevVars = (): void => {
 const startGrasp = async (): Promise<void> => {
   if (!(await answers(graspOrigin))) {
     ensureDevVars();
-    start(process.execPath, [path.join(root, "scripts/dev.ts")], root);
+    start(process.execPath, [path.join(root, "scripts/dev/dev.ts")], root);
     await waitFor(graspOrigin, "Grasp OS");
   }
   // The frontend answers before core has its database: once someone can
@@ -285,7 +285,7 @@ const startGrasp = async (): Promise<void> => {
     // Adds only what is missing.
     const seeded = spawnSync(
       process.execPath,
-      [path.join(root, "scripts/seed.ts")],
+      [path.join(root, "scripts/seed/seed.ts")],
       { cwd: root, stdio: "inherit", timeout: startTimeoutMs }
     );
     if (seeded.status !== 0) {

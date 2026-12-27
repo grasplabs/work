@@ -19,7 +19,7 @@ import {
   sandboxSubOwnerHeader,
   sandboxWaitHeader,
 } from "../../../apps/core/src/sandbox-headers.ts";
-import { cleanUp } from "../../../scripts/workerd-test-server.ts";
+import { cleanUp } from "../../../scripts/workerd/workerd-test-server.ts";
 import { nativeWorkerd } from "../src/host-files.ts";
 import { startSandboxSupervisor } from "../src/supervisor.ts";
 import type { SandboxSupervisor } from "../src/supervisor.ts";

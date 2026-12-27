@@ -1425,7 +1425,7 @@ describe("when a workflow runs, in its Settings", () => {
     await openAdd("email");
     const dialog = document.querySelector("form")?.textContent ?? "";
     const unset =
-      "Incoming email isn't set up for this organization yet, so no email reaches it.";
+      "Incoming email isn't set up for this company yet, so no email reaches it.";
 
     expect({
       row: row.includes(unset),
