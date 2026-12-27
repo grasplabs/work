@@ -126,7 +126,7 @@ const readsFor = async (id: string, address: string): Promise<void> => {
       .insert(connectorEvents)
       .values({
         id: crypto.randomUUID(),
-        key: crypto.randomUUID(),
+        key: JSON.stringify([crypto.randomUUID(), crypto.randomUUID()]),
         connectionId: id,
         event: JSON.stringify({ from: address, subject: "Their mail" }),
         retryAt: now,

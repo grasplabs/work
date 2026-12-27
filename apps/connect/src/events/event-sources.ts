@@ -51,9 +51,6 @@ export const kinds: Readonly<Record<string, EventKind>> = {
 export const isSyncSql = (): SQL =>
   sql`${eventSources.type} IN (SELECT value FROM json_each(${JSON.stringify(declaredSyncTypes())}))`;
 
-/** The source an outboxed event was read from, as SQL: its key's first item. */
-export const sourceOfEventSql = sql<string>`json_extract(${connectorEvents.key}, '$[0]')`;
-
 /**
  * That an outboxed event is `consumer`'s, as SQL: read by a source of the
  * Brain's, or, for the workflows, by any other, or by a source that ended
@@ -63,7 +60,7 @@ export const sourceOfEventSql = sql<string>`json_extract(${connectorEvents.key},
  */
 export const laneOf = (consumer: SourceConsumer): SQL => {
   const brain = sql`EXISTS (SELECT 1 FROM ${eventSources}
-    WHERE ${eventSources.id} = ${sourceOfEventSql}
+    WHERE ${eventSources.id} = ${connectorEvents.sourceId}
       AND ${eventSources.consumer} = 'brain')`;
   return consumer === "brain" ? brain : sql`NOT ${brain}`;
 };
@@ -205,7 +202,7 @@ export const stopSource = async (
       .where(own);
     await eraseIndexOf(env, source);
   }
-  const waiting = sql`${sourceOfEventSql} = ${source.id}`;
+  const waiting = eq(connectorEvents.sourceId, source.id);
   await recordEventIf(
     env,
     sourceEntry("connection.events.stopped", source),

@@ -57,8 +57,8 @@ import {
   textsFor,
 } from "./brain-leaks-harness.ts";
 import type { Finding } from "./brain-leaks-harness.ts";
-import { textOf } from "./brain-surfaces.ts";
-import type { Probing } from "./brain-surfaces.ts";
+import { textOf } from "./brain-surfaces/probe.ts";
+import type { Probing } from "./brain-surfaces/probe.ts";
 import { brainWorkedNow, ownStoreSettled } from "./brain-worked.ts";
 import { createIdp } from "./fake-idp.ts";
 import type { Claims } from "./idp.ts";

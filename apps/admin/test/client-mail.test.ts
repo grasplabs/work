@@ -15,12 +15,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { adminDatabase } from "../../deployer/src/db/act.ts";
 import { auditEvents, clients } from "../../deployer/src/db/schema.ts";
 import { mockAccess } from "../../deployer/test/access.ts";
-import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
-import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { setMailCapFn, setMailStoppedFn } from "../src/admin/deployer-acts.ts";
 import { fetchClientMail } from "../src/admin/deployer-reads.ts";
 import { mockCloudflare } from "./cloudflare.ts";
+import { liveClient } from "./live-client.ts";
 import { callServerFn } from "./pages.ts";
 
 const token = "test-deployer-token-client-mail-4e81b2";
@@ -166,14 +165,7 @@ describe("a client's mail", () => {
 
   describe("on a client that is live", () => {
     it("tells its core to send what the day's limit holds once the limit changes or its mail starts again, not when it stops", async () => {
-      const release = await placedRelease("feat(core): its mail");
-      const clientId = `client-${crypto.randomUUID().slice(0, 8)}`;
-      const { core } = await livePlacedClient(cloudflare, release, {
-        id: clientId,
-        name: `Noordkade ${clientId}`,
-        signIn: null,
-      });
-      core.admin = emptyAdminSnapshot("Noordkade");
+      const { clientId, core } = await liveClient(cloudflare);
       // Sent once the change is answered, so each act is by a staff
       // member of its own, whom its command names.
       const cap = async (email: string) =>

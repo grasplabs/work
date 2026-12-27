@@ -43,10 +43,12 @@ import type { SignIn } from "../apps/connect/src/mcp/mcp-discovery.ts";
 import { McpError, modernMcpServer } from "../apps/connect/src/mcp/mcp.ts";
 import type { ListedServerTool } from "../apps/connect/src/mcp/mcp.ts";
 import {
-  classByRules,
-  isDispatchKey,
   offeredValues,
   topProperties,
+} from "../packages/runtime/src/connector/input-schema.ts";
+import {
+  classByRules,
+  isDispatchKey,
 } from "../packages/runtime/src/connector/tool-rules.ts";
 
 // Connect's own code decides: its discovery (mcp/mcp-discovery.ts) whether the

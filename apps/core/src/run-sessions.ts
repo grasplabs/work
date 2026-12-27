@@ -9,7 +9,7 @@ import type { Turns } from "@grasp-os/shared/shared-runs";
 // while it's open: an App function the run calls (tools.appsCall) runs in
 // a child of it, which the supervisor gives a process of the run's own
 // reserve, so the call never waits for a process the run holds while the
-// run waits for it (scripts/workerd-sandbox.ts). Core's APIs are loopback
+// run waits for it (packages/sandbox). Core's APIs are loopback
 // stubs of this Worker, which on-prem runs in one isolate, so the API a
 // run calls finds its session here; only its ID crosses, no I/O object.
 

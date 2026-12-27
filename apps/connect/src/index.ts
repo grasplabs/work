@@ -74,7 +74,7 @@ import type {
   DirectoryGroupRead,
   DirectoryGroupSearch,
   DirectoryLookup,
-  DirectoryRead,
+  DirectoryPeopleRead,
 } from "@grasp-os/shared/directory";
 import type {
   PlaceFile,
@@ -795,7 +795,7 @@ export default class Connect
     return await directoryConnections(this.env);
   }
 
-  async readDirectory(request: unknown): Promise<DirectoryRead> {
+  async readDirectory(request: unknown): Promise<DirectoryPeopleRead> {
     return await readDirectory(this.env, request);
   }
 

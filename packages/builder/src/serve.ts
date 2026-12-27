@@ -1,6 +1,6 @@
 /**
  * The builder served as a process outside its container: on-prem, by the
- * sandbox supervisor on a socket of its own (scripts/workerd-sandbox.ts),
+ * sandbox supervisor on a socket of its own (packages/sandbox),
  * and in local dev and the end-to-end tests on a port (run as a program:
  * `PORT`, `PACKAGES_URL` npm's registry by default, `WORK_DIR` a fresh
  * folder by default). It answers which builder it is itself

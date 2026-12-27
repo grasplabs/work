@@ -52,7 +52,7 @@ const routes = expiringCache<Route | null>(maxCachedHosts, routeCacheMs);
  * so nothing is forwarded (and nothing cached) without the right secret.
  */
 const loadRoute = async (host: string, env: Env): Promise<Route | null> => {
-  const stored = await env.HOSTS.get(host, "json");
+  const stored = await env.ROUTER_HOSTS.get(host, "json");
   if (stored === null) {
     return null;
   }
@@ -132,7 +132,7 @@ export const routeFor = async (
 
 /**
  * Sends `request` to `route`'s core and answers what core answers: into its
- * user Worker through the dispatch namespace (`DISPATCHER`), never over the
+ * user Worker through the dispatch namespace (`CLIENT_DISPATCHER`), never over the
  * internet, and to that one core alone: a script the namespace doesn't
  * have throws, and nothing is tried in its place (GRA-283). The request
  * names the client's hostname, so its core sees the address it was asked
@@ -142,4 +142,5 @@ export const toCore = async (
   route: Route,
   request: Request,
   env: Env
-): Promise<Response> => await env.DISPATCHER.get(route.script).fetch(request);
+): Promise<Response> =>
+  await env.CLIENT_DISPATCHER.get(route.script).fetch(request);

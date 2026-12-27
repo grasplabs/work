@@ -333,7 +333,7 @@ export const deployContext = async (env: Env): Promise<DeployContext> => {
     router: {
       hosts: env.ROUTER_HOSTS,
       domain,
-      dispatcher: env.DISPATCHER,
+      dispatcher: env.CLIENT_DISPATCHER,
       ...(stage === undefined ? {} : { namespace: clientsNamespace(stage) }),
       ...(relay === undefined ? {} : { oauthRelay: relay }),
     },

@@ -13,7 +13,7 @@ import type {
   DirectoryLookup,
   DirectoryPerson,
   DirectoryProvider,
-  DirectoryRead,
+  DirectoryPeopleRead,
 } from "@grasp-os/shared/directory";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -691,7 +691,7 @@ const connectionToRead = async (env: Env, request: unknown) => {
 export const readDirectory = async (
   env: Env,
   request: unknown
-): Promise<DirectoryRead> => {
+): Promise<DirectoryPeopleRead> => {
   const connection = await connectionToRead(env, request);
   const url = requestOf(connection.provider, connection.cursor);
   const access: ProviderAccess = {

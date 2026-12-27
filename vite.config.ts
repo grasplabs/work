@@ -177,14 +177,14 @@ const brainContractImports = {
  * Core's module for the Brain (src/brain/index.ts): only the modules the
  * Brain's permission harness lists (apps/core/test/brain-modules.ts)
  * import it, each with the surface that probes it
- * (test/brain-surfaces.ts), so no module reaches the Brain without
+ * (test/brain-surfaces/), so no module reaches the Brain without
  * them.
  */
 const brainModuleImports = {
   // Match paths to the module, not the shared and runtime /brain exports.
   regex: "^(?:[^@].*/)?brain(?:/index)?(?:\\.[jt]s)?$",
   message:
-    "Only the modules the Brain's permission harness probes import src/brain/index.ts: add this one to apps/core/test/brain-modules.ts, with its surface in brainSurfaces (test/brain-surfaces.ts).",
+    "Only the modules the Brain's permission harness probes import src/brain/index.ts: add this one to apps/core/test/brain-modules.ts, with its surface in brainSurfaces (test/brain-surfaces/).",
 };
 
 const brainCallerImports = [
@@ -385,7 +385,7 @@ export default defineConfig({
         // handlers they control, and add items.
         files: [
           "apps/core/test/brain-work.test.ts",
-          "apps/core/test/brain-surfaces.ts",
+          "apps/core/test/brain-surfaces/ticks.ts",
           "apps/core/test/brain-vectors-clock.test.ts",
           "apps/core/test/brain-erasure.test.ts",
           "apps/core/test/brain-report.test.ts",
@@ -945,6 +945,7 @@ export default defineConfig({
       "!apps/deployer",
       "!apps/research",
       "apps/research/vite.workerd.config.ts",
+      "apps/research/vite.client.config.ts",
       "apps/admin/vite.test.config.ts",
       "apps/deployer/vite.test.config.ts",
       "apps/admin/vite.components.config.ts",

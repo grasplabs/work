@@ -7,6 +7,16 @@ import type {
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
+import {
+  allProperties,
+  composedSchemas,
+  isJsonArray,
+  offeredValues,
+  referenced,
+  topProperties,
+} from "./input-schema.ts";
+import type { Property } from "./input-schema.ts";
+import { allWordsOf, plainName, readingsOf, wordsOf } from "./name-words.ts";
 import { isVersion, withoutFormat } from "./names.ts";
 import { parameterSegment } from "./protocol.ts";
 
@@ -36,7 +46,7 @@ import { parameterSegment } from "./protocol.ts";
 //   or writes what people said. Anything else reaches what its connection
 //   holds: the person's own, or the company's.
 // - A call whose input names a web address, by a property's name or by a
-//   value (`webAddressesIn`), may send it to whoever that address names:
+//   value (web-addresses.ts), may send it to whoever that address names:
 //   connect holds such a read of a remote server by a chat's agent for its
 //   person, in every chat, unless they typed the address (connect's
 //   calls/call.ts `visitsOf`). It stays a read: its class, and so who may call
@@ -564,46 +574,8 @@ const timeFormats: ReadonlySet<string> = new Set([
   "time",
 ]);
 
-/** A name in plain printable ASCII, which the rules can read by words. */
-const plainName = /^[ -~]*$/u;
-
 /** The prefixes that undo or repeat a change: `unhide`, `deregister`. */
 const changePrefixes: readonly string[] = ["dis", "de", "re", "un"];
-
-/**
- * A name's words, lowercase: split at anything not a letter or digit, at
- * camelCase, and at the end of an acronym (`HTTPDelete`), keeping an
- * acronym's plural whole (`getACLs`, `URLs`).
- */
-const wordsOf = (name: string): string[] =>
-  name
-    .replaceAll(/(?<lower>[a-z0-9])(?<upper>[A-Z])/gu, "$<lower> $<upper>")
-    .replaceAll(
-      /(?<run>[A-Z])(?<word>[A-Z](?!s(?![a-z]))[a-z])/gu,
-      "$<run> $<word>"
-    )
-    .toLowerCase()
-    .split(/[^a-z0-9]+/u)
-    .filter((word) => word !== "");
-
-/**
- * How the rules read a name, a path's piece, an input's property or a
- * value by its words (`wordsOf`): as written, and lowercase, as a vendor
- * may read it in any case (`cReate`, `sEnd`, `nOtifyPolicy` are `c reate`,
- * `s end`, `n otify policy` as written, and `create`, `send`,
- * `notifypolicy` lowercase). Every rule reads words through it. One that
- * finds what makes a class higher finds it in either reading; one that
- * lets a class be lower (a name that reads, a draft, a custom method
- * that only reads) finds that in the reading as written, and a word of
- * either reading that makes it higher undoes it.
- */
-const readingsOf = (text: string): [written: string[], lowercase: string[]] => [
-  wordsOf(text),
-  wordsOf(text.toLowerCase()),
-];
-
-/** The words of both of `text`'s readings (`readingsOf`). */
-const allWordsOf = (text: string): string[] => readingsOf(text).flat();
 
 /** Whether `word` is one of `words`, or one after a prefix (`resend`). */
 const isOneOf = (words: ReadonlySet<string>, word: string): boolean =>
@@ -1081,14 +1053,6 @@ const writesToSaid = ({ method, path }: RuledRoute): boolean => {
     .some((noun) => saidWords.has(noun) || (inChat && chatOnlyWords.has(noun)));
 };
 
-/** A property's name and its schema, as a schema's `properties` hold it. */
-type Property = [name: string, schema: Json | undefined];
-
-/** Whether `value` is a JSON array (`Array.isArray` says only `any[]`). */
-export const isJsonArray = (
-  value: Json | undefined
-): value is readonly Json[] => Array.isArray(value);
-
 /**
  * Whether an input property names a record's owner by its id (`owner_id`,
  * `OwnerId`, `hubspot_owner_id`, `owner_ids`): a change that takes one
@@ -1105,148 +1069,6 @@ const namesOwner = ([property]: Property): boolean =>
         word === "owner" && ["id", "ids"].includes(words[index + 1] ?? "")
     )
   );
-
-/**
- * Every property `schema` declares, at any depth and under any keyword
- * (`$defs` and tuples too), with its schema: the entries of every
- * `properties` object in it, and of every `patternProperties`, whose
- * pattern names its properties (`^recipient`). Reading too many only ever
- * makes a tool count as reaching others. An `additionalProperties` map's
- * keys are values the caller picks, as any value is, and aren't read.
- * Walked with a stack of its own; a server's schema was checked for depth
- * and size when its list was read.
- */
-const allProperties = (schema: Json): Property[] => {
-  const found: Property[] = [];
-  const pending: Json[] = [schema];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    if (isJsonArray(next)) {
-      pending.push(...next);
-    } else if (isRecord(next)) {
-      for (const named of [next.properties, next.patternProperties]) {
-        if (isRecord(named)) {
-          found.push(...Object.entries(named));
-        }
-      }
-      for (const value of Object.values(next)) {
-        if (value !== undefined) {
-          pending.push(value);
-        }
-      }
-    }
-  }
-  return found;
-};
-
-/**
- * What a schema's `$ref` names within `root`, the input's schema: a
- * JSON Pointer in the root's own document (`#/$defs/x`,
- * `#/properties/status`, RFC 6901, percent-decoded as a URI fragment), or
- * undefined for any other, an anchor (`#Flag`) included.
- */
-const referenced = (root: Json, ref: Json | undefined): Json | undefined => {
-  if (typeof ref !== "string" || !(ref === "#" || ref.startsWith("#/"))) {
-    return undefined;
-  }
-  let tokens: string[];
-  try {
-    tokens = decodeURIComponent(ref.slice(1)).split("/").slice(1);
-  } catch {
-    return undefined;
-  }
-  let at: Json | undefined = root;
-  for (const token of tokens) {
-    const key = token.replaceAll("~1", "/").replaceAll("~0", "~");
-    if (isJsonArray(at)) {
-      at = /^(?:0|[1-9]\d*)$/u.test(key) ? at[Number(key)] : undefined;
-    } else if (isRecord(at) && Object.hasOwn(at, key)) {
-      at = at[key];
-    } else {
-      return undefined;
-    }
-  }
-  return at;
-};
-
-/**
- * `schema`, within the input's `root`, and every schema it is made of: the
- * members of its `allOf`, `anyOf` and `oneOf`, what its `$ref` names, and
- * theirs. Each is read once, so a `$ref` that names one it is in ends:
- * those in `read` are passed over, and each one read is added to it.
- * @yields {Record} `schema`, then each schema it is made of.
- */
-const composedSchemas = function* composedSchemas(
-  schema: Json | undefined,
-  root: Json,
-  read = new Set<Json>()
-): Generator<Readonly<Record<string, Json | undefined>>> {
-  const pending = [schema];
-  while (pending.length > 0) {
-    const next = pending.pop();
-    if (!isRecord(next) || read.has(next)) {
-      continue;
-    }
-    read.add(next);
-    yield next;
-    for (const members of [next.allOf, next.anyOf, next.oneOf]) {
-      if (isJsonArray(members)) {
-        pending.push(...members);
-      }
-    }
-    pending.push(referenced(root, next.$ref));
-  }
-};
-
-/**
- * The properties an input's schema `root` declares itself, not those
- * within them: its own `properties` and `patternProperties`, and those of
- * the schemas it is made
- * of (`allOf`, `anyOf`, `oneOf`, a `$ref`'s within it), as a generator
- * writes an input (`{$ref: "#/$defs/Input"}`). Each schema is read once,
- * so a `$ref` that names one it is in ends.
- */
-export const topProperties = (root: Json): Property[] => {
-  const found: Property[] = [];
-  for (const { properties, patternProperties } of composedSchemas(root, root)) {
-    for (const named of [properties, patternProperties]) {
-      if (isRecord(named)) {
-        found.push(...Object.entries(named));
-      }
-    }
-  }
-  return found;
-};
-
-/**
- * The values a property's `schema` offers, within the input's `root`:
- * its `enum` and `const`, and those of the schemas it is made of
- * (`allOf`, `anyOf`, `oneOf`, a `$ref`'s) and of its `items` and
- * `prefixItems`, as a
- * generator writes a choice (`{const: "send"}`, `anyOf: [{enum: [...]},
- * {type: "null"}]`). Not those of a property within it, which says what
- * a part of it is. Each schema is read once, so a `$ref` loop ends.
- */
-export const offeredValues = (schema: Json | undefined, root: Json): Json[] => {
-  const values: Json[] = [];
-  const read = new Set<Json>();
-  // Grows as it is walked, by the items of the schemas read.
-  const starts = [schema];
-  for (const start of starts) {
-    for (const at of composedSchemas(start, root, read)) {
-      if (isJsonArray(at.enum)) {
-        values.push(...at.enum);
-      }
-      if (at.const !== undefined) {
-        values.push(at.const);
-      }
-      starts.push(...(isJsonArray(at.items) ? at.items : [at.items]));
-      if (isJsonArray(at.prefixItems)) {
-        starts.push(...at.prefixItems);
-      }
-    }
-  }
-  return values;
-};
 
 /**
  * Values that say a draft is to be sent, in the past (`["draft",
@@ -1279,17 +1101,6 @@ const offersSending = (root: Json): boolean =>
           (word) => delivers(word) || isOneOf(sentWords, word)
         )
     )
-  );
-
-/**
- * The names of the input's own properties: at its top, at the top
- * of every schema it is composed of (`anyOf`, `oneOf`, `allOf`), and at
- * the top of the root's definition a `$ref` there names (JSON Pointer,
- * RFC 6901).
- */
-export const topNames = (schema: Json): string[] =>
-  [...composedSchemas(schema, schema)].flatMap(({ properties }) =>
-    isRecord(properties) ? Object.keys(properties) : []
   );
 
 /**
@@ -1486,83 +1297,6 @@ const namesPeople = (
     const toLast = to === "either" && nameWords.at(-1) === "to";
     return (toFirst || toLast) && !namesNobody(schema);
   });
-};
-
-/**
- * Input property words, matched where a word starts (`websiteUrl`,
- * `site_id`, `URLs`), that say its value is a web address.
- */
-const webAddressWords: readonly string[] = [
-  "domain",
-  "endpoint",
-  "host",
-  "href",
-  "link",
-  "site",
-  "uri",
-  "url",
-  "website",
-];
-
-/**
- * Whether an input property's name says its value is a web address. A
- * name outside plain ASCII can't be read by words, so it counts as one.
- */
-const namesWebAddress = (name: string): boolean =>
-  !plainName.test(name) ||
-  allWordsOf(name).some((word) =>
-    webAddressWords.some((start) => word.startsWith(start))
-  );
-
-/**
- * What a URL parser drops from a string before it reads it: tab, CR and LF
- * anywhere, and any C0 control or space at either end.
- */
-const droppedByUrlParsers =
-  // oxlint-disable-next-line no-control-regex -- the parser's own set
-  /[\t\r\n]|^[\u0000- ]+|[\u0000- ]+$/gu;
-
-/**
- * Where a web address starts: a scheme a fetch follows (`http`, `https`,
- * `ws`, `wss`, `ftp`, any case, with or without its slashes, which a URL
- * parser adds) where a scheme can start, or `www.` where a host can.
- */
-const webAddressStart = /(?<![A-Za-z0-9+.-])(?:(?:https?|wss?|ftp):|www\.)/iu;
-
-/**
- * The web addresses a call's input names, each once. One rule: a string
- * value under a property named for an address (`namesWebAddress`, at any
- * depth), or one with an address start anywhere in it, is one address,
- * the whole value as a URL parser takes it (`droppedByUrlParsers`): only
- * a value that is exactly an address the person typed is theirs, never
- * a piece cut from it, as parsers disagree on where an address ends. Not
- * found: a bare host (`attacker.example/?d=…`) in a field named for
- * something else, an address percent-encoded or spelled out in words, and
- * what a browsing tool makes of free text; such a tool nearly always takes
- * a `url` too, which is found. Walked with a stack of its own: the input
- * was checked for size where it came in.
- */
-export const webAddressesIn = (input: Json): string[] => {
-  const found = new Set<string>();
-  const pending: [Json, boolean][] = [[input, false]];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const [at, named] = next;
-    if (typeof at === "string") {
-      const address = at.replaceAll(droppedByUrlParsers, "");
-      if (address !== "" && (named || webAddressStart.test(address))) {
-        found.add(address);
-      }
-    } else if (isJsonArray(at)) {
-      pending.push(...at.map((each): [Json, boolean] => [each, named]));
-    } else if (isRecord(at)) {
-      for (const [key, each] of Object.entries(at)) {
-        if (each !== undefined) {
-          pending.push([each, named || namesWebAddress(key)]);
-        }
-      }
-    }
-  }
-  return [...found];
 };
 
 /** What the rules find in a tool's name and input schema. */

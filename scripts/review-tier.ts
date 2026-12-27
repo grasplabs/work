@@ -58,6 +58,8 @@ const securityPaths: readonly RegExp[] = [
   // and connect's on-prem networks to their limits. A script named for
   // what it guards is `guardedCode`'s.
   /^scripts\/(?:release\/|cf-deploy\.ts$|cf-worker\.ts$|wrangler-deploy|wrangler-config-rules\.ts$|workerd-connect-networks\.ts$|research-storage\.sh$|platform-names\.ts$|platform-artifact\.ts$|jsonc\.ts$|builder-smoke\.ts$|model-files\.ts$|github-setup\.ts$)/u,
+  // What runs untrusted code in processes of its own on-prem, and kills it.
+  /^packages\/sandbox\/src\//u,
   // What each Worker binds, and at which addresses it answers.
   /^apps\/[^/]+\/(?:wrangler\.jsonc|cloudflare\.config\.ts)$/u,
   // Guards whose names don't say so: where App code and pages run and what
