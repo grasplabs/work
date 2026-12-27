@@ -10,7 +10,7 @@
  * - Cloudflare's API answers from the fake the tests use
  *   (test/cloudflare-api.ts), in place of `fetch` in this isolate, where
  *   the runs' steps run too, and clients' cores from its dispatch
- *   namespace, through the admin's `DISPATCHER` and at their hostnames
+ *   namespace, through the admin's `CLIENT_DISPATCHER` and at their hostnames
  *   as the router routes them. Requests to this machine go out as usual;
  *   anything else is refused.
  * - Access: a stand-in for Cloudflare Access in front of the admin, as in
@@ -134,7 +134,7 @@ const namespace = cloudflare.dispatcher(
   platformAccountId,
   clientsNamespace("production")
 );
-Reflect.set(adminEnv.DISPATCHER, "get", namespace.get);
+Reflect.set(adminEnv.CLIENT_DISPATCHER, "get", namespace.get);
 // And the router, as the admin's service binding reaches it, likewise.
 Reflect.set(adminEnv.ROUTER, "fetch", cloudflare.router);
 

@@ -1,7 +1,7 @@
 import { pageStyleAttribute } from "@grasp-os/shared/page-frame-names";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { pageStyle } from "../src/app/preview-runtime.ts";
+import { pageStyle } from "../src/app/page/preview-runtime.ts";
 
 // The `<style>` a preview's update puts its CSS in (preview-runtime.ts),
 // in a real page: the one the frame's bootstrap marked (core's

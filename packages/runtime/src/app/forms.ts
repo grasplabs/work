@@ -4,11 +4,11 @@ import type { ValueDescriptor } from "../common/value-descriptor.ts";
 // to subscribe to it, what its validator declares of each field, and what
 // a query declares it answers. Not an App's import: pages get `useForm`
 // from `@grasp-os/sdk/app/react` and the components from `@grasp-os/app-kit`.
-import { clientInternals } from "./client-core.ts";
-import type { GraspClient } from "./client-core.ts";
+import { clientInternals } from "./client/client-core.ts";
+import type { GraspClient } from "./client/client-core.ts";
 
-export { bindingOf } from "./form-binding.ts";
-export type { FormBinding } from "./form-binding.ts";
+export { bindingOf } from "./forms/form-binding.ts";
+export type { FormBinding } from "./forms/form-binding.ts";
 export type { ValueDescriptor } from "../common/value-descriptor.ts";
 
 /**

@@ -10,18 +10,14 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { adminDatabase } from "../../deployer/src/db/act.ts";
 import { clients } from "../../deployer/src/db/schema.ts";
 import { mockAccess } from "../../deployer/test/access.ts";
-import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
-import {
-  aiStatusOf,
-  emptyAdminSnapshot,
-  monthBack,
-} from "../../deployer/test/snapshots.ts";
+import { aiStatusOf, monthBack } from "../../deployer/test/snapshots.ts";
 import { OrganizationPlatformSpend } from "../src/admin/platform-spend.tsx";
 import { fetchClientAiStatus } from "../src/clients/org-functions.ts";
 import { platformSpend } from "../src/clients/platform-spend.ts";
 import { fetchPlatformSpend } from "../src/platform-ai-functions.ts";
 import { mockCloudflare } from "./cloudflare.ts";
+import { liveClient } from "./live-client.ts";
 import { callServerFn, rendered } from "./pages.ts";
 import { platformPage } from "./platform-page.ts";
 
@@ -45,21 +41,14 @@ const db = adminDatabase(env.DB);
  * A live organization named `name`, whose core reports `spend` on Grasp's
  * keys, and its own AI on Grasp's key against its limit when it runs on it.
  */
-const liveClient = async (
+const spendingClient = async (
   name: string,
   spend:
     | { thisMonth?: PlatformSpendRow[]; lastMonth?: PlatformSpendRow[] }
     | "unreported",
   graspAi?: AiStatusReport["graspAi"]
 ) => {
-  const release = await placedRelease("feat(core): platform AI spend");
-  const clientId = `client-${crypto.randomUUID().slice(0, 8)}`;
-  const { core } = await livePlacedClient(cloudflare, release, {
-    id: clientId,
-    name,
-    signIn: null,
-  });
-  core.admin = emptyAdminSnapshot(name);
+  const { clientId, core } = await liveClient(cloudflare, name);
   // `unreported`: as a core of an earlier release answers, its spend left out.
   const { platformSpend: _left, ...unreported } = aiStatusOf([]);
   core.ai =
@@ -174,9 +163,9 @@ describe("what Grasp's own AI features cost", () => {
   });
 
   it("reads who the organizations are once for the whole page, however many it asks", async () => {
-    await liveClient("Acme", { thisMonth: [conversion(1000)] });
-    await liveClient("Bolt", { thisMonth: [conversion(2000)] });
-    await liveClient("Cobalt", { thisMonth: [conversion(3000)] });
+    await spendingClient("Acme", { thisMonth: [conversion(1000)] });
+    await spendingClient("Bolt", { thisMonth: [conversion(2000)] });
+    await spendingClient("Cobalt", { thisMonth: [conversion(3000)] });
     // The admin's env, its binding to the deployer counting each read of
     // the directory.
     let directoryReads = 0;
@@ -202,7 +191,7 @@ describe("what Grasp's own AI features cost", () => {
   });
 
   it("shows an organization's spend on Grasp's keys this month and last, by feature and by model, read only", async () => {
-    const clientId = await liveClient("Noordkade", {
+    const clientId = await spendingClient("Noordkade", {
       thisMonth: [
         transcription(2_000_000),
         conversion(1_250_000),
@@ -254,8 +243,8 @@ describe("what Grasp's own AI features cost", () => {
   });
 
   it("reads the AI status of a core on an earlier release, which reports no spend, as not answered, leaving it out of the sums", async () => {
-    const before = await liveClient("Oudegracht", "unreported");
-    await liveClient("Acme", { thisMonth: [conversion(1_250_000)] });
+    const before = await spendingClient("Oudegracht", "unreported");
+    await spendingClient("Acme", { thisMonth: [conversion(1_250_000)] });
 
     const own = { html: await spendOf(before) };
     const spend = await callServerFn(fetchPlatformSpend);
@@ -281,7 +270,7 @@ describe("what Grasp's own AI features cost", () => {
   it("sums every active organization's on Platform → AI, this month and last, with those that cost the most this month first and none that cost nothing", async () => {
     const thisPeriod = monthBack(0);
     const lastPeriod = monthBack(1);
-    const acme = await liveClient(
+    const acme = await spendingClient(
       "Acme",
       {
         thisMonth: [
@@ -294,14 +283,14 @@ describe("what Grasp's own AI features cost", () => {
       { spentMicros: 3_000_000, limitMicros: 200_000_000, reached: false }
     );
     // Nothing this month: after every organization that spent this month.
-    const brightline = await liveClient("Brightline", {
+    const brightline = await spendingClient("Brightline", {
       lastMonth: [conversion(9_000_000)],
     });
-    const calder = await liveClient("Calder", {
+    const calder = await spendingClient("Calder", {
       thisMonth: [transcription(5_000_000)],
     });
     // Nothing either month: last, and not in the table of those that cost the most.
-    await liveClient("Dunmore", {});
+    await spendingClient("Dunmore", {});
 
     const spend = await callServerFn(fetchPlatformSpend);
     const html = await platformPage();

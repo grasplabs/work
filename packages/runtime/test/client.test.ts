@@ -2,10 +2,10 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { clientInternals, GraspClient } from "../src/app/client-core.ts";
-import { GraspError } from "../src/app/client-error.ts";
-import type { ClientTransport } from "../src/app/client-transport.ts";
-import type { FileRef } from "../src/app/file-references.ts";
+import { clientInternals, GraspClient } from "../src/app/client/client-core.ts";
+import { GraspError } from "../src/app/client/client-error.ts";
+import type { ClientTransport } from "../src/app/client/client-transport.ts";
+import type { FileRef } from "../src/app/client/file-references.ts";
 import type { Id } from "../src/app/index.ts";
 import { GraspProvider, useFile } from "../src/app/react.ts";
 import { api } from "./notes/server/_generated/api.ts";

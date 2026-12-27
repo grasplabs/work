@@ -27,11 +27,11 @@ import {
 } from "./store-schemas.ts";
 
 // Reads of a business store through core's way in and the store's Durable
-// Object: what `ctx.db` (runtime/src/app/database-reader.ts) asks, as the store answers
-// it, under the access the caller's pinned schema declares. The cases
-// follow the threat model in store-queries.ts: what a caller may see,
-// through every terminal; what a descriptor can't name; what no query can
-// scan past; and SQLite's own plan for the statements the store runs.
+// Object: what `ctx.db` (runtime/src/app/queries/database-reader.ts) asks, as
+// the store answers it, under the access the caller's pinned schema declares.
+// The cases follow the threat model in store-queries.ts: what a caller may
+// see, through every terminal; what a descriptor can't name; what no query
+// can scan past; and SQLite's own plan for the statements the store runs.
 
 /** What a read answered, without the generations it depended on. */
 const valueOf = async (

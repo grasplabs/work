@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import { shared } from "./entity-helpers.ts";
 import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 
 // Memories drawn from a source whose readers change (store.ts
 // `changeReaders`, GRA-1761): a memory is read only by a reader of both its
@@ -172,7 +173,7 @@ describe("memories of a source whose readers change", () => {
       shared().readCurrent({ reader, sources: [source] })
     ).resolves.toMatchObject([{ version: 2, evidenceWeek: "2026-W12" }]);
     await expect(
-      shared().recall({ reader, question: name, budget: { tokens: 4000 } })
+      recallFrom(shared(), { reader, question: name, budget: { tokens: 4000 } })
     ).resolves.toMatchObject({ memories: [{ evidenceWeek: "2026-W12" }] });
     const firstAfter = await statementsOf(inGroup(first), name);
 

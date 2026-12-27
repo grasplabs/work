@@ -33,8 +33,8 @@ import type { AppOpening } from "./app-access.ts";
 import { readerOf, sourcesOf, unreadableBy } from "./app-provenance.ts";
 import type { AppSources } from "./app-provenance.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
-import { activeMember, mayAct, organizationId } from "./auth/auth.ts";
 import { appUserOf } from "./auth/identity.ts";
+import { activeMember, mayAct, organizationId } from "./auth/membership-sql.ts";
 import {
   appMembers,
   apps,

@@ -8,7 +8,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { runSync } from "../src/brain/sync.ts";
+import { runSync } from "../src/brain/sync/index.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
 import { inStoreOf } from "./brain-out-reads.ts";
 import { appliedOf } from "./brain-sync-libraries-world.ts";
@@ -24,7 +24,7 @@ import {
   commitStatement,
   ownSourcesOnly,
 } from "./brain-sync-world.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
 import { mockIdpWith } from "./idp.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";
 

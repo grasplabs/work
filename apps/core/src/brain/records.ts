@@ -221,7 +221,7 @@ export interface OnboardingHeld {
   sources: ReadonlySet<string>;
   /**
    * Its teams a value may be for: the roster's, by the ids the admin gave
-   * them, and the kickoff's (brain/rpc.ts `kickoffTeamsOf`).
+   * them, and the kickoff's (brain/onboarding-facts.ts `kickoffTeamsOf`).
    */
   teams: ReadonlySet<string>;
 }
@@ -588,7 +588,7 @@ export interface HeldRecords {
   statements: Statement[];
   /**
    * Its team records, before they take their counts and stakeholders:
-   * brain/rpc.ts gives every team its own (`teamsOf`), once a kickoff
+   * brain/workspace.ts gives every team its own (`teamsOf`), once a kickoff
    * team that joins one reads as it.
    */
   teams: Team[];

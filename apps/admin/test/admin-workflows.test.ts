@@ -6,14 +6,10 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
+import { OrgWorkflows } from "../src/admin/workflows.tsx";
 // A small company as core answers for it, with Sales's orders drawn from its
 // interviews: core sends the admin no drawn work yet.
-import {
-  bothTalked,
-  client,
-  orders,
-} from "../../../packages/shared/test/admin/fixtures/bakkerij.ts";
-import { OrgWorkflows } from "../src/admin/workflows.tsx";
+import { bothTalked, client, orders } from "./bakkerij.fixture.ts";
 
 const day = "2026-10-14";
 

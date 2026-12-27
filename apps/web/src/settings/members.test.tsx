@@ -208,6 +208,14 @@ const choose = async (role: string): Promise<void> => {
   await press(option);
 };
 
+/** The button that opens what each role may do. */
+const rolesButton = () =>
+  document.querySelector<HTMLButtonElement>('button[aria-label="Roles"]');
+
+/** Whether the page says what each role may do. */
+const rolesExplained = (): boolean =>
+  document.body.textContent.includes("Manages people, teams and");
+
 /** The button that says `text`. */
 const button = (text: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find(
@@ -294,6 +302,25 @@ describe("Settings › Members and roles", () => {
       waiting: { busy: true, invite: true },
       loaded: { busy: false, invite: false },
       dialog: "Invite people",
+    });
+  });
+
+  it("opens Roles only once the people are in, so the page's coming never closes it", async () => {
+    const { promise: read, resolve } = Promise.withResolvers<boolean>();
+    await shown({ read });
+    await press(rolesButton());
+    const waiting = { off: rolesButton()?.disabled, says: rolesExplained() };
+
+    resolve(true);
+    await settled();
+    await press(rolesButton());
+
+    expect({
+      waiting,
+      loaded: { off: rolesButton()?.disabled, says: rolesExplained() },
+    }).toStrictEqual({
+      waiting: { off: true, says: false },
+      loaded: { off: false, says: true },
     });
   });
 

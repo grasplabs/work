@@ -1535,7 +1535,7 @@ export const fakeCloudflareApi = (token: string) => {
   /**
    * The dispatch namespace `name` in account `accountId`, as a Worker
    * binding reaches it: only that account's namespace, as a real
-   * DISPATCHER binds one namespace in its own account. Each script's live
+   * CLIENT_DISPATCHER binds one namespace in its own account. Each script's live
    * version answers as its client's core (`workerAnswer`); a
    * script it doesn't have, or one only another account holds, throws, as
    * Workers for Platforms does.

@@ -14,21 +14,21 @@ import { Icon, LockIcon, MicIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
-
-import { chooseLocale } from "../../web/src/i18n.ts";
+import { chooseLocale } from "@grasp-os/web/i18n";
 import {
   LabEndedElsewhere,
   LabInterview,
   LabRevoked,
   LabVoiceConsent,
   LabWelcome,
-} from "../../web/src/interview/lab.tsx";
-import type { LabRecordingHost } from "../../web/src/interview/lab.tsx";
-import { voiceLost } from "../../web/src/interview/live.ts";
+} from "@grasp-os/web/interview/lab";
+import type { LabRecordingHost } from "@grasp-os/web/interview/lab";
+import { voiceLost } from "@grasp-os/web/interview/live";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { useEffect, useState } from "react";
+
 import { ChooseInterview } from "./choose.tsx";
 import { Enroll } from "./enroll.tsx";
 import { Report, ResultsSummary } from "./results.tsx";

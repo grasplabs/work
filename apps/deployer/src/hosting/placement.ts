@@ -13,7 +13,7 @@ import type {
   NotStarted,
   OrganizationHosting,
   PlacementErrorCode,
-  RunStatus,
+  HostingRunStatus,
 } from "@grasp-os/shared/deployer/hosting";
 import {
   clientsNamespace,
@@ -109,7 +109,7 @@ export const ensureStageDestination = async (
 const attemptOf = (
   current: Awaited<ReturnType<typeof currentRun>>,
   operation: string | undefined
-): RunStatus | null => {
+): HostingRunStatus | null => {
   if (current === null) {
     return operation === "running" ? "gone" : null;
   }

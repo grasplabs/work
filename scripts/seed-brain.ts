@@ -259,7 +259,7 @@ const writeInterviews = async (
     }
   }
   // What each teller left only counted anonymously, as core reads and
-  // marks it (onboarding/store.ts, `#anonymousLines`, `linesMark`).
+  // marks it (onboarding/opinions.ts, `#anonymousLines`, `linesMark`).
   const anonymous = tellerLines.flatMap(({ tag, share, record }) =>
     share === "team" || onlyForAsking(tag, "own") ? [] : [record]
   );

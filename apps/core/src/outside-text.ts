@@ -7,7 +7,7 @@
  * (app-provenance.ts `sourcesOf`), with no connection when the App may
  * hold what it read from a source the platform can't place (its
  * `unresolved`). Its own module, so the chat's schema keeps it without
- * depending on code-mode.ts.
+ * depending on run-result.ts.
  */
 export type OutsideTextNote =
   | { connectionId: string; told: "tools" | "account" }

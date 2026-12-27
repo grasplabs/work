@@ -13,8 +13,11 @@ import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { openToUsersSql, stillBuiltBy } from "./app-access.ts";
 import { appColumns, appFor, stillBuiltApp, toApp } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/auth.ts";
-import { memberMayAct } from "./auth/membership-sql.ts";
+import {
+  activeMember,
+  memberMayAct,
+  organizationId,
+} from "./auth/membership-sql.ts";
 import {
   appMembers,
   apps,

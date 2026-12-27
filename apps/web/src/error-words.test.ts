@@ -1,5 +1,5 @@
 import { aiKeyErrors, aiProviderErrors } from "@grasp-os/shared/ai-providers";
-import { auditErrors as auditOutboxErrors } from "@grasp-os/shared/audit";
+import { auditOutboxErrors } from "@grasp-os/shared/audit";
 import { auditErrors } from "@grasp-os/shared/audit-log";
 import { brainErrors } from "@grasp-os/shared/brain";
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
@@ -526,7 +526,6 @@ const settingsCodes: [string, string][] = [
     "onboarding.nudged_today": true,
     "onboarding.nobody_to_nudge": true,
     "onboarding.no_mail": true,
-    "onboarding.no_difference": true,
   }),
   ...personCodes(speechErrors, {
     "speech.invalid": false,
