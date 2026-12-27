@@ -1,6 +1,28 @@
 import { modelErrors } from "@grasp-os/shared/models";
 
 import {
+  expectedAfter,
+  keptOf,
+  scoreExtraction,
+  standingOf,
+  unmatchedOf,
+} from "../test/fixtures/brain-extraction-eval/scoring.ts";
+import type {
+  DrawResult,
+  ProbeResult,
+  ReadMemory,
+  Share,
+} from "../test/fixtures/brain-extraction-eval/scoring.ts";
+import {
+  isVersionProbe,
+  valuesOf,
+} from "../test/fixtures/brain-extraction-eval/set.ts";
+import type {
+  EvalFact,
+  ExtractionEvalSet,
+} from "../test/fixtures/brain-extraction-eval/set.ts";
+import { chooseModels } from "../test/model-provider.ts";
+import {
   caseKey,
   dollars,
   latencyOf,
@@ -11,36 +33,14 @@ import {
   sum,
   totals,
   usageOf,
-} from "./brain-background-eval.ts";
-import type { Metered, Send } from "./brain-background-eval.ts";
+} from "./brain-background.ts";
+import type { Metered, Send } from "./brain-background.ts";
 import {
   isReadCall,
   labelledExtractionReply,
   latestRequest,
   runExtractionEval,
-} from "./brain-extraction-eval.ts";
-import {
-  expectedAfter,
-  keptOf,
-  scoreExtraction,
-  standingOf,
-  unmatchedOf,
-} from "./fixtures/brain-extraction-eval/scoring.ts";
-import type {
-  DrawResult,
-  ProbeResult,
-  ReadMemory,
-  Share,
-} from "./fixtures/brain-extraction-eval/scoring.ts";
-import {
-  isVersionProbe,
-  valuesOf,
-} from "./fixtures/brain-extraction-eval/set.ts";
-import type {
-  EvalFact,
-  ExtractionEvalSet,
-} from "./fixtures/brain-extraction-eval/set.ts";
-import { chooseModels } from "./model-provider.ts";
+} from "./brain-extraction.ts";
 
 // The reader comparison: the Brain's extraction of raw documents, read and
 // checked through core's model gateway as production runs it, under two

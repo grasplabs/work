@@ -16,34 +16,34 @@ import { modelUsage, orgSettings } from "../src/db/core/schema.ts";
 import { aiSmallModelKind } from "../src/models/ai-model-choice.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
+import { chatIn } from "../test/contexts.ts";
+import {
+  matchesQuery,
+  memoryCases,
+  recallCases,
+} from "../test/fixtures/brain-background.ts";
+import { mailSelections } from "../test/fixtures/brain-extraction-eval/mail.ts";
+import {
+  keptOf,
+  scoreExtraction,
+} from "../test/fixtures/brain-extraction-eval/scoring.ts";
+import type {
+  DrawResult,
+  Share,
+} from "../test/fixtures/brain-extraction-eval/scoring.ts";
+import type {
+  EvalFact,
+  ExtractionEvalSet,
+} from "../test/fixtures/brain-extraction-eval/set.ts";
+import { answeringProvider } from "../test/model-provider.ts";
+import type { ProviderReply, SentRequest } from "../test/model-provider.ts";
+import { analyse } from "../test/recall-analysis.ts";
 import {
   isReadCall,
   labelledExtractionReply,
   latestRequest,
   runExtractionEval,
-} from "./brain-extraction-eval.ts";
-import { chatIn } from "./contexts.ts";
-import {
-  matchesQuery,
-  memoryCases,
-  recallCases,
-} from "./fixtures/brain-background.ts";
-import { mailSelections } from "./fixtures/brain-extraction-eval/mail.ts";
-import {
-  keptOf,
-  scoreExtraction,
-} from "./fixtures/brain-extraction-eval/scoring.ts";
-import type {
-  DrawResult,
-  Share,
-} from "./fixtures/brain-extraction-eval/scoring.ts";
-import type {
-  EvalFact,
-  ExtractionEvalSet,
-} from "./fixtures/brain-extraction-eval/set.ts";
-import { answeringProvider } from "./model-provider.ts";
-import type { ProviderReply, SentRequest } from "./model-provider.ts";
-import { analyse } from "./recall-analysis.ts";
+} from "./brain-extraction.ts";
 
 export type Send = (
   request: SentRequest,

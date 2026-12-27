@@ -68,9 +68,9 @@ export default coreProject(
   {
     name: "@grasp-os/core:brain-eval",
     include: [
-      "test/brain-eval.test.ts",
+      "evals/brain-recall.eval.ts",
       // These relevance checks are specific to the shipped model.
-      ...(modelDirectory === "" ? ["test/brain-eval-turns.test.ts"] : []),
+      ...(modelDirectory === "" ? ["evals/brain-turns.eval.ts"] : []),
     ],
     // It times each recall: nothing else runs beside it.
     fileParallelism: false,
