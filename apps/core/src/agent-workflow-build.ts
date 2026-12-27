@@ -13,7 +13,7 @@ import {
   unknown,
 } from "@earendil-works/pi-schema";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
-import { catalogSourceSchema } from "@grasp-os/shared/connect";
+import { catalogSourceSchema } from "@grasp-os/shared/connector-catalog";
 import { decisionLimits } from "@grasp-os/shared/decisions";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";

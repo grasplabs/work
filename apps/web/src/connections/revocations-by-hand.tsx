@@ -1,4 +1,4 @@
-import type { RevocationToDo } from "@grasp-os/shared/connect";
+import type { RevocationToDo } from "@grasp-os/shared/connections";
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Item,

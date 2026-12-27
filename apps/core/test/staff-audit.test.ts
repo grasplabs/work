@@ -1,7 +1,7 @@
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
-import { connectionCallbackPath } from "@grasp-os/shared/connect";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";

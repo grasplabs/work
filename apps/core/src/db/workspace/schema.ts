@@ -3,10 +3,8 @@ import type { AuditActor } from "@grasp-os/shared/audit";
  * Workspace Durable Object SQLite: chats, agent state, and its person's
  * email preferences. Migrates itself on first wake-up after a release.
  */
-import type {
-  CompanyToolClass,
-  ConnectionPerson,
-} from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import type { ChatId } from "@grasp-os/shared/ids";
 import type { RoutineDays } from "@grasp-os/shared/routines";
 import { chatAboutKinds } from "@grasp-os/shared/subject";

@@ -1,4 +1,4 @@
-import type { ListedConnection } from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import type { Permission } from "@grasp-os/shared/permissions";
 
 import type { Session } from "../core.ts";

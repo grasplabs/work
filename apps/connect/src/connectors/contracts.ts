@@ -1,21 +1,21 @@
 import { generatedContracts } from "@grasp-os/runtime/connector";
 import type { ContractAction } from "@grasp-os/runtime/connector";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { attachmentsProperty } from "@grasp-os/shared/connector-attachments";
 import {
   actionShapeRequestSchema,
-  connectErrors,
   connectionToolsRequestSchema,
   connectorContractRequestSchema,
   connectorContractsRequestSchema,
   nativeOperationRequestSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-contracts";
 import type {
   ActionShape,
   ConnectionTool,
   ConnectorContract,
   ConnectorContractAction,
   NativeOperation,
-} from "@grasp-os/shared/connect";
-import { attachmentsProperty } from "@grasp-os/shared/connector-attachments";
+} from "@grasp-os/shared/connector-contracts";
 import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";

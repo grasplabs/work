@@ -25,7 +25,7 @@ import {
   specListSchema,
   specSchemeSchema,
   specUrlSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-specs";
 import { canonicalText } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";

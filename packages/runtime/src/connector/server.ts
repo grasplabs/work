@@ -1,4 +1,4 @@
-import type { AppProvider } from "@grasp-os/shared/connect";
+import type { AppProvider } from "@grasp-os/shared/app-provider";
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 

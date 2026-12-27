@@ -2,13 +2,9 @@ import { z } from "zod";
 
 import type { ChatSavedMemory } from "./brain-memories.ts";
 import type { WebSearchRequest } from "./capability.ts";
-import type {
-  ChatConnectionProposal,
-  HeldCall,
-  HeldOutcome,
-  PendingAction,
-} from "./connect.ts";
+import type { ChatConnectionProposal } from "./connector-catalog.ts";
 import type { DependencyRequest } from "./dependencies.ts";
+import type { HeldCall, HeldOutcome, PendingAction } from "./held-actions.ts";
 import { heldEditsSchema } from "./held-edits.ts";
 import type { HeldStart } from "./held-starts.ts";
 import { sha256Schema } from "./ids.ts";

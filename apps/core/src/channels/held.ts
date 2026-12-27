@@ -1,8 +1,8 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { shownVisibly } from "@grasp-os/shared/chat";
 import type { ChatChannel, HeldAppCall } from "@grasp-os/shared/chat";
-import { visitedHosts } from "@grasp-os/shared/connect";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import { visitedHosts } from "@grasp-os/shared/held-actions";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { sameChat } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { permissionErrors } from "@grasp-os/shared/permissions";

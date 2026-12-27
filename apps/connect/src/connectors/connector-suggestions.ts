@@ -1,14 +1,14 @@
 import type { McpManifest } from "@grasp-os/runtime/connector";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import {
-  connectErrors,
-  connectionErrors,
   connectorSuggestionSchema,
   urlConnectorIdSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import type {
   SuggestedServer,
   SuggestionState,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import type { CodedError } from "@grasp-os/shared/errors";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";

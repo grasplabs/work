@@ -1,10 +1,10 @@
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import {
-  connectionCallbackPath,
-  connectionErrors,
   connectorClientMetadataPath,
   connectorTitleSchema,
-} from "@grasp-os/shared/connect";
-import type { ServerCheck } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
+import type { ServerCheck } from "@grasp-os/shared/connectors";
 import { isRecord } from "@grasp-os/shared/json";
 import { isPrivateHost } from "@grasp-os/shared/private-hosts";
 import { parse } from "tldts";

@@ -4,8 +4,8 @@ import {
   channelCredentialPlaceholder,
   channelHeader,
   channelPlatformSchema,
-} from "@grasp-os/shared/connect";
-import type { ChannelAnswer } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/channel-requests";
+import type { ChannelAnswer } from "@grasp-os/shared/channel-requests";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { boundedBytes } from "@grasp-os/shared/request-body";

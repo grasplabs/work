@@ -1,7 +1,5 @@
-import {
-  connectionErrors,
-  erasePersonalSchema,
-} from "@grasp-os/shared/connect";
+import { erasePersonalSchema } from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 

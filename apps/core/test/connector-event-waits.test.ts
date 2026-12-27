@@ -2,7 +2,7 @@ import { v } from "@grasp-os/runtime/app";
 import {
   connectorEventDayMs,
   eventListenersMax,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   connectionIdSchema,

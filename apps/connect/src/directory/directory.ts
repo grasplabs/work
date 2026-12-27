@@ -1,5 +1,6 @@
 import { googleDirectoryErrors } from "@grasp-os/connector-google-workspace/errors";
-import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import {
   directoryErrors,
   directoryLimits,

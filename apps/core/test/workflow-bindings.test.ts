@@ -1,7 +1,7 @@
 import { jsonSchemaOf, schemaFromDescriptor } from "@grasp-os/runtime/host";
 import type { PendingBindings } from "@grasp-os/shared/binding-approvals";
 import { connectErrors } from "@grasp-os/shared/connect";
-import type { ConnectorContract } from "@grasp-os/shared/connect";
+import type { ConnectorContract } from "@grasp-os/shared/connector-contracts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   agentIdSchema,

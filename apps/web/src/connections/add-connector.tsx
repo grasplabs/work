@@ -1,4 +1,4 @@
-import type { ServerSearch } from "@grasp-os/shared/connect";
+import type { ServerSearch } from "@grasp-os/shared/connectors";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,

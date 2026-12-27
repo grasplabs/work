@@ -1,7 +1,5 @@
-import {
-  connectionErrors,
-  requireClassRightsSchema,
-} from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import { requireClassRightsSchema } from "@grasp-os/shared/tool-classes";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 

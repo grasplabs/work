@@ -2,11 +2,11 @@ import {
   brainConnectionsMax,
   brainDroppedMax,
   compareBrainConnections,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/brain-sync";
 import type {
   BrainSourcesHeld,
   BrainSyncPlaces,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/brain-sync";
 import { errorName, log } from "@grasp-os/shared/log";
 import type { PersonalConnection } from "@grasp-os/shared/sync";
 import { and, gt, sql } from "drizzle-orm";

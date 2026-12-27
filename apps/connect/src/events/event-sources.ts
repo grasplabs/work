@@ -1,5 +1,5 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import type { OwnEventType } from "@grasp-os/shared/connect";
+import type { OwnEventType } from "@grasp-os/shared/connector-events";
 import type { SourceEventDetail } from "@grasp-os/shared/notifications";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";

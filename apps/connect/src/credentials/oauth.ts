@@ -5,17 +5,16 @@ import {
   hostTemplateOf,
 } from "@grasp-os/runtime/connector";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import { connectErrors, anyTenant } from "@grasp-os/shared/connect";
+import { connectionPersonSchema } from "@grasp-os/shared/connection-person";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import {
-  clientConnectorIdSchema,
-  connectErrors,
   connectionCallbackPath,
-  connectionErrors,
-  connectionPersonSchema,
   connectWithKeySchema,
   isChatApiKey,
   disconnectPersonalSchema,
   disconnectSchema,
-  anyTenant,
   finishConnectionSchema,
   finishInstallSchema,
   flowReturnSchema,
@@ -23,11 +22,9 @@ import {
   isInstallState,
   oauthFlowLifetimeMs,
   startConnectionSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 import type {
-  CompanyToolClass,
   Connected,
-  ConnectionPerson,
   ConnectionScope,
   ConnectionSummary,
   ConsentAsked,
@@ -35,7 +32,9 @@ import type {
   FlowFinished,
   InstallReturn,
   OrganizationConnection,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import { clientConnectorIdSchema } from "@grasp-os/shared/connectors";
 import {
   directoryErrors,
   directoryProviderSchema,

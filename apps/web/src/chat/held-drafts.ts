@@ -1,6 +1,6 @@
 import { shownVisibly } from "@grasp-os/shared/chat";
-import { actionShowsSchema } from "@grasp-os/shared/connect";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import { actionShowsSchema } from "@grasp-os/shared/held-actions";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import {
   editablePath,
   maxEditedRecipients,

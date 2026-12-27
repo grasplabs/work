@@ -1,5 +1,5 @@
-import { canConnect } from "@grasp-os/shared/connect";
-import type { CatalogGroup } from "@grasp-os/shared/connect";
+import type { CatalogGroup } from "@grasp-os/shared/connect-names";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
 import {

@@ -2,7 +2,7 @@ import { actorOf } from "@grasp-os/shared/audit";
 import { brainErrors } from "@grasp-os/shared/brain";
 import type { WorkflowVersionRecord } from "@grasp-os/shared/brain-records";
 import { connectErrors } from "@grasp-os/shared/connect";
-import type { CatalogEntry } from "@grasp-os/shared/connect";
+import type { CatalogEntry } from "@grasp-os/shared/connector-catalog";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { opportunityForms } from "@grasp-os/shared/opportunities";
 import type {

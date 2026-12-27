@@ -36,8 +36,8 @@ import type {
   ChatSteps,
   ChatToolCall,
 } from "@grasp-os/shared/chat";
-import { chatConnectionProposalSchema } from "@grasp-os/shared/connect";
-import type { ChatConnectionProposal } from "@grasp-os/shared/connect";
+import { chatConnectionProposalSchema } from "@grasp-os/shared/connector-catalog";
+import type { ChatConnectionProposal } from "@grasp-os/shared/connector-catalog";
 import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import type { RoutineAnswer } from "@grasp-os/shared/routines";
 import {

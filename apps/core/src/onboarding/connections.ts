@@ -1,5 +1,8 @@
-import { connectionErrors } from "@grasp-os/shared/connect";
-import type { ConnectWithKey, StartConnection } from "@grasp-os/shared/connect";
+import type {
+  ConnectWithKey,
+  StartConnection,
+} from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 

@@ -1,5 +1,5 @@
-import { connectionCallbackPath } from "@grasp-os/shared/connect";
-import type { AddBuiltConnector } from "@grasp-os/shared/connect";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
+import type { AddBuiltConnector } from "@grasp-os/shared/connectors";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";

@@ -1,12 +1,12 @@
-import { toolClassOf } from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
 import type {
-  CompanyToolClass,
   ConnectionEvent,
   EventListener,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-events";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { syncPlaceSchema } from "@grasp-os/shared/sync";
+import { toolClassOf } from "@grasp-os/shared/tool-classes";
 import { and, eq, ne, not, notExists, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";

@@ -11,12 +11,19 @@ import type {
   HeldBinding,
 } from "@grasp-os/shared/capability";
 import type { ChatPlatform } from "@grasp-os/shared/chat";
+import { connectCallSchema, connectErrors } from "@grasp-os/shared/connect";
+import type { ConnectCall, PendingReference } from "@grasp-os/shared/connect";
+import { connectionPersonSchema } from "@grasp-os/shared/connection-person";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import {
+  attachmentsProperty,
+  attachmentsSchema,
+  shownAttachment,
+} from "@grasp-os/shared/connector-attachments";
+import type { AttachmentEntry } from "@grasp-os/shared/connector-attachments";
 import {
   appDropRequestSchema,
   bindingDropRequestSchema,
-  connectCallSchema,
-  connectErrors,
-  connectionPersonSchema,
   declineChatActionsSchema,
   endedRunsSchema,
   heldCallRequestSchema,
@@ -24,22 +31,13 @@ import {
   heldRequestSchema,
   unwaitedRequestSchema,
   refuseConfirmationSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/held-actions";
 import type {
   ActionDescription,
-  ConnectCall,
-  ConnectionPerson,
   HeldCall,
   HeldOutcome,
   PendingAction,
-  PendingReference,
-} from "@grasp-os/shared/connect";
-import {
-  attachmentsProperty,
-  attachmentsSchema,
-  shownAttachment,
-} from "@grasp-os/shared/connector-attachments";
-import type { AttachmentEntry } from "@grasp-os/shared/connector-attachments";
+} from "@grasp-os/shared/held-actions";
 import {
   editedInput,
   maxCallInputBytes,

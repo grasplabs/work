@@ -1,11 +1,11 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
+import { connectErrors } from "@grasp-os/shared/connect";
 import {
-  connectErrors,
   connectorEventDayMs,
   connectorEventsAckSchema,
   connectorEventsTakeMax,
-} from "@grasp-os/shared/connect";
-import type { OutboxedConnectorEvent } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-events";
+import type { OutboxedConnectorEvent } from "@grasp-os/shared/connector-events";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { and, eq, isNotNull, isNull, lte, not, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";

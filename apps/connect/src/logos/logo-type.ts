@@ -1,4 +1,4 @@
-import type { CatalogLogoType } from "@grasp-os/shared/connect";
+import type { CatalogLogoType } from "@grasp-os/shared/connector-catalog";
 
 /** Maximum size of a built-in connector’s packaged PNG. */
 export const maxBuiltInLogoBytes = 40 * 1024;
