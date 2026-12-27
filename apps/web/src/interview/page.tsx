@@ -19,6 +19,7 @@ import {
   deleteInterview,
   giveFeedback,
   inLab,
+  interviewRecorder,
   isRefused,
   participate,
   remindLater,
@@ -83,15 +84,10 @@ import {
   resumed,
   timeUpSecondsLeft,
 } from "./progress.ts";
-import { primeRecording, useRecordingStatus } from "./research-audio.ts";
 import {
-  PauseInterview,
-  RecordingHeld,
   recordingHold,
-  RecordingSign,
-  ResearchConsent,
-  ResearchPrivacy,
   useNextCall,
+  useRecordingStatus,
   useResearch,
 } from "./research.tsx";
 import type { Research } from "./research.tsx";
@@ -646,7 +642,7 @@ const BeforeTalk = ({
     case "start": {
       if (research !== null) {
         return (
-          <ResearchConsent
+          <research.screens.Consent
             expiresAt={research.expiresAt}
             recordingAvailable={research.recording?.available === true}
             recordingRequired={research.recordingRequired === true}
@@ -707,7 +703,7 @@ const pauseNow = (): void => {
 const pressedToTalk = (): void => {
   unlockAudio();
   // A research recording they agreed to runs from this press too (iOS Safari holds it back otherwise).
-  primeRecording();
+  interviewRecorder().prime();
   if (inLab() || progressNow().mode === "talk") {
     void reachMic();
   }
@@ -1107,7 +1103,7 @@ const HeaderEnd = ({
     <>
       {research === null ? <DevJump onJumped={onJumped} /> : null}
       {research?.recording === undefined ? null : (
-        <RecordingSign recording={research.recording} />
+        <research.screens.RecordingSign recording={research.recording} />
       )}
       {inTalk && research?.persona !== undefined ? (
         <RoleAgain persona={research.persona} />
@@ -1209,11 +1205,11 @@ const useHeldForRecording = (
       pauseNow();
     }
   }, [hold, inTalkUnheld]);
-  if (hold === null || recording === undefined) {
+  if (hold === null || !research || recording === undefined) {
     return { held: null, talking: !finishOnly && inTalkUnheld };
   }
   const held = (
-    <RecordingHeld
+    <research.screens.RecordingHeld
       hold={hold}
       onRetry={() => {
         // Held on its way, the conversation goes on from this press, as from a pause.
@@ -1347,15 +1343,18 @@ const InterviewActions = ({
   onWithdraw: (() => void) | undefined;
 }) => {
   const research = useResearch();
-  const active = talking && research !== null;
   return (
     <>
       {talking ? (
         <TalkActions onTranscript={onTranscript} transcript={transcript} />
       ) : null}
-      {active ? <PauseInterview onPause={onPause} /> : null}
-      {canDelete && !active ? <ResearchPrivacy /> : null}
-      {!active && canDelete && !paused ? (
+      {research !== null && talking ? (
+        <research.screens.PauseInterview onPause={onPause} />
+      ) : null}
+      {research !== null && canDelete && !talking ? (
+        <research.screens.Privacy />
+      ) : null}
+      {canDelete && !paused && !(research !== null && talking) ? (
         <DeleteInterview onDelete={onDelete} onWithdraw={onWithdraw} />
       ) : null}
     </>

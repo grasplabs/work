@@ -30,6 +30,8 @@ import type { RpcStub } from "capnweb";
 import type { CoreConnection } from "../core-connection.ts";
 import { withTimeout } from "../core.ts";
 import { failureText } from "../error-words.ts";
+import { noMetrics, noRecorder } from "./recorder.ts";
+import type { Metrics, Recorder } from "./recorder.ts";
 
 // The interview's page talks to core over the tab's connection, as every
 // page does: core's `interview()` (core's onboarding/interview-rpc.ts),
@@ -70,12 +72,16 @@ interface CoreReach {
   opened: Opened | undefined;
 }
 
-/** The research lab: its own interview API, its consent's version, and its erasure of one call. */
+/** The research lab: its own interview API and what it does as the conversation runs. */
 interface LabReach {
   lab: InterviewApi;
   inviteId: string;
+  /** Its consent's version. */
   notice: number;
-  discardVoice: ((pass: string) => Promise<unknown>) | undefined;
+  /** Erases a call with someone else than the participant. */
+  discardVoice?: ((pass: string) => Promise<unknown>) | undefined;
+  recorder: Recorder;
+  metrics: Metrics;
 }
 
 type Reach = CoreReach | LabReach;
@@ -86,6 +92,14 @@ export const labInviteId = (): string | null =>
   reach !== null && "lab" in reach ? reach.inviteId : null;
 
 export const inLab = (): boolean => labInviteId() !== null;
+
+/** What records the conversation: something in the lab alone. */
+export const interviewRecorder = (): Recorder =>
+  reach !== null && "lab" in reach ? reach.recorder : noRecorder;
+
+/** What measures the talk: something in the lab alone. */
+export const interviewMetrics = (): Metrics =>
+  reach !== null && "lab" in reach ? reach.metrics : noMetrics;
 
 /** Lets go of the interview `opened` holds, once it came. */
 const release = async (opened: Opened | undefined): Promise<void> => {
@@ -111,18 +125,10 @@ export const reachInterview = (core: CoreConnection): void => {
   reach = { core, opened: undefined };
 };
 
-/**
- * The lab has its own session and its own versioned consent, and erases
- * a call with someone else than the participant (`discardVoice`).
- */
-export const reachLab = (
-  lab: InterviewApi,
-  inviteId: string,
-  notice: number,
-  discardVoice?: LabReach["discardVoice"]
-): void => {
+/** The lab has its own session and its own versioned consent. */
+export const reachLab = (lab: LabReach): void => {
   leaveInterview();
-  reach = { lab, inviteId, notice, discardVoice };
+  reach = lab;
 };
 
 /**

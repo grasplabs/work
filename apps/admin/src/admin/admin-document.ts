@@ -3,7 +3,10 @@ import { tookAny, usageIn } from "@grasp-os/shared/admin/admin-usage";
 import { byUrgency } from "@grasp-os/shared/admin/admin-view";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import { listenDays } from "@grasp-os/shared/admin/onboarding-admin";
-import type { Need, Stage } from "@grasp-os/shared/admin/onboarding-admin";
+import type {
+  Need,
+  OnboardingStage,
+} from "@grasp-os/shared/admin/onboarding-admin";
 
 import { ADMIN_PHASES, brainOf, healthOf, phaseOf } from "./admin-health.ts";
 import type { AdminPhase, HealthSignal } from "./admin-health.ts";
@@ -30,7 +33,7 @@ export const PHASE: Record<AdminPhase, string> = {
   open: "Open: the company works in Grasp",
 };
 
-export const STAGE: Record<Stage, string> = {
+export const STAGE: Record<OnboardingStage, string> = {
   conversation: "First conversation",
   research: "Research",
   agreed: "Agreements",

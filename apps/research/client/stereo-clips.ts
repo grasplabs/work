@@ -3,8 +3,7 @@ import {
   labRecordingClipFrames,
   labRecordingFrameBytes,
 } from "@grasp-os/shared/interview-lab";
-
-import { resampler } from "./pcm.ts";
+import { resampler } from "@grasp-os/web/interview/pcm";
 
 // The lab's one format (labRecording), which its upload accepts alone.
 const { sampleRate, channels, bitsPerSample, headerBytes } = labRecording;

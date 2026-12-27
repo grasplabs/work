@@ -1,9 +1,12 @@
-import { useSyncExternalStore } from "react";
+import { micStream } from "@grasp-os/web/interview/mic";
+import type {
+  Recorder,
+  RecordingStatus,
+} from "@grasp-os/web/interview/recorder";
 
-import { micStream } from "./mic.ts";
-import workletUrl from "./research-audio.worklet.ts?worker&url";
-import { ClipRefusedError } from "./research-clip.ts";
-import { stereoClips } from "./research-wav.ts";
+import { ClipRefusedError } from "./clip-refused.ts";
+import workletUrl from "./recorder.worklet.ts?worker&url";
+import { stereoClips } from "./stereo-clips.ts";
 
 /**
  * Sends one clip; `signal` ends an attempt that takes too long. Throws
@@ -18,11 +21,9 @@ type Upload = (
   signal: AbortSignal
 ) => Promise<void>;
 
-/** `full`: no room for more audio. Hold the interview and keep existing clips. */
-type Status = "off" | "ready" | "recording" | "saving" | "failed" | "full";
 const listeners = new Set<() => void>();
-let status: Status = "off";
-const publish = (next: Status) => {
+let status: RecordingStatus = "off";
+const publish = (next: RecordingStatus) => {
   status = next;
   for (const listener of listeners) {
     listener();
@@ -32,12 +33,6 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
-export const useRecordingStatus = (): Status =>
-  useSyncExternalStore(
-    subscribe,
-    () => status,
-    () => "off" as const
-  );
 
 // Revocation invalidates even a setup still waiting for the worklet, and
 // completions from a previous consent can never change the next one's state.
@@ -789,4 +784,18 @@ export const recordVoice = (
     },
     stop,
   };
+};
+
+/** The recorder as the interview runs it (`Recorder`). */
+export const recorder: Recorder = {
+  subscribe,
+  status: () => status,
+  required: recordingRequired,
+  requiredCapture,
+  recordable,
+  ready: readyToRecord,
+  prime: primeRecording,
+  record: recordVoice,
+  stop: stopCapture,
+  saved: recordingSaved,
 };
