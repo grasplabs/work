@@ -196,16 +196,18 @@ const call = async (
       args: input,
     }),
     "agent",
-    Date.now() + 30_000,
-    undefined,
-    undefined,
-    agentId === undefined
-      ? undefined
-      : {
-          agentId,
-          workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
-          chatId: chatIdSchema.parse(crypto.randomUUID()),
-        }
+    {
+      deadline: Date.now() + 30_000,
+      ...(agentId === undefined
+        ? {}
+        : {
+            agent: {
+              agentId,
+              workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
+              chatId: chatIdSchema.parse(crypto.randomUUID()),
+            },
+          }),
+    }
   );
   if (!answer.result.ok) {
     throw new Error(`${path} failed: ${answer.result.error.code}`);

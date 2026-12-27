@@ -15,7 +15,7 @@ import {
   companyToolClassSchema,
 } from "./company-tool-classes.ts";
 import type { CompanyToolClass } from "./company-tool-classes.ts";
-import type { CatalogGroup } from "./connect-names.ts";
+import type { CatalogGroup, CatalogRegion } from "./connect-names.ts";
 import { attachmentBytesSchema } from "./connector-attachments.ts";
 import type { AttachmentEntry } from "./connector-attachments.ts";
 import { directoryProviderSchema } from "./directory.ts";
@@ -45,8 +45,12 @@ export {
   companyToolClassSchema,
 } from "./company-tool-classes.ts";
 export type { CompanyToolClass } from "./company-tool-classes.ts";
-export { catalogGroups } from "./connect-names.ts";
-export type { CatalogGroup, CatalogTag } from "./connect-names.ts";
+export { catalogGroups, catalogRegions } from "./connect-names.ts";
+export type {
+  CatalogGroup,
+  CatalogRegion,
+  CatalogTag,
+} from "./connect-names.ts";
 
 /**
  * One call from core to connect, over the service binding: an action on a
@@ -1962,6 +1966,8 @@ export interface CatalogEntry {
   products?: string[];
   /** Which of Grasp's kinds of app it is: `Other` where it says none. */
   group: CatalogGroup;
+  /** The one region of its vendor whose accounts it takes; none where it takes any. */
+  region?: CatalogRegion;
   /** Whose sign-in app connecting it takes ({@link CatalogAuth}). */
   auth: CatalogAuth;
   /**
@@ -3200,8 +3206,8 @@ const brainSyncProgressSchema = z.strictObject({
  * disconnect), and the release syncs of Brain items it takes, each by its
  * type (`<connector>/<sync>`), the syncs it can apply. Connect reads only
  * those syncs on those connections, each only where its own rules let it
- * (its events.ts): a sync core no longer names stops as one the release no
- * longer declares as the Brain's does. And the places core dropped and
+ * (its brain-sources.ts): a sync core no longer names stops as one the release
+ * no longer declares as the Brain's does. And the places core dropped and
  * hasn't erased yet (`dropped`): connect reads none of them at this call,
  * picked again or not, and stops its source there, its index erased, so
  * core erases a place only once connect reads it no more, and a place

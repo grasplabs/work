@@ -190,20 +190,5 @@ export const needsSplit = (
   );
 };
 
-/** What the first conversation with the sponsor has to bring, field by field. */
-export const VISION_FIELDS = [
-  "business",
-  "teams",
-  "goals",
-  "success",
-  "stakeholders",
-  "pain",
-  "limits",
-  "sensitivities",
-  "systems",
-  "languages",
-] as const;
-export type VisionField = (typeof VISION_FIELDS)[number];
-
 /** Stephen may talk at most this share of an interview. */
 export const TALK_SHARE = 0.2;

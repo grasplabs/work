@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { press, settled } from "../test-dom.ts";
 import { buildBrain } from "./brain.ts";
 import { NoteBrainPage, openQuestionsOf } from "./note-page.tsx";
+import { AskButton } from "./page-properties.tsx";
 import { testWorkspace } from "./test-workspace.ts";
 
 // A Brain note's page as the person reads it: a link out of Grasp in its
@@ -132,5 +133,29 @@ describe("a Brain note's page", () => {
       member: [false, false],
       asked: ["g-1"],
     });
+  });
+
+  it("names who is asked as the company writes the role, abbreviations too", () => {
+    const host = document.createElement("div");
+    act(() => {
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <AskButton
+            open={{
+              id: "g-1",
+              question: "What is the monthly budget for AI?",
+              who: "CFO",
+              onAsk: async () => {
+                await Promise.resolve();
+              },
+            }}
+          />
+        </I18nProvider>
+      );
+    });
+    expect(host.querySelector("button")?.getAttribute("aria-label")).toBe(
+      "Ask the CFO: What is the monthly budget for AI?"
+    );
   });
 });

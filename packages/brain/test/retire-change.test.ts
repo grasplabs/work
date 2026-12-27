@@ -4,18 +4,12 @@
 // retired the memory (core's audit of a forget, GRA-1883). The export test
 // restores the store from empty.
 import type { Reader } from "@grasp-os/brain/contract";
-import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
-import type { BrainStore } from "../src/store.ts";
+import { shared, unique } from "./entity-helpers.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
 import { copyOf, kill } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
-
-type Store = DurableObjectStub<BrainStore>;
-
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
-const unique = (name: string): string => `${name}-${crypto.randomUUID()}`;
 
 /** A memory an App (`writer`) wrote for `group`, and the App's code as its reader. */
 const written = async (): Promise<{

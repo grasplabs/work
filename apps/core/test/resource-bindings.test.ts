@@ -653,8 +653,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       sealed.app,
       requestFor(sealed.release, "assist.twice", {}),
       "workflow",
-      Date.now() + 60_000,
-      stillAllowed
+      { deadline: Date.now() + 60_000, stillAllowed }
     );
     expect({
       outcome: outcomeOf(answered.result),

@@ -1,5 +1,5 @@
 import { faceFrom, firstAgentId, paletteOfFace } from "@grasp-os/shared/agents";
-import type { ChatMentionKind, ShownMention } from "@grasp-os/shared/chat";
+import type { ShownMentionKind, ShownMention } from "@grasp-os/shared/chat";
 import { catalogLogoUrl } from "@grasp-os/shared/connect";
 import {
   AppWindowIcon,
@@ -32,7 +32,7 @@ import { ProviderMark } from "../connections/provider-mark.tsx";
 import { logoOf } from "../connections/saved-logos.ts";
 import { linkedText } from "./link-mark.tsx";
 
-export const marks: Record<ChatMentionKind, IconData> = {
+export const marks: Record<ShownMentionKind, IconData> = {
   skill: ZapIcon,
   connector: LinkIcon,
   app: AppWindowIcon,

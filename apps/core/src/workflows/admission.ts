@@ -21,7 +21,7 @@ import type { QuotaLimits } from "./quotas.ts";
 // ended, cancelled or taken over) gives it back as the run's object says
 // so (quotas.ts, `sharesReleased`). An attempt with no slot free is
 // refused (`workflow.queued`) and its step asks again after its backoff
-// (host.ts, `askAgainMs`): nothing is queued, and nothing is ordered.
+// (`askAgainMs`): nothing is queued, and nothing is ordered.
 
 /** The seconds a refusal for a full slot limit tells the step to wait. */
 export const busyRetryAfterSeconds = 5;
@@ -48,7 +48,7 @@ export interface AskingAgain {
   /**
    * How long it has waited for load since it was last admitted: the sum
    * of its rounds' waits, never the time between, so a pause or a wait
-   * for its person counts for none of it (host.ts).
+   * for its person counts for none of it (step-waits.ts).
    */
   waitedMs: number;
   /** How long a step may wait for load in all, in ms. */

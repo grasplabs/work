@@ -37,16 +37,15 @@ export interface BoxMention {
   face?: string;
 }
 
-export type PickKind = Exclude<ChatMentionKind, "agent">;
 export interface Mentionable extends ShownMention {
-  kind: PickKind;
+  kind: ChatMentionKind;
   description?: string;
   /** Of a skill: all core lists of it, its own name, whose it is and its version among them. */
   skill?: ChatSkill;
 }
 
 export const useMentionKinds = (): Record<
-  PickKind,
+  ChatMentionKind,
   { label: string; icon: IconData }
 > => {
   const { t } = useLingui();
@@ -72,15 +71,18 @@ export const useSkillSource = () => {
 };
 
 const isMentionKind = (kind: string): kind is ChatMentionKind =>
-  kind !== "agent" && chatMentionKinds.some((each) => each === kind);
+  chatMentionKinds.some((each) => each === kind);
 
-export const valueOf = ({ kind, id }: ChatMention): string => `${kind}:${id}`;
+export const valueOf = ({
+  kind,
+  id,
+}: Pick<ShownMention, "kind" | "id">): string => `${kind}:${id}`;
 
 /** The things of one kind this person may mention, as core lists them; null when core couldn't say. */
 const readMentions = async (
   core: CoreConnection,
   chatId: string | undefined,
-  kind: PickKind
+  kind: ChatMentionKind
 ): Promise<Mentionable[] | null> => {
   const read = async <T,>(
     load: (session: Session) => Promise<T[]>
@@ -143,8 +145,8 @@ export type MentionList =
 interface MentionLists {
   core: CoreConnection;
   chatId: string | undefined;
-  lists: Partial<Record<PickKind, MentionList>>;
-  asked: Partial<Record<PickKind, symbol>>;
+  lists: Partial<Record<ChatMentionKind, MentionList>>;
+  asked: Partial<Record<ChatMentionKind, symbol>>;
 }
 
 /**
@@ -162,7 +164,7 @@ export const useMentionLists = (chatId: string | undefined) => {
   if (!current) {
     setHeld(fresh);
   }
-  const load = (kinds: readonly PickKind[]) => {
+  const load = (kinds: readonly ChatMentionKind[]) => {
     for (const kind of kinds) {
       const ask = Symbol(kind);
       setHeld((now) => ({
@@ -312,9 +314,10 @@ export const draftOf = (value: BoxValue) => {
 
 export const shownMentionsOf = (
   mentions: readonly BoxMention[]
-): ShownMention[] =>
-  mentions.filter((mention): mention is BoxMention & ShownMention =>
-    isMentionKind(mention.kind)
+): (ShownMention & ChatMention)[] =>
+  mentions.filter(
+    (mention): mention is BoxMention & ShownMention & ChatMention =>
+      isMentionKind(mention.kind)
   );
 
 export const valueFor = (

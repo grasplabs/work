@@ -585,7 +585,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "webhook.delivery_unavailable": msg`This delivery is no longer kept.`,
   "webhook.test_invalid": msg`A test event has a "type" and "data", of at most 64 KiB together.`,
   "document.old_format": msg`This is an old Office file. Save it as .docx, .xlsx or PDF and add it again.`,
-  "document.slides": msg`Grasp can't read slides yet. Save them as a PDF and add that instead.`,
+  "document.slides": msg`Grasp can't read Keynote or OpenDocument slides. Save them as PowerPoint (.pptx) or PDF and add that instead.`,
   "document.unsupported": msg`Grasp can't read this kind of file. Add a PDF, a Word, Excel or PowerPoint file, a web page or a text file.`,
   "document.too_large": msg`This file is larger than 10 MB. Choose a smaller file.`,
   "document.empty": msg`This file has no text Grasp can read. If it's a scan, save it with text recognition (OCR) first.`,
@@ -601,7 +601,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "onboarding.nudged_today": msg`This team got your reminder today already. You can remind it again tomorrow.`,
   "onboarding.nobody_to_nudge": msg`Nobody in this team is waiting for a reminder: nobody was asked yet, or everyone has finished.`,
   "onboarding.no_mail": msg`Grasp sends no email here, so it can't send this reminder.`,
-  "onboarding.no_difference": msg`Nothing about this task needs settling.`,
   "speech.limited": msg`Spoken answers are used up for today. Keep reading; the voice is back tomorrow.`,
   "speech.busy": msg`The voice is busy. Try again in a moment.`,
   "speech.unavailable": msg`Spoken answers aren't set up for your company yet.`,
@@ -786,32 +785,4 @@ export const inWords = <T>(refusal: T): T => {
     return { ...refusal, message: errorMessage(refusal) };
   }
   return refusal;
-};
-
-/**
- * An answer core sent a frame, its failure in the page's words for its
- * code, its shape and code as they were: a call's or a live query's
- * `{ result: { ok: false, error } }`, or a stream's `refused` frame's
- * `error`. Anything else as it is.
- */
-export const answerInWords = (answer: unknown): unknown => {
-  if (typeof answer !== "object" || answer === null) {
-    return answer;
-  }
-  const error = fieldOf(answer, "error");
-  if (fieldOf(answer, "type") === "refused" && error !== undefined) {
-    return { ...answer, error: inWords(error) };
-  }
-  const result = fieldOf(answer, "result");
-  if (
-    typeof result !== "object" ||
-    result === null ||
-    fieldOf(result, "ok") !== false
-  ) {
-    return answer;
-  }
-  return {
-    ...answer,
-    result: { ...result, error: inWords(fieldOf(result, "error")) },
-  };
 };

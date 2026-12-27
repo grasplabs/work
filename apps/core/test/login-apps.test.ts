@@ -1,8 +1,9 @@
 import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { allEvents } from "./audit-events.ts";
+import { consoleLines } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
 import { sampleLoginControlUrl } from "./sample-login-fake.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
@@ -94,23 +95,12 @@ const failureOf = async (promise: Promise<unknown>): Promise<string> => {
 };
 
 describe("an app that signs in with a login", () => {
-  afterEach(() => {
-    // The console's own methods back, for every test after.
-    vi.restoreAllMocks();
-  });
-
   it(
     "is in the catalog by the names of its fields, its tools listed, and an admin connects it for the company with the fields typed, which reach its login and appear in no answer, error, log, database row or audit event of core's",
     slow,
     async () => {
       const sentSince = await vendor();
-      const spies = [
-        vi.spyOn(console, "log"),
-        vi.spyOn(console, "info"),
-        vi.spyOn(console, "warn"),
-        vi.spyOn(console, "error"),
-        vi.spyOn(console, "debug"),
-      ];
+      const lines = consoleLines();
       const admin = await signedInApi(idp, "admin");
       const userName = `erp-${unique()}`;
       const { entries } = await admin.api.connections.catalog();
@@ -196,7 +186,7 @@ describe("an app that signs in with a login", () => {
         listed,
         await coreDatabaseText(),
         events,
-        spies.map((spy) => spy.mock.calls),
+        lines,
       ]);
       expect(everywhere).not.toContain(password);
     }
