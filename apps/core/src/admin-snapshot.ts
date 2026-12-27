@@ -62,7 +62,7 @@ import { soulSignalsOf } from "./teammate-signals.ts";
 //   comes from connect without tokens or server URLs
 //   (admin-integrations.ts), but for the address and name of each server
 //   an admin chose to suggest to Grasp's catalog, exactly as they were
-//   shown it (connect's connector-suggestions.ts), and of personal
+//   shown it (connect's connectors/connector-suggestions.ts), and of personal
 //   connections and chats' requests only counts by app. How Stephen
 //   fared in the chat apps is counts too (channels/signals.ts): never who
 //   wrote or what. So is how its Souls fare (teammate-signals.ts), all of

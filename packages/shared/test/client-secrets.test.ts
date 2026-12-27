@@ -44,7 +44,7 @@ describe("a client's derived secrets", () => {
       1,
       "base64"
     );
-    // Connect's vault: 32 bytes of base64 (its src/vault.ts).
+    // Connect's vault: 32 bytes of base64 (its src/credentials/vault.ts).
     const bytes = fromBase64Url(
       key.replace(/[=]+$/u, "").replaceAll("+", "-").replaceAll("/", "_")
     );

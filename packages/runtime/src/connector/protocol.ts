@@ -396,7 +396,7 @@ export const ownRouteProblem = (
 /**
  * Requests a connector's isolate may send per call, every one through
  * connect's egress: the limit connect loads each isolate with
- * (connect's connector-isolate.ts).
+ * (connect's connectors/connector-isolate.ts).
  */
 export const connectorIsolateRequests = 50;
 

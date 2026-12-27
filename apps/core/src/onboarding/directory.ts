@@ -256,7 +256,7 @@ export const connectOtherDirectory = async (
   let tenant = tenantId;
   if (!byId && parsedDomain.success) {
     // At Microsoft, the tenant Microsoft's discovery names for the domain,
-    // asked through connect (its src/tenant-discovery.ts), as every call to
+    // asked through connect (its src/directory/tenant-discovery.ts), as every call to
     // the outside is.
     tenant =
       parsedSuite.data === "microsoft"

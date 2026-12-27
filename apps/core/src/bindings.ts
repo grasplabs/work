@@ -155,7 +155,7 @@ const capabilityFor = async (
         : { toolClass: classed.toolClass }),
       // For every caller: a refusal marks a connection for reconnecting
       // only for a right of a class on, which connecting again gives
-      // (connect's tokens.ts `markIfGrantLacks`).
+      // (connect's credentials/tokens.ts `markIfGrantLacks`).
       classesOn: await classesOn(env),
     }
   );

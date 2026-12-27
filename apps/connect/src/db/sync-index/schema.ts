@@ -1,5 +1,5 @@
 /**
- * One sync source's index, in its own object (src/sync-index.ts): what
+ * One sync source's index, in its own object (src/sync/sync-index.ts): what
  * connect last told core of each record, as its id and its hash only,
  * never the record; where each stream reads on from; the page staged and
  * not yet committed; the deletions core has yet to take; and the
@@ -53,7 +53,7 @@ export const checkpoints = sqliteTable("checkpoints", {
  * and so a page names what it was read after (a random ID: after an erase, a
  * new one), and where the sync stands since a page of changes last
  * committed (`restart`): not restarted, restarted once, or failed by
- * restarting again. And the daily relist's (src/sync-index.ts): when the
+ * restarting again. And the daily relist's (src/sync/sync-index.ts): when the
  * last listing or relist that finished began (`listed_at`, the caller's
  * clock), when the one under way began (`listing_began`), the sequence
  * of the relist's first page (`relist_since`), whether its next page is
@@ -140,7 +140,7 @@ export const staged = sqliteTable("staged", {
     .default(false),
   /**
    * When the lease of the read that staged it ends (connect's
-   * event-polling.ts), so an older read never replaces it.
+   * events/event-polling.ts), so an older read never replaces it.
    */
   leaseEnds: integer("lease_ends"),
   /**

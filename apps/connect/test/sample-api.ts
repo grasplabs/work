@@ -14,7 +14,7 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { beforeEach } from "vite-plus/test";
 
-import { maxEgressResponseBytes } from "../src/egress.ts";
+import { maxEgressResponseBytes } from "../src/network/egress.ts";
 import { sampleHost, storageHost } from "./fixtures/sample-connector.ts";
 import {
   sampleCookieHost,

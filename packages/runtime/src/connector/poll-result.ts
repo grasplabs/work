@@ -37,7 +37,7 @@ const eventCursorSchema = z
  * names (none of Grasp's events is without replay). `hasMore` asks to be
  * polled again at once, which connect does at its next sync.
  *
- * Beyond this schema, connect checks (its declared-events.ts) that each
+ * Beyond this schema, connect checks (its events/declared-events.ts) that each
  * event's `name` is the one it polled, and that a poll from a null cursor
  * answered no events, `hasMore` or `truncated` (no backfill). It looks an
  * event up by name with `Object.hasOwn`, never as a plain object's key.
@@ -163,7 +163,7 @@ const syncPageSchema = z
  * checkpoint can't be gone on from: the next poll is a listing from null.
  * The reader counts the restarts and backs off between them. A listing
  * whose page leads back to a checkpoint it already reached fails the
- * source, as the server can't tell (connect's sync-index.ts refuses such
+ * source, as the server can't tell (connect's sync/sync-index.ts refuses such
  * a page). So does a second `restart` before a page of changes was read
  * since the first, as the checkpoint a listing ends with may expire
  * before it is read; the reader then starts over only hourly until

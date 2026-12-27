@@ -6,7 +6,10 @@
  * connection's grant doesn't cover fails in a test, not in a client's
  * tenant.
  */
-import { classesOnByDefault, rightsFor } from "../src/provider-rights.ts";
+import {
+  classesOnByDefault,
+  rightsFor,
+} from "../src/credentials/provider-rights.ts";
 import type { fakeProviders } from "./oauth-provider.ts";
 
 const scope = (name: string): string =>

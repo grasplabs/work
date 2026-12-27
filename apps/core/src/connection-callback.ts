@@ -100,7 +100,7 @@ const redirect = (to: URL): Response =>
 /**
  * The deployment's client metadata document (MCP 2026-07-28), where an
  * MCP server's authorization server reads who connect is when connect
- * signs in there without registering (connect's mcp-discovery.ts): a
+ * signs in there without registering (connect's mcp/mcp-discovery.ts): a
  * public client that returns to this origin's callback alone. Public, as
  * the specification has it: it names no secret.
  */

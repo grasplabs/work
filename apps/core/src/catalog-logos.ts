@@ -24,7 +24,7 @@ export const isCatalogLogoPath = (pathname: string): boolean =>
  * signed in whose catalog lists the entry (`catalogListing`, the one rule
  * for whatever names an entry to a person): connect fetched it from the
  * entry's provider and checked that it is an image of the type it is sent
- * as (connect's logos.ts). An entry an admin hid is, to everyone else, as
+ * as (connect's logos/logos.ts). An entry an admin hid is, to everyone else, as
  * one there isn't: 404, and connect is not asked, so no one learns of a
  * hidden connector, or makes connect look its logo up, by its ID. Every
  * answer on this path runs no script, even an SVG opened on its own, and

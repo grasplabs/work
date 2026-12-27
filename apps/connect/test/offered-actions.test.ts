@@ -8,7 +8,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { keepToolList } from "../src/mcp-connectors.ts";
+import { keepToolList } from "../src/mcp/mcp-connectors.ts";
 import { addConnection, mailConnector, serverUrl, someone } from "./connect.ts";
 import { mcpServerWith } from "./mcp-server.ts";
 

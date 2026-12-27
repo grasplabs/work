@@ -200,7 +200,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   },
   // The groups each person's own suite account is in, read again once its
   // token was minted since, which copied reader lists' groups count them
-  // in (connect's src/reader-groups.ts, source-readers.ts).
+  // in (connect's src/sync/reader-groups.ts, source-readers.ts).
   {
     name: "brain.reader_groups",
     period: "minute",

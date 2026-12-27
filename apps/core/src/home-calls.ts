@@ -192,7 +192,7 @@ export const companyAddresses = (
  * Every tool `owner`'s connection names, but the paid ones
  * (`ConnectionOwner.paidTools`): Home has no word for what a call costs, so
  * it looks nothing up with one and offers none to press. Connect refuses
- * one called from here all the same (its call.ts `requireAllowedEffect`).
+ * one called from here all the same (its calls/call.ts `requireAllowedEffect`).
  */
 const toolsOf = (owner: ConnectionOwner) =>
   (owner.source === "native"

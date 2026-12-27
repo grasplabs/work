@@ -299,7 +299,7 @@ const syncedRecordIdSchema = z.string().min(1).max(syncItemLimits.idLength);
 
 /**
  * The payload of the event a sync's page is told as, `records.changed`
- * (connect's declared-syncs.ts): of a connector's sync (its event's
+ * (connect's sync/declared-syncs.ts): of a connector's sync (its event's
  * `type`, `<connector>/<sync>`), the records the page added or changed,
  * whole, and the IDs of those it deleted, each one the consumer has; an
  * unchanged record is never in it. `sequence` is the page's, which only

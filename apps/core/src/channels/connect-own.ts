@@ -34,7 +34,7 @@ import { channelLocales } from "./words.ts";
 //   token, no id and nothing of theirs. The page starts the flow for the
 //   person signed in to Grasp in that browser, and connect finishes a flow
 //   only for the person who started it, with an account whose object id is
-//   one they sign in with (`isOwnAccount` in connect's oauth.ts).
+//   one they sign in with (`isOwnAccount` in connect's credentials/oauth.ts).
 // - The answer reaches someone else: what is kept is keyed by the person's
 //   own user id, and carried on in the conversation they last wrote in, as
 //   the door kept it from their verified sender id.

@@ -22,7 +22,7 @@ import { parameterSegment } from "./protocol.ts";
 
 // The rules that class a tool by what it is: its name and its input's
 // property names. The same rules class every tool an MCP server lists
-// (connect's tool-rules.ts) and check every tool a connector declares
+// (connect's calls/tool-rules.ts) and check every tool a connector declares
 // (`declarationProblem`, run by the manifest's schema at build and at
 // load), so a declaration never claims less than the rules find.
 //
@@ -49,7 +49,7 @@ import { parameterSegment } from "./protocol.ts";
 //   value (web-addresses.ts), may send it to whoever that address names:
 //   connect holds such a read of a remote server by a chat's agent for its
 //   person, in every chat, unless they typed the address (connect's
-//   call.ts `visitsOf`). It stays a read: its class, and so who may call
+//   calls/call.ts `visitsOf`). It stays a read: its class, and so who may call
 //   it, doesn't change.
 // - A declared tool's routes are read too: the author picks its name, but
 //   not the vendor's paths, and egress holds it to them (GRA-2356). A
@@ -1338,12 +1338,12 @@ interface Findings {
  * Read only for a native connector's own declaration, and safe only
  * because of two things outside the rules. Connect holds a native mail
  * tool's resource argument to its person's own mailbox or one pointed at
- * for them on every chat call (connect's mailboxes.ts), and an App's or a
+ * for them on every chat call (connect's calls/mailboxes.ts), and an App's or a
  * workflow's to the one its permission names. And connect takes `mail`
  * only from the native connectors bundled in the release: it refuses a
- * client's connector that declares it (client-connectors.ts
+ * client's connector that declares it (its connectors/client-connectors.ts
  * `rulesBroken`), and an MCP server's or a URL connection's tool has no
- * resource argument (connect's mcp-connectors.ts), and is classed by
+ * resource argument (connect's mcp/mcp-connectors.ts), and is classed by
  * `classByRules`, which reads neither. `mail` is a declaration, never
  * checked against what the tool does: a native tool that called a
  * group's members its mailbox would pass, so a review of the connector is

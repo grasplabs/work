@@ -2,7 +2,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { removeConnector } from "../src/connector-removal.ts";
+import { removeConnector } from "../src/connectors/connector-removal.ts";
 import {
   auditEvents,
   callAs,
@@ -27,7 +27,7 @@ import { racingBatch, racingDb } from "./racing-db.ts";
 
 // Removing a connector an admin made from a URL, end to end in workerd
 // against a faithful fake of Linear's server, from its threat model
-// (src/connector-removal.ts): someone who may not removes it, or a
+// (src/connectors/connector-removal.ts): someone who may not removes it, or a
 // connector of another kind goes; a token, a held action or a block
 // outlives it; a connection made, or a call running, as it goes gets
 // through; the record misses it; it fails halfway, or twice at once, and
