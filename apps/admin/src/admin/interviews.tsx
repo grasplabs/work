@@ -20,7 +20,7 @@
 import type { AdminLink } from "@grasp-os/shared/admin-snapshot";
 import type { Funnel } from "@grasp-os/shared/admin/admin-interviews";
 import { funnelOf, talkedByDay } from "@grasp-os/shared/admin/admin-interviews";
-import { organizationOf } from "@grasp-os/shared/admin/admin-organization";
+import { orgChartOf } from "@grasp-os/shared/admin/admin-organization";
 import {
   dateOn,
   listenDays,
@@ -315,7 +315,7 @@ export const InterviewTeams = ({
   /** Each person's title, by their id, as the company's list has it. */
   titles: ReadonlyMap<string, string>;
 }) => {
-  const chart = organizationOf(view);
+  const chart = orgChartOf(view);
   const open = chart.teams.find((each) => each.view.team.id === team);
   if (open !== undefined) {
     return (
