@@ -14,6 +14,7 @@ import {
   guestCodesPerWindow,
 } from "../src/auth/guest-codes.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { membershipWritten, steppedDb } from "./d1-faults.ts";
 import {
   askCode,
   codeIn,
@@ -33,7 +34,6 @@ import {
   releaseRoster,
 } from "./mail-capture.ts";
 import { queued } from "./onboarding-state.ts";
-import { membershipWritten, steppedDb } from "./racing-db.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
