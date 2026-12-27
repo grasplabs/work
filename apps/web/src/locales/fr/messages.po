@@ -250,11 +250,11 @@ msgstr "{at} sur {whole}"
 msgid "{attempts, plural, one {# attempt} other {# attempts}}"
 msgstr "{attempts, plural, one {# tentative} other {# tentatives}}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "{backup} reads everything {name} is asked and writes, the older work too."
 msgstr "{backup} lit tout ce qui est demandé à {name} et tout ce que {name} écrit, même l’ancien."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "{backup} will read everything {name} was asked and wrote, the older work too, and can copy and finish it."
 msgstr "{backup} pourra lire tout ce qui a été demandé à {name} et tout ce que {name} a écrit, même l’ancien, et pourra le copier et le terminer."
 
@@ -1625,7 +1625,7 @@ msgstr "{name} est un fichier de trop."
 msgid "{name} is paused."
 msgstr "{name} est en pause."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/runs.tsx
 #: src/teammates/foot.tsx
 #: src/teammates/soul-page.tsx
 msgid "{name} is paused. Nothing runs."
@@ -1709,7 +1709,7 @@ msgstr "{name} dirige l’équipe"
 msgid "{name} logo"
 msgstr "Logo {name}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/calendars.tsx
 msgid "{name} looks in your calendar for free times. It isn’t connected yet."
 msgstr "{name} cherche des créneaux libres dans votre agenda. Il n’est pas encore connecté."
 
@@ -1721,7 +1721,7 @@ msgstr "{name} ne peut pas écrire à des personnes extérieures à l’entrepri
 msgid "{name} offers no tools."
 msgstr "{name} ne propose aucun outil."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/calendars.tsx
 msgid "{name} only sees when you are free or busy."
 msgstr "{name} voit seulement quand vous êtes libre ou occupé."
 
@@ -2546,7 +2546,7 @@ msgstr "Impossible de retirer {who} de {name}. Réessayez."
 msgid "{who}, {when}"
 msgstr "{who}, {when}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 msgid "{whom} will see everything {name} was asked and wrote. {name} is paused until {whom} wakes it up, and has no backup any more."
 msgstr "{whom} verra tout ce qui a été demandé à {name} et ce qui a été rédigé. {name} reste en pause jusqu’à son réveil par {whom} et n’a plus de remplaçant."
 
@@ -2605,7 +2605,7 @@ msgstr "2 Inventaire"
 msgid "5 minutes left"
 msgstr "Plus que 5 minutes"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "A backup checks for you when you’re away."
 msgstr "Un remplaçant vérifie pour vous en votre absence."
 
@@ -4137,7 +4137,7 @@ msgstr "Toutes les étapes sont terminées"
 msgid "All tests"
 msgstr "Tous les tests"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/deletion.tsx
 msgid "All the work {name} did goes with it. You can’t undo this."
 msgstr "Tout le travail de {name} disparaît aussi. Cette action est irréversible."
 
@@ -4236,7 +4236,7 @@ msgstr "Concerne aussi {related}"
 msgid "Also free up its name, so a new workflow can use it."
 msgstr "Libérer aussi son nom, pour qu’un nouveau workflow puisse l’utiliser."
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Also record my conversation (optional)"
 msgstr "Enregistrer aussi ma conversation (facultatif)"
 
@@ -5637,7 +5637,7 @@ msgstr "pièce jointe document pdf csv"
 msgid "Attendees: {summary}"
 msgstr "Participants : {summary}"
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Audio excluded from future training"
 msgstr "Votre audio ne sera plus utilisé pour l’entraînement"
 
@@ -5761,7 +5761,7 @@ msgstr "Retour aux Souls"
 msgid "Back to sources"
 msgstr "Retour aux sources"
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 #: src/interview/role.tsx
 msgid "Back to the interview"
 msgstr "Retour à l’entretien"
@@ -5786,7 +5786,7 @@ msgstr "Revenir à votre version"
 msgid "Background"
 msgstr "Arrière-plan"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "Backup"
 msgstr "Remplaçant"
 
@@ -5833,7 +5833,7 @@ msgctxt "note property"
 msgid "Before"
 msgstr "Avant"
 
-#: src/interview/lab.tsx
+#: ../research/client/lab.tsx
 msgid "Before you continue your interview"
 msgstr "Avant de reprendre votre entretien"
 
@@ -6229,7 +6229,7 @@ msgctxt "words an action is searched by, apart by spaces"
 msgid "calendar event meeting appointment"
 msgstr "calendrier agenda événement réunion rendez-vous"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/calendars.tsx
 msgid "Calendars"
 msgstr "Agendas"
 
@@ -6328,7 +6328,9 @@ msgstr "Ne peut pas s’exécuter tant qu’un administrateur n’a pas approuv�
 #: src/teammates/anew.tsx
 #: src/teammates/asks.tsx
 #: src/teammates/checking.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
+#: src/teammates/details/looks.tsx
+#: src/teammates/details/playbook.tsx
 #: src/teammates/routines.tsx
 #: src/teammates/share.tsx
 #: src/workflows/files-and-apps.tsx
@@ -6475,7 +6477,7 @@ msgstr "Modifier l’e-mail"
 msgid "Change example"
 msgstr "Modifier l’exemple"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 msgid "Change how {name} works"
 msgstr "Modifier la façon de travailler de {name}"
 
@@ -6495,7 +6497,7 @@ msgstr "Modifier ensuite :"
 msgid "Change own mail, calendar and files"
 msgstr "Modifier ses mails, son agenda et ses fichiers"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 msgid "Change owner"
 msgstr "Changer de responsable"
 
@@ -7246,7 +7248,7 @@ msgid "Choose an image of at most 512 KB."
 msgstr "Choisissez une image de 512 Ko au plus."
 
 #: src/home/home-handover-body.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 #: src/teammates/foot.tsx
 #: src/teammates/soul-page.tsx
 msgid "Choose an owner"
@@ -7295,7 +7297,7 @@ msgstr "Choisissez-en un"
 msgid "Choose Save privately on a workflow result to find it here."
 msgstr "Choisissez « Enregistrer en privé » sur le résultat d’un workflow pour le retrouver ici."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 msgid "Choose someone"
 msgstr "Choisir quelqu’un"
 
@@ -7924,7 +7926,7 @@ msgstr "Connecter le Cerveau"
 msgid "Connect this before this app can use it."
 msgstr "Connectez ceci avant que cette app puisse l'utiliser."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/calendars.tsx
 msgid "Connect your calendar"
 msgstr "Connecter votre agenda"
 
@@ -9067,7 +9069,7 @@ msgstr "délai attente pause"
 #: src/settings/chat-accounts.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/teams.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/deletion.tsx
 #: src/teammates/routines.tsx
 #: src/workflows/canvas/step-menus.tsx
 #: src/workflows/step-inspector.tsx
@@ -9096,14 +9098,14 @@ msgstr "Supprimer {file}"
 msgid "Delete {file}?"
 msgstr "Supprimer {file} ?"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/deletion.tsx
 msgid "Delete {name}"
 msgstr "Supprimer {name}"
 
 #: src/apps/app-remove.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/teams.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/deletion.tsx
 #: src/workflows/delete-workflow.tsx
 msgid "Delete {name}?"
 msgstr "Supprimer {name} ?"
@@ -10319,7 +10321,7 @@ msgstr "Messages précédents"
 msgid "Earlier messages didn't load. Try again"
 msgstr "Les messages précédents ne se sont pas chargés. Réessayer"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 msgid "Earlier versions"
 msgstr "Versions précédentes"
 
@@ -10327,7 +10329,7 @@ msgstr "Versions précédentes"
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/thread-question.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 #: src/teammates/routines.tsx
 msgid "Edit"
 msgstr "Modifier"
@@ -10411,8 +10413,8 @@ msgstr "Modification d'un workflow"
 msgid "ElevenLabs processes your voice in real time in the United States. Mistral reviews the transcript. Each provider may keep transcript data for up to 30 days. Grasp stores recordings in the EU with Cloudflare and keeps your interview and recordings for up to five years from invitation. You see the deletion date before you agree. Grasp researchers read and listen for research and quality review. Nothing goes to your employer. For fictional roles, only researchers see AI estimates of how you played the role."
 msgstr "ElevenLabs traite votre voix en temps réel aux États-Unis. Mistral analyse la transcription. Chaque prestataire peut conserver les données de transcription jusqu’à 30 jours. Grasp stocke les enregistrements dans l’UE chez Cloudflare et conserve votre entretien et vos enregistrements jusqu’à cinq ans à compter de l’invitation. La date de suppression s’affiche avant que vous donniez votre accord. Les chercheurs de Grasp lisent la transcription et écoutent les enregistrements à des fins de recherche et de contrôle qualité. Rien n’est transmis à votre employeur. Pour les rôles fictifs, seuls les chercheurs voient comment l’IA estime que vous avez interprété le rôle."
 
+#: ../research/client/lab.tsx
 #: src/interview/closed.tsx
-#: src/interview/lab.tsx
 msgid "ElevenLabs will process your voice in the United States and may keep transcript data there for up to 30 days. Grasp’s recordings stay in the EU. Your earlier choices still apply."
 msgstr "ElevenLabs traitera votre voix aux États-Unis et pourra y conserver des données de la transcription pendant 30 jours maximum. Les enregistrements de Grasp restent dans l’UE. Vos choix précédents restent valables."
 
@@ -11192,7 +11194,7 @@ msgstr "Tous ceux qui ont le rôle {name}"
 msgid "Everyone with the {role} role"
 msgstr "Tous ceux qui ont le rôle {role}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/customers.tsx
 msgid "Everything {name} was asked and wrote for this address goes. You can’t undo this, and {name} can’t write to it again. What was said in a chat stays, and can still be used. Deleting that chat removes it there."
 msgstr "Tout ce qui a été demandé à {name} et rédigé pour cette adresse disparaît. Cette action est irréversible, et {name} ne pourra plus lui écrire. Ce qui a été dit dans une discussion est conservé et peut encore être utilisé. Supprimer cette discussion l’en retire."
 
@@ -11269,7 +11271,7 @@ msgstr "Exactement ce qui sera envoyé"
 msgid "Example"
 msgstr "Exemple"
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Excludes the sound check and pauses. Muting stops your microphone, not Stephen’s voice. Only Grasp may use the audio for training."
 msgstr "Hors test du son et pauses. Couper le son arrête votre micro, pas la voix de Stephen. Seul Grasp peut utiliser l’audio pour l’entraînement."
 
@@ -12358,7 +12360,7 @@ msgstr "Donnez à {name} la question d’un client. {name} cherche l’informati
 msgid "Give {name} a request for a demo. It finds free times and writes the reply."
 msgstr "Donnez à {name} une demande de démo. {name} trouve des créneaux libres et rédige la réponse."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 msgid "Give {name} to {whom}?"
 msgstr "Donner {name} à {whom} ?"
 
@@ -12386,7 +12388,7 @@ msgstr "Indiquez les deux durées en minutes, ou laissez-les vides toutes les de
 msgid "Give each field a name."
 msgstr "Donnez un nom à chaque champ."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/looks.tsx
 msgid "Give it a name first."
 msgstr "Donnez-lui d’abord un nom."
 
@@ -12394,7 +12396,7 @@ msgstr "Donnez-lui d’abord un nom."
 msgid "Give it a name of at most 80 characters."
 msgstr "Donnez-lui un nom de 80 caractères au plus."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/looks.tsx
 msgid "Give it a name people can call it by."
 msgstr "Donnez un nom par lequel on peut l’appeler."
 
@@ -12438,7 +12440,7 @@ msgstr "Donnez un nom à ce champ."
 msgid "Give this to the sender"
 msgstr "Donnez ceci à l’expéditeur"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 msgid "Give to {whom}"
 msgstr "Donner à {whom}"
 
@@ -12887,7 +12889,7 @@ msgctxt "“Requested apps” is the icon button beside the search on the Connec
 msgid "Grasp checks what it takes to connect it. You find it under Requested apps."
 msgstr "Grasp vérifie ce qu’il faut pour la connecter. Vous la trouvez sous Apps demandées."
 
-#: src/interview/lab.tsx
+#: ../research/client/lab.tsx
 msgid "Grasp closed this interview"
 msgstr "Grasp a clôturé cet entretien"
 
@@ -13174,7 +13176,7 @@ msgstr "Grasp ne conserve des statistiques anonymes que si vous terminez l’ent
 msgid "Grasp keeps it sealed and never shows it again."
 msgstr "Grasp le conserve scellé et ne l’affiche plus jamais."
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Grasp keeps no audio and never trains AI on your interview. We keep your interview until {date} (up to 5 years), with only anonymous statistics kept afterward."
 msgstr "Grasp ne conserve aucun audio et n’entraîne jamais d’IA avec votre entretien. Nous gardons votre entretien jusqu’au {date} (jusqu’à 5 ans), puis seules des statistiques anonymes sont conservées."
 
@@ -13271,7 +13273,7 @@ msgstr "Grasp lit votre annuaire une fois par jour, et tient les membres, leurs 
 msgid "Grasp reads your files and makes them searchable for whoever you share them with."
 msgstr "Grasp lit vos fichiers et les rend consultables par les personnes avec qui vous les partagez."
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Grasp records both voices during the interview, excluding the sound check and pauses. Muting stops your microphone, not Stephen’s voice. Kept until {date}, never for AI training."
 msgstr "Grasp enregistre les deux voix pendant l’entretien, hors test du son et pauses. Couper le son arrête votre micro, pas la voix de Stephen. Conservé jusqu’au {date}, jamais pour entraîner une IA."
 
@@ -13360,7 +13362,7 @@ msgstr "Grasp cesse d’y envoyer les événements de l’App. Son secret ne peu
 msgid "Grasp stops using it and its key is removed. You can choose another way right after."
 msgstr "Grasp cesse de l’utiliser et sa clé est supprimée. Vous pourrez choisir une autre option juste après."
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Grasp stores recordings in the EU. We keep your interview, audio and visit measurements, such as speaking time and screen size category, until {date} (up to 5 years). After that, anonymous statistics remain only for completed interviews. We delete contact details within 30 days of the invite."
 msgstr "Grasp stocke les enregistrements dans l’UE. Nous conservons votre entretien, l’audio et des données comme votre temps de parole et la taille approximative de votre écran jusqu’au {date} (5 ans maximum). Ensuite, seules les statistiques anonymes des entretiens terminés sont conservées. Nous supprimons vos coordonnées dans les 30 jours suivant l’invitation."
 
@@ -13563,7 +13565,7 @@ msgstr "A retenu le démarrage d’une exécution jusqu’à ce que quelqu’un 
 msgid "Hello, could you help me with this today? Thank you."
 msgstr "Bonjour, pourriez-vous m’aider à ce sujet aujourd’hui ? Merci."
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Help Grasp improve Stephen"
 msgstr "Aidez Grasp à améliorer Stephen"
 
@@ -13786,7 +13788,7 @@ msgid "How {about} is compared"
 msgstr "Comment {about} est comparé"
 
 #: src/chat/soul-card.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 msgid "How {name} works"
 msgstr "Comment {name} travaille"
 
@@ -13834,7 +13836,7 @@ msgid "How it waits"
 msgstr "Comment elle attend"
 
 #: ../research/client/interview.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 #: src/teammates/share.tsx
 msgid "How it works"
 msgstr "Comment ça marche"
@@ -13964,12 +13966,12 @@ msgctxt "kind of app"
 msgid "HR"
 msgstr "RH"
 
+#: ../research/client/lab.tsx
 #: src/interview/closed.tsx
-#: src/interview/lab.tsx
 msgid "I agree and want to continue"
 msgstr "J’accepte et je souhaite continuer"
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "I agree that Grasp will record both voices and may use my interview audio in the future to train and improve Stephen (required)"
 msgstr "J’accepte que Grasp enregistre les deux voix et puisse utiliser à l’avenir l’audio de mon entretien pour entraîner et améliorer Stephen (obligatoire)"
 
@@ -14095,7 +14097,7 @@ msgstr "Je l’envoie"
 msgid "I'll wait here for the next task."
 msgstr "J'attends ici la prochaine tâche."
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "I’m 18 or older and agree to take part"
 msgstr "J’ai 18 ans ou plus et j’accepte de participer"
 
@@ -14181,7 +14183,7 @@ msgstr "Si vous avez accepté une version antérieure de ces conditions, les rè
 msgid "If you agreed to an interview without recording, you need a new invitation to start a recorded call. If your earlier agreement lets you delete only the audio, that option is under “Delete my interview”. It ends the interview and keeps the transcript until deletion or expiry."
 msgstr "Si vous avez accepté un entretien sans enregistrement, vous avez besoin d’une nouvelle invitation pour démarrer un appel enregistré. Si votre accord précédent vous permet de supprimer uniquement l’audio, vous trouverez cette option sous « Supprimer mon entretien ». Cela met fin à l’entretien et conserve la transcription jusqu’à sa suppression ou son expiration."
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "If you allow recording below, Grasp stores it in the EU. We keep your interview until {date} (up to 5 years), with only anonymous statistics kept afterward, and never train AI on it."
 msgstr "Si vous autorisez l’enregistrement ci-dessous, Grasp le stocke dans l’UE. Nous gardons votre entretien jusqu’au {date} (jusqu’à 5 ans), seules des statistiques anonymes restent ensuite, et nous ne l’utilisons jamais pour entraîner une IA."
 
@@ -15555,7 +15557,7 @@ msgstr "Similaires masqués"
 msgid "Legal hold: {hold}"
 msgstr "Conservation légale : {hold}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/calendars.tsx
 msgid "Let {name} look in {label}"
 msgstr "Laisser {name} consulter {label}"
 
@@ -15563,7 +15565,7 @@ msgstr "Laisser {name} consulter {label}"
 msgid "Let {name}’s old address in again?"
 msgstr "Réadmettre l’ancienne adresse de {name} ?"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "Let {whom} check"
 msgstr "Laisser {whom} vérifier"
 
@@ -16358,7 +16360,7 @@ msgstr "Appliquer les modifications directement"
 msgid "Make it"
 msgstr "Le créer"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 msgid "Make owner"
 msgstr "Nommer responsable"
 
@@ -17151,7 +17153,7 @@ msgstr "Moi-même"
 #: src/settings/profile-name.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/looks.tsx
 #: src/teammates/routines.tsx
 #: src/workflows/files-and-apps.tsx
 #: src/workflows/workflow-settings.tsx
@@ -17166,7 +17168,7 @@ msgstr "Nom (facultatif)"
 msgid "Name a model this endpoint serves first to check it."
 msgstr "Indiquez d’abord un modèle proposé par ce point de terminaison pour le vérifier."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/looks.tsx
 msgid "Name and look"
 msgstr "Nom et apparence"
 
@@ -17224,7 +17226,7 @@ msgstr "Nom, par exemple status"
 
 #: src/settings/invitations.tsx
 #: src/teammates/composer.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/customers.tsx
 msgid "name@company.com"
 msgstr "nom@entreprise.fr"
 
@@ -17390,7 +17392,7 @@ msgstr "Nouveau message"
 msgid "New option"
 msgstr "Nouvelle option"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/owner.tsx
 msgid "New owner"
 msgstr "Nouveau responsable"
 
@@ -17883,7 +17885,7 @@ msgid "No opportunities match “{trimmed}”"
 msgstr "Aucune opportunité ne correspond à « {trimmed} »"
 
 #: src/teammates/company.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 #: src/teammates/soul-cards.tsx
 #: src/teammates/soul-page.tsx
 msgid "No owner"
@@ -18169,7 +18171,7 @@ msgstr "Non : il a été modifié, ou n’est pas lié à l’événement préc�
 #: src/apps/access-view.tsx
 #: src/connections/connection-audience.tsx
 #: src/settings/stephen-audience.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "Nobody"
 msgstr "Personne"
 
@@ -19685,7 +19687,7 @@ msgstr "Ouvrir dans Gmail"
 msgid "Open in Outlook"
 msgstr "Ouvrir dans Outlook"
 
-#: src/interview/lab.tsx
+#: ../research/client/lab.tsx
 msgid "Open interview"
 msgstr "Ouvrir l’entretien"
 
@@ -19787,7 +19789,7 @@ msgstr "Ouvrez le workflow pour consulter ses exécutions, modifier ses étapes 
 msgid "Open these steps on the canvas and finish them first: {names}."
 msgstr "Ouvrez ces étapes sur le canevas et complétez-les d’abord : {names}."
 
-#: src/interview/lab.tsx
+#: ../research/client/lab.tsx
 msgid "Open this private link on the device and in the browser you’ll use for the interview. ElevenLabs processes your voice in real time in the United States. Grasp stores any recordings in the EU with Cloudflare."
 msgstr "Ouvrez ce lien privé sur l’appareil et dans le navigateur que vous utiliserez pour l’entretien. ElevenLabs traite votre voix en temps réel aux États-Unis. Grasp stocke les éventuels enregistrements dans l’UE chez Cloudflare."
 
@@ -19857,7 +19859,7 @@ msgstr "Ouverture de la réponse…"
 msgid "Opening the email…"
 msgstr "Ouverture de l’e-mail…"
 
-#: src/interview/lab.tsx
+#: ../research/client/lab.tsx
 #: src/interview/route.tsx
 msgid "Opening your conversation…"
 msgstr "Ouverture de votre échange…"
@@ -20097,7 +20099,7 @@ msgstr "Vue d’ensemble"
 msgid "Own list or tool"
 msgstr "Liste ou outil personnel"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 #: src/workflows/workflow-settings.tsx
 msgid "Owner"
 msgstr "Propriétaire"
@@ -20319,10 +20321,10 @@ msgstr "Chemin"
 msgid "Paths are checked from top to bottom. A run takes the first one that matches, or Otherwise if none does."
 msgstr "Les chemins sont vérifiés de haut en bas. Le premier qui convient est suivi. Si aucun ne convient, le chemin « Sinon » est suivi."
 
+#: ../research/client/screens.tsx
 #: src/frame/ui-words.tsx
 #: src/interview/conversation.tsx
 #: src/interview/guide.tsx
-#: src/interview/research.tsx
 #: src/settings/stephen-card.tsx
 #: src/teammates/running.tsx
 #: src/workflows/workflow-status.tsx
@@ -20333,7 +20335,7 @@ msgstr "Mettre en pause"
 msgid "Pause {name}?"
 msgstr "Mettre {name} en pause ?"
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Pause interview"
 msgstr "Mettre l’entretien en pause"
 
@@ -20345,7 +20347,7 @@ msgstr "Le mettre en pause"
 msgid "Pause Stephen in chat apps?"
 msgstr "Mettre Stephen en pause dans les applications de chat ?"
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Pause to keep your audio and transcript and return later using your private link in this browser. Deleting the interview removes both and leaves no statistics. To withdraw training permission, pause or finish the interview. See our <0>privacy page</0>."
 msgstr "Mettez l’entretien en pause pour conserver l’audio et la transcription et revenir plus tard via votre lien privé dans ce navigateur. Si vous supprimez l’entretien, les deux seront effacés et aucune statistique ne sera conservée. Pour retirer votre consentement à l’entraînement, mettez l’entretien en pause ou terminez-le. Consultez notre <0>page de confidentialité</0>."
 
@@ -20923,7 +20925,7 @@ msgstr "Appuyez sur Tester le micro et autorisez-le quand votre navigateur le de
 msgid "Presses \"{words}\""
 msgstr "Appuie sur « {words} »"
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Prevent future training with your audio. Your interview and recording stay unchanged."
 msgstr "Empêchez toute utilisation future de votre audio pour l’entraînement. Votre entretien et l’enregistrement restent inchangés."
 
@@ -21005,9 +21007,9 @@ msgid "Print or save as PDF"
 msgstr "Imprimer ou enregistrer en PDF"
 
 #: ../research/client/info.tsx
+#: ../research/client/screens.tsx
 #: ../research/client/site.tsx
 #: src/frame/sign-in/sign-in.tsx
-#: src/interview/research.tsx
 msgid "Privacy"
 msgstr "Confidentialité"
 
@@ -21856,24 +21858,24 @@ msgstr "Consigné par"
 msgid "Recorded what a connected tool's call read from"
 msgstr "A consigné d’où l’appel d’un outil connecté a lu"
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Recording"
 msgstr "Enregistrement"
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Recording failed"
 msgstr "Échec de l’enregistrement"
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Recording isn’t available right now"
 msgstr "L’enregistrement n’est pas disponible pour le moment"
 
+#: ../research/client/screens.tsx
 #: src/interview/closed.tsx
-#: src/interview/research.tsx
 msgid "Recording limit reached"
 msgstr "Limite d’enregistrement atteinte"
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Recording stopped working"
 msgstr "L’enregistrement a cessé de fonctionner"
 
@@ -22016,11 +22018,11 @@ msgstr "A libéré une réservation de budget pour Grasp AI"
 msgid "Released a workflow's name"
 msgstr "A libéré le nom d’un workflow"
 
+#: ../research/client/screens.tsx
 #: src/apps/app-data.tsx
 #: src/apps/app-page.tsx
 #: src/apps/app-workspace.tsx
 #: src/apps/preview-controls.tsx
-#: src/interview/research.tsx
 msgid "Reload"
 msgstr "Recharger"
 
@@ -22056,7 +22058,7 @@ msgstr "Relancée aujourd’hui"
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/ai-provider-list.tsx
 #: src/settings/guests.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/customers.tsx
 msgid "Remove"
 msgstr "Retirer"
 
@@ -22069,7 +22071,7 @@ msgstr "Retirer"
 msgid "Remove {address}"
 msgstr "Retirer {address}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "Remove {backupName}"
 msgstr "Retirer {backupName}"
 
@@ -22134,7 +22136,7 @@ msgstr "Retirer {what} du cerveau ?"
 msgid "Remove {who}’s message: {words}"
 msgstr "Retirer le message de {who} : {words}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/customers.tsx
 msgid "Remove {whom}?"
 msgstr "Supprimer {whom} ?"
 
@@ -22142,7 +22144,7 @@ msgstr "Supprimer {whom} ?"
 msgid "Remove {words}"
 msgstr "Retirer {words}"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/customers.tsx
 msgid "Remove a customer’s data"
 msgstr "Supprimer les données d’un client"
 
@@ -22240,7 +22242,7 @@ msgstr "Supprimer le webhook vers {url} ?"
 msgid "Remove them from your company first: only someone removed can be erased."
 msgstr "Retirez d’abord cette personne de votre entreprise : seule une personne retirée peut être effacée."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/customers.tsx
 msgid "Remove this customer"
 msgstr "Supprimer ce client"
 
@@ -23437,7 +23439,8 @@ msgstr "Fichier d’exemple. L’étape qui le lit fournit le texte."
 #: src/settings/billing-card.tsx
 #: src/settings/instruction-file.tsx
 #: src/settings/org-card.tsx
-#: src/teammates/details.tsx
+#: src/teammates/details/looks.tsx
+#: src/teammates/details/playbook.tsx
 #: src/teammates/routines.tsx
 #: src/workflows/resource-params.tsx
 #: src/workflows/trigger-add.tsx
@@ -23618,9 +23621,9 @@ msgstr "Enregistrement de votre entretien en cours. Gardez cette page ouverte un
 msgid "Saving your preferences…"
 msgstr "Enregistrement en cours…"
 
+#: ../research/client/screens.tsx
 #: src/brain/organize-spaces-dialog.tsx
 #: src/drafts/publish-popover.tsx
-#: src/interview/research.tsx
 #: src/settings/ai-provider-list.tsx
 msgid "Saving…"
 msgstr "Enregistrement…"
@@ -23637,7 +23640,7 @@ msgstr "Dire que c'est arrivé ?"
 msgid "Say something. The bar moves when your microphone hears you."
 msgstr "Dites quelque chose. La barre bouge quand votre micro vous entend."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/looks.tsx
 msgid "Say what it does first."
 msgstr "Dites d’abord ce qu’il fait."
 
@@ -24781,7 +24784,7 @@ msgstr "Partagé avec l’équipe {team}."
 msgid "Shared. It shows under the same name for those you shared it with."
 msgstr "Partagé. Ceux avec qui vous l’avez partagé le voient sous le même nom."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/calendars.tsx
 msgid "Shared. The owner still has to say yes."
 msgstr "Partagé. Le responsable doit encore accepter."
 
@@ -26608,15 +26611,15 @@ msgstr "Pour le moment, la participation se fait sur invitation. Si vous avez é
 msgid "Taking part is optional, and nothing starts before you agree. Grasp uses your interview for research and quality review. ElevenLabs processes your voice in the United States and may keep transcript data there for up to 30 days. Mistral reviews the transcript and may keep it for up to 30 days. If you talk about your own work, ElevenLabs also receives your first name, role, team and company, for Stephen to ask about them."
 msgstr "La participation est volontaire et rien ne commence sans votre accord. Grasp utilise votre entretien à des fins de recherche et de contrôle qualité. ElevenLabs traite votre voix aux États-Unis et peut y conserver les données de transcription jusqu’à 30 jours. Mistral analyse la transcription et peut la conserver jusqu’à 30 jours. Si vous parlez de votre propre travail, ElevenLabs reçoit aussi votre prénom, votre fonction, votre équipe et votre entreprise pour que Stephen puisse vous poser des questions à ce sujet."
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Taking part is voluntary (18+). Grasp staff review your interview and never share it with your employer. ElevenLabs processes your live voice in the US with your first name, role, team and company. Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days. Leave out confidential information and other people’s personal details."
 msgstr "La participation est volontaire (18+). L’équipe de Grasp consulte votre entretien et ne le partage jamais avec votre employeur. ElevenLabs traite votre voix en direct aux États-Unis avec votre prénom, votre poste, votre équipe et votre entreprise. Mistral examine la transcription dans l’UE, et tous deux peuvent conserver les transcriptions jusqu’à 30 jours. Ne partagez pas d’informations confidentielles ni les données personnelles d’autres personnes."
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Taking part is voluntary (18+). Grasp staff review your interview and never share it with your employer. ElevenLabs processes your live voice in the US, Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days. For this fictional role, only Grasp staff see AI estimates of how you played it, never to judge you. Keep confidential and personal details out."
 msgstr "La participation est volontaire (18+). L’équipe de Grasp consulte votre entretien et ne le partage jamais avec votre employeur. ElevenLabs traite votre voix en direct aux États-Unis, Mistral examine la transcription dans l’UE et tous deux peuvent conserver les transcriptions jusqu’à 30 jours. Pour ce rôle fictif, seule l’équipe de Grasp voit les estimations de l’IA sur la façon dont vous l’avez joué, jamais pour vous juger. Ne partagez aucune information confidentielle ou personnelle."
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Taking part is voluntary (18+). Grasp staff review your interview and never share it with your employer. ElevenLabs processes your live voice in the US, Mistral reviews the transcript in the EU, and both may keep transcripts up to 30 days. Keep confidential and personal details out."
 msgstr "La participation est volontaire (18+). L’équipe de Grasp consulte votre entretien et ne le partage jamais avec votre employeur. ElevenLabs traite votre voix en direct aux États-Unis, Mistral examine la transcription dans l’UE et tous deux peuvent conserver les transcriptions jusqu’à 30 jours. Ne partagez aucune information confidentielle ou personnelle."
 
@@ -27384,7 +27387,7 @@ msgstr "Les événements archivés qui correspondent sont inclus."
 msgid "The attached files changed since you saw them, so nothing was done. Look at it again."
 msgstr "Les fichiers joints ont changé depuis que vous les avez vus, rien n’a donc été fait. Revoyez-le."
 
-#: src/interview/lab.tsx
+#: ../research/client/lab.tsx
 msgid "The audio has been deleted. You can still delete your transcript and the rest of the interview."
 msgstr "L’audio a été supprimé. Vous pouvez toujours supprimer la transcription et le reste de l’entretien."
 
@@ -27601,7 +27604,7 @@ msgstr "Le secret actuel cesse aussitôt de fonctionner : l’expéditeur doit s
 msgid "The current version of the App no longer uses these, so they do nothing for now."
 msgstr "La version actuelle de l’application ne les utilise plus : ils ne font donc rien pour l’instant."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/customers.tsx
 msgid "The customer’s email address"
 msgstr "L’adresse e-mail du client"
 
@@ -27765,7 +27768,7 @@ msgstr "Les instructions du skill d'une équipe ne s'ouvrent pas encore ici. Les
 msgid "The interview"
 msgstr "L’entretien"
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "The interview can’t continue without recording. Your saved audio and transcript are still available. You can delete the interview at any time."
 msgstr "L’entretien ne peut pas continuer sans enregistrement. L’audio sauvegardé et la transcription restent disponibles. Vous pouvez supprimer l’entretien à tout moment."
 
@@ -28959,7 +28962,7 @@ msgstr "Ceci a changé entre-temps. Rechargez la page."
 msgid "This changed just now. Read it again before you send it."
 msgstr "Cela vient de changer. Relisez avant d’envoyer."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 msgid "This changed since you began. Saving puts your text in its place, and keeps the other under Earlier versions."
 msgstr "Ceci a changé depuis que vous avez commencé. En enregistrant, votre texte prend sa place et l’autre reste dans Versions précédentes."
 
@@ -29305,8 +29308,8 @@ msgstr "Ceci doit être republié après une mise à jour de Grasp. Une personne
 msgid "This interview can no longer continue: its details were deleted after 30 days. You can still read it, withdraw or delete it."
 msgstr "Cet entretien ne peut plus continuer : ses informations ont été supprimées après 30 jours. Vous pouvez toujours le lire, vous en retirer ou le supprimer."
 
-#: src/interview/lab.tsx
-#: src/interview/research.tsx
+#: ../research/client/lab.tsx
+#: ../research/client/screens.tsx
 #: src/interview/route.tsx
 msgid "This interview can't be opened"
 msgstr "Cet entretien ne peut pas être ouvert"
@@ -29315,7 +29318,7 @@ msgstr "Cet entretien ne peut pas être ouvert"
 msgid "This interview can’t be resumed. You can still delete it."
 msgstr "Vous ne pouvez pas reprendre cet entretien. Vous pouvez toujours le supprimer."
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "This interview can’t resume"
 msgstr "Impossible de reprendre cet entretien"
 
@@ -29323,7 +29326,7 @@ msgstr "Impossible de reprendre cet entretien"
 msgid "This interview is open in another tab. Go on there, or continue here."
 msgstr "Cet entretien est ouvert dans un autre onglet. Poursuivez-le là-bas, ou continuez ici."
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "This interview isn’t available right now"
 msgstr "Cet entretien n’est pas disponible pour le moment"
 
@@ -29457,8 +29460,8 @@ msgstr "Ce lien a expiré. Écrivez à Grasp dans l’application de chat pour e
 msgid "This link isn’t one Grasp sent. Write to Grasp in the chat app for a new one."
 msgstr "Ce lien n’a pas été envoyé par Grasp. Écrivez à Grasp dans l’application de chat pour en obtenir un nouveau."
 
+#: ../research/client/lab.tsx
 #: src/interview/api.ts
-#: src/interview/lab.tsx
 msgid "This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used. To withdraw without access, contact info@joingrasp.com."
 msgstr "Ce lien est peut-être incorrect, expiré ou déjà ouvert dans un autre navigateur. Essayez le lien d’origine dans le navigateur utilisé la première fois. Si vous n’y avez plus accès, écrivez à info@joingrasp.com pour retirer votre consentement."
 
@@ -29726,15 +29729,15 @@ msgstr "Cette demande n’est plus disponible."
 msgid "This request no longer exists. Reload the page."
 msgstr "Cette demande n’existe plus. Rechargez la page."
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "This research records every interview, and recording isn’t available at the moment. Nothing was recorded. Open your link again later, or write to info@joingrasp.com."
 msgstr "Cette recherche enregistre chaque entretien, et l’enregistrement n’est pas disponible pour le moment. Rien n’a été enregistré. Rouvrez votre lien plus tard, ou écrivez à info@joingrasp.com."
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "This research records every interview, so the interview is paused. Nothing you say now is heard or kept. Try again to go on recording."
 msgstr "Cette recherche enregistre chaque entretien : l’entretien est donc en pause. Rien de ce que vous dites maintenant n’est entendu ni conservé. Réessayez pour reprendre l’enregistrement."
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "This research records every interview, so the interview is paused. Open your link again later to go on."
 msgstr "Cette recherche enregistre chaque entretien : l’entretien est donc en pause. Rouvrez votre lien plus tard pour continuer."
 
@@ -30755,8 +30758,10 @@ msgid "Try a smaller PDF with selectable text, or use a text, CSV, Markdown or J
 msgstr "Essayez un PDF plus petit avec du texte sélectionnable, ou utilisez un fichier texte, CSV, Markdown ou JSON."
 
 #: ../research/client/enroll.tsx
+#: ../research/client/lab.tsx
 #: ../research/client/pages.tsx
 #: ../research/client/results.tsx
+#: ../research/client/screens.tsx
 #: src/apps/app-owner.tsx
 #: src/apps/app-read.tsx
 #: src/apps/app-settings.tsx
@@ -30782,8 +30787,6 @@ msgstr "Essayez un PDF plus petit avec du texte sélectionnable, ou utilisez un 
 #: src/inbox/decision-card.tsx
 #: src/interview-routes.tsx
 #: src/interview/conversation.tsx
-#: src/interview/lab.tsx
-#: src/interview/research.tsx
 #: src/interview/route.tsx
 #: src/interview/sound-check.tsx
 #: src/onboarding/company-step.tsx
@@ -31445,7 +31448,7 @@ msgstr "Utilisez le compte professionnel auquel votre invitation a été envoyé
 msgid "Use these notes when they fit. You don’t need to memorise them or cover everything. During the interview, open your role at the top of the screen for notes related to the last question."
 msgstr "Servez-vous de ces notes quand elles conviennent. Inutile de les apprendre par cœur ou de tout aborder. Pendant l’entretien, ouvrez votre rôle en haut de l’écran pour voir les notes liées à la dernière question."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 msgid "Use this again"
 msgstr "Réutiliser cette version"
 
@@ -31457,7 +31460,7 @@ msgstr "Utiliser ce que j’ai écrit"
 msgid "Use Workspace AI"
 msgstr "Utiliser l’IA de l’espace de travail"
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Use your private link anytime to delete your interview. We keep no statistics if you do. Read our <0>privacy page</0>."
 msgstr "Utilisez votre lien privé à tout moment pour supprimer votre entretien. Si vous le faites, nous ne gardons aucune statistique. Consultez notre <0>page sur la confidentialité</0>."
 
@@ -32049,7 +32052,7 @@ msgstr "Réveiller {name}"
 msgid "Walk through “{title}”."
 msgstr "Expliquer « {title} » étape par étape."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/calendars.tsx
 msgid "Wants to share it with {name}"
 msgstr "Souhaite le partager avec {name}"
 
@@ -32161,8 +32164,8 @@ msgstr "Pour commencer"
 msgid "Ways to rewrite"
 msgstr "Options de reformulation"
 
+#: ../research/client/screens.tsx
 #: src/interview/closed.tsx
-#: src/interview/research.tsx
 msgid "We couldn’t confirm your choice. Please try again."
 msgstr "Nous n’avons pas pu confirmer votre choix. Veuillez réessayer."
 
@@ -32174,8 +32177,8 @@ msgstr "Nous n’avons rien trouvé de proche. Consultez vos notes ci-dessous ou
 msgid "We couldn’t load that language. Check your connection and try again."
 msgstr "Impossible de charger cette langue. Vérifiez votre connexion et réessayez."
 
+#: ../research/client/lab.tsx
 #: src/interview/closed.tsx
-#: src/interview/lab.tsx
 msgid "We couldn’t save your agreement. Check your connection and try again."
 msgstr "Nous n’avons pas pu enregistrer votre accord. Vérifiez votre connexion et réessayez."
 
@@ -32487,7 +32490,7 @@ msgstr "Ce qu'il demande"
 msgid "What it can do couldn't be loaded."
 msgstr "Les actions disponibles n’ont pas pu être chargées."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/looks.tsx
 #: src/teammates/routines.tsx
 msgid "What it does"
 msgstr "Ce qu’il fait"
@@ -32542,7 +32545,7 @@ msgstr "Ce que le workflow conserve"
 msgid "What it leaves to you"
 msgstr "Ce qui vous revient"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/runs.tsx
 msgid "What it may do"
 msgstr "Ce que ce Soul peut faire"
 
@@ -33201,7 +33204,7 @@ msgstr "Quels outils sont bloqués"
 msgid "Which tools to show"
 msgstr "Quels outils afficher"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/runs.tsx
 msgid "While {name} is paused, nobody can give it work."
 msgstr "Tant que {name} est en pause, personne ne peut lui donner de travail."
 
@@ -33269,7 +33272,7 @@ msgctxt "a workflow's settings row: its sharing"
 msgid "Who can use it"
 msgstr "Qui peut l'utiliser"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/checks.tsx
 msgid "Who checks"
 msgstr "Qui vérifie"
 
@@ -33464,7 +33467,7 @@ msgstr "Me retirer plutôt"
 msgid "Withdraw invitation"
 msgstr "Retirer l’invitation"
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "Withdraw training permission"
 msgstr "Retirer mon autorisation pour l’entraînement"
 
@@ -33826,7 +33829,7 @@ msgstr "Rédiger des devis"
 msgid "Write short release notes from this week's work"
 msgstr "Rédige de courtes notes de version à partir du travail de cette semaine"
 
-#: src/teammates/details.tsx
+#: src/teammates/details/runs.tsx
 msgid "Write to people outside the company"
 msgstr "Écrire à des personnes hors de l’entreprise"
 
@@ -34048,7 +34051,7 @@ msgctxt "whom a Soul works for"
 msgid "You"
 msgstr "Vous"
 
-#: src/interview/research.tsx
+#: ../research/client/screens.tsx
 msgid "You agreed to an interview without recording. New calls require recording. Ask for a new invitation to take part."
 msgstr "Vous avez accepté un entretien sans enregistrement. Les nouveaux appels nécessitent un enregistrement. Demandez une nouvelle invitation pour participer."
 
@@ -34145,7 +34148,7 @@ msgstr "Vous ne pouvez partager qu’avec une équipe dont vous faites partie, o
 msgid "You can share with a team of yours, or with everyone, once it has three people or more."
 msgstr "Vous pourrez partager avec l’une de vos équipes, ou avec tout le monde, dès qu’elle compte trois personnes ou plus."
 
-#: src/interview/lab.tsx
+#: ../research/client/lab.tsx
 msgid "You can still delete this interview, including the transcript and any recordings."
 msgstr "Vous pouvez toujours supprimer cet entretien, y compris la transcription et les éventuels enregistrements."
 
@@ -34289,7 +34292,7 @@ msgstr "Vous avez trop de tâches en cours dans cette application. Attendez qu�
 msgid "You have too many test runs of this workflow going. Wait for one to finish, or stop one."
 msgstr "Vous avez trop d’exécutions de test de ce workflow en cours. Attendez qu’une se termine ou arrêtez-en une."
 
-#: src/teammates/details.tsx
+#: src/teammates/details/playbook.tsx
 msgid "You haven’t changed anything yet."
 msgstr "Vous n’avez encore rien modifié."
 
@@ -34330,7 +34333,7 @@ msgstr "Vous vous connectez sur {host}. L’accès reste dans votre déploiement
 msgid "You sign in on {app}’s own page. The access stays in your deployment, and Grasp uses it only for what you allow."
 msgstr "Vous vous connectez sur la page de {app}. L’accès reste dans votre déploiement, et Grasp ne l’utilise que pour ce que vous autorisez."
 
-#: src/interview/lab.tsx
+#: ../research/client/lab.tsx
 #: src/interview/page.tsx
 msgid "You stopped taking part"
 msgstr "Vous avez arrêté de participer"
@@ -34759,17 +34762,17 @@ msgid "Your Home preferences are saved."
 msgstr "Vos préférences de l’accueil sont enregistrées."
 
 #: ../research/client/choose.tsx
-#: src/interview/lab.tsx
+#: ../research/client/lab.tsx
 #: src/interview/page.tsx
 msgid "Your interview and any recordings have been deleted."
 msgstr "Votre entretien et les éventuels enregistrements ont été supprimés."
 
-#: src/interview/lab.tsx
+#: ../research/client/lab.tsx
 msgid "Your interview couldn’t be opened. Check your connection and try again."
 msgstr "Votre entretien n’a pas pu s’ouvrir. Vérifiez votre connexion et réessayez."
 
+#: ../research/client/screens.tsx
 #: src/interview/page.tsx
-#: src/interview/research.tsx
 msgid "Your interview has changed. Reload the page to continue."
 msgstr "Votre entretien a changé. Rechargez la page pour continuer."
 
@@ -34793,7 +34796,7 @@ msgstr "Votre entretien n’est pas encore enregistré, vos mots n’ont donc pa
 msgid "Your interview report"
 msgstr "Le rapport de votre entretien"
 
-#: src/interview/lab.tsx
+#: ../research/client/lab.tsx
 msgid "Your interview with Stephen"
 msgstr "Votre entretien avec Stephen"
 

@@ -26,8 +26,8 @@ import { mayAct, organizationId } from "./membership-sql.ts";
 //   ever matched by email: the member's address is a placeholder no mail
 //   reaches and no sign-in matches, until their own sign-in brings theirs.
 // - A guest, a disabled account, or someone the directory no longer holds:
-//   connect answers nobody for them (connect's directory.ts), and a member
-//   made from the directory is checked against it again before they are
+//   connect answers nobody for them (connect's directory/directory.ts), and a
+//   member made from the directory is checked against it again before they are
 //   answered (channels/door.ts).
 // - Someone an admin removed comes back from the directory: a removal is
 //   a ban, kept after the membership goes; it keeps their accounts, so no

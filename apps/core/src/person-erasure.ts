@@ -778,7 +778,7 @@ const channels: ErasureStep = {
  * Their personal connections, in connect, the only place tokens live
  * (GRA-1183): disconnected again, each grant revoked at its provider, then
  * emptied of who their accounts were and of what calls through them
- * returned (connect's person-erasure.ts). Connect erases once, however
+ * returned (connect's erasure/person-erasure.ts). Connect erases once, however
  * often it is asked; the area is complete once it answered.
  */
 const connect: ErasureStep = {

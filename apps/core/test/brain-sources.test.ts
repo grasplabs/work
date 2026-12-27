@@ -35,7 +35,7 @@ type Api = Awaited<ReturnType<typeof signedInApi>>["api"];
 // through what they may read only, what they may not taking no place in a
 // page or in whether more follow; and searches with recall itself, the
 // pack exactly what `recallAs` answers them. The permission harness
-// (brain-surfaces.ts) probes the listings with markers.
+// (brain-surfaces/) probes the listings with markers.
 
 const idp = mockIdp();
 

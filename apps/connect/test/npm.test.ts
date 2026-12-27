@@ -15,17 +15,20 @@ import { z } from "zod";
 import {
   metadataCacheKey,
   metadataCacheName,
-} from "../src/npm-metadata-cache.ts";
-import { maxMetadataBytes, metadataReadBytes } from "../src/npm-metadata.ts";
-import { metadataBudgetBytes } from "../src/registry-answers.ts";
+} from "../src/packages/npm-metadata-cache.ts";
+import {
+  maxMetadataBytes,
+  metadataReadBytes,
+} from "../src/packages/npm-metadata.ts";
+import { metadataBudgetBytes } from "../src/packages/registry-answers.ts";
 import { npmRegistryFake } from "./npm-registry-fake.ts";
 import { osvFake } from "./osv-fake.ts";
 import { asFetchAnswers } from "./redirects.ts";
 
-// The npm registry through connect (src/npm-metadata.ts,
-// src/npm-advisories.ts, src/osv.ts), from its threat model: being sent
-// elsewhere by a redirect, answers too large, that lie about their size
-// or aren't JSON, names that would build another URL, and credentials
+// The npm registry through connect (src/packages/npm-metadata.ts,
+// src/packages/npm-advisories.ts, src/packages/osv.ts), from its threat model:
+// being sent elsewhere by a redirect, answers too large, that lie about their
+// size or aren't JSON, names that would build another URL, and credentials
 // or package text going where they shouldn't. The registry is
 // a strict fake of npm's (npm-registry-fake.ts): real SHA-512 integrity,
 // JSON 404s.

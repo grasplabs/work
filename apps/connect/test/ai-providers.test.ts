@@ -1,9 +1,9 @@
 /**
- * The AI providers' credentials in connect (src/ai-provider-keys.ts,
- * src/ai-key-check.ts, src/model-transport.ts): the organization's own
- * keys, sealed here, Grasp's own as secrets, and the one place a model
- * request leaves with one (`modelFetch`). The providers are the outside
- * system, faked behind fetch.
+ * The AI providers' credentials in connect
+ * (src/credentials/ai-provider-keys.ts, src/credentials/ai-key-check.ts,
+ * src/ai/model-transport.ts): the organization's own keys, sealed here, Grasp's
+ * own as secrets, and the one place a model request leaves with one
+ * (`modelFetch`). The providers are the outside system, faked behind fetch.
  *
  * The ways it can fail come first, deliberate attacks among them: a
  * request without core's grant, or with one for another host; a key sent
@@ -39,9 +39,9 @@ import {
 } from "vite-plus/test";
 import { ZodError } from "zod";
 
-import { checkEndpoint } from "../src/ai-endpoint-guard.ts";
-import type { EndpointPolicy } from "../src/ai-endpoint-guard.ts";
-import { resealAiProviderKeys } from "../src/ai-provider-keys.ts";
+import { checkEndpoint } from "../src/ai/ai-endpoint-guard.ts";
+import type { EndpointPolicy } from "../src/ai/ai-endpoint-guard.ts";
+import { resealAiProviderKeys } from "../src/credentials/ai-provider-keys.ts";
 import { appFor, capabilityFor, connectWith } from "./connect.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";

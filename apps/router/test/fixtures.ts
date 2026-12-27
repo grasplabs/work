@@ -38,7 +38,7 @@ export const mapHost = async (
   host: string,
   entry: RouterHost | Record<string, unknown>
 ): Promise<void> => {
-  await env.HOSTS.put(host, JSON.stringify(entry));
+  await env.ROUTER_HOSTS.put(host, JSON.stringify(entry));
 };
 
 type Answer = (request: Request) => Response | Promise<Response>;
@@ -62,7 +62,7 @@ interface Dispatched {
 }
 
 /**
- * A stand-in for the router's dispatch namespace (`DISPATCHER`), which runs
+ * A stand-in for the router's dispatch namespace (`CLIENT_DISPATCHER`), which runs
  * only on Cloudflare: `get(script)` hands back the client's core for each
  * of `scripts`, recording what reaches it, and throws for any other, as a
  * namespace does for a script it doesn't have. By default each core is
@@ -78,7 +78,7 @@ export const fakeNamespace = (scripts: readonly string[]) => {
     received.length = 0;
     asked.length = 0;
     answer = throughStandIn;
-    vi.spyOn(env.DISPATCHER, "get").mockImplementation((script) => {
+    vi.spyOn(env.CLIENT_DISPATCHER, "get").mockImplementation((script) => {
       asked.push(script);
       if (!known.has(script)) {
         throw new Error(`Worker not found: ${script}`);

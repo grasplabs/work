@@ -360,7 +360,7 @@ const stopReasons: Readonly<Record<string, PressLine>> = {
   "connect.action_failed": "stoppedRefused",
   "connect.server_unavailable": "stoppedUnavailable",
   // Refused before anything was sent, its list read again at the next
-  // need (connect's mcp-connectors.ts): trying again can work.
+  // need (connect's mcp/mcp-connectors.ts): trying again can work.
   "connect.server_changed": "stoppedUnavailable",
   "connect.server_unsupported": "stoppedUnsupported",
   "connect.connection_inactive": "stoppedConnection",

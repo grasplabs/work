@@ -72,7 +72,7 @@ export interface DirectoryPerson {
 }
 
 /** One read of a directory: its people, and where the next read starts. */
-export interface DirectoryRead {
+export interface DirectoryPeopleRead {
   /** The connection's tenant at the provider, as it was connected. */
   tenant: string;
   people: DirectoryPerson[];

@@ -143,7 +143,7 @@
   // client's core there, to check it before its hostname goes in the map
   // (src/deploy/core-address.ts).
   "dispatch_namespaces": [
-    { "binding": "DISPATCHER", "namespace": "grasp-clients" },
+    { "binding": "CLIENT_DISPATCHER", "namespace": "grasp-clients" },
   ],
   "services": [
     // Each organization's mail quota in the gateway (its src/mail-quota.ts):
@@ -223,7 +223,7 @@
     },
     // Grasp's logo.dev secret key, for the logos of connectors made from a
     // URL, which every organization's connect gets as a shared secret
-    // (src/deploy/context.ts, connect's src/logo-dev.ts). Optional: until
+    // (src/deploy/context.ts, connect's src/logos/logo-dev.ts). Optional: until
     // it is in the store, those connectors are drawn by their first letter.
     {
       "binding": "LOGO_DEV_SECRET_KEY",
@@ -246,7 +246,7 @@
     },
     // The onboarding's own OAuth apps at Google and Microsoft, the
     // directory's for its staff import and the documents' for picking
-    // files in Drive and SharePoint (connect's src/providers.ts), which
+    // files in Drive and SharePoint (connect's src/credentials/providers.ts), which
     // every organization's connect gets as shared secrets
     // (src/deploy/context.ts). Optional, as the AI keys above: until an
     // app's are in the store, no organization can connect what it's for.
@@ -378,7 +378,7 @@
       ],
       "dispatch_namespaces": [
         {
-          "binding": "DISPATCHER",
+          "binding": "CLIENT_DISPATCHER",
           "namespace": "grasp-clients-staging",
         },
       ],

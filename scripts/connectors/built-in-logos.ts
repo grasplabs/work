@@ -22,12 +22,12 @@ import {
 import {
   logoDevLogo,
   LogoUnavailableError,
-} from "../../apps/connect/src/logo-dev.ts";
-import { logoDomainOf } from "../../apps/connect/src/logo-domain.ts";
+} from "../../apps/connect/src/logos/logo-dev.ts";
+import { logoDomainOf } from "../../apps/connect/src/logos/logo-domain.ts";
 import {
   logoTypeOf,
   maxBuiltInLogoBytes,
-} from "../../apps/connect/src/logo-type.ts";
+} from "../../apps/connect/src/logos/logo-type.ts";
 
 /** What Logo.dev gave for a domain, and why it isn't saved, if it isn't. */
 export interface FoundLogo {

@@ -13,13 +13,13 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeConnector } from "../src/bundled-connectors.ts";
-import { eventServer } from "../src/connectors.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
+import { eventServer } from "../src/connectors/connectors.ts";
+import { rightsFor } from "../src/credentials/provider-rights.ts";
 import { connections, eventSources } from "../src/db/schema.ts";
-import { declaredSyncOf } from "../src/declared-events.ts";
-import { McpError } from "../src/mcp.ts";
-import { rightsFor } from "../src/provider-rights.ts";
-import { recordHash, syncIndex } from "../src/sync-index.ts";
+import { declaredSyncOf } from "../src/events/declared-events.ts";
+import { McpError } from "../src/mcp/mcp.ts";
+import { recordHash, syncIndex } from "../src/sync/sync-index.ts";
 import { checkCalendarRuns } from "./calendar-runs.ts";
 import { connectAccount, ownAccount, someone } from "./connect.ts";
 import { scopeRefusal, syncGrant } from "./google-scopes.ts";
@@ -1546,7 +1546,7 @@ describe("what the declared calendar sync refuses", () => {
       }),
     });
 
-    // 1. First scheduled daily relist through brain-sources.ts
+    // 1. First scheduled daily relist through sync/brain-sources.ts
     //   (`syncBrainSources` -> `pollDue` -> `readSyncPage`).
     await makeRelistDue();
     await brainSync(connectionId, [declaredType]);

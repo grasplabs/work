@@ -2,9 +2,8 @@ import { isPlainObject } from "@grasp-os/shared/json";
 import { sealedBuildLimits } from "@grasp-os/shared/sealed-builds";
 import { describe, expect, test } from "vite-plus/test";
 
-import { contractFingerprint } from "../src/app/codegen-contracts.ts";
-import { defineSchema } from "../src/app/define-schema.ts";
-import { defineTable } from "../src/app/define-table.ts";
+import { readPageBuild } from "../src/app/client/page-functions.ts";
+import { contractFingerprint } from "../src/app/generate/codegen-contracts.ts";
 import {
   declaredWorkflows,
   generateModules,
@@ -22,14 +21,15 @@ import type {
   WorkflowBindingExtras,
   ServerModules,
 } from "../src/app/host.ts";
+import { serverFunctionsIn } from "../src/app/host/server-syntax.ts";
 import type { AnyFunctionReference } from "../src/app/index.ts";
 import { defineApp, binding, v } from "../src/app/index.ts";
-import { readPageBuild } from "../src/app/page-functions.ts";
-import { runFunction } from "../src/app/runner.ts";
-import type { FunctionChannel } from "../src/app/runner.ts";
-import { serverFunctionsIn } from "../src/app/server-syntax.ts";
+import { runFunction } from "../src/app/isolate/runner.ts";
+import type { FunctionChannel } from "../src/app/isolate/runner.ts";
+import { defineSchema } from "../src/app/schema/define-schema.ts";
+import { defineTable } from "../src/app/schema/define-table.ts";
 import { serverModule } from "../src/app/server.ts";
-import { workflowReferenceLimits } from "../src/app/workflow-references.ts";
+import { workflowReferenceLimits } from "../src/app/workflows/workflow-references.ts";
 import { valueLimits } from "../src/common/value-descriptor.ts";
 import { schemaOf } from "../src/common/value-schema.ts";
 import type { AnySchema } from "../src/common/value-schema.ts";

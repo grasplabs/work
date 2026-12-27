@@ -66,8 +66,8 @@ import { entra } from "./directory-ties.ts";
 // A group reader is held by a person through the suite account they
 // connected as their own: connect reads, with that account's own token,
 // the groups it is in, nested ones included, each time its access token is
-// minted (connect's reader-groups.ts), and the groups count while that read
-// is recent (`readerProofMaxAgeMs`, as every proof here). So a person who
+// minted (connect's sync/reader-groups.ts), and the groups count while that
+// read is recent (`readerProofMaxAgeMs`, as every proof here). So a person who
 // leaves a group stops reading by it at their connection's next token
 // renewal, and a day after its last read whatever happens; nobody holds a
 // group by a read that failed, and nothing of anyone else's groups is
@@ -89,7 +89,7 @@ import { entra } from "./directory-ties.ts";
 
 /**
  * How many requests one run of the clock lets connect send reading
- * people's groups (connect's reader-groups.ts), counted all told: the
+ * people's groups (connect's sync/reader-groups.ts), counted all told: the
  * providers' pages, each connection's token and each write. The platform's
  * limit is Workers' subrequests per invocation (D1 queries count too;
  * on-prem workerd has none), which the admin sets to 1,000,000 on every
@@ -112,8 +112,9 @@ export const readerGroupRequestsPerTick = 1000;
  * invocation: Cloudflare's service bindings page counts each call to a
  * service binding as a Worker invocation. Far below it, with room for the
  * one turn under way when the share is reached, whose worst case is a token
- * renewal waiting out another's lease (connect's tokens.ts `refreshed`:
- * three queries every 100 ms for 15 s, about 460 with the turn's own).
+ * renewal waiting out another's lease (connect's credentials/tokens.ts
+ * `refreshed`: three queries every 100 ms for 15 s, about 460 with the turn's
+ * own).
  */
 export const readerGroupQueriesPerTick = 500;
 
@@ -493,7 +494,7 @@ export type DirectoryGroupProof = Awaited<
  *
  * - `connected`: the suite accounts they connected as their own: of each
  *   connection still connected, the groups its last whole read with
- *   their own token found (connect's reader-groups.ts), in its own tenant.
+ *   their own token found (connect's sync/reader-groups.ts), in its own tenant.
  * - `directory`: the Entra groups the company's directory read lists them
  *   in (`directoryGroupsRead`), in the tenant it read, each from the read
  *   that listed them.

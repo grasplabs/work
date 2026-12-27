@@ -4,11 +4,15 @@ import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { catalog } from "../src/catalog.ts";
-import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
-import { erasePersonal } from "../src/person-erasure.ts";
-import { retryRevocations } from "../src/revocations.ts";
-import { accessTokenFor } from "../src/tokens.ts";
+import { catalog } from "../src/connectors/catalog.ts";
+import {
+  disconnect,
+  finishConnection,
+  startConnection,
+} from "../src/credentials/oauth.ts";
+import { retryRevocations } from "../src/credentials/revocations.ts";
+import { accessTokenFor } from "../src/credentials/tokens.ts";
+import { erasePersonal } from "../src/erasure/person-erasure.ts";
 import {
   auditEvents,
   callAsIs,

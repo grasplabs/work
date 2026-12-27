@@ -20,7 +20,7 @@ import {
 } from "./client-connector-placeholders.ts";
 import { auditEvents, connectWith, someone } from "./connect.ts";
 
-// A client's connector versions (src/client-connectors.ts), through
+// A client's connector versions (src/connectors/client-connectors.ts), through
 // connect's RPC methods as core calls them, from the threat model there:
 // approved code swapped under its approval, code changed between the
 // admin reading it and approving, a connector changed between a page

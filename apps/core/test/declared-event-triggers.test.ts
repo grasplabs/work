@@ -38,8 +38,8 @@ import { mailContract } from "./workflow-calls.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Workflows' connector triggers on the events a release's connector
-// declares (connect's declared-events.ts), end to end: core's clock tells
-// the real connect where to listen, connect polls connect's sample CRM
+// declares (connect's events/declared-events.ts), end to end: core's clock
+// tells the real connect where to listen, connect polls connect's sample CRM
 // (its test/fixtures/sample-deals) in its own isolate, against the CRM's
 // fake API (test/sample-deals-fake.ts), and core delivers what it read.
 // The ways it can go wrong, which these start from: a trigger naming an

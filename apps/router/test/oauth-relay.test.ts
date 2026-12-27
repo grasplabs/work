@@ -311,7 +311,7 @@ describe("the OAuth relay", () => {
 
     // As the admin's offboarding unroutes it; the router's cache of the
     // map then runs out (30 s).
-    await env.HOSTS.delete("hooli.joingrasp.app");
+    await env.ROUTER_HOSTS.delete("hooli.joingrasp.app");
     vi.setSystemTime(Date.now() + 31_000);
     const after = await get(url);
 
@@ -405,8 +405,8 @@ describe("the OAuth relay", () => {
       statuses: responses.map(({ status }) => status),
       cores: cores.received.length,
     }).toStrictEqual({ statuses: [404, 404], cores: 0 });
-    await env.HOSTS.delete(relayHost);
-    await env.HOSTS.delete("auth.elsewhere.test");
+    await env.ROUTER_HOSTS.delete(relayHost);
+    await env.ROUTER_HOSTS.delete("auth.elsewhere.test");
   });
 
   it("builds where it sends the browser from the state alone, never the Host it was asked at", async () => {

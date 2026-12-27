@@ -546,7 +546,7 @@ describe("a shared connection’s picked Google drives", () => {
 
       // The provider refused the grant: connect lets its tokens go and
       // marks the connection as needing someone to sign in again
-      // (connect's tokens.ts `markDead`).
+      // (connect's credentials/tokens.ts `markDead`).
       await connectDb().batch([
         connectDb()
           .prepare("DELETE FROM connection_tokens WHERE connection_id = ?")

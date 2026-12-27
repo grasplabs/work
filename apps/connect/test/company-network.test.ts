@@ -6,11 +6,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { outbound } from "../src/company-network.ts";
-import { headerCredential } from "../src/credential.ts";
+import { headerCredential } from "../src/credentials/credential.ts";
+import { connectWithKey } from "../src/credentials/oauth.ts";
 import { connections } from "../src/db/schema.ts";
-import { addConnector } from "../src/mcp-connectors.ts";
-import { connectWithKey } from "../src/oauth.ts";
+import { addConnector } from "../src/mcp/mcp-connectors.ts";
+import { outbound } from "../src/network/company-network.ts";
 import {
   companyLogin,
   companyNetworkKey,
@@ -30,7 +30,7 @@ import {
 import { callTool } from "./tool-calls.ts";
 
 // A shared connection reached through the company network
-// (src/company-network.ts, GRA-2327), attacks first. Threat model on
+// (src/network/company-network.ts, GRA-2327), attacks first. Threat model on
 // GRA-2306, section 7, and how each can fail or be made to:
 //
 // CN-A  Someone but an admin sets it, or sets it on a person's own

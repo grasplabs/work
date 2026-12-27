@@ -1,7 +1,7 @@
 /**
  * The fake Cloudflare API (test/cloudflare-api.ts) in place of `fetch` for
  * each test in a file, emptied after each, and its dispatch namespace in
- * place of the deployer's `DISPATCHER` (Grasp's account's namespace for
+ * place of the deployer's `CLIENT_DISPATCHER` (Grasp's account's namespace for
  * the tests' stage, where every client's scripts run). Every run a test starts
  * (a deploy the reconciler starts after a staff change, say) is settled
  * before they go (`settleRuns`): one still going would meet the real
@@ -32,7 +32,7 @@ export const mockCloudflareApi = (
   beforeEach(() => {
     trackRuns();
     vi.spyOn(globalThis, "fetch").mockImplementation(fake.fetch);
-    vi.spyOn(env.DISPATCHER, "get").mockImplementation(
+    vi.spyOn(env.CLIENT_DISPATCHER, "get").mockImplementation(
       (name) =>
         // SAFETY: a stand-in user Worker: only `fetch`, which the admin calls.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY

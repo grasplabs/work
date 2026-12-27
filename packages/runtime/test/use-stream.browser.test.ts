@@ -2,8 +2,8 @@ import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { GraspClient } from "../src/app/client-core.ts";
-import type { FunctionReference } from "../src/app/function-references.ts";
+import { GraspClient } from "../src/app/client/client-core.ts";
+import type { FunctionReference } from "../src/app/functions/function-references.ts";
 import { GraspProvider } from "../src/app/react/provider.ts";
 import { useStream } from "../src/app/react/stream.ts";
 

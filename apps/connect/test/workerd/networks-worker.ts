@@ -1,5 +1,5 @@
-import { aiRoute } from "../../src/ai-endpoint-route.ts";
-import { outbound } from "../../src/company-network.ts";
+import { aiRoute } from "../../src/ai/ai-endpoint-route.ts";
+import { outbound } from "../../src/network/company-network.ts";
 
 // A stand-in connect on plain workerd, on connect's three networks
 // (scripts/workerd/workerd-connect-networks.test.ts, GRA-1481). `/<route>?to=<url>`

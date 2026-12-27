@@ -35,9 +35,11 @@ import { beforeEach } from "vite-plus/test";
 import { z } from "zod";
 
 import { runClockTasks } from "../../../packages/workerflow/test/clock-tasks.ts";
-import { nativeConnector } from "../src/bundled-connectors.ts";
 import { clockTasks, report } from "../src/clock.ts";
-import { keyRow, serverColumns } from "../src/connector-providers.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
+import { classesOnByDefault } from "../src/credentials/provider-rights.ts";
+import { apiKeyExpiresAt, firstTokens } from "../src/credentials/tokens.ts";
+import { vaultFor } from "../src/credentials/vault.ts";
 import {
   auditOutbox,
   connectionTokens,
@@ -47,10 +49,8 @@ import {
   connectors,
 } from "../src/db/schema.ts";
 import Connect from "../src/index.ts";
-import { keepToolList, keptTools } from "../src/mcp-connectors.ts";
-import { classesOnByDefault } from "../src/provider-rights.ts";
-import { apiKeyExpiresAt, firstTokens } from "../src/tokens.ts";
-import { vaultFor } from "../src/vault.ts";
+import { keepToolList, keptTools } from "../src/mcp/mcp-connectors.ts";
+import { keyRow, serverColumns } from "../src/mcp/server-providers.ts";
 import type { Account, fakeProviders } from "./oauth-provider.ts";
 import { acmeDomain, acmeTenant, testServerKey } from "./provider-config.ts";
 
@@ -345,7 +345,7 @@ export const callAsIs = async (
 
 /**
  * Stores `choice` for `tool` of `connectionId`, as its admin or owner
- * would on its page (tool-choices.ts), by `chosenBy`.
+ * would on its page (calls/tool-choices.ts), by `chosenBy`.
  */
 export const choose = async (
   connectionId: string,

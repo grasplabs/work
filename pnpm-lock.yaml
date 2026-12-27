@@ -1059,6 +1059,9 @@ importers:
 
   apps/research:
     dependencies:
+      '@elevenlabs/client':
+        specifier: 'catalog:'
+        version: 1.37.1(@types/dom-mediacapture-record@1.0.22)
       '@grasp-os/mail':
         specifier: workspace:*
         version: link:../../packages/mail
@@ -1068,6 +1071,9 @@ importers:
       '@grasp-os/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@grasp-os/web':
+        specifier: workspace:*
+        version: link:../web
       '@lingui/core':
         specifier: 'catalog:'
         version: 6.12.0(@babel/core@7.29.7(supports-color@10.2.2))
@@ -1120,6 +1126,9 @@ importers:
       drizzle-kit:
         specifier: 'catalog:'
         version: 0.31.11
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
       lightningcss:
         specifier: 'catalog:'
         version: 1.33.0

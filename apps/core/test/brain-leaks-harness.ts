@@ -16,12 +16,10 @@ import {
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import {
-  automaticRecallProbe,
-  brainSurfaces,
-  textOf,
-} from "./brain-surfaces.ts";
-import type { Answer, Probe, Probing } from "./brain-surfaces.ts";
+import { brainSurfaces } from "./brain-surfaces/index.ts";
+import { textOf } from "./brain-surfaces/probe.ts";
+import type { Answer, Probe, Probing } from "./brain-surfaces/probe.ts";
+import { automaticRecallProbe } from "./brain-surfaces/recall.ts";
 import { ownStoreSettled } from "./brain-worked.ts";
 import { logsOf } from "./console-lines.ts";
 import { noProducers } from "./no-producers.ts";
@@ -38,7 +36,8 @@ import { stopIfEnded } from "./test-attempts.ts";
 /**
  * A word nothing else holds: 48 random bits. Short, as a pass asks every
  * marker it may not read at once, in a question and in a name of the
- * memory probes' fixture (brain-surfaces.ts), each with its limit.
+ * memory probes' fixture (brain-surfaces/memory-fixture.ts), each with its
+ * limit.
  */
 export const markerWord = (): string =>
   `m${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;

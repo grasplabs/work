@@ -470,7 +470,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       throw connectionErrors.create("connection.host_invalid");
     }
     // The classes on for anyone: which of a new suite connection's
-    // reads it starts allowed (connect's tool-choices.ts), taken back for
+    // reads it starts allowed (connect's calls/tool-choices.ts), taken back for
     // a class that changed meanwhile.
     const before = await readToolClasses(this.#env);
     const classes = classesOnIn(before);
@@ -598,8 +598,8 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    * Removes a connector made from a URL, with every account connected
    * through it, as the signed-in person: connect checks the role and the
    * kind, disconnects each account and audits it
-   * (connect's src/connector-removal.ts). What core keeps by the connector
-   * or its connections follows from connect's record of it
+   * (connect's src/connectors/connector-removal.ts). What core keeps by the
+   * connector or its connections follows from connect's record of it
    * (audit-drains.ts), but that its shared connections' records in the
    * Brain are closed before this answers, as at a disconnect
    * (`closeOnDisconnect`): every one connect names, also for a connector it
@@ -626,7 +626,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    * that, as the signed-in person (GRA-2641): the role first, then that
    * Grasp's admin can read this deployment at all, both refused and
    * audited here; connect checks the role again, then the connector, and
-   * audits what changed (connect's src/connector-suggestions.ts).
+   * audits what changed (connect's src/connectors/connector-suggestions.ts).
    */
   async setSuggested(
     connector: unknown,
@@ -696,7 +696,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
 
   /**
    * The MCP server of the app whose website is `website`, looked for by the
-   * signed-in person (connect's src/server-lookup.ts): connect checks the
+   * signed-in person (connect's src/mcp/server-lookup.ts): connect checks the
    * role again, looks, keeps nothing and audits it; what core refuses
    * first, it audits itself, with nothing typed that may be a secret
    * (`recordedHostOf`).

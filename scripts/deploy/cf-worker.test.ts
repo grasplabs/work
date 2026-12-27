@@ -155,7 +155,7 @@ describe("the interview lab's Worker for cf", () => {
         assets: lab.assets,
         files: bindingOf(lab, "ASSETS"),
         sender: bindingOf(lab, "RESEARCH_MAIL")?.allowedSenderAddresses,
-        metadata: bindingOf(lab, "VERSION_METADATA"),
+        metadata: bindingOf(lab, "CF_VERSION_METADATA"),
         object: bindingOf(lab, "LAB"),
         classes: lab.exports,
         unconfigured: [
@@ -308,8 +308,8 @@ describe("the deployer's Worker for cf", () => {
       names: [production.name, staging.name],
       databases: [bindingOf(production, "DB"), bindingOf(staging, "DB")],
       namespaces: [
-        bindingOf(production, "DISPATCHER")?.namespace,
-        bindingOf(staging, "DISPATCHER")?.namespace,
+        bindingOf(production, "CLIENT_DISPATCHER")?.namespace,
+        bindingOf(staging, "CLIENT_DISPATCHER")?.namespace,
       ],
       // The gateway's named entrypoint, not its default (connect's door).
       mailControls: [production, staging].map((worker) => {

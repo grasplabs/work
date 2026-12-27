@@ -479,7 +479,7 @@ export const mailTools = {
   // places are the mailbox's folders. It reaches no mailbox but the
   // account's own, which the mail tools above reach already, and asks for
   // `Mail.Read` alone, not `Mail.ReadWrite.Shared`. As a mail tool its
-  // resource is read as a mailbox (connect's mailboxes.ts): a folder's ID
+  // resource is read as a mailbox (connect's calls/mailboxes.ts): a folder's ID
   // never names one by its address, so a chat's agent is refused it and
   // keeps users.mailFolders.messages.list. `GET /me` is the sync's read of
   // whose mailbox it is, as every route a sync sends of its own must name

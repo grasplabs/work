@@ -39,7 +39,7 @@ import type { FrameLink } from "./tab-link.ts";
 // runs that build's modules and nothing else. The frame reaches its App
 // itself, at that address, as the person its cookie names: its calls,
 // live queries, streams, files and problems never pass through the page
-// (runtime/src/app/frame-link.ts). The page hands it a Cap'n Web bridge
+// (runtime/src/app/page/frame-link.ts). The page hands it a Cap'n Web bridge
 // over a `MessagePort` for what is the page's alone (page-bridge.ts): a
 // decision the person confirms in the page's own dialog, a link the page
 // opens, a key that renews the frame's cookie once the session it named
