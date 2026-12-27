@@ -160,8 +160,8 @@ import { z } from "zod";
 
 import { signInConfig } from "../auth/config.ts";
 import { handOverProducers } from "../brain/handover-notes.ts";
-import { companyNameIn } from "../company-name.ts";
-import { organizations, personErasures } from "../db/core/schema.ts";
+import { organizationName } from "../company-name.ts";
+import { personErasures } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { migrateOnWake } from "../db/migrate.ts";
 import migrations from "../db/onboarding/migrations/migrations.js";
@@ -290,7 +290,7 @@ import type { FallingSource, SourceRemover } from "./sources-fall.ts";
 import { interviewBrief, setupView } from "./stephen-setup.ts";
 import { onboardingStoreName } from "./store-stub.ts";
 import { checksFor, teamClaims } from "./team-claims.ts";
-import { assignWork, companyName, drawTeamMap } from "./team-map.ts";
+import { assignWork, drawTeamMap } from "./team-map.ts";
 import { tellsHowItGoes, toldAbout, toldByEnough } from "./told-work.ts";
 import { checkCloseMs, counted, OnboardingUsage, settleBy } from "./usage.ts";
 import type { ListeningRefusal, UsageRow } from "./usage.ts";
@@ -3571,7 +3571,7 @@ export class Onboarding extends CoreObject {
    */
   async listeningTerms(): Promise<string[]> {
     return listenFor([
-      await companyName(this.env),
+      await organizationName(this.env),
       ...this.stephen().setup.terms,
       ...this.documents().flatMap(({ reading }) => reading.tools),
     ]);
@@ -5615,7 +5615,7 @@ export class Onboarding extends CoreObject {
    * charged given back to `who`'s budget on the day it was held
    * (`transcriptionOpened`). Charged is what it heard in whole seconds,
    * rounded up, as the model gateway charges and audits each socket
-   * (models.ts `chargedSeconds`), and a second at least: every socket
+   * (model-voice.ts `chargedSeconds`), and a second at least: every socket
    * opened may be an upstream session and a model call in the audit log
    * however little it heard, so opening and closing them runs out of the
    * day's budget too, after as many sockets as it has seconds.
@@ -6010,18 +6010,17 @@ export class Onboarding extends CoreObject {
   /**
    * Forgets shared documents' readings for good, as removing them does
    * (documents.ts): each reading, so neither Stephen's context nor the
-   * brain's sources and tools (brain/rpc.ts) show them again; every
-   * drawing made since the first of them was shared, which may have had
-   * it for context, to be drawn again without it; and every drawing the
-   * Brain and its page were given since, each of which is given again once
-   * drawn again. Those are out of use in the Brain first (`#fallenFirst`):
-   * when that fails, nothing here has changed, and removing them again
-   * finds the readings still here. In the audit log by counts alone. Within
-   * `#withBrain`, so no intake lands between; answered 0 at once, without
-   * waiting for one, when none of `ids` is a shared document's. With
-   * `sharedBy`, only the documents that person shared: their file's
-   * upload deleted (brain/uploads.ts). Returns how many readings it
-   * forgot.
+   * brain's sources and tools (brain/onboarding-facts.ts) show them again;
+   * every drawing made since the first of them was shared, which may have had
+   * it for context, to be drawn again without it; and every drawing the Brain
+   * and its page were given since, each of which is given again once drawn
+   * again. Those are out of use in the Brain first (`#fallenFirst`): when that
+   * fails, nothing here has changed, and removing them again finds the readings
+   * still here. In the audit log by counts alone. Within `#withBrain`, so no
+   * intake lands between; answered 0 at once, without waiting for one, when
+   * none of `ids` is a shared document's. With `sharedBy`, only the documents
+   * that person shared: their file's upload deleted (brain/uploads.ts). Returns
+   * how many readings it forgot.
    */
   async forgetDocuments(
     ids: readonly string[],
@@ -8070,15 +8069,8 @@ export class Onboarding extends CoreObject {
    */
   async #mailContext(): Promise<MailContext> {
     const config = signInConfig(this.env);
-    // The deployment's one organization (organization.ts), read here
-    // without it: its module reaches sign-in, which reaches this store.
-    const [row] = await drizzleD1(this.env.DB)
-      .select({ name: organizations.name })
-      .from(organizations)
-      .limit(1);
-    const domains = config?.domains ?? [];
     return {
-      company: companyNameIn(this.env, row?.name ?? "") ?? domains[0] ?? "",
+      company: (await organizationName(this.env)) || (config?.domains[0] ?? ""),
       locale: this.stephen().setup.languages[0] ?? "en",
       replyTo: config?.admins[0],
       origin: config?.origin,
@@ -8827,7 +8819,7 @@ export class Onboarding extends CoreObject {
     // in neither.
     const shown = this.documentsBrief(team.name);
     const brief: WorkBrief = {
-      company: await companyName(this.env),
+      company: await organizationName(this.env),
       team: team.name,
       teams: roster.teams
         .filter(({ id }) => id !== team.id)
@@ -11958,7 +11950,7 @@ export class Onboarding extends CoreObject {
       return;
     }
     const began = this.#interviewsOf([input.person]);
-    const company = await companyName(this.env);
+    const company = await organizationName(this.env);
     const map = await drawTeamMap(
       this.env,
       {

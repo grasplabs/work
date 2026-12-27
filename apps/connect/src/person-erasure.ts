@@ -23,7 +23,7 @@ import {
   pendingActions,
 } from "./db/schema.ts";
 import { eraseIndexOf } from "./declared-syncs.ts";
-import { mayHoldIndex } from "./events.ts";
+import { mayHoldIndex } from "./event-sources.ts";
 import { disconnectPersonal } from "./oauth.ts";
 import { revokeOwedOf } from "./revocations.ts";
 
@@ -149,7 +149,7 @@ export const erasePersonal = async (
   }
   const db = drizzle(env.DB);
   // Their sources that may have a sync index: no source of theirs starts
-  // once their erasure began (events.ts), so these are all there are.
+  // once their erasure began (event-listening.ts), so these are all there are.
   const sources = await db
     .select()
     .from(eventSources)
