@@ -1,5 +1,5 @@
 import { missingOf } from "./admin-missing.ts";
-import type { WorkflowState } from "./interviews.ts";
+import type { EvidenceState } from "./interviews.ts";
 import { recordOf } from "./onboarding-admin-record.ts";
 import { knownWorks } from "./onboarding-admin.ts";
 import type { OrgView, WorkEvidence } from "./onboarding-admin.ts";
@@ -22,7 +22,7 @@ export const STANDINGS = [
   "known",
 ] as const satisfies readonly Standing[];
 
-const standings: Record<WorkflowState, Standing> = {
+const standings: Record<EvidenceState, Standing> = {
   mapping: "mapping",
   saturating: "nearly",
   complete: "known",

@@ -6,7 +6,7 @@ import { adminViewOf } from "../../src/admin/admin-view.ts";
 import { recordOf } from "../../src/admin/onboarding-admin-record.ts";
 import type {
   StepRecord,
-  WorkRecord,
+  AgreedWorkRecord,
 } from "../../src/admin/onboarding-admin-record.ts";
 import { STARTING_ORG_RULES } from "../../src/admin/onboarding-admin.ts";
 import { bothTalked, client, orders } from "./fixtures/bakkerij.ts";
@@ -37,7 +37,7 @@ const step = (text: string, more: Partial<StepRecord> = {}): StepRecord => ({
   ...more,
 });
 /** The claims record with everything said, changed where a test needs something to lack. */
-const record = (more: Partial<WorkRecord> = {}): WorkRecord => ({
+const record = (more: Partial<AgreedWorkRecord> = {}): AgreedWorkRecord => ({
   ...claims,
   toAsk: 0,
   steps: [step("Write the claim."), step("Ask for photos.")],

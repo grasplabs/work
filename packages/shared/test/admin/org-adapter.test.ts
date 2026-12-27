@@ -7,7 +7,6 @@ import { organizationOf } from "../../src/admin/admin-organization.ts";
 import { todosAt } from "../../src/admin/admin-todo.ts";
 import { MODEL_NAMES, PRICES, valueOf } from "../../src/admin/admin-usage.ts";
 import { adminViewOf } from "../../src/admin/admin-view.ts";
-import type { InterviewFact } from "../../src/admin/interview-turn.ts";
 import { logOf, stephenOf } from "../../src/admin/onboarding-admin-record.ts";
 import { meteredOf, orgOfSnapshot } from "../../src/admin/org-adapter.ts";
 import { NEW_CLIENT, NOTHING_SAID } from "../../src/admin/org-record.ts";
@@ -16,15 +15,6 @@ import type {
   HeldInterview,
   StaffSnapshot,
 } from "../../src/admin/org-record.ts";
-
-/** A fact Stephen wrote down, taken out in the read-back when `out`. */
-const fact = (id: string, out = false): InterviewFact => ({
-  id,
-  tag: "step",
-  text: `Fact ${id}`,
-  record: "",
-  ...(out ? { out: true } : {}),
-});
 
 const person = (
   id: string,
@@ -72,6 +62,7 @@ const held = (
   updated: completed ?? "2026-10-05T09:10:00Z",
   completed,
   stopped: null,
+  counted: { facts: 0, out: 0 },
 });
 const drawn: DrawnWork = {
   at: "2026-10-05T10:00:00Z",
@@ -432,19 +423,7 @@ describe("a real organization as the admin reads it", () => {
       ...snapshot,
       interviews: [
         held("daan", "lead", "2026-10-05T09:30:00Z"),
-        {
-          ...lisa,
-          progress: {
-            ...lisa.progress,
-            facts: [
-              fact("a"),
-              fact("b"),
-              fact("c"),
-              fact("d"),
-              fact("e", true),
-            ],
-          },
-        },
+        { ...lisa, counted: { facts: 5, out: 1 } },
       ],
     });
     const seen = adminViewOf(told, told.seed, "2026-10-06");

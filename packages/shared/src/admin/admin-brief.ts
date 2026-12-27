@@ -3,7 +3,7 @@ import type { AdminPhase } from "./admin-health.ts";
 import { todoOf } from "./admin-todo.ts";
 import type { Todo } from "./admin-todo.ts";
 import type { AdminView } from "./admin-view.ts";
-import type { Need, Stage } from "./onboarding-admin.ts";
+import type { Need, OnboardingStage } from "./onboarding-admin.ts";
 
 /**
  * What a person at Grasp takes into the next conversation with a company: where it stands, what
@@ -12,7 +12,7 @@ import type { Need, Stage } from "./onboarding-admin.ts";
  */
 export interface Brief {
   phase: AdminPhase;
-  stage: Stage;
+  stage: OnboardingStage;
   percent: number;
   threshold: number;
   /** What needs Grasp there that is worth saying to the company, the most pressing first. */

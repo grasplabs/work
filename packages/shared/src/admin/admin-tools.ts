@@ -8,7 +8,7 @@ import { tookAny, usageIn } from "./admin-usage.ts";
 import { byUrgency } from "./admin-view.ts";
 import type { AdminView } from "./admin-view.ts";
 import { listenDays } from "./onboarding-admin.ts";
-import type { Need, Stage } from "./onboarding-admin.ts";
+import type { Need, OnboardingStage } from "./onboarding-admin.ts";
 
 /**
  * Grasp's admin as tools: what every chat about Grasp's companies can ask, whether it is the
@@ -170,7 +170,7 @@ const PHASE: Record<AdminPhase, string> = {
   open: "Open: the company works in Grasp",
 };
 
-const STAGE: Record<Stage, string> = {
+const STAGE: Record<OnboardingStage, string> = {
   conversation: "First conversation",
   research: "Research",
   agreed: "Agreements",

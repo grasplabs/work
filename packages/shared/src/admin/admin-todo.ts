@@ -1,5 +1,5 @@
 import { mayInvite } from "./onboarding-admin.ts";
-import type { Need, OrgView, Stage } from "./onboarding-admin.ts";
+import type { Need, OrgView, OnboardingStage } from "./onboarding-admin.ts";
 
 /**
  * What the stage an organization is at asks of Grasp, as a list to tick off: everything that has
@@ -46,7 +46,7 @@ export type Todo =
   | { kind: "known"; done: boolean; percent: number; threshold: number };
 
 export interface StageTodo {
-  stage: Stage;
+  stage: OnboardingStage;
   todos: Todo[];
   /** How many are done, of how many. */
   done: number;
@@ -56,7 +56,7 @@ export interface StageTodo {
 }
 
 /** The stage each need belongs to; none for what stands beside the onboarding. */
-const NEED_STAGE: Record<Need["kind"], Stage | null> = {
+const NEED_STAGE: Record<Need["kind"], OnboardingStage | null> = {
   paused: "interviews",
   transcript: "conversation",
   agreement: "agreed",
@@ -72,7 +72,7 @@ const NEED_STAGE: Record<Need["kind"], Stage | null> = {
 };
 
 /** What one stage asks for. */
-export const todosAt = (view: OrgView, stage: Stage): Todo[] => {
+export const todosAt = (view: OrgView, stage: OnboardingStage): Todo[] => {
   const { state } = view;
   if (stage === "conversation") {
     return [

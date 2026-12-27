@@ -7,14 +7,14 @@
  * its leads' and its works'), never anything someone wrote or said.
  */
 import { failingJobsLine } from "@grasp-os/shared/admin/admin-account";
-import type { Phase, WorkflowState } from "@grasp-os/shared/admin/interviews";
+import type { Phase, EvidenceState } from "@grasp-os/shared/admin/interviews";
 import type {
   Agreed,
   LinkState,
   Need,
   OrgView,
   Settler,
-  Stage,
+  OnboardingStage,
 } from "@grasp-os/shared/admin/onboarding-admin";
 import type { ReviewProblem } from "@grasp-os/shared/interview-review";
 import {
@@ -279,7 +279,7 @@ export const coreRefusalWords = {
 } as const;
 
 /** The steps of an onboarding. */
-export const stageWords: Record<Stage, string> = {
+export const stageWords: Record<OnboardingStage, string> = {
   conversation: "First conversation",
   research: "Research",
   agreed: "Agreed",
@@ -290,7 +290,7 @@ export const stageWords: Record<Stage, string> = {
 };
 
 /** How far a piece of work is known. */
-export const workflowWords: Record<WorkflowState, string> = {
+export const workflowWords: Record<EvidenceState, string> = {
   mapping: "Still mapping",
   saturating: "Nearly complete",
   complete: "Complete",

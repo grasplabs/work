@@ -1,7 +1,7 @@
 import { needsSplit, workflowState } from "@grasp-os/shared/admin/interviews";
 import type {
   WorkflowEvidence,
-  WorkflowState,
+  EvidenceState,
 } from "@grasp-os/shared/admin/interviews";
 import {
   factsSaid,
@@ -549,10 +549,10 @@ const heardOf = (drawn: DrawnWork | null, talked: readonly string[]) => {
  * that holds, unless people tell a step two ways and nobody can say why.
  */
 const withHand = (
-  byRules: WorkflowState,
+  byRules: EvidenceState,
   variants: number,
   counted: boolean
-): { state: WorkflowState; byHand: boolean } => {
+): { state: EvidenceState; byHand: boolean } => {
   const byHand =
     counted &&
     byRules !== "complete" &&
@@ -566,7 +566,7 @@ const withHand = (
 
 /** How far a piece of work is known, under the organization's rules. */
 export interface WorkKnown extends WorkflowEvidence {
-  state: WorkflowState;
+  state: EvidenceState;
   /** Everyone who does it has told it: nobody is left to ask. */
   everyone: boolean;
   /** So many interviews without settling that it is better split in two. */
@@ -639,7 +639,7 @@ export const knownOf = (
     unexplained: differs && !explained ? 1 : 0,
   };
   // With nobody left to ask, more interviews can't add facts: it is as known as it gets. Without a step drawn it isn't known at all.
-  let byRules: WorkflowState = "mapping";
+  let byRules: EvidenceState = "mapping";
   if (steps.length > 0) {
     byRules = workflowState(
       everyone ? { ...evidence, lastNew: 0 } : evidence,

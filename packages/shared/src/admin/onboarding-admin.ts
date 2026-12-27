@@ -1,5 +1,6 @@
 import type { AdminConnection, AdminFailingJob } from "../admin-snapshot.ts";
 import type { ReviewTotals } from "../interview-review.ts";
+import type { Role } from "../roles.ts";
 import {
   needsSplit,
   PHASES,
@@ -7,22 +8,16 @@ import {
   workflowState,
 } from "./interviews.ts";
 import type {
+  EvidenceState,
   PersonState,
   Phase,
   RecordField,
   WorkflowEvidence,
   WorkflowRules,
-  WorkflowState,
 } from "./interviews.ts";
 import { DEFAULT_THRESHOLD, LISTEN_DAYS } from "./onboarding.ts";
 import type { DirectoryTeam } from "./onboarding.ts";
 import { present } from "./present.ts";
-
-/**
- * What a person may do in a client's workspace: the prototype's roles, and Grasp's own
- * (`roleSchema` in ../roles.ts), whose builders and users the prototype had no word for.
- */
-export type MemberRole = "owner" | "admin" | "builder" | "user" | "viewer";
 
 /**
  * Grasp's own side of an onboarding: every organization from its first conversation until Grasp
@@ -127,7 +122,7 @@ export const STARTING_ORG_RULES: OrgRules = {
 };
 
 /** The company as its own papers have it. */
-export interface Company {
+interface Company {
   /** Its name as it stands on its registration. */
   legalName: string;
   /** Its website, without the protocol: "noordkade.nl". */
@@ -157,13 +152,13 @@ export interface Contact {
 }
 
 /** Someone with an account in a company's platform. */
-export interface Member {
+export interface OrgMember {
   id: string;
   name: string;
   email: string;
   /** Their job: "COO". */
   title: string;
-  role: MemberRole;
+  role: Role;
   /** The day they made their account, as an ISO day. */
   joined: string;
 }
@@ -196,7 +191,7 @@ export interface OrgState {
 }
 
 /** How Stephen is set up at one organization. */
-export interface StephenSetup {
+interface StephenSetup {
   /** The languages he interviews in there, by locale. */
   languages: string[];
   /** What he leaves alone: teams, topics or work he does not ask about. */
@@ -254,7 +249,7 @@ export interface Org {
   company: Company;
   contacts: Contact[];
   /** Everyone with an account in its platform. */
-  members: Member[];
+  members: OrgMember[];
   /** Its shared connections, as its core lists them; null where they aren't known. */
   connections: AdminConnection[] | null;
   /** Where it starts. */
@@ -620,7 +615,7 @@ export interface WorkEvidence extends WorkflowEvidence {
   small: boolean;
   /** Everyone who does it has talked: nobody is left to ask. */
   everyone: boolean;
-  state: WorkflowState;
+  state: EvidenceState;
   /** So many interviews without settling that it is better split in two. */
   split: boolean;
   /** People describe a step two ways, and both were heard. */
@@ -738,7 +733,7 @@ export const evidenceAt = (
       unexplained: differs && !explained ? 1 : 0,
     };
     // With nobody left to ask, more interviews cannot add facts: the workflow is as known as it gets. Without a step drawn it is not known at all.
-    let byRules: WorkflowState = "mapping";
+    let byRules: EvidenceState = "mapping";
     if (work.steps.length > 0) {
       byRules = everyone
         ? workflowState({ ...evidence, lastNew: 0 }, own)
@@ -812,7 +807,7 @@ export const STAGES = [
   "interviews",
   "open",
 ] as const;
-export type Stage = (typeof STAGES)[number];
+export type OnboardingStage = (typeof STAGES)[number];
 /** Done; in Grasp's hands now; waiting on someone else; or not yet. */
 export type StageStatus = "done" | "now" | "waits" | "later";
 
@@ -878,9 +873,9 @@ export interface OrgView {
   interviews: Interview[];
   works: WorkEvidence[];
   knowledge: OrgKnowledge;
-  stages: Record<Stage, StageStatus>;
+  stages: Record<OnboardingStage, StageStatus>;
   /** The first step that is not done. */
-  stage: Stage;
+  stage: OnboardingStage;
   needs: Need[];
 }
 
@@ -960,7 +955,7 @@ const agreedStage = (state: OrgState, invited: boolean): StageStatus => {
  * Stages nothing waits for. The first conversation is Grasp's own to bring in: it is what Stephen
  * starts from, so until he has read it Grasp is asked for it all the same. No research is run.
  */
-const optional = (each: Stage) =>
+const optional = (each: OnboardingStage) =>
   each === "research" || each === "conversation";
 
 /** Where each stage stands. */
@@ -987,7 +982,7 @@ const stagesOf = ({
   talking: boolean;
   open: boolean;
   ready: boolean;
-}): Record<Stage, StageStatus> => {
+}): Record<OnboardingStage, StageStatus> => {
   const connected: StageStatus = leadsKnown ? "done" : "waits";
   let leads: StageStatus = "later";
   if (leadsTalked) {

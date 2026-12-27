@@ -10,7 +10,7 @@
  */
 import { usualHostProviders } from "@grasp-os/shared/ai-providers";
 import {
-  clientDomain,
+  configuredClientDomain,
   ClientDomainUnsetError,
 } from "@grasp-os/shared/deployer/client-domain";
 import {
@@ -19,7 +19,7 @@ import {
 } from "@grasp-os/shared/deployer/secrets-store";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
-  clientDomain as stageDomain,
+  clientDomain,
   clientsNamespace,
   stageNamed,
 } from "@grasp-os/shared/names";
@@ -309,13 +309,14 @@ export const oauthRelayOf = (env: {
   CLIENT_DOMAIN?: string;
 }): Stage | undefined => {
   const stage = stageNamed(env.STAGE);
-  return stage !== undefined && env.CLIENT_DOMAIN?.trim() === stageDomain(stage)
+  return stage !== undefined &&
+    env.CLIENT_DOMAIN?.trim() === clientDomain(stage)
     ? stage
     : undefined;
 };
 
 export const deployContext = async (env: Env): Promise<DeployContext> => {
-  const domain = clientDomain(env);
+  const domain = configuredClientDomain(env);
   if (domain === null) {
     throw new ClientDomainUnsetError();
   }
