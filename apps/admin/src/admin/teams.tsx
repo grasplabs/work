@@ -6,7 +6,7 @@
  * lists things: every team a row of a table (a card on a phone) with who
  * leads it, where it stands, what needs a look and who talked; a row
  * opens the team, with everyone in it, the work it does and where that
- * work goes. Every figure is the shared model's (`orgChartOf`).
+ * work goes. Every figure is `orgChartOf`'s (admin-organization.ts).
  *
  * Read only but for asking a team in, as the admin is: the prototype puts
  * the list right here (a team or a person added, a lead named, a team
@@ -15,11 +15,7 @@
  * admin never shows. Nor is where a piece of work goes said in the words
  * of whoever said it, when it isn't one of the company's own teams.
  */
-import type {
-  ChartTeam,
-  OrgChart,
-  TeamFlag,
-} from "@grasp-os/shared/admin/admin-organization";
+
 import { dateOn } from "@grasp-os/shared/admin/onboarding-admin";
 import type {
   OrgView,
@@ -71,6 +67,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
+import type { ChartTeam, OrgChart, TeamFlag } from "./admin-organization.ts";
 import { CommandButton } from "./commands.tsx";
 import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";

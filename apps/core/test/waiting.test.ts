@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { homeBriefSyncStaleMs } from "../src/waiting-rpc.ts";
+import { homeBriefSyncStaleMs } from "../src/waiting-brief.ts";
 import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { endEarlierChatGrants, outlook, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";

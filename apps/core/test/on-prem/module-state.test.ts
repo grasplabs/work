@@ -10,7 +10,7 @@ import type { Fixture } from "../sealed-apps.ts";
 
 // What an App's code keeps in module state on-prem, where each call runs
 // in a sandbox session on its release's kept process (release-runner.ts,
-// scripts/workerd-sandbox.ts): the next call of the same release may find
+// packages/sandbox): the next call of the same release may find
 // it, as calls of one kind share one isolate in core's Loader on
 // Cloudflare (app-invocation-isolation.test.ts); another release's or
 // another App's never does. The guide tells builders to count on neither.

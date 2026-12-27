@@ -3,7 +3,7 @@
  * with: plain workerd, as on-prem runs it. So it says
  * `RUNTIME_PROFILE=workerd`: Code Mode's run record then claims no CPU limit
  * (apps/core/src/code-mode.ts), which plain workerd doesn't enforce. And it
- * binds `SANDBOX_HOST` to the sandbox supervisor (workerd-sandbox.ts), so
+ * binds `SANDBOX_HOST` to the sandbox supervisor (packages/sandbox), so
  * core inspects untrusted App code in workerd processes of its own, killed
  * at their deadline, never in its own (apps/core/src/sandboxed.ts), and
  * `PACKAGE_BUILDER` to the package builder the supervisor serves beside

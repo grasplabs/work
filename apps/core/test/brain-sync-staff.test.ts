@@ -19,7 +19,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { syncForStaff } from "../src/brain/sync.ts";
+import { syncForStaff } from "../src/brain/sync/staff-view.ts";
 import { signerFor } from "./admin-signing.ts";
 import {
   pickedLibrary,
@@ -40,12 +40,12 @@ import { auditedDuring, routed, signedInApi } from "./sign-in.ts";
 mockIdpWith(idp);
 
 // Each synced connection as Grasp's staff see it in a client's Brain
-// report (src/brain/report-routes.ts, src/brain/sync.ts `syncForStaff`,
-// GRA-1817): when it last synced, whether it is behind, and its latest
-// error by code and time, read through the admin's signed request and in
-// the company's audit log; each connection by a hash of its ID, never
-// whose it is, its account or anything it holds. The shared world, fakes
-// and clock are in test/brain-sync-world.ts.
+// report (src/brain/report-routes.ts, src/brain/sync/staff-view.ts
+// `syncForStaff`, GRA-1817): when it last synced, whether it is behind, and its
+// latest error by code and time, read through the admin's signed request and in
+// the company's audit log; each connection by a hash of its ID, never whose it
+// is, its account or anything it holds. The shared world, fakes and clock are
+// in test/brain-sync-world.ts.
 
 const staffEmail = "grace.hopper@grasp.test";
 

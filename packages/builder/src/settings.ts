@@ -80,7 +80,7 @@ export interface BuilderLimits {
   entries: number;
   /**
    * Builds that may wait behind the one running, as many as the sandbox's
-   * calls (scripts/workerd-sandbox.ts's `maxWaiting`): past it,
+   * calls (packages/sandbox's `maxWaiting`): past it,
    * unavailable at once. Each holds its request, at most `requestBytes`:
    * 128 MiB together, of the container's 2 GiB. One whose asker gave up
    * leaves the line (server.ts).

@@ -1,5 +1,5 @@
 // The headers core and the on-prem sandbox supervisor speak in
-// (scripts/workerd-sandbox.ts imports them as they are): one name each,
+// (packages/sandbox imports them as they are): one name each,
 // so neither side can drift from the other.
 
 /** A call's or session's deadline, and how long it may wait, in milliseconds. */

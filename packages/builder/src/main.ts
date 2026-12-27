@@ -142,7 +142,7 @@ if (import.meta.main) {
   });
   killOnExit(builder.kill);
   const server = createBuilderHttpServer(builder, builderLimits.requestBytes);
-  // As the sandbox's own server is held (scripts/workerd-sandbox.ts):
+  // As the sandbox's own server is held (packages/sandbox):
   // a request's headers and body within these, and a connection idle
   // between requests closed after a second.
   server.headersTimeout = 10_000;

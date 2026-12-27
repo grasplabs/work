@@ -899,7 +899,7 @@ const plantWorld = async () => {
   });
   // A file native sync copied from the holder's own drive (GRA-1758),
   // only theirs to read at the source: in their own store, in their
-  // connection's group (brain/sync.ts). Its twin: copied while the
+  // connection's group (brain/sync/). Its twin: copied while the
   // source shared it with the outsider too, then erased when it went
   // away there, as the sync takes out everything that did.
   const syncConnection = `connection-${syncMarker}`;

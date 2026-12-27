@@ -198,6 +198,19 @@ const brainIndexImport = {
   message: brainModuleImports.message,
 };
 
+// A folder in the Brain folder (src/brain/sync/) reaches the same modules
+// one level up.
+const brainFolderCallerImports = [
+  ...brainPrivateImports,
+  ...brainHostImports("^\\.\\./"),
+  brainContractImports,
+];
+
+const brainFolderIndexImport = {
+  regex: "^\\.\\./index(?:\\.[jt]s)?$",
+  message: brainModuleImports.message,
+};
+
 // apps/web and apps/admin draw with Damsko alone (AGENTS.md, Design):
 // nothing of the old kit, Lucide or Tailwind, in their tests either.
 const oldDesignImports = {
@@ -673,6 +686,24 @@ export default defineConfig({
         },
       },
       {
+        // The same for a folder in the Brain folder.
+        files: ["apps/core/src/brain/*/**"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: unboundedTargetPaths,
+              patterns: [
+                brainStoreImports,
+                ...brainFolderCallerImports,
+                brainModuleImports,
+                brainFolderIndexImport,
+              ],
+            },
+          ],
+        },
+      },
+      {
         // The public module and its private implementation.
         files: [
           "apps/core/src/brain/index.ts",
@@ -719,7 +750,7 @@ export default defineConfig({
       {
         // A listed caller in the Brain folder must also go through index.ts.
         files: Object.keys(brainModules).filter((path) =>
-          path.startsWith("apps/core/src/brain/")
+          /^apps\/core\/src\/brain\/[^/]+$/u.test(path)
         ),
         rules: {
           "no-restricted-imports": [
@@ -727,6 +758,21 @@ export default defineConfig({
             {
               paths: unboundedTargetPaths,
               patterns: [brainStoreImports, ...brainCallerImports],
+            },
+          ],
+        },
+      },
+      {
+        // A listed caller in a folder of the Brain folder, the same.
+        files: Object.keys(brainModules).filter((path) =>
+          /^apps\/core\/src\/brain\/[^/]+\//u.test(path)
+        ),
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: unboundedTargetPaths,
+              patterns: [brainStoreImports, ...brainFolderCallerImports],
             },
           ],
         },
@@ -899,6 +945,7 @@ export default defineConfig({
       "!apps/deployer",
       "!apps/research",
       "apps/research/vite.workerd.config.ts",
+      "apps/research/vite.client.config.ts",
       "apps/admin/vite.test.config.ts",
       "apps/deployer/vite.test.config.ts",
       "apps/admin/vite.components.config.ts",

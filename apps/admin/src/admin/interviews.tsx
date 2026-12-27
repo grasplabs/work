@@ -18,9 +18,6 @@
  * credential, which core never sends.
  */
 import type { AdminLink } from "@grasp-os/shared/admin-snapshot";
-import type { Funnel } from "@grasp-os/shared/admin/admin-interviews";
-import { funnelOf, talkedByDay } from "@grasp-os/shared/admin/admin-interviews";
-import { orgChartOf } from "@grasp-os/shared/admin/admin-organization";
 import {
   dateOn,
   listenDays,
@@ -67,6 +64,9 @@ import { useState } from "react";
 
 import { ActionRows } from "./action-rows.tsx";
 import type { ActionColumn } from "./action-rows.tsx";
+import type { Funnel } from "./admin-interviews.ts";
+import { funnelOf, talkedByDay } from "./admin-interviews.ts";
+import { orgChartOf } from "./admin-organization.ts";
 import { Choice } from "./choice.tsx";
 import { CommandMenu } from "./command-menu.tsx";
 import { CommandButton } from "./commands.tsx";

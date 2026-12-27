@@ -1,0 +1,16 @@
+{
+  "name": "@grasp-os/sandbox",
+  "private": true,
+  "description": "The on-prem sandbox's supervisor: runs untrusted isolates in workerd processes of their own, and kills the one whose call passes its bounds",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "dependencies": {
+    "@grasp-os/builder": "workspace:*",
+    "capnweb": "catalog:",
+    "workerd": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
+  }
+}
