@@ -17,7 +17,7 @@ import { modelErrors } from "@grasp-os/shared/models";
 import type { z } from "zod";
 
 import { appendAuditEvent } from "./audit/outbox.ts";
-import { organizationId } from "./auth/auth.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { adminAsked, staffShutOut } from "./http/console-signed.ts";
 import { errorResponse } from "./http/errors.ts";
 import { readKickoff, transcriptOf } from "./onboarding/kickoff.ts";

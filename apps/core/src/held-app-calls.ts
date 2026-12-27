@@ -1,5 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatChannel, HeldAppCall } from "@grasp-os/shared/chat";
+import type { HeldAppCall } from "@grasp-os/shared/chat-held";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { waitedCallWallMs } from "@grasp-os/shared/function-limits";

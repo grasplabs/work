@@ -22,9 +22,10 @@ import {
   verifyCompanyEvidence,
 } from "./company-evidence.ts";
 import { sharedFor } from "./connection-audiences.ts";
-import { offeredConnections, personOf } from "./connections.ts";
+import { personOf } from "./connection-person.ts";
 import { unfoundedIn } from "./draft-facts.ts";
 import { companyEvidenceRead } from "./history-access.ts";
+import { offeredConnections } from "./offered-connections.ts";
 import { allInOrder } from "./platform/in-order.ts";
 import { skillFor } from "./teammate-skill.ts";
 import { readsWithoutGrant } from "./ungranted-reads.ts";

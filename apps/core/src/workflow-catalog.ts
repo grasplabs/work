@@ -2,10 +2,8 @@ import { ValueDefinitionError } from "@grasp-os/runtime/app";
 import { schemaFromDescriptor } from "@grasp-os/runtime/host";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import type {
-  CatalogSource,
-  ConnectorContractAction,
-} from "@grasp-os/shared/connect";
+import type { CatalogSource } from "@grasp-os/shared/connector-catalog";
+import type { ConnectorContractAction } from "@grasp-os/shared/connector-contracts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { canonicalJson } from "@grasp-os/shared/json";
@@ -78,7 +76,7 @@ import { takesPageAnswers } from "./workflows/exact-values.ts";
 //   It grants nothing, as no contract does: what serves its binding is
 //   still an admin's approval. Its schemas are a native action's, confirmed
 //   as an admin's are, or a server's as connect serves it to a shared
-//   connection, which holds no pattern (connect's served-schemas.ts), so
+//   connection, which holds no pattern (connect's mcp/served-schemas.ts), so
 //   core runs none a server wrote (GRA-982). That it only reads is what
 //   connect took it for then, checked again as its binding is approved and
 //   at every start (binding-targets.ts), and by connect at every call

@@ -56,7 +56,7 @@ const importsOf = (file: string, text: string): string[] => {
  * types read (`types`); then each own module among `specifiers` as one
  * declaration, and the chunks they share, from `chunks`, the type chunks
  * of those alone. A change to it needs a new entry in the kit's changelog
- * beside it (scripts/check-kit-changelog.ts).
+ * beside it (scripts/checks/check-kit-changelog.ts).
  */
 export const surfaceReport = (
   chunks: Readonly<Record<string, string>>,

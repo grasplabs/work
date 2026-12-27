@@ -5,12 +5,7 @@
  * only says them. Names come along (people's, teams'), never anything
  * someone wrote or said.
  */
-import type {
-  LogActor,
-  LogItemEvent,
-  LogTopic,
-} from "@grasp-os/shared/admin/admin-log";
-
+import type { LogActor, LogItemEvent, LogTopic } from "./admin-log.ts";
 import { agreementWords, counted } from "./words.ts";
 
 /** What an entry is about, as the log's filter names it. */

@@ -82,7 +82,6 @@ import {
   settle,
   unadmitted,
 } from "./host.ts";
-import type { RunStep } from "./host.ts";
 import { admitAttempt, triggeredAccountOf } from "./quotas.ts";
 import type { QuotaAttempt } from "./quotas.ts";
 import { callingRunOf } from "./resource-authority.ts";
@@ -95,6 +94,7 @@ import {
 import { detailsRemoved, removedText } from "./retention.ts";
 import { tellQueryFollowers } from "./run-changes.ts";
 import { outsideTakenSql } from "./run-evidence.ts";
+import type { RunStep } from "./run-kind.ts";
 import { sourcesOf } from "./run-view.ts";
 import { unended } from "./runs.ts";
 import type { EngineStatus } from "./runs.ts";

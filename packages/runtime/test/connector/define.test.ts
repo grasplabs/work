@@ -25,11 +25,13 @@ import {
 import type { ConnectorTool } from "../../src/connector/connector.ts";
 import {
   connectorManifestSchema,
-  mcpManifestSchema,
-  mcpServerAddress,
   shadowingConnectors,
   sharedMcpServers,
 } from "../../src/connector/manifest.ts";
+import {
+  mcpManifestSchema,
+  mcpServerAddress,
+} from "../../src/connector/mcp-manifest.ts";
 import {
   accountAddressesMethod,
   attachmentsMetaKey,

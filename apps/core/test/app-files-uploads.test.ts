@@ -3,7 +3,7 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { fileChannel } from "../../../packages/runtime/src/app/file-channel.ts";
+import { fileChannel } from "../../../packages/runtime/src/app/page/file-channel.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import {
   contentOf,

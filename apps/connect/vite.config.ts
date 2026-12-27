@@ -80,7 +80,7 @@ export default defineProject({
     // migrations fail on their `cloudflare:` imports. Last, a request no
     // fake serves fails its test.
     setupFiles: [
-      "../../scripts/assert-workerd.ts",
+      "../../scripts/test-runs/assert-workerd.ts",
       "./test/apply-migrations.ts",
       "./test/network-guard.ts",
     ],
@@ -130,7 +130,7 @@ export default defineProject({
         },
         // The route into the company network, as on-prem: a workerd network
         // of its own that allows only the approved address
-        // (src/company-network.ts).
+        // (src/network/company-network.ts).
         serviceBindings: {
           COMPANY_NETWORK: { network: { allow: ["127.0.0.1/32"] } },
         },

@@ -1,4 +1,4 @@
-import type { ConnectionEvent } from "@grasp-os/shared/connect";
+import type { ConnectionEvent } from "@grasp-os/shared/connector-events";
 import type {
   TriggerArrival,
   WorkflowTrigger,

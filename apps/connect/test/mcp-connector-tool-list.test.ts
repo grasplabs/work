@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { connections } from "../src/db/schema.ts";
-import { currentTools } from "../src/mcp-connectors.ts";
+import { currentTools } from "../src/mcp/mcp-connectors.ts";
 import {
   appFor,
   auditEvents,

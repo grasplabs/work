@@ -24,7 +24,7 @@ import { objectIn } from "./loaded-object.ts";
 // EMBEDDER, reading the model's files from MODEL_FILES, and what the probe asks
 // of that bucket. The model itself is the embed package's to test
 // (packages/embed); the files' way in is the admin's deploy's and the
-// on-prem profile's (scripts/workerd-model-files.test.ts). Core's tests
+// on-prem profile's (scripts/workerd/workerd-model-files.test.ts). Core's tests
 // ship the embed package's test model, its files in MODEL_FILES as each
 // file starts (start-each-file.ts), as a deploy puts the real one's.
 

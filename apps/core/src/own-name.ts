@@ -11,7 +11,7 @@ import { users } from "./db/core/schema.ts";
 
 // A person's own name. Their sign-in sets it when their user is made (or,
 // for someone the directory made a member, when they first sign in:
-// auth.ts takes the sign-in's name then); Better Auth's SSO plugin leaves
+// joining.ts takes the sign-in's name then); Better Auth's SSO plugin leaves
 // it after (`overrideUserInfo` is off), so a name they give themselves
 // stays through every later sign-in, whatever the IdP calls them.
 //

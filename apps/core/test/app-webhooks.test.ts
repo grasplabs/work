@@ -39,9 +39,9 @@ import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
 // A company's webhooks for an App (core's app-webhooks.ts, connect's
-// webhooks.ts), from their threat model: a URL reaching inside a network
-// or redirecting there; a delivery forged, sent twice or lost; the App's
-// data leaving before an admin approved the URL; someone who doesn't
+// network/webhooks.ts), from their threat model: a URL reaching inside a
+// network or redirecting there; a delivery forged, sent twice or lost; the
+// App's data leaving before an admin approved the URL; someone who doesn't
 // build the App adding one, or anyone but an admin approving one; a
 // delivery nobody can trace.
 

@@ -51,7 +51,7 @@ import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
 //   and as Grasp never moves a placed team, the model could never group
 //   them once a provider is connected.
 // - What a group may name: the brain's teams as an admin reads them
-//   (`brainTeams`, brain/rpc.ts), each in one group at most, so a group
+//   (`brainTeams`, brain/workspace.ts), each in one group at most, so a group
 //   never invents a team.
 // - What the model is given: the teams' names and the regions' names,
 //   nothing anyone said. Its answer is checked: a team it leaves out,

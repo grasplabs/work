@@ -855,7 +855,7 @@ describe("model spend", { timeout: 60_000 }, () => {
         model: `openai-compatible/${crypto.randomUUID()}/llama`,
         cost: 0,
       }),
-      // Ada's Workspace AI usage: own org key + Grasp AI across chat, workflow, app, and other
+      // Ada's use of the company's AI: own org key + Grasp AI across chat, workflow, app, and other
       row({ credential: "organization", purpose: "chat.turn", cost: 2 }),
       row({
         credential: "platform",

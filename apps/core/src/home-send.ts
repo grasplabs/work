@@ -15,8 +15,8 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
+import { daysAround } from "./company-day.ts";
 import type { HomeCard, KeptPrepared } from "./home-brief-cache.ts";
-import { daysAround } from "./home-brief.ts";
 import {
   homeCall,
   homeReachOf,

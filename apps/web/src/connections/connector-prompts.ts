@@ -1,4 +1,4 @@
-import type { CatalogGroup } from "@grasp-os/shared/connect";
+import type { CatalogGroup } from "@grasp-os/shared/connect-names";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 

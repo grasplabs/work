@@ -19,7 +19,7 @@ import type { ObservedStep } from "./index.ts";
 //   Never its connection: a person's own connection names that person.
 //   Never its input or its answer.
 // - No item: what a call names as read is a record for a native tool,
-//   but for a connector's its connector and tool (connect's policy.ts
+//   but for a connector's its connector and tool (connect's calls/policy.ts
 //   `withProvenance`), which no item is. This also distinguishes a call
 //   that only reads from a passive sync change, which carries an item.
 // - Keyed by its audit event, so a drain that runs twice keeps it once.

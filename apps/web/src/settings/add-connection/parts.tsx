@@ -42,7 +42,7 @@ const styles = stylex.create({
 });
 
 /** The provider's mark: its brand's, else its icon in the same square, else its first letter. */
-export const ProviderMark = ({
+export const ProviderMedia = ({
   provider,
 }: {
   provider: AddConnectionProvider;

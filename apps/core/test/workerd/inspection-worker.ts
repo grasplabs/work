@@ -24,7 +24,7 @@ import type { SandboxedEnv } from "../../src/sandbox/sandboxed.ts";
 import { callRuntimeStandIn } from "./call-runtime-stand-in.ts";
 
 // A seal's inspection and a migration's transform on plain workerd
-// (scripts/workerd-sandbox-inspection.test.ts): the same `inspected` a
+// (packages/sandbox/test/inspection.test.ts): the same `inspected` a
 // seal runs and `transformBatch` a migration runs, with `SANDBOX_HOST`
 // bound to the sandbox supervisor as on-prem binds it, and no Wrangler or
 // Miniflare.

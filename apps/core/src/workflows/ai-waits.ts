@@ -24,7 +24,7 @@ import type { Wake } from "./wakes.ts";
 
 // A step using the organization's key waits when the provider refuses
 // that key, enforces a rate or spending limit, or reports an explicit
-// overload (Anthropic 529). It stays on its bound model (host.ts,
+// overload (Anthropic 529). It stays on its bound model (step-waits.ts,
 // `keyRound`). A plain outage or lost reply fails the step.
 //
 // - What the run shows: a row per held step, from its first failed call

@@ -1,6 +1,6 @@
 import type { Message } from "@earendil-works/pi-ai";
-import { dedicatedToolNames } from "@grasp-os/shared/chat";
-import type { DedicatedToolName } from "@grasp-os/shared/chat";
+import { dedicatedToolNames } from "@grasp-os/shared/chat-tools";
+import type { DedicatedToolName } from "@grasp-os/shared/chat-tools";
 
 // Kept out of agent.ts so reading stored messages doesn't load the agent
 // loop (Pi and TypeBox), which a chat loads at its first turn.

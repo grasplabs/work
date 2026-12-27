@@ -1,5 +1,5 @@
-import { catalogLogoUrl } from "@grasp-os/shared/connect";
-import type { CatalogEntry } from "@grasp-os/shared/connect";
+import { catalogLogoUrl } from "@grasp-os/shared/connector-catalog";
+import type { CatalogEntry } from "@grasp-os/shared/connector-catalog";
 import type {
   DiagramApp,
   DiagramTask,

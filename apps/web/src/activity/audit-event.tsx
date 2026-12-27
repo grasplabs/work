@@ -1,6 +1,6 @@
 import type { AuditDetailValue, AuditEvent } from "@grasp-os/shared/audit";
 import type { AuditRecord } from "@grasp-os/shared/audit-log";
-import { chatPlatformName } from "@grasp-os/shared/chat";
+import { chatPlatformName } from "@grasp-os/shared/chat-platforms";
 import { Inspector } from "@grasp-os/ui/blocks/inspector-01/inspector-01";
 import type { InspectorSection } from "@grasp-os/ui/blocks/inspector-01/inspector-01";
 import { Button } from "@grasp-os/ui/components/button";

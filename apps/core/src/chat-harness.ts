@@ -50,14 +50,13 @@ import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type {
   ChatWaitingOf,
-  ChatFile,
-  KeptChatMake,
   ChatPartial,
   ChatReading,
-  ChatPictureType,
   ChatQueued,
   ChatStop,
 } from "@grasp-os/shared/chat";
+import type { ChatFile, ChatPictureType } from "@grasp-os/shared/chat-files";
+import type { KeptChatMake } from "@grasp-os/shared/chat-plans";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -103,7 +102,7 @@ import type {
   TurnOutcome,
 } from "./agent.ts";
 import { memberOf } from "./auth/identity.ts";
-import { readThinkingBrain } from "./brain/rpc.ts";
+import { readThinkingBrain } from "./brain/workspace.ts";
 import { unquoted } from "./chat-addresses.ts";
 import {
   chatAgent,
@@ -164,8 +163,7 @@ import type { ChatTeammate } from "./chat-teammate.ts";
 import { answeredAtIn, asksPerson, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
 import { turnStopError, turnStopReason } from "./chat-turn.ts";
-import { codeTimeoutMs, describeRun } from "./code-mode.ts";
-import type { OutsideRead } from "./code-mode.ts";
+import { codeTimeoutMs } from "./code-mode.ts";
 import {
   connectionAnswer,
   heldAskAgainMs,
@@ -194,6 +192,8 @@ import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
 import type { CodeRunStatus } from "./platform/code-run-statuses.ts";
 import { allInOrder } from "./platform/in-order.ts";
 import { isChannelWorkspace } from "./platform/personal-workspace.ts";
+import { describeRun } from "./run-result.ts";
+import type { OutsideRead } from "./run-result.ts";
 import { recallForTurn } from "./turn-recall.ts";
 import type { TurnRecall } from "./turn-recall.ts";
 import type { ChatTurn } from "./turn-records.ts";
@@ -1527,7 +1527,7 @@ const decidedLead =
 /**
  * What the chat's agent is told once it is known what became of the
  * write its code step held (`ChatHarness.#react`): its answer, as data,
- * in the shape a step's result gives held calls (code-mode.ts
+ * in the shape a step's result gives held calls (run-result.ts
  * `describeRun`), redacted. An answer that rests on a read is a run of
  * its own (`ran`, chat-agent.ts `runPart`), which rests on all its step's
  * run read too, with what it read from outside: withheld from the model

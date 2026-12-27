@@ -7,23 +7,21 @@ import {
   createCodemodeExtension,
 } from "@earendil-works/pi-durable/codemode";
 import { obj, str, unsafe } from "@earendil-works/pi-schema";
+import { chatAskLimits, chatAskSchema } from "@grasp-os/shared/chat-asks";
+import type { ChatAsk } from "@grasp-os/shared/chat-asks";
+import { fileReference, isChatPictureType } from "@grasp-os/shared/chat-files";
 import {
   chatAppPlanLimits,
   chatAppPlanSchema,
-  chatAskLimits,
-  chatAskSchema,
   chatMakeLimits,
   chatPlanSchema,
-  fileReference,
-  isChatPictureType,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-plans";
 import type {
   ChatAppPlan,
-  ChatAsk,
   ChatMake,
   KeptChatMake,
   ChatPlan,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-plans";
 import { promptTextOf } from "@grasp-os/shared/instruction-files";
 import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
 import { lazy } from "@grasp-os/shared/lazy";
@@ -45,11 +43,11 @@ import type { CodeRunOpening } from "./chat-code-runs.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
 import type { Question } from "./chat-turn.ts";
 import { codeLimits, resultLimits } from "./code-mode.ts";
-import type { OutsideRead } from "./code-mode.ts";
 import { scriptCall } from "./codemode/sandbox-host.ts";
 import { viewingNoteStart } from "./models/prompt-cache.ts";
 import { quotedPromptText } from "./models/prompt-text.ts";
 import type { CodeRunStatus } from "./platform/code-run-statuses.ts";
+import type { OutsideRead } from "./run-result.ts";
 
 // The chat agent's parts, which its pi-durable extension puts together
 // (chat-agent.ts): its instructions and the sections of its system prompt,
@@ -968,7 +966,7 @@ export const sectionsOf = (turn: PromptTurn) => {
  * `code` no longer than a script may be. One required string, so a model
  * that writes the script as raw text (pi-ai's grammar-constrained
  * sampling) still can; what the chat shows of a script is its first
- * comment line (shared chat.ts `scriptDescription`).
+ * comment line (shared chat-tools.ts `scriptDescription`).
  */
 const codeParameters = obj(
   {

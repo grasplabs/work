@@ -2,12 +2,15 @@ import {
   verifyWebIcon,
   webIconUrlMaxLength,
 } from "@grasp-os/shared/capability";
-import type { CatalogLogo, CatalogLogoType } from "@grasp-os/shared/connect";
+import type {
+  CatalogLogo,
+  CatalogLogoType,
+} from "@grasp-os/shared/connector-catalog";
 import { readAtMost } from "@grasp-os/shared/http";
 import { imageAnimated, imageHeaderOf } from "@grasp-os/shared/image-header";
 
-import { ImageCache } from "../image-cache.ts";
-import type { FoundImage } from "../image-cache.ts";
+import { ImageCache } from "../logos/image-cache.ts";
+import type { FoundImage } from "../logos/image-cache.ts";
 import { askablePageOf } from "./public-url.ts";
 
 // The icon of a page a search found. Its address is the page's own choice, so

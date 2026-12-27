@@ -1,8 +1,6 @@
-import { connectionAccessMax } from "@grasp-os/shared/connect";
-import type {
-  ConnectionAudience,
-  ConnectionOwner,
-} from "@grasp-os/shared/connect";
+import type { ConnectionAudience } from "@grasp-os/shared/connection-audience";
+import { connectionAccessMax } from "@grasp-os/shared/connections";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, errorName, log } from "@grasp-os/shared/log";

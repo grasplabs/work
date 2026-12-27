@@ -13,7 +13,7 @@ import type { ClientProgress } from "@grasp-os/shared/deployer/rollout";
 import { targetRefusalWords } from "@grasp-os/shared/deployer/stop-words";
 import { Badge } from "@grasp-os/ui/components/badge";
 
-import type { PlatformNeed, Standing } from "./platform.ts";
+import type { PlatformNeed, PlatformStanding } from "./platform.ts";
 
 /** Where a company stands against its channel. */
 export const clientStateWords: Record<ClientProgress["state"], string> = {
@@ -27,7 +27,7 @@ export const clientStateWords: Record<ClientProgress["state"], string> = {
   no_release: "No release",
 };
 
-export const standingWords: Record<Standing, string> = {
+export const platformStandingWords: Record<PlatformStanding, string> = {
   attention: "Needs attention",
   setup: "Provisioning",
   unread: "Status unavailable",
@@ -63,7 +63,7 @@ export const attentionWords: Record<AttentionReason, string> = {
 };
 
 /** What a company needs, in a line. */
-export const needWords = (need: PlatformNeed): string => {
+export const platformNeedWords = (need: PlatformNeed): string => {
   switch (need.kind) {
     case "not_started": {
       return notStartedLine[need.why ?? "ready"];
@@ -130,7 +130,7 @@ export const eventWords = (
 
 /** How serious each standing is, as the colour of its dot. */
 const standingVariant: Record<
-  Standing,
+  PlatformStanding,
   "warning" | "info" | "default" | "success"
 > = {
   attention: "warning",
@@ -141,8 +141,8 @@ const standingVariant: Record<
 };
 
 /** How a company stands, as a dot and a word. */
-export const StandingMark = ({ standing }: { standing: Standing }) => (
+export const StandingMark = ({ standing }: { standing: PlatformStanding }) => (
   <Badge dot size="sm" variant={standingVariant[standing]}>
-    {standingWords[standing]}
+    {platformStandingWords[standing]}
   </Badge>
 );

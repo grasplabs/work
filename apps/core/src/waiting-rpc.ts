@@ -1,39 +1,30 @@
-import {
-  canSignInAgain,
-  unknownOutcomeListLimit,
-} from "@grasp-os/shared/connect";
-import type {
-  ListedConnection,
-  PendingAction,
-  UnknownOutcome,
-  UnknownOutcomeCursor,
-} from "@grasp-os/shared/connect";
+import { canSignInAgain } from "@grasp-os/shared/connections";
 import { isExpectedError } from "@grasp-os/shared/errors";
-import {
-  noHomePreferences,
-  briefItemIdPattern,
-} from "@grasp-os/shared/home-preferences";
-import type { HomeBriefEntry } from "@grasp-os/shared/home-preferences";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
+import { briefItemIdPattern } from "@grasp-os/shared/home-preferences";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { pageLanguages } from "@grasp-os/shared/page-limits";
 import type { PageLanguage } from "@grasp-os/shared/page-limits";
 import type { Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { unknownOutcomeListLimit } from "@grasp-os/shared/unknown-outcomes";
+import type {
+  UnknownOutcome,
+  UnknownOutcomeCursor,
+} from "@grasp-os/shared/unknown-outcomes";
 import {
   dismissItemSchema,
   homeItemIdSchema,
   homeItemLimits,
   reopenItemSchema,
   snoozeItemSchema,
-  teammateChatNewsMs,
   waitingErrors,
   waitingParts,
   waitingVerdictSchema,
 } from "@grasp-os/shared/waiting";
 import type {
   BriefItem,
-  BriefSyncIssue,
   HeldWriteItem,
   HomeItemSource,
   HomeItemStateEntry,
@@ -51,45 +42,28 @@ import type {
   WaitingVerdict,
 } from "@grasp-os/shared/waiting";
 import { waitUntil } from "cloudflare:workers";
-import { and, eq, exists, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, exists, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import type { AppsRpc } from "./apps-rpc.ts";
-import { activeMember } from "./auth/auth.ts";
 import type { BindingApprovalsRpc } from "./binding-approvals-rpc.ts";
-import { homeFeeds, statesAtConnect } from "./brain/sync.ts";
-import { connectionOwnersOf } from "./connection-owners.ts";
-import { offeredAmong } from "./connections.ts";
 import type { ConnectionsRpc } from "./connections.ts";
-import {
-  brainSyncItems,
-  brainSyncSources,
-  homeItemState,
-  notifications,
-} from "./db/core/schema.ts";
+import { notifications } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import { insertWhere } from "./db/insert-where.ts";
 import type { DecisionsRpc } from "./decisions/rpc.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
 import { refreshHomeFirst } from "./home-auto-refresh.ts";
-import { expired } from "./home-brief.ts";
-import { suiteOf } from "./home-calls.ts";
-import {
-  homeChoicesOf,
-  ownAmong,
-  shownEntry,
-  shownPrepared,
-  suiteProductOf,
-} from "./home-choices.ts";
-import { withDueFollowUps } from "./home-follow-ups.ts";
-import { withStandingDrafts } from "./home-knowledge.ts";
+import { suiteProductOf } from "./home-choices.ts";
 import { withMeetingMail, withMeetingPrep } from "./home-meeting-prep.ts";
-import { keepHomeLanguage } from "./home-refresh.ts";
 import { clearReplyFiles } from "./home-send.ts";
-import { modelSettings } from "./models/models.ts";
+import {
+  itemStatesOf,
+  setAside,
+  takeBack,
+  withoutAnswered,
+} from "./home-set-aside.ts";
 import { waitingNotifications, withinRole } from "./notifications.ts";
 import type { NotificationsRpc } from "./notifications.ts";
 import type { PendingActionsRpc } from "./pending-actions.ts";
@@ -101,8 +75,8 @@ import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
 import { CoreRpcTarget } from "./rpc/target.ts";
 import type { SkillsRpc } from "./skills-rpc.ts";
-import { classesOn } from "./tool-classes.ts";
 import type { UnknownOutcomesRpc } from "./unknown-outcomes.ts";
+import { briefPart, dedupBriefItems } from "./waiting-brief.ts";
 
 // What waits on a person, in one feed (@grasp-os/shared/waiting). It
 // keeps nothing of its own: each part is read through the namespace the
@@ -119,7 +93,7 @@ import type { UnknownOutcomesRpc } from "./unknown-outcomes.ts";
 // they may already see, as the parts do.
 //
 // The one thing it keeps is what each person set aside of their own feed
-// (`home_item_state`): an item snoozed until a time, or a notice
+// (home-set-aside.ts): an item snoozed until a time, or a notice
 // dismissed, by the item's ID. Only theirs, by the session's person, and
 // it settles nothing: what the item is about still waits until settled
 // through its own call. Not audited either: it changes nothing anyone but
@@ -144,7 +118,7 @@ export interface WaitingSources {
 }
 
 /** Who reads the feed: whom each item is for follows from it. */
-interface Reader {
+export interface Reader {
   env: Env;
   person: Identity;
   /** The item waits on the reader themself. */
@@ -157,15 +131,8 @@ interface Reader {
   now: number;
 }
 
-/** How long ago a personal mail/calendar sync may last have been read to its end before Home flags it stale: a quiet one is read every quarter of an hour. */
-export const homeBriefSyncStaleMs = 60 * 60 * 1000;
-
-/** Whether a sync last read at `readAt` has stood still too long by `now`. */
-const isLongAgo = (readAt: number, now: number): boolean =>
-  now - readAt > homeBriefSyncStaleMs;
-
 /** What one part came to: its items, and for notifications/brief, what the page says besides. */
-interface PartRead {
+export interface PartRead {
   teammateDrafts?: WaitingFeed["teammateDrafts"];
   partial?: WaitingFeed["unread"][number];
   items: WaitingItem[];
@@ -399,191 +366,14 @@ const connectionItems = async (
   };
 };
 
-/** Where the mail and calendar syncs of one connection stand together. */
-interface ConnectionSyncState {
-  /** One of them can't be read any more, or what was read can't be kept. */
-  failing: boolean;
-  /** When each was last read to its end (ms since the epoch), null for never. */
-  readAt: (number | null)[];
-}
-
-/**
- * Where the mail and calendar syncs of `connectionIds` stand, by connection:
- * connect reads them and says when it last could, and core keeps what it
- * read, and says when that failed (`brain_sync_sources`: `personId`'s own
- * rows alone, never a shared connection's or another person's). When connect
- * doesn't answer, only core's part is known.
- *
- * What fails counts once the last success is long ago, or at once while
- * there was none: it is tried again in a minute, and one hiccup of an
- * Outlook folder is no news. A first read the provider's rate limit holds
- * counts once it was held that long. What core failed to keep counts only
- * where connect's last whole read is long ago too: connect reads no further
- * while a page of its waits for core, and a quiet mailbox gives core nothing
- * new for hours. A folder deleted for good fails until
- * connect next lists the folders, within a day.
- */
-const syncStatesOf = async (
-  env: Env,
-  personId: string,
-  connectionIds: readonly string[],
-  now: number
-): Promise<Map<string, ConnectionSyncState>> => {
-  const [read, unkept] = await Promise.all([
-    statesAtConnect(env, connectionIds),
-    drizzle(env.DB)
-      .selectDistinct({ connectionId: brainSyncSources.connectionId })
-      .from(brainSyncSources)
-      .where(
-        and(
-          eq(brainSyncSources.personId, personId),
-          eq(brainSyncSources.dropped, false),
-          inList(brainSyncSources.connectionId, connectionIds),
-          inList(brainSyncSources.feed, homeFeeds),
-          sql`${brainSyncSources.lastErrorAt} > coalesce(${brainSyncSources.lastSuccessAt}, 0)`,
-          sql`coalesce(${brainSyncSources.lastSuccessAt}, 0) < ${now - homeBriefSyncStaleMs}`
-        )
-      ),
-  ]);
-  const states = new Map<string, ConnectionSyncState>();
-  const stateOf = (connectionId: string): ConnectionSyncState => {
-    const state = states.get(connectionId) ?? { failing: false, readAt: [] };
-    states.set(connectionId, state);
-    return state;
-  };
-  for (const { connectionId, feed, failedAt, limitedSince, readAt } of read ??
-    []) {
-    if (homeFeeds.includes(feed)) {
-      const state = stateOf(connectionId);
-      state.failing ||=
-        readAt === null
-          ? failedAt !== null ||
-            (limitedSince !== null && isLongAgo(limitedSince, now))
-          : failedAt !== null && isLongAgo(readAt, now);
-      state.readAt.push(readAt);
-    }
-  }
-  for (const { connectionId } of unkept) {
-    const state = stateOf(connectionId);
-    state.failing ||=
-      state.readAt.length === 0 ||
-      state.readAt.some((at) => at === null || isLongAgo(at, now));
-  }
-  return states;
-};
-
-/** Whether `connection` is a mailbox and calendar Home reads: Google's or Microsoft's own suite. */
-const isMailSuite = ({
-  source,
-  provider,
-}: Pick<ListedConnection, "source" | "provider">): boolean =>
-  source === "native" && (provider === "google" || provider === "microsoft");
-
-/**
- * Where a connection with no sync recorded stands: one just connected that
- * Home reads can still have been missed; an app without mail has none.
- */
-const unsyncedYet = (
-  connection: ListedConnection | undefined
-): ConnectionSyncState | undefined =>
-  connection !== undefined && isMailSuite(connection)
-    ? { failing: false, readAt: [] }
-    : undefined;
-
-/** Whether a connection's syncs fail, or one of them hasn't been read since a brief missed what was new in it (`missed`). */
-const isFailing = (
-  { failing, readAt }: ConnectionSyncState,
-  missed: number | undefined
-): boolean =>
-  failing ||
-  (missed !== undefined &&
-    (readAt.length === 0 || readAt.some((at) => at === null || at < missed)));
-
-/**
- * Stale or failing mail/calendar syncs among `personId`'s own enabled active
- * connections (`syncStatesOf`), and those whose newest items the last brief
- * couldn't fetch (`unreadAt`), until connect says they were read since.
- */
-const syncIssuesOf = async (
-  env: Env,
-  personId: string,
-  enabledIds: readonly string[],
-  ownActive: ReadonlyMap<string, ListedConnection>,
-  unreadAt: ReadonlyMap<string, number>,
-  now: number
-): Promise<BriefSyncIssue[]> => {
-  if (enabledIds.length === 0) {
-    return [];
-  }
-  const states = await syncStatesOf(env, personId, enabledIds, now);
-  const nameCounts = new Map<string, number>();
-  for (const connectionId of enabledIds) {
-    const connection = ownActive.get(connectionId);
-    if (connection !== undefined) {
-      nameCounts.set(
-        connection.name,
-        (nameCounts.get(connection.name) ?? 0) + 1
-      );
-    }
-  }
-  const issues: BriefSyncIssue[] = [];
-  for (const connectionId of enabledIds) {
-    const connection = ownActive.get(connectionId);
-    const state = states.get(connectionId) ?? unsyncedYet(connection);
-    if (state === undefined || connection === undefined) {
-      continue;
-    }
-    const stale = state.readAt.some((at) => at !== null && isLongAgo(at, now));
-    const failing = isFailing(state, unreadAt.get(connectionId));
-    if (failing || stale) {
-      const lastReadAt = Math.max(0, ...state.readAt.map((at) => at ?? 0));
-      const label =
-        (nameCounts.get(connection.name) ?? 0) > 1 &&
-        connection.accountName !== null &&
-        connection.accountName.trim().length > 0
-          ? `${connection.name} (${connection.accountName})`
-          : connection.name;
-      issues.push({
-        connectionId,
-        name: label,
-        status: failing ? "failing" : "stale",
-        lastSuccessAt:
-          lastReadAt === 0 ? null : new Date(lastReadAt).toISOString(),
-      });
-    }
-  }
-  return issues.toSorted(
-    (a, b) =>
-      a.name.localeCompare(b.name) ||
-      a.connectionId.localeCompare(b.connectionId)
-  );
-};
-
-/** Whether a reply on `entry`, of `mailbox`, can go out from Home (home-send.ts), where the company lets Grasp write to others or not (`allowed`). */
-const sendingOf = (
-  entry: HomeBriefEntry,
-  mailbox: ListedConnection | undefined,
-  allowed: boolean
-): BriefItem["sending"] => {
-  const sends =
-    entry.kind === "reply" &&
-    entry.thread !== "" &&
-    mailbox !== undefined &&
-    isMailSuite(mailbox);
-  if (!sends) {
-    return "none";
-  }
-  return allowed ? "on" : "off";
-};
-
-// Transfers stay visible until the owner resumes the Desk. Orphaned
+// Transfers stay visible until the owner resumes the teammate. Orphaned
 // profiles have no reviewer, so admins receive no information about work.
 const handovers = async (
   { env, person, forMe }: Reader,
   /** Which of their drafts its new owner may be shown (teammate-lists.ts `draftsShown`). */
   shown: SQL
 ): Promise<TeammateHandoverItem[]> => {
-  const { eligible, erasing, face, handedTo } =
+  const { mayActSql, erasing, face, handedTo } =
     await import("./teammate-access.ts");
   const user = person.userId;
   const rows = await drizzle(env.DB).all<
@@ -593,8 +383,8 @@ const handovers = async (
       case when teammates.owner_id is null then teammates.updated_at else teammates.handover_at end at,
       case when teammates.owner_id=${user} and not ${erasing(sql`teammates.id`)} then
         (select count(*) from teammate_drafts d where d.teammate_id=teammates.id and ${shown})
-      end waiting from teammates where (${handedTo(user)} and ${eligible(user)})
-        or (teammates.state='paused' and teammates.owner_id is null and ${eligible(user, true)})`
+      end waiting from teammates where (${handedTo(user)} and ${mayActSql(user)})
+        or (teammates.state='paused' and teammates.owner_id is null and ${mayActSql(user, true)})`
   );
   return rows.map(({ at, ...teammate }) => ({
     kind: "teammateHandover",
@@ -627,13 +417,13 @@ const soulItems = async ({
   if (news.length === 0) {
     return [];
   }
-  const { eligible, face } = await import("./teammate-access.ts");
+  const { mayActSql, face } = await import("./teammate-access.ts");
   const ids = [...new Set(news.map(({ teammateId }) => teammateId))];
   // Only those the person can open: none while its owner is suspended.
   const faces = await drizzle(env.DB).all<NonNullable<RoutineItem["teammate"]>>(
     sql`select id teammateId,${face} from teammates
       where ${inList(sql`id`, ids)} and state!='erased'
-        and (owner_id is null or ${eligible(sql`teammates.owner_id`)})`
+        and (owner_id is null or ${mayActSql(sql`teammates.owner_id`)})`
   );
   const itemOf = ({ at, teammateId }: (typeof news)[number]) => ({
     at,
@@ -847,158 +637,7 @@ const parts: Parts = {
       })),
     };
   },
-  // The person's own Home brief (meetings today/tomorrow, mail needing a
-  // reply), kept only in their own Workspace object. Personal connections
-  // only. Company facts are added separately to open meetings at read time.
-  brief: async ({ connections }, { env, person, forMe, language }) => {
-    const own = workspace(env, personalWorkspaceId(person.userId));
-    const readPrefs = async () => {
-      try {
-        return await own.homePreferences(person.userId);
-      } catch (error) {
-        if (
-          isExpectedError(error) &&
-          error.code === "home.preferences_unreadable"
-        ) {
-          return { preferences: noHomePreferences, version: 0 };
-        }
-        throw error;
-      }
-    };
-    const [keptBrief, keptPrefs, settings, listed, classes] = await Promise.all(
-      [
-        own.homeBriefForFeed(person.userId),
-        readPrefs(),
-        modelSettings(env),
-        connections.list(),
-        classesOn(env),
-        language === undefined
-          ? undefined
-          : keepHomeLanguage(env, person.userId, language),
-      ]
-    );
-
-    // Their own active connections of unhidden entries alone, as in all of
-    // Home: not one to sign in to again (`signInAgain`).
-    const ownActive = ownAmong(await offeredAmong(env, listed), person.userId);
-    const { enabledConnectionIds: enabledIds } = homeChoicesOf(
-      keptPrefs,
-      ownActive
-    );
-    const enabledSet = new Set<string>(enabledIds);
-    const now = Date.now();
-    const entries = await withStandingDrafts(
-      env,
-      person.userId,
-      await withDueFollowUps(
-        env,
-        person.userId,
-        keptBrief.entries.filter(({ entry }) => {
-          const connectionId = entry.cites[0]?.connectionId;
-          return (
-            connectionId !== undefined &&
-            enabledSet.has(connectionId) &&
-            !expired(entry, now)
-          );
-        }),
-        new Date(now)
-      )
-    );
-    const items: BriefItem[] = entries.map(
-      ({ id, entry, prepared, state }) => ({
-        kind: "brief",
-        id,
-        at: entry.at,
-        urgent: false,
-        waitsOn: forMe,
-        verdicts: [],
-        entry: entry.kind === "reply" ? shownEntry(entry, enabledSet) : entry,
-        prepared:
-          prepared === null ? null : shownPrepared(prepared, enabledSet),
-        state,
-        sending: sendingOf(
-          entry,
-          entry.cites[0] && ownActive.get(entry.cites[0].connectionId),
-          classes.includes("reach-others")
-        ),
-      })
-    );
-    // A single lookup per active Gmail account, even for a stack of drafts.
-    // The client gets presence alone. Missing mailbox settings never hide mail.
-    const mailboxes = new Set(
-      items.flatMap(({ entry, sending }) => {
-        const id = entry.cites[0]?.connectionId;
-        return sending === "on" &&
-          id &&
-          ownActive.get(id)?.provider === "google"
-          ? [id]
-          : [];
-      })
-    );
-    // The address each reply goes out from, as a send picks it: without it
-    // the card names the account.
-    const sendsFrom = async () => {
-      const ids = new Set(
-        items.flatMap(({ entry, sending }) =>
-          sending === "none" ? [] : (entry.cites[0]?.connectionId ?? [])
-        )
-      );
-      if (ids.size === 0) {
-        return;
-      }
-      const owners = await connectionOwnersOf(env, [...ids]).catch(() => []);
-      const addresses = new Map(
-        owners.map((owner) => [owner.id, suiteOf(owner)?.mailbox])
-      );
-      for (const item of items) {
-        const mailbox = addresses.get(item.entry.cites[0]?.connectionId ?? "");
-        if (item.sending !== "none" && mailbox !== undefined) {
-          item.mailbox = mailbox;
-        }
-      }
-    };
-    await Promise.all([
-      sendsFrom(),
-      ...[...mailboxes].map(async (id) => {
-        const signature = await own
-          .homeSignature(person.userId, id)
-          .catch(() => null);
-        if (signature !== null) {
-          for (const item of items) {
-            if (
-              item.sending === "on" &&
-              item.entry.cites[0]?.connectionId === id
-            ) {
-              item.hasSignature = true;
-            }
-          }
-        }
-      }),
-    ]);
-    const syncIssues = await syncIssuesOf(
-      env,
-      person.userId,
-      enabledIds,
-      ownActive,
-      new Map(
-        (keptBrief.brief?.sources ?? []).flatMap(({ connectionId, unreadAt }) =>
-          unreadAt === null
-            ? []
-            : [[connectionId, Date.parse(unreadAt)] as const]
-        )
-      ),
-      now
-    );
-    return {
-      items,
-      brief: {
-        making: keptBrief.making,
-        canMake: settings.models.length > 0,
-        muteRuleCount: keptPrefs.preferences.muteRules.length,
-        syncIssues,
-      },
-    };
-  },
+  brief: briefPart,
 };
 
 /**
@@ -1169,94 +808,6 @@ const withSources = async (
   }
 };
 
-/**
- * A snooze whose time ran out, or a dismissed Soul's chat older than Home
- * tells of chats (`teammateChatNewsMs`). Reading a notice and dismissing it
- * are separate choices; notices' dismissals go with their notices.
- */
-const stale = (now: number) =>
-  or(
-    and(
-      eq(homeItemState.status, "snoozed"),
-      or(
-        isNull(homeItemState.snoozeUntil),
-        lte(homeItemState.snoozeUntil, new Date(now))
-      )
-    ),
-    and(
-      sql`${homeItemState.itemId} LIKE 'teammateChat:%'`,
-      lte(homeItemState.updatedAt, new Date(now - teammateChatNewsMs))
-    )
-  );
-
-/** Deletes `userId`'s rows that no longer count. */
-const pruned = (db: DrizzleD1Database, userId: string, now: number) =>
-  db
-    .delete(homeItemState)
-    .where(and(eq(homeItemState.userId, userId), stale(now)));
-
-/** As {@link pruned}, logging a failure rather than throwing it. */
-const pruneQuietly = async (
-  db: DrizzleD1Database,
-  userId: string,
-  now: number
-): Promise<void> => {
-  try {
-    await pruned(db, userId, now);
-  } catch (error) {
-    log.warn("home.item_states_prune_failed", errorFields(error));
-  }
-};
-
-/** What `userId` set aside, as of `now`, by item ID; prunes what ran out without waiting for it. */
-const itemStatesOf = async (
-  db: DrizzleD1Database,
-  userId: string,
-  now: number
-): Promise<WaitingFeed["itemStates"]> => {
-  const rows = await db
-    .select({
-      itemId: homeItemState.itemId,
-      status: homeItemState.status,
-      snoozeUntil: homeItemState.snoozeUntil,
-      updatedAt: homeItemState.updatedAt,
-    })
-    .from(homeItemState)
-    .where(eq(homeItemState.userId, userId));
-  const states: WaitingFeed["itemStates"] = {};
-  let anyStale = false;
-  for (const { itemId, status, snoozeUntil, updatedAt } of rows) {
-    if (status !== "snoozed") {
-      if (
-        itemId.startsWith("teammateChat:") &&
-        updatedAt.getTime() <= now - teammateChatNewsMs
-      ) {
-        anyStale = true;
-      } else {
-        // A sent reply stays off the feed under the same rules as a dismissal.
-        states[itemId] = {
-          status: "dismissed",
-          updatedAt: updatedAt.toISOString(),
-        };
-      }
-    } else if (snoozeUntil === null || snoozeUntil.getTime() <= now) {
-      anyStale = true;
-    } else {
-      states[itemId] = {
-        status,
-        snoozeUntil: snoozeUntil.toISOString(),
-        updatedAt: updatedAt.toISOString(),
-      };
-    }
-  }
-  if (anyStale) {
-    // After the answer, best effort: the next read or write prunes again
-    // what this misses.
-    waitUntil(pruneQuietly(db, userId, now));
-  }
-  return states;
-};
-
 /** Every kind of item, to name one in a log by its ID alone. */
 const kinds: Record<WaitingKind, true> = {
   teammateHandover: true,
@@ -1279,288 +830,6 @@ const kinds: Record<WaitingKind, true> = {
   decision: true,
   skillShare: true,
   brief: true,
-};
-
-/** Adds `value` to the set keyed by `key` in `map`. */
-const addToMapSet = (
-  map: Map<string, Set<string>>,
-  key: string,
-  value: string
-) => {
-  let set = map.get(key);
-  if (set === undefined) {
-    set = new Set();
-    map.set(key, set);
-  }
-  set.add(value);
-};
-
-/**
- * Looks up synced Brain source keys (`sync:<key>`) in `brain_sync_items` by
- * exact primary key `(connection_id, feed, item_id)` — zero full-connection
- * scans, purely B-tree point lookups.
- */
-const lookupSyncKeys = async (
-  db: DrizzleD1Database,
-  feed: "calendar" | "gmail" | "mail",
-  idsByConn: ReadonlyMap<string, ReadonlySet<string>>,
-  out: Set<string>
-): Promise<void> => {
-  if (idsByConn.size === 0) {
-    return;
-  }
-  const connIds = [...idsByConn.keys()];
-  const itemIds = [
-    ...new Set([...idsByConn.values()].flatMap((set) => [...set])),
-  ];
-  if (itemIds.length === 0) {
-    return;
-  }
-  const rows = await db
-    .select({
-      connectionId: brainSyncItems.connectionId,
-      itemId: brainSyncItems.itemId,
-      key: brainSyncItems.key,
-    })
-    .from(brainSyncItems)
-    .where(
-      and(
-        inList(brainSyncItems.connectionId, connIds),
-        eq(brainSyncItems.feed, feed),
-        inList(brainSyncItems.itemId, itemIds)
-      )
-    )
-    .all();
-  for (const row of rows) {
-    if (idsByConn.get(row.connectionId)?.has(row.itemId) === true) {
-      out.add(`sync:${row.key}`);
-    }
-  }
-};
-
-/**
- * Builds exact Outlook mail `item_id` values (`<place>/<message>`) for active
- * mail folders of `personId` from `brain_sync_sources` (using its primary key
- * `(connection_id, feed, place)`), plus any explicit folder named in the held
- * write. Bounded to 100 folder rows.
- */
-const outlookMailIdsOf = async (
-  db: DrizzleD1Database,
-  personId: string,
-  messageIdsByConn: ReadonlyMap<string, ReadonlySet<string>>,
-  explicitFoldersByConn: ReadonlyMap<string, ReadonlySet<string>>
-): Promise<Map<string, Set<string>>> => {
-  const out = new Map<string, Set<string>>();
-  if (messageIdsByConn.size === 0) {
-    return out;
-  }
-  const connIds = [...messageIdsByConn.keys()];
-  const sources = await db
-    .select({
-      connectionId: brainSyncSources.connectionId,
-      place: brainSyncSources.place,
-    })
-    .from(brainSyncSources)
-    .where(
-      and(
-        eq(brainSyncSources.personId, personId),
-        eq(brainSyncSources.dropped, false),
-        inList(brainSyncSources.connectionId, connIds),
-        eq(brainSyncSources.feed, "mail")
-      )
-    )
-    .limit(100)
-    .all();
-  const placesByConn = new Map<string, Set<string>>();
-  for (const source of sources) {
-    addToMapSet(placesByConn, source.connectionId, source.place);
-  }
-  for (const [connectionId, folders] of explicitFoldersByConn) {
-    for (const folder of folders) {
-      addToMapSet(placesByConn, connectionId, folder);
-    }
-  }
-  for (const [connectionId, messageIds] of messageIdsByConn) {
-    const places = placesByConn.get(connectionId);
-    if (places === undefined) {
-      continue;
-    }
-    for (const place of places) {
-      for (const messageId of messageIds) {
-        addToMapSet(out, connectionId, `${place}/${messageId}`);
-      }
-    }
-  }
-  return out;
-};
-
-/** Extracts explicit thread, event, and message targets from held writes on brief connections. */
-const heldTargetsOf = (
-  items: readonly WaitingItem[],
-  briefConnections: ReadonlySet<string>
-) => {
-  const heldBriefKeys = new Set<string>();
-  const eventIdsByConn = new Map<string, Set<string>>();
-  const messageIdsByConn = new Map<string, Set<string>>();
-  const foldersByConn = new Map<string, Set<string>>();
-  for (const item of items) {
-    if (
-      item.kind !== "heldWrite" ||
-      !briefConnections.has(item.action.connectionId) ||
-      typeof item.action.input !== "string"
-    ) {
-      continue;
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(item.action.input);
-    } catch {
-      continue;
-    }
-    const parsedInput = z.record(z.string(), z.unknown()).safeParse(parsed);
-    if (!parsedInput.success) {
-      continue;
-    }
-    const input = parsedInput.data;
-    const { connectionId } = item.action;
-    for (const field of ["threadId", "conversationId"]) {
-      const value = input[field];
-      if (typeof value === "string" && value.length > 0) {
-        heldBriefKeys.add(`thread:${connectionId}/${value}`);
-      }
-    }
-    for (const field of ["eventId", "event"]) {
-      const value = input[field];
-      if (typeof value === "string" && value.length > 0) {
-        heldBriefKeys.add(`event:${connectionId}/${value}`);
-        addToMapSet(eventIdsByConn, connectionId, value);
-      }
-    }
-    for (const field of ["messageId", "message"]) {
-      const value = input[field];
-      if (typeof value === "string" && value.length > 0) {
-        addToMapSet(messageIdsByConn, connectionId, value);
-      }
-    }
-    for (const field of ["folderId", "folder"]) {
-      const value = input[field];
-      if (typeof value === "string" && value.length > 0) {
-        addToMapSet(foldersByConn, connectionId, value);
-      }
-    }
-  }
-  return { heldBriefKeys, eventIdsByConn, messageIdsByConn, foldersByConn };
-};
-
-/**
- * Drops any brief item already represented by a `signInAgain` item for the
- * same connection or a `heldWrite` for the same thread or event: the
- * actionable item wins, so the person never sees the same thing twice.
- */
-const dedupBriefItems = async (
-  env: Env,
-  personId: string,
-  items: WaitingItem[]
-): Promise<WaitingItem[]> => {
-  const briefItems = items.filter(
-    (item): item is BriefItem => item.kind === "brief"
-  );
-  if (briefItems.length === 0) {
-    return items;
-  }
-  const reauthConnections = new Set(
-    items.flatMap((item) =>
-      item.kind === "signInAgain" ? [item.connection.id] : []
-    )
-  );
-  const briefConnections = new Set<string>(
-    briefItems.flatMap((item) =>
-      item.entry.cites.map(({ connectionId }) => connectionId)
-    )
-  );
-  const { heldBriefKeys, eventIdsByConn, messageIdsByConn, foldersByConn } =
-    heldTargetsOf(items, briefConnections);
-  const heldCiteKeys = new Set<string>();
-  if (eventIdsByConn.size > 0 || messageIdsByConn.size > 0) {
-    const db = drizzle(env.DB);
-    const outlookIds = await outlookMailIdsOf(
-      db,
-      personId,
-      messageIdsByConn,
-      foldersByConn
-    );
-    await Promise.all([
-      lookupSyncKeys(db, "calendar", eventIdsByConn, heldCiteKeys),
-      lookupSyncKeys(db, "gmail", messageIdsByConn, heldCiteKeys),
-      lookupSyncKeys(db, "mail", outlookIds, heldCiteKeys),
-    ]);
-  }
-  return items.filter((item) => {
-    if (item.kind !== "brief") {
-      return true;
-    }
-    if (
-      item.entry.cites.some(({ connectionId }) =>
-        reauthConnections.has(connectionId)
-      )
-    ) {
-      return false;
-    }
-    if (
-      heldBriefKeys.has(item.entry.key) ||
-      (item.entry.kind === "reply" &&
-        heldBriefKeys.has(
-          `thread:${item.entry.cites[0]?.connectionId}/${item.entry.thread}`
-        ))
-    ) {
-      return false;
-    }
-    return !item.entry.cites.some(({ key }) => heldCiteKeys.has(key));
-  });
-};
-
-/** When the latest came of what `item` tells of; undefined for one that stays what it is. */
-const latestOf = (item: WaitingItem): string | undefined => {
-  if (item.kind === "routine" || item.kind === "teammateChat") {
-    return item.at ?? undefined;
-  }
-  // Of any mail the card answers, one added to it since too.
-  return item.kind === "brief" && item.entry.kind === "reply"
-    ? (item.entry.at ?? item.entry.latestAt)
-    : undefined;
-};
-
-/**
- * `states` without a mail card marked done before its conversation went
- * on, and a routine or a Soul's chat set aside before it answered again:
- * what they were done with was the message before. A mail dated later than `now` says
- * nothing of when it came, and would never stay done.
- */
-const withoutAnswered = (
-  states: WaitingFeed["itemStates"],
-  items: readonly WaitingItem[],
-  now: number
-): WaitingFeed["itemStates"] => {
-  const reopened = new Set(
-    items.flatMap((item) => {
-      const state = states[item.id];
-      if (
-        state === undefined ||
-        (state.status === "snoozed" &&
-          item.kind !== "routine" &&
-          item.kind !== "teammateChat")
-      ) {
-        return [];
-      }
-      const latest = Date.parse(latestOf(item) ?? "");
-      return latest > Date.parse(state.updatedAt) && latest <= now
-        ? [item.id]
-        : [];
-    })
-  );
-  return Object.fromEntries(
-    Object.entries(states).filter(([id]) => !reopened.has(id))
-  );
 };
 
 /** The kind an item's ID names, for a log: never the rest of the ID. */
@@ -1593,7 +862,7 @@ const feedOf = async (
           await readPart(part, async () => await parts[part](sources, reader))
       )
     ),
-    itemStatesOf(drizzle(env.DB), person.userId, now),
+    itemStatesOf(env, person.userId, now),
   ]);
   const readAt = new Date().toISOString();
   const items: WaitingItem[] = [];
@@ -1682,6 +951,25 @@ const noticeTypesOf = (kind: NoticeKind) =>
     shownAs === kind ? [type] : []
   );
 
+/**
+ * That `userId` still has the notice `id` of `kind`: it may have gone
+ * away, or be kept from them since their role changed.
+ */
+const noticeStands = (env: Env, userId: string, kind: NoticeKind, id: string) =>
+  exists(
+    drizzle(env.DB)
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.personId, userId),
+          eq(notifications.id, id),
+          inList(notifications.type, noticeTypesOf(kind)),
+          withinRole(env)
+        )
+      )
+  );
+
 /** What the person may do about what waits on them. */
 export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
   readonly #env: Env;
@@ -1738,7 +1026,7 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
       ) {
         throw waitingErrors.create("waiting.invalid_item");
       }
-      await this.#set(userId, itemId, now, until);
+      await setAside(this.#env, userId, itemId, { now, until });
       log.info("home.item_snoozed", { userId, itemKind: kindOf(itemId) });
       return {
         status: "snoozed",
@@ -1771,18 +1059,24 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
         ) {
           throw waitingErrors.create("waiting.invalid_item");
         }
-        await this.#set(userId, itemId, now, "brief");
+        await setAside(this.#env, userId, itemId, { now });
         await clearReplyFiles(this.#env, userId, itemId);
         log.info("home.item_dismissed", { userId, itemKind: kind });
         return { status: "dismissed", updatedAt: new Date(now).toISOString() };
       }
       if (kind === "routine" || kind === "teammateChat") {
-        await this.#set(userId, itemId, now, kind);
+        await setAside(this.#env, userId, itemId, { now });
         log.info("home.item_dismissed", { userId, itemKind: kind });
         return { status: "dismissed", updatedAt: new Date(now).toISOString() };
       }
       const id = itemId.slice(kind.length + 1);
-      await this.#set(userId, itemId, now, { kind, id });
+      await setAside(
+        this.#env,
+        userId,
+        itemId,
+        { now },
+        noticeStands(this.#env, userId, kind, id)
+      );
       // Every other dismissible kind is a notification: read once dismissed, so
       // the count of unread ones agrees. Best effort, as it is dismissed
       // already: one gone since is read enough.
@@ -1815,72 +1109,9 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
         throw waitingErrors.create("waiting.invalid_item");
       }
       const { itemId } = parsed.data;
-      await drizzle(this.#env.DB)
-        .delete(homeItemState)
-        .where(
-          and(
-            eq(homeItemState.userId, userId),
-            eq(homeItemState.itemId, itemId)
-          )
-        );
+      await takeBack(this.#env, userId, itemId);
       log.info("home.item_reopened", { userId, itemKind: kindOf(itemId) });
     });
-  }
-
-  /** Sets one personal snooze or dismissal, replacing the previous choice. */
-  async #set(
-    userId: string,
-    itemId: string,
-    now: number,
-    choice:
-      | number
-      | "brief"
-      | "routine"
-      | "teammateChat"
-      | { kind: NoticeKind; id: string }
-  ): Promise<void> {
-    const db = drizzle(this.#env.DB);
-    const state = {
-      status: typeof choice === "number" ? "snoozed" : "dismissed",
-      snoozeUntil: typeof choice === "number" ? new Date(choice) : null,
-      updatedAt: new Date(now),
-    } as const;
-    // A removal may have completed since the session check. A notification
-    // may also have gone away, or be kept from them since their role
-    // changed. None of these can leave a new row behind.
-    const allowed = and(
-      activeMember(this.#env, userId),
-      typeof choice === "number" || typeof choice === "string"
-        ? undefined
-        : exists(
-            db
-              .select({ id: notifications.id })
-              .from(notifications)
-              .where(
-                and(
-                  eq(notifications.personId, userId),
-                  eq(notifications.id, choice.id),
-                  inList(notifications.type, noticeTypesOf(choice.kind)),
-                  withinRole(this.#env)
-                )
-              )
-          )
-    );
-    const [, written] = await db.batch([
-      pruned(db, userId, now),
-      insertWhere(
-        db,
-        homeItemState,
-        { userId, itemId, ...state },
-        allowed
-      ).onConflictDoUpdate({
-        target: [homeItemState.userId, homeItemState.itemId],
-        set: state,
-      }),
-    ]);
-    if (written.meta.changes === 0) {
-      throw waitingErrors.create("waiting.invalid_item");
-    }
   }
 
   async settle(verdict: WaitingVerdict): Promise<WaitingSettled> {

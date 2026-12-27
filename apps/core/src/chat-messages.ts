@@ -7,37 +7,39 @@ import type {
 import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
 import { chatSavedMemorySchema } from "@grasp-os/shared/brain-memories";
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
-import {
-  chatAppPlanSchema,
-  chatAskSchema,
-  chatDocumentSchema,
-  chatSecretRequestSchema,
-  chatStepsSchema,
-  shownVisibly,
-  chatPlanSchema,
-  chatReplySchema,
-  chatToolPreviewChars,
-  scriptDescription,
-  webSourceSchema,
-} from "@grasp-os/shared/chat";
+import { chatReplySchema } from "@grasp-os/shared/chat";
 import type {
-  ChatSecretRequest,
-  ChatCode,
-  ChatPlan,
-  ChatFile,
   ChatMessage,
   ChatPartial,
-  ChatPlanned,
   ChatReasoning,
   ChatReply,
   ChatReplyEnd,
   ChatReplyUsage,
-  ChatSoul,
-  ChatSteps,
-  ChatToolCall,
 } from "@grasp-os/shared/chat";
-import { chatConnectionProposalSchema } from "@grasp-os/shared/connect";
-import type { ChatConnectionProposal } from "@grasp-os/shared/connect";
+import {
+  chatAskSchema,
+  chatSecretRequestSchema,
+} from "@grasp-os/shared/chat-asks";
+import type { ChatSecretRequest } from "@grasp-os/shared/chat-asks";
+import type { ChatFile } from "@grasp-os/shared/chat-files";
+import { chatAppPlanSchema, chatPlanSchema } from "@grasp-os/shared/chat-plans";
+import type {
+  ChatPlan,
+  ChatPlanned,
+  ChatSoul,
+} from "@grasp-os/shared/chat-plans";
+import {
+  chatDocumentSchema,
+  chatStepsSchema,
+} from "@grasp-os/shared/chat-task";
+import type { ChatSteps } from "@grasp-os/shared/chat-task";
+import {
+  chatToolPreviewChars,
+  scriptDescription,
+} from "@grasp-os/shared/chat-tools";
+import type { ChatCode, ChatToolCall } from "@grasp-os/shared/chat-tools";
+import { chatConnectionProposalSchema } from "@grasp-os/shared/connector-catalog";
+import type { ChatConnectionProposal } from "@grasp-os/shared/connector-catalog";
 import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import type { RoutineAnswer } from "@grasp-os/shared/routines";
 import {
@@ -47,6 +49,8 @@ import {
 import type { NoteProposal, SoulMade } from "@grasp-os/shared/teammates";
 import { thinkingStepSchema } from "@grasp-os/shared/thinking";
 import type { ThinkingStep } from "@grasp-os/shared/thinking";
+import { shownVisibly } from "@grasp-os/shared/visible-text";
+import { webSourceSchema } from "@grasp-os/shared/web-sources";
 import { z } from "zod";
 
 import {

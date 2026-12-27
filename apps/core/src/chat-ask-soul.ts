@@ -23,11 +23,12 @@ import type { AgentScope } from "./agent-scope.ts";
 import { callAs } from "./agent-tools.ts";
 import type { CodeTurn, SoulNamed } from "./agent.ts";
 import type { Question } from "./chat-turn.ts";
-import { describeRun, resultLimits } from "./code-mode.ts";
+import { resultLimits } from "./code-mode.ts";
 import { readableSources } from "./history-access.ts";
 import { noUsage } from "./models/models.ts";
 import { doublingMs } from "./platform/backoff.ts";
 import { conversation, workspace } from "./platform/durable-objects.ts";
+import { describeRun } from "./run-result.ts";
 import { soulsOf } from "./teammate-access.ts";
 
 // One chat of a person's has another of their Souls do a part of its work,

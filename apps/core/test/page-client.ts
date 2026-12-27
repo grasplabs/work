@@ -367,11 +367,13 @@ export const until = async (done: () => boolean): Promise<void> => {
 export const countingTransport = (transport: ClientTransport) => {
   let follows = 0;
   let losses = 0;
+  let answers = 0;
   let gate: Promise<unknown> | undefined;
   return {
     transport: {
       call: async (request: string) => {
         const answer = await transport.call(request);
+        answers += 1;
         await gate;
         return answer;
       },
@@ -388,6 +390,8 @@ export const countingTransport = (transport: ClientTransport) => {
       },
     } satisfies ClientTransport,
     follows: () => follows,
+    /** How many calls were answered, those still held too. */
+    answers: () => answers,
     /** How often a follow was lost: as the page heard it. */
     losses: () => losses,
     /** Holds every answer until the function it answers is called. */

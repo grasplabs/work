@@ -1,11 +1,8 @@
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import { chatHistoryPage } from "@grasp-os/shared/chat";
-import type {
-  ChatChannel,
-  ChatMessage,
-  ChatRating,
-  ShownMention,
-} from "@grasp-os/shared/chat";
+import type { ChatMessage, ChatRating } from "@grasp-os/shared/chat";
+import type { ShownMention } from "@grasp-os/shared/chat-mentions";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import { routineAnswerSchema } from "@grasp-os/shared/routines";
 import { chatAboutSchema } from "@grasp-os/shared/subject";
 import { eq } from "drizzle-orm";

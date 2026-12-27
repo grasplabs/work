@@ -5,7 +5,6 @@ import {
   bothEnds,
   brainQuestionMaxLength,
 } from "@grasp-os/shared/brain-sources";
-import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256HexOfBytes, utf8Bytes } from "@grasp-os/shared/encoding";
 import { hasUnresolvedPlaceholders } from "@grasp-os/shared/home-skills";
 import { promptTextOf } from "@grasp-os/shared/instruction-files";
@@ -32,6 +31,7 @@ import type {
   Setup,
   Slot,
 } from "@grasp-os/shared/teammates";
+import { stripIgnorables } from "@grasp-os/shared/visible-text";
 import { nextScheduledRun } from "@grasp-os/shared/workflows";
 import { z } from "zod";
 

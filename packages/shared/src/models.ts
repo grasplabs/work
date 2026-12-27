@@ -13,11 +13,11 @@ export const modelErrors = defineErrorFamily({
   "model.provider_key_failed":
     "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI & spend.",
   "model.personal_unavailable":
-    "My AI is unavailable. Check your model or turn off My AI in Settings › My AI to use Workspace AI.",
+    "My AI is unavailable. Check your model or turn off My AI in Settings › My AI to use your company’s AI.",
   "model.personal_key_failed":
-    "Your provider refused your My AI key. Replace it in Settings › My AI. Your organization’s key was not used.",
+    "Your provider refused your My AI key. Replace it in Settings › My AI. Your company’s key was not used.",
   "model.personal_out_of_credit":
-    "Your My AI account is out of credit. Add credit with your provider. Your organization’s key was not used.",
+    "Your My AI account is out of credit. Add credit with your provider. Your company’s key was not used.",
   "model.provider_unavailable":
     "The AI model isn't responding, probably because of an outage. Try again later.",
   "model.not_allowed":
@@ -37,7 +37,7 @@ export const modelErrors = defineErrorFamily({
   "model.answer_too_long":
     "This AI model can't write an answer that long. Ask for a shorter answer, or choose another model.",
   "model.grasp_limit_reached":
-    "This request could exceed your organization’s monthly Grasp AI limit. Try again later or check Settings › AI & spend.",
+    "This request could exceed your company’s monthly Grasp AI limit. Try again later or check Settings › AI & spend.",
   /**
    * The catch-all: a provider failure Grasp doesn't recognise, Grasp's own
    * failure relaying the call, or a refusal of what the call reached.
@@ -272,12 +272,12 @@ export interface PersonalDaySpend {
   date: string;
   /** US dollars charged on the member's own keys on this day. */
   personal: number;
-  /** US dollars charged to Workspace AI by this member on this day. */
+  /** US dollars charged to the company's AI by this member on this day. */
   workspace: number;
 }
 
 /**
- * What one member spent this month on My AI (own keys) and on Workspace AI
+ * What one member spent this month on My AI (own keys) and on the company's AI
  * (organization key or Grasp AI, never platform features), kept separate so
  * personal billing and company usage are never summed together.
  */
@@ -290,7 +290,7 @@ export interface PersonalMonthSpend {
     models: ModelSpendByModel[];
     more: boolean;
   };
-  /** Spend by this member on Workspace AI, excluding platform features. */
+  /** Spend by this member on the company's AI, excluding platform features. */
   workspace: {
     total: number;
     chat: number;

@@ -34,7 +34,7 @@ import { realProviderTakes, unreachableModel } from "./real-providers.ts";
 import { testBinding } from "./test-env.ts";
 
 // The Brain evaluation against a real model (GRA-1813), on request only:
-// scripts/brain-eval-model.ts says how to run it and scores what it
+// scripts/evals/brain-eval-model.ts says how to run it and scores what it
 // prints (vite.brain-eval-model.config.ts). It puts the evaluation's
 // company into a fresh core (brain-eval-company.ts), then asks each
 // question, in a seeded order, of the model twice, through core's model

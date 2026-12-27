@@ -85,7 +85,7 @@ describe("the box's controls", () => {
     ]);
   });
 
-  it("groups Personal AI and Organization AI models separately and reports the picked payer", async () => {
+  it("groups Personal AI and the company's AI models separately and reports the picked payer", async () => {
     const picked: [string, ChatQuestionCredential | undefined][] = [];
     const onModel = vi.fn<
       (chosen: string, credential?: ChatQuestionCredential) => void

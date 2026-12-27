@@ -39,10 +39,10 @@ export const coreRpcAccounting: RpcAccountingLimits = {
 
 /**
  * What a connection that isn't signed in may hold: its API is `ping`,
- * `signInOptions`, `guestSignIn`, `frontendBuild` and `authenticate`
- * (which refuses it), so nothing it may legitimately send holds more
- * than a few bytes. Kept small so many such connections, which anyone can
- * open, hold little between them.
+ * `signInOptions`, `guestSignIn`, `frontendBuild`, `authenticate`, which
+ * refuses it, and `interview`, whose every call does, so nothing it may
+ * legitimately send holds more than a few bytes. Kept small so many such
+ * connections, which anyone can open, hold little between them.
  */
 export const signedOutRpcAccounting: RpcAccountingLimits = {
   ...rpcCopyNodeBounds,
@@ -97,7 +97,7 @@ export const CoreRpcTarget = boundedRpcTarget(
   { depth: rpcArgumentDepth, size: browserMessageSize },
   // Each call noted, for what its method asks on its way
   // (audit/staff-audit.ts), with the names its method gives its parameters,
-  // generated from their source (build-rpc-params.ts): the bundle's own are
+  // generated from their source (generate-rpc-params.ts): the bundle's own are
   // minified.
   { hook: noteCall, params: rpcParamNames }
 );

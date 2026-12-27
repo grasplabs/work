@@ -15,7 +15,7 @@ import {
   staffPerson,
 } from "./sign-in.ts";
 
-// The organization's logo (Settings › Workspace). The ways it can fail,
+// The organization's logo (Settings › Company). The ways it can fail,
 // first: a builder, a user or an admin demoted since their session was
 // checked setting or removing the logo (only the organization's admins
 // may), a file that isn't an image or one a

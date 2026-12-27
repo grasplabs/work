@@ -5,7 +5,8 @@ import {
   delegateActorOf,
 } from "@grasp-os/shared/audit";
 import type { AuditDetailValue, AuditEntry } from "@grasp-os/shared/audit";
-import type { ChatChannel, ChatToolOutcome } from "@grasp-os/shared/chat";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
+import type { ChatToolOutcome } from "@grasp-os/shared/chat-tools";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { connectionIdSchema, identifierSchema } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";

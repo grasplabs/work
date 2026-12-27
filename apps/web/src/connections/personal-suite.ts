@@ -1,4 +1,4 @@
-import type { OfferedCatalog } from "@grasp-os/shared/connect";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 
 import type { Session } from "../core.ts";
 import { membersConnect } from "./connect-dialog.tsx";

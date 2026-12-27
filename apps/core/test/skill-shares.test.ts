@@ -20,7 +20,7 @@ import {
   skillsReachOf,
 } from "../src/brain/skill-selection.ts";
 import type { SkillAt, SkillsReach } from "../src/brain/skill-selection.ts";
-import type { ChannelPlace } from "../src/channels/door.ts";
+import type { ChannelPlace } from "../src/channels/door-steps.ts";
 import {
   personErasures,
   skillDecisions,

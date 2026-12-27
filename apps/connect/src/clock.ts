@@ -2,15 +2,18 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { ClockObject } from "@grasp-os/workerflow/clock";
 import type { ClockReport, ClockTask } from "@grasp-os/workerflow/clock";
 
-import { resealAiProviderKeys } from "./ai-provider-keys.ts";
-import { pruneCallChanges } from "./changes.ts";
-import { purgeExpiredChatSecrets } from "./chat-secrets.ts";
-import { resealConnectorSecrets } from "./connector-providers.ts";
-import { purgeExpiredFlows } from "./oauth.ts";
-import { expireHeldActions } from "./pending.ts";
-import { pruneGivenUpRevocations } from "./revocations-by-hand.ts";
-import { resealOwedRevokes, retryRevocations } from "./revocations.ts";
-import { resealTokens } from "./tokens.ts";
+import { expireHeldActions } from "./calls/pending.ts";
+import { pruneCallChanges } from "./calls/recorded-changes.ts";
+import { resealAiProviderKeys } from "./credentials/ai-provider-keys.ts";
+import { purgeExpiredChatSecrets } from "./credentials/chat-secrets.ts";
+import { purgeExpiredFlows } from "./credentials/oauth.ts";
+import { pruneGivenUpRevocations } from "./credentials/revocations-by-hand.ts";
+import {
+  resealOwedRevokes,
+  retryRevocations,
+} from "./credentials/revocations.ts";
+import { resealTokens } from "./credentials/tokens.ts";
+import { resealConnectorSecrets } from "./mcp/server-providers.ts";
 import { pruneWebSearchUsage } from "./web-search/index.ts";
 
 // The client's clock for connect (spec 43.5, @grasp-os/workerflow/clock):
@@ -24,9 +27,11 @@ export const clockTasks: readonly ClockTask<Env>[] = [
   { name: "chat.secrets", period: "minute", run: purgeExpiredChatSecrets },
   // OAuth flows nobody finished.
   { name: "oauth.flows", period: "minute", run: purgeExpiredFlows },
-  // Revokes at a provider a disconnect couldn't make (src/revocations.ts).
+  // Revokes at a provider a disconnect couldn't make
+  // (src/credentials/revocations.ts).
   { name: "oauth.revocations", period: "minute", run: retryRevocations },
-  // Given-up revokes listed long enough (src/revocations-by-hand.ts).
+  // Given-up revokes listed long enough
+  // (src/credentials/revocations-by-hand.ts).
   { name: "oauth.given_up", period: "minute", run: pruneGivenUpRevocations },
   // Held writes from a chat platform whose company's day is over.
   { name: "held.ended", period: "minute", run: expireHeldActions },
@@ -35,7 +40,7 @@ export const clockTasks: readonly ClockTask<Env>[] = [
   // What calls changed, as long as the audit log keeps an event.
   { name: "calls.changes", period: "minute", run: pruneCallChanges },
   // What a rotated key sealed, sealed again: each kind connect keeps for
-  // longer than a while (src/vault.ts).
+  // longer than a while (src/credentials/vault.ts).
   { name: "vault.tokens", period: "minute", run: resealTokens },
   { name: "vault.ai_keys", period: "minute", run: resealAiProviderKeys },
   { name: "vault.owed", period: "minute", run: resealOwedRevokes },

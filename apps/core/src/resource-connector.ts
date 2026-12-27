@@ -5,7 +5,7 @@ import { connectErrors } from "@grasp-os/shared/connect";
 import type {
   ConnectorContract,
   ConnectorContractAction,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-contracts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { jsonOf, functionErrors } from "@grasp-os/shared/functions";

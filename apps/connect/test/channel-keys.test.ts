@@ -13,11 +13,12 @@ import {
 import { botFrameworkKeysFake } from "./bot-framework-keys-fake.ts";
 import { asFetchAnswers } from "./redirects.ts";
 
-// A chat platform's signing keys through connect (src/channel-keys.ts),
-// from its threat model: being sent to another key set, by the metadata or
-// a redirect; credentials leaving; answers too large; more passed on than
-// a check needs; and a failure passed on as no keys. Microsoft's Bot
-// Framework is a fake of login.botframework.com (bot-framework-keys-fake.ts).
+// A chat platform's signing keys through connect
+// (src/credentials/channel-keys.ts), from its threat model: being sent to
+// another key set, by the metadata or a redirect; credentials leaving; answers
+// too large; more passed on than a check needs; and a failure passed on as no
+// keys. Microsoft's Bot Framework is a fake of login.botframework.com
+// (bot-framework-keys-fake.ts).
 
 const fakeInternet = () => {
   const microsoft = botFrameworkKeysFake();

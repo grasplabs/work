@@ -7,9 +7,9 @@ import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change"
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { models } from "../src/models/models.ts";
 import { platformAi } from "../src/models/platform-ai.ts";
 import { recordResponse } from "../src/models/usage.ts";
+import { voiceModels } from "../src/models/voice/gateway.ts";
 import { platformSpeech } from "../src/models/voice/speech.ts";
 import { signerFor } from "./admin-signing.ts";
 import { mockIdp } from "./idp.ts";
@@ -92,7 +92,7 @@ const said = async (month: string): Promise<number> => {
 
 /** `seconds` heard live in `month`, on Grasp's key. */
 const heard = async (month: string, seconds: number): Promise<void> => {
-  const listening = await models(inMonth(month)).listen({
+  const listening = await voiceModels(inMonth(month)).listen({
     model: "mistral/voxtral-mini-transcribe-realtime-3",
     seconds,
     openMs: 60_000,

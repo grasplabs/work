@@ -13,6 +13,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
+import { interviewRecorder } from "./api.ts";
 import { Actions, Page, Words } from "./calm.tsx";
 import {
   micLevel,
@@ -22,7 +23,6 @@ import {
   watchLevel,
 } from "./mic.ts";
 import type { MicProblem } from "./mic.ts";
-import { primeRecording } from "./research-audio.ts";
 import { playTestSound, unlockAudio } from "./speech.ts";
 import { useMicHelp } from "./words.ts";
 
@@ -189,7 +189,7 @@ export const SoundCheck = ({
             // His voice may be heard from this press, as the browser allows it only in answer to one;
             // so may a recording they agreed to run, which iOS Safari otherwise holds back.
             unlockAudio();
-            primeRecording();
+            interviewRecorder().prime();
             // Starting asks for the microphone too, when it wasn't tested: spoken only, it starts once held.
             void (async () => {
               if (await reach()) {

@@ -1,6 +1,6 @@
 import { runInSession } from "../../src/sandbox/session.ts";
 
-// App releases on plain workerd (scripts/workerd-sandbox-releases.test.ts):
+// App releases on plain workerd (packages/sandbox/test/releases.test.ts):
 // a call of an App's function as core's release runner makes one on-prem
 // (release-runner.ts), with `SANDBOX_HOST` bound to the sandbox supervisor
 // as on-prem binds it, each call naming its owner and its release's key.

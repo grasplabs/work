@@ -12,8 +12,8 @@ import { mockIdp } from "./idp.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
 // App writes held in a chat for its person, in the chat's own object
-// (chat-held-calls.ts): the behaviour its Workspace's held calls have
-// (chat-private-writes.test.ts), asserted again where they now live.
+// (chat-held-calls.ts). What a chat holds, and when, is
+// chat-private-writes.test.ts's.
 
 const idp = mockIdp();
 

@@ -259,7 +259,7 @@ const inTurn = (projects: readonly Project[], before: string[]): Project[] =>
  * stack, unless CI splits it. Playwright runs a project's dependencies in
  * full on every shard, so `--shard` alone can't split a suite whose
  * serial tail depends on everything before it. CI runs the parallel part
- * in parts (`parallel`, with a test list of each, scripts/e2e-parts.ts:
+ * in parts (`parallel`, with a test list of each, scripts/test-runs/e2e-parts.ts:
  * Chromium's tests in five, Firefox's and WebKit's a part each), each of
  * `brain-meaning`, `interview` and `journeys` on a stack of its own, and
  * the other serial projects in turn on one more (`serial`): they run one

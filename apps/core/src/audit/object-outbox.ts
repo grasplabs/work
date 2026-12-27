@@ -1,4 +1,4 @@
-import { auditErrors } from "@grasp-os/shared/audit";
+import { auditOutboxErrors } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { log } from "@grasp-os/shared/log";
 
@@ -78,7 +78,7 @@ export class ObjectOutbox {
         object: this.#ctx.id.name ?? this.#ctx.id.toString(),
         held,
       });
-      throw auditErrors.create("audit.outbox_full");
+      throw auditOutboxErrors.create("audit.outbox_full");
     }
   }
 

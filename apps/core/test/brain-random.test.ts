@@ -14,11 +14,15 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import {
+  nearestIn,
+  putVectorsIn,
+} from "../../../packages/brain/test/vectors-in.ts";
+import {
   formEndings,
   rootLetters,
   sharedStopWords,
 } from "../../../packages/brain/test/words-apart.ts";
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   readSourceVersionAs,
@@ -200,8 +204,14 @@ const vectorDimensions = 64;
 /** Most chunks a vector search returns here. */
 const vectorLimit = 10;
 
-/** The Brain's shared store, by its contract: the vector way has no core function yet. */
+/** The Brain's shared store, by its contract. */
 const brainStore = () => brainOf(inJurisdiction(env, env.BRAIN_STORE));
+
+/** The shared store, or `owner`'s own, for a look inside it. */
+const stubOf = (owner?: string) =>
+  inJurisdiction(env, env.BRAIN_STORE).getByName(
+    owner === undefined ? "brain" : `person:${owner}`
+  );
 
 /** `personId`'s own store, by its contract, as core names it. */
 const ownStore = (personId: string) =>
@@ -978,16 +988,11 @@ const scenario = (people: readonly string[], seed: number) => {
       ({ owner }) => owner
     );
     for (const [owner, fresh] of byStore) {
-      const store = owner === undefined ? brainStore() : ownStore(owner);
-      for (let first = 0; first < fresh.length; first += 256) {
-        // oxlint-disable-next-line no-await-in-loop -- one put at a time
-        await store.putVectors({
-          model: vectorModel,
-          vectors: fresh
-            .slice(first, first + 256)
-            .map(({ chunk, vector }) => ({ chunk, vector })),
-        });
-      }
+      // oxlint-disable-next-line no-await-in-loop -- one store at a time
+      await putVectorsIn(stubOf(owner), {
+        model: vectorModel,
+        vectors: fresh.map(({ chunk, vector }) => ({ chunk, vector })),
+      });
     }
   };
 
@@ -1327,7 +1332,7 @@ const scenario = (people: readonly string[], seed: number) => {
     const question = signs();
     // The shared store's search alone: what one person alone may read is
     // searched in their own store, within its recall.
-    const { chunks } = await brainStore().searchVectors({
+    const chunks = await nearestIn(stubOf(), {
       model: vectorModel.name,
       vector: question,
       reader: { person: personId(person), groups: groupsOf(person) },
@@ -1440,7 +1445,7 @@ describe("recall, against a brute-force answer", { timeout: 60_000 }, () => {
 
       expect(
         problems,
-        `seed ${seed}; again with BRAIN_RANDOM_FROM=${seed} BRAIN_RANDOM_SEEDS=1 vp -C apps/core test -c vite.brain-random.config.ts`
+        `seed ${seed}; again with BRAIN_RANDOM_FROM=${seed} BRAIN_RANDOM_SEEDS=1 vp -C apps/core test -c evals/vite.brain-random.config.ts`
       ).toStrictEqual([]);
     }
   );

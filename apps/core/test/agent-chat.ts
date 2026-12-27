@@ -10,8 +10,8 @@ import type {
 } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import type { Schema, Static } from "@earendil-works/pi-schema";
-import type { ChatHeldStep } from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import {
   chatIdSchema,
   chatKeyOf,
@@ -40,7 +40,7 @@ import { messageIdOf, withheldCopy } from "../src/chat-transcript.ts";
 import { turnStopError } from "../src/chat-turn.ts";
 import type { AskedQuestion } from "../src/chat-turn.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { memberOf } from "../src/connections.ts";
+import { memberOf } from "../src/connection-person.ts";
 import { declinePendingAction } from "../src/pending-actions.ts";
 import {
   channelConversation,
@@ -964,7 +964,7 @@ export const codeResults = async (stub: WorkspaceStub, chatId: string) => {
   );
 };
 
-/** A result as the model reads it, by field (code-mode.ts `describeRun`). */
+/** A result as the model reads it, by field (run-result.ts `describeRun`). */
 const resultSchema = z.strictObject({
   readFrom: z.array(z.string()).optional(),
   returned: z.unknown().optional(),

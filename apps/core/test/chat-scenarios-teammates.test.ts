@@ -1,5 +1,5 @@
-import { fileReference } from "@grasp-os/shared/chat";
 import type { ChatListUpdate } from "@grasp-os/shared/chat";
+import { fileReference } from "@grasp-os/shared/chat-files";
 import { chatIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
 import type { ChatAbout } from "@grasp-os/shared/subject";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";

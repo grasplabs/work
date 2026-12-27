@@ -1,8 +1,8 @@
 import changelog from "@grasp-os/app-kit/CHANGELOG.md";
 import { GraspClient } from "@grasp-os/runtime/host";
-import type { PreviewBundle } from "@grasp-os/shared/chat";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppVersionPush } from "@grasp-os/shared/pages";
+import type { PreviewBundle } from "@grasp-os/shared/previews";
 import {
   evictDurableObject,
   runDurableObjectAlarm,
@@ -12,7 +12,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { checkedDraft } from "../src/agent-builds.ts";
+import { checkedDraft } from "../src/app-draft-check.ts";
 import { appDraftedAt } from "../src/app-drafted.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { sweepBuilds } from "../src/builds.ts";

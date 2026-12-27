@@ -24,8 +24,8 @@ import { auditStaffRoute } from "../audit/staff-audit.ts";
 import { signInConfig } from "../auth/config.ts";
 import { identify } from "../auth/identity.ts";
 import { errorResponse } from "../http/errors.ts";
-import { models } from "../models/models.ts";
 import { platformAi } from "../models/platform-ai.ts";
+import { voiceModels } from "../models/voice/gateway.ts";
 import {
   keepLine,
   keptLine,
@@ -331,7 +331,7 @@ const say = async ({
   const model = speechModel;
   // Stephen speaks as the agent does, in an interview and to the admin alike, its voice as its
   // dashboard sets it now (read from the agent); the voice fixed in code when it can't be read.
-  const agentVoice = await models(env).agentVoice(
+  const agentVoice = await voiceModels(env).agentVoice(
     `${platformAi.agent.provider}/${platformAi.agent.id}`
   );
   const voice = agentVoice ?? platformAi.speech.voice;

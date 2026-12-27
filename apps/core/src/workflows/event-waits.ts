@@ -1,8 +1,8 @@
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditDetailValue, AuditEvent } from "@grasp-os/shared/audit";
-import type { EventListener } from "@grasp-os/shared/connect";
-import { eventListenerSchema } from "@grasp-os/shared/connect";
+import type { EventListener } from "@grasp-os/shared/connector-events";
+import { eventListenerSchema } from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
@@ -227,8 +227,8 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   the bound is offered the event only as connect delivers it again,
 //   reaching at most `waitsPerDelivery` plus 47 times
 //   `waitsPerDeliveryAgain` waits over connect's 48 attempts at it
-//   (connect's events.ts `maxDeliveryAttempts`), besides waits refused
-//   for good, each removed as it is tried. Once connect drops it (its
+//   (connect's events/event-outbox.ts `maxDeliveryAttempts`), besides waits
+//   refused for good, each removed as it is tried. Once connect drops it (its
 //   48th attempt failed, or, put off by the minute, a day after connect
 //   first read it: `keptWindowMs`), it is never offered to such a wait
 //   later, kept or not: a wait claims a kept event only as it registers.
@@ -306,9 +306,9 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   `pumpConnectorEvents`), served each connection's oldest first, so a
 //   flood on one connection holds back another's put-off events by one
 //   place a take each. A put-off event never counts toward the room
-//   connect reads into (connect's events.ts `outboxHeld`), so a flood of
-//   events with waits never stops reading anywhere; it is bounded by its
-//   day instead: core puts off at most the 100 events a minute connect
+//   connect reads into (connect's events/event-outbox.ts `outboxHeld`), so a
+//   flood of events with waits never stops reading anywhere; it is bounded by
+//   its day instead: core puts off at most the 100 events a minute connect
 //   hands it, so at most 144,000 rows over a day, each up to an event's
 //   64 Ki characters of payload (`maxEventPayloadLength`): about 0.3 GB at
 //   a mail event's usual 2 KB, and at that bound, a flood of the largest
@@ -1319,7 +1319,7 @@ type Routed = "taken" | "kept" | "unkept" | "retry" | "stale" | "conflict";
 // - the minute routes no event once it spent its share: at most 99 + one
 //   routing's most, under two shares. What is left is put off to the
 //   next minute in connect's second queue, which never holds a trigger
-//   start back (connect's events.ts `takeConnectorEvents`).
+//   start back (connect's events/event-outbox.ts `takeConnectorEvents`).
 
 /** The minute's share of an invocation's D1 queries, for routing. */
 export const deliveryQueries = queriesPerInvocationMax / 10;

@@ -26,8 +26,8 @@ import { z } from "zod";
 
 import { appsOriginOf } from "./apps-origin.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
-import { organizationId } from "./auth/auth.ts";
 import { providerIds, signInConfig, signInProviders } from "./auth/config.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { orgSettings, sessions } from "./db/core/schema.ts";
 import { adminReaches } from "./http/console-signed.ts";
 import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";

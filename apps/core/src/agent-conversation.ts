@@ -10,17 +10,13 @@ import type {
   AuditEvent,
 } from "@grasp-os/shared/audit";
 import { createAuditEvent, delegateActorOf } from "@grasp-os/shared/audit";
-import type {
-  ChatChannel,
-  ChatHeldStep,
-  KeptChatMake,
-  ChatProvenance,
-  ChatStop,
-  ChatToolEvent,
-  ChatWork,
-} from "@grasp-os/shared/chat";
-import { withoutFileReferences } from "@grasp-os/shared/chat";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ChatProvenance, ChatStop, ChatWork } from "@grasp-os/shared/chat";
+import { withoutFileReferences } from "@grasp-os/shared/chat-files";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
+import type { KeptChatMake } from "@grasp-os/shared/chat-plans";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatRef } from "@grasp-os/shared/ids";
@@ -128,7 +124,6 @@ import type {
 import type { ChatState } from "./chat-updates.ts";
 import { ChatWorkRecord } from "./chat-work.ts";
 import { codeRuntime } from "./code-mode.ts";
-import type { OutsideRead } from "./code-mode.ts";
 import migrations from "./db/chat/migrations/migrations.js";
 import { auditOutbox } from "./db/chat/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
@@ -150,6 +145,7 @@ import type { CodeRunStatus } from "./platform/code-run-statuses.ts";
 import { DeliveryMarks } from "./platform/delivery-marks.ts";
 import { allInOrder } from "./platform/in-order.ts";
 import { privateReadEntry } from "./private-reads.ts";
+import type { OutsideRead } from "./run-result.ts";
 import { forgettingSettledCalls } from "./settled-calls.ts";
 import { soulsOf } from "./teammate-access.ts";
 import { recordTurn } from "./turn-records.ts";

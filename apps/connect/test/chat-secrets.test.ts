@@ -5,7 +5,7 @@ import {
   sealChatSecret,
   redeemChatSecret,
   purgeExpiredChatSecrets,
-} from "../src/chat-secrets.ts";
+} from "../src/credentials/chat-secrets.ts";
 import { someone } from "./connect.ts";
 
 // A database copy, a guessed or replayed reference, a different destination,

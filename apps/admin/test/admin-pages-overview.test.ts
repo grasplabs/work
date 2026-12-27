@@ -7,15 +7,9 @@ import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
 import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { fetchCreateOptions } from "../src/admin/create-functions.ts";
 import { fetchClientAdmin } from "../src/clients/org-functions.ts";
-import {
-  cloudflare,
-  token,
-  db,
-  recordClient,
-  liveClient,
-  staff,
-} from "./admin-frame.ts";
+import { cloudflare, token, db, recordClient, staff } from "./admin-frame.ts";
 import { mockCloudflare } from "./cloudflare.ts";
+import { liveClient } from "./live-client.ts";
 import { callServerFn } from "./pages.ts";
 
 // What opening or adding an organization from the overview reads; the
@@ -38,7 +32,7 @@ describe("opening or adding an organization", () => {
   });
 
   it("reads an organization the admin knows by its id, even one named like one of the admin's places, and nothing for one it doesn't", async () => {
-    const acme = await liveClient();
+    const acme = await liveClient(cloudflare);
     acme.core.admin = emptyAdminSnapshot("Acme");
     // Named like one of the admin's sections, and still its own page.
     const platform = await recordClient("provisioning", "platform");

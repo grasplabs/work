@@ -1,5 +1,6 @@
-import type { ConnectorTools, OfferedCatalog } from "@grasp-os/shared/connect";
-import { canConnect } from "@grasp-os/shared/connect";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
+import type { ConnectorTools } from "@grasp-os/shared/connector-tools";
 import { isAdmin } from "@grasp-os/shared/roles";
 import {
   AlertAction,

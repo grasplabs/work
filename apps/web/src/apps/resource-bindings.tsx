@@ -10,7 +10,7 @@ import type {
 import type {
   ConnectionScope,
   ListedConnection,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,
@@ -899,7 +899,7 @@ export const ResourceBindings = ({
               info={
                 decides
                   ? t`The App's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it.`
-                  : t`The App's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves.`
+                  : t`The App's actions reach a model, a connector or the Brain only through a binding an admin of your company approves.`
               }
             >
               <CardTitle level={3}>{t`Resources`}</CardTitle>

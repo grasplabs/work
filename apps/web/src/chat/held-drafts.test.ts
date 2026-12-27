@@ -1,4 +1,7 @@
-import type { ActionDescription, ActionShows } from "@grasp-os/shared/connect";
+import type {
+  ActionDescription,
+  ActionShows,
+} from "@grasp-os/shared/held-actions";
 import { describe, expect, it } from "vite-plus/test";
 
 import { draftOf } from "./held-drafts.ts";

@@ -180,7 +180,7 @@ const storedKey = (key: string): string => `${compilerVersion}/${key}`;
 
 /**
  * Most findings a gate answers and keeps of each build, what breaks the
- * App first: far more than any answer names (agent-builds.ts
+ * App first: far more than any answer names (app-draft-check.ts
  * `maxReported`), and a verdict's row far within SQLite's limit however
  * many a build found. The write that waited for the gate and a later
  * lookup of its verdict answer the same.

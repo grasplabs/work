@@ -6,7 +6,7 @@ import type {
 import { unsafe } from "@earendil-works/pi-schema";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
-import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat";
+import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat-files";
 import { utf8Bytes } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { lazy } from "@grasp-os/shared/lazy";

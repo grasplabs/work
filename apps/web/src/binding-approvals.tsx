@@ -4,10 +4,8 @@ import type {
   DecisionAsks,
   PendingBindings,
 } from "@grasp-os/shared/binding-approvals";
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import { decisionLimits } from "@grasp-os/shared/decisions";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";

@@ -7,7 +7,7 @@
  * core that doesn't answer: a first deploy's hostname appears only once
  * its core works.
  */
-import { deadline, whenAborted } from "@grasp-os/shared/deadline";
+import { withinTime } from "@grasp-os/shared/deadline";
 import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
 import {
   routerHostKey,
@@ -19,7 +19,7 @@ import { z } from "zod";
 
 import { DeployError } from "./errors.ts";
 
-/** The router's hostname map, as the admin uses it (the router's `HOSTS`, a KV namespace). */
+/** The router's hostname map, as the admin uses it (the router's `ROUTER_HOSTS`, a KV namespace). */
 export interface RouterHosts {
   get: (key: string, type: "json") => Promise<unknown>;
   put: (key: string, value: string) => Promise<void>;
@@ -69,26 +69,19 @@ export const answeringVersion = async (
   routerSecret: string,
   timeoutMs: number
 ): Promise<string | undefined> => {
-  const limit = deadline(timeoutMs);
   try {
-    const answer = async () => {
+    const body: unknown = await withinTime(async (signal) => {
       const response = await fetchCore(`${origin}/health`, {
         headers: { [routerSecretHeader]: routerSecret },
         redirect: "manual",
-        signal: limit.signal,
+        signal,
       });
       return response.ok ? await response.json() : undefined;
-    };
-    const body: unknown = await Promise.race([
-      answer(),
-      whenAborted(limit.signal),
-    ]);
+    }, timeoutMs);
     const health = healthSchema.safeParse(body);
     return health.success ? health.data.version : undefined;
   } catch {
     return undefined;
-  } finally {
-    limit.clear();
   }
 };
 
@@ -175,22 +168,18 @@ const frontendServed = async (
   routerSecret: string,
   timeoutMs: number
 ): Promise<boolean | undefined> => {
-  const limit = deadline(timeoutMs);
   try {
-    const answer = async () => {
+    return await withinTime(async (signal) => {
       const response = await fetchCore(`${origin}/`, {
         headers: { [routerSecretHeader]: routerSecret },
         redirect: "manual",
-        signal: limit.signal,
+        signal,
       });
       const page = await response.text();
       return !page.startsWith(assetsStub);
-    };
-    return await Promise.race([answer(), whenAborted(limit.signal)]);
+    }, timeoutMs);
   } catch {
     return undefined;
-  } finally {
-    limit.clear();
   }
 };
 

@@ -12,8 +12,8 @@ import { z } from "zod";
 
 import { appendAuditEvent } from "../audit/outbox.ts";
 import { routeMember } from "../audit/staff-audit.ts";
-import { organizationId } from "../auth/auth.ts";
 import { identify } from "../auth/identity.ts";
+import { organizationId } from "../auth/membership-sql.ts";
 import { errorResponse } from "../http/errors.ts";
 import { isOwnOrigin } from "../http/own-origin.ts";
 import {

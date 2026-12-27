@@ -3,8 +3,9 @@
 // there its own class's code (platform/lazy-object.ts), a request what answers
 // it (entry.ts, and the routes only for a request that isn't for one of the
 // frontend's files), a message mail receiving. Core's bundle splits at
-// each `import()` (apps/core/bundle.ts), so this module imports nothing
-// heavier than the shells (scripts/release/startup-size.ts holds it to it).
+// each `import()` (apps/core/build-steps/bundle.ts), so this module imports
+// nothing heavier than the shells (scripts/release/startup-size.ts holds it
+// to it).
 // oxlint-disable max-classes-per-file -- one line per class: the Worker's exports, each a shell (platform/lazy-object.ts)
 import { lazyObject } from "./platform/lazy-object.ts";
 

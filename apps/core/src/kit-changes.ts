@@ -4,7 +4,7 @@
  * shipped with this release as text): for the agent fixing a draft a
  * platform release refused, the entries added since the App last built
  * (app-preview.ts `checked`). Entries are only ever added, newest on top
- * (the changelog's format, which scripts/check-kit-changelog.ts holds to
+ * (the changelog's format, which scripts/checks/check-kit-changelog.ts holds to
  * the kit), so a build records how many there were (`kitEntries`) and
  * those above that many are the ones added since.
  */

@@ -1,18 +1,18 @@
 import { durableObjectState } from "@grasp-os/chat/state";
-import { chatChannelSchema } from "@grasp-os/shared/chat";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import { chatChannelSchema } from "@grasp-os/shared/chat-platforms";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { roleSchema } from "@grasp-os/shared/roles";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { organizationId } from "../auth/auth.ts";
 import { signInConfig } from "../auth/config.ts";
-import { memberMayAct } from "../auth/membership-sql.ts";
-import { personOf, tenantOf } from "../connections.ts";
+import { memberMayAct, organizationId } from "../auth/membership-sql.ts";
+import { personOf } from "../connection-person.ts";
 import { members, users } from "../db/core/schema.ts";
 import { inJurisdiction } from "../platform/durable-objects.ts";
+import { tenantOf } from "../provider-tenant.ts";
 import { connectOwnCard } from "./cards.tsx";
 import type { Conversation } from "./poster.ts";
 import { channelLocales } from "./words.ts";
@@ -34,7 +34,7 @@ import { channelLocales } from "./words.ts";
 //   token, no id and nothing of theirs. The page starts the flow for the
 //   person signed in to Grasp in that browser, and connect finishes a flow
 //   only for the person who started it, with an account whose object id is
-//   one they sign in with (`isOwnAccount` in connect's oauth.ts).
+//   one they sign in with (`isOwnAccount` in connect's credentials/oauth.ts).
 // - The answer reaches someone else: what is kept is keyed by the person's
 //   own user id, and carried on in the conversation they last wrote in, as
 //   the door kept it from their verified sender id.

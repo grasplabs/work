@@ -10,15 +10,15 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { maxWaitMs } from "../src/event-kinds.ts";
-import { accessTokenFor } from "../src/tokens.ts";
+import { accessTokenFor } from "../src/credentials/tokens.ts";
+import { maxWaitMs } from "../src/events/event-kinds.ts";
 import { connectAccount, ownAccount, someone } from "./connect.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 import type { Account } from "./oauth-provider.ts";
 import { acmeDomain } from "./provider-config.ts";
 
-// Connect's read of the Google groups a person is in (reader-groups.ts),
+// Connect's read of the Google groups a person is in (sync/reader-groups.ts),
 // for their reader lists: Cloud Identity asked about the person's address,
 // a page at a time, then about each group found, and the address proved
 // by Google's userinfo before anything read is kept. Only Google is faked;

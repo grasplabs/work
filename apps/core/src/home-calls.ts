@@ -1,12 +1,12 @@
 import { heldOn } from "@grasp-os/brain/skill-needs";
 import type { HeldCapabilities } from "@grasp-os/brain/skill-needs";
 import { busyOn } from "@grasp-os/shared/calendar-busy";
-import type { ConnectionOwner } from "@grasp-os/shared/connect";
 import {
   connectErrors,
   homeSignatureRead,
   homeReadPermission,
 } from "@grasp-os/shared/connect";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { replyRecipientsMax } from "@grasp-os/shared/home-preferences";
 import type { HomeRecipients } from "@grasp-os/shared/home-preferences";
@@ -192,7 +192,7 @@ export const companyAddresses = (
  * Every tool `owner`'s connection names, but the paid ones
  * (`ConnectionOwner.paidTools`): Home has no word for what a call costs, so
  * it looks nothing up with one and offers none to press. Connect refuses
- * one called from here all the same (its call.ts `requireAllowedEffect`).
+ * one called from here all the same (its calls/call.ts `requireAllowedEffect`).
  */
 const toolsOf = (owner: ConnectionOwner) =>
   (owner.source === "native"
@@ -356,7 +356,8 @@ export const gmailSignature = async (
   if (html === null || html === "") {
     return null;
   }
-  const { htmlToPlainText } = await import("./home-brief.ts");
+  // Imported here, as it pulls in an HTML parser only a signature needs.
+  const { htmlToPlainText } = await import("./html-text.ts");
   const text = htmlToPlainText(html, true)
     .toWellFormed()
     .split("\n")

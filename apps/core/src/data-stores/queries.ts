@@ -45,10 +45,10 @@ import { matchedRecords, requireSearchable, searchMatch } from "./search.ts";
 import type { PhysicalSearch } from "./search.ts";
 
 // How a business store answers a read (host.ts): a record by ID, or
-// a query's descriptor (runtime/src/app/database-reader.ts), executed against the store's
-// own SQLite through the index it names, under the access the caller's
-// pinned schema declares. Everything here runs synchronously inside the
-// store's object, so one read sees one state of the store.
+// a query's descriptor (runtime/src/app/queries/database-reader.ts), executed
+// against the store's own SQLite through the index it names, under the access
+// the caller's pinned schema declares. Everything here runs synchronously
+// inside the store's object, so one read sees one state of the store.
 //
 // Threat model (who reads: App code, through core, which resolves the
 // caller and hands the store a `ReadScope`; the descriptor itself is

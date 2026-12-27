@@ -6,10 +6,10 @@ import type { ValueSchema } from "../common/value-descriptor.ts";
 import { readValueSchema } from "../common/value-read.ts";
 import { accepts, admissible, annotatesOnly } from "./contract-schema-check.ts";
 
-// A generated connector contract's JSON Schemas (connect's contracts.ts),
-// read as the SDK's value descriptors, so core checks a connector call's
-// arguments and its answer with the one validator every boundary uses
-// (spec 32.1), never a second rulebook.
+// A generated connector contract's JSON Schemas (connect's
+// connectors/contracts.ts), read as the SDK's value descriptors, so core checks
+// a connector call's arguments and its answer with the one validator every
+// boundary uses (spec 32.1), never a second rulebook.
 //
 // What is read is decided by an allow-list (contract-schema-check.ts):
 // every keyword is one a descriptor holds or the schema check enforces, or

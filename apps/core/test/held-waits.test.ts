@@ -8,14 +8,14 @@ import type {
   ChatStop,
   ChatWaits,
 } from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
 import type { ShownBody } from "../src/chat-messages.ts";
-import { memberOf } from "../src/connections.ts";
+import { memberOf } from "../src/connection-person.ts";
 import {
   confirmPendingAction,
   declinePendingAction,

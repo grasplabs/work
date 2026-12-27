@@ -40,7 +40,7 @@ import type { PackageRef } from "./sandboxed.ts";
 // sandbox host (on-prem/sandbox-session.ts): an App function's
 // channel, a workflow run's host, Code Mode's APIs. workerd can't send a
 // stub to another process, so core opens a WebSocket per call through the
-// sandbox supervisor (scripts/workerd-sandbox.ts) and passes the call's
+// sandbox supervisor (packages/sandbox) and passes the call's
 // capabilities over Cap'n Web. Threat model, and how each is closed:
 // - A capability outlives its call, or reaches another call's resources.
 //   It exists only in this call's session, which core closes when the call

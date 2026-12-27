@@ -2,7 +2,7 @@ import { v } from "@grasp-os/runtime/app";
 import {
   connectorEventDayMs,
   eventListenersMax,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   connectionIdSchema,
@@ -28,7 +28,7 @@ import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { drainQueries, isOutboxWrite } from "../src/audit/outbox.ts";
 import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { personOf } from "../src/connections.ts";
+import { personOf } from "../src/connection-person.ts";
 import { countingQueries as countingOf } from "../src/db/d1.ts";
 import { createEventSource } from "../src/event-sources.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
@@ -88,7 +88,7 @@ import {
 } from "./connector-outbox.ts";
 import type { Settlement } from "./connector-outbox.ts";
 import { countingQueries } from "./counting-queries.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import {
   jsonWorkflowAppsOf,

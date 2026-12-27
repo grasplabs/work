@@ -21,7 +21,7 @@ import {
 } from "@grasp-os/brain/skill-needs";
 import type { HeldCapabilities } from "@grasp-os/brain/skill-needs";
 import { skillCardOf, skillNameSchema } from "@grasp-os/brain/skills";
-import { skillProviderSchema } from "@grasp-os/shared/connect";
+import { skillProviderSchema } from "@grasp-os/shared/connectors";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { z } from "zod";

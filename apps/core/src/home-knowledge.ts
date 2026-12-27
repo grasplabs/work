@@ -13,7 +13,7 @@ import type {
 } from "./home-brief-cache.ts";
 import { teammateObject, workspace } from "./platform/durable-objects.ts";
 import { personalWorkspaceId } from "./platform/personal-workspace.ts";
-import { live, mayAllRead } from "./teammate-access.ts";
+import { requireTeammate, mayAllRead } from "./teammate-access.ts";
 
 // What a draft of a person's Home rests on of the company's knowledge
 // (home-drafts.ts), checked again whenever it is kept, shown or used, as a
@@ -47,7 +47,9 @@ const isStillTold = async (
   };
   try {
     const { teammateId } = actor;
-    await live(env, personId, { teammateId }, "owner", false, { parties });
+    await requireTeammate(env, personId, { teammateId }, "owner", "any", {
+      parties,
+    });
     return true;
   } catch (error) {
     if (teammateErrors.codeOf(error) === undefined) {

@@ -4,7 +4,7 @@ import {
   chatPictureMaxPixels,
   chatFilesMax,
   chatFilesPerQuestionMax,
-} from "./chat.ts";
+} from "./chat-files.ts";
 import { defineErrorFamily } from "./errors.ts";
 
 /** Why a chat's agent refused a question. */

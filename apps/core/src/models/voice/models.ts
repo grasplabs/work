@@ -1,4 +1,4 @@
-// The voice models the model gateway offers (models/models.ts) for Grasp's own
+// The voice models the model gateway offers (gateway.ts) for Grasp's own
 // speech and listening (@grasp-os/shared/platform-ai), beside the text
 // models of pi's catalog: our own small catalog, as pi's has no voice
 // models. Each speech model is ElevenLabs's, priced per character it is

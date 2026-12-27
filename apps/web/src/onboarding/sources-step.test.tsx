@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import { setupChoicesSchema } from "@grasp-os/shared/onboarding-choices";
 import type {

@@ -6,8 +6,8 @@ import type {
   AppIntegrationsApi,
 } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
-import { catalogEntryRefSchema } from "@grasp-os/shared/connect";
-import type { CatalogEntryRef } from "@grasp-os/shared/connect";
+import { catalogEntryRefSchema } from "@grasp-os/shared/connector-catalog";
+import type { CatalogEntryRef } from "@grasp-os/shared/connector-catalog";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";

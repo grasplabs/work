@@ -1,6 +1,6 @@
 import type { AuditDetailValue, AuditEntry } from "@grasp-os/shared/audit";
 import { actorOf } from "@grasp-os/shared/audit";
-import type { Version } from "@grasp-os/shared/drafts";
+import type { SubjectVersion } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { nextReleaseId, releaseMonthPrefix } from "@grasp-os/shared/release-id";
@@ -69,13 +69,13 @@ export interface DraftKind {
       by: Acting,
       input: unknown,
       before?: unknown
-    ) => Promise<Version[]>;
+    ) => Promise<SubjectVersion[]>;
     get: (
       env: Env,
       by: Acting,
       input: unknown,
       version: unknown
-    ) => Promise<Version>;
+    ) => Promise<SubjectVersion>;
   };
 }
 

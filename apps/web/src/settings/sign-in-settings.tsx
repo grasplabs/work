@@ -19,9 +19,9 @@ import { RowAlert, SettingRow } from "../settings/section.tsx";
 import { useCore } from "../use-core.ts";
 import { controlStyles } from "./styles.ts";
 
-// Settings › Workspace › Sign-in, for admins: how the organization's
+// Settings › Company › Sign-in, for admins: how the organization's
 // people sign in, as Grasp set it up for the deployment
-// (`orgSettings.signIn`), as one row of the Organization card. Microsoft
+// (`orgSettings.signIn`), as one row of the Company card. Microsoft
 // 365 or Google Workspace stands in a field that only reads, whose
 // accounts it takes (the organization's own tenant or Workspace) under
 // its name, and, only when it is missing, that the sign-in page
@@ -41,10 +41,10 @@ const pinnedTo = (
     ({ provider }) => provider === "google"
   )?.hostedDomain;
   if (domain === undefined) {
-    return microsoft ? msg`Only your organization’s work accounts` : undefined;
+    return microsoft ? msg`Only your company’s work accounts` : undefined;
   }
   return microsoft
-    ? msg`Only your organization’s work accounts and work accounts at ${domain}`
+    ? msg`Only your company’s work accounts and work accounts at ${domain}`
     : msg`Only work accounts at ${domain}`;
 };
 
@@ -85,7 +85,7 @@ const SignInView = ({
     // Nobody can sign in: someone should look.
     return (
       <RowAlert variant="warning">
-        {t`Sign-in isn’t set up for this workspace yet, so nobody can sign in. Grasp sets it up.`}
+        {t`Sign-in isn’t set up for this company yet, so nobody can sign in. Grasp sets it up.`}
       </RowAlert>
     );
   }

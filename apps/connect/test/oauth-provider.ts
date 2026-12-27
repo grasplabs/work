@@ -132,7 +132,10 @@ const s256 = async (verifier: string): Promise<string> =>
 const oauthError = (error: string, status = 400): Response =>
   Response.json({ error, error_description: "Refused" }, { status });
 
-/** Where connect reads an account's own addresses (account-addresses.ts). */
+/**
+ * Where connect reads an account's own addresses
+ * (connectors/account-addresses.ts).
+ */
 export const profileUrls: ReadonlySet<string> = new Set([
   "https://graph.microsoft.com/v1.0/me",
   "https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs",

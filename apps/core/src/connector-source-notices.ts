@@ -1,5 +1,5 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import { eventListenersMax } from "@grasp-os/shared/connect";
+import { eventListenersMax } from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, errorName, log } from "@grasp-os/shared/log";
@@ -15,7 +15,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { uuidFromHash } from "./audit/outbox.ts";
 import type { Held } from "./audit/outbox.ts";
-import { organizationId } from "./auth/auth.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { connectionAccessOf } from "./connection-owners.ts";
 import { members } from "./db/core/schema.ts";
 import { chunks } from "./db/d1.ts";
@@ -37,8 +37,8 @@ import { triggerListeners } from "./workflows/connector-triggers.ts";
 // `rateLimited` when the vendor has had a sync wait over a day; or
 // each poll's `connection.events.read` or
 // `connection.events.dropped` with `droppingSince`, when its source began
-// leaving records out: connect's events.ts), and can't reach core; its audit
-// events reach core as a drain of connect's outbox takes them
+// leaving records out: connect's events/event-polling.ts), and can't reach
+// core; its audit events reach core as a drain of connect's outbox takes them
 // (audit-drains.ts), and that is where this tells the owners of the triggers listening there, as core
 // lists them for connect (`triggerListeners`: the owners of the connector
 // triggers listening there; a waiting run's binding tells no one). What could go wrong, and what stops it:
@@ -50,8 +50,8 @@ import { triggerListeners } from "./workflows/connector-triggers.ts";
 //   drain that stops first writes it the next time.
 // - Told on every poll: every poll that leaves records out says since
 //   when its source has, which stays the same until a poll keeps every
-//   record it read (events.ts `keepRead`), so a connector that matches
-//   nothing tells each person once, not once a minute, even once they
+//   record it read (events/event-polling.ts `keepRead`), so a connector that
+//   matches nothing tells each person once, not once a minute, even once they
 //   read it: once for as long as the notice's row is kept. A read notice
 //   is dropped 30 days on (notifications.ts `keptReadMs`), and an episode
 //   that outlasts it tells them once more, on purpose: a reminder that
@@ -77,10 +77,10 @@ import { triggerListeners } from "./workflows/connector-triggers.ts";
 //   says the same.
 //
 // A source the Brain reads (`consumer`: `brain`) has no trigger's owner:
-// connect's stop of it (the same events, at the same bound: events.ts
-// `failSyncRead`, `waitedOutLimit`) tells whoever can fix it instead
-// (`brainNoticesOf`): the owner of a personal connection, or the admins
-// of a company one, as connect says whose the connection is now
+// connect's stop of it (the same events, at the same bound:
+// events/event-polling.ts `failSyncRead`, `waitedOutLimit`) tells whoever can
+// fix it instead (`brainNoticesOf`): the owner of a personal connection, or the
+// admins of a company one, as connect says whose the connection is now
 // (`connectionAccess`). Never a trigger's owner, nor anyone of a
 // connection disconnected since. Once a stretch: connect writes the stop
 // once until a page of its changes is kept or the connection is signed in
@@ -90,7 +90,7 @@ import { triggerListeners } from "./workflows/connector-triggers.ts";
 // vendor said, which connect never records. Each admin is told only while
 // they are an admin who may act, and reads it only while they are one
 // (notifications.ts `visibleTo`). A disconnect takes the notices of its
-// connection with it, and none is written after it (brain/sync.ts
+// connection with it, and none is written after it (brain/sync/disconnects.ts
 // `closeSyncOfDisconnect`).
 
 /** Connect's actions that say it stopped hearing a source, and why. */
@@ -107,9 +107,9 @@ const dropActions = new Set([
 
 /**
  * Why `event`, a stop, says connect stopped hearing its source, as its
- * `detail` says it: a failure connect marked with what it was (events.ts
- * `failedDetail`) is the service not switched on for Grasp
- * (`service_off`), the company's own settings not allowing Grasp
+ * `detail` says it: a failure connect marked with what it was
+ * (events/event-polling.ts `failedDetail`) is the service not switched on for
+ * Grasp (`service_off`), the company's own settings not allowing Grasp
  * (`org_blocked`), the source itself failing (`source_failed`), or the
  * vendor having had a sync wait on every read for more than a day
  * (`rate_limited`). An unmarked failure is `failed`.
@@ -222,7 +222,6 @@ const noticeOf = async (
 /** The notices of `heard` to the owners of the triggers listening there. */
 const triggerNoticesOf = async (
   env: Env,
-  _db: DrizzleD1Database,
   heard: readonly Heard[]
 ): Promise<Notice[]> => {
   const listeners = await triggerListeners(env, eventListenersMax);
@@ -252,7 +251,6 @@ const triggerNoticesOf = async (
  */
 const brainNoticesOf = async (
   env: Env,
-  db: DrizzleD1Database,
   heard: readonly Heard[]
 ): Promise<Notice[]> => {
   const found = await connectionAccessOf(env, [
@@ -264,7 +262,7 @@ const brainNoticesOf = async (
       .map((owner) => [owner.id, owner.ownerUserId])
   );
   const admins = heard.some(({ connection }) => owners.get(connection) === null)
-    ? await db
+    ? await drizzle(env.DB)
         .select({ userId: members.userId })
         .from(members)
         .where(
@@ -363,7 +361,7 @@ export const noticeSources = async (
         return { ids: [], errors: [] };
       }
       try {
-        await writeNotices(env, db, await noticesOf(env, db, of));
+        await writeNotices(env, db, await noticesOf(env, of));
         return { ids: [], errors: [] };
       } catch (error) {
         log.error("audit.source_notices.failed", errorFields(error));

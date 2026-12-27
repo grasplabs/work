@@ -1,15 +1,11 @@
 import { heldNothing } from "@grasp-os/brain/skill-needs";
 import { agentErrors } from "@grasp-os/shared/agent";
-import {
-  chatFilesPerQuestionMax,
-  chatMentionsMax,
-  seedTitleOf,
-} from "@grasp-os/shared/chat";
-import type {
-  ChatChannel,
-  KeptChatMake,
-  ChatStop,
-} from "@grasp-os/shared/chat";
+import { seedTitleOf } from "@grasp-os/shared/chat";
+import type { ChatStop } from "@grasp-os/shared/chat";
+import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat-files";
+import { chatMentionsMax } from "@grasp-os/shared/chat-mentions";
+import type { KeptChatMake } from "@grasp-os/shared/chat-plans";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
@@ -422,7 +418,7 @@ const buildsIn = ({
  * that no thread others share is in. That is their own chat in Grasp, and
  * their direct message on a chat app (their one chat there, `thread`
  * null), which only a message the platform itself names one-to-one reaches
- * (`ChannelPlace` in channels/door.ts): the person and the agent alone
+ * (`ChannelPlace` in channels/door-steps.ts): the person and the agent alone
  * (GRA-1821, decided 15 November 2026: the agent there behaves as in their
  * own chat in Grasp). The chat app keeps that answer too, where its admins
  * and compliance exports read it. A chat for a thread others share

@@ -1,5 +1,4 @@
 import { skillNeedsOf } from "@grasp-os/brain/skill-needs";
-import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import {
@@ -26,12 +25,13 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { nameOfDomain } from "@grasp-os/shared/organization";
 import type { PageLanguage } from "@grasp-os/shared/page-limits";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { stripIgnorables } from "@grasp-os/shared/visible-text";
 import { z } from "zod";
 
 import { ownSyncedReaderAs } from "./brain/index.ts";
 import type { OwnSyncedReader } from "./brain/index.ts";
 import type { HomeSkillCard } from "./brain/skill-selection.ts";
-import { companyDayOf } from "./company-day.ts";
+import { companyDayOf, daysAround } from "./company-day.ts";
 import { readCompanyEvidence, toldOf } from "./company-evidence.ts";
 import type { Evidence } from "./company-evidence.ts";
 import { companyEvidenceRead } from "./history-access.ts";
@@ -39,8 +39,6 @@ import type { HomeCard, KeptPrepared } from "./home-brief-cache.ts";
 import {
   areAlike,
   colleaguesAmong,
-  cutText,
-  daysAround,
   messageAsWeighed,
   writtenMailOf,
 } from "./home-brief.ts";
@@ -91,6 +89,7 @@ import {
   homeModelCall,
   homeSpendLimits,
 } from "./home-spend.ts";
+import { cutText } from "./home-text.ts";
 import { workspace } from "./platform/durable-objects.ts";
 import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 
@@ -142,7 +141,7 @@ import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 //   no other word (`writingHabitsOf`).
 // - A time nobody is free at: a draft may name only times the person's own
 //   calendars left free as it was made (`isOffered`).
-// - Two runs at once: a claim on each card (workspace.ts
+// - Two runs at once: a claim on each card (home-store.ts
 //   `claimHomeCards`). One that dies leaves a claim that lapses.
 // - A card that can't be prepared, time after time: each run by itself that
 //   fails says when (`failed_at`), and the next takes the others first

@@ -12,11 +12,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeConnector } from "../src/bundled-connectors.ts";
-import { contentServer, eventServer } from "../src/connectors.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
+import { contentServer, eventServer } from "../src/connectors/connectors.ts";
 import { connections } from "../src/db/schema.ts";
-import { McpError } from "../src/mcp.ts";
-import { recordHash } from "../src/sync-index.ts";
+import { McpError } from "../src/mcp/mcp.ts";
+import { recordHash } from "../src/sync/sync-index.ts";
 import { agentFor, appFor, callAs, choose, outcome } from "./connect.ts";
 import {
   connected,
@@ -161,7 +161,7 @@ const placesOf = async (
  * as connect checks it: through the connector's content server, in a fresh
  * isolate and the egress, bound to those IDs. Not through connect's
  * `readSyncContent`, which reads for the Brain only at a place connect's
- * own whole listing found (brain-places.ts): that rule, not the sync,
+ * own whole listing found (sync/brain-places.ts): that rule, not the sync,
  * decides where it does.
  */
 const contentOf = async (

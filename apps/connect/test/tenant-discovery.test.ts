@@ -6,7 +6,7 @@ import { asFetchAnswers } from "./redirects.ts";
 
 // Which Entra tenant a domain belongs to, asked of Microsoft's public
 // OpenID discovery for core's onboarding, which pins another account's
-// connection to it (src/tenant-discovery.ts). The ways it can fail,
+// connection to it (src/directory/tenant-discovery.ts). The ways it can fail,
 // tried here, Microsoft faked at the fetch:
 //
 // - A domain that isn't one steering the request elsewhere: another path

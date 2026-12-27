@@ -23,12 +23,12 @@ import { auditStaffRoute } from "../audit/staff-audit.ts";
 import { identify } from "../auth/identity.ts";
 import { errorResponse } from "../http/errors.ts";
 import { isOwnOrigin } from "../http/own-origin.ts";
-import { models } from "../models/models.ts";
+import { voiceModels } from "../models/voice/gateway.ts";
 import type {
   Listening,
   ListeningCall,
   ListeningOutcome,
-} from "../models/models.ts";
+} from "../models/voice/gateway.ts";
 import {
   platformTranscription,
   transcriptionModel,
@@ -86,9 +86,9 @@ import { onboardingStore } from "./store-stub.ts";
 //   `transcriptionOpened`), so sockets opened side by side share one budget;
 //   the router limits sockets opened per address (`VOICE_RATE_LIMIT`). The
 //   model gateway admits each socket as it opens, for the seconds it holds,
-//   before the upstream is opened (models/models.ts, `listen`), judged by the
-//   rules as any model call; once it closed, it is charged the seconds it
-//   heard, and audited as a model call, never with anything heard.
+//   before the upstream is opened (models/voice/gateway.ts, `listen`), judged
+//   by the rules as any model call; once it closed, it is charged the seconds
+//   it heard, and audited as a model call, never with anything heard.
 //
 // Every member may dictate (GRA-1998), where only admins could listen.
 // What that changes, and what holds it:
@@ -436,7 +436,7 @@ class Relay {
   ): Promise<Listening | undefined> {
     let listening: Listening;
     try {
-      listening = await models(this.#env).listen({
+      listening = await voiceModels(this.#env).listen({
         model: transcriptionModel,
         seconds,
         // Open at most `maxOpenMs`, ended by the check after it.

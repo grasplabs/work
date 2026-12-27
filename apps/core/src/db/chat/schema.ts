@@ -4,7 +4,10 @@
  * object, so no table names it. Migrates itself on first wake-up after a
  * release.
  */
-import type { ChatFileType, ChatPictureType } from "@grasp-os/shared/chat";
+import type {
+  ChatFileType,
+  ChatPictureType,
+} from "@grasp-os/shared/chat-files";
 import type {
   ChatQuestionCredential,
   ModelEffort,

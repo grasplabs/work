@@ -3,8 +3,8 @@ import {
   brainExportsPath,
   brainOwnExportPath,
 } from "@grasp-os/shared/brain-exports";
-import { chatFilesPrefix, webIconPath } from "@grasp-os/shared/chat";
-import { catalogLogoPath } from "@grasp-os/shared/connect";
+import { chatFilesPrefix } from "@grasp-os/shared/chat-files";
+import { catalogLogoPath } from "@grasp-os/shared/connector-catalog";
 import {
   frontendDirectives,
   interviewDirectives,
@@ -15,6 +15,7 @@ import { organizationLogoPrefix } from "@grasp-os/shared/organization";
 import { isInterviewPagePath } from "@grasp-os/shared/page-paths";
 import { pageSandbox } from "@grasp-os/shared/pages";
 import { runFilesPath } from "@grasp-os/shared/run-files";
+import { webIconPath } from "@grasp-os/shared/web-sources";
 
 /**
  * The Content Security Policy of everything core serves at `pathname` on
@@ -228,7 +229,7 @@ export const pageFramePolicy = ({
 };
 
 /**
- * The policy of every answer on the path of catalog logos (connections.ts):
+ * The policy of every answer on the path of catalog logos (catalog-logos.ts):
  * Logo.dev's logos, raster images only. Were one an SVG,
  * which can carry script: shown in an `<img>`, an SVG runs none; opened on
  * its own, as a document, this policy runs none either: nothing

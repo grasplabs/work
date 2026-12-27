@@ -7,8 +7,11 @@ import {
   pairWinner,
   scoreAnswer,
   summarize,
-} from "../../../scripts/chat-eval-scoring.ts";
-import type { Observation, Trial } from "../../../scripts/chat-eval-scoring.ts";
+} from "../../../scripts/evals/chat-eval-scoring.ts";
+import type {
+  Observation,
+  Trial,
+} from "../../../scripts/evals/chat-eval-scoring.ts";
 import { chatAgentId, chatAuthority, chatContext } from "../src/agent-scope.ts";
 import { addSource } from "../src/brain/index.ts";
 import { parseModelRef } from "../src/models/catalog.ts";

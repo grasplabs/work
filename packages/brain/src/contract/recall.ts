@@ -15,12 +15,7 @@ import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { z } from "zod";
 
 import type { ErasedMemory, Memory, Revision, MemoryType } from "./memories.ts";
-import {
-  readerSchema,
-  listPrefixesMax,
-  sourceIdSchema,
-  versionSchema,
-} from "./sources.ts";
+import { readerSchema, listPrefixesMax } from "./sources.ts";
 import type { SourceVersionRef, Speaker } from "./sources.ts";
 
 /**
@@ -188,7 +183,7 @@ export const findRequestSchema = recallRequestSchema.safeExtend({
 export type FindRequest = z.infer<typeof findRequestSchema>;
 
 /**
- * The ways recall searches by (`Brain.recall`): words (its stop words
+ * The ways recall searches by (`Brain.find`): words (its stop words
  * included, over passages and memories), exact parts, the entities the
  * question names and their relations, and meaning.
  */
@@ -313,7 +308,7 @@ export interface OrderedPassage extends FoundPassage {
  * (`Brain.find`): each way's passages with what they are ordered by, so
  * the lists of several stores merge into the lists one store holding all
  * of them would have found (across.ts `packAcross`). Only what the reader
- * may read, as for `recall`.
+ * may read.
  */
 export interface Finding {
   /** A local epoch alone cannot validate candidates checked upstream. */
@@ -471,84 +466,32 @@ export const packItemTokens = ({
 }: Pick<PackItem, "source" | "version" | "position" | "text">): number =>
   tokensOf(text) + tokensOf(`${source} ${version} ${position}`);
 
-/** Most vectors one put takes. */
-export const vectorsPerPutMax = 256;
-
-/** Most chunks one vector search returns. */
-export const vectorSearchLimitMax = 50;
-
-/** Most characters of a model's name. */
-export const modelNameMaxLength = 256;
-
-const modelNameSchema = wellFormedString().min(1).max(modelNameMaxLength);
-
 /**
- * The embedding model vectors come from, as its caller names it: the
- * model and its build (`name`, one name per build, so codes of two builds
- * are never compared), and the centre its 1-bit codes are taken against,
+ * The embedding model vectors come from: the model and its build (`name`,
+ * `vectorModelNameOf`: one name per build, so codes of two builds are
+ * never compared), and the centre its 1-bit codes are taken against,
  * shipped with the model: a vector's bit is set where it is above the
  * centre. The model's first vectors fix its centre and dimensions.
  */
-export const vectorModelSchema = z.strictObject({
-  name: modelNameSchema,
-  centre: z.array(z.number()).min(1).max(vectorDimensionsMax),
-});
-export type VectorModel = z.infer<typeof vectorModelSchema>;
-
-/** A chunk: its place in a version of a source, from 0. */
-export const chunkRefSchema = z.strictObject({
-  source: sourceIdSchema,
-  version: versionSchema,
-  position: z.int().nonnegative(),
-});
-export type ChunkRef = z.infer<typeof chunkRefSchema>;
-
-/** Vectors of chunks to keep, from one model, each as long as its centre. */
-export const vectorsToPutSchema = z
-  .strictObject({
-    model: vectorModelSchema,
-    vectors: z
-      .array(
-        z.strictObject({
-          chunk: chunkRefSchema,
-          vector: vectorSchema,
-          /**
-           * The SHA-256 of the text the vector was made of: kept only if
-           * the chunk still holds that text.
-           */
-          hash: z
-            .string()
-            .regex(/^[0-9a-f]{64}$/u)
-            .optional(),
-        })
-      )
-      .min(1)
-      .max(vectorsPerPutMax),
-  })
-  .refine(
-    ({ model, vectors }) =>
-      vectors.every(({ vector }) => vector.length === model.centre.length),
-    { message: "A vector is not as long as the model's centre" }
-  );
-export type VectorsToPut = z.infer<typeof vectorsToPutSchema>;
-
-/** A search by meaning: a model's vector of the question, and the reader. */
-export const vectorSearchSchema = z.strictObject({
-  model: modelNameSchema,
-  vector: vectorSchema,
-  reader: readerSchema,
-  limit: z.int().min(1).max(vectorSearchLimitMax),
-});
-export type VectorSearch = z.infer<typeof vectorSearchSchema>;
-
-/** A chunk a vector search found, and how near it is: its cosine, -1 to 1. */
-export interface FoundChunk extends ChunkRef {
-  score: number;
+export interface VectorModel {
+  name: string;
+  centre: number[];
 }
 
-/** What a vector search found the reader may read, nearest first. */
-export interface VectorsFound {
-  chunks: FoundChunk[];
+/** A model's centre, as the host gives it. */
+export const vectorCentreSchema = z
+  .array(z.number())
+  .min(1)
+  .max(vectorDimensionsMax);
+
+/** A chunk: its place in a version of a source, from 0. */
+export interface ChunkRef extends SourceVersionRef {
+  position: number;
+}
+
+/** A chunk found by meaning, and how near it is: its cosine, -1 to 1. */
+export interface FoundChunk extends ChunkRef {
+  score: number;
 }
 
 // Memories in a recall's pack (recall-memories.ts, pack.ts).

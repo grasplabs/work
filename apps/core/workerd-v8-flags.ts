@@ -1,7 +1,7 @@
 /**
  * V8's background JavaScript compilation off, for a local workerd that
  * builds in fresh isolates: the tests' (vite.config.ts) and `vp run dev`'s
- * (scripts/dev.ts). Each connector build loads a fresh Loader isolate
+ * (scripts/dev/dev.ts). Each connector build loads a fresh Loader isolate
  * (esbuild's WebAssembly), as does a build or type check tried again after
  * a stop in its warm one (oxc's, tsrs's: core's sandbox/platform-sandbox.ts),
  * and as App packages did before the package builder built them; each then

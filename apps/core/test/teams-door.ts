@@ -21,8 +21,11 @@ import { z } from "zod";
 
 import { channelThreadOf } from "../src/channel-threads.ts";
 import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
+import type {
+  ChannelHandoff,
+  ChannelPlace,
+} from "../src/channels/door-steps.ts";
 import { channelResponse } from "../src/channels/door.ts";
-import type { ChannelHandoff, ChannelPlace } from "../src/channels/door.ts";
 import { teamsAdapter } from "../src/channels/teams.ts";
 import { channelLocales, say } from "../src/channels/words.ts";
 import { keepAudience } from "../src/chat-audiences.ts";

@@ -9,7 +9,7 @@
  * unpublished until it checks out.
  */
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { deadline, whenAborted } from "@grasp-os/shared/deadline";
+import { withinTime } from "@grasp-os/shared/deadline";
 import { toHex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import {
@@ -66,9 +66,8 @@ const askSigned = async <T>(
   const signature = toHex(
     new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
   );
-  const limit = deadline(timeoutMs);
   try {
-    const answer = async (): Promise<unknown> => {
+    const answered = await withinTime(async (signal): Promise<unknown> => {
       const response = await fetchCore(`${origin}${path}`, {
         method: "POST",
         headers: {
@@ -78,22 +77,18 @@ const askSigned = async <T>(
         },
         body,
         redirect: "manual",
-        signal: limit.signal,
+        signal,
       });
       if (!response.ok) {
         await response.body?.cancel();
         return undefined;
       }
       return await response.json();
-    };
-    const parsed = schema.safeParse(
-      await Promise.race([answer(), whenAborted(limit.signal)])
-    );
+    }, timeoutMs);
+    const parsed = schema.safeParse(answered);
     return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;
-  } finally {
-    limit.clear();
   }
 };
 

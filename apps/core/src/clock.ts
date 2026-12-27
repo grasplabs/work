@@ -20,7 +20,7 @@ import { sweepForgottenBrainStatements } from "./brain/forget.ts";
 import { expireEvents, workBrain } from "./brain/index.ts";
 import { removeLostRunSources } from "./brain/run-sources.ts";
 import { producersOf, relayHandOvers } from "./brain/source-producers.ts";
-import { runSync } from "./brain/sync.ts";
+import { runSync } from "./brain/sync/index.ts";
 import { completeOwedRemovals } from "./brain/uploads.ts";
 import { sweepBuilds } from "./builds.ts";
 import { completeOwedForgets } from "./capture-forgetting.ts";
@@ -153,7 +153,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     period: "minute",
     run: eachOwed(completeOwedForgets),
   },
-  // Brain sync (src/brain/sync.ts, GRA-1758): what disconnects owe the
+  // Brain sync (src/brain/sync/, GRA-1758): what disconnects owe the
   // shared store erased, then pages of each connected system's changes
   // made into Brain sources, out of a stated share of the run's calls.
   {
@@ -200,7 +200,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   },
   // The groups each person's own suite account is in, read again once its
   // token was minted since, which copied reader lists' groups count them
-  // in (connect's src/reader-groups.ts, source-readers.ts).
+  // in (connect's src/sync/reader-groups.ts, source-readers.ts).
   {
     name: "brain.reader_groups",
     period: "minute",

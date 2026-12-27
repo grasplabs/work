@@ -54,7 +54,7 @@ export const corePort = portOf(process.env.E2E_PORT);
 
 /**
  * How many tests a stack runs at once (playwright.config.ts's `workers`),
- * locally as in CI's parts (scripts/e2e-parts.ts): one local dev server
+ * locally as in CI's parts (scripts/test-runs/e2e-parts.ts): one local dev server
  * serves every test, and more at once slow it past the tests' waits
  * (pages, live updates).
  */

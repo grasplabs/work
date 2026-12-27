@@ -192,7 +192,7 @@ const typeRules: readonly {
   { action: "brain.shared_reads", type: "action" },
   // Brain sync making a page of a connected system's changes into Brain
   // sources, and erasing what it copied once its connection was
-  // disconnected (core's brain/sync.ts, GRA-1758): the connection, its
+  // disconnected (core's brain/sync/, GRA-1758): the connection, its
   // sync and counts, never an item.
   { action: "brain.sync", type: "action" },
   // An App, a workflow's run or a chat's code recalling from the Brain
@@ -433,7 +433,8 @@ const typeRules: readonly {
   { action: "org_settings", type: "config" },
   // The organization's AI: a provider's key added, replaced, removed or
   // tested, the models chosen, and Grasp's AI or the organization's own
-  // key (core's models/ai-providers.ts, connect's ai-provider-keys.ts).
+  // key (core's models/ai-providers.ts, connect's
+  // credentials/ai-provider-keys.ts).
   { action: "ai_provider.tested", type: "action" },
   { action: "ai_provider", type: "config" },
   { action: "personal_ai", type: "config" },
@@ -767,7 +768,7 @@ export interface AuditApi {
 /**
  * Days the audit log keeps an event where admins search it, before it is
  * archived (core's src/audit/log.ts), and connect the values a call changed
- * (connect's src/changes.ts).
+ * (connect's src/calls/recorded-changes.ts).
  */
 export const auditRetentionDays = 180;
 

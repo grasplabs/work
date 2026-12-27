@@ -1,4 +1,4 @@
-import { brainPagePartSchema } from "@grasp-os/shared/connect";
+import { brainPagePartSchema } from "@grasp-os/shared/brain-sync";
 import { relistDueAt } from "@grasp-os/shared/source-readers";
 import { deliveredConnectorEventSchema } from "@grasp-os/shared/workflows";
 import { env, exports } from "cloudflare:workers";
@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { brainListings } from "../src/db/schema.ts";
-import { pollIntervalMs } from "../src/events.ts";
+import { pollIntervalMs } from "../src/events/event-polling.ts";
 import {
   connectAccount,
   heldPicks,

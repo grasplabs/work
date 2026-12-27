@@ -56,7 +56,8 @@ import {
   recordRunVersions,
 } from "../src/workflows/run-evidence.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
-import { sourcesAs, textOf } from "./brain-surfaces.ts";
+import { textOf } from "./brain-surfaces/probe.ts";
+import { sourcesAs } from "./brain-surfaces/sources.ts";
 import { parkedWithKeys } from "./brain-worked.ts";
 import { refusingNotes } from "./refused-notes.ts";
 import { storedGrant } from "./stored-grants.ts";

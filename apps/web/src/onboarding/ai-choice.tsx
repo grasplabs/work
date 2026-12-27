@@ -405,8 +405,8 @@ export const AiChoice = ({
     },
     {
       value: "own",
-      label: t`Organization AI`,
-      description: t`Your organization pays its provider directly.`,
+      label: t`Company AI`,
+      description: t`Your company pays its provider directly.`,
     },
   ];
   return (

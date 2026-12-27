@@ -27,8 +27,8 @@ import {
 } from "./agent-chat.ts";
 import { followChat as follow, followedChat } from "./chat-follow.ts";
 import type { Frame } from "./chat-follow.ts";
+import { steppedDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
-import { steppedDb } from "./racing-db.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
 // A page's follow of a chat on the chat's own object (chat-sockets.ts):

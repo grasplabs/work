@@ -128,7 +128,7 @@ import { packageFilesOf } from "./server-packages.ts";
 //   ends, as no Tail Worker is attached (no `tails`), and the loader's own
 //   Workers Logs never hold it. Plain workerd prints it to its process's
 //   stdout and stderr, and the on-prem sandbox host's processes inherit
-//   the supervisor's (scripts/workerd-sandbox.ts), so on-prem it would
+//   the supervisor's (packages/sandbox), so on-prem it would
 //   reach the deployment's logs, whoever's records the batch holds. The
 //   isolate's first module (`quietModule`) replaces every console method
 //   with one that does nothing, before any App or kit module loads, so no
@@ -233,7 +233,7 @@ export const failedOutside =
   "The migration's code failed outside its handler, as its modules loaded or as it answered.";
 
 /**
- * The sandbox's own verdicts on a call (scripts/workerd-sandbox.ts, the
+ * The sandbox's own verdicts on a call (packages/sandbox, the
  * Loader's limits), by a phrase of theirs, each as a fixed text. A message
  * App code threw can hold the phrase too: then it is only ever told as
  * the fixed text, which holds nothing of a row.

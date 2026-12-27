@@ -3,7 +3,7 @@ import type { SandboxedEnv } from "../../src/sandbox/sandboxed.ts";
 import { capability, runInSession } from "../../src/sandbox/session.ts";
 
 // Isolates logging what they hold on the on-prem sandbox
-// (scripts/workerd-sandbox-console.test.ts): a stand-in core, with
+// (packages/sandbox/test/console.test.ts): a stand-in core, with
 // `SANDBOX_HOST` bound to the sandbox supervisor as on-prem binds it, runs
 // one isolate each way core runs one there: as a call (`callSandboxed`,
 // server functions, inspections, builds) and as a session that reaches

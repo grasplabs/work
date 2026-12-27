@@ -1,3 +1,4 @@
+import type { ChatUpdate } from "@grasp-os/shared/chat";
 import {
   chatFileMaxBytes,
   chatFilePath,
@@ -5,8 +6,8 @@ import {
   chatFilesPerQuestionMax,
   chatPictureMaxBytes,
   chatPictureMaxPixels,
-} from "@grasp-os/shared/chat";
-import type { ChatToolEvent, ChatUpdate } from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-files";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";

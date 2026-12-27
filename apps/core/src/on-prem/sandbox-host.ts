@@ -7,7 +7,7 @@
  * process, core's own timers included, until it ends. Nothing inside a
  * process can interrupt it. So on-prem, core doesn't load untrusted code
  * itself: it sends the isolate to this Worker, which a supervisor
- * (scripts/workerd-sandbox.ts) serves in a pool of workerd processes,
+ * (packages/sandbox) serves in a pool of workerd processes,
  * one call per process at a time (a process kept for one of core's own
  * programs, or for one App release, serving that program's or release's
  * calls alone), and kills the process whose call runs

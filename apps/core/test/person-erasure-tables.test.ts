@@ -2,7 +2,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import { chatsOf } from "../src/chat-source-keys.ts";
 import { erasureInventory } from "../src/person-erasure-inventory.ts";
 import {
@@ -341,20 +341,11 @@ const seeds: Record<string, (of: Seeding) => Row | Row[] | Promise<Row>> = {
     sequence: 1,
     source: tag,
   }),
-  capture_generations: ({ userId, tag }) => ({
+  forgotten_captures: ({ userId, tag }) => ({
     source_id: tag,
     person_id: userId,
     connection_id: tag,
-    generation: 1,
-    forgotten: 0,
     erasing: 0,
-    revision: 1,
-  }),
-  capture_consents: ({ userId, tag }) => ({
-    connection_id: tag,
-    revision: 1,
-    consent: "{}",
-    person_id: userId,
   }),
   agents: ({ userId, tag, now }) => ({
     id: tag,

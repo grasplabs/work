@@ -1,5 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatChannel } from "@grasp-os/shared/chat";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
@@ -18,7 +18,7 @@ import {
   ownMicrosoftNeed,
   takeKeptAsk,
 } from "./connect-own.ts";
-import type { ChannelMessage } from "./door.ts";
+import type { ChannelMessage } from "./door-steps.ts";
 import { inertView, turnHeldWrites } from "./held.ts";
 import { channelPoster, postLine } from "./poster.ts";
 import type { Conversation } from "./poster.ts";

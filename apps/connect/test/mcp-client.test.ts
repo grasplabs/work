@@ -11,7 +11,7 @@ import {
   McpError,
   mcpServer,
   modernMcpServer,
-} from "../src/mcp.ts";
+} from "../src/mcp/mcp.ts";
 
 // How connect's MCP client reads what a tool's result says of the call:
 // done, did nothing, or of unknown outcome, and when it stops sending;

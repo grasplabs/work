@@ -11,12 +11,12 @@ import {
 } from "@grasp-os/compiler/connector-check";
 import type { ConnectorToolsAnswer } from "@grasp-os/compiler/connector-check";
 import {
-  connectorCodeMaxLength,
   specSchemeSchema,
   specUrlSchema,
   toolReachSchema,
-} from "@grasp-os/shared/connect";
-import type { ToolReach } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-specs";
+import type { ToolReach } from "@grasp-os/shared/connector-specs";
+import { connectorCodeMaxLength } from "@grasp-os/shared/connectors";
 import { log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
