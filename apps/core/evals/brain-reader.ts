@@ -46,8 +46,8 @@ import {
 // checked through core's model gateway as production runs it, under two
 // arms. The baseline reads and checks with the organization's model; the
 // candidate reads with a cheaper one and checks with the same baseline
-// model. It measures what the background comparison (brain-background-
-// eval.ts) leaves out: that one scripts the read and compares checkers.
+// model. It measures what the background comparison (brain-background.ts)
+// leaves out: that one scripts the read and compares checkers.
 //
 // Production asks the organization's default model for both calls, so the
 // run sets the organization's model per call, as an admin would: the
