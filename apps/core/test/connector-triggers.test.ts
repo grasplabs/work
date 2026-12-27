@@ -462,7 +462,8 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     await connectorTrigger(other, othersWorkflow.id, shared, {
       resource: "mailbox-ann",
     });
-    // As connect records it, at its tenth failure in a row (event-polling.ts).
+    // As connect records it, at its tenth failure in a row
+    // (events/event-polling.ts).
     const stopped = createAuditEvent(
       {
         actor: { type: "system" },
@@ -556,7 +557,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       ),
     ]);
     // Nor does connect's record of a source the Brain reads at the same
-    // place (connect's event-sources.ts `sourceEntry`), a trigger
+    // place (connect's events/event-sources.ts `sourceEntry`), a trigger
     // listening there or not: that tells the connection's admins, as the
     // Brain's (brain-sync-health.test.ts).
     await noticeSources(env, [
@@ -621,7 +622,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     await connectorTrigger(other, othersWorkflow.id, shared, {
       resource: "mailbox-ann",
     });
-    // A poll's one audit event, as connect records it (event-polling.ts
+    // A poll's one audit event, as connect records it (events/event-polling.ts
     // `keepRead`): since when the source has been leaving records out.
     const poll = (droppingSince: number, kept = 0, source = "connect") =>
       createAuditEvent(

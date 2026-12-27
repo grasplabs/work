@@ -26,7 +26,7 @@ import {
 // libraries, as connect lists what the connected account can see, and
 // which of them are picked. Connect keeps the picks, refuses a read of any
 // other place, and audits every change and refusal it sees (apps/connect's
-// sync.ts); core lets only the company's admins ask, and records the
+// sync/sync.ts); core lets only the company's admins ask, and records the
 // refusal of anyone else, which connect never sees. Who may read what a
 // picked place brings is the connection's audience
 // (connection-audiences.ts), not the source's permissions (GRA-2207): so

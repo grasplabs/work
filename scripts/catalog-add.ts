@@ -57,7 +57,7 @@ import {
 import {
   logoDomainOf,
   publicDomainOf,
-} from "../apps/connect/src/logo-domain.ts";
+} from "../apps/connect/src/logos/logo-domain.ts";
 import { logoDevKey, lookUpLogos } from "./built-in-logos.ts";
 import type { FoundLogo } from "./built-in-logos.ts";
 import {

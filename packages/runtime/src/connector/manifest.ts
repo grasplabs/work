@@ -614,7 +614,7 @@ const eventCursorSchema = z
  * names (none of Grasp's events is without replay). `hasMore` asks to be
  * polled again at once, which connect does at its next sync.
  *
- * Beyond this schema, connect checks (its declared-events.ts) that each
+ * Beyond this schema, connect checks (its events/declared-events.ts) that each
  * event's `name` is the one it polled, and that a poll from a null cursor
  * answered no events, `hasMore` or `truncated` (no backfill). It looks an
  * event up by name with `Object.hasOwn`, never as a plain object's key.
@@ -740,7 +740,7 @@ const syncPageSchema = z
  * checkpoint can't be gone on from: the next poll is a listing from null.
  * The reader counts the restarts and backs off between them. A listing
  * whose page leads back to a checkpoint it already reached fails the
- * source, as the server can't tell (connect's sync-index.ts refuses such
+ * source, as the server can't tell (connect's sync/sync-index.ts refuses such
  * a page). So does a second `restart` before a page of changes was read
  * since the first, as the checkpoint a listing ends with may expire
  * before it is read; the reader then starts over only hourly until
@@ -1177,7 +1177,7 @@ const manifestShape = z
     // What the manifest can tell is refused here, whatever made it; that a
     // connector is the release's is connect's to say, which reads a sync
     // of Brain items only of the release's own connectors
-    // (declared-events.ts `declaredSyncOf`). A client's connector may
+    // (events/declared-events.ts `declaredSyncOf`). A client's connector may
     // declare no events at all (client-connectors.ts `rulesBroken`).
     "Only a release's connector carries Brain items, never one made from a URL"
   )
@@ -1194,7 +1194,7 @@ const manifestShape = z
     ({ name, catalog }) =>
       catalog === undefined || !urlConnectorIdSchema.safeParse(name).success,
     // One made from a URL is what core generates from what an admin typed,
-    // its name and its server alone (mcp-connectors.ts `addConnector`):
+    // its name and its server alone (mcp/mcp-connectors.ts `addConnector`):
     // the catalog lists it by its title. A group, categories or products,
     // which a routine is matched to, are a release's to say.
     "A connector made from a URL has no catalog entry of its own"
@@ -1693,8 +1693,8 @@ export const recordlessConnectors = (
  * connections' provider to compare with, so this can't refuse an MCP
  * connector taking that name there. No rule without a list of vendors'
  * names closes that, so it stays a release check. A client's connector is
- * named, and provided, by its own ID alone (connect's client-connectors.ts
- * `rulesBroken`), so it takes no other's name.
+ * named, and provided, by its own ID alone (connect's
+ * connectors/client-connectors.ts `rulesBroken`), so it takes no other's name.
  */
 export const shadowingConnectors = (
   manifests: readonly ConnectorManifest[]

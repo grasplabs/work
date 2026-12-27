@@ -12,21 +12,24 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { nativeConnector } from "../src/bundled-connectors.ts";
-import { eventServer } from "../src/connectors.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
+import { eventServer } from "../src/connectors/connectors.ts";
 import { connections, eventSources, syncPicks } from "../src/db/schema.ts";
 import type { SourceConsumer } from "../src/db/schema.ts";
-import { declaredSyncOf, declaredSyncTypes } from "../src/declared-events.ts";
+import {
+  declaredSyncOf,
+  declaredSyncTypes,
+} from "../src/events/declared-events.ts";
+import { requestBudget } from "../src/events/event-kinds.ts";
+import { McpError } from "../src/mcp/mcp.ts";
 import {
   commitTakenPage,
   eraseIndexOf,
   pageOfEvent,
   readSyncPage,
   syncPositionOf,
-} from "../src/declared-syncs.ts";
-import { requestBudget } from "../src/event-kinds.ts";
-import { McpError } from "../src/mcp.ts";
-import { recordHash, syncIndex } from "../src/sync-index.ts";
+} from "../src/sync/declared-syncs.ts";
+import { recordHash, syncIndex } from "../src/sync/sync-index.ts";
 import { someone, classesNow } from "./connect.ts";
 import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { fakeInternet } from "./internet.ts";
@@ -721,7 +724,7 @@ describe("a vendor's answer that something is gone", () => {
   });
 });
 
-// A sync of Brain items' content (declared-syncs.ts `readSyncContent`),
+// A sync of Brain items' content (sync/declared-syncs.ts `readSyncContent`),
 // read for core by ID: the sample CRM's notes of a pipeline. The ways it
 // can go wrong first: content read for a note the sync never listed, or
 // listed in another pipeline, or in one no longer synced; a read reaching

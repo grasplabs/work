@@ -99,114 +99,22 @@ import type {
 } from "@grasp-os/workerflow/clock";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
-import { checkAiProviderKey } from "./ai-key-check.ts";
-import {
-  aiProviderRoutes,
-  listAiProviderKeys,
-  removeAiProviderKey,
-  saveAiProviderKey,
-  updateAiProviderKey,
-} from "./ai-provider-keys.ts";
+import { modelFetch, modelSocket } from "./ai/model-transport.ts";
 import { ackAuditEvents, takeAuditEvents } from "./audit.ts";
 import {
   auditedHeldOutcome,
   callAction,
   confirmAction,
-} from "./audited-calls.ts";
-import {
-  brainSyncStates,
-  syncBrainDelta,
-  syncBrainSources,
-} from "./brain-sources.ts";
-import { catalog, catalogTools } from "./catalog.ts";
-import { channelSigningKeys } from "./channel-keys.ts";
-import { channelFetch } from "./channels.ts";
-import { sealChatSecret, sealedChatSecret } from "./chat-secrets.ts";
-import { requireClassRights } from "./class-rights.ts";
-import {
-  approveConnectorVersion,
-  proposeConnectorVersion,
-  withdrawConnectorVersion,
-} from "./client-connectors.ts";
-import { clock } from "./clock.ts";
-import {
-  connectionAccess,
-  connectionOwners,
-  personalAccounts,
-} from "./connections.ts";
-import { connectorAt } from "./connector-providers.ts";
-import { connectorAccounts, removeConnector } from "./connector-removal.ts";
-import {
-  setConnectorSuggested,
-  suggestedServers,
-} from "./connector-suggestions.ts";
-import {
-  actionShape,
-  connectionTools,
-  connectorContract,
-  connectorContracts,
-  nativeOperation,
-} from "./contracts.ts";
-import { readSyncContent, withholdSyncRecords } from "./declared-syncs.ts";
-import type { SyncContents } from "./declared-syncs.ts";
-import {
-  readDirectoryGroup,
-  searchDirectoryGroups,
-} from "./directory-groups.ts";
-import {
-  directoryConnections,
-  lookUpInDirectory,
-  readDeletedDirectoryUsers,
-  readDirectory,
-} from "./directory.ts";
-import {
-  placesConnections,
-  readPlaceFile,
-  readPlaceItems,
-  readPlaces,
-} from "./document-places.ts";
-import { connectionEvents, listensOn } from "./event-listening.ts";
-import {
-  ackBrainPages,
-  ackConnectorEvents,
-  takeBrainPages,
-  takeConnectorEvents,
-} from "./event-outbox.ts";
-import { syncEventSources } from "./event-polling.ts";
-import { hrConnections, readHr } from "./hr.ts";
-import { catalogLogo } from "./logos.ts";
-import {
-  addConnector,
-  checkServer,
-  connectorToolClasses,
-  connectorTools,
-  keepToolList,
-  offeredConnectorTools,
-} from "./mcp-connectors.ts";
-import { modelFetch, modelSocket } from "./model-transport.ts";
-import { npmAdvisories } from "./npm-advisories.ts";
-import { npmMetadata } from "./npm-metadata.ts";
-import {
-  abandonFlow,
-  flowReturn,
-  connectWithKey,
-  disconnect,
-  disconnectPersonal,
-  finishConnection,
-  finishInstall,
-  listConnections,
-  organizationConnections,
-  startConnection,
-} from "./oauth.ts";
-import { offeredActions } from "./offered-actions.ts";
-import { npmMalwareReports } from "./osv.ts";
+} from "./calls/audited-calls.ts";
+import { requireClassRights } from "./calls/class-rights.ts";
+import { offeredActions } from "./calls/offered-actions.ts";
 import {
   listAllUnknownOutcomes,
   listUnknownOutcomes,
   refuseResolution,
   resolveOutcome,
   unknownOutcomeFor,
-} from "./outcomes.ts";
+} from "./calls/outcomes.ts";
 import {
   dropForBinding,
   dropForEndedRuns,
@@ -220,20 +128,7 @@ import {
   pendingActionFor,
   refuseConfirmation,
   take,
-} from "./pending.ts";
-import { beginErasure, erasePersonal } from "./person-erasure.ts";
-import { probeBindings } from "./probe.ts";
-import { readReaderGroups } from "./reader-groups.ts";
-import { revocationsByHand } from "./revocations-by-hand.ts";
-import { findServer } from "./server-lookup.ts";
-import { signingKeys } from "./signing-keys.ts";
-import {
-  listPersonalConnections,
-  listSyncPlaces,
-  pickSyncPlaces,
-  syncPlaceChoices,
-} from "./sync.ts";
-import { microsoftTenantOf } from "./tenant-discovery.ts";
+} from "./calls/pending.ts";
 import {
   allowReadTools,
   blockConnectorTools,
@@ -243,18 +138,131 @@ import {
   toolChoicesFor,
   toolChoicesView,
   withdrawStartedReads,
-} from "./tool-choices.ts";
+} from "./calls/tool-choices.ts";
+import { clock } from "./clock.ts";
+import { catalog, catalogTools } from "./connectors/catalog.ts";
+import {
+  approveConnectorVersion,
+  proposeConnectorVersion,
+  withdrawConnectorVersion,
+} from "./connectors/client-connectors.ts";
+import {
+  connectionAccess,
+  connectionOwners,
+  personalAccounts,
+} from "./connectors/connections.ts";
+import {
+  connectorAccounts,
+  removeConnector,
+} from "./connectors/connector-removal.ts";
+import {
+  setConnectorSuggested,
+  suggestedServers,
+} from "./connectors/connector-suggestions.ts";
+import {
+  actionShape,
+  connectionTools,
+  connectorContract,
+  connectorContracts,
+  nativeOperation,
+} from "./connectors/contracts.ts";
+import { checkAiProviderKey } from "./credentials/ai-key-check.ts";
+import {
+  aiProviderRoutes,
+  listAiProviderKeys,
+  removeAiProviderKey,
+  saveAiProviderKey,
+  updateAiProviderKey,
+} from "./credentials/ai-provider-keys.ts";
+import { channelSigningKeys } from "./credentials/channel-keys.ts";
+import {
+  sealChatSecret,
+  sealedChatSecret,
+} from "./credentials/chat-secrets.ts";
+import {
+  abandonFlow,
+  flowReturn,
+  connectWithKey,
+  disconnect,
+  disconnectPersonal,
+  finishConnection,
+  finishInstall,
+  listConnections,
+  organizationConnections,
+  startConnection,
+} from "./credentials/oauth.ts";
+import { revocationsByHand } from "./credentials/revocations-by-hand.ts";
+import { signingKeys } from "./credentials/signing-keys.ts";
+import {
+  readDirectoryGroup,
+  searchDirectoryGroups,
+} from "./directory/directory-groups.ts";
+import {
+  directoryConnections,
+  lookUpInDirectory,
+  readDeletedDirectoryUsers,
+  readDirectory,
+} from "./directory/directory.ts";
+import {
+  placesConnections,
+  readPlaceFile,
+  readPlaceItems,
+  readPlaces,
+} from "./directory/document-places.ts";
+import { hrConnections, readHr } from "./directory/hr.ts";
+import { microsoftTenantOf } from "./directory/tenant-discovery.ts";
+import { beginErasure, erasePersonal } from "./erasure/person-erasure.ts";
+import { connectionEvents, listensOn } from "./events/event-listening.ts";
+import {
+  ackBrainPages,
+  ackConnectorEvents,
+  takeBrainPages,
+  takeConnectorEvents,
+} from "./events/event-outbox.ts";
+import { syncEventSources } from "./events/event-polling.ts";
+import { catalogLogo } from "./logos/logos.ts";
+import {
+  addConnector,
+  checkServer,
+  connectorToolClasses,
+  connectorTools,
+  keepToolList,
+  offeredConnectorTools,
+} from "./mcp/mcp-connectors.ts";
+import { findServer } from "./mcp/server-lookup.ts";
+import { connectorAt } from "./mcp/server-providers.ts";
+import { channelFetch } from "./network/channels.ts";
+import { webhookPost } from "./network/webhooks.ts";
+import { npmAdvisories } from "./packages/npm-advisories.ts";
+import { npmMetadata } from "./packages/npm-metadata.ts";
+import { npmMalwareReports } from "./packages/osv.ts";
+import { probeBindings } from "./probe.ts";
+import {
+  brainSyncStates,
+  syncBrainDelta,
+  syncBrainSources,
+} from "./sync/brain-sources.ts";
+import { readSyncContent, withholdSyncRecords } from "./sync/declared-syncs.ts";
+import type { SyncContents } from "./sync/declared-syncs.ts";
+import { readReaderGroups } from "./sync/reader-groups.ts";
+import {
+  listPersonalConnections,
+  listSyncPlaces,
+  pickSyncPlaces,
+  syncPlaceChoices,
+} from "./sync/sync.ts";
 import { webIcon } from "./web-search/icon.ts";
 import { openWebPage, searchWeb, webSearchPolicy } from "./web-search/index.ts";
-import { webhookPost } from "./webhooks.ts";
 
-// The egress handler of native connectors' isolates (src/connectors.ts).
-export { ConnectorEgress } from "./egress.ts";
-// The writes of each run of a connector that can write (src/call-writes.ts).
-export { CallWrites } from "./call-writes.ts";
+// The egress handler of native connectors' isolates
+// (src/connectors/connectors.ts).
+export { ConnectorEgress } from "./network/egress.ts";
+// The writes of each run of a connector that can write
+// (src/calls/call-writes.ts).
+export { CallWrites } from "./calls/call-writes.ts";
 
 export { Clock } from "./clock.ts";
-export { SyncIndex } from "./sync-index.ts";
+export { SyncIndex } from "./sync/sync-index.ts";
 
 /**
  * The connector layer. Every external call from agents, Apps and the
@@ -280,7 +288,7 @@ export default class Connect
   /**
    * Connect's health, and the one model request that can't go over RPC: a
    * realtime WebSocket core's gateway decided, to the provider's own URL
-   * with its grant (`modelSocket`, src/model-transport.ts).
+   * with its grant (`modelSocket`, src/ai/model-transport.ts).
    */
   override async fetch(request: Request): Promise<Response> {
     if (request.headers.has(aiGrantHeader)) {
@@ -346,7 +354,7 @@ export default class Connect
     await ackAuditEvents(this.env, appended, rejected);
   }
 
-  // Connector events (src/event-sources.ts). Core's clock sends who
+  // Connector events (src/events/event-sources.ts). Core's clock sends who
   // listens where, then takes the events read, delivers them to workflows,
   // and settles them.
 
@@ -362,7 +370,7 @@ export default class Connect
     await ackConnectorEvents(this.env, ack);
   }
 
-  // The Brain's sources (src/brain-sources.ts). Core's clock names the
+  // The Brain's sources (src/sync/brain-sources.ts). Core's clock names the
   // connections the Brain reads and the syncs it takes, then takes the pages read, applies them to
   // the Brain, and settles them; never a workflow's.
 
@@ -398,8 +406,8 @@ export default class Connect
     return await listensOn(this.env, connectionId, type, part);
   }
 
-  // Connecting accounts (src/oauth.ts). Core calls these for a signed-in
-  // person, whom it names; none of them returns a token.
+  // Connecting accounts (src/credentials/oauth.ts). Core calls these for a
+  // signed-in person, whom it names; none of them returns a token.
 
   async startConnection(
     request: StartConnection
@@ -550,7 +558,10 @@ export default class Connect
     return await disconnect(this.env, request);
   }
 
-  /** The revokes at a provider connect couldn't make (src/revocations-by-hand.ts). */
+  /**
+   * The revokes at a provider connect couldn't make
+   * (src/credentials/revocations-by-hand.ts).
+   */
   async revocationsByHand(
     request: RevocationsByHand
   ): Promise<RevocationByHand[]> {
@@ -581,10 +592,10 @@ export default class Connect
     return await flowReturn(this.env, request);
   }
 
-  // The npm registry: a package's metadata (src/npm-metadata.ts), its
-  // advisories (src/npm-advisories.ts) and malware reports (src/osv.ts),
-  // for core to resolve and review. Public data; nothing here is a
-  // client's.
+  // The npm registry: a package's metadata (src/packages/npm-metadata.ts), its
+  // advisories (src/packages/npm-advisories.ts) and malware reports
+  // (src/packages/osv.ts), for core to resolve and review. Public data; nothing
+  // here is a client's.
 
   // RPC exposes prototype methods only, so these can't be static.
   // oxlint-disable-next-line class-methods-use-this
@@ -602,8 +613,8 @@ export default class Connect
     return await npmMalwareReports(request);
   }
 
-  // A chat platform's signing keys (src/channel-keys.ts), for core to
-  // check that a request from the platform really comes from it. Public
+  // A chat platform's signing keys (src/credentials/channel-keys.ts), for core
+  // to check that a request from the platform really comes from it. Public
   // data; nothing here is a client's.
 
   // oxlint-disable-next-line class-methods-use-this
@@ -611,14 +622,15 @@ export default class Connect
     return await channelSigningKeys(platform);
   }
 
-  // The chat platforms (src/channels.ts): core's chat adapters send every
-  // request through here, and connect sends it on as the client's own bot.
+  // The chat platforms (src/network/channels.ts): core's chat adapters send
+  // every request through here, and connect sends it on as the client's own
+  // bot.
 
   async channelFetch(platform: unknown, request: unknown): Promise<Response> {
     return await channelFetch(this.env, platform, request);
   }
 
-  // A company's webhooks (src/webhooks.ts): core signs an App's event,
+  // A company's webhooks (src/network/webhooks.ts): core signs an App's event,
   // connect sends it to the URL, checked again.
 
   // An admin adds a connector by its MCP server's URL (GRA-1375): its
@@ -631,7 +643,7 @@ export default class Connect
   }
 
   // An app that isn't in the catalog, looked for by its website
-  // (src/server-lookup.ts): what is found is then added as any other.
+  // (src/mcp/server-lookup.ts): what is found is then added as any other.
   async findServer(request: unknown): Promise<ServerSearch> {
     return await findServer(this.env, request);
   }
@@ -641,7 +653,7 @@ export default class Connect
   }
 
   // And removes it again, with every connection to it
-  // (src/connector-removal.ts).
+  // (src/connectors/connector-removal.ts).
 
   async connectorAccounts(request: unknown): Promise<number> {
     return await connectorAccounts(this.env, request);
@@ -652,8 +664,8 @@ export default class Connect
   }
 
   // Or suggests it to Grasp's catalog, or withdraws that
-  // (src/connector-suggestions.ts): only then do its address and name
-  // reach Grasp's admin, through core's staff-only snapshot.
+  // (src/connectors/connector-suggestions.ts): only then do its address and
+  // name reach Grasp's admin, through core's staff-only snapshot.
 
   async setConnectorSuggested(request: unknown): Promise<SuggestionState> {
     return await setConnectorSuggested(this.env, request);
@@ -663,10 +675,10 @@ export default class Connect
     return await suggestedServers(this.env);
   }
 
-  // A client's connectors (src/client-connectors.ts, GRA-2455): versions
-  // core proposes from a draft, numbered here, each live only once an
+  // A client's connectors (src/connectors/client-connectors.ts, GRA-2455):
+  // versions core proposes from a draft, numbered here, each live only once an
   // admin approves it, and then run as a release's connector is
-  // (src/connector-lookup.ts).
+  // (src/connectors/connector-lookup.ts).
 
   async proposeConnectorVersion(
     request: unknown
@@ -687,9 +699,9 @@ export default class Connect
   }
 
   // AI providers: organization and personal keys, sealed here and never
-  // answered back (src/ai-provider-keys.ts), and every model request
-  // core's gateway decided, sent on with the credential its grant names
-  // (src/model-transport.ts).
+  // answered back (src/credentials/ai-provider-keys.ts), and every model
+  // request core's gateway decided, sent on with the credential its grant names
+  // (src/ai/model-transport.ts).
 
   async checkAiProviderKey(
     scope: unknown,
@@ -762,7 +774,7 @@ export default class Connect
     );
   }
 
-  // The catalog (src/catalog.ts): what can be connected.
+  // The catalog (src/connectors/catalog.ts): what can be connected.
 
   async catalog(request?: unknown): Promise<Catalog> {
     return await catalog(this.env, request);
@@ -776,8 +788,8 @@ export default class Connect
     return await catalogLogo(this.env, request);
   }
 
-  // The directory (src/directory.ts): for the onboarding, and to know the
-  // people writing to Stephen on a chat platform, in core, only.
+  // The directory (src/directory/directory.ts): for the onboarding, and to know
+  // the people writing to Stephen on a chat platform, in core, only.
 
   async directoryConnections(): Promise<DirectoryConnection[]> {
     return await directoryConnections(this.env);
@@ -797,16 +809,16 @@ export default class Connect
     return await lookUpInDirectory(this.env, request);
   }
 
-  // The Entra tenant a domain belongs to (src/tenant-discovery.ts), for the
-  // onboarding to connect another Microsoft account, in core, only. RPC
+  // The Entra tenant a domain belongs to (src/directory/tenant-discovery.ts),
+  // for the onboarding to connect another Microsoft account, in core, only. RPC
   // exposes prototype methods only, so this can't be static.
   // oxlint-disable-next-line class-methods-use-this
   async microsoftTenant(domain: unknown): Promise<string> {
     return await microsoftTenantOf(domain);
   }
 
-  // The directory's groups (src/directory-groups.ts): for an admin to map
-  // one to a team, and for the daily read to place its members.
+  // The directory's groups (src/directory/directory-groups.ts): for an admin to
+  // map one to a team, and for the daily read to place its members.
 
   async searchDirectoryGroups(request: unknown): Promise<DirectoryGroupSearch> {
     return await searchDirectoryGroups(this.env, request);
@@ -816,7 +828,7 @@ export default class Connect
     return await readDirectoryGroup(this.env, request);
   }
 
-  // The HR platform (src/hr.ts): for the onboarding, in core, only.
+  // The HR platform (src/directory/hr.ts): for the onboarding, in core, only.
 
   async hrConnections(): Promise<HrConnection[]> {
     return await hrConnections(this.env);
@@ -826,7 +838,7 @@ export default class Connect
     return await readHr(this.env, request);
   }
 
-  // Where the documents live (src/document-places.ts): for the
+  // Where the documents live (src/directory/document-places.ts): for the
   // onboarding, in core, only.
 
   async placesConnections(): Promise<PlacesConnection[]> {
@@ -885,7 +897,7 @@ export default class Connect
     return await pickSyncPlaces(this.env, request);
   }
 
-  // Generated connector contracts (src/contracts.ts): what an App's
+  // Generated connector contracts (src/connectors/contracts.ts): what an App's
   // connector resource is bound to and checked against.
 
   async connectorContract(request: unknown): Promise<ConnectorContract> {
@@ -906,7 +918,7 @@ export default class Connect
     });
   }
 
-  /** What a workflow's builder may pick from (src/offered-actions.ts). */
+  /** What a workflow's builder may pick from (src/calls/offered-actions.ts). */
   async offeredActions(person: ConnectionPerson): Promise<OfferedAction[]> {
     return await offeredActions(this.env, person, (work) => {
       this.ctx.waitUntil(work);
@@ -933,7 +945,7 @@ export default class Connect
     return nativeOperation(request);
   }
 
-  // Held actions (src/pending.ts). Core names the person from their
+  // Held actions (src/calls/pending.ts). Core names the person from their
   // session; only they see and decide what waits for them.
 
   async listPendingActions(
@@ -975,8 +987,8 @@ export default class Connect
     await dropStaleBinding(this.env, request);
   }
 
-  // Calls of unknown outcome (src/outcomes.ts). Core names the person from
-  // their session; only they see and resolve what acted for them. An
+  // Calls of unknown outcome (src/calls/outcomes.ts). Core names the person
+  // from their session; only they see and resolve what acted for them. An
   // organization's own admins list everyone's, without what was sent.
 
   async listUnknownOutcomes(

@@ -777,7 +777,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       throw connectionErrors.create("connection.host_invalid");
     }
     // The classes on for anyone: which of a new suite connection's
-    // reads it starts allowed (connect's tool-choices.ts), taken back for
+    // reads it starts allowed (connect's calls/tool-choices.ts), taken back for
     // a class that changed meanwhile.
     const before = await readToolClasses(this.#env);
     const classes = classesOnIn(before);
@@ -905,8 +905,8 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    * Removes a connector made from a URL, with every account connected
    * through it, as the signed-in person: connect checks the role and the
    * kind, disconnects each account and audits it
-   * (connect's src/connector-removal.ts). What core keeps by the connector
-   * or its connections follows from connect's record of it
+   * (connect's src/connectors/connector-removal.ts). What core keeps by the
+   * connector or its connections follows from connect's record of it
    * (audit-drains.ts), but that its shared connections' records in the
    * Brain are closed before this answers, as at a disconnect
    * (`closeOnDisconnect`): every one connect names, also for a connector it
@@ -933,7 +933,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    * that, as the signed-in person (GRA-2641): the role first, then that
    * Grasp's admin can read this deployment at all, both refused and
    * audited here; connect checks the role again, then the connector, and
-   * audits what changed (connect's src/connector-suggestions.ts).
+   * audits what changed (connect's src/connectors/connector-suggestions.ts).
    */
   async setSuggested(
     connector: unknown,
@@ -1003,7 +1003,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
 
   /**
    * The MCP server of the app whose website is `website`, looked for by the
-   * signed-in person (connect's src/server-lookup.ts): connect checks the
+   * signed-in person (connect's src/mcp/server-lookup.ts): connect checks the
    * role again, looks, keeps nothing and audits it; what core refuses
    * first, it audits itself, with nothing typed that may be a secret
    * (`recordedHostOf`).
@@ -1522,7 +1522,7 @@ const redirect = (to: URL): Response =>
 /**
  * The deployment's client metadata document (MCP 2026-07-28), where an
  * MCP server's authorization server reads who connect is when connect
- * signs in there without registering (connect's mcp-discovery.ts): a
+ * signs in there without registering (connect's mcp/mcp-discovery.ts): a
  * public client that returns to this origin's callback alone. Public, as
  * the specification has it: it names no secret.
  */
@@ -1789,7 +1789,7 @@ export const isCatalogLogoPath = (pathname: string): boolean =>
  * signed in whose catalog lists the entry (`catalogListing`, the one rule
  * for whatever names an entry to a person): connect fetched it from the
  * entry's provider and checked that it is an image of the type it is sent
- * as (connect's logos.ts). An entry an admin hid is, to everyone else, as
+ * as (connect's logos/logos.ts). An entry an admin hid is, to everyone else, as
  * one there isn't: 404, and connect is not asked, so no one learns of a
  * hidden connector, or makes connect look its logo up, by its ID. Every
  * answer on this path runs no script, even an SVG opened on its own, and

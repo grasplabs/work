@@ -2886,7 +2886,7 @@ const completeSyncErasures = async (
 
 // The Brain's pages of connectors' declared syncs of Brain items
 // (GRA-2311): connect reads them, a page a poll, at the places its rules
-// let it on the connections core names (connect's brain-sources.ts
+// let it on the connections core names (connect's sync/brain-sources.ts
 // `syncBrainSources`), and keeps each in the Brain's own lane of its
 // outbox; core takes them (`takeBrainPages`), reads the content of what
 // they name by ID (connect's `readSyncContent`, which serves only what a
@@ -2934,7 +2934,7 @@ const completeSyncErasures = async (
 //   `closed`).
 // - A person's own sync read at a place, which could be another's (a
 //   calendar shared with them): it reads their connection whole, at no
-//   place, as connect allows alone (its brain-places.ts); a page of
+//   place, as connect allows alone (its sync/brain-places.ts); a page of
 //   theirs at any place is refused all the same (`addBrainSource`). Only
 //   a sync whose places their own account lists (`listed`: a mailbox's
 //   folders) is read at a place, one connect's last whole listing of
@@ -2945,10 +2945,10 @@ const completeSyncErasures = async (
 // - A shared connection's account read as a whole (the mailbox of the
 //   person who connected it for the company): a shared connection is read
 //   only at a place an admin picked; a page of it at no place is refused
-//   (`addBrainSource`), as connect never reads one (its brain-places.ts).
+//   (`addBrainSource`), as connect never reads one (its sync/brain-places.ts).
 // - Workflows and Apps: they read the Brain as no person, so never a
 //   person's own store (brain/code-recall.ts); connect never hands a workflow a
-//   page of the Brain's (its event-sources.ts `laneOf`).
+//   page of the Brain's (its events/event-sources.ts `laneOf`).
 // - A page of a sync core doesn't take (left in the outbox by a stop that
 //   failed): rejected before a place is added for it or any content read.
 // - A reader wider than the source allows: a place picked on a shared

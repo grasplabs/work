@@ -2,10 +2,13 @@ import { installStatePrefix } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { graspClientOf } from "../src/connector-providers.ts";
-import { installationsDeadlineMs, isInstalled } from "../src/installations.ts";
-import { finishConnection, startConnection } from "../src/oauth.ts";
-import { appClient } from "../src/providers.ts";
+import {
+  installationsDeadlineMs,
+  isInstalled,
+} from "../src/credentials/installations.ts";
+import { finishConnection, startConnection } from "../src/credentials/oauth.ts";
+import { appClient } from "../src/credentials/providers.ts";
+import { graspClientOf } from "../src/mcp/server-providers.ts";
 import { auditEvents, classesNow, outcome, someone } from "./connect.ts";
 import { sampleNotesOrigin } from "./fixtures/sample-mcp-grasp-connector.ts";
 import { sampleWikiOrigin } from "./fixtures/sample-mcp-grasp-unrevoked-connector.ts";
@@ -14,15 +17,15 @@ import type { LinearMcpFake } from "./linear-mcp-fake.ts";
 import { dns, mcpInternet, sent, servers } from "./mcp-connectors-harness.ts";
 import { appClients } from "./provider-config.ts";
 
-// Installing Grasp's app at a vendor as part of connecting (installations.ts,
-// oauth.ts `installLeg` and `finishInstall`): a built-in signed in to with
-// Grasp's own app whose manifest says where the vendor counts the app's
-// installations a person can reach (`mcp.installations`). Right after
-// the sign-in, connect counts them with the new token; where there are
-// none and the deployment's store names the app's install page, the
-// person goes there and comes back through the relay with a state of
-// connect's, and connect counts again. Sample notes is the built-in, its
-// server connect's faithful fake with a count added. The threat model
+// Installing Grasp's app at a vendor as part of connecting
+// (credentials/installations.ts, credentials/oauth.ts `installLeg` and
+// `finishInstall`): a built-in signed in to with Grasp's own app whose manifest
+// says where the vendor counts the app's installations a person can reach
+// (`mcp.installations`). Right after the sign-in, connect counts them with the
+// new token; where there are none and the deployment's store names the app's
+// install page, the person goes there and comes back through the relay with a
+// state of connect's, and connect counts again. Sample notes is the built-in,
+// its server connect's faithful fake with a count added. The threat model
 // comes first; each case is a way it could fail, or be made to:
 //
 // IN1  A forged return: someone opens the way back with values of their
@@ -49,9 +52,9 @@ import { appClients } from "./provider-config.ts";
 //      count.
 // IN5  A connector that isn't the release's declaring a count: a URL-made
 //      one can't (the manifest refuses it), nor one the company built
-//      (which serves no MCP server: client-connectors.ts). What is counted
-//      is read from the release's entry, never a row, so no admin's server
-//      receives a token for a count.
+//      (which serves no MCP server: connectors/client-connectors.ts). What is
+//      counted is read from the release's entry, never a row, so no admin's
+//      server receives a token for a count.
 // IN6  The install page from anywhere but the deployment's store, or a
 //      store address that leads elsewhere: the address is the store's
 //      `install` for Grasp's app, with connect's state alone added, and

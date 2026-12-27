@@ -96,7 +96,7 @@ export const connectCallSchema = z.strictObject({
    * those the chat's person typed in the chat, as core finds them: on a
    * call of a chat's agent whose input names any, empty when they typed
    * none. Connect holds a read of a remote server that names any other for
-   * the person, as a visit (call.ts `visitsOf`).
+   * the person, as a visit (calls/call.ts `visitsOf`).
    */
   typedAddresses: z.array(z.string().min(1)).optional(),
 });
@@ -220,7 +220,7 @@ export type ConnectionPerson = z.infer<typeof connectionPersonSchema>;
 
 /**
  * A connector made from an MCP server's URL (connect's
- * src/mcp-connectors.ts): `mcp_` and 32 random hex digits, which core
+ * src/mcp/mcp-connectors.ts): `mcp_` and 32 random hex digits, which core
  * makes as it generates the connector's source, and which that source
  * names it by. Never a release connector's name, which takes no
  * underscore.
@@ -643,7 +643,7 @@ export const connectionToolChoicesRequestSchema = z.strictObject({
  * allows as Read in one go (`ConnectApi.allowReadTools`), but those core
  * leaves out (`except`): a suite's tools whose class is off for everyone,
  * of a suite's own fixed list. Connect finds the rest itself. A new native
- * connection starts with these allowed already (connect's oauth.ts
+ * connection starts with these allowed already (connect's credentials/oauth.ts
  * `storeConnection`); this is for a connector's, and for reads listed or
  * turned on since.
  */
@@ -876,8 +876,8 @@ export const startConnectionSchema = z.strictObject({
   /**
    * The classes the company turned on for anyone (core's tool-classes.ts):
    * a suite asks its provider only for their rights (connect's
-   * provider-rights.ts). Absent from a core that predates them, which
-   * gets the rights of the classes on by default.
+   * credentials/provider-rights.ts). Absent from a core that predates them,
+   * which gets the rights of the classes on by default.
    */
   classes: z
     .array(companyToolClassSchema)
@@ -906,7 +906,7 @@ export type StartConnection = z.input<typeof startConnectionSchema>;
 
 /**
  * What a suite's consent asks for now (core's tool-classes.ts), whose
- * rights its grant must hold (connect's provider-rights.ts).
+ * rights its grant must hold (connect's credentials/provider-rights.ts).
  */
 export const consentAskedSchema = z.strictObject({
   /** The classes the company has on for anyone. */
@@ -934,7 +934,7 @@ export const finishConnectionSchema = z.strictObject({
   iss: z.string().min(1).max(2048).optional(),
   /**
    * What a consent asks for now, as it comes back: a suite's grant must
-   * hold its rights, or nothing is connected (connect's oauth.ts).
+   * hold its rights, or nothing is connected (connect's credentials/oauth.ts).
    */
   ...consentAskedSchema.shape,
 });
@@ -1123,8 +1123,8 @@ export type ConnectWithKey = z.input<typeof connectWithKeySchema>;
 /**
  * A connection a flow or a key made or mended: its ID, and whether
  * connecting stored it new with Reads it starts allowed (connect's
- * oauth.ts `storeConnection`), which core takes back for a class that
- * changed meanwhile (`ConnectApi.withdrawStartedReads`). Never for one
+ * credentials/oauth.ts `storeConnection`), which core takes back for a class
+ * that changed meanwhile (`ConnectApi.withdrawStartedReads`). Never for one
  * signed in to again, reconnected, renewed in place or given a new key.
  */
 export interface Connected {
@@ -1387,7 +1387,7 @@ export interface PersonalAccount {
   /**
    * The groups the account is in at the provider, nested ones included,
    * as the last whole read with its own token said (connect's
-   * reader-groups.ts); none until one was. Each by the ID a reader list
+   * sync/reader-groups.ts); none until one was. Each by the ID a reader list
    * names it by: an Entra object ID, a Google group's address.
    */
   groups: string[];
@@ -2285,7 +2285,8 @@ const inOwnMailbox: Readonly<Record<CompanyToolClass, CompanyToolClass>> = {
  * `mail`), null for one that takes no mailbox, undefined for a tool that
  * isn't a mail tool. Only for a release's connectors: a client's new
  * version may not declare `mail`, and one approved before that has no
- * class lowered by it (connect's client-connectors.ts, tool-choices.ts).
+ * class lowered by it (connect's connectors/client-connectors.ts,
+ * calls/tool-choices.ts).
  */
 export const mailboxOf = (declared: {
   mail?: unknown;
@@ -2298,7 +2299,7 @@ export const mailboxOf = (declared: {
  * a mail tool's whose resource is its mailbox (`mailbox`, `mailboxOf`)
  * counts as in its person's own mailbox. Core checks a chat's call against
  * it (tool-classes.ts `checkedClassOf`), and connect decides by it whether
- * connecting starts the tool allowed (tool-choices.ts). The mailbox a call
+ * connecting starts the tool allowed (its calls/tool-choices.ts). The mailbox a call
  * reaches is checked in connect, which knows it: its own, or one the
  * company pointed the agent at.
  */
@@ -3206,7 +3207,7 @@ const brainSyncProgressSchema = z.strictObject({
  * disconnect), and the release syncs of Brain items it takes, each by its
  * type (`<connector>/<sync>`), the syncs it can apply. Connect reads only
  * those syncs on those connections, each only where its own rules let it
- * (its brain-sources.ts): a sync core no longer names stops as one the release
+ * (its sync/brain-sources.ts): a sync core no longer names stops as one the release
  * no longer declares as the Brain's does. And the places core dropped and
  * hasn't erased yet (`dropped`): connect reads none of them at this call,
  * picked again or not, and stops its source there, its index erased, so
@@ -3450,7 +3451,7 @@ export type ConnectorEventsAck = z.input<typeof connectorEventsAckSchema>;
 /**
  * The chat platforms connect sends to as a client's own bot
  * (`ChannelApi.channelFetch`). Each is added with its hosts and its
- * credential in connect's src/channels.ts when it is switched on.
+ * credential in connect's src/network/channels.ts when it is switched on.
  */
 export const channelPlatformSchema = z.enum(["teams", "slack"]);
 export type ChannelPlatform = z.infer<typeof channelPlatformSchema>;
@@ -3509,7 +3510,10 @@ export interface ChannelApi {
   ) => Promise<Response>;
 }
 
-/** Sending an App's events to a company's webhooks (connect's webhooks.ts). */
+/**
+ * Sending an App's events to a company's webhooks (connect's
+ * network/webhooks.ts).
+ */
 export interface WebhookApi {
   /**
    * POSTs one delivery core signed (`WebhookPost`) to its URL, checked
@@ -3784,7 +3788,7 @@ export interface ConnectApi
   /**
    * Reads, with each person's own token, the groups of the personal suite
    * connections whose token was minted since their last read, or whose
-   * read is under way (connect's reader-groups.ts), sending at most
+   * read is under way (connect's sync/reader-groups.ts), sending at most
    * `requests` requests to the providers and starting no turn once it made
    * `queries` D1 queries: core's clock asks every minute, with its shares
    * of the platform's limits. Nothing of the connections `paused` people
@@ -4192,8 +4196,8 @@ export const connectionErrors = defineErrorFamily({
     "Your company doesn't offer this connection. An admin can offer it.",
   /**
    * The consent granted less than the connection needs (connect's
-   * oauth.ts): for Microsoft 365, Google Workspace and a connector whose
-   * sign-in lists its rights by class, less than the classes on as the
+   * credentials/oauth.ts): for Microsoft 365, Google Workspace and a connector
+   * whose sign-in lists its rights by class, less than the classes on as the
    * consent came back need. Also a consent stored while a class was turned
    * on, which then waits to be given again (core's connections.ts), and a
    * connection already there, which stays as it was. Mostly a right left

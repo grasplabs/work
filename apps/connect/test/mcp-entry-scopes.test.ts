@@ -5,7 +5,7 @@ import {
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { finishConnection, startConnection } from "../src/oauth.ts";
+import { finishConnection, startConnection } from "../src/credentials/oauth.ts";
 import {
   auditEvents,
   callAs,
@@ -34,7 +34,7 @@ import { racingRead } from "./racing-db.ts";
 
 // A built-in whose catalog entry names the scopes its server's sign-in
 // asks for (`defineConnector`'s `mcp.scopes`): connect asks for exactly
-// those of them the server offers (connector-providers.ts `askedScopes`),
+// those of them the server offers (mcp/server-providers.ts `askedScopes`),
 // worked out from the running release's entry on each read, never kept.
 // Threat model: who could try to get a token granted a scope the entry
 // doesn't list, and what none of them may achieve.

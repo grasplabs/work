@@ -5,7 +5,8 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { keptChange } from "../src/changes.ts";
+import { idempotencyStore } from "../src/calls/idempotency.ts";
+import { keptChange } from "../src/calls/recorded-changes.ts";
 import {
   callChanges,
   connections,
@@ -15,7 +16,6 @@ import {
   eventSources,
   idempotentCalls,
 } from "../src/db/schema.ts";
-import { idempotencyStore } from "../src/idempotency.ts";
 import { connectApp, fakeApps, startApp } from "./app-provider.ts";
 import {
   auditEvents,

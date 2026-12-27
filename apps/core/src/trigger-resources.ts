@@ -374,8 +374,8 @@ const requireUsableConnection = async (
 /**
  * Whether a trigger naming `part` of its connection (null: the whole of
  * it) fits an event taking one as `resource` says, as connect listens
- * (`mayListen` in connect's event-listening.ts): a part exactly where the event
- * takes one.
+ * (`mayListen` in connect's events/event-listening.ts): a part exactly where
+ * the event takes one.
  */
 const fitsPart = (
   resource: ConnectionEvent["resource"],

@@ -64,7 +64,7 @@ const securityPaths: readonly RegExp[] = [
   // they reach, which App an address is, what only one person may read, and
   // which servers and company networks connect may reach.
   /^apps\/core\/src\/(?:function-host|page-frame|app-hosts|frame-codes|private-reads)\.ts$/u,
-  /^apps\/connect\/src\/(?:mcp-discovery|company-network)\.ts$/u,
+  /^apps\/connect\/src\/(?:mcp\/mcp-discovery|network\/company-network)\.ts$/u,
   /^\.secretlintrc\.json$/u,
   // What's installed, and what may run while installing (`allowBuilds`).
   /^(?:pnpm-workspace\.yaml|pnpm-lock\.yaml|\.npmrc)$/u,

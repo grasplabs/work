@@ -7,8 +7,8 @@ import { identifierSchema } from "./ids.ts";
 // The AI providers an organization can reach its models through, one list
 // for core and connect. Core's model gateway decides, meters and audits
 // every call (apps/core/src/models.ts); connect holds the credentials
-// (apps/connect/src/ai-provider-keys.ts) and makes the provider's HTTP
-// call (apps/connect/src/model-transport.ts). Keys belong to a person
+// (apps/connect/src/credentials/ai-provider-keys.ts) and makes the provider's
+// HTTP call (apps/connect/src/ai/model-transport.ts). Keys belong to a person
 // or organization (sealed in connect), or to Grasp for platform features
 // (connect Worker secrets, named here).
 //

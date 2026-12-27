@@ -22,10 +22,10 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { declaredSyncTypes } from "../src/declared-events.ts";
-import { maxDeliveryAttempts, outboxMax } from "../src/event-outbox.ts";
-import { pollIntervalMs, syncTimeMs } from "../src/event-polling.ts";
-import { recordHash, syncIndex } from "../src/sync-index.ts";
+import { declaredSyncTypes } from "../src/events/declared-events.ts";
+import { maxDeliveryAttempts, outboxMax } from "../src/events/event-outbox.ts";
+import { pollIntervalMs, syncTimeMs } from "../src/events/event-polling.ts";
+import { recordHash, syncIndex } from "../src/sync/sync-index.ts";
 import {
   addConnection,
   auditEvents,
@@ -41,8 +41,8 @@ import {
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
-// The Brain's sources (brain-sources.ts `syncBrainSources`,
-// event-outbox.ts `takeBrainPages`, `ackBrainPages`), through connect's
+// The Brain's sources (sync/brain-sources.ts `syncBrainSources`,
+// events/event-outbox.ts `takeBrainPages`, `ackBrainPages`), through connect's
 // public path as core's clock will drive it, the app faked at the
 // network's edge. The ways it can go wrong come first:
 //
@@ -2131,7 +2131,8 @@ describe("the Brain's sources", () => {
     const read = Date.now();
     await readBefore("workflows", listed, notesPages, []);
     await exports.default.disconnect({ person: owner, connectionId: gone });
-    // Marked as tokens.ts `markDead` marks it; then read on as before.
+    // Marked as credentials/tokens.ts `markDead` marks it; then read on as
+    // before.
     await env.DB.prepare(
       "UPDATE connections SET status = 'needs_reauth', updated_at = ? WHERE id = ?"
     )

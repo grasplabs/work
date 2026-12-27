@@ -7,11 +7,11 @@ import {
   erasureInventory,
   noPerson,
   reviewedPersonColumns,
-} from "../src/person-erasure-inventory.ts";
+} from "../src/erasure/person-erasure-inventory.ts";
 
 // What erasing a person does to every place connect keeps data, about them
 // or not (GRA-903, GRA-1189): each table is classified in
-// person-erasure-inventory.ts. A new one, or one gone, fails here.
+// erasure/person-erasure-inventory.ts. A new one, or one gone, fails here.
 
 /** Not a schema: Drizzle Kit's config and its generated migrations. */
 const notSchema = (file: string): boolean =>
