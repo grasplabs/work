@@ -62,7 +62,6 @@ import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { peopleAlias } from "@grasp-os/shared/notifications";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
-import { mintRecordId } from "@grasp-os/shared/record-ids";
 import { runFileErrors } from "@grasp-os/shared/run-files";
 import {
   readRequestSchema,
@@ -108,6 +107,7 @@ import type { WorkflowEventSends } from "../../workflows/event-sends.ts";
 import type { PeopleNotifications } from "../notifications.ts";
 import { answerPeople } from "../people.ts";
 import type { PeopleAccess } from "../people.ts";
+import { mintRecordId } from "../record-ids.ts";
 import {
   PackageFilesUnreadError,
   PackageTextsBusyError,
