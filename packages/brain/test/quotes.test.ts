@@ -626,7 +626,7 @@ describe("what the store keeps of it", () => {
     const second = await version(source, "Paid in cash.", group);
     const out = await endOf(entity, memory, reader);
     // A rebuild to other rules than the store's, as a release with new
-    // rules starts one: its first batch (words.ts `reindexWords`), alone.
+    // rules starts one: its first batch (word-index.ts `reindexWords`), alone.
     await runInDurableObject(shared(), (_instance, state) => {
       state.storage.sql.exec(
         "UPDATE word_index SET version = 0, target = 0, cursor = 0, memory_cursor = 0 WHERE id = 1"

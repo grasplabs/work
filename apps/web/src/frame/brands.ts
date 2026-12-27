@@ -2,7 +2,7 @@
 // for the whole app: Grasp's own connectors (`brands`: core serves no logo
 // for them, their `CatalogEntry.logo` is null) and the makers of the models a question names that #2503
 // marks, Anthropic and OpenAI (`makerMarks`: the model selector in the box
-// to ask in, chat/composer.tsx), and the browsers, AI providers and chat
+// to ask in, chat/model-picker.tsx), and the browsers, AI providers and chat
 // apps Settings marks (each exported on its own, picked there by id). Each
 // is picked only by an id that is exactly its own: a connector's, or the first part of a model's ID, its
 // AI provider's (`anthropic/…`). Any other maker has no mark on the

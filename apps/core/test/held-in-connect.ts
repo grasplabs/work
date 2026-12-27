@@ -4,7 +4,7 @@ import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
 import { expect } from "vite-plus/test";
 
-import { personOf } from "../src/connections.ts";
+import { personOf } from "../src/connection-person.ts";
 import { decidedNotes, decidedTurnEnded, waitingStep } from "./agent-chat.ts";
 import type { chatOf } from "./agent-chat.ts";
 import type { signedInApi } from "./sign-in.ts";

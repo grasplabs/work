@@ -5,7 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
 import { pendingBindingsOf } from "../src/binding-requests.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { personOf } from "../src/connections.ts";
+import { personOf } from "../src/connection-person.ts";
 import {
   listPermissions,
   grantPermission,
@@ -177,7 +177,7 @@ describe("connector calls", () => {
     });
   });
 
-  it("refuses a legacy run that froze a connector approval from another version", async () => {
+  it("refuses a call whose connector approval is of another version than its run's", async () => {
     const admin = await person("admin");
     const {
       workflow: { id },
@@ -189,8 +189,8 @@ describe("connector calls", () => {
     });
     const runId = await started(admin, id, serving);
     await sleeping(runId, "hold:task");
-    // Before version binding a receipt could reference an active approval
-    // of another version. Only the execution check can stop this call.
+    // Nothing writes such an approval, and no run starts on one: only the
+    // call's own check is left to stop it.
     await env.DB.prepare(
       "UPDATE binding_approvals SET reviewed_version = 2 WHERE id = ?"
     )

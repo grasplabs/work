@@ -17,15 +17,14 @@ import type {
   Speaker,
 } from "@grasp-os/brain/contract";
 import { errorName, log } from "@grasp-os/shared/log";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { memberRole } from "../auth/identity.ts";
-import { owedForgetsOf } from "../capture-generations.ts";
 import { chatTurnOf } from "../chat-source-keys.ts";
 import { connectionAccessOf } from "../connection-owners.ts";
-import { skillDeletions } from "../db/core/schema.ts";
+import { forgottenCaptures, skillDeletions } from "../db/core/schema.ts";
 import { workspace } from "../durable-objects.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { refusedOr } from "../refused.ts";
@@ -89,6 +88,33 @@ const readableCapturesOf = async (
       )
       .map(({ id }) => id)
   );
+};
+
+/**
+ * Of `person`'s captures through `connections`, the keys whose forgetting
+ * is recorded and whose erasure is still owed (capture-forgetting.ts):
+ * withheld from every read of their own store until it is done. Only those
+ * rows, by an index that holds them alone.
+ */
+const owedForgetsOf = async (
+  env: Pick<Env, "DB">,
+  person: string,
+  connections: readonly string[]
+): Promise<string[]> => {
+  if (connections.length === 0) {
+    return [];
+  }
+  const rows = await drizzle(env.DB)
+    .select({ id: forgottenCaptures.sourceId })
+    .from(forgottenCaptures)
+    .where(
+      and(
+        sql`${forgottenCaptures.erasing} = 1`,
+        eq(forgottenCaptures.personId, person),
+        sql`${forgottenCaptures.connectionId} IN (SELECT value FROM json_each(${JSON.stringify(connections)}))`
+      )
+    );
+  return rows.map(({ id }) => id);
 };
 
 // A forget recorded before its erasure (capture-forgetting.ts): its key

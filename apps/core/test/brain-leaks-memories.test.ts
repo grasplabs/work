@@ -500,7 +500,7 @@ describe(
                   "instructions instructionFilesFor",
                   "store readCurrent",
                   "store currentVersionRefs",
-                  "store recall",
+                  "store find",
                 ].includes(name)
               ),
             }

@@ -23,13 +23,12 @@ import {
   removeSource,
 } from "../src/brain/index.ts";
 import type { SourceReaders } from "../src/brain/index.ts";
-import { companyDayOf } from "../src/company-day.ts";
+import { companyDayOf, daysAround } from "../src/company-day.ts";
 import { workspace } from "../src/durable-objects.ts";
 import {
   autoRefreshHomeBrief,
   drainDueHomeBriefs,
 } from "../src/home-auto-refresh.ts";
-import { daysAround } from "../src/home-brief.ts";
 import { latestOf } from "../src/home-calls.ts";
 import { prepareCards } from "../src/home-drafts.ts";
 import { triageTextMax } from "../src/home-mail-text.ts";

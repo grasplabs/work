@@ -36,10 +36,10 @@ import { dropOwnAgentsOf } from "./agent-builder.ts";
 import { dropAgentWakesFor } from "./agent-wakes.ts";
 import { auditLog } from "./audit-log.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { isRemoved, removedSql, removedUser } from "./auth/auth.ts";
 import { directoryProviderId } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
 import { isStaffUser } from "./auth/identity.ts";
+import { isRemoved, removedSql, removedUser } from "./auth/membership-sql.ts";
 import { eraseGapAnswerer } from "./brain/gaps.ts";
 import {
   erasePerson as eraseFromBrain,
@@ -77,6 +77,7 @@ import {
   signInAddresses,
   stephenRequestCards,
   stephenRequests,
+  forgottenCaptures,
   skillDecisions,
   skillDeletions,
   skillShares,
@@ -89,8 +90,6 @@ import {
   brainSyncPicks,
   brainSyncSequences,
   brainSyncSources,
-  captureConsents,
-  captureGenerations,
   runChatSources,
   runStateWriters,
   verifications,
@@ -795,12 +794,12 @@ const connect: ErasureStep = {
     // once none is left, and none is kept after their erasure began.
     await deleteKeptOfOwner(env, userId);
     const db = drizzle(env.DB);
-    // What sync read through their connections from (brain/sync.ts): whose
+    // What sync read through their connections from (brain/sync/): whose
     // they were and the account's address; and with them, in the same
     // batch, the last page applied at each of their places, the places
     // their own accounts list (a mailbox's folders), the rows of what
     // their own store held, which is erased whole, and the captures they
-    // forgot with their choices to keep them again: nothing kept of their own outlives them. Rows of what a
+    // forgot: nothing kept of their own outlives them. Rows of what a
     // connection of theirs put in the shared store stay for its
     // disconnect's drain, which erases those keys by them and then
     // deletes every row of the connection.
@@ -825,9 +824,8 @@ const connect: ErasureStep = {
       db.delete(brainSyncPicks).where(eq(brainSyncPicks.personId, userId)),
       db.delete(brainSyncSources).where(eq(brainSyncSources.personId, userId)),
       db
-        .delete(captureGenerations)
-        .where(eq(captureGenerations.personId, userId)),
-      db.delete(captureConsents).where(eq(captureConsents.personId, userId)),
+        .delete(forgottenCaptures)
+        .where(eq(forgottenCaptures.personId, userId)),
       completed(db, userId, "connect", noneKeptOf(userId)),
     ]);
   },

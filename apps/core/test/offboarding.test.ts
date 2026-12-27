@@ -16,10 +16,9 @@ import { grantReviewed } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { consentCode } from "./connect-providers.ts";
 import { connectionIn, envOf, reached } from "./contexts.ts";
-import { landingAt } from "./d1-landing.ts";
+import { landingAt, losingDb, steppedDb, writes } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { runMinuteTasks } from "./maintenance.ts";
-import { losingDb, steppedDb, writes } from "./racing-db.ts";
 import { acmeTenant, clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -396,14 +395,21 @@ describe("ending a member's sessions", () => {
     const audited = await auditedDuring(async () => {
       await admin.api.members.revokeSessions(person.userId);
     });
-    expect(audited).toHaveLength(1);
-    expect(audited[0]).toMatchObject({
-      source: "core",
-      actor: { type: "person", userId: admin.userId },
-      action: "member.sessions.revoked",
-      target: { type: "member" },
-      detail: { userId: person.userId },
-    });
+    expect(
+      audited.map(({ actor, action, target, detail }) => ({
+        actor,
+        action,
+        target: target?.type,
+        detail,
+      }))
+    ).toStrictEqual([
+      {
+        actor: { type: "person", userId: admin.userId },
+        action: "member.sessions.revoked",
+        target: "member",
+        detail: { userId: person.userId },
+      },
+    ]);
   });
 });
 
@@ -762,13 +768,25 @@ describe("changing a member's role", () => {
     await expect(person.api.whoami()).resolves.toMatchObject({
       role: "builder",
     });
-    expect(audited).toHaveLength(1);
-    expect(audited[0]).toMatchObject({
-      actor: { type: "person", userId: admin.userId },
-      action: "member.role.updated",
-      target: { type: "member" },
-      detail: { userId: person.userId, previousRole: "user", role: "builder" },
-    });
+    expect(
+      audited.map(({ actor, action, target, detail }) => ({
+        actor,
+        action,
+        target: target?.type,
+        detail,
+      }))
+    ).toStrictEqual([
+      {
+        actor: { type: "person", userId: admin.userId },
+        action: "member.role.updated",
+        target: "member",
+        detail: {
+          userId: person.userId,
+          previousRole: "user",
+          role: "builder",
+        },
+      },
+    ]);
   });
 
   it("records each change against the role it replaced, and refuses one that another admin's change overtook", async () => {

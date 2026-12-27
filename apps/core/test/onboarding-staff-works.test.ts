@@ -10,6 +10,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { gateView } from "../src/onboarding/gate.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
@@ -189,6 +190,12 @@ const knownOf = async (team: string, id: string) => {
   return { state: known?.state, byHand: known?.byHand };
 };
 
+/** How much of the company's work counts towards what Grasp knows, 0 to 1. */
+const workShare = async () => {
+  const { parts } = await gateView(env, await onboardingStore(env).view());
+  return parts.find(({ source }) => source === "review")?.known;
+};
+
 describe("the work in Grasp's onboarding area", { timeout: 60_000 }, () => {
   // Every test draws its team's work itself (`drawn`), with the provider's
   // replies faked around each `drawNext`; the alarm each agreement sets
@@ -294,6 +301,7 @@ describe("the work in Grasp's onboarding area", { timeout: 60_000 }, () => {
     // Two of the three who do it talked: too few under the starting rules,
     // enough under rules that ask two and take any share of new facts.
     const starting = await knownOf(ids.team, booking);
+    const shareAtStart = await workShare();
     const events = await auditedDuring(async () => {
       await adminCommands().setRules({
         ...STARTING_ORG_RULES,
@@ -307,6 +315,7 @@ describe("the work in Grasp's onboarding area", { timeout: 60_000 }, () => {
     const reset = await knownOf(ids.team, booking);
     await adminCommands().countAsKnown(booking, true);
     const byHand = await knownOf(ids.team, booking);
+    const shareByHand = await workShare();
     const {
       works: { counted },
     } = await adminSnapshot();
@@ -318,6 +327,8 @@ describe("the work in Grasp's onboarding area", { timeout: 60_000 }, () => {
       reset,
       byHand,
       counted: counted.includes(booking),
+      // One of the company's two counts towards what Grasp knows.
+      shares: [shareAtStart, shareByHand],
       left,
       audited: events.map(({ action, detail }) => [action, detail.people]),
       invalid: await outcome(
@@ -330,6 +341,7 @@ describe("the work in Grasp's onboarding area", { timeout: 60_000 }, () => {
       reset: { state: "mapping", byHand: false },
       byHand: { state: "complete", byHand: true },
       counted: true,
+      shares: [0, 0.5],
       left: { state: "mapping", byHand: false },
       audited: [
         ["admin.command", undefined],

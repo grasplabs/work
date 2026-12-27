@@ -6,8 +6,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { updateApp } from "../src/app-settings.ts";
 import { newTeam } from "./admin-teams.ts";
 import { outlook, published, release, requestGranted } from "./apps.ts";
+import { racingDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
-import { racingDb } from "./racing-db.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 

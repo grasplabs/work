@@ -39,6 +39,7 @@ import { workParkedMs } from "../src/work.ts";
 import { audience, shared } from "./entity-helpers.ts";
 import type { Store } from "./entity-helpers.ts";
 import { workRequest } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { copyOf, restore as restoreStore } from "./store-copy.ts";
 
 const open = (): Store => env.OPEN_STORE.getByName("brain");
@@ -503,7 +504,7 @@ const documentFact = (doc: number, quote: string) => ({
 // Only authenticated source metadata may revise a decision. A forwarded
 // name, a later upload and a hidden team report convey no such authority.
 const recallAsReader = async (reader: Reader, question: string) =>
-  await shared().recall({ reader, question, budget: { tokens: 2500 } });
+  await recallFrom(shared(), { reader, question, budget: { tokens: 2500 } });
 const revisionOf = async (scenario: string) => {
   const company = unique("company");
   const team = unique("team");

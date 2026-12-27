@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { brainListingDayMs } from "../src/brain-listings.ts";
 import { pollTimeoutMs } from "../src/declared-events.ts";
-import { requestsPerSync } from "../src/events.ts";
+import { requestsPerSync } from "../src/event-polling.ts";
 import { syncIndex } from "../src/sync-index.ts";
 import {
   auditEvents,

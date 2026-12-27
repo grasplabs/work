@@ -7,7 +7,7 @@ import { sameChat } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 
-import { memberOf } from "../connections.ts";
+import { memberOf } from "../connection-person.ts";
 import { ownChat, waitingAppCalls } from "../held-app-calls.ts";
 import type { HeldWriteView } from "./cards.tsx";
 import { inertOn } from "./inert.ts";

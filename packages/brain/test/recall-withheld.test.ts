@@ -16,11 +16,12 @@ import {
   recallBudgetMax,
   recallLimit,
   vectorModelNameOf,
-  vectorsPerPutMax,
 } from "../src/contract.ts";
 import { blockSize, rescoreCandidates } from "../src/vectors.ts";
 import { fact } from "./entity-helpers.ts";
+import { recallFrom } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
+import { putVectorsIn } from "./vectors-in.ts";
 
 // A run can lose access while its sources still share the reader's own
 // reader set. Even a term, a cap or a lost candidate place would reveal
@@ -64,26 +65,20 @@ const passages = (text: string, count: number) =>
 const answers = async (request: RecallRequest) => ({
   finding: await store().find(request),
   passages: await store().find({ ...request, only: "passages" }),
-  pack: await store().recall(request),
+  pack: await recallFrom(store(), request),
 });
 
 const model = { name: "test", build: "1" };
 const name = vectorModelNameOf(model);
 const put = async (source: string, count: number, vector: number[]) => {
   const { version } = await add(source, passages("dispatch", count));
-  for (let start = 0; start < count; start += vectorsPerPutMax) {
-    // oxlint-disable-next-line no-await-in-loop -- pack the first block before writing the tail
-    await store().putVectors({
-      model: { name, centre: [0, 0] },
-      vectors: Array.from(
-        { length: Math.min(count - start, vectorsPerPutMax) },
-        (_, index) => ({
-          chunk: { source, version, position: start + index },
-          vector,
-        })
-      ),
-    });
-  }
+  await putVectorsIn(store(), {
+    model: { name, centre: [0, 0] },
+    vectors: Array.from({ length: count }, (_, position) => ({
+      chunk: { source, version, position },
+      vector,
+    })),
+  });
 };
 
 describe("recall after a personal source loses access", () => {
@@ -510,28 +505,21 @@ describe("recall after a personal source loses access", () => {
     await put("run:packed", 1, [1, 0.5]);
     await put("capture:hidden/two", blockSize - 1 + rescoreCandidates, [1, 0]);
     await put("tail", 1, [1, 1]);
-    const vector = [1, 0];
     const request = {
       question: "shipping",
       reader,
       budget,
-      meaning: { model, vector, floor: 0.5 },
+      meaning: { model, vector: [1, 0], floor: 0.5 },
+      only: "passages" as const,
     };
-    const search = { reader, model: name, vector, limit: 2 };
-    const unfiltered = await store().searchVectors(search);
-    expect(unfiltered.chunks.map(({ source }) => source)).toStrictEqual([
-      "capture:hidden/two",
-      "capture:hidden/two",
-    ]);
+    const unfiltered = await store().find(request);
+    expect(unfiltered.meaning.map(({ source }) => source)).toStrictEqual(
+      Array.from({ length: recallLimit }, () => "capture:hidden/two")
+    );
 
     await withdraw();
-    const found = await store().find({ ...request, only: "passages" });
-    const { chunks } = await store().searchVectors(search);
+    const found = await store().find(request);
     expect(found.meaning.map(({ source }) => source)).toStrictEqual([
-      "run:packed",
-      "tail",
-    ]);
-    expect(chunks.map(({ source }) => source)).toStrictEqual([
       "run:packed",
       "tail",
     ]);
@@ -556,7 +544,7 @@ const question = async (
     access: { kind: "owner", person: reader.person },
   });
   if (vector) {
-    await store().putVectors({
+    await putVectorsIn(store(), {
       model: { name: modelName, centre: [0, 0] },
       vectors: [{ chunk: { source, version, position: 0 }, vector }],
     });
