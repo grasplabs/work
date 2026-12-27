@@ -294,13 +294,14 @@ export const byAgent = async (
     app.app,
     requestOf(operation, input),
     codeMode ? "code_mode" : "agent",
-    Date.now() + 60_000,
-    undefined,
-    codeMode ? `session-${unique()}` : undefined,
     {
-      agentId: agentIdSchema.parse(crypto.randomUUID()),
-      workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
-      chatId: chatIdSchema.parse(crypto.randomUUID()),
+      deadline: Date.now() + 60_000,
+      ...(codeMode ? { parentSession: `session-${unique()}` } : {}),
+      agent: {
+        agentId: agentIdSchema.parse(crypto.randomUUID()),
+        workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
+        chatId: chatIdSchema.parse(crypto.randomUUID()),
+      },
     }
   );
   return answerOf(result);

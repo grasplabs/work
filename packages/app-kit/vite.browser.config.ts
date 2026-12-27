@@ -14,7 +14,7 @@ import { playwright } from "vite-plus/test/browser-playwright";
 /**
  * Markdown's entity decoder as an App page gets it: its build that decodes
  * from a table, not its browser build, which decodes with innerHTML
- * (`loadsWithoutDom`, packages/compiler/build.ts).
+ * (`loadsWithoutDom`, packages/compiler/build-kit.ts).
  */
 const decoder = createRequire(import.meta.resolve("streamdown")).resolve(
   "decode-named-character-reference"

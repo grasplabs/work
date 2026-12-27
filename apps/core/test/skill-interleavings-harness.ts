@@ -60,9 +60,11 @@ import { joinTeam, leaveTeam, newTeam } from "./teams.ts";
 // Deterministic: a fixed sweep (each of approving, asking again, retiring
 // and deleting held before each of its steps while one of those or a
 // removal runs; each failing before, or losing the reply after, each of
-// its steps), each finding of the round as its own sequence, and seeded
-// random sequences of two holds; and the same for the team operations,
-// with the asker leaving the team at every step.
+// its steps), a few longer sequences those don't reach, and seeded random
+// sequences of two holds in each operation; and the same for the team
+// operations, with the asker leaving the team at every step. A placement whose step is never reached (the operation has
+// fewer steps, or ended before it) is a violation too: that interruption
+// tested nothing.
 
 export const idp = createIdp();
 
@@ -187,6 +189,8 @@ interface World {
   texts: Set<string>;
   /** A second person, who asks to share their own skill of the same name and text. */
   other: Person | undefined;
+  /** The placements whose step was reached. */
+  reached: Set<Placement>;
   /** Every hold's operations, awaited before anything is checked. */
   holds: Promise<unknown>[];
   /** The team-mate, in both teams throughout. */
@@ -578,11 +582,17 @@ export const operation = async (w: World, op: Op, e: Env): Promise<void> => {
 const runOp = async (w: World, s: Sequence, index: number): Promise<number> => {
   const mine = s.placements.filter(({ op }) => op === index);
   const stepped = steppedEnv(async (step, phase) => {
-    const here = mine.filter((placement) => placement.step === step);
-    if (phase === "before") {
-      for (const { inner } of here.filter(({ kind }) => kind === "hold")) {
+    const here = mine.filter(
+      (placement) =>
+        placement.step === step &&
+        (placement.kind === "lose" ? "after" : "before") === phase
+    );
+    let broken: "fail" | "lose" | undefined;
+    for (const placement of here) {
+      w.reached.add(placement);
+      if (placement.kind === "hold") {
         const held = (async () => {
-          for (const each of inner ?? []) {
+          for (const each of placement.inner ?? []) {
             // oxlint-disable-next-line no-await-in-loop -- in order, inside the hold
             await runOp(w, s, each);
           }
@@ -590,10 +600,11 @@ const runOp = async (w: World, s: Sequence, index: number): Promise<number> => {
         w.holds.push(held);
         // oxlint-disable-next-line no-await-in-loop -- the step waits for its hold
         await held;
+      } else {
+        broken = placement.kind;
       }
     }
-    const wanted = phase === "before" ? "fail" : "lose";
-    return here.some(({ kind }) => kind === wanted) ? wanted : undefined;
+    return broken;
   });
   const op = s.ops[index];
   if (op !== undefined) {
@@ -622,6 +633,7 @@ const worldOf = async (withTeams = false): Promise<World> => {
     deletedAt: undefined,
     texts: new Set(),
     other: undefined,
+    reached: new Set(),
     holds: [],
     mate,
     teams: undefined,
@@ -1016,7 +1028,12 @@ export const runSequence = async (s: Sequence): Promise<string[]> => {
     // oxlint-disable-next-line no-await-in-loop -- until no new hold starts
     await Promise.all(w.holds);
   }
-  const violations = await violationsOf(w, head);
+  const violations = [
+    ...s.placements
+      .filter((placement) => !w.reached.has(placement))
+      .map(({ op, step }) => `operation ${op} never reached step ${step}`),
+    ...(await violationsOf(w, head)),
+  ];
   return violations.map(
     (violation) =>
       `${s.ops.join(",")} ${JSON.stringify(s.placements)}: ${violation}`
@@ -1088,20 +1105,31 @@ const rng = (seed: number) => {
   };
 };
 
-/** A sequence of three operations and two holds, from `seed`. */
-export const seeded = (seed: number): Sequence => {
-  const next = rng(seed);
+/**
+ * `outer`, of `steps` steps, with two holds of another operation each,
+ * from `seed`.
+ */
+export const seeded = (outer: Op, steps: number, seed: number): Sequence => {
+  const random = rng(seed);
+  // The first number of small seeds is always near 0.
+  random();
   const pick = <T>(of: readonly [T, ...T[]]): T =>
-    of[Math.floor(next() * of.length)] ?? of[0];
+    of[Math.floor(random() * of.length)] ?? of[0];
   return {
-    ops: [
-      pick(outers),
-      pick([...inners, "decline", "erase"] as const),
-      pick(inners),
-    ],
+    ops: [outer, pick([...inners, "decline", "erase"] as const), pick(inners)],
     placements: [
-      { op: 0, step: 1 + Math.floor(next() * 8), kind: "hold", inner: [1] },
-      { op: 0, step: 1 + Math.floor(next() * 8), kind: "hold", inner: [2] },
+      {
+        op: 0,
+        step: 1 + Math.floor(random() * steps),
+        kind: "hold",
+        inner: [1],
+      },
+      {
+        op: 0,
+        step: 1 + Math.floor(random() * steps),
+        kind: "hold",
+        inner: [2],
+      },
     ],
   };
 };

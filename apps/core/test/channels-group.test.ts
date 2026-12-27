@@ -4,11 +4,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
-import type { ChannelHandoff } from "../src/channels/door.ts";
+import type { ChannelHandoff } from "../src/channels/door-steps.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { askIn, codeStep, model, returnedText, says } from "./agent-chat.ts";
 import { botConnectorMembersUrl } from "./connect-providers.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { addedSharedFile, saveInstructions } from "./instruction-saves.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -242,7 +243,7 @@ describe("in a group chat", setUpTime, () => {
     await post(messageFrom(ada.teams, { text: "Note the desk." }));
     await post(messageFrom(ada.teams, { text: "And now?" }));
     const own = workspace(env, personalWorkspaceId(ada.userId));
-    const web = await own.createChat("In Grasp", ada.userId);
+    const web = await chatIn(own, "In Grasp", ada.userId);
     await askIn(own, web.id, {
       text: "And here?",
       model,

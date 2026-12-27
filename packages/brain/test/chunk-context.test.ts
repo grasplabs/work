@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { tick } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
 
 const store = () => env.BRAIN_STORE.getByName("brain");
 const reader = { person: "reader", groups: ["team:reader"] };
