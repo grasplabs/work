@@ -8,6 +8,7 @@ import { asMigrated } from "./blocks-migrated.ts";
 import { shared } from "./entity-helpers.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
 import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
 import { copyOf } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
@@ -35,7 +36,7 @@ const someoneElse = (index: number): Access => ({
 
 /** The sources a recall of `question` as the reader cites. */
 const sourcesFound = async (question: string): Promise<string[]> => {
-  const { items } = await shared().recall({
+  const { items } = await recallFrom(shared(), {
     question,
     reader,
     budget: { tokens: recallBudgetMax },
@@ -123,7 +124,7 @@ const packsFor = async (
   for (const asker of readers) {
     for (const question of questions) {
       // oxlint-disable-next-line no-await-in-loop -- one recall at a time
-      const pack = await shared().recall({
+      const pack = await recallFrom(shared(), {
         question,
         reader: asker,
         budget: { tokens: recallBudgetMax },

@@ -57,6 +57,7 @@ import { consoleLines } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
+import { recallFrom } from "./recall-from.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
 // Erasure (GRA-1729), through core's functions into the Brain's store and
@@ -1904,7 +1905,7 @@ const erasedBesideLive = async () => {
   };
   /** The sources recall by meaning cites for the reader. */
   const foundByMeaning = async (): Promise<string[]> => {
-    const { items } = await brain().recall({
+    const { items } = await recallFrom(brain(), {
       question: "Unheardof",
       reader: { person: reader, groups: [`team:${team}`] },
       budget: { tokens: recallBudgetMax },

@@ -18,6 +18,7 @@ import {
   remember,
   readableIds,
 } from "./entity-helpers.ts";
+import { recallFrom, recallInChat } from "./recalls.ts";
 import { countSqlReads } from "./rows-read.ts";
 
 // What reading memories costs the store, against what the question is not
@@ -433,7 +434,7 @@ describe("what reading memories costs", () => {
     expect(held.map((item) => item.object ?? item.about)).toStrictEqual(
       sample.map(() => entity)
     );
-    const pack = await stub.recall({
+    const pack = await recallFrom(stub, {
       reader,
       question: name,
       budget: { tokens: 4000 },
@@ -449,7 +450,7 @@ describe("what reading memories costs", () => {
     const { stub } = await countedStore();
     const group = "team:wide";
     await unrelated(stub, group, 8200);
-    const pack = await stub.recall({
+    const pack = await recallFrom(stub, {
       reader: readerOf("member", group),
       question: "unrelated",
       budget: { tokens: 4000 },
@@ -720,7 +721,7 @@ describe("what reading memories costs", () => {
     const { stub } = await countedStore();
     const group = "team:wide";
     await unrelated(stub, group, 8200, "Jan");
-    const pack = await stub.recall({
+    const pack = await recallFrom(stub, {
       reader: readerOf("member", group),
       question: "Jan",
       budget: { tokens: 4000 },
@@ -1354,7 +1355,7 @@ describe("what reading memories costs", () => {
     // two are found and each judged, every other fact of the customer left
     // unread unless judging reads them.
     const ask = async () =>
-      await stub.recall({
+      await recallFrom(stub, {
         question: "brightwater",
         reader,
         budget: { tokens: 4000 },
@@ -1376,39 +1377,68 @@ describe("what reading memories costs", () => {
     ]);
   }, 120_000);
 
-  it("walks from a named entity without reading other memories or names, readable or hidden", async () => {
-    const { stub, rowsReadBy } = await countedStore();
-    const group = `seen-${crypto.randomUUID()}`;
-    const reader = readerOf("reader", group);
-    const [name, other] = [word(), word()];
-    await add(
-      stub,
-      group,
-      [
-        { key: "p", kind: "person", names: [name] },
-        { key: "c", kind: "customer", names: [other] },
-      ],
-      [
-        fact("p", `${name} buys steel`),
-        fact("p", `${name} looks after the account`, {
-          attribute: "owns",
-          object: "c",
-        }),
-        fact("c", `${other} pays on time`),
-      ]
-    );
-    const [alone, ...grown] = await rowsAsUnrelatedGrow(
-      stub,
-      rowsReadBy,
-      group,
-      async () => await finding(stub, reader, name)
-    );
+  it.each([
+    ["a search", recallFrom],
+    ["a chat's turn", recallInChat],
+  ] as const)(
+    "walks from a named entity in %s without reading other memories or names, readable or hidden",
+    async (_name, asked) => {
+      const { stub, rowsReadBy } = await countedStore();
+      const group = `seen-${crypto.randomUUID()}`;
+      const reader = readerOf("reader", "company", group);
+      const [name, other] = [word(), word()];
+      // The company's: a chat's turn walks on only over what all of it
+      // may read.
+      await add(
+        stub,
+        "company",
+        [
+          { key: "p", kind: "person", names: [name] },
+          { key: "c", kind: "customer", names: [other] },
+        ],
+        [
+          fact("p", `${name} buys steel`),
+          fact("p", `${name} looks after the account`, {
+            attribute: "owns",
+            object: "c",
+          }),
+          fact("c", `${other} pays on time`),
+        ]
+      );
+      // One of the team's first: the first memory of another set of readers
+      // adds its own seeks, once. Then as many of the company's, as what is
+      // walked, as hidden ones.
+      await add(
+        stub,
+        group,
+        [{ key: "u", kind: "person", names: [word()] }],
+        [fact("u", "unrelated")]
+      );
+      const ask = async () =>
+        await asked(stub, {
+          question: name,
+          reader,
+          budget: { tokens: 20_000 },
+        });
+      const [alone, ...grown] = await rowsAsUnrelatedGrow(
+        stub,
+        rowsReadBy,
+        "company",
+        ask
+      );
+      const { memories } = await ask();
 
-    expect(grown.map((rows) => flat(alone ?? 0, rows))).toStrictEqual(
-      grownSizes.map(() => true)
-    );
-    // Adding 3,000 memories, a hundred an add, takes its time.
-  }, 120_000);
+      // Only the walk finds this one: it doesn't hold the name.
+      expect(memories.map(({ statement }) => statement)).toContain(
+        `${other} pays on time`
+      );
+      expect(grown.map((rows) => flat(alone ?? 0, rows))).toStrictEqual(
+        grownSizes.map(() => true)
+      );
+      // Adding 3,000 memories, a hundred an add, takes its time.
+    },
+    120_000
+  );
 
   it.each(["in", "out", "both"])(
     "reads repeated reports (%s) in proportion to the witnesses",
