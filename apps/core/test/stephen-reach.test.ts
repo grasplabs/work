@@ -2,8 +2,8 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { admitEffect, chatAgentId } from "../src/agent-scope.ts";
 import { stephenFor } from "../src/channels/stephen-reach.ts";
+import { admitEffect, chatAgentId } from "../src/chat/assistant/scope.ts";
 import { channelWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";

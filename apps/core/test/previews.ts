@@ -18,7 +18,7 @@ import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
 import { filesOf } from "../src/apps/drafts/drafts.ts";
 import type { DraftState } from "../src/apps/drafts/store.ts";
 import { sealDraftRelease } from "../src/apps/versions/releases.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import {
   appPreview,
   inJurisdiction,

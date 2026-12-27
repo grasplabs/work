@@ -47,7 +47,7 @@ import {
   brainErasureResponse,
   brainReportResponse,
 } from "./brain/report-routes.ts";
-import { chatFileResponse } from "./chat-file-route.ts";
+import { chatFileResponse } from "./chat/file-route.ts";
 import {
   clientMetadataResponse,
   handleConnectionCallback,

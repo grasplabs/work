@@ -112,7 +112,7 @@ export const requireCreator = async (env: Env, user: string): Promise<void> => {
 /**
  * Whether `user` may read the playbook of the teammate `row`: its owner
  * alone, in its settings and as what a chat with it goes by
- * (chat-teammate.ts).
+ * (chat/teammate.ts).
  */
 export const readsPlaybook = (
   row: Pick<Row, "owner_id">,

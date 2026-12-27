@@ -128,7 +128,7 @@ export const offeredAmong = async <C extends ConnectionSummary>(
 
 /**
  * The connections `person` may have their chat's agent ask for
- * (chat-connections.ts): their own personal ones and the shared ones, as
+ * (chat/connections.ts): their own personal ones and the shared ones, as
  * connect lists them, active, of entries an admin hasn't hidden. Hiding an
  * entry stops new requests for it and grants of those waiting, as it stops
  * new connections and every use of those made, as above.

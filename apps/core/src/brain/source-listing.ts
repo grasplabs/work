@@ -9,7 +9,7 @@ import type { SyncAbout } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
 import { memberRole } from "../auth/identity.ts";
-import { chatTurnOf, chatsOf } from "../chat-source-keys.ts";
+import { chatTurnOf, chatsOf } from "../chat/source-keys.ts";
 import {
   connectionIdSchema,
   connectionPrefix,

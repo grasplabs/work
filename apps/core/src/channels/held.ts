@@ -8,8 +8,8 @@ import type { ChatRef } from "@grasp-os/shared/ids";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { shownVisibly } from "@grasp-os/shared/visible-text";
 
+import { ownChat, waitingAppCalls } from "../chat/held/app-calls.ts";
 import { memberOf } from "../connections/person.ts";
-import { ownChat, waitingAppCalls } from "../held-app-calls.ts";
 import type { HeldWriteView } from "./cards.tsx";
 import { inertOn } from "./inert.ts";
 import { say } from "./words.ts";
@@ -20,7 +20,7 @@ import type { ChannelLocale } from "./words.ts";
 // during the turn, in the order it asked for them, each with its exact
 // values. Connect keeps a connection's (its src/calls/pending.ts), with their
 // input hashes; the chat's own object keeps a write to an App it held
-// once it used something only its person can read (held-app-calls.ts,
+// once it used something only its person can read (chat/held/app-calls.ts,
 // GRA-1929), with its exact request's hash. The card carries the hashes,
 // so a press confirms exactly these.
 

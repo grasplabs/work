@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { wordsWithQuotes } from "../src/channels/quoted-reply.ts";
 import { SlackWords } from "../src/channels/slack-words.ts";
-import { unquoted } from "../src/chat-addresses.ts";
+import { unquoted } from "../src/chat/addresses.ts";
 
 /** What of Slack's own `mrkdwn` counts as the words of who wrote it. */
 const ownWords = (mrkdwn: string): string =>

@@ -19,7 +19,6 @@ import { and, not, notExists, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { chatAuthority, chatContext } from "../agent-scope.ts";
 import { mayDispatchForMember } from "../apps/access.ts";
 import type { WorkflowStarts } from "../apps/functions/host.ts";
 import { appStartFiles } from "../apps/functions/start-files.ts";
@@ -32,6 +31,7 @@ import {
   storedEvent,
   uuidFromHash,
 } from "../audit/outbox.ts";
+import { chatAuthority, chatContext } from "../chat/assistant/scope.ts";
 import { permissions } from "../db/core/schema.ts";
 import {
   allowingPermissionSql,
@@ -111,7 +111,9 @@ import type { StartingAgent } from "./starts.ts";
 // - A start dropped unrecorded: an intent that doesn't read as one, a
 //   refused one, and one whose last attempt failed are each audited.
 
-/** The agent whose call of the App a start comes from (agent-apps.ts). */
+/**
+ * The agent whose call of the App a start comes from (chat/assistant/apps.ts).
+ */
 export type CallingAgent = StartingAgent;
 
 /** The chat and confirmed request behind a committed start or event. */

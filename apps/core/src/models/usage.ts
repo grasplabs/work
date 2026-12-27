@@ -293,7 +293,7 @@ export const usageKeptDays = 400;
 const usageSweptAtMost = 1000;
 
 /**
- * Deletes usage rows, and chat turns' records (turn-records.ts), older
+ * Deletes usage rows, and chat turns' records (chat/turn-records.ts), older
  * than {@link usageKeptDays}, at most {@link usageSweptAtMost} of each a
  * run, oldest first, from the clock: the spend overview reads months,
  * never older than a year back.

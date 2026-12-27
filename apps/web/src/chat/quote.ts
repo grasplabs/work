@@ -5,7 +5,7 @@
 // with it and the model reads what "this" is. The box and the person's bubble
 // show them apart from the words, as one quiet line (quoted.tsx), never as
 // marks. Nothing in such a line counts as typed by the person (core's
-// chat-addresses.ts).
+// chat/addresses.ts).
 
 /** The quote a text starts with: lines of `>`, then a blank line. */
 const leading = /^(?:>[^\n]*\n)+\n/u;

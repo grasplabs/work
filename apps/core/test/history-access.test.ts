@@ -4,7 +4,6 @@ import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { addSource } from "../src/brain/index.ts";
 import {
   appRead,
@@ -19,8 +18,9 @@ import {
   skillReads,
   untrustedBrainText,
   webRead,
-} from "../src/history-access.ts";
-import type { Pin } from "../src/history-access.ts";
+} from "../src/chat/assistant/history-access.ts";
+import type { Pin } from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { mockIdp } from "./idp.ts";

@@ -54,8 +54,8 @@ import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
 // he acts is asked again where each change begins (`requireActs`), never
 // carried there from the door, so that one holds at once: in the middle of
 // a turn, and for a card that already waits. What he remembers of what a
-// person tells him (agent-remember.ts) goes on where he only answers: it
-// is that person's alone, shown to them and theirs to undo.
+// person tells him (chat/assistant/remember.ts) goes on where he only answers:
+// it is that person's alone, shown to them and theirs to undo.
 //
 // Admins change these settings, and every change is audited; one that
 // changes nothing records nothing. The ways it can fail, which the tests

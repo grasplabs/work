@@ -53,7 +53,7 @@ import {
   removedSql,
   removedUser,
 } from "../auth/membership-sql.ts";
-import { revokeChatPermissions } from "../chat-connections.ts";
+import { revokeChatPermissions } from "../chat/connections.ts";
 import { personOf } from "../connections/person.ts";
 import {
   channelAccounts,
@@ -468,7 +468,7 @@ const markDisconnected = async (
  * tokens and spends their open OAuth flows. Their connections take no
  * calls for them anyway (they are no longer a member); this takes the
  * tokens out of the vault. First, what their chats' agent was granted or
- * asked for in their chats is revoked, audited (chat-connections.ts):
+ * asked for in their chats is revoked, audited (chat/connections.ts):
  * none of it holds for them anyway. What fails here, the clock
  * retries (`retryDisconnects`), both parts: they are done only once both
  * are.

@@ -14,7 +14,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { revokeRelease } from "../src/apps/versions/release-retention.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
 import { apiOf } from "./notes-client-app.ts";
 import {

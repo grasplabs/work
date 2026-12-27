@@ -2,8 +2,8 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 
-import { requireWorkContext } from "../work-contexts.ts";
-import type { WorkContextEnv } from "../work-contexts.ts";
+import { requireWorkContext } from "../chat/assistant/work-contexts.ts";
+import type { WorkContextEnv } from "../chat/assistant/work-contexts.ts";
 
 // What the gateway checks every model call against before anything is
 // sent (models.ts), beyond the allowlist, which always applies: that the

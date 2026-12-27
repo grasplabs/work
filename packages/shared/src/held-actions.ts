@@ -209,7 +209,7 @@ export interface PendingAction {
   /**
    * Only as core lists it, what to warn the person of before they confirm
    * it: `privateRead`, it comes from a chat that read what only its person
-   * may read by now (core's private-reads.ts), so what it sends out may
+   * may read by now (core's chat/private-reads.ts), so what it sends out may
    * carry that; `unknown`, where it comes from couldn't be checked (a
    * context that can't be read, an App's action naming no version).
    */

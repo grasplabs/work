@@ -4,7 +4,7 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
 import {
   chatObjectOf,
@@ -77,7 +77,8 @@ const answered = async (follower: Follower) => {
 
 /**
  * Whether `callId` is a code step's, never the recall before a question
- * that every turn runs (turn-recall.ts names its calls `recall_…`).
+ * that every turn runs (chat/assistant/turn-recall.ts names its calls
+ * `recall_…`).
  */
 const ofCode = (callId: string): boolean => !callId.startsWith("recall_");
 

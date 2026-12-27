@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { organizationId } from "../src/auth/membership-sql.ts";
-import { chatsOf } from "../src/chat-source-keys.ts";
+import { chatsOf } from "../src/chat/source-keys.ts";
 import { erasureInventory } from "../src/organization/erasure/person-erasure-inventory.ts";
 import {
   channelWorkspaceId,

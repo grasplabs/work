@@ -14,8 +14,8 @@ import { emailHashOf, emailKeyVersion } from "../src/auth/erased-people.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { organizationId } from "../src/auth/membership-sql.ts";
 import { addSource } from "../src/brain/index.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { brainVersionRead } from "../src/history-access.ts";
+import { brainVersionRead } from "../src/chat/assistant/history-access.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
 import {

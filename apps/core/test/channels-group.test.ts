@@ -3,10 +3,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import type { ChannelHandoff } from "../src/channels/door-steps.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
 import { askIn, codeStep, model, returnedText, says } from "./agent-chat.ts";
 import { botConnectorMembersUrl } from "./connect-providers.ts";
@@ -36,7 +36,7 @@ import {
 // Stephen asked in a Teams group chat or channel (src/channels/door.ts):
 // only a message that @mentions him is taken, and its answer reads only
 // what everyone in the conversation may read, as Teams' roster names them
-// (turn-recall.ts). The turn runs in the asker's own Workspace
+// (chat/assistant/turn-recall.ts). The turn runs in the asker's own Workspace
 // object, with the model provider faked behind connect, and the roster and the
 // answer go through connect to the fake Bot Connector.
 
@@ -216,7 +216,7 @@ describe("in a group chat", setUpTime, () => {
     };
     expect({ direct: told(0), group: told(1) }).toStrictEqual({
       // Her direct message is her own chat, as in Grasp (GRA-1821,
-      // workspace.ts `answersAlone`); a group chat is read by all in it,
+      // chat/workspace.ts `answersAlone`); a group chat is read by all in it,
       // though its roster holds her alone.
       direct: [`Company ${u}`, `Ann's ${u}`],
       group: [`Company ${u}`],

@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { teammateObject, workspace } from "../src/platform/durable-objects.ts";
 import { cleanupTeammates } from "../src/teammates/cleanup.ts";
 import { toldTo } from "../src/teammates/lessons.ts";

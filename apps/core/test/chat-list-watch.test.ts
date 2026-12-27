@@ -19,7 +19,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { ChatsRpc, personalWorkspaceId } from "../src/chats-rpc.ts";
+import { ChatsRpc, personalWorkspaceId } from "../src/chat/rpc.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
 import { sessionEndedCloseCode } from "../src/rpc.ts";
 import { sessionRecheckMs } from "../src/rpc/session-check.ts";

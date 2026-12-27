@@ -13,14 +13,14 @@ import type {
   SkillText,
 } from "@grasp-os/shared/skills";
 
-import { chatAgentId, chatAuthority } from "../agent-scope.ts";
-import { heldIn } from "../agent-skills.ts";
 import {
   chatSkillsFor,
   connectorSkillsFor,
   skillsReachOf,
 } from "../brain/skill-selection.ts";
-import { isKeyPart } from "../chat-source-keys.ts";
+import { chatAgentId, chatAuthority } from "../chat/assistant/scope.ts";
+import { heldIn } from "../chat/assistant/skills.ts";
+import { isKeyPart } from "../chat/source-keys.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
@@ -46,7 +46,7 @@ import {
 // Skills over `/rpc` (`session.skills`), for a member on their own
 // session. Who they are comes from the session, never from what they
 // send; shares.ts holds every rule, admins' included. No agent
-// reaches this: agents only read skills (agent-skills.ts).
+// reaches this: agents only read skills (chat/assistant/skills.ts).
 
 /** Use the same reach, active connections and granted tools as the personal turn.
  * No grants are inferred from the page's list of connections. */

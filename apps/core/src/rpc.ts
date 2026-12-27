@@ -291,7 +291,7 @@ export const connectionAuthority = (
     }
   };
   // The connection's end: what it follows lets go, and it starts following
-  // nothing more (apps/drafts/rpc.ts, chats-rpc.ts).
+  // nothing more (apps/drafts/rpc.ts, chat/rpc.ts).
   const closing = new AbortController();
   // The end of what it may do: no area is handed out for it any more
   // (session-rpc.ts), and no check passes (`check` below).

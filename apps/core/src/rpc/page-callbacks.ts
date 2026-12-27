@@ -7,7 +7,7 @@ import type { SessionCheck } from "./session-check.ts";
 
 // Callbacks a page passes over `/rpc` for an object to keep and call later:
 // a page's for its App (apps/pages/rpc.ts), a chat page's for the chat's
-// Workspace object (chats-rpc.ts). The object gets a function that passes
+// Workspace object (chat/rpc.ts). The object gets a function that passes
 // plain data on and nothing back, and that checks before each push that
 // the person may still have it.
 
@@ -67,7 +67,7 @@ export interface Refusals {
  * `stillOpen` checks the person may still have it; once they may not, it
  * releases itself and refuses the push, and every one after. A check
  * that couldn't be read fails that push alone: the object drops its
- * watcher, and whoever follows for the page watches again (chats-rpc.ts,
+ * watcher, and whoever follows for the page watches again (chat/rpc.ts,
  * `#follow`). `released`, if given, is called once it's released, however
  * that happened.
  */

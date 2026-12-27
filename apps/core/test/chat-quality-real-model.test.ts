@@ -12,8 +12,12 @@ import type {
   Observation,
   Trial,
 } from "../../../scripts/evals/chat-eval-scoring.ts";
-import { chatAgentId, chatAuthority, chatContext } from "../src/agent-scope.ts";
 import { addSource } from "../src/brain/index.ts";
+import {
+  chatAgentId,
+  chatAuthority,
+  chatContext,
+} from "../src/chat/assistant/scope.ts";
 import { parseModelRef } from "../src/models/catalog.ts";
 import { models } from "../src/models/models.ts";
 import { workspace } from "../src/platform/durable-objects.ts";

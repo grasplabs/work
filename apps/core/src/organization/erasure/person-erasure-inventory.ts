@@ -329,8 +329,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.stephen_requests": { erased: "channels" },
   "core.stephen_request_cards": { erased: "channels" },
   "core.agent_held_starts": { erased: "workspace" },
-  // A source is a pin (history-access.ts): a memory's pin names other
-  // people by ID, its writer and the person whose word it is. Their
+  // A source is a pin (chat/assistant/history-access.ts): a memory's pin names
+  // other people by ID, its writer and the person whose word it is. Their
   // erasure removes neither; the IDs stay, as the company's records keep
   // an erased person's ID (D3).
   "core.run_chat_sources": {
@@ -532,7 +532,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     none: "a trigger's held events, by their keys",
   },
   // Their workspace: the object is theirs alone, emptied whole. So is each
-  // chat's `ChatSession` object (chat-session.ts): the chat's transcript as
+  // chat's `ChatSession` object (chat/session.ts): the chat's transcript as
   // pi-durable keeps it in tables of its own (`pi_`, no schema of ours),
   // and the chat's own tables (`chat.`, db/chat/schema.ts), whose files'
   // bytes are under the chat's prefix in `FILES`. The workspace area
@@ -552,10 +552,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // the write would do. It names the action as connect holds it, and the
   // turn, the code step and the run that held it; the action itself, its
   // input and what became of it are connect's. Erasing the chat's object
-  // leaves the action as it is (chat-harness.ts `abort` with `decline`
+  // leaves the action as it is (chat/harness.ts `abort` with `decline`
   // false): a deleted chat's is declined in connect before
-  // (agent-conversation.ts `deleteOutside`), and an erased person's goes
-  // with connect's own erasure of them (`erasePersonal`).
+  // (chat/assistant/conversation.ts `deleteOutside`), and an erased person's
+  // goes with connect's own erasure of them (`erasePersonal`).
   "chat.pending_write": { erased: "workspace" },
   "chat.tool_events": { erased: "workspace" },
   "chat.work": { erased: "workspace" },
@@ -596,7 +596,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "workspace.home_cards": { erased: "workspace" },
   "workspace.home_spend": { erased: "workspace" },
   // What they ask their Souls at set times, in their own words
-  // (routines.ts): theirs alone, erased with their workspace.
+  // (chat/routines.ts): theirs alone, erased with their workspace.
   "workspace.routines": { erased: "workspace" },
   // The onboarding: their interview, by its own deletion.
   // The company's roster (D5): their entry stays, without their address.

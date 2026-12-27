@@ -15,9 +15,9 @@ import {
   recalledTokens,
 } from "../src/brain/index.ts";
 import type { RecalledPack } from "../src/brain/index.ts";
+import { turnRecallBudget } from "../src/chat/assistant/turn-recall.ts";
 import { embedderModel } from "../src/models/embedder.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";
-import { turnRecallBudget } from "../src/turn-recall.ts";
 import { chatObjectOf, chatOf, says, toolResults } from "./agent-chat.ts";
 import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";
 import { ownStoresMade } from "./brain-held.ts";

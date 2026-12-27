@@ -55,7 +55,7 @@ import { writeAppDraft } from "./review.ts";
 
 /**
  * Most drafts one connection follows at once, as a connection follows at
- * most so many chats (chats-rpc.ts).
+ * most so many chats (chat/rpc.ts).
  */
 const maxWatches = 10;
 
@@ -64,7 +64,7 @@ const maxWatches = 10;
  * few dozen characters; one of a preview's build names its modules'
  * addresses and sizes and its kit's files, and carries its page's CSS,
  * the most of it: 66 kB for a small App, 63 of them CSS (December 2026).
- * As a chat's follow holds (chats-rpc.ts), so no build's telling is past
+ * As a chat's follow holds (chat/rpc.ts), so no build's telling is past
  * it. Past it the follow catches up.
  */
 const maxQueuedTellings = 8 * 1024 * 1024;

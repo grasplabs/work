@@ -571,7 +571,7 @@ export const channelSignals = sqliteTable(
 
 /**
  * Who is in a chat that others share, a group chat or channel on a chat
- * platform, as its agent reads for it (chat-audiences.ts): kept by the
+ * platform, as its agent reads for it (chat/audiences.ts): kept by the
  * Workspace object that holds the chat, before each turn, from the
  * platform's roster then. The agent reads only what every member may
  * read, and nothing at all with `outsiders` in it: anyone Grasp can't name
@@ -589,7 +589,7 @@ export const chatAudiences = sqliteTable(
     outsiders: integer({ mode: "boolean" }).notNull(),
     updatedAt: timestamp("updated_at").notNull(),
   },
-  // Keyed by the chat's ref (chat-ref.ts).
+  // Keyed by the chat's ref (chat/ref.ts).
   (table) => [primaryKey({ columns: [table.workspaceId, table.chatId] })]
 );
 
@@ -1004,7 +1004,7 @@ export const permissions = sqliteTable(
       mode: "json",
     }).$type<AgentProposer>(),
     /**
-     * The one chat an agent's permission holds in (chat-connections.ts),
+     * The one chat an agent's permission holds in (chat/connections.ts),
      * its `requested_by`'s. Null for a permission that holds wherever its
      * subject works.
      */
@@ -1033,7 +1033,7 @@ export const permissions = sqliteTable(
       table.status
     ),
     // Revocations of a subject's permissions since a moment: what ends a
-    // chat's code runs (`revokedSince` in agent-scope.ts).
+    // chat's code runs (`revokedSince` in chat/assistant/scope.ts).
     index("permissions_revoked_idx").on(
       table.subjectType,
       table.subjectId,
@@ -2344,9 +2344,9 @@ export const runStateWriters = sqliteTable(
  * workflows/starts.ts): each of its sources still unwithheld then, with the
  * chat's scope, copied once as the start is admitted. Before anything
  * leaves the run, the host checks the chat's agent may still read them all
- * for its person (history-access.ts, `readableSources`): a run is held to
- * what its input may carry. Goes with the run's details, unless a key of
- * its workflow's state names the run (`keptRunEvidence`).
+ * for its person (chat/assistant/history-access.ts, `readableSources`): a run
+ * is held to what its input may carry. Goes with the run's details, unless a
+ * key of its workflow's state names the run (`keptRunEvidence`).
  */
 export const runChatSources = sqliteTable(
   "run_chat_sources",
@@ -3144,7 +3144,7 @@ export const agentDocuments = sqliteTable(
 );
 
 /**
- * The apps an agent may use (agent-apps.ts), by catalog entry
+ * The apps an agent may use (chat/assistant/apps.ts), by catalog entry
  * (`<source>:<id>`). An agent with no row uses any app its classes allow,
  * as before agents had apps; one with rows, only those `on`. A `removed`
  * row keeps an app someone took off from coming back when its apps are
@@ -4147,9 +4147,9 @@ export const triggerSchedules = sqliteTable(
 
 /**
  * The starts of independent workflows a chat's agent asked for, held
- * until the person it acts for confirms them in Grasp (src/held-starts.ts):
- * the workflow, whose version live as it is confirmed starts, the input
- * exactly as it would start (canonical
+ * until the person it acts for confirms them in Grasp
+ * (src/chat/held/starts.ts): the workflow, whose version live as it is
+ * confirmed starts, the input exactly as it would start (canonical
  * JSON, with its SHA-256), the agent, its person and its chat, and the
  * agent's key, scoped to the chat. One per chat and key: the agent asking
  * again is the same start. Decided once: confirmed (with the start it
@@ -4169,7 +4169,7 @@ export const agentHeldStarts = sqliteTable(
     workflowResourceId: text("workflow_resource_id")
       .notNull()
       .references(() => workflowResources.id),
-    /** Null once the start is no longer open (held-starts.ts). */
+    /** Null once the start is no longer open (chat/held/starts.ts). */
     input: text(),
     inputHash: text("input_hash").notNull(),
     key: text().notNull(),
@@ -5344,7 +5344,7 @@ export const modelUsage = sqliteTable(
 );
 
 /**
- * One row per chat turn that ran (src/turn-records.ts): how long the
+ * One row per chat turn that ran (src/chat/turn-records.ts): how long the
  * person waited for its first model request, first token, first text and
  * its end, what its model requests used and cost, its tools, retries,
  * fallbacks and rate-limit waits, and how it ended. Beside `model_usage`,
@@ -5390,8 +5390,8 @@ export const chatTurns = sqliteTable(
     /**
      * Each tool it called, by name: `{ "<tool>": { "calls": n, "ms": t } }`,
      * `t` the sum of its calls' own times, a wait for a slot among the
-     * reads of one round included (chat-agent.ts `readsAtOnce`): reads that
-     * ran together overlap, so `t` may pass the turn's.
+     * reads of one round included (chat/assistant/chat-agent.ts `readsAtOnce`):
+     * reads that ran together overlap, so `t` may pass the turn's.
      */
     tools: text({ mode: "json" })
       .$type<Record<string, { calls: number; ms: number }>>()
@@ -5413,8 +5413,8 @@ export const chatTurns = sqliteTable(
     compacted: integer({ mode: "boolean" }).notNull(),
     /**
      * Questions the person sent while the turn ran, which it took in and
-     * answered after its own (chat-harness.ts `queueQuestion`): its times and use
-     * cover them too.
+     * answered after its own (chat/harness.ts `queueQuestion`): its times and
+     * use cover them too.
      */
     queued: integer().notNull().default(0),
     /** Whether a restart cut it short and the chat's object took it up again: its times are then unknown. */

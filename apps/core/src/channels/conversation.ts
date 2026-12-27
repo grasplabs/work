@@ -7,22 +7,25 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { PostableCard } from "chat";
 import { z } from "zod";
 
-import { declineInConnect } from "../agent-connections.ts";
-import { AgentConversation, deleteOutside } from "../agent-conversation.ts";
+import { turnNotedEvent } from "../brain/origins.ts";
+import { declineInConnect } from "../chat/assistant/connections.ts";
+import {
+  AgentConversation,
+  deleteOutside,
+} from "../chat/assistant/conversation.ts";
 import type {
   ConversationSurface,
   Said,
   TurnOver,
-} from "../agent-conversation.ts";
-import { turnNotedEvent } from "../brain/origins.ts";
-import type { ToolCall } from "../chat-tool-events.ts";
-import { answersAlone } from "../chat-turn.ts";
+} from "../chat/assistant/conversation.ts";
+import type { ToolCall } from "../chat/assistant/tool-events.ts";
+import { retireUnseen } from "../chat/assistant/unseen-memories.ts";
+import { answersAlone } from "../chat/turn.ts";
 import { modelFailureOf } from "../models/models.ts";
 import { packagesDecidedNote } from "../packages/requests.ts";
 import { doublingMs } from "../platform/backoff.ts";
 import { ConversationObject } from "../platform/conversation-object.ts";
 import { personOfChannel } from "../platform/personal-workspace.ts";
-import { retireUnseen } from "../unseen-memories.ts";
 import {
   afterAnswers,
   heldCards,
@@ -714,7 +717,7 @@ export class ChannelConversation extends ConversationObject {
 
   /**
    * Declines the writes to an App `ids` of `where`'s person that no card
-   * can show, as a Cancel would (held-app-calls.ts `declineHeldAppCall`),
+   * can show, as a Cancel would (chat/held/app-calls.ts `declineHeldAppCall`),
    * each best effort.
    */
   async #declineUnshown(where: Row, ids: readonly string[]): Promise<void> {
@@ -1166,8 +1169,8 @@ export class ChannelConversation extends ConversationObject {
     );
   }
 
-  // Stephen's rules for its agent's code (agent-connections.ts), which a
-  // chat in Grasp has none of; the rest it shares (`ConversationObject`).
+  // Stephen's rules for its agent's code (chat/assistant/connections.ts), which
+  // a chat in Grasp has none of; the rest it shares (`ConversationObject`).
 
   async keepRead(...args: Parameters<AgentConversation["keepRead"]>) {
     return await this.conversation.keepRead(...args);

@@ -5,7 +5,7 @@ import {
   tagged,
   taggedShown,
 } from "../../../packages/shared/test/tagged-text.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -27,7 +27,7 @@ import { conversationTurn } from "./teams-door.ts";
 // Teams conversation; a chat whose stored agent is one of the company's
 // agents answering as it; what every chat is told, the sections of
 // its instructions and its tools, changing for everyone unnoticed (how
-// they are worded is agent.ts's to change).
+// they are worded is chat/assistant/agent.ts's to change).
 
 const idp = mockIdp();
 

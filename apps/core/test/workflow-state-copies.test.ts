@@ -21,8 +21,8 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
+import { brainVersionRead } from "../src/chat/assistant/history-access.ts";
 import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
-import { brainVersionRead } from "../src/history-access.ts";
 import { MembersRpc } from "../src/organization/members.ts";
 import {
   grantPermission,

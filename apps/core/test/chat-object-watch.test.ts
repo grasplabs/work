@@ -6,12 +6,15 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { withheldResult } from "../src/agent.ts";
-import { ChatCodeRuns } from "../src/chat-code-runs.ts";
-import { ChatTranscript, frameBytes } from "../src/chat-transcript.ts";
-import { ChatWorkRecord } from "../src/chat-work.ts";
-import { maxQueuedChat } from "../src/chats-rpc.ts";
-import { encodeBrainPin, brainVersionRead } from "../src/history-access.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
+import { ChatCodeRuns } from "../src/chat/assistant/chat-code-runs.ts";
+import {
+  encodeBrainPin,
+  brainVersionRead,
+} from "../src/chat/assistant/history-access.ts";
+import { maxQueuedChat } from "../src/chat/rpc.ts";
+import { ChatTranscript, frameBytes } from "../src/chat/transcript.ts";
+import { ChatWorkRecord } from "../src/chat/work.ts";
 import { chatSession } from "../src/platform/durable-objects.ts";
 import { watchEnds } from "../src/rpc/socket-watchers.ts";
 import {
@@ -31,7 +34,7 @@ import { steppedDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
-// A page's follow of a chat on the chat's own object (chat-sockets.ts):
+// A page's follow of a chat on the chat's own object (chat/sockets.ts):
 // a socket of core's Worker's that hibernates with it, sent the chat's
 // messages by position from its own transcript. Starts from the ways it
 // can fail: someone else's page, a follow opened again from where the
@@ -116,7 +119,10 @@ const connectionsIn = (frame: Frame | undefined): string[] | undefined => {
   return read && "found" in read ? read.found.map(({ id }) => id) : undefined;
 };
 
-/** The read of a chat's connection requests (chat-connections.ts `chatRequests`). */
+/**
+ * The read of a chat's connection requests (chat/connections.ts
+ * `chatRequests`).
+ */
 const connectionsRead = /from "permissions" where .*"chat_id".*order by/su;
 
 /**

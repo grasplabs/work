@@ -55,7 +55,7 @@ import { platformGrantOf } from "./resource-platform.ts";
  * Brain kept that a read hands it (brain/source-connections.ts
  * `connectionOfSource`): a passage of a shared connection's record, a
  * memory drawn from one. The App's answer is then named as outside data
- * where a chat's code called it (agent-apps.ts), from what the Brain
+ * where a chat's code called it (chat/assistant/apps.ts), from what the Brain
  * recorded the read rests on, never from what it says.
  */
 const noteRecalled = (

@@ -162,7 +162,7 @@ export interface AiProviderSpec {
    * Its small model: the cheapest text model of its newest generation, by
    * `<provider>/<model>` in pi's catalog. An explicit re-check asks
    * it, and a small call of core's own (a chat's title, core's
-   * chat-titles.ts) goes to it for an organization whose default model is
+   * chat/titles.ts) goes to it for an organization whose default model is
    * of the same maker and dearer (core's models/catalog.ts,
    * `smallModelFor`). Never an older generation because it is cheaper, nor
    * a model the provider deprecated: pi's catalog prices each model but

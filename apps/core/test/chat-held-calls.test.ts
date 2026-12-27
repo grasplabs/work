@@ -4,7 +4,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { heldStartMs } from "../src/held-starts.ts";
+import { heldStartMs } from "../src/chat/held/starts.ts";
 import { chatSession } from "../src/platform/durable-objects.ts";
 import { chatOf } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
@@ -12,7 +12,7 @@ import { mockIdp } from "./idp.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
 // App writes held in a chat for its person, in the chat's own object
-// (chat-held-calls.ts). What a chat holds, and when, is
+// (chat/held/calls.ts). What a chat holds, and when, is
 // chat-private-writes.test.ts's.
 
 const idp = mockIdp();

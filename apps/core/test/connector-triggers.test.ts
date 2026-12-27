@@ -15,9 +15,12 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
+import {
+  encodeBrainPin,
+  readableSources,
+} from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
-import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import {
   listNotifications,
   markNotificationsRead,

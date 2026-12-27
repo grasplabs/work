@@ -8,8 +8,8 @@ import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { PostableCard } from "chat";
 import { z } from "zod";
 
-import { keepAudience } from "../chat-audiences.ts";
-import type { ToolCall } from "../chat-tool-events.ts";
+import type { ToolCall } from "../chat/assistant/tool-events.ts";
+import { keepAudience } from "../chat/audiences.ts";
 import { channelConversation } from "../platform/durable-objects.ts";
 import { heldWritesCards } from "./cards.tsx";
 import {

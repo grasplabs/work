@@ -8,8 +8,8 @@ import { z } from "zod";
 
 import { signInConfig } from "../auth/config.ts";
 import { memberFromDirectory } from "../auth/directory-members.ts";
-import { audienceMaxMembers } from "../chat-audiences.ts";
-import type { Audience } from "../chat-audiences.ts";
+import { audienceMaxMembers } from "../chat/audiences.ts";
+import type { Audience } from "../chat/audiences.ts";
 import { inJurisdiction } from "../platform/durable-objects.ts";
 import { answerInChat } from "./answer.ts";
 import { helpfulAction, notHelpfulAction, signInCard } from "./cards.tsx";

@@ -253,7 +253,7 @@ const readReferences = async (
   files: Input<"assign">["files"],
   check: () => Promise<void>
 ) => {
-  const { extractChatFile } = await import("../chat-files.ts");
+  const { extractChatFile } = await import("../chat/files.ts");
   const result: Reference[] = [];
 
   for (const file of files) {

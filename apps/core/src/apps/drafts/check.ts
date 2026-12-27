@@ -12,7 +12,7 @@ import { buildPassed } from "./gate.ts";
 import type { GateAnswer } from "./gate.ts";
 
 // Checking an App's draft, as publishing it does (apps/versions/publish.ts),
-// and as a chat's agent does before it answers (agent-builds.ts).
+// and as a chat's agent does before it answers (chat/assistant/builds.ts).
 
 /**
  * Most diagnostics or test failures a check answers with, of each kind,
@@ -85,7 +85,7 @@ export interface DraftCheck {
    * (changes.ts `saveDraftChanges`), so what is left is the agent's to fix.
    */
   lint: SavedBuild;
-  /** As a write's (agent-builds.ts `DraftWrite.kitChanges`). */
+  /** As a write's (chat/assistant/builds.ts `DraftWrite.kitChanges`). */
   kitChanges?: string;
   /**
    * What the App's preview of the draft ran into so far, open by any of
@@ -96,7 +96,10 @@ export interface DraftCheck {
    * fails nothing, and how many older lines were left out.
    */
   preview: {
-    /** As a call's (agent-builds.ts `DraftCall.testData`): its problems and lines may quote it. */
+    /**
+     * As a call's (chat/assistant/builds.ts `DraftCall.testData`): its problems
+     * and lines may quote it.
+     */
     testData: true;
     problems: PreviewProblem[];
     logs: ServerLog[];
@@ -117,7 +120,8 @@ const reported = (build: SavedBuild): SavedBuild => ({
  * revision, or {@link previewWaitMs} passed, each problem's stack cut
  * short; with no wait while the code the preview runs doesn't build
  * (`runs` false: it can't report). It is what the draft's code wrote:
- * data, as the building section of the system prompt says (agent.ts).
+ * data, as the building section of the system prompt says
+ * (chat/assistant/agent.ts).
  */
 const previewOf = async (
   env: Env,

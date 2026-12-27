@@ -144,9 +144,9 @@ export const brainModules = {
   // that same person's question. Beside them, in the person's own chat
   // alone, the names of the connections their agent may use (GRA-1873):
   // its grants, nothing of the Brain's, probed in turn-recall.test.ts.
-  "apps/core/src/turn-recall.ts": "core",
+  "apps/core/src/chat/assistant/turn-recall.ts": "core",
   // Only profileAs's bounded text in a personal prompt (turn-profile.test.ts).
-  "apps/core/src/chat-turn.ts": "core",
+  "apps/core/src/chat/turn.ts": "core",
   // A chat's one search of the Brain (GRA-2203), which the recall before
   // a question and the model's own search (`searchBrain`) both make: hands
   // the model what core's recallOwnedAs gave the chat's own person, read
@@ -156,19 +156,19 @@ export const brainModules = {
   // Checks what a chat once handed over with core's readableVersionsAs and
   // readableMemoriesAs, and hands on only which of those it may still
   // send, never what they say.
-  "apps/core/src/history-access.ts": "core",
+  "apps/core/src/chat/assistant/history-access.ts": "core",
   // Remembers, forgets and corrects for a person, and reads entities for
   // them: its own surface, each export probed as the person.
   "apps/core/src/brain/memory-actions.ts": "memories",
   // Checks the chats behind a repeated request for the Memories page alone.
-  "apps/core/src/workspace.ts": "memoriesRpc",
+  "apps/core/src/chat/workspace.ts": "memoriesRpc",
   // The chat's undo and the Brain's Memories page, for people: its own
   // surface, each method probed as the signed-in person.
   "apps/core/src/brain/memories-rpc.ts": "memoriesRpc",
   // The chat's tool that saves what a person says: reads core's
   // memoryChoices, and hands on nothing it returns beyond what
   // brain/memory-actions.ts's probes hold.
-  "apps/core/src/agent-remember.ts": "core",
+  "apps/core/src/chat/assistant/remember.ts": "core",
   // Erases what an App's code remembered, with core's eraseWriter, as its
   // store is deleted or its data reset (GRA-1883), and hands on only the
   // count it answers, in that erasure's audit event.

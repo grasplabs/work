@@ -49,12 +49,12 @@ import { z } from "zod";
 
 import type { AppsRpc } from "../apps/rpc.ts";
 import type { BindingApprovalsRpc } from "../bindings/approvals-rpc.ts";
+import type { HeldStartsRpc } from "../chat/held/starts-rpc.ts";
 import type { ConnectionsRpc } from "../connections/connections.ts";
 import type { PendingActionsRpc } from "../connections/held-actions/pending-actions.ts";
 import type { UnknownOutcomesRpc } from "../connections/held-actions/unknown-outcomes.ts";
 import { notifications } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import type { HeldStartsRpc } from "../held-starts-rpc.ts";
 import { refreshHomeFirst } from "../home/auto-refresh.ts";
 import { suiteProductOf } from "../home/choices.ts";
 import { withMeetingMail, withMeetingPrep } from "../home/meeting-prep.ts";
@@ -408,7 +408,7 @@ const handovers = async (
 };
 
 /**
- * What the person's own routines (routines.ts) and the chats they asked a
+ * What the person's own routines (chat/routines.ts) and the chats they asked a
  * Soul in (`Workspace.teammateChatNews`) have to tell them, each with its
  * Soul's face.
  */

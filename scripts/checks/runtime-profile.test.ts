@@ -1,9 +1,9 @@
 /**
  * Code Mode's run record claims the CPU limit as enforced only where
- * `RUNTIME_PROFILE=cloudflare` (apps/core/src/code-mode.ts). These read the
- * real configs: local dev and the on-prem smoke run on plain workerd must
- * say `workerd`, and core's wrangler.jsonc, which dev and tests read too,
- * must say nothing, so no unvouched run claims a limit. Core runs on
+ * `RUNTIME_PROFILE=cloudflare` (apps/core/src/chat/assistant/code-mode.ts).
+ * These read the real configs: local dev and the on-prem smoke run on plain
+ * workerd must say `workerd`, and core's wrangler.jsonc, which dev and tests
+ * read too, must say nothing, so no unvouched run claims a limit. Core runs on
  * Cloudflare only as the admin deploys it, which sets `cloudflare`
  * (apps/deployer/src/deploy/core-config.ts, `clientRuntimeProfile`). An
  * App's v1 server keeps its tail, its error log's server lines, only where

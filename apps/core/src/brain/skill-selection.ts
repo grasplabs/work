@@ -362,7 +362,7 @@ const usableSkills = async (
 /**
  * The skills a chat, an App or a workflow acting as `by` may use, by name
  * (`usableSkills`): never one for Home alone. `member`: the person it
- * acts for as a chat's turn read them for its setup (chat-turn.ts).
+ * acts for as a chat's turn read them for its setup (chat/turn.ts).
  */
 export const skillsFor = async (
   env: Env,

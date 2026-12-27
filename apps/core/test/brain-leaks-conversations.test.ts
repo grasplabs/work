@@ -16,7 +16,7 @@ import {
   rememberAs,
   workBrain,
 } from "../src/brain/index.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import { codeStep, says, toolStep } from "./agent-chat.ts";
 import {
@@ -143,7 +143,7 @@ describe(
       // reached it. A person's own source, memory, skill or instruction
       // file reaches a model only in their own chat: in Grasp, or their
       // direct message, which the platform names one-to-one (GRA-1821,
-      // workspace.ts `answersAlone`). Never in a thread others read, even
+      // chat/workspace.ts `answersAlone`). Never in a thread others read, even
       // one whose roster holds them alone: no instruction file of theirs,
       // and none of their own chat's tools, their connections first.
       const depot = `d${unique()}`;

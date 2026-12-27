@@ -62,7 +62,7 @@ import type { DraftState } from "./store.ts";
 // parts it changed; its server code
 // type-checked as its seal holds it (`draftServerBuild`); and Ultracite's
 // lint of the TypeScript it changes, whose every error left blocks. Every finding is
-// answered at once, none hiding another (agent-builds.ts
+// answered at once, none hiding another (chat/assistant/builds.ts
 // `writtenDiagnostics`). The draft's frame takes a build only once it
 // passed: a refused change leaves the last good build running, and the
 // change itself is never refused, as it was written before the gate ran.

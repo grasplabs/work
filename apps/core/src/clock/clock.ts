@@ -32,6 +32,7 @@ import { recordPlatformUpdateOnce } from "../builtins/platform-updates.ts";
 import { sweepChannelLinks } from "../channels/accounts.ts";
 import { sweepChannelSignals } from "../channels/signals.ts";
 import { sweepStephenRequests } from "../channels/stephen-requests.ts";
+import { sweepHeldStartInputs } from "../chat/held/starts.ts";
 import { completeOwedForgets } from "../connections/captures/forgetting.ts";
 import { completeOwedErasures } from "../connections/captures/shared-reads.ts";
 import { workflowResources } from "../db/core/schema.ts";
@@ -39,7 +40,6 @@ import { holds } from "../db/d1.ts";
 import { readDirectories } from "../directory/people.ts";
 import { readReaderGroups } from "../directory/reader-groups.ts";
 import { pausedUserIds } from "../directory/suspensions.ts";
-import { sweepHeldStartInputs } from "../held-starts.ts";
 import { drainDueHomeBriefs } from "../home/auto-refresh.ts";
 import { warmQuestionEmbedder } from "../models/embedder.ts";
 import { sweepModelUsage } from "../models/usage.ts";
@@ -305,7 +305,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   // all of them each run.
   { name: "channels.requests", period: "day", run: sweepStephenRequests },
   cleanup("workflows.run_details", sweepRunDetails),
-  // What a lapsed held start was asked to run with (held-starts.ts).
+  // What a lapsed held start was asked to run with (chat/held/starts.ts).
   cleanup("workflows.held_start_inputs", sweepHeldStartInputs),
   cleanup("pages.frames", sweepPageFrames),
   cleanup("pages.builds", sweepBuilds),

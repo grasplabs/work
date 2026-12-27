@@ -28,7 +28,7 @@ import { channelResponse } from "../src/channels/door.ts";
 import { teamsAdapter } from "../src/channels/teams.ts";
 import { channelThreadOf } from "../src/channels/threads.ts";
 import { channelLocales, say } from "../src/channels/words.ts";
-import { keepAudience } from "../src/chat-audiences.ts";
+import { keepAudience } from "../src/chat/audiences.ts";
 import worker from "../src/index.ts";
 import { channelConversation } from "../src/platform/durable-objects.ts";
 import {

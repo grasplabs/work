@@ -5,28 +5,28 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { vi } from "vite-plus/test";
 
-import type { AgentConversation } from "../src/agent-conversation.ts";
-import { piTablePrefix } from "../src/chat-entries.ts";
-import { ChatFileRecords } from "../src/chat-file-records.ts";
-import { ChatHarness } from "../src/chat-harness.ts";
+import { codeRuntime } from "../src/chat/assistant/code-mode.ts";
+import type { AgentConversation } from "../src/chat/assistant/conversation.ts";
+import { piTablePrefix } from "../src/chat/entries.ts";
+import { ChatFileRecords } from "../src/chat/file-records.ts";
+import { ChatHarness } from "../src/chat/harness.ts";
 import type {
   ChatHost,
   HeldStepCalls,
   TurnRequest,
-} from "../src/chat-harness.ts";
-import type { ChatSession } from "../src/chat-session.ts";
-import { turnScopeOf } from "../src/chat-turn.ts";
-import { codeRuntime } from "../src/code-mode.ts";
+} from "../src/chat/harness.ts";
+import { forgettingSettledCalls } from "../src/chat/held/settled-calls.ts";
+import type { ChatSession } from "../src/chat/session.ts";
+import type { ChatTurn } from "../src/chat/turn-records.ts";
+import { turnScopeOf } from "../src/chat/turn.ts";
 import type { CodeRunStatus } from "../src/platform/code-run-statuses.ts";
 import { withOwnObject } from "../src/platform/durable-objects.ts";
-import { forgettingSettledCalls } from "../src/settled-calls.ts";
-import type { ChatTurn } from "../src/turn-records.ts";
 import { conversationIn, model } from "./agent-chat.ts";
 import { objectIn } from "./loaded-object.ts";
 
-// A chat's Harness opened by a test on a host of its own (chat-harness.ts
+// A chat's Harness opened by a test on a host of its own (chat/harness.ts
 // `ChatHost`), inside the chat's object: its storage, its code runs and
-// its pending write are the object's own (agent-conversation.ts), and
+// its pending write are the object's own (chat/assistant/conversation.ts), and
 // its tools reach the object as the chat's do, but the host is the
 // test's, so a test can hold a step of the turn at a point it chooses
 // (`HostGates`) and see what the Harness asks of its host, with nothing
@@ -55,7 +55,7 @@ export interface HostGates {
   committing?: (batches: readonly (readonly StorageWrite[])[]) => Promise<void>;
   /**
    * The object's SQL as pi's storage blanks a settled script's calls in it
-   * (settled-calls.ts), read at each open of the storage.
+   * (chat/held/settled-calls.ts), read at each open of the storage.
    */
   sql?: (sql: SqlStorage) => SqlStorage;
   /** What the Harness reaches besides the object's own env, such as connect. */
@@ -274,7 +274,7 @@ export const withHostedHarness = async <T>(
     };
     const name = state.id.name ?? state.id.toString();
     // As the object opens it: the turn a restart cut short, or a run parked
-    // on its person, set up again first (agent-conversation.ts).
+    // on its person, set up again first (chat/assistant/conversation.ts).
     const open = async (): Promise<ChatHarness> => {
       const now = await ChatHarness.open(host, name, ownEnv);
       opened = now;

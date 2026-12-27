@@ -2,11 +2,11 @@ import { questionMaxLength } from "@grasp-os/brain/contract";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 
-import { chatAgentId } from "../../src/agent-scope.ts";
 import { organizationId } from "../../src/auth/membership-sql.ts";
 import type { SourceRef } from "../../src/brain/index.ts";
 import { BrainSourcesRpc } from "../../src/brain/sources-rpc.ts";
-import { personalWorkspaceId } from "../../src/chats-rpc.ts";
+import { chatAgentId } from "../../src/chat/assistant/scope.ts";
+import { personalWorkspaceId } from "../../src/chat/rpc.ts";
 import { captureRead } from "../../src/connections/captures/capture.ts";
 import { captureIdOf } from "../../src/connections/captures/key.ts";
 import { connectDb } from "../test-env.ts";

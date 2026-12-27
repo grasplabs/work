@@ -177,7 +177,7 @@ const platformObjectSchema = z.strictObject({
  * resource in it, such as one mailbox), an independent workflow (to follow its runs, `read`, start it, `start`,
  * or send events to its runs, `send`, which neither of the others
  * implies), an App's sealed functions, for an agent (reading with
- * `read`, writing with `write`: core's agent-apps.ts), one of an App's
+ * `read`, writing with `write`: core's chat/assistant/apps.ts), one of an App's
  * functions, for an independent workflow (`function`, the stable ID the
  * App's definition gives it, with the one action `call`: core's
  * workflows/app-calls.ts), or the platform's own Brain.
@@ -275,7 +275,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "CALL_WRITES",
   // The Chat SDK's state for Stephen's door (core's @grasp-os/chat/state).
   "CHAT_STATE",
-  // One chat's agent (core's src/chat-session.ts).
+  // One chat's agent (core's src/chat/session.ts).
   "CHAT_SESSIONS",
   // One person's conversation in a chat app thread (core's
   // src/channels/conversation.ts).
@@ -348,8 +348,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "ROUTER_SECRET",
   "ROUTER_SECRET_PREVIOUS",
   // The runtime a Worker runs on: whether Code Mode's CPU limit is
-  // enforced (core's src/code-mode.ts), and whether a client's own
-  // connectors may be kept and approved (connect's
+  // enforced (core's src/chat/assistant/code-mode.ts), and whether a client's
+  // own connectors may be kept and approved (connect's
   // src/connectors/client-connectors.ts).
   "RUNTIME_PROFILE",
   // The on-prem sandbox for untrusted isolates (core's

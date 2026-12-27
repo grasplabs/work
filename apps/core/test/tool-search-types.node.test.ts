@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { declarationOf, searchTools } from "../src/tool-search.ts";
-import type { SearchableTool } from "../src/tool-search.ts";
+import {
+  declarationOf,
+  searchTools,
+} from "../src/chat/assistant/tool-search.ts";
+import type { SearchableTool } from "../src/chat/assistant/tool-search.ts";
 
 // A tool's types, as the chat's agent reads them, from a schema a vendor's
 // server lists: untrusted, so however it nests, what is written of it

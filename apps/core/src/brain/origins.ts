@@ -3,7 +3,7 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 
 import { uuidFromHash } from "../audit/outbox.ts";
-import { isKeyPart } from "../chat-source-keys.ts";
+import { isKeyPart } from "../chat/source-keys.ts";
 import { eraseOwnGroup, eraseSource, removeOwnSources } from "./index.ts";
 import type { SourceReaders, SourceRef } from "./index.ts";
 

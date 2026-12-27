@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
 import { addSource, eraseSource } from "../src/brain/index.ts";
 import {
   cancelAction,
@@ -14,6 +13,7 @@ import {
 } from "../src/channels/cards.tsx";
 import type { LineName } from "../src/channels/words.ts";
 import { say } from "../src/channels/words.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import {
   channelConversation,
   inJurisdiction,

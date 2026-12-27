@@ -16,7 +16,10 @@ import {
 } from "vite-plus/test";
 
 import { addSource, eraseSource } from "../src/brain/index.ts";
-import { encodeBrainPin, erasedSources } from "../src/history-access.ts";
+import {
+  encodeBrainPin,
+  erasedSources,
+} from "../src/chat/assistant/history-access.ts";
 import { teammateObject, workspace } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { cleanupTeammates } from "../src/teammates/cleanup.ts";

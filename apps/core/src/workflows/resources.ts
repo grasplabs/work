@@ -421,7 +421,7 @@ export const createWorkflowResource = async (
   title?: unknown,
   /** Admits the write, right before it commits: throws to create nothing. */
   admit?: () => Promise<void>,
-  /** Its ID, where one was kept for it before (chat-binding.ts `parts`). */
+  /** Its ID, where one was kept for it before (chat/binding.ts `parts`). */
   id: string = crypto.randomUUID()
 ): Promise<WorkflowResource> => {
   requireBuilder(by);

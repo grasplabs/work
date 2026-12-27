@@ -9,7 +9,6 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
@@ -20,12 +19,13 @@ import {
   rememberAs,
 } from "../src/brain/index.ts";
 import type { PinnedMemory } from "../src/brain/index.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
 import {
   brainReadsAreCompanyWide,
   erasedSources,
   readableSources,
   encodeBrainPin,
-} from "../src/history-access.ts";
+} from "../src/chat/assistant/history-access.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {

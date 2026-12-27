@@ -5,7 +5,7 @@ import { isOutOfReach } from "@grasp-os/shared/preview-reach";
 import type { PreviewProblem } from "@grasp-os/shared/previews";
 
 // What an App's preview of its draft ran into (preview.ts), for the
-// next check of the draft by any builder's agent (agent-builds.ts): a
+// next check of the draft by any builder's agent (chat/assistant/builds.ts): a
 // plain list, read as it is when the check runs, and failing it while it
 // has anything. The App's preview, open by any of its builders, adds what
 // its page reported (uncaught errors,
@@ -28,8 +28,8 @@ import type { PreviewProblem } from "@grasp-os/shared/previews";
 //
 // A problem is text the draft's code wrote, or what the person typed into
 // the preview. It reaches the agent only as data in a check's result,
-// never as instructions (agent-builds.ts). A preview reads no real data
-// (runs.ts: a store of test data, no resources), so it carries
+// never as instructions (chat/assistant/builds.ts). A preview reads no real
+// data (runs.ts: a store of test data, no resources), so it carries
 // none.
 
 /** Most problems kept of one revision, warnings aside: the first ones. */

@@ -13,8 +13,8 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { RoutinesRpc } from "../chat/routines-rpc.ts";
 import { teammateObject } from "../platform/durable-objects.ts";
-import { RoutinesRpc } from "../routines-rpc.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
 import { CoreRpcTarget } from "../rpc/target.ts";

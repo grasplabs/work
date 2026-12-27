@@ -64,7 +64,8 @@ import {
 import { endHandOversOf } from "../../brain/source-producers.ts";
 import { forgetTokens, keptAccountKeysOf } from "../../brain/source-readers.ts";
 import { channelThreadsOf } from "../../channels/threads.ts";
-import { personalWorkspaceId } from "../../chats-rpc.ts";
+import { dropHeldStarts } from "../../chat/held/starts.ts";
+import { personalWorkspaceId } from "../../chat/rpc.ts";
 import { finishOwedForgetsOf } from "../../connections/captures/forgetting.ts";
 import {
   accounts,
@@ -113,7 +114,6 @@ import {
 import { inList } from "../../db/d1.ts";
 import { insertWhere, value } from "../../db/insert-where.ts";
 import { forgetDirectoryPeople } from "../../directory/ties.ts";
-import { dropHeldStarts } from "../../held-starts.ts";
 import { eraseOnboardingAccount } from "../../onboarding/brain-bridge.ts";
 import { onboardingStore } from "../../onboarding/store-stub.ts";
 import {

@@ -4,8 +4,8 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { readSourceVersionAs, recallAs } from "../src/brain/index.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { captureRead } from "../src/connections/captures/capture.ts";
 import { sharedReadHashOf } from "../src/connections/captures/key.ts";

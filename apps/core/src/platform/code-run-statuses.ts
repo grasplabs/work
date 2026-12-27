@@ -1,8 +1,8 @@
 /**
  * Every way a code run can end, as the host records it
- * ({@link CodeRunStatus}). Apart from run-result.ts, with nothing to
- * import, so the Workspace object's schema can constrain its records to
- * them.
+ * ({@link CodeRunStatus}). Apart from chat/assistant/run-result.ts, with
+ * nothing to import, so the Workspace object's schema can constrain its records
+ * to them.
  */
 export const codeRunStatuses = [
   "completed",

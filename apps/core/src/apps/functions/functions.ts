@@ -104,14 +104,14 @@ interface FunctionCaller {
   /**
    * What else must still hold before every protected step, for a caller
    * whose call core admitted on more than the person's role (an agent's
-   * permission, agent-apps.ts): throws once it doesn't.
+   * permission, chat/assistant/apps.ts): throws once it doesn't.
    */
   readonly stillAllowed?: () => Promise<void>;
   /** What the invocation reads through its resources is noted here. */
   readonly sources?: InvocationSources;
   /**
-   * The agent whose call this is (a chat's code, agent-apps.ts): named on
-   * the workflows the call starts, and whose permission on the App a start
+   * The agent whose call this is (a chat's code, chat/assistant/apps.ts): named
+   * on the workflows the call starts, and whose permission on the App a start
    * it stages needs again when it is dispatched.
    */
   readonly agent?: CallingAgent;

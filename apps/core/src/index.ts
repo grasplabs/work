@@ -66,7 +66,7 @@ export class ChatState extends lazyObject(
   "ChatState"
 ) {}
 export class ChatSession extends lazyObject(
-  async () => await import("./chat-session.ts"),
+  async () => await import("./chat/session.ts"),
   "ChatSession"
 ) {}
 export class ChannelConversation extends lazyObject(
@@ -84,7 +84,7 @@ export class WorkflowRuns extends lazyObject(
   "WorkflowRuns"
 ) {}
 export class Workspace extends lazyObject(
-  async () => await import("./workspace.ts"),
+  async () => await import("./chat/workspace.ts"),
   "Workspace"
 ) {}
 export { ConnectionBinding } from "./connections/binding.ts";

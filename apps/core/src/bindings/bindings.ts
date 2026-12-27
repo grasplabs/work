@@ -26,6 +26,7 @@ import { workflowErrors } from "@grasp-os/shared/workflows";
 import { exports } from "cloudflare:workers";
 import { z } from "zod";
 
+import { requireWorkContext } from "../chat/assistant/work-contexts.ts";
 import type { ConnectionBinding } from "../connections/binding.ts";
 import { requireOfferedUse } from "../connections/offered.ts";
 import { mailboxesFor } from "../connections/shared-mailboxes.ts";
@@ -36,7 +37,6 @@ import {
   requireHomeConnection,
   ungrantedConnection,
 } from "../permissions/ungranted-reads.ts";
-import { requireWorkContext } from "../work-contexts.ts";
 import { stampedMail } from "../workflows/mail-stamps.ts";
 import type { StampingRun } from "../workflows/mail-stamps.ts";
 

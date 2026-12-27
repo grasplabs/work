@@ -10,8 +10,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatStoredBytesMax } from "../src/agent-conversation.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatStoredBytesMax } from "../src/chat/assistant/conversation.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import { model, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
@@ -429,11 +429,11 @@ describe("a chat a page starts", () => {
   });
 });
 
-// Past the person's storage's most (agent-conversation.ts
+// Past the person's storage's most (chat/assistant/conversation.ts
 // `chatStoredBytesMax`), their search index takes no more, and new chats
 // start as ever: what is said meanwhile waits, marked per chat, and is read
 // from each chat again, a page at a time, once deleting chats made room
-// (workspace.ts `#catchUpSearch`). The ways it can fail: a new chat
+// (chat/workspace.ts `#catchUpSearch`). The ways it can fail: a new chat
 // refused; what was said lost from search for good, as a chat told it
 // while its index caught up; the person never told search misses it; a
 // chat that can't be read waking their object for ever, or holding up the
@@ -526,7 +526,10 @@ const unindexedAfter = async (someone: Person, chatId: string) =>
         .one().after
   );
 
-/** An answer a tenth of what a page of what was said holds (chat-transcript.ts `saidPageChars`), led by `word`. */
+/**
+ * An answer a tenth of what a page of what was said holds (chat/transcript.ts
+ * `saidPageChars`), led by `word`.
+ */
 const long = (word: string) =>
   `${word} ${"and the figures for the quarter look steady ".repeat(2300)}`.slice(
     0,

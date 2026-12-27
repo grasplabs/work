@@ -18,7 +18,7 @@ import { turnRecordsOf } from "./model-usage.ts";
 import { setObjectDb } from "./object-db.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
 
-// One record per chat turn (src/turn-records.ts), written as the turn
+// One record per chat turn (src/chat/turn-records.ts), written as the turn
 // settles in its chat's object, through the Workspace's own `ask`: the
 // model gateway, connect and pi are real, the provider behind connect is
 // the fake (test/model-provider.ts).

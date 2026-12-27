@@ -46,18 +46,18 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { appFor } from "../src/apps/apps.ts";
 import { invocationFor } from "../src/apps/functions/functions.ts";
 import { hostFunctionCall } from "../src/apps/functions/host.ts";
 import type { HostedApp, Runner } from "../src/apps/functions/host.ts";
 import { cancelArchivedRuns, setArchived } from "../src/apps/status.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
+import { appRead } from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { personOf } from "../src/connections/person.ts";
 import { openStore } from "../src/data-stores/data-stores.ts";
 import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import { StoreHost } from "../src/data-stores/host.ts";
-import { appRead } from "../src/history-access.ts";
 import {
   grantPermission,
   requestPermission,

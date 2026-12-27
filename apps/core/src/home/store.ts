@@ -77,14 +77,14 @@ import {
 } from "./sources.ts";
 
 // What is kept of one person's Home, in their own workspace's object
-// (workspace.ts), which owns it as it does their routines (routines.ts):
-// what they chose for it, the brief and the mail cards prepared from it
-// with their attachments, the sources each came from, and what making them
-// spent. A call for a person is refused unless the object is theirs and
-// their erasure hasn't begun (`Own.personal`). Only `forgetHome` and
+// (chat/workspace.ts), which owns it as it does their routines
+// (chat/routines.ts): what they chose for it, the brief and the mail cards
+// prepared from it with their attachments, the sources each came from, and what
+// making them spent. A call for a person is refused unless the object is theirs
+// and their erasure hasn't begun (`Own.personal`). Only `forgetHome` and
 // `forgetHomeBrief` still run during it (`Own.object`), and
 // `eraseHomeSources` then has nothing to do. Erasing them wipes the whole
-// object, this with it (workspace.ts `erasePerson`).
+// object, this with it (chat/workspace.ts `erasePerson`).
 
 /**
  * How long a run's claim to make a person's Home brief holds: longer than

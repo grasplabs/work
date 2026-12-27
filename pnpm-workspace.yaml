@@ -209,16 +209,16 @@ catalog:
   tldts: 7.4.13
   # pi's durable agent runtime (MIT, marked experimental: pinned exactly,
   # moved with pi-ai), and Chord, its document state and contexts: the chat
-  # agent as a pi-durable extension (apps/core/src/chat-agent.ts).
+  # agent as a pi-durable extension (apps/core/src/chat/assistant/chat-agent.ts).
   "@earendil-works/pi-durable": 1.6.1
   "@earendil-works/chord": 1.6.1
   # pi's code mode, moved with pi-durable: the declarations of the chat
   # agent's capabilities are rendered from their schemas by its renderer
-  # (apps/core/src/agent-capabilities.ts).
+  # (apps/core/src/chat/assistant/capabilities.ts).
   "@earendil-works/pi-codemode": 1.6.1
   # pi's JSON Schema builders and validator, moved with pi-durable: the
   # schemas of the chat agent's capabilities
-  # (apps/core/src/agent-capabilities.ts), checked without echoing their
+  # (apps/core/src/chat/assistant/capabilities.ts), checked without echoing their
   # input.
   "@earendil-works/pi-schema": 1.6.1
   "@modelcontextprotocol/sdk": 1.32.2

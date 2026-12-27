@@ -15,21 +15,21 @@ const changed = (filename: string, lines: number): ChangedFile => ({
 
 const withTests = (testLines: number): string =>
   assess([
-    changed("apps/core/src/chat-messages.ts", 40),
+    changed("apps/core/src/chat/messages.ts", 40),
     changed("apps/core/test/chat-messages.test.ts", testLines),
   ]).complexity;
 
 describe("ranking a pull request's complexity", () => {
   it("calls a small change in one place Low", () => {
     expect(
-      assess([changed("apps/core/src/chat-messages.ts", 40)]).complexity
+      assess([changed("apps/core/src/chat/messages.ts", 40)]).complexity
     ).toBe("Low");
   });
 
   it("calls a small change across two apps Medium", () => {
     expect(
       assess([
-        changed("apps/core/src/chat-messages.ts", 20),
+        changed("apps/core/src/chat/messages.ts", 20),
         changed("apps/web/src/chat/thread.tsx", 20),
       ]).complexity
     ).toBe("Medium");
@@ -72,7 +72,7 @@ describe("ranking a pull request's complexity", () => {
   it("leaves generated files out of the count", () => {
     expect(
       assess([
-        changed("apps/core/src/chat-messages.ts", 10),
+        changed("apps/core/src/chat/messages.ts", 10),
         changed("pnpm-lock.yaml", 5000),
         changed("apps/core/worker-configuration.d.ts", 3000),
         changed("apps/web/src/routeTree.gen.ts", 400),
@@ -163,7 +163,7 @@ describe("the Security floor", () => {
       "apps/core/src/apps/pages/frame.ts",
       "apps/core/src/apps/pages/hosts.ts",
       "apps/core/src/apps/pages/frame-codes.ts",
-      "apps/core/src/private-reads.ts",
+      "apps/core/src/chat/private-reads.ts",
       "apps/core/src/apps/functions/call-admission.ts",
       "apps/core/src/organization/sharing.ts",
       "apps/core/src/apps/roles-sql.ts",
@@ -182,7 +182,7 @@ describe("the Security floor", () => {
       "apps/web/src/brain/brain.ts",
       "apps/core/test/permission-probing.ts",
       "apps/core/test/permissions.test.ts",
-      "apps/core/src/chat-messages.ts",
+      "apps/core/src/chat/messages.ts",
       "packages/shared/src/audit-log.ts",
       "scripts/dev/dev.ts",
       "scripts/release/upload-release.test.ts",

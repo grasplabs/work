@@ -14,10 +14,10 @@ import {
 import type { Input, Suggested } from "@grasp-os/shared/teammates";
 import { z } from "zod";
 
+import { companyEvidenceRead } from "../chat/assistant/history-access.ts";
 import { sharedFor } from "../connections/audiences.ts";
 import { offeredConnections } from "../connections/offered.ts";
 import { personOf } from "../connections/person.ts";
-import { companyEvidenceRead } from "../history-access.ts";
 import {
   fromOutside,
   meaningFor,
@@ -54,7 +54,10 @@ import { skillFor } from "./skill.ts";
 //   written, also asked once more, makes no Soul: the page says that it didn't
 //   work, keeps what was said and offers to try again.
 
-/** What an excellent playbook holds: for whoever writes one, from a few answers (below) or in a chat (agent-propose-soul.ts). */
+/**
+ * What an excellent playbook holds: for whoever writes one, from a few answers
+ * (below) or in a chat (chat/assistant/propose-soul.ts).
+ */
 export const playbookGuide = `The playbook is what somebody new would need to do this work as well as its owner's best colleague. The Soul drafts, for its owner to check, from a request, the files with it and what the company knows, so no step has it send, book, pay or change anything itself.
 Its owner reads it whole, so it is short: a line says one thing in about fifteen words, longer only where they said more themselves. Leave out what any good colleague does anyway, and say nothing twice.
 The rules and the requests below are first of all for where this work goes wrong: something is late, broken or missing, an answer can't be found, somebody is angry or wants an exception. Say what the reply does there, and what it never does. What goes well by itself needs few words. To whoever had trouble the reply first says sorry for that, plainly, and then what we are looking into. Whose fault it was stays open until we know.

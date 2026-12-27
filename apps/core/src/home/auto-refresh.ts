@@ -195,9 +195,9 @@ const awayAfterMs = 4 * 24 * 60 * 60 * 1000;
  * of someone away stays as it is, due as they sign in again. Someone in
  * their 5-minute cooldown, whose brief is being made already, or whose
  * refresh failed is put off in place, so no mail is dropped. Each refresh
- * runs in that person's own object (workspace.ts `refreshHome`): every clock
- * task shares this invocation, and what it may ask of D1. `clock` says what
- * time it is.
+ * runs in that person's own object (chat/workspace.ts `refreshHome`): every
+ * clock task shares this invocation, and what it may ask of D1. `clock` says
+ * what time it is.
  */
 export const drainDueHomeBriefs = async (
   env: Env,

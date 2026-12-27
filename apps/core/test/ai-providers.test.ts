@@ -54,7 +54,8 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { analysisPurpose } from "../src/chat/assistant/turn-recall.ts";
 import { modelUsage, graspAiRequests } from "../src/db/core/schema.ts";
 import {
   graspAiModelsOf,
@@ -72,7 +73,6 @@ import { graspAiMonth, monthSpend, spendMonth } from "../src/models/spend.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
-import { analysisPurpose } from "../src/turn-recall.ts";
 import {
   adminCommands,
   adminSnapshot,

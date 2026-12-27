@@ -281,7 +281,7 @@ const requireNoChannel = (workspaceId: string): void => {
 };
 
 /**
- * A chat's own object (chat-session.ts): its agent's turns, named by the
+ * A chat's own object (chat/session.ts): its agent's turns, named by the
  * chat's ref (`chatKeyOf`), never its ID alone. Within that object's own
  * work (`withOwnObject`), the object itself. A chat app conversation's ref
  * is refused (`conversation`).
@@ -323,7 +323,7 @@ export const conversation = (
     : chatSession(env, ref);
 
 /**
- * A workspace's object (workspace.ts): its chats and their agent. Within
+ * A workspace's object (chat/workspace.ts): its chats and their agent. Within
  * that object's own work (`withOwnObject`), the object itself. Never a
  * chat app conversation's workspace, which no Workspace object is.
  */

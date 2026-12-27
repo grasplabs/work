@@ -2,7 +2,7 @@ import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 
 import { captureGroupOf } from "../../brain/origins.ts";
-import { isKeyPart } from "../../chat-source-keys.ts";
+import { isKeyPart } from "../../chat/source-keys.ts";
 
 // The key of a source captured from a connection (GRA-1730,
 // capture.ts): its connection, then a hash that names one item

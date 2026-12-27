@@ -20,6 +20,7 @@ import { versionManifest } from "../src/apps/versions/releases.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
 import { approveBinding } from "../src/bindings/approvals.ts";
 import type { SourceRef } from "../src/brain/index.ts";
+import { brainVersionRead } from "../src/chat/assistant/history-access.ts";
 import {
   answerDecision,
   confirmDecision,
@@ -30,7 +31,6 @@ import {
   waitingDecisions,
   withheldAskText,
 } from "../src/decisions/decisions.ts";
-import { brainVersionRead } from "../src/history-access.ts";
 import { startOfCompanyDay } from "../src/organization/company-day.ts";
 import {
   grantPermission,

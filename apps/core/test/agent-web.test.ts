@@ -4,10 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource, rememberAs } from "../src/brain/index.ts";
-import { firstPagesIn } from "../src/chat-addresses.ts";
-import { routineKeyPrefix } from "../src/chat-entries.ts";
-import { chatMessageOf } from "../src/chat-messages.ts";
-import { appRead } from "../src/history-access.ts";
+import { firstPagesIn } from "../src/chat/addresses.ts";
+import { appRead } from "../src/chat/assistant/history-access.ts";
+import { routineKeyPrefix } from "../src/chat/entries.ts";
+import { chatMessageOf } from "../src/chat/messages.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {

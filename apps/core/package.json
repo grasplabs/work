@@ -15,7 +15,7 @@
     },
     "#shipped-skills": "./src/builtins/release-skills.ts",
     "#agent-docs": {
-      "types": "./src/agent-docs.d.ts",
+      "types": "./src/chat/assistant/docs.d.ts",
       "default": "./dist/agent-docs.js"
     },
     "#seal-code": {

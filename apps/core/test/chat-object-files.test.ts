@@ -5,13 +5,13 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { chatStoredBytesMax } from "../src/agent-conversation.ts";
-import { pendingFileMs } from "../src/chat-file-records.ts";
+import { chatStoredBytesMax } from "../src/chat/assistant/conversation.ts";
+import { pendingFileMs } from "../src/chat/file-records.ts";
 import {
   chatFileKey,
   putChatFile,
   readChatFile,
-} from "../src/chat-file-store.ts";
+} from "../src/chat/file-store.ts";
 import { chatSession } from "../src/platform/durable-objects.ts";
 import { chatOf, conversationIn, setObjectEnv } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
@@ -20,8 +20,8 @@ import { outcome, signedInWithRole } from "./sign-in.ts";
 
 // A chat's files in its own object: each one's record there, its bytes in
 // the deployment's bucket under the chat's prefix, checked against the
-// record before it is shown, and gone with the chat (chat-file-store.ts,
-// chat-file-records.ts).
+// record before it is shown, and gone with the chat (chat/file-store.ts,
+// chat/file-records.ts).
 
 const idp = mockIdp();
 
@@ -192,7 +192,7 @@ describe("a chat's files in its own object", () => {
     /**
      * Attaches `other` under `key` as a second upload does once the first
      * began: refused, or stored over the same file as the page's attach
-     * would (chats-rpc.ts `attachFile`).
+     * would (chat/rpc.ts `attachFile`).
      */
     const again = async (
       chat: Awaited<ReturnType<typeof chatFor>>,

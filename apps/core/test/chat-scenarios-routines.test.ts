@@ -9,11 +9,11 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { askedLeadText } from "../src/agent.ts";
 import { addSource } from "../src/brain/index.ts";
-import { ChatSession } from "../src/chat-session.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { askedLeadText } from "../src/chat/assistant/agent.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { ChatSession } from "../src/chat/session.ts";
 import {
   chatRequestKeys,
   chats as chatRows,
@@ -81,7 +81,7 @@ import { conversationTurn } from "./teams-door.ts";
 import { newTeam } from "./teams.ts";
 import { testBinding } from "./test-env.ts";
 
-// A person's routines (src/routines.ts, whose threats these hold), from
+// A person's routines (src/chat/routines.ts, whose threats these hold), from
 // the page's call to what the model is sent and what their Home says. The
 // clock is the test's: each due time is asked for as the alarm would.
 
@@ -1899,8 +1899,8 @@ const askedSoul = async (
   };
 };
 
-// Made, changed and deleted by asking the Soul (src/chat-routines.ts, whose
-// threats these hold), from what the model calls to what its person has.
+// Made, changed and deleted by asking the Soul (src/chat/routine-proposals.ts,
+// whose threats these hold), from what the model calls to what its person has.
 describe("a routine asked for in a chat with its Soul", slow, () => {
   it("is kept once its person says yes to the card, exactly as it showed it, and not before", async () => {
     const ann = await member(idp);

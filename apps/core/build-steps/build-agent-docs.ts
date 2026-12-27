@@ -1,10 +1,10 @@
 /**
  * Embeds the SDK docs' guides, as the agent reads them
  * (apps/docs/agent-guides.ts), into dist/agent-docs.js, which core
- * imports as `#agent-docs` (src/agent-docs.d.ts) for the chat's agent's
- * system prompt (src/agent-docs.ts). Core's build runs it, and its tests'
- * setup, so the agent always reads the guides of the release it runs:
- * nothing is copied by hand, and nothing can be stale.
+ * imports as `#agent-docs` (src/chat/assistant/docs.d.ts) for the chat's
+ * agent's system prompt (src/chat/assistant/docs.ts). Core's build runs it, and
+ * its tests' setup, so the agent always reads the guides of the release it
+ * runs: nothing is copied by hand, and nothing can be stale.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";

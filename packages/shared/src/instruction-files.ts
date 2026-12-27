@@ -30,8 +30,8 @@ const entities: Readonly<Record<string, string>> = {
 
 /**
  * An instruction file's text as a chat's prompt holds it (core's
- * agent.ts): its markup escaped, so it can neither close the block it
- * stands in nor fake an escape. Never shorter than the text.
+ * chat/assistant/agent.ts): its markup escaped, so it can neither close the
+ * block it stands in nor fake an escape. Never shorter than the text.
  */
 export const promptTextOf = (text: string): string =>
   text.replaceAll(markup, (character) => entities[character] ?? character);

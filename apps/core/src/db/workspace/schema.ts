@@ -37,7 +37,7 @@ export const chats = sqliteTable(
       .default(sql`0`),
     /**
      * It handed its model or its code something only its person may read
-     * (private-reads.ts): from then on, for good, what its agent writes
+     * (chat/private-reads.ts): from then on, for good, what its agent writes
      * where others read waits for the person to confirm it.
      */
     privateRead: integer("private_read", { mode: "boolean" })
@@ -141,7 +141,7 @@ export const chats = sqliteTable(
 
 /**
  * The ID of every chat deleted here, kept for good: an ID is taken once in
- * this object (workspace.ts, `startChat`), so a page that names a new
+ * this object (chat/workspace.ts, `startChat`), so a page that names a new
  * chat (`ChatStart`) never names one under a deleted chat's ID, and
  * nothing still kept of that chat under its ref (its revoked grants, its
  * draft checkpoints, what its runs read, its turns' records, its audit
@@ -218,7 +218,7 @@ export const chatDeletes = sqliteTable("chat_deletes", {
 });
 
 /**
- * The name of each row of the person's search index (chat-search-index.ts,
+ * The name of each row of the person's search index (chat/search-index.ts,
  * the FTS5 table `chat_search`, which holds no text): the chat and the
  * message whose words it indexes, so a chat's rows go with it.
  */
@@ -412,13 +412,19 @@ export interface RoutineRefusal {
   inARow: number;
 }
 
-/** This person's routines (routines.ts): what each asks which of their Souls, and when. */
+/**
+ * This person's routines (chat/routines.ts): what each asks which of their
+ * Souls, and when.
+ */
 export const routines = sqliteTable("routines", {
   id: text().primaryKey(),
   teammateId: text("teammate_id").$type<Key["teammateId"]>().notNull(),
   name: text().notNull(),
   task: text().notNull(),
-  /** Of `task`, the words its person typed themselves (routines.ts `typedInTask`). */
+  /**
+   * Of `task`, the words its person typed themselves (chat/routines.ts
+   * `typedInTask`).
+   */
   typed: text().notNull().default(""),
   days: text().$type<RoutineDays>().notNull(),
   /** Local time in `time_zone`, `08:00`. */

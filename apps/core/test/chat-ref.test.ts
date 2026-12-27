@@ -5,12 +5,12 @@ import type { ChatId, ChatRef, WorkspaceId } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import { chatAgentId, revokedSince } from "../src/agent-scope.ts";
-import { keepAudience } from "../src/chat-audiences.ts";
-import type { chatRequests, decideInChat } from "../src/chat-connections.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatAgentId, revokedSince } from "../src/chat/assistant/scope.ts";
+import { keepAudience } from "../src/chat/audiences.ts";
+import type { chatRequests, decideInChat } from "../src/chat/connections.ts";
+import type { dropHeldStarts } from "../src/chat/held/starts.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import type { dependencyRequests, permissions } from "../src/db/core/schema.ts";
-import type { dropHeldStarts } from "../src/held-starts.ts";
 import type { chatPackageRequests } from "../src/packages/requests.ts";
 import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import {

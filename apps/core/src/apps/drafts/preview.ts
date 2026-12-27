@@ -102,7 +102,7 @@ import type {
 // its caller, with their own roles, on one store of test data the
 // preview's builders share: only the data is shared. Core checks the
 // caller builds the App before every call reaches this object
-// (preview-rpc.ts, agent-builds.ts, runs.ts); this object holds
+// (preview-rpc.ts, chat/assistant/builds.ts, runs.ts); this object holds
 // what the preview shares:
 //
 // - the seed its one test store is named by, and every store it named,

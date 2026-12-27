@@ -379,7 +379,7 @@ const lines = {
   },
   /**
    * A write to an App, held because the chat used something only the
-   * person can read (held-app-calls.ts): what it calls, in which App.
+   * person can read (chat/held/app-calls.ts): what it calls, in which App.
    */
   heldAppWrite: {
     en: "{function} in {app}",
@@ -402,7 +402,7 @@ const lines = {
   /**
    * Why a write to an App waits for them, under its title: the
    * conversation read what only they may read, or what others wrote
-   * (private-reads.ts `mustConfirmForOthers`).
+   * (chat/private-reads.ts `mustConfirmForOthers`).
    */
   heldAfterRead: {
     en: "In this conversation I read something only you can read or something other people wrote. Check every value before you confirm.",

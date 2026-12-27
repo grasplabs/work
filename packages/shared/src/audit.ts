@@ -170,8 +170,8 @@ export type AuditDetailValue = z.infer<typeof auditDetailValueSchema>;
 
 /**
  * Whom the recall before a chat's question read as, in its `agent.call`
- * event's `reads` (method `brain.recall`, core's turn-recall.ts): the
- * person, or the company alone. Never who.
+ * event's `reads` (method `brain.recall`, core's
+ * chat/assistant/turn-recall.ts): the person, or the company alone. Never who.
  */
 export type TurnRecallReads = "person" | "company";
 

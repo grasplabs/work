@@ -10,7 +10,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import {
   addSource,
   erasePerson,
@@ -24,6 +23,7 @@ import {
   recallAs,
   startOwnBrainExport,
 } from "../src/brain/index.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import {
   drainAuditOutboxes,
   drainConnectOutboxSoon,

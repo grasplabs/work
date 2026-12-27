@@ -2437,7 +2437,7 @@ describe(
       await handOverNow();
       const member = await signedInApi(idp, "user");
       // Their own: a recall handing it over marks the chat
-      // (private-reads.ts).
+      // (chat/private-reads.ts).
       await addSource(env, {
         source: { producer: "upload", id: crypto.randomUUID() },
         change: crypto.randomUUID(),

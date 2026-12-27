@@ -31,7 +31,7 @@ import { z } from "zod";
 import { ownSyncedReaderAs } from "../brain/index.ts";
 import type { OwnSyncedReader } from "../brain/index.ts";
 import type { HomeSkillCard } from "../brain/skill-selection.ts";
-import { companyEvidenceRead } from "../history-access.ts";
+import { companyEvidenceRead } from "../chat/assistant/history-access.ts";
 import { companyDayOf, daysAround } from "../organization/company-day.ts";
 import { workspace } from "../platform/durable-objects.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";

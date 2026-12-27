@@ -67,9 +67,9 @@ import { retryAfterSecondsOf } from "@grasp-os/shared/retry-after";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { chatWork } from "../agent-scope.ts";
-import type { AgentScope } from "../agent-scope.ts";
 import { keepAuditEvent } from "../audit/outbox.ts";
+import { chatWork } from "../chat/assistant/scope.ts";
+import type { AgentScope } from "../chat/assistant/scope.ts";
 import { allInOrder } from "../platform/in-order.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import {
@@ -513,8 +513,8 @@ export const sessionShape = {
       z.strictObject({ platform: z.literal("provider_test") }),
       /**
        * Core's own reading of an agent's instructions for the apps it
-       * needs (agent-apps.ts), on the organization's models: the words of
-       * whoever manages the agent, made for them, counted as theirs. Only
+       * needs (chat/assistant/apps.ts), on the organization's models: the words
+       * of whoever manages the agent, made for them, counted as theirs. Only
        * core's own code makes such a call.
        */
       z.strictObject({ platform: z.literal("agent_builder") }),
@@ -3686,7 +3686,8 @@ const isPrivateWebChat = (scope: Omit<AgentScope, "runId">): boolean =>
  * `onWait` is told while one waits on a rate limit or another model
  * answers instead (`ModelWait`). `admitChat` and `loopOf` are the same
  * in two: the session admitted up front, then its loop, for a caller that
- * admits before it sets the loop up (a chat's turn, agent-conversation.ts).
+ * admits before it sets the loop up (a chat's turn,
+ * chat/assistant/conversation.ts).
  */
 export const models = (env: Env) => ({
   call: async <Output = undefined>(

@@ -212,7 +212,7 @@ export const objectOf = (
   }
   if (object.type === "app") {
     // An agent's permission on an App's functions, by action as core
-    // checks it (agent-apps.ts): `read` calls its queries, `write` its
+    // checks it (chat/assistant/apps.ts): `read` calls its queries, `write` its
     // mutations and actions, and neither allows the other's.
     const app = appName(directory, object.appId);
     const reads = actions.includes("read");

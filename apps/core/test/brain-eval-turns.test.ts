@@ -6,7 +6,7 @@ import {
   recallAs,
   recallOwnedAs,
 } from "../src/brain/index.ts";
-import { turnRecallBudget } from "../src/turn-recall.ts";
+import { turnRecallBudget } from "../src/chat/assistant/turn-recall.ts";
 import { chatOf, says } from "./agent-chat.ts";
 import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";
 import { brainWorkedNow } from "./brain-worked.ts";

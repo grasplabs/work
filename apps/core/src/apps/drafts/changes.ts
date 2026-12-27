@@ -61,7 +61,7 @@ import { draftRelease } from "./runs.ts";
 import type { DraftState } from "./store.ts";
 
 // Changing an App's draft: its files and its definition, by a chat's agent
-// (agent-builds.ts) or a person (review.ts), by the same rules.
+// (chat/assistant/builds.ts) or a person (review.ts), by the same rules.
 
 /**
  * What Ultracite's `tidy` answers: the files it was handed, by path; null
@@ -368,9 +368,9 @@ const chosenContract = (
  * asks what it would do. Answers the problem, saving nothing, for an operation the
  * definition can't take; otherwise the definition after it, what it does
  * to the App's records (`plan`), and what `save` answered. The chat's
- * agent's definition tools (agent-builds.ts `BuildApi.define`) and a person's
- * `apps.define` both change it here, only over `revision`, the one their
- * writer read (`draft.conflict` once the draft moved past it), as
+ * agent's definition tools (chat/assistant/builds.ts `BuildApi.define`) and a
+ * person's `apps.define` both change it here, only over `revision`, the one
+ * their writer read (`draft.conflict` once the draft moved past it), as
  * `drafts.write` does; only a person's (`whole`) writes it whole
  * (`setDefinition`, apps/definition.ts).
  */
