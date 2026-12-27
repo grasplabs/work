@@ -6,12 +6,12 @@ import {
   personWatcherSchema,
   sendFrame,
   watchersOf,
-} from "../socket-watchers.ts";
+} from "../rpc/socket-watchers.ts";
 
 // The pages that follow one run as it goes (its page, a test of the
 // draft), held by the run's own object (run-object.ts). Each is a socket
-// core's Worker opened to it (upstream.ts, resources-rpc.ts),
-// which hibernates with the object (socket-watchers.ts): a run that
+// core's Worker opened to it (rpc/upstream.ts, resources-rpc.ts),
+// which hibernates with the object (rpc/socket-watchers.ts): a run that
 // waits, with pages open on it, costs nothing. After each change of the
 // run, whatever made it (a step, a wait, its end, core's record of it
 // caught up), each page is told that it changed, and reads it again as

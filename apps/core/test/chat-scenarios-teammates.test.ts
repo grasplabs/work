@@ -1,5 +1,5 @@
-import { fileReference } from "@grasp-os/shared/chat";
 import type { ChatListUpdate } from "@grasp-os/shared/chat";
+import { fileReference } from "@grasp-os/shared/chat-files";
 import { chatIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
 import type { ChatAbout } from "@grasp-os/shared/subject";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
@@ -16,13 +16,13 @@ import { addSource, eraseSource } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { withheldSummary } from "../src/chat-agent.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { monthSpend, spendMonth } from "../src/models/spend.ts";
 import {
   chatSession,
   teammateObject,
   workspace,
-} from "../src/durable-objects.ts";
-import { monthSpend, spendMonth } from "../src/model-spend.ts";
-import { cleanupTeammates } from "../src/teammate-cleanup.ts";
+} from "../src/platform/durable-objects.ts";
+import { cleanupTeammates } from "../src/teammates/cleanup.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   soulsAsConsole,
@@ -1102,7 +1102,7 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
     ];
     const finn = await finnOf(ann, { backup: ben });
     const { conversation: chatObject } =
-      await import("../src/durable-objects.ts");
+      await import("../src/platform/durable-objects.ts");
     const taint = (person: Person) => async (chatId: string) => {
       await chatObject(env, {
         workspaceId: personalWorkspaceId(person.userId),
@@ -1407,7 +1407,7 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
     const ann = await member(idp);
     const finn = await finnOf(ann, {});
     const { conversation: chatObject } =
-      await import("../src/durable-objects.ts");
+      await import("../src/platform/durable-objects.ts");
     const { isError, text, given } = await hasAnswered(
       ann,
       finn,

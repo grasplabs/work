@@ -20,9 +20,9 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { revokeBinding } from "../src/binding-approvals.ts";
-import { revokePermission } from "../src/permissions.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { revokeBinding } from "../src/bindings/approvals.ts";
+import { revokePermission } from "../src/permissions/permissions.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { resourceRunTrace } from "../src/workflows/resource-run-trace.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { modelSendsIn } from "../src/workflows/run-object.ts";
@@ -76,7 +76,7 @@ const idp = mockIdp();
 /**
  * The read of the organization's chosen models, as the gateway routes a
  * call, after the call was authorized and before the ledger admits its
- * request (ai-model-choice.ts, `readAiSettings`).
+ * request (models/ai-model-choice.ts, `readAiSettings`).
  */
 const modelChoiceRead = /from "org_settings"/iu;
 

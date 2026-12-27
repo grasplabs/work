@@ -24,13 +24,13 @@ import {
   checkConnectorDraft,
   connectorDrafted,
   connectorKind,
-} from "../client-connectors.ts";
+} from "../connections/client-connectors.ts";
 import type { DraftFiles, DraftState } from "../draft-store.ts";
 import { changesAnything } from "../drafts.ts";
 import type { DraftKind } from "../drafts.ts";
-import { callObject } from "../durable-objects.ts";
 import { filesOfObject, restoreInObject, whoOf } from "../object-drafts.ts";
 import type { Drafted, MadeLive } from "../object-drafts.ts";
+import { callObject } from "../platform/durable-objects.ts";
 import { workflowDrafted } from "../workflows/editor.ts";
 import { workflowSteps } from "../workflows/publish.ts";
 import { workflowKind } from "../workflows/versions.ts";
@@ -180,7 +180,10 @@ const publishable: Readonly<Record<PublishedKind, LetIn<Drafted>>> = {
   workflow: async (env, by, input) => await workflowDrafted(env, by, input),
 };
 
-/** How each kind lets a caller in to its draft: a connector's (client-connectors.ts). */
+/**
+ * How each kind lets a caller in to its draft: a connector's
+ * (connections/client-connectors.ts).
+ */
 const inObject: Readonly<Record<SubjectKind, LetIn<Drafted>>> = {
   ...publishable,
   connector: async (env, by, input) => await connectorDrafted(env, by, input),

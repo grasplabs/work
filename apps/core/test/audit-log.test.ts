@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z, ZodError } from "zod";
 
-import { chainHash } from "../src/audit-chain.ts";
+import { chainHash } from "../src/audit/chain.ts";
 import { appendStored, oversizedFields } from "./audit-events.ts";
 
 // A fresh log per test; the deployment's own is `auditLog(env)`.

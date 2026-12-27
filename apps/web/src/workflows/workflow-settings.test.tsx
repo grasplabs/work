@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { Version } from "@grasp-os/shared/drafts";
+import type { SubjectVersion } from "@grasp-os/shared/drafts";
 import type {
   MemberRole,
   SubjectMember,
@@ -223,7 +223,10 @@ const shown = async (
     failsFirst = false,
     listed = [],
     ...changed
-  }: { failsFirst?: boolean; listed?: Version[] } & Partial<WorkflowRead> = {}
+  }: {
+    failsFirst?: boolean;
+    listed?: SubjectVersion[];
+  } & Partial<WorkflowRead> = {}
 ) => {
   const asked: string[] = [];
   /** Whom it is shared with, as core answers now, and how often it was read. */
@@ -248,7 +251,7 @@ const shown = async (
     },
   };
   const versions = {
-    list: async (): Promise<Version[]> => await Promise.resolve(listed),
+    list: async (): Promise<SubjectVersion[]> => await Promise.resolve(listed),
   };
   const core = {
     withSession: async <T,>(

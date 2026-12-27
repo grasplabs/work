@@ -4,7 +4,10 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { grantPermission, listPermissions } from "../src/permissions.ts";
+import {
+  grantPermission,
+  listPermissions,
+} from "../src/permissions/permissions.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
 import { createEventSource } from "../src/workflows/event-sources.ts";

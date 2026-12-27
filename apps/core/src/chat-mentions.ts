@@ -2,7 +2,7 @@ import type {
   ChatMention,
   MentionableConnector,
   MentionablePerson,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-mentions";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { memberErrors } from "@grasp-os/shared/members";
 import { isAdmin, roleSchema } from "@grasp-os/shared/roles";
@@ -12,12 +12,16 @@ import { drizzle } from "drizzle-orm/d1";
 
 import type { QuestionMention } from "./agent.ts";
 import { appFor } from "./apps.ts";
-import { currentMembership, mayAct, organizationId } from "./auth/auth.ts";
 import { teamsOf } from "./auth/identity.ts";
-import { catalogListing } from "./connections.ts";
+import {
+  currentMembership,
+  mayAct,
+  organizationId,
+} from "./auth/membership-sql.ts";
+import { entryKey } from "./connections/hidden-connectors.ts";
+import { catalogListing } from "./connections/offered.ts";
 import { members, users } from "./db/core/schema.ts";
-import { entryKey } from "./hidden-connectors.ts";
-import { chatSkills } from "./skills-rpc.ts";
+import { chatSkills } from "./skills/rpc.ts";
 import { requireWorkflowRole } from "./workflows/resources.ts";
 
 // What a question mentions (`ChatQuestion.mentions`): what the person

@@ -14,14 +14,15 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed } from "../audit-outbox.ts";
+import { auditedBatch, outboxed } from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
   workflowResourceParams,
   workflowResources,
 } from "../db/core/schema.ts";
 import { isUniqueViolation, notNullFailed } from "../db/d1.ts";
-import { requireWorkflowRole } from "./resources.ts";
+import { requireStillBuilds, requireWorkflowRole } from "./resources.ts";
+import { stillBuildsWorkflow } from "./roles.ts";
 import { versionContract } from "./versions.ts";
 import type { VersionContract } from "./versions.ts";
 
@@ -56,7 +57,7 @@ import type { VersionContract } from "./versions.ts";
 //   keeps a value from the workflow's users and from the audit log.
 // - A revision changing after the fact: each revision is a row written
 //   once; the database refuses updates and deletions of it, but retention
-//   removing a replaced revision's values (workflows/retention.ts).
+//   removing a replaced revision's values (retention.ts).
 // - Who edits: the workflow's builders, as their roles decide on each
 //   call.
 
@@ -159,7 +160,7 @@ const acceptedValue = (
 
 /**
  * The parameter values a test run of a draft at one revision runs with
- * (workflows/candidate-runs.ts), frozen as a start freezes them, against
+ * (candidate-runs.ts), frozen as a start freezes them, against
  * the checkpoint's own contract: each one `given` names, else its default.
  * Never the workflow's set values: a draft's code is its builder's, and a
  * sensitive value they can't read must not reach it either. Refused
@@ -188,7 +189,7 @@ export const candidateParams = (
 };
 
 /**
- * The parameter values a run an App's test starts (workflows/fixture-runs.ts)
+ * The parameter values a run an App's test starts (fixture-runs.ts)
  * runs version `version` of workflow `id` with: `given`, the values the
  * test's fixture declares, and for every other parameter its declared
  * default; never a value the organization set. Refused as `candidateParams`
@@ -373,11 +374,13 @@ export const setWorkflowParams = async (
       db.insert(workflowResourceParams).values({
         // Only while the revision read is still in force, and the version
         // the values were checked against still the current one, the
-        // workflow live: otherwise NULL, which fails the batch.
+        // workflow live and `by` still its builder: otherwise NULL, which
+        // fails the batch.
         workflowResourceId: sql`(SELECT id FROM workflow_resources
           WHERE id = ${workflow.id} AND deleted_at IS NULL
             AND config_revision = ${expectedRevision}
-            AND current_version IS ${workflow.currentVersion})`,
+            AND current_version IS ${workflow.currentVersion}
+            AND ${stillBuildsWorkflow(env, by.userId, workflow.id)})`,
         revision,
         values: saved,
         setBy: by.userId,
@@ -408,6 +411,7 @@ export const setWorkflowParams = async (
       notNullFailed(error, "workflow_resource_params.workflow_resource_id") ||
       isUniqueViolation(error)
     ) {
+      await requireStillBuilds(env, by, workflow.id);
       throw workflowResourceErrors.create("workflow.params_conflict");
     }
     throw error;

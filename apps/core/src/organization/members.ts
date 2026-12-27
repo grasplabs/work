@@ -1,0 +1,1196 @@
+import type { AuditEntry } from "@grasp-os/shared/audit";
+import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
+import {
+  disconnectPersonalMaxOwners,
+  oauthFlowLifetimeMs,
+} from "@grasp-os/shared/connections";
+import type { CodedError } from "@grasp-os/shared/errors";
+import { identifierSchema } from "@grasp-os/shared/ids";
+import { errorFields, log } from "@grasp-os/shared/log";
+import { memberErrors } from "@grasp-os/shared/members";
+import type {
+  DirectoryAccount,
+  DirectoryPlacement,
+  DirectoryRead,
+  Erasure,
+  ErasurePreview,
+  Guest,
+  Invitation,
+  Member,
+  MembersApi,
+  RemovedPeoplePage,
+} from "@grasp-os/shared/members";
+import {
+  canBuild,
+  isAdmin,
+  requireAdmin,
+  roleErrors,
+  roleSchema,
+} from "@grasp-os/shared/roles";
+import type { Role } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
+import { and, asc, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
+
+import { appsOwnedOrSharedNow } from "../app-access.ts";
+import {
+  auditedBatch,
+  outboxedEventWhere,
+  outboxedIfChanged,
+  outboxedWhere,
+  storedEvent,
+} from "../audit/outbox.ts";
+import { banStatements } from "../auth/bans.ts";
+import { signInConfig } from "../auth/config.ts";
+import { emailHashOf, erasedAddress } from "../auth/erased-people.ts";
+import { signInCodeOf } from "../auth/guest-codes.ts";
+import {
+  isRemoved,
+  openInvitationAt,
+  organizationId,
+  removedSql,
+  removedUser,
+} from "../auth/membership-sql.ts";
+import { revokeChatPermissions } from "../chat-connections.ts";
+import { personOf } from "../connections/person.ts";
+import {
+  channelAccounts,
+  directoryPeople,
+  directoryReads,
+  homeBriefDue,
+  homeItemState,
+  invitations,
+  members,
+  notifications,
+  personErasures,
+  sessions,
+  skillShares,
+  teamMembers,
+  teamPins,
+  users,
+  verifications,
+} from "../db/core/schema.ts";
+import { inList, isLastAdminRefusal, retriedBatch } from "../db/d1.ts";
+import { insertWhere } from "../db/insert-where.ts";
+import { directoryPlacementOf } from "../directory/placement.ts";
+import { directoryKinds } from "../directory/ties.ts";
+import { revocationsOf, tellKept } from "../permissions/access-revocations.ts";
+import type { KeptRevocation } from "../permissions/access-revocations.ts";
+import { identityChanged } from "../rpc/identity-changes.ts";
+import { withPerson } from "../rpc/session-check.ts";
+import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
+import { stillAdmin, stillAdminSql } from "./admin.ts";
+import {
+  erasePerson,
+  erasurePreview,
+  releaseAddress,
+  removedPeople,
+} from "./erasure/person-erasure.ts";
+import { guestsOf, inviteGuest } from "./guest-members.ts";
+import { teamsWithMembers } from "./teams.ts";
+
+// Offboarding (threat model ID4): an admin removes someone from the
+// organization, or ends their sessions. Sessions are rows Better Auth reads
+// on every request, and every `/rpc` call reads the session again
+// (`identify`), so deleting them fails the person's next call and closes
+// the connection it came over. A removal is Better Auth's ban
+// (auth/bans.ts), written with the end of every session they have: the
+// admin plugin refuses every sign-in of theirs after, and whatever still
+// acts for them (App and agent stubs, and so workflow runs, decision Q10)
+// fails with `permission.person_inactive`, since each call checks the
+// person may still act (`mayAct`).
+//
+// The organization always keeps an admin of its own: the database refuses
+// any demotion, ban or removal of its last admin who may act, whoever
+// writes it and however it races (migration 0322, answered as
+// `member.last_admin`: `keepingAnAdmin`), and Grasp's staff, who are never
+// members, never count as one. Every change of a membership or a role is
+// one conditional statement here, or one batch, that also requires the
+// admin making it still to be one. Better Auth's member routes are off
+// (`routes.ts`).
+
+/** Logs a refusal, IDs only, and hands back the error to throw. */
+const refusal = (by: Identity, error: CodedError): CodedError => {
+  log.warn("member.refused", { actor: by.userId, reason: error.code });
+  return error;
+};
+
+/**
+ * `write`, a change of a membership or a role by `by`, with the database's
+ * refusal to leave the company without an admin (migration 0322) answered
+ * as `member.last_admin`.
+ */
+const keepingAnAdmin = async <T>(
+  by: Identity,
+  write: Promise<T>
+): Promise<T> => {
+  try {
+    return await write;
+  } catch (error) {
+    if (isLastAdminRefusal(error)) {
+      throw refusal(by, memberErrors.create("member.last_admin"));
+    }
+    throw error;
+  }
+};
+
+/**
+ * The person an admin names, as the client sent it: never the admin
+ * themselves, so nobody locks themselves out, and so every removal leaves
+ * the admin who made it, keeping the organization from losing its last
+ * admin.
+ */
+const targetOf = (by: Identity, userId: unknown): string => {
+  const parsed = identifierSchema.safeParse(userId);
+  if (!parsed.success) {
+    throw refusal(by, memberErrors.create("member.not_found"));
+  }
+  if (parsed.data === by.userId) {
+    throw refusal(by, memberErrors.create("member.self"));
+  }
+  return parsed.data;
+};
+
+/**
+ * The membership of `userId` an admin hasn't removed, read now: whether or
+ * not they may act, so an admin can still remove or change someone the
+ * directory suspended. A membership a removal that failed part way left
+ * counts as none.
+ */
+const membershipOf = async (
+  env: Env,
+  userId: string
+): Promise<{ id: string; role: string } | undefined> => {
+  const [membership] = await drizzle(env.DB)
+    .select({ id: members.id, role: members.role })
+    .from(members)
+    .where(
+      and(
+        eq(members.organizationId, organizationId),
+        eq(members.userId, userId),
+        sql`NOT ${removedSql(userId)}`
+      )
+    );
+  return membership;
+};
+
+/**
+ * The Apps `userId` has a role in as a member in role `role`, with the
+ * teams they are in when the statement runs, as a condition on `apps`
+ * (`revocationsOf`): what lowering their role can take away, for those
+ * Apps' hosts to tell their open pages (permissions/access-revocations.ts).
+ * Every App for an admin; a role that isn't ours reaches nothing.
+ */
+const reachedAs = (userId: string, role: string): SQL | undefined => {
+  const known = roleSchema.safeParse(role);
+  if (!known.success) {
+    return sql`0`;
+  }
+  return isAdmin(known.data) ? undefined : appsOwnedOrSharedNow(userId);
+};
+
+/** Whether going from role `from` to `to` can take a role in an App away. */
+const lowers = (from: string, to: Role): boolean =>
+  (isAdmin(from) && !isAdmin(to)) || (canBuild(from) && !canBuild(to));
+
+const memberEntry = (
+  by: Identity,
+  action: "member.removed" | "member.sessions.revoked",
+  memberId: string,
+  userId: string
+): AuditEntry => ({
+  actor: actorOf(by),
+  action,
+  target: { type: "member", id: memberId },
+  detail: { userId },
+});
+
+/**
+ * The organization's members, by name: for its admins (`listMembers`), and
+ * Grasp's admin (staff/snapshot.ts). It checks no permission: its callers
+ * must have checked who is asking first.
+ */
+export const membersOf = async (env: Pick<Env, "DB">): Promise<Member[]> => {
+  const rows = await drizzle(env.DB)
+    .select({
+      userId: members.userId,
+      name: users.name,
+      email: users.email,
+      role: members.role,
+      joinedAt: members.createdAt,
+      // Suspended: banned by the directory (auth/bans.ts).
+      suspendedAt: sql<number | null>`CASE
+        WHEN ${users.banned} AND ${users.banReason} = 'directory'
+        THEN ${users.bannedAt}
+      END`,
+      // Their account as the directory read holds it now: none for one it
+      // no longer holds. One account each (accounts are never linked);
+      // ordered all the same, so the answer never depends on the scan.
+      directory: sql<Exclude<DirectoryAccount, "unlisted"> | null>`(
+        SELECT CASE
+          WHEN ${directoryPeople.deleted} THEN 'deleted'
+          WHEN ${directoryPeople.enabled} THEN 'enabled'
+          ELSE 'disabled'
+        END
+        FROM ${directoryPeople}
+        WHERE ${directoryPeople.userId} = ${members.userId}
+          AND ${inList(
+            directoryPeople.provider,
+            directoryKinds.map(({ provider }) => provider)
+          )}
+        ORDER BY ${directoryPeople.provider}, ${directoryPeople.tenant},
+          ${directoryPeople.accountId}
+        LIMIT 1
+      )`,
+    })
+    .from(members)
+    .innerJoin(users, eq(users.id, members.userId))
+    .where(
+      and(
+        eq(members.organizationId, organizationId),
+        sql`NOT ${removedSql(members.userId)}`
+      )
+    )
+    .orderBy(asc(users.name), asc(users.id));
+  return rows.flatMap(
+    ({ role, joinedAt, suspendedAt, directory, ...member }) => {
+      // A role that isn't ours gives no access, so it isn't listed as one.
+      const parsed = roleSchema.safeParse(role);
+      return parsed.success
+        ? [
+            {
+              ...member,
+              role: parsed.data,
+              joinedAt: joinedAt.toISOString(),
+              suspension:
+                suspendedAt === null
+                  ? null
+                  : {
+                      since: new Date(suspendedAt).toISOString(),
+                      reason: directory ?? "unlisted",
+                    },
+            },
+          ]
+        : [];
+    }
+  );
+};
+
+/** The organization's members, by name. For admins. */
+const listMembers = async (env: Env, by: Identity): Promise<Member[]> => {
+  requireAdmin(by);
+  return await membersOf(env);
+};
+
+/** The organization's teams with their members, for admins only. */
+const listTeams = async (
+  env: Env,
+  by: Identity
+): ReturnType<MembersApi["teams"]> => {
+  requireAdmin(by);
+  return await teamsWithMembers(env);
+};
+
+/**
+ * Where the daily read of each directory stands (directory/people.ts), for
+ * admins: what an admin can act on when it fails, or goes without the
+ * deleted accounts. Nothing about any person.
+ */
+const listDirectoryReads = async (
+  env: Env,
+  by: Identity
+): Promise<DirectoryRead[]> => {
+  requireAdmin(by);
+  const rows = await drizzle(env.DB)
+    .select()
+    .from(directoryReads)
+    .orderBy(asc(directoryReads.provider));
+  return rows.map((row) => ({
+    provider: row.provider,
+    readAt: row.readAt?.toISOString() ?? null,
+    people: row.people,
+    disabled: row.disabled,
+    failure:
+      row.failure === null || row.failedAt === null
+        ? null
+        : { code: row.failure, at: row.failedAt.toISOString() },
+    deletedFailure: row.deletedFailure,
+  }));
+};
+
+/** That `userId`'s membership is one with the role `admin`, as SQL, whether or not they may act now. */
+const heldAsAdmin = (userId: string): SQL => sql`EXISTS (
+  SELECT 1 FROM ${members}
+  WHERE ${members.organizationId} = ${organizationId}
+    AND ${members.userId} = ${userId}
+    AND ${members.role} = 'admin'
+)`;
+
+/**
+ * Removes `userId` for good, in one batch (auth/bans.ts). First, while
+ * their membership and teams are still there to say what they reached, a
+ * revocation for every App they reached in the role they have as it runs
+ * (every App for an admin, as one row however many Apps there are:
+ * permissions/access-revocations.ts; otherwise the Apps they own or are shared
+ * with) and the removal's audit event; then the ban and the end of every
+ * session they have. Those hold only while the ban is this one's to make
+ * and the admin making it still is one, checked in the same statements,
+ * so a batch that landed already records and revokes nothing again; the
+ * database refuses it should it take the company's last admin (migration
+ * 0322). Then their team memberships, pins, membership, sign-in code,
+ * chat accounts, notifications, Home choices and pending asks go only
+ * while they are removed. A repeat removal finishes any cleanup left
+ * after a failure. Returns the revocations it kept.
+ */
+const recordRemoval = async (
+  env: Env,
+  by: Identity,
+  userId: string,
+  memberId: string | undefined
+): Promise<KeptRevocation[]> => {
+  const db = drizzle(env.DB);
+  const { banning, statements } = banStatements(
+    db,
+    "removed",
+    sql`SELECT ${userId}`,
+    new Date(),
+    stillAdminSql(env, by)
+  );
+  const removing = banning(userId);
+  const removed = removedSql(userId);
+  const [keptForAll, keptForSome] = await keepingAnAdmin(
+    by,
+    retriedBatch(
+      async () =>
+        await auditedBatch(env, db, [
+          revocationsOf(
+            db,
+            undefined,
+            [userId],
+            sql`${removing} AND ${heldAsAdmin(userId)}`
+          ),
+          revocationsOf(
+            db,
+            appsOwnedOrSharedNow(userId),
+            [userId],
+            sql`${removing} AND NOT ${heldAsAdmin(userId)}`
+          ),
+          ...(memberId === undefined
+            ? []
+            : [
+                outboxedWhere(
+                  db,
+                  memberEntry(by, "member.removed", memberId, userId),
+                  removing
+                ),
+              ]),
+          ...statements,
+          db
+            .delete(teamMembers)
+            .where(and(eq(teamMembers.userId, userId), removed)),
+          // What an admin pinned of their teams: no use for someone removed.
+          db.delete(teamPins).where(and(eq(teamPins.userId, userId), removed)),
+          db
+            .delete(members)
+            .where(
+              and(
+                eq(members.organizationId, organizationId),
+                eq(members.userId, userId),
+                removed
+              )
+            ),
+          // A sign-in code a guest still holds (auth/guest-codes.ts): its
+          // row names their address.
+          db
+            .delete(verifications)
+            .where(
+              and(
+                signInCodeOf(
+                  sql`(SELECT lower(${users.email}) FROM ${users} WHERE ${users.id} = ${userId})`
+                ),
+                removed
+              )
+            ),
+          // Their chat accounts too: the agent no longer knows them on any
+          // platform.
+          db
+            .delete(channelAccounts)
+            .where(and(eq(channelAccounts.userId, userId), removed)),
+          db
+            .delete(notifications)
+            .where(and(eq(notifications.personId, userId), removed)),
+          db
+            .delete(homeItemState)
+            .where(and(eq(homeItemState.userId, userId), removed)),
+          db
+            .delete(homeBriefDue)
+            .where(and(eq(homeBriefDue.userId, userId), removed)),
+          // The asks of theirs that wait: nobody decides a removed person's
+          // ask.
+          db
+            .delete(skillShares)
+            .where(
+              and(
+                eq(skillShares.requestedBy, userId),
+                eq(skillShares.status, "pending"),
+                removed
+              )
+            ),
+        ])
+    )
+  );
+  return [...keptForAll, ...keptForSome];
+};
+
+/**
+ * Records that connect completed disconnecting `userIds`, so the clock
+ * trigger stops retrying them once the time it leaves for a connection
+ * that lands late is over (`retryDisconnects`).
+ */
+const markDisconnected = async (
+  env: Env,
+  userIds: readonly string[]
+): Promise<void> => {
+  await drizzle(env.DB)
+    .update(users)
+    .set({ disconnectedAt: new Date() })
+    .where(
+      and(inList(users.id, userIds), removedUser, isNull(users.disconnectedAt))
+    );
+};
+
+/**
+ * Disconnects the personal connections of someone removed, in connect,
+ * which revokes each grant at its provider where it can, deletes the
+ * tokens and spends their open OAuth flows. Their connections take no
+ * calls for them anyway (they are no longer a member); this takes the
+ * tokens out of the vault. First, what their chats' agent was granted or
+ * asked for in their chats is revoked, audited (chat-connections.ts):
+ * none of it holds for them anyway. What fails here, the clock
+ * retries (`retryDisconnects`), both parts: they are done only once both
+ * are.
+ */
+const disconnectPersonal = async (
+  env: Env,
+  by: Identity,
+  userId: string
+): Promise<number> => {
+  try {
+    await revokeChatPermissions(
+      env,
+      { requestedBy: userId },
+      { userId: by.userId, actor: actorOf(by) },
+      "person_removed"
+    );
+    const { disconnected } = await env.CONNECT.disconnectPersonal({
+      person: await personOf(env, by),
+      ownerUserIds: [userId],
+    });
+    await markDisconnected(env, [userId]);
+    return disconnected;
+  } catch (error) {
+    log.error("member.disconnect_failed", errorFields(error));
+    throw memberErrors.create("member.connections_pending");
+  }
+};
+
+/**
+ * Removes `userId` from the organization for good (see `recordRemoval`),
+ * then revokes what their chats' agent was granted or asked for there and
+ * disconnects their personal connections (`disconnectPersonal`), and
+ * empties their chats' preview stores. Removing someone already
+ * removed does both again, finding nothing more to do but what failed, so
+ * a removal whose disconnect failed can also be finished by trying again.
+ */
+const removeMember = async (
+  env: Env,
+  by: Identity,
+  userId: unknown
+): Promise<{ connectionsDisconnected: number }> => {
+  requireAdmin(by);
+  const target = targetOf(by, userId);
+  // Their membership, whether or not a removal that failed part way left
+  // it: such a removal is finished now.
+  const [membership] = await drizzle(env.DB)
+    .select({ id: members.id })
+    .from(members)
+    .where(
+      and(
+        eq(members.organizationId, organizationId),
+        eq(members.userId, target)
+      )
+    );
+  if (membership === undefined && !(await isRemoved(env, target))) {
+    throw refusal(by, memberErrors.create("member.not_found"));
+  }
+  const kept = await recordRemoval(env, by, target, membership?.id);
+  // Someone else's removal of them may have landed first; otherwise the
+  // admin stopped being one since their session was checked.
+  if (!(await isRemoved(env, target))) {
+    throw refusal(by, roleErrors.create("role.forbidden"));
+  }
+  identityChanged(env, [target]);
+  await tellKept(env, kept);
+  // What they typed into Apps' previews stays with each App's test data,
+  // which its other builders share (app-preview.ts): no preview is theirs
+  // alone, and they no longer reach any.
+  return {
+    connectionsDisconnected: await disconnectPersonal(env, by, target),
+  };
+};
+
+/**
+ * Ends every session of the member `userId`: their next call fails and
+ * its connection closes. They stay a member and may sign in again. The
+ * sessions go only while the admin still is one, checked in the same
+ * statement as the delete.
+ */
+const revokeMemberSessions = async (
+  env: Env,
+  by: Identity,
+  userId: unknown
+): Promise<void> => {
+  requireAdmin(by);
+  const target = targetOf(by, userId);
+  const membership = await membershipOf(env, target);
+  if (!membership) {
+    throw refusal(by, memberErrors.create("member.not_found"));
+  }
+  const db = drizzle(env.DB);
+  const [ended] = await auditedBatch(env, db, [
+    db
+      .delete(sessions)
+      .where(and(eq(sessions.userId, target), stillAdminSql(env, by)))
+      .returning({ id: sessions.id }),
+    outboxedIfChanged(
+      db,
+      memberEntry(by, "member.sessions.revoked", membership.id, target)
+    ),
+  ]);
+  // Nothing ended: they had no session, or the admin no longer is one.
+  if (ended.length === 0) {
+    if (!(await stillAdmin(env, by.userId))) {
+      throw refusal(by, roleErrors.create("role.forbidden"));
+    }
+    return;
+  }
+  identityChanged(env, [target]);
+};
+
+/**
+ * Lets the directory's read decide whether `userId` is in team `teamId`
+ * again (GRA-2056, directory/teams.ts): takes away the pin an admin's hand
+ * add or removal put on the pair. The membership stays as it is until the
+ * next read. Only while the admin still is one, in the same statement;
+ * audited when a pin went.
+ */
+const releaseTeamPin = async (
+  env: Env,
+  by: Identity,
+  userId: unknown,
+  teamId: unknown
+): Promise<{ released: boolean }> => {
+  requireAdmin(by);
+  const person = identifierSchema.safeParse(userId);
+  const team = identifierSchema.safeParse(teamId);
+  if (!(person.success && team.success)) {
+    throw refusal(by, memberErrors.create("member.not_found"));
+  }
+  const db = drizzle(env.DB);
+  const [released] = await auditedBatch(env, db, [
+    db
+      .delete(teamPins)
+      .where(
+        and(
+          eq(teamPins.userId, person.data),
+          eq(teamPins.teamId, team.data),
+          stillAdminSql(env, by)
+        )
+      )
+      .returning({ userId: teamPins.userId }),
+    outboxedIfChanged(db, {
+      actor: actorOf(by),
+      action: "team.member.pin_released",
+      target: { type: "team", id: team.data },
+      detail: { userId: person.data },
+    }),
+  ]);
+  if (released.length === 0 && !(await stillAdmin(env, by.userId))) {
+    throw refusal(by, roleErrors.create("role.forbidden"));
+  }
+  return { released: released.length > 0 };
+};
+
+/**
+ * Who the directory leaves for an admin to place, and the hand pins
+ * (directory/placement.ts). For admins.
+ */
+const directoryPlacement = async (
+  env: Env,
+  by: Identity
+): Promise<DirectoryPlacement> => {
+  requireAdmin(by);
+  return await directoryPlacementOf(env);
+};
+
+/**
+ * Gives the member `userId` `role`, the admin themselves included. One
+ * conditional update: it changes the role only while it still is the one
+ * read here, so the event records the role it replaced, and while the admin
+ * still is one. The database refuses it should it demote the company's
+ * last admin (migration 0322), however it races. When another admin
+ * changed the role in between, it changes nothing and says so: the admin
+ * sees the new role and can try again.
+ */
+const setMemberRole = async (
+  env: Env,
+  by: Identity,
+  userId: unknown,
+  role: unknown
+): Promise<void> => {
+  requireAdmin(by);
+  const target = identifierSchema.safeParse(userId);
+  const parsedRole = roleSchema.safeParse(role);
+  if (!parsedRole.success) {
+    throw refusal(by, memberErrors.create("member.role_invalid"));
+  }
+  const membership = target.success
+    ? await membershipOf(env, target.data)
+    : undefined;
+  // A guest's membership holds no member role: no role change makes a
+  // guest a member (roles.ts `guestRole`).
+  if (!(
+    target.success &&
+    membership &&
+    roleSchema.safeParse(membership.role).success
+  )) {
+    throw refusal(by, memberErrors.create("member.not_found"));
+  }
+  const newRole = parsedRole.data;
+  if (membership.role === newRole) {
+    return;
+  }
+  const db = drizzle(env.DB);
+  const event = createAuditEvent(
+    {
+      actor: actorOf(by),
+      action: "member.role.updated",
+      target: { type: "member", id: membership.id },
+      detail: {
+        userId: target.data,
+        previousRole: membership.role,
+        role: newRole,
+      },
+    },
+    "core"
+  );
+  // The Apps they reached in the role they had, kept in the change's
+  // batch so that a database away after it loses none of them; none when
+  // the new role takes nothing away.
+  const reached = lowers(membership.role, newRole)
+    ? reachedAs(target.data, membership.role)
+    : sql`0`;
+  const [[changed], , kept] = await keepingAnAdmin(
+    by,
+    auditedBatch(env, db, [
+      db
+        .update(members)
+        .set({ role: newRole })
+        .where(
+          and(
+            eq(members.organizationId, organizationId),
+            eq(members.userId, target.data),
+            sql`NOT ${removedSql(target.data)}`,
+            eq(members.role, membership.role),
+            stillAdminSql(env, by)
+          )
+        )
+        .returning({ id: members.id }),
+      outboxedEventWhere(db, event, sql`changes() > 0`),
+      revocationsOf(db, reached, [target.data], storedEvent(event.id)),
+    ])
+  );
+  if (changed) {
+    identityChanged(env, [target.data]);
+    await tellKept(env, kept);
+    return;
+  }
+  const now = await membershipOf(env, target.data);
+  if (!now) {
+    throw refusal(by, memberErrors.create("member.not_found"));
+  }
+  if (!(await stillAdmin(env, by.userId))) {
+    throw refusal(by, roleErrors.create("role.forbidden"));
+  }
+  throw refusal(by, memberErrors.create("member.role_changed"));
+};
+
+/** Most `disconnectPersonal` batches the clock has in flight at once. */
+const disconnectBatchesAtOnce = 4;
+
+/**
+ * Disconnects what is still connected for removed people: everyone whose
+ * disconnect hasn't completed yet, however long ago they were removed and
+ * however many there are, and everyone removed within the last OAuth flow
+ * lifetime, completed or not: a connection they were making with a key as
+ * they were removed can still land after their disconnect completed (a
+ * sign-in can't, its flow being spent), well within that time. First it revokes
+ * what their chats' agent was granted or asked for (as the system), as
+ * `disconnectPersonal` does, so a removal whose revoke failed ends revoked
+ * too. When nobody is pending, it doesn't call connect at all. The clock
+ * calls it. Answers how many people's revokes and batches of disconnects
+ * failed.
+ */
+export const retryDisconnects = async (env: Env): Promise<number> => {
+  const pending = await drizzle(env.DB)
+    .select({ userId: users.id })
+    .from(users)
+    .where(
+      and(
+        removedUser,
+        or(
+          isNull(users.disconnectedAt),
+          gt(users.bannedAt, new Date(Date.now() - oauthFlowLifetimeMs))
+        )
+      )
+    )
+    .orderBy(asc(users.bannedAt), asc(users.id));
+  const batches: string[][] = [];
+  for (
+    let start = 0;
+    start < pending.length;
+    start += disconnectPersonalMaxOwners
+  ) {
+    batches.push(
+      pending
+        .slice(start, start + disconnectPersonalMaxOwners)
+        .map(({ userId }) => userId)
+    );
+  }
+  // Each batch on its own, so one that fails doesn't hold up the rest; it
+  // is tried again on the next run. A few at a time, from one shared list,
+  // so a long backlog doesn't send connect every batch at once.
+  const queue = batches.values();
+  let failed = 0;
+  const disconnectNext = async (): Promise<void> => {
+    for (const ownerUserIds of queue) {
+      try {
+        // Each person's revoke on its own: one that fails leaves that
+        // person pending for the next run, and holds up nobody else.
+        // oxlint-disable-next-line no-await-in-loop -- one batch at a time per lane
+        const revokes = await Promise.allSettled(
+          ownerUserIds.map(async (requestedBy) => {
+            await revokeChatPermissions(
+              env,
+              { requestedBy },
+              { userId: null, actor: { type: "system" } },
+              "person_removed"
+            );
+          })
+        );
+        const revoked = ownerUserIds.filter((_, index) => {
+          const settled = revokes[index];
+          if (settled?.status === "rejected") {
+            log.error("member.revoke_failed", errorFields(settled.reason));
+          }
+          return settled?.status === "fulfilled";
+        });
+        failed += ownerUserIds.length - revoked.length;
+        // oxlint-disable-next-line no-await-in-loop -- one batch at a time per lane
+        await env.CONNECT.disconnectPersonal({ person: null, ownerUserIds });
+        if (revoked.length > 0) {
+          // oxlint-disable-next-line no-await-in-loop -- one batch at a time per lane
+          await markDisconnected(env, revoked);
+        }
+      } catch (error) {
+        failed += 1;
+        log.error("member.disconnect_failed", errorFields(error));
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: disconnectBatchesAtOnce }, disconnectNext)
+  );
+  return failed;
+};
+
+// Invitations: people join by signing in through the organization's IdP,
+// as users, so an invitation is an admin naming the role someone gets on
+// that first sign-in (`ensureMember`, joining.ts). Grasp sends no email.
+// They live in Better Auth's `invitations` table, whose routes stay off
+// (routes.ts): each change here is one conditional statement, audited,
+// that also requires the admin making it still to be one. Events carry
+// the invitation's ID and role, never the address.
+
+/** How long an invitation can be taken up: after that, they join as users. */
+const invitationLifetimeMs = 30 * 24 * 60 * 60 * 1000;
+
+const inviteEmailSchema = z.email().max(254).toLowerCase();
+
+/** The lowercased domain of `email`, as sign-in reads it (claims.ts). */
+const domainOf = (email: string): string =>
+  email.slice(email.lastIndexOf("@") + 1);
+
+/** That an account with `email` holds a membership now, as SQL. */
+const isMemberEmail = (email: string): SQL => sql`EXISTS (
+  SELECT 1 FROM ${members} JOIN ${users} ON ${users.id} = ${members.userId}
+  WHERE ${members.organizationId} = ${organizationId}
+    AND lower(${users.email}) = ${email}
+)`;
+
+/** That an admin removed an account with `email`, as SQL. */
+const isRemovedEmail = (email: string): SQL => sql`EXISTS (
+  SELECT 1 FROM ${users}
+  WHERE lower(${users.email}) = ${email} AND ${removedUser}
+)`;
+
+/** That `email` has an open invitation at `now` (`openInvitationAt`), as SQL. */
+const isInvitedEmail = (
+  env: Pick<Env, "SIGN_IN">,
+  email: string,
+  now: Date
+): SQL => sql`EXISTS (
+  SELECT 1 FROM ${invitations}
+  WHERE ${invitations.email} = ${email} AND ${openInvitationAt(env, now.getTime())}
+)`;
+
+/** The organization's open invitations, newest first. For admins. */
+const listInvitations = async (
+  env: Env,
+  by: Identity
+): Promise<Invitation[]> => {
+  requireAdmin(by);
+  const rows = await drizzle(env.DB)
+    .select({
+      id: invitations.id,
+      email: invitations.email,
+      role: invitations.role,
+      invitedBy: users.name,
+      invitedAt: invitations.createdAt,
+      expiresAt: invitations.expiresAt,
+    })
+    .from(invitations)
+    .innerJoin(users, eq(users.id, invitations.inviterId))
+    .where(openInvitationAt(env, Date.now()))
+    .orderBy(desc(invitations.createdAt), asc(invitations.id));
+  return rows.flatMap(({ role, invitedAt, expiresAt, ...invitation }) => {
+    const parsed = roleSchema.safeParse(role);
+    return parsed.success
+      ? [
+          {
+            ...invitation,
+            role: parsed.data,
+            invitedAt: invitedAt.toISOString(),
+            expiresAt: expiresAt.toISOString(),
+          },
+        ]
+      : [];
+  });
+};
+
+/** Why an invitation of `email` went in nowhere, read after the fact. */
+const inviteRefusal = async (
+  env: Env,
+  email: string,
+  erased: SQL,
+  now: Date
+): Promise<CodedError> => {
+  const row = await drizzle(env.DB).get<{
+    member: number;
+    removed: number;
+    erased: number;
+    invited: number;
+  }>(
+    sql`SELECT ${isMemberEmail(email)} AS member,
+      ${isRemovedEmail(email)} AS removed,
+      ${erased} AS erased,
+      ${isInvitedEmail(env, email, now)} AS invited`
+  );
+  if (row.removed === 1 || row.erased === 1) {
+    return memberErrors.create("member.invite_removed");
+  }
+  if (row.member === 1) {
+    return memberErrors.create("member.invite_member");
+  }
+  if (row.invited === 1) {
+    return memberErrors.create("member.invite_pending");
+  }
+  return roleErrors.create("role.forbidden");
+};
+
+/**
+ * Invites `email` as `role`. One statement puts it in, and only while
+ * nobody with that address is a member or removed, nobody invited them
+ * already, and the admin still is one, so two admins inviting the same
+ * person at once make one invitation.
+ */
+const inviteMember = async (
+  env: Env,
+  by: Identity,
+  email: unknown,
+  role: unknown
+): Promise<Invitation> => {
+  requireAdmin(by);
+  const parsedRole = roleSchema.safeParse(role);
+  if (!parsedRole.success) {
+    throw refusal(by, memberErrors.create("member.role_invalid"));
+  }
+  const address = inviteEmailSchema.safeParse(
+    typeof email === "string" ? email.trim() : email
+  );
+  const domains = signInConfig(env)?.domains ?? [];
+  if (!(address.success && domains.includes(domainOf(address.data)))) {
+    throw refusal(by, memberErrors.create("member.invite_email"));
+  }
+  // Someone erased: their address is gone from `users`, but they were
+  // removed, and stay out (organization/erasure/person-erasure.ts). Checked by
+  // the insert itself, as an erasure that finishes after a read would let the
+  // address in again: once erased, it is no longer a removed member's.
+  const db = drizzle(env.DB);
+  const erased = sql`EXISTS (
+    SELECT 1 FROM ${personErasures}
+    WHERE ${erasedAddress(await emailHashOf(env, address.data))}
+  )`;
+  const id = crypto.randomUUID();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + invitationLifetimeMs);
+  const [inserted] = await auditedBatch(env, db, [
+    insertWhere(
+      db,
+      invitations,
+      {
+        id,
+        organizationId,
+        email: address.data,
+        role: parsedRole.data,
+        teamId: null,
+        status: "pending",
+        expiresAt,
+        createdAt: now,
+        inviterId: by.userId,
+      },
+      sql`NOT ${isMemberEmail(address.data)}
+            AND NOT ${isRemovedEmail(address.data)}
+            AND NOT ${erased}
+            AND NOT ${isInvitedEmail(env, address.data, now)}
+            AND ${stillAdminSql(env, by)}`
+    ).returning({ id: invitations.id }),
+    outboxedIfChanged(db, {
+      actor: actorOf(by),
+      action: "member.invited",
+      target: { type: "invitation", id },
+      detail: { role: parsedRole.data },
+    }),
+  ]);
+  if (inserted.length === 0) {
+    throw refusal(by, await inviteRefusal(env, address.data, erased, now));
+  }
+  const [inviter] = await db
+    .select({ name: users.name })
+    .from(users)
+    .where(eq(users.id, by.userId));
+  return {
+    id,
+    email: address.data,
+    role: parsedRole.data,
+    invitedBy: inviter?.name ?? "",
+    invitedAt: now.toISOString(),
+    expiresAt: expiresAt.toISOString(),
+  };
+};
+
+/**
+ * Withdraws the invitation `invitationId` while nobody has taken it up and
+ * the admin still is one, in one statement.
+ */
+const withdrawInvitation = async (
+  env: Env,
+  by: Identity,
+  invitationId: unknown
+): Promise<void> => {
+  requireAdmin(by);
+  const parsed = identifierSchema.safeParse(invitationId);
+  if (!parsed.success) {
+    throw refusal(by, memberErrors.create("member.invitation_not_found"));
+  }
+  const db = drizzle(env.DB);
+  const [invitation] = await db
+    .select({ role: invitations.role })
+    .from(invitations)
+    .where(
+      and(
+        eq(invitations.id, parsed.data),
+        eq(invitations.organizationId, organizationId),
+        eq(invitations.status, "pending")
+      )
+    );
+  if (!invitation) {
+    throw refusal(by, memberErrors.create("member.invitation_not_found"));
+  }
+  const [withdrawn] = await auditedBatch(env, db, [
+    db
+      .update(invitations)
+      .set({ status: "canceled" })
+      .where(
+        and(
+          eq(invitations.id, parsed.data),
+          eq(invitations.organizationId, organizationId),
+          eq(invitations.status, "pending"),
+          stillAdminSql(env, by)
+        )
+      )
+      .returning({ id: invitations.id }),
+    outboxedIfChanged(db, {
+      actor: actorOf(by),
+      action: "member.invitation.withdrawn",
+      target: { type: "invitation", id: parsed.data },
+      detail: { role: invitation.role },
+    }),
+  ]);
+  if (withdrawn.length > 0) {
+    return;
+  }
+  throw refusal(
+    by,
+    (await stillAdmin(env, by.userId))
+      ? memberErrors.create("member.invitation_not_found")
+      : roleErrors.create("role.forbidden")
+  );
+};
+
+/**
+ * A signed-in admin's `members`. Every call checks the session first,
+ * then the caller's role.
+ */
+export class MembersRpc extends CoreRpcTarget implements MembersApi {
+  readonly #env: Env;
+  readonly #check: SessionCheck;
+
+  constructor(env: Env, check: SessionCheck) {
+    super();
+    this.#env = env;
+    this.#check = check;
+  }
+
+  async list(): Promise<Member[]> {
+    return await withPerson(
+      this.#check,
+      async (person) => await listMembers(this.#env, person)
+    );
+  }
+
+  async teams(): ReturnType<MembersApi["teams"]> {
+    return await withPerson(
+      this.#check,
+      async (person) => await listTeams(this.#env, person)
+    );
+  }
+
+  async directoryReads(): Promise<DirectoryRead[]> {
+    return await withPerson(
+      this.#check,
+      async (person) => await listDirectoryReads(this.#env, person)
+    );
+  }
+
+  async remove(userId: string): Promise<{ connectionsDisconnected: number }> {
+    return await withPerson(
+      this.#check,
+      async (person) => await removeMember(this.#env, person, userId)
+    );
+  }
+
+  async revokeSessions(userId: string): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      await revokeMemberSessions(this.#env, person, userId);
+    });
+  }
+
+  async setRole(userId: string, role: Role): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      await setMemberRole(this.#env, person, userId, role);
+    });
+  }
+
+  async invitations(): Promise<Invitation[]> {
+    return await withPerson(
+      this.#check,
+      async (person) => await listInvitations(this.#env, person)
+    );
+  }
+
+  async invite(email: string, role: Role): Promise<Invitation> {
+    return await withPerson(
+      this.#check,
+      async (person) => await inviteMember(this.#env, person, email, role)
+    );
+  }
+
+  async withdrawInvitation(invitationId: string): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      await withdrawInvitation(this.#env, person, invitationId);
+    });
+  }
+
+  async guests(): Promise<Guest[]> {
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      return await guestsOf(this.#env);
+    });
+  }
+
+  async inviteGuest(email: string): Promise<{ userId: string }> {
+    return await withPerson(
+      this.#check,
+      async (person) => await inviteGuest(this.#env, person, email)
+    );
+  }
+
+  async erasure(userId: string): Promise<ErasurePreview> {
+    return await withPerson(
+      this.#check,
+      async (person) => await erasurePreview(this.#env, person, userId)
+    );
+  }
+
+  async releaseAddress(email: string): Promise<{ released: boolean }> {
+    return await withPerson(
+      this.#check,
+      async (person) => await releaseAddress(this.#env, person, email)
+    );
+  }
+
+  async erase(userId: string, name: string): Promise<Erasure> {
+    return await withPerson(
+      this.#check,
+      async (person) => await erasePerson(this.#env, person, userId, name)
+    );
+  }
+
+  async releaseTeamPin(
+    userId: string,
+    teamId: string
+  ): Promise<{ released: boolean }> {
+    return await withPerson(
+      this.#check,
+      async (person) => await releaseTeamPin(this.#env, person, userId, teamId)
+    );
+  }
+
+  async directoryPlacement(): Promise<DirectoryPlacement> {
+    return await withPerson(
+      this.#check,
+      async (person) => await directoryPlacement(this.#env, person)
+    );
+  }
+
+  async removed(before?: unknown): Promise<RemovedPeoplePage> {
+    return await withPerson(
+      this.#check,
+      async (person) => await removedPeople(this.#env, person, before)
+    );
+  }
+}

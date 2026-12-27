@@ -5,7 +5,7 @@ import type {
   ConnectorContract,
   ConnectorContractAction,
   OfferedAction,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-contracts";
 import { isRecord } from "@grasp-os/shared/json";
 import { requireBuilder, roleErrors } from "@grasp-os/shared/roles";
 import {
@@ -22,8 +22,8 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { filesActions } from "@grasp-os/workflow-schema/format";
 
 import type { Acting } from "../auth/identity.ts";
-import { memberOf } from "../connections.ts";
-import { entryKey, hiddenEntries } from "../hidden-connectors.ts";
+import { entryKey, hiddenEntries } from "../connections/hidden-connectors.ts";
+import { memberOf } from "../connections/person.ts";
 import { callableFunctionsOf } from "./app-functions.ts";
 import { ensureActionContract, resolveCatalogKeys } from "./catalog.ts";
 import { envelopedSchema } from "./connector-schemas.ts";
@@ -42,12 +42,12 @@ import { startSchemaOf } from "./start-form.ts";
 // - Building reaching an account. Nothing here grants, approves or calls:
 //   a workflow calls an action only through its own permission on a
 //   connection and an admin's approval of the binding for that version
-//   (binding-approvals.ts), which compares the contract with what that
+//   (bindings/approvals.ts), which compares the contract with what that
 //   connection serves then.
 // - Learning of others' accounts. Only builders ask. A connector's actions
 //   are those its server lists to a shared connection, never to a person's
-//   own (connect's offered-actions.ts): its schemas become a contract every
-//   builder may read, and a server may put what is one account's in them.
+//   own (connect's calls/offered-actions.ts): its schemas become a contract
+//   every builder may read, and a server may put what is one account's in them.
 //   The connection they are read from is one of those listed, and what a
 //   connection is, shared or someone's own, never changes. A native app's
 //   schemas are the release's, so the person's own connection to one is

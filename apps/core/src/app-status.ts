@@ -7,16 +7,16 @@ import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { revocationsOf, tellKept } from "./access-revocations.ts";
 import { stillBuiltBy } from "./app-access.ts";
 import { appColumns, appFor, stillBuiltApp, toApp } from "./apps.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
   storedEvent,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import { isStaffUser } from "./auth/identity.ts";
 import { apps, appWorkflowBindings } from "./db/core/schema.ts";
+import { revocationsOf, tellKept } from "./permissions/access-revocations.ts";
 import {
   stopRetryMs,
   stopRunsStartedBy,
@@ -33,9 +33,8 @@ import {
 // The rules are enforced where an App is reached, not here: only its
 // builders and the admins have a role in an App with no live version or
 // an archived one (app-access.ts); nobody uses an archived App
-// (`usableApp`, apps.ts; `functionRoles`); only a live App's triggers
-// fire (workflows/triggers.ts, connector-events.ts, inbound-email.ts),
-// and no run of an archived App starts (`startRun`).
+// (`usableApp`, apps.ts; `functionRoles`); and no run of an archived App starts
+// (`startRun`).
 //
 // Threats, and what stands against each:
 // - Someone with only the user role reaching an App that isn't live, or
@@ -182,7 +181,7 @@ export const setArchived = async (
   const done = archived ? storedEvent(event.id) : sql`0`;
   // Only over the archive read: a change meanwhile is a conflict, never
   // overwritten. The revocation is kept with the change, so a database
-  // away after it loses nothing (access-revocations.ts).
+  // away after it loses nothing (permissions/access-revocations.ts).
   const [[changed], , revocations] = await auditedBatch(env, db, [
     db
       .update(apps)
@@ -240,7 +239,7 @@ export const setArchived = async (
   }
   const app = toApp(changed);
   if (archived) {
-    // Open pages look again (access-revocations.ts), and stop.
+    // Open pages look again (permissions/access-revocations.ts), and stop.
     await tellKept(env, revocations);
     await stopRunsStartedBy(env, actorOf(by), app.id, now, archivedRunsPerPass);
   }

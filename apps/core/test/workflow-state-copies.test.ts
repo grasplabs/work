@@ -11,9 +11,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appFor } from "../src/apps.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import {
   erasePersonShared,
   eraseSource,
@@ -22,16 +21,17 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { brainVersionRead } from "../src/history-access.ts";
-import { MembersRpc } from "../src/members.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
+import { MembersRpc } from "../src/organization/members.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   candidateRunFor,
   startCandidateRun,

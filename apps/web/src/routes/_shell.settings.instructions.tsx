@@ -12,7 +12,7 @@ import { InstructionFileEditor } from "../settings/instruction-file.tsx";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
 
 // Settings → Instructions: what every chat starts with (core's
-// instruction-files.ts). Everyone writes their own, which only their own
+// skills/instruction-files.ts). Everyone writes their own, which only their own
 // chats have; an admin also writes the company's context, which every chat
 // has: how Grasp behaves (its instructions) and what is always true of the
 // company (its facts), both in view at once, so nobody has to guess which

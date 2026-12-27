@@ -4,9 +4,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { DataStore } from "../src/data-store.ts";
-import { purgeGraceMs } from "../src/file-host.ts";
-import { StoreHost } from "../src/store-host.ts";
+import type { DataStore } from "../src/data-stores/data-store.ts";
+import { purgeGraceMs } from "../src/data-stores/file-host.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
 import {
   appsOf,
   answerOf,

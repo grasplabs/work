@@ -1,6 +1,6 @@
 import { requestErrors } from "@grasp-os/shared/errors";
 
-import { errorResponse } from "../errors.ts";
+import { errorResponse } from "../http/errors.ts";
 
 // What the Brain's own routes answer (export-routes.ts, report-routes.ts).
 

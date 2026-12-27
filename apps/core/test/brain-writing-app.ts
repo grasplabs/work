@@ -16,10 +16,13 @@ import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import { sealRelease } from "../src/app-releases.ts";
 import { createApp } from "../src/apps.ts";
 import { teamsOf } from "../src/auth/identity.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import { admitCall } from "../src/call-admission.ts";
 import type { AdmittedCall } from "../src/call-admission.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TableSpec } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
@@ -31,7 +34,7 @@ import { unique } from "./sign-in.ts";
 import { rolesOf } from "./workflow-calls.ts";
 
 // An App whose code remembers and forgets in the Brain (GRA-1883), as
-// brain-writes-code.test.ts and the leak harness (brain-surfaces.ts)
+// brain-writes-code.test.ts and the leak harness (brain-surfaces/)
 // build and call it: sealed and current, its Brain declaration bound to
 // its own grant, called as a page, an agent or Code Mode would.
 

@@ -1,7 +1,7 @@
 import { jsonSchemaOf, schemaFromDescriptor } from "@grasp-os/runtime/host";
 import type { PendingBindings } from "@grasp-os/shared/binding-approvals";
 import { connectErrors } from "@grasp-os/shared/connect";
-import type { ConnectorContract } from "@grasp-os/shared/connect";
+import type { ConnectorContract } from "@grasp-os/shared/connector-contracts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   agentIdSchema,
@@ -27,12 +27,18 @@ import {
   approveBinding,
   listBindings,
   revokeBinding,
-} from "../src/binding-approvals.ts";
-import { pendingBindings, pendingBindingsOf } from "../src/binding-requests.ts";
-import { orgReads, requireTargetServes } from "../src/binding-targets.ts";
-import { boundEventsOf } from "../src/bound-workflows.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
+} from "../src/bindings/approvals.ts";
+import { boundEventsOf } from "../src/bindings/bound-workflows.ts";
+import {
+  pendingBindings,
+  pendingBindingsOf,
+} from "../src/bindings/requests.ts";
+import { orgReads, requireTargetServes } from "../src/bindings/targets.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
 import {
   publishCatalogContract,
   resolveCatalogKeys,
@@ -81,7 +87,7 @@ import {
 } from "./workflow-publishing.ts";
 
 // Catalog bindings, App bindings and parameters of independent workflows
-// (workflows/catalog.ts, binding-approvals.ts, app-workflow-bindings.ts,
+// (workflows/catalog.ts, bindings/approvals.ts, app-workflow-bindings.ts,
 // workflows/params.ts), and what a start freezes of them
 // (workflows/starts.ts), from their threat model: a binding to a resource
 // the workflow can't use, an approval racing a version or a start, a
@@ -989,7 +995,7 @@ describe("approving a workflow's binding", () => {
       { type: "workflow", id: workflow.id },
       approval
     );
-    await env.DB.prepare("UPDATE members SET role = 'member' WHERE user_id = ?")
+    await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
       .bind(admin.userId)
       .run();
 

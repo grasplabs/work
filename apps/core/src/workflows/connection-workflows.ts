@@ -7,7 +7,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Member } from "../auth/identity.ts";
-import { servesRecordedBinding } from "../binding-approvals.ts";
+import { servesRecordedBinding } from "../bindings/approvals.ts";
 import {
   sdkResourceBindings,
   bindingApprovals,
@@ -19,7 +19,7 @@ import { connectionsOfPermissions } from "./step-apps.ts";
 // Which independent workflows use each connection, for Integrations: each
 // whose current version declares a connector binding that an active
 // approval serves through the workflow's own active permission on it, as
-// Grasp's admin reads what workflows need (admin-integrations.ts). Only the
+// Grasp's admin reads what workflows need (staff/integrations.ts). Only the
 // workflows the person can open (`listWorkflowResources`).
 
 /** A binding the current version of a live workflow declares, with its approval's target, if any. */

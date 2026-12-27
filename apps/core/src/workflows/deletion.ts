@@ -20,7 +20,7 @@ import {
   outboxedEventWithDetailWhere,
   outboxedIfChanged,
   storedEvent,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
   triggerResources,
@@ -29,14 +29,14 @@ import {
   workflowStateWrites,
 } from "../db/core/schema.ts";
 import { eraseDraft } from "../draft-erasures.ts";
-import { stillAdmin, stillAdminSql } from "../organization-admin.ts";
+import { stillAdmin, stillAdminSql } from "../organization/admin.ts";
 import {
-  liveWorkflow,
+  requireStillBuilds,
   requireWorkflowRole,
   workflowEntry,
   workflowTargetType,
-  workflowUnavailable,
 } from "./resources.ts";
+import { stillBuildsWorkflow } from "./roles.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
 
 // Deleting an independent workflow (resources.ts), and releasing a
@@ -130,7 +130,7 @@ const liveRunsSql = (id: string) => sql`(SELECT COUNT(*)
 /**
  * That something still pins a version of `id`, as SQL: a trigger that may
  * start it, an active App binding whose App may start it, or a run of it that
- * hasn't ended: its builders terminate one (workflows/resource-runs.ts) to
+ * hasn't ended: its builders terminate one (resource-runs.ts) to
  * delete it sooner. An App binding removed pins nothing: an App that needs it
  * again binds it again.
  */
@@ -173,7 +173,8 @@ const deletedOnce = async (
         and(
           eq(workflowResources.id, id),
           isNull(workflowResources.deletedAt),
-          sql`NOT ${boundSql(id)}`
+          sql`NOT ${boundSql(id)}`,
+          stillBuildsWorkflow(env, by.userId, id)
         )
       )
       .returning({ id: workflowResources.id }),
@@ -298,13 +299,14 @@ const refuseDeletion = async (
 
 /**
  * Deletes workflow `id` for `by`, who must build it, in one statement
- * that requires nothing to hold it (`deletedOnce`): no trigger able to
- * start it, no App binding able to start it, and no run of it still live. Otherwise `workflow.resource_bound`, audited with what
- * holds it, and answered with its triggers, App bindings and live runs
- * (`WorkflowBinders`). A
- * refusal that finds nothing holding it (the hold gone in between) tries
- * the statement once more, then answers `workflow.resource_busy`, audited
- * the same. Its row and versions stay, never served again.
+ * that lands only while they still build it and nothing holds it
+ * (`deletedOnce`): no trigger able to start it, no App binding able to
+ * start it, and no run of it still live. Otherwise
+ * `workflow.resource_bound`, audited with what holds it, and answered with
+ * its triggers, App bindings and live runs (`WorkflowBinders`). A refusal
+ * that finds nothing holding it (the hold gone in between) tries the
+ * statement once more, then answers `workflow.resource_busy`, audited the
+ * same. Its row and versions stay, never served again.
  */
 export const deleteWorkflowResource = async (
   env: Env,
@@ -321,9 +323,7 @@ export const deleteWorkflowResource = async (
       return;
     }
     // oxlint-disable-next-line no-await-in-loop -- as above
-    if ((await liveWorkflow(env, workflow.id)) === undefined) {
-      throw workflowUnavailable();
-    }
+    await requireStillBuilds(env, by, workflow.id);
     // oxlint-disable-next-line no-await-in-loop -- as above
     const blockers = await blockersOf(env, workflow.id);
     const blocked =

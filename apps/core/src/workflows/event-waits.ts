@@ -1,8 +1,8 @@
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditDetailValue, AuditEvent } from "@grasp-os/shared/audit";
-import type { EventListener } from "@grasp-os/shared/connect";
-import { eventListenerSchema } from "@grasp-os/shared/connect";
+import type { EventListener } from "@grasp-os/shared/connector-events";
+import { eventListenerSchema } from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
@@ -25,8 +25,8 @@ import {
   outboxedEventWhere,
   storedEvent,
   uuidFromHash,
-} from "../audit-outbox.ts";
-import { sharedAudienceSql } from "../connection-audiences.ts";
+} from "../audit/outbox.ts";
+import { sharedAudienceSql } from "../connections/audiences.ts";
 import {
   auditOutbox,
   bindingApprovals,
@@ -47,8 +47,8 @@ import {
   statementsWithin,
 } from "../db/d1.ts";
 import { insertWhere, value } from "../db/insert-where.ts";
-import { workspace } from "../durable-objects.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { resolveCatalogKeys } from "./catalog.ts";
 import { matchHashOf } from "./event-matches.ts";
 import {
@@ -227,8 +227,8 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   the bound is offered the event only as connect delivers it again,
 //   reaching at most `waitsPerDelivery` plus 47 times
 //   `waitsPerDeliveryAgain` waits over connect's 48 attempts at it
-//   (connect's events.ts `maxDeliveryAttempts`), besides waits refused
-//   for good, each removed as it is tried. Once connect drops it (its
+//   (connect's events/event-outbox.ts `maxDeliveryAttempts`), besides waits
+//   refused for good, each removed as it is tried. Once connect drops it (its
 //   48th attempt failed, or, put off by the minute, a day after connect
 //   first read it: `keptWindowMs`), it is never offered to such a wait
 //   later, kept or not: a wait claims a kept event only as it registers.
@@ -277,17 +277,17 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   kept: connect records the disconnect in the write that stops the
 //   connection, and core deletes its kept events (payloads in owners'
 //   objects first) before that record leaves connect's outbox
-//   (capture-erasures.ts), in bounded batches until none is left, marking
-//   it stopped for good (`stopped_connections`, as connect never
+//   (connections/captures/erasures.ts), in bounded batches until none is left,
+//   marking it stopped for good (`stopped_connections`, as connect never
 //   reactivates a disconnected connection) in the same batch: a delivery
 //   read before the disconnect that lands after keeps nothing, and no
 //   wait takes one (`notStoppedSql`). An erasure deletes a personal
 //   connection's by its owner in bounded batches, completing its
 //   `connect` area only once none is left, and their payloads with their
-//   Workspace object's own erasure (person-erasure.ts), the key with
-//   them. None is kept once their erasure began: the erasure's record in
-//   D1 is read before and after their key is asked for (`keyedIn`), and
-//   their object refuses the key once its own erasure began. A payload
+//   Workspace object's own erasure (organization/erasure/person-erasure.ts),
+//   the key with them. None is kept once their erasure began: the erasure's
+//   record in D1 is read before and after their key is asked for (`keyedIn`),
+//   and their object refuses the key once its own erasure began. A payload
 //   kept in their object as a disconnect, an erasure or the end of its
 //   use came is deleted again (`keptPayloadIn`): no payload outlives its
 //   row's use.
@@ -306,9 +306,9 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   `pumpConnectorEvents`), served each connection's oldest first, so a
 //   flood on one connection holds back another's put-off events by one
 //   place a take each. A put-off event never counts toward the room
-//   connect reads into (connect's events.ts `outboxHeld`), so a flood of
-//   events with waits never stops reading anywhere; it is bounded by its
-//   day instead: core puts off at most the 100 events a minute connect
+//   connect reads into (connect's events/event-outbox.ts `outboxHeld`), so a
+//   flood of events with waits never stops reading anywhere; it is bounded by
+//   its day instead: core puts off at most the 100 events a minute connect
 //   hands it, so at most 144,000 rows over a day, each up to an event's
 //   64 Ki characters of payload (`maxEventPayloadLength`): about 0.3 GB at
 //   a mail event's usual 2 KB, and at that bound, a flood of the largest
@@ -347,8 +347,9 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   connection's or
 //   a source's names no person core could find it by, so erasing one
 //   relies on that day; a personal connection's names its owner
-//   (person-erasure-inventory.ts). Its keys are hashes. Nothing of it is
-//   logged or audited but its delivery's hash, its origin and its type.
+//   (organization/erasure/person-erasure-inventory.ts). Its keys are hashes.
+//   Nothing of it is logged or audited but its delivery's hash, its origin and
+//   its type.
 
 /** How long an event is kept for a wait reached after it came: a day. */
 export const keptWindowMs = 24 * 60 * 60 * 1000;
@@ -1047,9 +1048,9 @@ const keptPayloadIn = async (
  * `keptPerSource` (expired ones not yet deleted included), all in the
  * statement that keeps it. It keeps the run whose own mail it is, which
  * never takes it (`claimKept`), and a personal connection's owner, whose
- * erasure deletes it (person-erasure.ts). The same delivery again
- * is kept once, and its keys are added only while what is kept under its
- * ID is this very event: `conflict` when it is another type or data,
+ * erasure deletes it (organization/erasure/person-erasure.ts). The same
+ * delivery again is kept once, and its keys are added only while what is kept
+ * under its ID is this very event: `conflict` when it is another type or data,
  * otherwise whether it is kept now.
  *
  * A personal connection's is kept here without its data, its keys and
@@ -1306,7 +1307,7 @@ type Routed = "taken" | "kept" | "unkept" | "retry" | "stale" | "conflict";
 //   check, its keys (a personal one's owner's erasure read twice), its
 //   keeping and its read back, a full origin's count, and the waits
 //   found; and the audit of a full origin, whose drain soon runs in the
-//   same invocation (audit-outbox.ts `drainSoon`): `drainQueries` (3);
+//   same invocation (audit/outbox.ts `drainSoon`): `drainQueries` (3);
 // - each hand-off to a waiting run: `handOffQueries` (8): the run read,
 //   what its binding requires read, its admission and its take recorded,
 //   or a refusal's audit and its wait's removal; and its audit's drain;
@@ -1319,7 +1320,7 @@ type Routed = "taken" | "kept" | "unkept" | "retry" | "stale" | "conflict";
 // - the minute routes no event once it spent its share: at most 99 + one
 //   routing's most, under two shares. What is left is put off to the
 //   next minute in connect's second queue, which never holds a trigger
-//   start back (connect's events.ts `takeConnectorEvents`).
+//   start back (connect's events/event-outbox.ts `takeConnectorEvents`).
 
 /** The minute's share of an invocation's D1 queries, for routing. */
 export const deliveryQueries = queriesPerInvocationMax / 10;
@@ -2233,7 +2234,7 @@ const deletionBatchesPerCall = 10;
  * deletes every kept event of theirs, of any part of each, a personal
  * connection's payload first (`payloadsDeleted`), `keptPerStatement` at a
  * time: for each disconnect that stopped one, before connect's record of
- * it leaves its outbox (audit-drains.ts), so a disconnected connection's
+ * it leaves its outbox (clock/audit-drains.ts), so a disconnected connection's
  * events are kept nowhere, however it was disconnected. The mark is
  * written first, then it deletes until none is left, so an event kept
  * before the mark (read before the disconnect, delivered late) is
@@ -2304,11 +2305,11 @@ export const deleteKeptOfConnections = async (
 /**
  * Deletes every kept event of the personal connections `userId` owns,
  * `keptPerStatement` at a time, at most `deletionBatchesPerCall` batches a
- * call, for their erasure's `connect` area (person-erasure.ts), which is
- * complete only once none is left (`noneKeptOf`), so the next run of the
- * erasure goes on from where this stopped: none is kept after their
- * erasure began (`kept`). Their payloads go with their Workspace object,
- * emptied in its own area.
+ * call, for their erasure's `connect` area
+ * (organization/erasure/person-erasure.ts), which is complete only once none is
+ * left (`noneKeptOf`), so the next run of the erasure goes on from where this
+ * stopped: none is kept after their erasure began (`kept`). Their payloads go
+ * with their Workspace object, emptied in its own area.
  */
 export const deleteKeptOfOwner = async (
   env: Env,

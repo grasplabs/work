@@ -45,8 +45,8 @@ import {
   localExtractor,
 } from "../files/extract.ts";
 import { hasText } from "../files/upload-checks.ts";
-import { LoadSlots } from "../load-slots.ts";
-import type { Slot } from "../load-slots.ts";
+import { LoadSlots } from "../platform/load-slots.ts";
+import type { Slot } from "../platform/load-slots.ts";
 
 // A workflow run's own files (GRA-724): what a workflow's steps write
 // through a files permission (`ctx.files.<alias>`) and read back in later

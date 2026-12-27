@@ -37,22 +37,22 @@ import { drizzle } from "drizzle-orm/d1";
 import { requireNotArchived } from "./app-access.ts";
 import { loadRelease } from "./app-releases.ts";
 import { appFor } from "./apps.ts";
-import { keepAuditEvent } from "./audit-outbox.ts";
+import { keepAuditEvent } from "./audit/outbox.ts";
 import { teamsOf } from "./auth/identity.ts";
-import { openStore } from "./data-stores.ts";
-import type { OpenStore } from "./data-stores.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { keepSensitiveReads } from "./sensitive-reads.ts";
-import type { SensitiveReadContext } from "./sensitive-reads.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
-import type { TableFacts } from "./store-host.ts";
-import type { QueryAnswer } from "./store-queries.ts";
-import { StoreReader } from "./store-reader.ts";
+import { openStore } from "./data-stores/data-stores.ts";
+import type { OpenStore } from "./data-stores/data-stores.ts";
+import type { TableFacts } from "./data-stores/host.ts";
+import type { QueryAnswer } from "./data-stores/queries.ts";
+import { StoreReader } from "./data-stores/reader.ts";
+import { keepSensitiveReads } from "./data-stores/sensitive-reads.ts";
+import type { SensitiveReadContext } from "./data-stores/sensitive-reads.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 
 // An App's data, from its page (`apps.data`): its builders and the
 // organization's admins browse its tables, read each record's change
-// history (store-changes.ts), export a table as CSV and import CSV rows
+// history (data-stores/changes.ts), export a table as CSV and import CSV rows
 // into one. Threat model, and how each is closed:
 //
 // - Someone who doesn't build the App reads or changes its data: every
@@ -64,7 +64,7 @@ import { StoreReader } from "./store-reader.ts";
 //   the person with a member's and builder's roles and the teams they are
 //   in now, under the schema of the App's current version, so `none`
 //   refuses, `owner` shows only the person's own records, and row rules
-//   (store-rules.ts) only the rows they admit the person to, and history
+//   (data-stores/rules.ts) only the rows they admit the person to, and history
 //   only of those.
 // - An import writing what App code couldn't: every row is checked
 //   against the table's schema in core first, then lands through the
@@ -100,9 +100,9 @@ import { StoreReader } from "./store-reader.ts";
 //   the audit log (`app.data.exported`, `app.data.imported`), with the
 //   table, and an import with how many rows; each record it inserts is
 //   in the store's history. A table its schema declares sensitive is
-//   recorded on every read besides (`app.data.read`, sensitive-reads.ts): each page
-//   and record the browser reads of it, and an export's pages, once as
-//   the export ends.
+//   recorded on every read besides (`app.data.read`,
+//   data-stores/sensitive-reads.ts): each page and record the browser reads of
+//   it, and an export's pages, once as the export ends.
 
 /** An App's current version's store, as `by` reads it here. */
 interface Opened {
@@ -132,7 +132,7 @@ const opened = async (
     return { app };
   }
   // The teams they are in now, from core's records: what a table's `team`
-  // row rules match (store-rules.ts), for the browser, an export and an
+  // row rules match (data-stores/rules.ts), for the browser, an export and an
   // import alike.
   const teams = await teamsOf(env, by.userId);
   return {
@@ -282,7 +282,9 @@ const pageQuery = (
   terminal: { kind: "paginate", pageSize: size, cursor, endCursor: null },
 });
 
-/** Who `by`'s reads of `open` are recorded as (sensitive-reads.ts). */
+/**
+ * Who `by`'s reads of `open` are recorded as (data-stores/sensitive-reads.ts).
+ */
 const readContext = (by: Identity, open: Opened): SensitiveReadContext => ({
   actor: actorOf(by),
   target: { type: "app", id: open.app.id },
@@ -375,7 +377,7 @@ const readPage = async (
 /**
  * The tables of a draft's preview, as the browser lists them, and the
  * newest records of one (`table`, from `cursor`), as `scope` reads them
- * from `store`: the preview's test data (sealed-previews.ts), read the
+ * from `store`: the preview's test data, read the
  * way the App's own data is, its counts and access included. Nothing is
  * recorded of sensitive tables: the store holds test data only.
  */

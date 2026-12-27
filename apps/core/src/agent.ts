@@ -7,23 +7,21 @@ import {
   createCodemodeExtension,
 } from "@earendil-works/pi-durable/codemode";
 import { obj, str, unsafe } from "@earendil-works/pi-schema";
+import { chatAskLimits, chatAskSchema } from "@grasp-os/shared/chat-asks";
+import type { ChatAsk } from "@grasp-os/shared/chat-asks";
+import { fileReference, isChatPictureType } from "@grasp-os/shared/chat-files";
 import {
   chatAppPlanLimits,
   chatAppPlanSchema,
-  chatAskLimits,
-  chatAskSchema,
   chatMakeLimits,
   chatPlanSchema,
-  fileReference,
-  isChatPictureType,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-plans";
 import type {
   ChatAppPlan,
-  ChatAsk,
   ChatMake,
   KeptChatMake,
   ChatPlan,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-plans";
 import { promptTextOf } from "@grasp-os/shared/instruction-files";
 import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
 import { lazy } from "@grasp-os/shared/lazy";
@@ -45,11 +43,11 @@ import type { CodeRunOpening } from "./chat-code-runs.ts";
 import type { ChatTeammate } from "./chat-teammate.ts";
 import type { Question } from "./chat-turn.ts";
 import { codeLimits, resultLimits } from "./code-mode.ts";
-import type { OutsideRead } from "./code-mode.ts";
-import type { CodeRunStatus } from "./code-run-statuses.ts";
 import { scriptCall } from "./codemode/sandbox-host.ts";
-import { viewingNoteStart } from "./prompt-cache.ts";
-import { quotedPromptText } from "./prompt-text.ts";
+import { viewingNoteStart } from "./models/prompt-cache.ts";
+import { quotedPromptText } from "./models/prompt-text.ts";
+import type { CodeRunStatus } from "./platform/code-run-statuses.ts";
+import type { OutsideRead } from "./run-result.ts";
 
 // The chat agent's parts, which its pi-durable extension puts together
 // (chat-agent.ts): its instructions and the sections of its system prompt,
@@ -717,7 +715,9 @@ export interface TurnInstructionFile {
   text: string;
 }
 
-/** One of the person's own Souls, as `soulsOf` reads it (teammate-access.ts). */
+/**
+ * One of the person's own Souls, as `soulsOf` reads it (teammates/access.ts).
+ */
 export interface SoulNamed {
   id: Key["teammateId"];
   name: string;
@@ -742,7 +742,9 @@ const soulsSection = (souls: readonly SoulNamed[] = []): string | null =>
 export interface TurnContext {
   /** User message only. Never part of the system prompt. */
   connected?: string;
-  /** The chat's instruction files for this turn (instruction-files.ts). */
+  /**
+   * The chat's instruction files for this turn (skills/instruction-files.ts).
+   */
   instructions?: readonly TurnInstructionFile[];
   /** Escaped prompt and the original statements checked before web search. */
   profile?: { text: string; statements: readonly string[] };
@@ -873,7 +875,7 @@ const guideIn = (name: string) => ({
  * what it says for a turn, or `null` where it doesn't apply: the one place
  * that decides what a turn is told. What every chat of a kind shares comes
  * first, pi's code mode at its end, where the gateway caches it apart
- * (prompt-cache.ts); what differs between chats comes after
+ * (models/prompt-cache.ts); what differs between chats comes after
  * (`ownSections`).
  */
 const promptSections: readonly {
@@ -968,7 +970,7 @@ export const sectionsOf = (turn: PromptTurn) => {
  * `code` no longer than a script may be. One required string, so a model
  * that writes the script as raw text (pi-ai's grammar-constrained
  * sampling) still can; what the chat shows of a script is its first
- * comment line (shared chat.ts `scriptDescription`).
+ * comment line (shared chat-tools.ts `scriptDescription`).
  */
 const codeParameters = obj(
   {

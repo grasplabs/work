@@ -32,14 +32,14 @@ import type { AgentApi } from "./agent-scope.ts";
 import type { TurnContext } from "./agent.ts";
 import { readableIn } from "./chat-ask-soul.ts";
 import { resultLimits } from "./code-mode.ts";
-import { conversation, workspace } from "./durable-objects.ts";
+import { conversation, workspace } from "./platform/durable-objects.ts";
 import {
   removeRoutine,
   routinesOf,
   saveRoutine,
   switchRoutine,
 } from "./routines-rpc.ts";
-import { soulsOf } from "./teammate-access.ts";
+import { soulsOf } from "./teammates/access.ts";
 
 // A person's routines (routines.ts), made, changed and deleted by asking for
 // it, in their own chat with a Soul or in any other of theirs. The model only

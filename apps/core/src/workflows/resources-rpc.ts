@@ -37,11 +37,11 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 
 import { listAppWorkflowBindings } from "../app-workflow-bindings.ts";
 import type { Acting } from "../auth/identity.ts";
-import { PageFollows } from "../page-follows.ts";
-import { CoreRpcTarget } from "../rpc-target.ts";
-import { withPerson } from "../session-check.ts";
-import type { SessionCheck } from "../session-check.ts";
-import type { Subscription } from "../subscription.ts";
+import { PageFollows } from "../rpc/page-follows.ts";
+import { withPerson } from "../rpc/session-check.ts";
+import type { SessionCheck } from "../rpc/session-check.ts";
+import type { Subscription } from "../rpc/subscription.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import {
   prepareWorkflowAction,
   workflowActionInput,
@@ -96,7 +96,7 @@ import { publishedDiagram, workflowSource } from "./versions.ts";
 
 // Independent workflows over `/rpc` (resources.ts, where who may
 // do what is decided). A page follows a run as it goes (`watchRun`,
-// `watchCandidateRun`) as it follows a chat or a draft (page-follows.ts):
+// `watchCandidateRun`) as it follows a chat or a draft (rpc/page-follows.ts):
 // told, with nothing, each time it changed, by the run's own object
 // (run-followers.ts), it reads the run again.
 

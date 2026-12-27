@@ -19,7 +19,7 @@ import { appRead, currentVersionSql, toApp } from "./apps.ts";
 import { guestRead } from "./auth/guest-codes.ts";
 import { memberFrom, memberReads } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
-import { listedStoreRead } from "./data-stores.ts";
+import { listedStoreRead } from "./data-stores/data-stores.ts";
 import { deliveryStateFrom, deliveryStateQuery } from "./page-delivery.ts";
 import type { DeliveryState, FrameBuild } from "./page-delivery.ts";
 

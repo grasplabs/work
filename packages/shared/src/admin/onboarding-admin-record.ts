@@ -60,7 +60,7 @@ export interface StepRecord extends Said {
 }
 
 /** The record of one piece of work: what its agreed interviews add up to. A number is always the range people gave. */
-export interface WorkRecord {
+export interface AgreedWorkRecord {
   evidence: WorkEvidence;
   /** The interviews it rests on, in the order they came in. */
   interviews: Interview[];
@@ -108,7 +108,10 @@ const wayOf = (kept: ReadonlySet<string>, index: number): StepWay => {
 };
 
 /** The record of the piece of work `id` as the organization's agreed interviews have it by now; none while its lead has not named it. */
-export const recordOf = (view: OrgView, id: string): WorkRecord | null => {
+export const recordOf = (
+  view: OrgView,
+  id: string
+): AgreedWorkRecord | null => {
   const evidence = view.works.find((work) => work.id === id);
   if (!evidence) {
     return null;

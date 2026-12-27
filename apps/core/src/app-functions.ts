@@ -45,7 +45,14 @@ import {
   formSubmissionOf,
 } from "./app-webhook-queue.ts";
 import { releaseFunctionsOf } from "./apps.ts";
-import { keepAuditEvent } from "./audit-outbox.ts";
+import { keepAuditEvent } from "./audit/outbox.ts";
+import { invocationSources } from "./bindings/resource-adapter.ts";
+import type {
+  InvocationOrigin,
+  InvocationProvenance,
+  InvocationSources,
+} from "./bindings/resource-adapter.ts";
+import { resourceBindingsFor } from "./bindings/resource-bindings.ts";
 import { appMemoryEpoch } from "./brain/index.ts";
 import {
   admitCall,
@@ -54,7 +61,8 @@ import {
   rolesAdmitted,
 } from "./call-admission.ts";
 import type { AdmittedCall } from "./call-admission.ts";
-import { listedStore } from "./data-stores.ts";
+import { listedStore } from "./data-stores/data-stores.ts";
+import { keptSensitiveReads } from "./data-stores/sensitive-reads.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation, ProgressSink, UseRefusal } from "./function-host.ts";
 import {
@@ -63,14 +71,6 @@ import {
 } from "./page-workflows.ts";
 import { releaseRevocationRead, requireInForceIn } from "./release-in-force.ts";
 import { hostedRelease, noStore } from "./release-runner.ts";
-import { invocationSources } from "./resource-adapter.ts";
-import type {
-  InvocationOrigin,
-  InvocationProvenance,
-  InvocationSources,
-} from "./resource-adapter.ts";
-import { resourceBindingsFor } from "./resource-bindings.ts";
-import { keptSensitiveReads } from "./sensitive-reads.ts";
 import { appWorkflowEventSends } from "./workflows/event-sends.ts";
 import {
   callWorkflowQuery,
@@ -297,7 +297,6 @@ export const invocationFor = (
     context: { type: "app", appId: app },
     sources,
     actor: delegateActorOf(authority),
-    admit: authorize,
   });
   const store =
     release.store === null

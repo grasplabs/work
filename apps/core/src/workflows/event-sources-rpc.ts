@@ -8,9 +8,9 @@ import type {
   EventSourceWithSecret,
 } from "@grasp-os/shared/event-sources";
 
-import { CoreRpcTarget } from "../rpc-target.ts";
-import { withPerson } from "../session-check.ts";
-import type { SessionCheck } from "../session-check.ts";
+import { withPerson } from "../rpc/session-check.ts";
+import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import {
   createEventSource,
   deleteEventSource,
@@ -27,7 +27,7 @@ import { sendTestEvent } from "./source-events.ts";
 
 /**
  * A signed-in person's `workflowResources.sources` (event-sources.ts and
- * workflows/source-deliveries.ts, where who may do what is decided: each
+ * source-deliveries.ts, where who may do what is decided: each
  * call checks it there).
  */
 export class EventSourcesRpc extends CoreRpcTarget implements EventSourcesApi {

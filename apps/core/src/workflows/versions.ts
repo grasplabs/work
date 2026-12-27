@@ -36,7 +36,7 @@ import {
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed } from "../audit-outbox.ts";
+import { auditedBatch, outboxed } from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
   sdkResourceBindings,
@@ -723,7 +723,7 @@ const buildVersion = async (
           alias: binding.alias,
           kind: binding.kind,
           // A catalog contract, by its key: what serves it is an
-          // approval's (binding-approvals.ts), never this row's.
+          // approval's (bindings/approvals.ts), never this row's.
           targetId: binding.contractId,
           contractId: binding.contractId,
           schemaHash: binding.fingerprint,
@@ -879,7 +879,7 @@ export const workflowDraftDefinition = async (
 };
 
 /**
- * What a test run of a workflow's draft runs (workflows/candidate-runs.ts),
+ * What a test run of a workflow's draft runs (candidate-runs.ts),
  * compiled and checked exactly as a publication of it would be, against
  * the host's catalog; nothing is written. Its contract is the one a version of it would seal. Refused as
  * publication refuses it (`workflow.definition_invalid` with its problems).

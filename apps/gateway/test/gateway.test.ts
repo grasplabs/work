@@ -106,7 +106,7 @@ const gatewayFor = (props: unknown, namespace: object = clients): object => {
   };
   const made: unknown = Reflect.construct(Gateway, [
     context,
-    { CLIENTS: namespace },
+    { CLIENT_DISPATCHER: namespace },
   ]);
   if (typeof made !== "object" || made === null) {
     throw new Error("expected the gateway");

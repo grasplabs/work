@@ -10,8 +10,8 @@ import { z } from "zod";
 import { proposeSoulName } from "./agent-messages.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { resultLimits } from "./code-mode.ts";
-import { kindsOfWork, playbookGuide } from "./soul-playbook.ts";
-import { rightsOf } from "./teammate-access.ts";
+import { rightsOf } from "./teammates/access.ts";
+import { kindsOfWork, playbookGuide } from "./teammates/playbook.ts";
 
 // A new Soul, made by asking for one in a chat of one's own in Grasp. The
 // agent only proposes, by a call that ends its turn: the call, kept in the

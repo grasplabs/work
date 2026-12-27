@@ -1,10 +1,10 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { actorOf } from "@grasp-os/shared/audit";
-import { shownVisibly } from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
+import { shownVisibly } from "@grasp-os/shared/visible-text";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -24,9 +24,8 @@ import { memberMayAct } from "../auth/membership-sql.ts";
 import { chatRefOf, ofChat } from "../chat-ref.ts";
 import { chatWorkflowOffers, workflowResources } from "../db/core/schema.ts";
 import { notNullFailed } from "../db/d1.ts";
-import { conversation } from "../durable-objects.ts";
 import { readableSources } from "../history-access.ts";
-import { actsAsItRuns, requireActs } from "../stephen-reach.ts";
+import { conversation } from "../platform/durable-objects.ts";
 import { requireWorkContext } from "../work-contexts.ts";
 import { requireWorkflowRole } from "../workflows/resources.ts";
 import {
@@ -41,6 +40,7 @@ import {
 import { startOfferCard } from "./cards.tsx";
 import { inertOn } from "./inert.ts";
 import type { Conversation } from "./poster.ts";
+import { actsAsItRuns, requireActs } from "./stephen-reach.ts";
 import { keepCardsOf, pressedStart } from "./stephen-requests.ts";
 import type { ChannelLocale, LineName } from "./words.ts";
 

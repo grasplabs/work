@@ -1,5 +1,5 @@
 import { connectErrors } from "@grasp-os/shared/connect";
-import type { ConnectionAudience } from "@grasp-os/shared/connect";
+import type { ConnectionAudience } from "@grasp-os/shared/connection-audience";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -76,7 +76,7 @@ const connectShared = async (admin: Admin, audience: ConnectionAudience) => {
     throw new Error("Expected the shared connection");
   }
   // Opened, as the chat uses no shared one before an admin chooses who
-  // may (connection-audiences.ts).
+  // may (connections/audiences.ts).
   await chooseAudience(admin.api, connection.id, audience);
   // Each tool allowed in chats as what it is (GRA-2383).
   await suiteToolsChosen(connection.id, "microsoft");

@@ -31,19 +31,19 @@ import { z } from "zod";
 import { chatAgentId } from "../agent-scope.ts";
 import { heldBy, outsideHeld, readableWorkflows } from "../app-provenance.ts";
 import { appRoleSql } from "../app-roles-sql.ts";
-import { auditedBatch, outboxed, outboxedWhere } from "../audit-outbox.ts";
+import { auditedBatch, outboxed, outboxedWhere } from "../audit/outbox.ts";
 import { isStaffUser } from "../auth/identity.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
   approvalServing,
   declarationOfPinned,
   listensAsApproved,
-} from "../binding-approvals.ts";
+} from "../bindings/approvals.ts";
 import {
   isUnreachable,
   orgReads,
   requireTargetServes,
-} from "../binding-targets.ts";
+} from "../bindings/targets.ts";
 import {
   permissions,
   triggerResources,
@@ -55,8 +55,8 @@ import {
 } from "../db/core/schema.ts";
 import { isUniqueViolation } from "../db/d1.ts";
 import { insertWhere, value } from "../db/insert-where.ts";
-import { conversation } from "../durable-objects.ts";
-import { allowingPermissionSql } from "../permissions.ts";
+import { allowingPermissionSql } from "../permissions/permissions.ts";
+import { conversation } from "../platform/durable-objects.ts";
 import { releaseRevocationSql } from "../release-in-force.ts";
 import { readWorkflowRow } from "../versions/versions.ts";
 import { acceptedBy } from "./accepted-values.ts";
@@ -85,7 +85,7 @@ import type { VersionContract } from "./versions.ts";
 // Starting an independent workflow (platform specification 13.2, 15.1, 24):
 // who may, for whom, and on which version: always the one live, for
 // everyone (a builder's test run of the draft is no start, see
-// workflows/candidate-runs.ts). Every start is admitted
+// candidate-runs.ts). Every start is admitted
 // in one statement that writes its receipt only while the authorization
 // it was decided on still holds, read again as the statement runs; a
 // start the host decided on earlier can't land on authority that changed
@@ -168,7 +168,7 @@ import type { VersionContract } from "./versions.ts";
 //   fingerprint), and its target; the admitting statement requires each
 //   approval and the permission it names still active
 //   (`workflow.binding_unapproved` when there is none, or its target can't
-//   serve it now, binding-targets.ts's own answer). A connector also
+//   serve it now, bindings/targets.ts's own answer). A connector also
 //   requires this exact version. Other approvals can serve the same
 //   declaration across versions (`servesBinding`).
 // - A frozen snapshot changed later: a receipt, with its frozen params and
@@ -195,7 +195,7 @@ export type StartInvoker =
     }
   /**
    * A trigger fired by mail a workflow run sent (a stamped message,
-   * workflows/connector-triggers.ts) starts its run as that run's
+   * connector-triggers.ts) starts its run as that run's
    * descendant, in `cause`, or it would open a lineage of its own past the
    * run's limits (GRA-692).
    */
@@ -299,7 +299,7 @@ export interface StartAuthorization {
   bindings: string;
   /**
    * What the workflow kept between its runs as it was decided
-   * (workflows/state-snapshots.ts), which its run reads in every
+   * (state-snapshots.ts), which its run reads in every
    * activation, with how many keys it left out as withheld, and the runs
    * that set the keys it holds (GRA-1996).
    */
@@ -356,7 +356,7 @@ export const coreStartKey = (
 // records its outcome, since a later hand-over can still admit the start.
 // An event `held` for a refusal had its refused start audited already, and
 // is tried again until it starts, is refused for good or is dropped, which
-// its trigger audits (workflows/connector-triggers.ts).
+// its trigger audits (connector-triggers.ts).
 type RefusalAudit = "start" | "intent" | "held";
 
 /** Records a refused start of `workflowId` as `actor`'s, and why. */
@@ -1048,7 +1048,7 @@ const startingChatOf = (invoker: StartInvoker): StartingAgent | undefined => {
  * (GRA-1093): the chat of the agent that started it, itself or through
  * an App's call, or a person pressing an offer in their own conversation
  * (`startingChatOf`). Its run is held to them
- * (workflows/resource-reads.ts), as its input may carry any. None for any
+ * (resource-reads.ts), as its input may carry any. None for any
  * other start. More than a run keeps is refused (`brain.budget_exceeded`),
  * never cut short.
  *

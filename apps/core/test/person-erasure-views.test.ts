@@ -2,7 +2,7 @@ import type { ErasureCursor, RemovedPerson } from "@grasp-os/shared/members";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { erasurePageSize } from "../src/person-erasure.ts";
+import { erasurePageSize } from "../src/organization/erasure/person-erasure.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 

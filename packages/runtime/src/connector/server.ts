@@ -1,4 +1,4 @@
-import type { AppProvider } from "@grasp-os/shared/connect";
+import type { AppProvider } from "@grasp-os/shared/app-provider";
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
@@ -11,10 +11,10 @@ import type {
   ConnectorCatalogInput,
   ConnectorManifest,
   EventManifest,
-  McpManifestInput,
   RecoveryMode,
   Route,
 } from "./manifest.ts";
+import type { McpManifestInput } from "./mcp-manifest.ts";
 import {
   accountAddressesMethod,
   clientManifestMaxBytes,
@@ -468,7 +468,7 @@ interface ConnectorBase {
   provider: AppProvider;
   /** An app's provider record (sign-in.ts), a suite's among them. */
   signIn?: SignInInput;
-  /** The vendor's MCP server it serves (manifest.ts `mcpManifestSchema`). */
+  /** The vendor's MCP server it serves (mcp-manifest.ts `mcpManifestSchema`). */
   mcp?: McpManifestInput;
   scopes: readonly string[];
   hosts: readonly string[];

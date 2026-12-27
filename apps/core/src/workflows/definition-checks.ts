@@ -32,7 +32,7 @@ import { z } from "zod";
 
 import type { Acting } from "../auth/identity.ts";
 import { checkWorkflowExpressions, withinBuildWait } from "../builds.ts";
-import { teammatesNow } from "../teammate-access.ts";
+import { teammatesNow } from "../teammates/access.ts";
 import type { StoredContract } from "../versions/versions.ts";
 import { permittedFunctionsOf } from "./app-functions.ts";
 import type { PermittedFunctions } from "./app-functions.ts";
@@ -57,12 +57,12 @@ import { teammateDraftInput, writesToNoAddress } from "./teammate-calls.ts";
 //   the function (app-functions.ts, `permittedFunctionsOf`), and a
 //   Soul is found only where any colleague finds it (`teammatesNow`). A
 //   catalog binding is a requirement, never a grant: an admin's approval
-//   names what serves it (binding-approvals.ts).
+//   names what serves it (bindings/approvals.ts).
 
 /**
  * A binding as publication resolved it: a host catalog contract by its key
  * and fingerprint, whose serving resource an approval names
- * (binding-approvals.ts).
+ * (bindings/approvals.ts).
  */
 export interface PinnedBinding {
   alias: string;
@@ -335,7 +335,7 @@ const bindingProblems = (
  * one never given, removed since, an action, or of an App that is gone.
  * A workflow names a function by its ID alone, so nothing it publishes
  * calls what isn't there to call; a removal after publication fails the
- * next call instead (workflows/app-calls.ts).
+ * next call instead (app-calls.ts).
  */
 const appFunctionProblems = (
   checked: CheckedWorkflow,
@@ -362,7 +362,7 @@ const appFunctionProblems = (
  * Each step of `checked` that asks a Soul nobody can give work now: deleted,
  * or paused. It keeps a definition from being published or tested, never from
  * being drawn, to choose another; a run's call decides it again
- * (workflows/teammate-calls.ts).
+ * (teammate-calls.ts).
  */
 const teammateProblems = async (
   env: Env,

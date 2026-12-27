@@ -49,7 +49,7 @@ import { connectDb, testBinding } from "./test-env.ts";
 // On a laptop the agent loop took 1.6 s at a chat's first turn and the
 // channels' door 0.3 s at their first message; on loaded CI runners,
 // together, long enough that a streamed answer's first words missed their
-// 15 s (channels-stream.test.ts).
+// 15 s.
 //
 // Evaluations cut off: a module evaluates once, and every import of it
 // waits on its first evaluation. One that starts inside a Durable Object

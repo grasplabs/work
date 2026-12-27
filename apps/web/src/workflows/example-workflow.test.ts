@@ -4,16 +4,12 @@ import { i18n } from "@lingui/core";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { conditionIn } from "./conditions.ts";
+import { documentOf, pointerOf, stepRecordAt } from "./draft-document.ts";
 import { givenFields, withEarlyEnds } from "./early-ends.ts";
 import { exampleSource } from "./example-workflow.ts";
+import { loadExpressionParser } from "./expression-reads.ts";
 import { stepDataAt } from "./step-data.ts";
-import {
-  documentOf,
-  loadExpressionParser,
-  pointerOf,
-  stepRecordAt,
-  updateTop,
-} from "./workflow-edit.ts";
+import { updateTop } from "./workflow-edit.ts";
 
 const recordOf = (source: string, id: string) =>
   stepRecordAt(source, pointerOf(source, id));

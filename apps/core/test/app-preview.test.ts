@@ -1,8 +1,8 @@
 import changelog from "@grasp-os/app-kit/CHANGELOG.md";
 import { GraspClient } from "@grasp-os/runtime/host";
-import type { PreviewBundle } from "@grasp-os/shared/chat";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppVersionPush } from "@grasp-os/shared/pages";
+import type { PreviewBundle } from "@grasp-os/shared/previews";
 import {
   evictDurableObject,
   runDurableObjectAlarm,
@@ -12,15 +12,15 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { checkedDraft } from "../src/agent-builds.ts";
+import { checkedDraft } from "../src/app-draft-check.ts";
 import { appDraftedAt } from "../src/app-drafted.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { sweepBuilds } from "../src/builds.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
 import { kitEntries } from "../src/kit-changes.ts";
 import { frameKey, previewAccessMs } from "../src/page-frame.ts";
-import { reopenJitter } from "../src/upstream.ts";
+import { appPreview, inJurisdiction } from "../src/platform/durable-objects.ts";
+import { reopenJitter } from "../src/rpc/upstream.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import {
   alarmOf,
@@ -372,7 +372,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
   });
 
   it("tells a page of a write made while the draft's object reset, once, as its socket opens again, and of the next write live", async () => {
-    // The pause before the Worker opens the socket again (upstream.ts),
+    // The pause before the Worker opens the socket again (rpc/upstream.ts),
     // its jitter's draw fixed at none: the test waits on no draw.
     const { draw } = reopenJitter;
     reopenJitter.draw = () => 0;

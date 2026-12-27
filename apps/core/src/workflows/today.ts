@@ -19,7 +19,6 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import type { Member } from "../auth/identity.ts";
-import { startOfCompanyDay } from "../company-day.ts";
 import {
   teams,
   workflowDecisions,
@@ -33,6 +32,7 @@ import {
   withheldAskText,
   publishedDecision,
 } from "../decisions/decisions.ts";
+import { startOfCompanyDay } from "../organization/company-day.ts";
 import { runsEvidence } from "./resource-reads.ts";
 import type { EvidenceState } from "./resource-reads.ts";
 import { seenBy, visibleToMember } from "./run-view.ts";

@@ -1,4 +1,4 @@
-import type { EndedRuns } from "@grasp-os/shared/connect";
+import type { EndedRuns } from "@grasp-os/shared/held-actions";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vite-plus/test";

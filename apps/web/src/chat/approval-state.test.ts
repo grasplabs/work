@@ -1,4 +1,5 @@
-import type { ChatHeldStep, ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
 import { describe, expect, it } from "vite-plus/test";
 
 import { cardAfter, readInto } from "./approval-state.ts";

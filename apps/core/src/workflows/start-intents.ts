@@ -30,16 +30,19 @@ import {
   outboxedEventWhere,
   storedEvent,
   uuidFromHash,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import { permissions } from "../db/core/schema.ts";
 import type { WorkflowStarts } from "../function-host.ts";
+import {
+  allowingPermissionSql,
+  grantedPermissions,
+} from "../permissions/permissions.ts";
 import {
   attemptsExhausted,
   defaultMaxAttempts,
   UnconfirmedDeliveryError,
-} from "../outbox-delivery.ts";
-import type { OutboxEntry } from "../outbox-delivery.ts";
-import { allowingPermissionSql, grantedPermissions } from "../permissions.ts";
+} from "../platform/outbox-delivery.ts";
+import type { OutboxEntry } from "../platform/outbox-delivery.ts";
 import {
   coreStartKey,
   decidedAgain,
@@ -89,7 +92,7 @@ import type { StartingAgent } from "./starts.ts";
 //   still starts: its starts are outbox entries written in its commit's
 //   transaction, so a commit the store refuses (a deadline, a revision
 //   guard, stale reads) writes none, nor does an attempt whose commit
-//   finds another attempt's outcome and answers it (store-host.ts).
+//   finds another attempt's outcome and answers it (data-stores/host.ts).
 // - A dispatch that dies after the start, before its entry is settled:
 //   the entry is handed over again, under the same ID, and its start's key
 //   is that ID (which names the commit, so a mutation key the store lets

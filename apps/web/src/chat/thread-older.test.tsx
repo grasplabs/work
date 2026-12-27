@@ -13,8 +13,8 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import type { ThreadOlder } from "./thread-older.tsx";
 import { ChatThread } from "./thread.tsx";
-import type { ThreadOlder } from "./thread.tsx";
 
 // A long chat's thread holds its newest page; its earlier messages come in
 // over it a page at a time as the person scrolls back, from the row over

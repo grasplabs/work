@@ -23,8 +23,8 @@ import type {
 import type { OrgSection } from "./sections.ts";
 import { useSettled } from "./settled.tsx";
 import type { Deferred } from "./settled.tsx";
-import { standingOf } from "./standing.ts";
-import type { Standing } from "./standing.ts";
+import { orgStandingOf } from "./standing.ts";
+import type { OrgStanding } from "./standing.ts";
 import { dollarsWhole, plural } from "./words.ts";
 
 const styles = stylex.create({
@@ -61,7 +61,7 @@ export interface Row {
   name: string;
   /** `<id>.<domain>`, which a search finds it by too. */
   hostname: string | null;
-  standing: Standing;
+  standing: OrgStanding;
   /** Its summary, while its core answers one. */
   summary: AdminSummary | null;
   needs: OrgNeed[];
@@ -114,14 +114,14 @@ const healthOf = (
     return {
       tone: "warning",
       words: "Connectors unavailable",
-      section: "integrations",
+      section: "connectors",
     };
   }
   if (connectors !== undefined && connectors.again > 0) {
     return {
       tone: "warning",
       words: `${connectors.again} ${plural(connectors.again, "connector needs", "connectors need")} sign-in`,
-      section: "integrations",
+      section: "connectors",
     };
   }
   if (client.rollout.behind > 0) {
@@ -142,7 +142,7 @@ export const rowOf = (entry: ClientSummary): Row => {
     id: entry.client.id,
     name: entry.client.name,
     hostname: entry.client.hostname,
-    standing: standingOf(entry),
+    standing: orgStandingOf(entry),
     summary,
     needs: summaryNeedsOf(entry),
     health: healthOf(entry, summary),
@@ -155,7 +155,7 @@ export const isBlocked = (row: Row): boolean =>
   row.health.tone === "destructive";
 
 /** Standings on the way to working in Grasp, its platform's setup included. */
-const onboardingStandings: ReadonlySet<Standing> = new Set([
+const onboardingStandings: ReadonlySet<OrgStanding> = new Set([
   "not_deployed",
   "setting_up",
   "interviews",
@@ -235,7 +235,7 @@ export const sortWords: Readonly<Record<Sort, string>> = {
 };
 
 /** What goes wrong or waits on Grasp first, live last. */
-const standingOrder: Readonly<Record<Standing, number>> = {
+const standingOrder: Readonly<Record<OrgStanding, number>> = {
   at_risk: 0,
   unreachable: 1,
   waiting: 2,

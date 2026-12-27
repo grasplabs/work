@@ -24,6 +24,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { mayReadWorkflowData } from "../app-provenance.ts";
 import type { Release } from "../app-releases.ts";
+import { answerSize, pageCut } from "../data-stores/page-splits.ts";
 import {
   appWorkflowBindings,
   workflowDecisions,
@@ -35,7 +36,6 @@ import {
   resourceDecisionPending,
   publishedDecision,
 } from "../decisions/decisions.ts";
-import { answerSize, pageCut } from "../page-splits.ts";
 import {
   checkedValue,
   followableOrigins,
@@ -87,7 +87,7 @@ import type { SealedSteps } from "./sealed-steps.ts";
 //   sealed workflow. Each run's history is read from its own version's
 //   sealed build.
 // - What a history tells: metadata only, from the engine's journal
-//   (workflows/history.ts), which holds no input, output or payload. A
+//   (history.ts), which holds no input, output or payload. A
 //   failure's message, the workflow's own text, never leaves: a code the
 //   platform defines as it is, any other as `workflow.step_failed`, so no
 //   code can be made of what the run read. A task is named
@@ -252,8 +252,8 @@ const shows = (item: Json | undefined): item is Json => item !== undefined;
 
 /**
  * A page of runs or decisions with an end (`until`), cut as a store's
- * pages are (page-splits.ts): its rows (`shown`, read up to one past the
- * scan bound) and each one's item, if it shows one (`told`). Past the
+ * pages are (data-stores/page-splits.ts): its rows (`shown`, read up to one
+ * past the scan bound) and each one's item, if it shows one (`told`). Past the
  * bound, or past half an answer, or past twice its size, it answers its
  * first rows' items and says to split after the last of them, or after
  * the last row it read. Without an end, it is answered as read.
@@ -755,8 +755,8 @@ const historyPage = async (
     return { items: rows, nextCursor: page.nextCursor, hasMore: page.hasMore };
   }
   // Given an end, a page answers it as its next cursor (`pageAnswer`),
-  // cut as any page with an end is (page-splits.ts): a span longer than
-  // one page's reads reach holds only its entries up to where they
+  // cut as any page with an end is (data-stores/page-splits.ts): a span longer
+  // than one page's reads reach holds only its entries up to where they
   // stopped, and says to split there, never leaving a gap; past half an
   // answer or twice its size, its first entries, split after them.
   const { keep, split } = pageCut(
@@ -1082,7 +1082,7 @@ const decisionDetail = async (
   if (row === undefined || named === undefined) {
     throw refused;
   }
-  // Closed, or gone with its run's details (workflows/retention.ts), which
+  // Closed, or gone with its run's details (retention.ts), which
   // empties its description (a decision is never opened with none): an
   // authorized decision that takes no answer. Its context may be JSON
   // `null`, a value its contract can take, so that says nothing.

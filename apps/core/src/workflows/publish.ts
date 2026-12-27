@@ -9,10 +9,13 @@ import {
   auditedBatch,
   outboxedEventWhere,
   storedEvent,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import { actingNow } from "../auth/identity.ts";
 import type { Acting } from "../auth/identity.ts";
-import { eventContractOf, versionEventContract } from "../bound-workflows.ts";
+import {
+  eventContractOf,
+  versionEventContract,
+} from "../bindings/bound-workflows.ts";
 import {
   workflowResources,
   workflowResourceVersions,
@@ -65,7 +68,7 @@ import {
 //   does; each owner other than them is told (`triggersFollowing`).
 // - New access without an admin: an approval is of one binding (alias,
 //   kind, contract key and fingerprint), whichever version declares it
-//   (binding-approvals.ts), so going live copies nothing: a version that
+//   (bindings/approvals.ts), so going live copies nothing: a version that
 //   declares a binding no active approval serves waits for an admin's,
 //   and its starts are refused until then; a revoked one stays revoked
 //   for every version, an earlier one published again included.

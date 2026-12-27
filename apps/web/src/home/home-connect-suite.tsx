@@ -1,8 +1,6 @@
-import { canConnect } from "@grasp-os/shared/connect";
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Button } from "@grasp-os/ui/components/button";
 import {

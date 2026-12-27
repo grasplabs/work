@@ -4,7 +4,7 @@ import type { AuditEntry } from "@grasp-os/shared/audit";
 
 import { chatAuthority } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { conversation } from "./durable-objects.ts";
+import { conversation } from "./platform/durable-objects.ts";
 
 // A chat that gave its model or code something restricted is marked
 // for good (GRA-1843), so the person reviews what will be sent to others
@@ -39,8 +39,8 @@ import { conversation } from "./durable-objects.ts";
 //   a part of its work or answers it (chat-ask-soul.ts).
 // Rows of an App's table only the person may read (an `owner` table, a
 // read row rule) don't mark yet: GRA-1932.
-// Their own instruction file, their own agent's instructions and
-// documents and a file they attached mark nothing:
+// Their own instruction file and their own agent's instructions and
+// documents mark nothing:
 // like their typed message, they are theirs, and nobody else can write
 // into them. So an App's answer that steers the agent can still have it
 // copy one of them into App data unasked (a gap the issue names).
@@ -62,12 +62,15 @@ import { conversation } from "./durable-objects.ts";
 //
 // `mustConfirmForOthers` is the one rule, read fresh on every call that
 // would write for others; the mark holds no read. It holds too, for good,
-// once a run of the chat handed over what it read from outside
-// (chat-code-runs.ts `readOutside`: anything a run's result names in its
-// `readFrom`, a connection's answer, shared or not, or its words an App's
-// answer or the Brain carried), which may carry instructions nobody in
-// the company wrote. A chat that used only the company's own data (its
-// Apps' own tables, its uploads, the person's words) isn't held, but for
+// once the chat read what may carry instructions the person never gave
+// (chat-code-runs.ts `readUntrusted`): what a run handed over from outside
+// (anything its result names in its `readFrom`, a connection's answer,
+// shared or not, or its words an App's answer or the Brain carried), a
+// file attached to the chat, which is often one someone sent them, or an
+// upload the Brain keeps. Not what an App's answer copied from such an
+// upload: it names the App alone, a gap web search has too. A chat that used only the
+// company's own data (its Apps' own tables, its written skills and
+// memories, the person's words) isn't held, but for
 // a turn a routine asked (`AgentScope.unattended`), which is held whatever
 // it read, as nobody is there to see it. Which writes those are:
 // - A write to an App (`tools.appsCall`, a mutation or an action): its
@@ -78,10 +81,10 @@ import { conversation } from "./durable-objects.ts";
 //   (channels/held.ts); refused in a chat app's thread others share.
 // - A connection's side effects (mail, posts, invites, files) and a
 //   workflow's starts are held for the person from every chat already
-//   (connect's call.ts, held-starts.ts). Its reads aren't, marked or not:
+//   (connect's calls/call.ts, held-starts.ts). Its reads aren't, marked or not:
 //   one goes only to the connection's vendor, who already sees what it
 //   answers, unless its input names a web address the person didn't
-//   type, which is held in every chat (connect's call.ts `visitsOf`).
+//   type, which is held in every chat (connect's calls/call.ts `visitsOf`).
 // - A query of an App (`tools.appsCall`, a query) runs at once: what it is
 //   asked with can reach the App's error log (a thrown error that quotes
 //   it, as a page reports it: app-error-log.ts), which its builders and
@@ -133,8 +136,8 @@ export const markPrivateRead = async (
 
 /**
  * Whether the chat of `scope` handed over restricted content, which a
- * held write warns of (pending-actions.ts). Read fresh,
- * from the chat's own object. A chat that can't be found answers as
+ * held write warns of (connections/held-actions/pending-actions.ts). Read
+ * fresh, from the chat's own object. A chat that can't be found answers as
  * marked.
  */
 export const isPrivateRead = async (
@@ -146,8 +149,8 @@ export const isPrivateRead = async (
 /**
  * Whether what the turn of `scope` writes where others read waits for its
  * person to confirm it: always while they aren't there (`unattended`), and
- * once its chat handed over restricted content or data
- * from outside, for good. Read fresh, from the chat's own
+ * once its chat handed over restricted content or what someone else may have
+ * written (`readUntrusted`), for good. Read fresh, from the chat's own
  * object. A chat that can't be found answers as marked, so nothing is let
  * through for want of it.
  */

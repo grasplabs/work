@@ -9,16 +9,16 @@
 // exported here: refresh hooks into React as it loads, which no page
 // outside a preview, and no console, may have.
 
-export { bridge } from "./page-bridge.ts";
+export { bridge } from "./page/page-bridge.ts";
 export type {
   FrameCall,
   PageBridge,
   PreviewApplied,
   PreviewLoad,
   Theme,
-} from "./page-bridge.ts";
-export { reportProblem } from "./page-problems.ts";
-export { routeBy, runPage } from "./page-runtime.ts";
-export type { PageHooks, PageStart } from "./page-runtime.ts";
-export { GraspClient } from "./client-core.ts";
-export { GraspError } from "./client-error.ts";
+} from "./page/page-bridge.ts";
+export { reportProblem } from "./page/page-problems.ts";
+export { routeBy, runPage } from "./page/page-runtime.ts";
+export type { PageHooks, PageStart } from "./page/page-runtime.ts";
+export { GraspClient } from "./client/client-core.ts";
+export { GraspError } from "./client/client-error.ts";

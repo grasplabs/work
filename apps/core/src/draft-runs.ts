@@ -39,8 +39,9 @@ import {
 } from "./app-people.ts";
 import type { Release } from "./app-releases.ts";
 import { editableApp } from "./apps.ts";
-import { throwawayStore } from "./data-stores.ts";
-import type { OpenStore } from "./data-stores.ts";
+import { throwawayStore } from "./data-stores/data-stores.ts";
+import type { OpenStore } from "./data-stores/data-stores.ts";
+import type { SchemaIds } from "./data-stores/schema-changes.ts";
 import { pageModulesOf } from "./draft-references.ts";
 import type { PageModules } from "./draft-references.ts";
 import {
@@ -53,14 +54,13 @@ import {
 } from "./draft-seals.ts";
 import type { DraftSeal, DraftSource } from "./draft-seals.ts";
 import type { DraftState } from "./draft-store.ts";
-import { appPreview, callObject } from "./durable-objects.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation, ProgressSink, RunOrigin } from "./function-host.ts";
-import { keepRecent } from "./keep-recent.ts";
 import { checkedValue, isWorkflowMutationPath } from "./page-workflows.ts";
+import { appPreview, callObject } from "./platform/durable-objects.ts";
+import { keepRecent } from "./platform/keep-recent.ts";
 import { functionProblem } from "./preview-reports.ts";
 import { hostedRelease, noStore } from "./release-runner.ts";
-import type { SchemaIds } from "./schema-changes.ts";
 import {
   isWorkflowQueryPath,
   workflowQueryOf,

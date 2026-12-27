@@ -8,8 +8,11 @@ import { maxFailedStarts } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
 import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { pauseWorkflow, resumeWorkflow } from "../src/workflows/pause.ts";
 import {

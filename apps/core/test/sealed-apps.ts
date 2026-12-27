@@ -11,7 +11,7 @@ import { sealRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { appStoreFor } from "../src/data-stores.ts";
+import { appStoreFor } from "../src/data-stores/data-stores.ts";
 import {
   keptReleases,
   sealGraceMs,

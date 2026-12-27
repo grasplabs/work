@@ -21,9 +21,14 @@ import { and, asc, eq, or, sql } from "drizzle-orm";
 import type { SQLWrapper, SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { keepAuditEvent } from "./audit-outbox.ts";
-import { activeMember, guestNow, mayAct, organizationId } from "./auth/auth.ts";
+import { keepAuditEvent } from "./audit/outbox.ts";
 import { placeholderDomain, realEmail } from "./auth/directory-members.ts";
+import {
+  activeMember,
+  guestNow,
+  mayAct,
+  organizationId,
+} from "./auth/membership-sql.ts";
 import { members, teamMembers, teams, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 
@@ -443,8 +448,8 @@ export const memberPeople = (env: Env, reader: MemberReader): PeopleAccess => {
     user,
     directory: async (name, args) => {
       // A member, with a role in the App, as the call found them. A
-      // guest (guest-access.ts) is told who they are, and never anyone
-      // else: no colleague's name or address reaches someone outside the
+      // guest (organization/guest-access.ts) is told who they are, and never
+      // anyone else: no colleague's name or address reaches someone outside the
       // company.
       const { member } = await caller();
       if (!member) {

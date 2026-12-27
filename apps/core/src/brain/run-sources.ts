@@ -12,10 +12,10 @@ import {
   auditedBatch,
   outboxedEventWhere,
   uuidFromHash,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import { brainRunSources, workflowResourceRuns } from "../db/core/schema.ts";
 import { queriesPerInvocationMax } from "../db/d1.ts";
-import { logErasureOwed } from "../owed-erasures.ts";
+import { logErasureOwed } from "../platform/owed-erasures.ts";
 import { removeRunSources, runRemovalsMax } from "./origins.ts";
 import { appStartedSql, holdsWorkflowSql } from "./run-access.ts";
 

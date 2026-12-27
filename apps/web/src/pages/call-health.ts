@@ -1,8 +1,8 @@
 import type { FrameCall } from "@grasp-os/runtime/page";
 import { versionErrors } from "@grasp-os/shared/app-releases";
-import type { PreviewAt } from "@grasp-os/shared/chat";
 import { isExpectedCode } from "@grasp-os/shared/errors";
 import { isDraftFault } from "@grasp-os/shared/functions";
+import type { PreviewAt } from "@grasp-os/shared/previews";
 import { dataErrors } from "@grasp-os/shared/stores";
 import { submissionErrors } from "@grasp-os/shared/submissions";
 

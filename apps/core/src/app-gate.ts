@@ -23,7 +23,6 @@ import { generatedPaths } from "./app-definition.ts";
 import { sealedCheck } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { appKind } from "./apps.ts";
-import { batchesOf, callSplitting, ultraciteBatch } from "./batches.ts";
 import { countStages, timedStage } from "./build-stages.ts";
 import { compiledPreview, framedPages } from "./builds.ts";
 import type { BuiltPage, PreviewRecords } from "./builds.ts";
@@ -43,11 +42,12 @@ import { sealedBy } from "./draft-seals.ts";
 import { draftErased } from "./draft-store.ts";
 import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
-import { allInOrder } from "./in-order.ts";
 import { packageTypesNow } from "./packages/build.ts";
 import type { PackageTypesNow } from "./packages/build.ts";
-import { platformRunner } from "./platform-sandbox.ts";
+import { allInOrder } from "./platform/in-order.ts";
 import { stagedPreview } from "./preview-build.ts";
+import { batchesOf, callSplitting, ultraciteBatch } from "./sandbox/batches.ts";
+import { platformRunner } from "./sandbox/platform-sandbox.ts";
 
 // The one gate every change of an App's draft passes before its preview
 // shows it (draft-storage design §4.1), built in the App's own object
@@ -180,7 +180,7 @@ const storedKey = (key: string): string => `${compilerVersion}/${key}`;
 
 /**
  * Most findings a gate answers and keeps of each build, what breaks the
- * App first: far more than any answer names (agent-builds.ts
+ * App first: far more than any answer names (app-draft-check.ts
  * `maxReported`), and a verdict's row far within SQLite's limit however
  * many a build found. The write that waited for the gate and a later
  * lookup of its verdict answer the same.

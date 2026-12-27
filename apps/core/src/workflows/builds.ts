@@ -28,7 +28,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { buildGeneratedWorkflow, withinBuildWait } from "../builds.ts";
 import { workflowResourceVersions } from "../db/core/schema.ts";
-import { keepRecent, readRecent } from "../keep-recent.ts";
+import { keepRecent, readRecent } from "../platform/keep-recent.ts";
 import {
   artifactKey,
   generationsOf,
@@ -639,7 +639,7 @@ export const loadWorkflowBuild = async (
 
 /**
  * The executable build of a test run of workflow `id`'s draft checkpoint
- * (workflows/candidate-runs.ts), from the manifest its row keeps, verified
+ * (candidate-runs.ts), from the manifest its row keeps, verified
  * as a version's is (`loadWorkflowBuild`): the manifest against its hash
  * and the one the run was pinned to, then every artifact, and the build's
  * identity against them.

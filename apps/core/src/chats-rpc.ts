@@ -1,25 +1,14 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { actorOf } from "@grasp-os/shared/audit";
 import {
-  chatHeldDecisionSchema,
-  chatMentionsSchema,
   chatListOptionsSchema,
   subjectChatsOptionsSchema,
   chatModes,
-  chatReactionMax,
   chatStartSchema,
   chatTitleSchema,
-  isOneEmoji,
-  unmetNeeds,
 } from "@grasp-os/shared/chat";
 import type {
-  ChatBuild,
-  ChatBuilt,
-  ChatPlan,
-  ChatPlanApproval,
   ChatMode,
-  ChatFile,
-  ChatFileInput,
   ChatHistoryPage,
   ChatListOptions,
   SubjectChatsOptions,
@@ -28,16 +17,31 @@ import type {
   ChatSearchHit,
   ChatStart,
   ChatsApi,
-  ChatHeldAnswer,
-  ChatHeldDecided,
-  ChatHeldDecision,
   ChatSummary,
   ChatListUpdate,
   ChatUpdate,
+} from "@grasp-os/shared/chat";
+import type { ChatFile, ChatFileInput } from "@grasp-os/shared/chat-files";
+import { chatHeldDecisionSchema } from "@grasp-os/shared/chat-held";
+import type {
+  ChatHeldAnswer,
+  ChatHeldDecided,
+  ChatHeldDecision,
+} from "@grasp-os/shared/chat-held";
+import { chatMentionsSchema } from "@grasp-os/shared/chat-mentions";
+import type {
   MentionableConnector,
   MentionablePerson,
-} from "@grasp-os/shared/chat";
-import { sealChatSecretSchema, wasTaken } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/chat-mentions";
+import { unmetNeeds } from "@grasp-os/shared/chat-plans";
+import type {
+  ChatBuild,
+  ChatBuilt,
+  ChatPlan,
+  ChatPlanApproval,
+} from "@grasp-os/shared/chat-plans";
+import { wasTaken } from "@grasp-os/shared/connect";
+import { sealChatSecretSchema } from "@grasp-os/shared/connections";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { chatIdSchema } from "@grasp-os/shared/ids";
@@ -52,6 +56,7 @@ import { chatAboutSchema } from "@grasp-os/shared/subject";
 import type { ChatAbout } from "@grasp-os/shared/subject";
 import { soulYesSchema } from "@grasp-os/shared/teammates";
 import type { SoulMade, SoulYes } from "@grasp-os/shared/teammates";
+import { chatReactionMax, isOneEmoji } from "@grasp-os/shared/visible-text";
 import { workflowTitleSchema } from "@grasp-os/shared/workflow-resources";
 import { z } from "zod";
 
@@ -69,23 +74,31 @@ import {
 import { builtSubject } from "./chat-subjects.ts";
 import { mayChatWith } from "./chat-teammate.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
-import { personOf } from "./connections.ts";
-import { callObject, chatSession, workspace } from "./durable-objects.ts";
-import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
-import { chatModelSettings, modelSettings, modelEffortsOf } from "./models.ts";
-import { stillOpenWhile } from "./page-callbacks.ts";
-import type { StillOpen } from "./page-callbacks.ts";
-import { PageFollows } from "./page-follows.ts";
 import {
   confirmPendingAction,
   declinePendingAction,
-} from "./pending-actions.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
-import type { Subscription } from "./subscription.ts";
-import { refuse, rightsOf } from "./teammate-access.ts";
+} from "./connections/held-actions/pending-actions.ts";
+import { personOf } from "./connections/person.ts";
+import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
+import {
+  chatModelSettings,
+  modelSettings,
+  modelEffortsOf,
+} from "./models/models.ts";
+import {
+  callObject,
+  chatSession,
+  workspace,
+} from "./platform/durable-objects.ts";
+import { personalWorkspaceId } from "./platform/personal-workspace.ts";
+import { stillOpenWhile } from "./rpc/page-callbacks.ts";
+import type { StillOpen } from "./rpc/page-callbacks.ts";
+import { PageFollows } from "./rpc/page-follows.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import type { Subscription } from "./rpc/subscription.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
+import { refuse, rightsOf } from "./teammates/access.ts";
 import {
   createWorkflowResource,
   requireWorkflowRole,
@@ -162,7 +175,10 @@ const refOf = (userId: string, chatId: ChatId): ChatRef => ({
  */
 const heldDecisionsMax = 8;
 
-/** Refuses `person` a Soul of their own, as `teammates.create` does (teammates-rpc.ts). */
+/**
+ * Refuses `person` a Soul of their own, as `teammates.create` does
+ * (teammates/rpc.ts).
+ */
 const requireSoulMaker = async (env: Env, person: Identity): Promise<void> => {
   const { canCreate } = await rightsOf(env, person.userId);
   if (person.staff || person.guest || !canCreate) {
@@ -172,14 +188,14 @@ const requireSoulMaker = async (env: Env, person: Identity): Promise<void> => {
 
 /**
  * `person`'s `decision` on a write held for them in their chat `chat`,
- * made with connect as the Inbox makes it (pending-actions.ts), only on
- * one held in that chat: `decided`; `duplicate` for one connect no longer
- * holds for them (decided already, by another press, a tab or the Inbox,
- * whose decision stands); `refused` with why before connect took it, which
- * leaves it waiting (its permission gone, its input changed) or, for one
- * of another chat or an App, decides nothing; or, once connect took it,
- * `unknown` when it was sent and nobody can tell whether it took effect,
- * else `failed` with why.
+ * made with connect as the Inbox makes it
+ * (connections/held-actions/pending-actions.ts), only on one held in that chat:
+ * `decided`; `duplicate` for one connect no longer holds for them (decided
+ * already, by another press, a tab or the Inbox, whose decision stands);
+ * `refused` with why before connect took it, which leaves it waiting (its
+ * permission gone, its input changed) or, for one of another chat or an App,
+ * decides nothing; or, once connect took it, `unknown` when it was sent and
+ * nobody can tell whether it took effect, else `failed` with why.
  */
 const decidedWithConnect = async (
   env: Env,
@@ -252,7 +268,7 @@ const workflowNameOf = (planned: string, id: string): string => {
 // its agent asked for (chat-connections.ts).
 
 // Where it is: the leaf module, which what this module imports can import.
-export { personalWorkspaceId } from "./personal-workspace.ts";
+export { personalWorkspaceId } from "./platform/personal-workspace.ts";
 
 /**
  * Most chats one connection follows at once: a page shows one, and a page
@@ -279,7 +295,7 @@ const chatIdOf = (chatId: unknown): ChatId => {
 
 /**
  * What the person's object sends a follower of their list (`ChatListUpdate`,
- * person-connections.ts): checked before anything reaches the page.
+ * rpc/person-connections.ts): checked before anything reaches the page.
  */
 const listedChatSchema = z.looseObject({ id: z.string(), lastAt: z.string() });
 const listUpdateSchema = z.discriminatedUnion("kind", [
@@ -398,7 +414,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * Whether this connection may still follow chats, before each push: its
    * session holds, as the connection's own check last read it, the same
    * reading its calls share (at most `sessionRecheckMs` old,
-   * session-check.ts).
+   * rpc/session-check.ts).
    */
   readonly #stillOpen: StillOpen;
   /** `closed`: aborted once the connection closes, which lets go of every watch of it. */
@@ -1335,7 +1351,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   // The chat's card decides a write it waits on exactly as the Inbox
   // does: with connect, which takes it once whoever decides it, and tells
-  // the chat (pending-actions.ts `tellChat`).
+  // the chat (connections/held-actions/pending-actions.ts `tellChat`).
   async decide(
     chatId: string,
     decisions: ChatHeldDecision[]
@@ -1390,7 +1406,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * Follows the person's own chat for the page: its first page (or what
    * came after `after`, the last message the page has) and the chat as it
    * is now, then what changes, over a socket to the chat's own object
-   * that hibernates with it (chat-sockets.ts, upstream.ts), followed again
+   * that hibernates with it (chat-sockets.ts, rpc/upstream.ts), followed again
    * from where the page got to. One of the connection's few watches.
    */
   async watch(
@@ -1460,7 +1476,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   /**
    * Follows the person's list of chats for the page: its first page, then
    * each change in it, over a socket to their object that hibernates
-   * with it (person-connections.ts, upstream.ts). Each push is checked
+   * with it (rpc/person-connections.ts, rpc/upstream.ts). Each push is checked
    * against the connection's session before it reaches the page; one of
    * the connection's few watches.
    */

@@ -34,7 +34,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { mayReadWorkflowData, readableWorkflows } from "../app-provenance.ts";
-import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxed, outboxedIfChanged } from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
   runLineageAttempts,
@@ -56,7 +56,6 @@ import { draftText } from "./editor.ts";
 import { runEngine, tellRunFollowersOf } from "./engine.ts";
 import type { PinnedCandidateRun } from "./engine.ts";
 import { modelCallLimitOf } from "./host.ts";
-import type { RunStep } from "./host.ts";
 import { workflowManifestFormat } from "./manifests.ts";
 import { candidateParams } from "./params.ts";
 import { endedRunResultWithheld } from "./resource-reads.ts";
@@ -68,6 +67,7 @@ import {
 } from "./resource-runs.ts";
 import type { HostedActivation, ResourceRunMemory } from "./resource-runs.ts";
 import { liveWorkflow, requireWorkflowRole } from "./resources.ts";
+import type { RunStep } from "./run-kind.ts";
 import type { EngineStatus } from "./runs.ts";
 import type { HostedResourceRun } from "./sealed-run.ts";
 import { sourceAudienceHolds } from "./source-access.ts";
@@ -80,7 +80,7 @@ import type { CandidateBuild } from "./versions.ts";
 // Test runs of a workflow's draft, never published (GRA-815,
 // spec 13.10 and 22.7): a builder runs the exact revision they checked,
 // before anyone else's runs can, to see what it does. Threat model, each
-// tried in candidate-runs.test.ts:
+// tried in workflow-candidate-runs.test.ts:
 //
 // - A test with an effect. A test run calls nothing: every named call it
 //   makes, a task's or an action's (connector, operation, model,

@@ -29,18 +29,18 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import {
-  defineInDraft,
-  draftDefinitions,
-  planBasisOf,
-  saveDraftChanges,
-} from "./agent-builds.ts";
-import {
   dataModelOf,
   definitionPlan,
   operationDetail,
   refuseGeneratedFiles,
   usesOf,
 } from "./app-definition.ts";
+import {
+  defineInDraft,
+  draftDefinitions,
+  planBasisOf,
+  saveDraftChanges,
+} from "./app-draft-changes.ts";
 import { draftOf } from "./app-drafted.ts";
 import { symbolicCode } from "./app-inspection.ts";
 import { versionManifest } from "./app-releases.ts";
@@ -66,7 +66,7 @@ import { draftRelease } from "./draft-runs.ts";
 import type { DraftState } from "./draft-store.ts";
 import { filesOf, nextLabel } from "./drafts.ts";
 import { fixturesFailedMessage } from "./migration-run.ts";
-import { permissionsOpenTo } from "./permissions-open.ts";
+import { permissionsOpenTo } from "./permissions/open.ts";
 import { takesStartFiles } from "./workflows/start-files.ts";
 
 // What is App-only about an App's draft, for its builders (`apps.review`,
@@ -112,9 +112,9 @@ const contractTakesFile = (contract: string): boolean => {
 /**
  * Whether the live version of any workflow the draft of an App binds once
  * live takes a file in its args, as that version's contract says: what
- * its release seals (`sealed`, bound-workflows.ts). A workflow deleted,
- * or whose contract doesn't read, takes none: one workflow never blanks
- * the rest of the review.
+ * its release seals (`sealed`, bindings/bound-workflows.ts). A workflow
+ * deleted, or whose contract doesn't read, takes none: one workflow never
+ * blanks the rest of the review.
  */
 const boundTakesFile = async (
   env: Env,
@@ -582,7 +582,7 @@ export const draftDataModel = async (
  * Writes `changes` (new content by path, or null to delete a file) into
  * App `app`'s draft for `by`, one of its builders, over `revision`, the
  * one they read (`draft.conflict` otherwise), as their own checkpoint,
- * refused as a chat's agent's write is (agent-builds.ts,
+ * refused as a chat's agent's write is (app-draft-changes.ts,
  * `saveDraftChanges`): TypeScript fixed and formatted as the lint does
  * safely (`drafts.write`). Its definition changes only through
  * `defineDraft`: a write of a file generated from it is refused
@@ -615,7 +615,7 @@ export const writeAppDraft = async (
 
 /**
  * Changes the definition in App `app`'s draft by `operation`, by `by`
- * themselves, as a chat's agent's definition tools do (agent-builds.ts,
+ * themselves, as a chat's agent's definition tools do (app-draft-changes.ts,
  * `defineInDraft`), or writes it whole (`setDefinition`), audited as
  * theirs: only while they build the App and it isn't archived, and over
  * `revision`, the one they read (`draft.conflict` otherwise), as

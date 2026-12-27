@@ -372,13 +372,22 @@ const MemberMenu = ({
   );
 };
 
-/** The three roles compared, each name over what it may do: in a popover from the card's head. */
-const RolesButton = () => {
+/**
+ * The three roles compared, each name over what it may do: in a popover from
+ * the card's head. Off (`disabled`) until the page is in, whose own button
+ * takes its place: a popover opened before would close as the page came.
+ */
+const RolesButton = ({ disabled = false }: { disabled?: boolean }) => {
   const { t, i18n: lingui } = useLingui();
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button aria-label={t`Roles`} size="icon-sm" variant="ghost">
+        <Button
+          aria-label={t`Roles`}
+          disabled={disabled}
+          size="icon-sm"
+          variant="ghost"
+        >
           <Icon icon={InfoIcon} />
         </Button>
       </PopoverTrigger>
@@ -397,7 +406,7 @@ const RolesButton = () => {
           <div>
             <dt {...stylex.props(styles.roleName)}>{t`Guest`}</dt>
             <dd {...stylex.props(styles.roleText)}>
-              {t`People outside your organization, invited to what is shared with them. They reach nothing else.`}
+              {t`People outside your company, invited to what is shared with them. They reach nothing else.`}
             </dd>
           </div>
         </dl>
@@ -871,11 +880,10 @@ const MembersPending = () => {
   return (
     <SettingsGroup
       actions={
-        // Roles stands as it will. Invite stands as its button, off until
-        // the page is in, with its dialog. The search waits as its field's
-        // empty frame.
+        // Roles and Invite stand as their buttons, off until the page is in.
+        // The search waits as its field's empty frame.
         <>
-          <RolesButton />
+          <RolesButton disabled />
           <div aria-hidden="true" {...stylex.props(styles.searchWait)}>
             <Icon icon={SearchIcon} />
           </div>

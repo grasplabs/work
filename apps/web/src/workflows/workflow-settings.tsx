@@ -34,9 +34,8 @@ import { Sharing } from "../drafts/sharing.tsx";
 import { formatList } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { SavedField } from "../frame/saved-field.tsx";
-import { FactRow, SettingRow } from "../frame/setting-row.tsx";
-import { SettingsGroup } from "../frame/settings-group.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { FactRow, SettingRow, SettingsGroup } from "../settings/section.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import type { Names } from "./activity-words.ts";
 import { AskStephen } from "./ask-stephen.tsx";
@@ -91,18 +90,17 @@ const styles = stylex.create({
     gap: space[6],
   },
   // A row's value: status and Pause side by side, or one under the other
-  // where whom it is shared with takes the line.
+  // where they don't fit.
   inline: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
-    justifyContent: "flex-end",
     gap: space[2],
     minWidth: 0,
   },
   // A row's opener as wide as its words, up to a little over half the row
   // (the field's own width): a long value gives way before the row's name.
-  // On a phone it stands under the name, with the row to itself.
+  // On a phone one too long to stand beside the name goes under it.
   opener: {
     minWidth: 0,
     maxWidth: { default: "min(20rem, 55cqi)", [media.maxSm]: "100%" },
@@ -609,7 +607,10 @@ export const WorkflowSettings = ({ read }: { read: WorkflowRead }) => {
   return (
     <div {...stylex.props(styles.scroll)}>
       <div {...stylex.props(styles.column)}>
-        <SettingsGroup title={t({ message: "About", context: "a workflow" })}>
+        <SettingsGroup
+          flush
+          title={t({ message: "About", context: "a workflow" })}
+        >
           <FieldGroup>
             {builder ? <NameRow resource={resource} /> : null}
             <ProcessRow resource={resource} />
@@ -636,6 +637,7 @@ export const WorkflowSettings = ({ read }: { read: WorkflowRead }) => {
           </FieldGroup>
         </SettingsGroup>
         <SettingsGroup
+          flush
           title={t({ message: "How it works", context: "a workflow" })}
         >
           {/* Each control its own width, so a switch leaves its row's name the room. */}

@@ -4,7 +4,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import type { Acting } from "../auth/identity.ts";
 import { triggerResources } from "../db/core/schema.ts";
-import { revokedWith } from "../permissions.ts";
+import { revokedWith } from "../permissions/permissions.ts";
 
 /**
  * The statements deleting, for `by`, the triggers `which` finds (a
@@ -13,7 +13,7 @@ import { revokedWith } from "../permissions.ts";
  * starts (deletion.ts `deleteWorkflowResource`). Each live one
  * starts nothing more and gives up its address, for mail to it to bounce
  * (email-addresses.ts); the Clock's schedule run reads only live triggers
- * (workflows/schedule-triggers.ts), and a deleted one counts against
+ * (schedule-triggers.ts), and a deleted one counts against
  * nobody's triggers. Their permissions, asked for or granted, are revoked
  * by `by` in the same batch, each audited (`revokedWith`), so no request
  * of a trigger that is gone waits for an admin. None lands after: a

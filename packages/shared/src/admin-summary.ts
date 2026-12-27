@@ -4,7 +4,7 @@ import type { Need } from "./admin/onboarding-admin.ts";
 import { onboardingStages } from "./onboarding-summary.ts";
 
 // What the admin reads of every client for its sidebar and its Inbox
-// (core's admin-summary.ts): how each one stands, in counts and dates
+// (core's staff/summary.ts): how each one stands, in counts and dates
 // only. No person, no name of a team, a workflow or an app, nothing
 // anyone wrote: the admin holds no client data, and this keeps it so, as
 // the onboarding summary does (`onboarding-summary.ts`). Only the admin
@@ -127,7 +127,7 @@ export const adminSummarySchema = z
      */
     connectors: z.object({ works: count, again: count }).nullable(),
     /**
-     * Whether the company lets Grasp's staff in (core's staff-access.ts).
+     * Whether the company lets Grasp's staff in (core's auth/staff-access.ts).
      * Off, its admins turned Grasp staff access off: Grasp's admin then gets
      * only what running the service needs (onboarding, needs, connectors),
      * and its snapshot, kickoff, commands and deck are refused.

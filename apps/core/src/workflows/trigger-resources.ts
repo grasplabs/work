@@ -1,7 +1,7 @@
 import { descriptorFromText } from "@grasp-os/runtime/host";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import type { ConnectionEvent } from "@grasp-os/shared/connect";
+import type { ConnectionEvent } from "@grasp-os/shared/connector-events";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -50,10 +50,12 @@ import {
   outboxedIfChanged,
   outboxedWhere,
   storedEvent,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
+import { actingNow } from "../auth/identity.ts";
 import type { Acting } from "../auth/identity.ts";
-import { servesRecordedBinding } from "../binding-approvals.ts";
-import { connectionAccessOf } from "../connection-owners.ts";
+import { activeMember } from "../auth/membership-sql.ts";
+import { servesRecordedBinding } from "../bindings/approvals.ts";
+import { connectionAccessOf } from "../connections/owners.ts";
 import {
   bindingApprovals,
   connectorTriggerHolds,
@@ -66,11 +68,17 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { inList, notNullFailed } from "../db/d1.ts";
-import { triggerWorkflowNoticed } from "../notifications.ts";
-import { triggerRequests } from "../permissions.ts";
+import { triggerWorkflowNoticed } from "../organization/notifications.ts";
+import { triggerRequests } from "../permissions/permissions.ts";
 import { emailKeyPrefix, randomEmailAddress } from "./email-addresses.ts";
 import { quotaLimits } from "./quotas.ts";
-import { requireWorkflowRole, workflowRoles } from "./resources.ts";
+import {
+  previousChanged,
+  requireStillBuilds,
+  requireWorkflowRole,
+  workflowRoles,
+} from "./resources.ts";
+import { stillBuildsWorkflow } from "./roles.ts";
 import { draftInput } from "./start-form.ts";
 import { acceptedInput, liveVersionOf } from "./starts.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
@@ -139,7 +147,7 @@ import { triggersDeleted } from "./triggers-deleted.ts";
 //   draft's before the first publish) when the trigger is created or
 //   changed, and by every start against the version it
 //   starts (a refusal audited, and after `maxFailedStarts` in a row the
-//   schedule stops and its owner is told, workflows/schedule-triggers.ts);
+//   schedule stops and its owner is told, schedule-triggers.ts);
 //   its expression and time zone are checked to name a time to come.
 //   Nothing in it is evaluated. Its runs start as workflows/schedule-
 //   triggers.ts says.
@@ -162,10 +170,10 @@ import { triggersDeleted } from "./triggers-deleted.ts";
 //   keeps the event's read action as connect reported it, never as its
 //   builder said. It hears nothing until an admin grants it that action
 //   alone on exactly that connection (and part of it), a grant of its own
-//   beside `start` (permissions.ts), which it asks for as it is created,
-//   as it does `start`. Its input is a fixed mapping (JSON Pointers into
-//   the event, RFC 6901) with literal defaults, never an expression.
-//   Its events start runs as workflows/connector-triggers.ts says.
+//   beside `start` (permissions/permissions.ts), which it asks for as it is
+//   created, as it does `start`. Its input is a fixed mapping (JSON Pointers
+//   into the event, RFC 6901) with literal defaults, never an expression.
+//   Its events start runs as connector-triggers.ts says.
 // - An email trigger taking mail meant for another, or mailed by anyone
 //   who learned its ID or guessed its name: its address is always `t-`
 //   and 128 random bits of its own (`randomEmailAddress`), never derived
@@ -176,14 +184,14 @@ import { triggersDeleted } from "./triggers-deleted.ts";
 //   lives, so forwarding rules to it keep working: deleting the trigger
 //   gives it up, and making another is how it changes. Its input is a
 //   fixed mapping as a connector trigger's is.
-//   Its mail starts runs as workflows/inbound-email.ts says.
+//   Its mail starts runs as inbound-email.ts says.
 // - A webhook trigger started by an outside system nobody approved: it
 //   starts on the events of one event source (event-sources.ts), which
 //   only an admin creates, and of one type; the source must be live as
 //   the trigger is created, and its request for `start` names both, so
 //   the admin granting it knows what starts the workflow. Anyone who may
 //   build may start a workflow on a source's events; nothing starts until
-//   that grant. Its events start runs as workflows/source-events.ts says.
+//   that grant. Its events start runs as source-events.ts says.
 
 /** What a trigger keeps of its configuration, by kind. */
 interface KindFields {
@@ -363,8 +371,8 @@ const requireUsableConnection = async (
 /**
  * Whether a trigger naming `part` of its connection (null: the whole of
  * it) fits an event taking one as `resource` says, as connect listens
- * (`mayListen` in connect's events.ts): a part exactly where the event
- * takes one.
+ * (`mayListen` in connect's events/event-listening.ts): a part exactly where
+ * the event takes one.
  */
 const fitsPart = (
   resource: ConnectionEvent["resource"],
@@ -725,10 +733,12 @@ export const createTriggerResource = async (
       createdAt: now,
       // Always one of its own, never its name (email-addresses.ts).
       emailAddress: kind === "email" ? randomEmailAddress() : null,
-      // Only while the workflow is live: otherwise NULL, which fails the
-      // batch, so a deletion and a new trigger never both land.
+      // Only while the workflow is live and `by` still builds it: otherwise
+      // NULL, which fails the batch, so a deletion and a new trigger never
+      // both land.
       workflowResourceId: sql`(SELECT id FROM workflow_resources
-        WHERE id = ${workflow.id} AND deleted_at IS NULL)`,
+        WHERE id = ${workflow.id} AND deleted_at IS NULL
+          AND ${stillBuildsWorkflow(env, by.userId, workflow.id)})`,
       configHash,
       principalBinding: by.userId,
       ...fields,
@@ -761,7 +771,13 @@ export const createTriggerResource = async (
   try {
     await batch;
   } catch (error) {
-    throw creationRefusal(error);
+    const refusal = creationRefusal(error);
+    if (refusal !== error) {
+      // One of the insert's conditions: no longer building the workflow is
+      // said before the cap.
+      await requireStillBuilds(env, by, workflow.id);
+    }
+    throw refusal;
   }
   return {
     id,
@@ -1016,11 +1032,25 @@ export const triggersFollowing = async (
 };
 
 /**
+ * That `by` may still act on `trigger` as `requireTriggerManager` let
+ * them, as SQL, for the write it allowed. Who owns it never changes.
+ */
+const stillManages = (
+  env: Env,
+  by: Acting,
+  trigger: TriggerResource,
+  as: "manage" | "own"
+): SQL =>
+  as === "manage" && trigger.owner === by.userId
+    ? activeMember(env, by.userId)
+    : stillBuildsWorkflow(env, by.userId, trigger.workflowId);
+
+/**
  * Disables trigger `id` for `by`, who manages it, or enables it again for
  * its owner: disabled, it starts nothing more; runs it started go on. A
  * schedule trigger enabled again goes on from its next occurrence after
  * now: the ones it missed while disabled start nothing. Enabling one that
- * is enabled but whose schedule stopped (workflows/schedule-triggers.ts)
+ * is enabled but whose schedule stopped (schedule-triggers.ts)
  * starts its schedule again, the same way, audited
  * (`trigger.schedule.restarted`).
  */
@@ -1037,50 +1067,51 @@ export const setTriggerEnabled = async (
     z.boolean(),
     wanted
   );
-  const trigger = await requireTriggerManager(
-    env,
-    by,
-    id,
-    enabled ? "own" : "manage"
-  );
+  const as = enabled ? "own" : "manage";
+  const trigger = await requireTriggerManager(env, by, id, as);
   const schedule =
     enabled && trigger.kind === "schedule"
       ? await scheduleOf(env, trigger.id)
       : undefined;
   const db = drizzle(env.DB);
-  // Each statement only while the trigger is live as it runs: one deleted
-  // since the check above (alone, or with its workflow) is left as it is.
-  const live = and(
-    eq(triggerResources.id, trigger.id),
-    isNull(triggerResources.deletedAt)
-  );
+  // Each statement only while the trigger is live and `by` may still act on
+  // it as it runs: one deleted since the check above (alone, or with its
+  // workflow) is left as it is.
+  const allowed = stillManages(env, by, trigger, as);
   const toggled = [
     db
       .update(triggerResources)
       .set({ enabled })
-      .where(and(live, eq(triggerResources.enabled, !enabled))),
+      .where(
+        and(
+          eq(triggerResources.id, trigger.id),
+          isNull(triggerResources.deletedAt),
+          eq(triggerResources.enabled, !enabled),
+          allowed
+        )
+      ),
     outboxedIfChanged(
       db,
       entry(by, enabled ? "trigger.enabled" : "trigger.disabled", trigger.id)
     ),
   ] as const;
-  /** Refuses as for a trigger that isn't there, once it is gone. */
-  const requireStillLive = async (): Promise<void> => {
-    const now = await db
-      .select({ id: triggerResources.id })
-      .from(triggerResources)
-      .where(live)
-      .get();
-    if (now === undefined) {
-      throw unavailable();
+  /** Refuses, as any call is now, whom a toggle changed nothing for. */
+  const requireAllowed = async (changes: number): Promise<void> => {
+    if (changes === 0) {
+      await requireTriggerManager(
+        env,
+        await actingNow(env, by),
+        trigger.id,
+        as
+      );
     }
   };
   if (schedule === undefined) {
-    await auditedBatch(env, db, toggled);
-    await requireStillLive();
+    const [written] = await auditedBatch(env, db, toggled);
+    await requireAllowed(written.meta.changes);
     return;
   }
-  await auditedBatch(env, db, [
+  const results = await auditedBatch(env, db, [
     // Before the trigger's own change, while it is still disabled, so
     // enabling one already enabled moves no occurrence on, unless its
     // schedule stopped.
@@ -1098,7 +1129,8 @@ export const setTriggerEnabled = async (
           eq(triggerSchedules.triggerId, trigger.id),
           sql`EXISTS (SELECT 1 FROM trigger_resources
             WHERE id = ${trigger.id} AND deleted_at IS NULL
-              AND (enabled = 0 OR ${triggerSchedules.nextAt} IS NULL))`
+              AND (enabled = 0 OR ${triggerSchedules.nextAt} IS NULL))`,
+          allowed
         )
       ),
     // Only for one already enabled: enabling a disabled one is audited
@@ -1111,7 +1143,8 @@ export const setTriggerEnabled = async (
     ),
     ...toggled,
   ]);
-  await requireStillLive();
+  // Its schedule started again, or it was enabled.
+  await requireAllowed(results[0].meta.changes + results[2].meta.changes);
 };
 
 /**
@@ -1128,13 +1161,17 @@ export const deleteTriggerResource = async (
   const { deleted, revoked } = triggersDeleted(
     db,
     by,
-    eq(triggerResources.id, trigger.id)
+    sql`(${eq(triggerResources.id, trigger.id)}
+      AND ${stillManages(env, by, trigger, "manage")})`
   );
-  await auditedBatch(env, db, [
+  const [written] = await auditedBatch(env, db, [
     deleted,
     outboxedIfChanged(db, entry(by, "trigger.deleted", trigger.id)),
     ...revoked,
   ]);
+  if (written.meta.changes === 0) {
+    await requireTriggerManager(env, await actingNow(env, by), trigger.id);
+  }
 };
 
 /** What a trigger keeps, as `triggersWhere` reads it. */
@@ -1181,7 +1218,7 @@ const listedOf = (row: TriggerRow): ListedTrigger => ({
       ? (row.nextAt?.toISOString() ?? null)
       : null,
   source: sourceOf(row),
-  // Stopped by its own failing starts (workflows/schedule-triggers.ts):
+  // Stopped by its own failing starts (schedule-triggers.ts):
   // no next time, after `maxFailedStarts` in a row.
   stopped:
     row.kind === "schedule" &&
@@ -1475,17 +1512,15 @@ export const updateTriggerResource = async (
     next.inputMapping !== row.inputMapping ||
     next.scheduleInput !== row.scheduleInput;
   const db = drizzle(env.DB);
-  const live = and(
-    eq(triggerResources.id, trigger.id),
-    isNull(triggerResources.deletedAt)
-  );
   const [changed] = await auditedBatch(env, db, [
     db
       .update(triggerResources)
       .set({ ...fields, configHash })
       .where(
         and(
-          live,
+          eq(triggerResources.id, trigger.id),
+          isNull(triggerResources.deletedAt),
+          stillManages(env, by, trigger, "own"),
           eq(triggerResources.configHash, row.configHash),
           sql`EXISTS (SELECT 1 FROM workflow_resources AS started
             WHERE started.id = ${workflow.id} AND started.deleted_at IS NULL
@@ -1525,11 +1560,8 @@ export const updateTriggerResource = async (
               and(
                 eq(triggerSchedules.triggerId, trigger.id),
                 lt(triggerSchedules.failedStarts, maxFailedStarts),
-                // Only as configured here: not where the change above
-                // didn't land.
-                sql`EXISTS (SELECT 1 FROM trigger_resources
-                  WHERE id = ${trigger.id} AND deleted_at IS NULL
-                    AND config_hash = ${configHash})`
+                // Only with the change above, whose event was just stored.
+                previousChanged
               )
             ),
         ]),
@@ -1537,14 +1569,8 @@ export const updateTriggerResource = async (
   if (changed.length > 0) {
     return;
   }
-  const still = await db
-    .select({ id: triggerResources.id })
-    .from(triggerResources)
-    .where(live)
-    .get();
-  throw still === undefined
-    ? unavailable()
-    : draftErrors.create("draft.conflict");
+  await requireTriggerManager(env, await actingNow(env, by), trigger.id, "own");
+  throw draftErrors.create("draft.conflict");
 };
 
 /** The live triggers `where` finds, oldest first. */
@@ -1577,7 +1603,7 @@ const triggersWhere = async (
 /**
  * What each of the live triggers `ids` is (`TriggerSummary`), by ID, for
  * the permissions they hold as listed to whoever may see them
- * (permissions-open.ts): one read, however many. A trigger deleted since
+ * (permissions/open.ts): one read, however many. A trigger deleted since
  * has none.
  */
 export const triggerSummaries = async (
@@ -1637,7 +1663,7 @@ export const triggerSummaries = async (
  * The live webhook triggers on event source `sourceId` of published
  * workflows, oldest first, each with the workflow it starts: every one, as only an
  * admin sees them, so whoever calls decides who asks
- * (`sendTestEvent`, workflows/source-events.ts).
+ * (`sendTestEvent`, source-events.ts).
  */
 export const triggersOnSource = async (
   env: Env,
@@ -1699,7 +1725,7 @@ const dayMs = 24 * 60 * 60 * 1000;
  * (`arrivalsListed`), for `by`, who must build its workflow now: narrower
  * than seeing the trigger, as an owner who no longer builds it still may.
  * Read where each is recorded: its start's receipt, or the row that holds
- * or settled it (workflows/connector-triggers.ts), never both, as one
+ * or settled it (connector-triggers.ts), never both, as one
  * started whose hold is yet to go is its start. Those rows are kept seven
  * days, so nothing older is read of either. It answers when, what and why,
  * and nothing of the message or its run.

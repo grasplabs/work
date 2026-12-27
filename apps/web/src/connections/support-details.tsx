@@ -1,4 +1,4 @@
-import { releaseNameSchema } from "@grasp-os/shared/connect";
+import { releaseNameSchema } from "@grasp-os/shared/connections";
 import { AlertDescription } from "@grasp-os/ui/components/alert";
 import { useLingui } from "@lingui/react/macro";
 

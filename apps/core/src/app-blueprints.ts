@@ -42,7 +42,7 @@ import {
   toVersion,
   versionTree,
 } from "./apps.ts";
-import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxed, outboxedIfChanged } from "./audit/outbox.ts";
 import { actingNow } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
@@ -59,10 +59,10 @@ import {
   declaredRequests,
   toPermission,
   workflowStartRequests,
-} from "./permissions.ts";
-import { CoreRpcTarget } from "./rpc-target.ts";
-import { withPerson } from "./session-check.ts";
-import type { SessionCheck } from "./session-check.ts";
+} from "./permissions/permissions.ts";
+import { withPerson } from "./rpc/session-check.ts";
+import type { SessionCheck } from "./rpc/session-check.ts";
+import { CoreRpcTarget } from "./rpc/target.ts";
 import { readAppVersion, readStored } from "./versions/versions.ts";
 import type { AppVersionRow } from "./versions/versions.ts";
 import { ensureReleaseContract } from "./workflows/catalog.ts";
@@ -75,7 +75,7 @@ import { definitionProblems } from "./workflows/versions.ts";
 // an App marks one of its versions as a blueprint, which whoever has a
 // role in the App (app-access.ts) and builds (an admin or builder in the
 // organization) creates an App of their own from. The release ships
-// others, the built-ins (apps/core/blueprints/, builtins.ts), which
+// others, the built-ins (apps/core/blueprints/, builtins/builtins.ts), which
 // everyone who builds creates from, and which only the install changes.
 // Either way the new App is theirs, with a fresh ID, labelled with the
 // blueprint it came from (`apps.blueprint`), which grants nothing. Its
@@ -83,8 +83,8 @@ import { definitionProblems } from "./workflows/versions.ts";
 // declares, each request waiting for an admin: a built-in's
 // `blueprint.json`, or what the App asked for or was given as the version
 // was marked, of the kinds that name the same thing for whoever creates
-// from it (`declarableOf` in permissions.ts). Its builders ask for the
-// rest themselves. Nothing else
+// from it (`declarableOf` in permissions/permissions.ts). Its builders ask for
+// the rest themselves. Nothing else
 // comes with it: none of the App's data (its storage, its workflows'
 // state, its runs), settings (parameter values), members or error log.
 // A marked blueprint's code is its version's tree, which never changes.
@@ -95,7 +95,7 @@ import { definitionProblems } from "./workflows/versions.ts";
 // Every file a builder stored in the code is copied as it is, taken to
 // hold no data: builders must not put data into code. What chats about
 // the App start with is its instruction file in the Brain, the source's
-// own, which is never copied (instruction-files.ts).
+// own, which is never copied (skills/instruction-files.ts).
 //
 // A built-in may also ship independent workflows (`workflows`, from the
 // release's `blueprint.json`): each App created from it gets one of each,
@@ -108,7 +108,7 @@ import { definitionProblems } from "./workflows/versions.ts";
 //   from the release's definition as the creator's own publication. It
 //   holds no approval: each catalog binding it declares (a model, a
 //   connector) serves nothing until an admin approves it for that very
-//   version (binding-approvals.ts). The App's permission to start it is
+//   version (bindings/approvals.ts). The App's permission to start it is
 //   a request that waits for an admin, as any other. Nothing is copied
 //   from another App or workflow, and no approval, grant or run written.
 // - The definition naming another workflow: a workflow/1 document names none,
@@ -191,8 +191,9 @@ interface ShippedWorkflow {
 /**
  * Deletes the workflows made for a copy that was refused, before or at
  * its batch, which nothing binds and nothing may start: best-effort, as
- * the creator may delete one left behind themselves. Each still counts toward their quota,
- * as any deleted workflow does.
+ * its creator, or an admin where they no longer build it, may delete one
+ * left behind. Each still counts toward their quota, as any deleted
+ * workflow does.
  */
 const discardShipped = async (
   env: Env,
@@ -253,7 +254,7 @@ const createShippedWorkflows = async (
   }
   const created: ShippedWorkflow[] = [];
   // Every workflow made so far, published or not: deleted if a later one
-  // fails, so a refused copy leaves none behind.
+  // fails (`discardShipped`).
   const made: { workflowId: string }[] = [];
   try {
     for (const { alias, binding, name, definition } of named) {
@@ -785,8 +786,8 @@ const installEntry = (
  * row names `kept`: best-effort, since nothing reads them. One that isn't
  * deleted is only logged, and deleted by the next install, which deletes
  * every tree but the one its row names. Installs run one at a time (the
- * `Builtins` singleton, builtins.ts), so none deletes a tree another is
- * about to name. A person creating an App from the built-in just as its
+ * `Builtins` singleton, builtins/builtins.ts), so none deletes a tree another
+ * is about to name. A person creating an App from the built-in just as its
  * tree is replaced may see that create fail; trying again creates it from
  * the new one.
  */

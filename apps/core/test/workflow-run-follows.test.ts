@@ -8,13 +8,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import {
   answerDecision,
   confirmDecision,
   reviewDecision,
 } from "../src/decisions/decisions.ts";
-import { reopenJitter } from "../src/upstream.ts";
+import { reopenJitter } from "../src/rpc/upstream.ts";
 import {
   startCandidateRun,
   sweepCandidateRuns,
@@ -387,7 +387,7 @@ describe("a run followed over the session API", () => {
   });
 
   it("tells a page that followed the run across its object's reset of what changed meanwhile, as its socket opens again", async () => {
-    // The pause before the Worker opens the socket again (upstream.ts),
+    // The pause before the Worker opens the socket again (rpc/upstream.ts),
     // its jitter's draw fixed at none: the test waits on no draw.
     const { draw } = reopenJitter;
     reopenJitter.draw = () => 0;

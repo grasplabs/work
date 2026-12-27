@@ -8,8 +8,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { memberOf } from "../src/auth/identity.ts";
-import { revokeBinding } from "../src/binding-approvals.ts";
-import { revokePermission } from "../src/permissions.ts";
+import { revokeBinding } from "../src/bindings/approvals.ts";
+import { revokePermission } from "../src/permissions/permissions.ts";
 import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
 import { shareWorkflowResource } from "../src/workflows/members.ts";

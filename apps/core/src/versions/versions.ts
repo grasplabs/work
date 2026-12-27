@@ -23,7 +23,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appVersions, workflowResourceVersions } from "../db/core/schema.ts";
-import { keepRecent, readRecent } from "../keep-recent.ts";
+import { keepRecent, readRecent } from "../platform/keep-recent.ts";
 import {
   buildOf,
   requireManifestFormat,
@@ -368,7 +368,7 @@ const definitionCheck = (row: DefinitionRow): CheckResult =>
  * its parameters' descriptors, labels and sensitivity, and its listen
  * tasks, by task ID, each with the event binding it listens through and
  * the types its filters name: what an App binding it may be held at, and
- * sent (bound-workflows.ts).
+ * sent (bindings/bound-workflows.ts).
  */
 const storedContractSchema = z.strictObject({
   args: z.json(),

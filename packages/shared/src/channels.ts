@@ -1,4 +1,4 @@
-import { chatPlatformSchema } from "./chat.ts";
+import { chatPlatformSchema } from "./chat-platforms.ts";
 
 // The door chat platforms post to (core's src/channels/door.ts): one path
 // per platform, `/api/channels/<platform>`, reached without a session, as

@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import type { Acting } from "../src/auth/identity.ts";
 import { sweepReleases } from "../src/release-retention.ts";
-import { sandboxCpuHeader } from "../src/sandbox-headers.ts";
+import { sandboxCpuHeader } from "../src/sandbox/headers.ts";
 import { loadRunVersion, loadWorkflowBuild } from "../src/workflows/builds.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { versionContract, workflowSource } from "../src/workflows/versions.ts";

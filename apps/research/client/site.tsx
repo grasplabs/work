@@ -13,15 +13,15 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
+import { GraspLogo } from "@grasp-os/web/connections/brand-logos";
+import { LightDarkButton } from "@grasp-os/web/frame/light-dark-button";
+import { DitherOver } from "@grasp-os/web/interview/frame";
+import { LanguagePicker } from "@grasp-os/web/onboarding/language-picker";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 
-import { GraspLogo } from "../../web/src/connections/brand-logos.ts";
-import { LightDarkButton } from "../../web/src/frame/light-dark-button.tsx";
-import { DitherOver } from "../../web/src/interview/frame.tsx";
-import { LanguagePicker } from "../../web/src/onboarding/language-picker.tsx";
 import { follow, reachedByMove } from "./router.ts";
 import { interviewPath } from "./routes.ts";
 

@@ -15,7 +15,7 @@ import {
   staffPerson,
 } from "./sign-in.ts";
 
-// The organization's logo (Settings › Workspace). The ways it can fail,
+// The organization's logo (Settings › Company). The ways it can fail,
 // first: a builder, a user or an admin demoted since their session was
 // checked setting or removing the logo (only the organization's admins
 // may), a file that isn't an image or one a
@@ -318,7 +318,7 @@ describe("the organization's logo", { timeout: 60_000 }, () => {
   it("is refused to an admin demoted since their session was checked, and leaves nothing of theirs behind", async () => {
     const admin = await signedInApi(idp, "admin");
     // The connection's reading of who they are holds for a few seconds
-    // (session-check.ts `sessionRecheckMs`). With the clock held still it
+    // (rpc/session-check.ts `sessionRecheckMs`). With the clock held still it
     // doesn't run out, so they still read as an admin to the call, and
     // only the write's own check of their role stands in the way.
     vi.useFakeTimers({ toFake: ["Date"] });

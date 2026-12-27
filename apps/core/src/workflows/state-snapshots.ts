@@ -6,7 +6,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import type { Swept } from "../cleanup.ts";
+import type { Swept } from "../clock/cleanup.ts";
 import {
   workflowCandidateRuns,
   workflowStartReceipts,

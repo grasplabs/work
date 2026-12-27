@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { revokePermission } from "../src/permissions.ts";
+import { revokePermission } from "../src/permissions/permissions.ts";
 import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";

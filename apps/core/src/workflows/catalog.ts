@@ -2,10 +2,8 @@ import { ValueDefinitionError } from "@grasp-os/runtime/app";
 import { schemaFromDescriptor } from "@grasp-os/runtime/host";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import type {
-  CatalogSource,
-  ConnectorContractAction,
-} from "@grasp-os/shared/connect";
+import type { CatalogSource } from "@grasp-os/shared/connector-catalog";
+import type { ConnectorContractAction } from "@grasp-os/shared/connector-contracts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { canonicalJson } from "@grasp-os/shared/json";
@@ -33,13 +31,16 @@ import { and, asc, eq, getTableColumns, notLike, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
+import {
+  emailReplyContract,
+  emailReplyData,
+} from "../builtins/release-contracts.ts";
 import { workflowCatalogContracts } from "../db/core/schema.ts";
 import { inList, isUniqueViolation } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { stillAdminSql } from "../organization-admin.ts";
-import { emailReplyContract, emailReplyData } from "../release-contracts.ts";
+import { stillAdminSql } from "../organization/admin.ts";
 import {
   envelopedSchema,
   envelopedSchemaText,
@@ -54,7 +55,7 @@ import { takesPageAnswers } from "./exact-values.ts";
 // event type's data; a connector's operation may instead carry a native
 // connector's own JSON Schemas, as connect confirms them
 // (connector-schemas.ts). A workflow's validation resolves its bindings'
-// contract keys here; an admin's approval (binding-approvals.ts) then names
+// contract keys here; an admin's approval (bindings/approvals.ts) then names
 // what serves each. Threat model, and how each is closed:
 //
 // - A contract changing under the versions that pinned it: a key is
@@ -78,11 +79,11 @@ import { takesPageAnswers } from "./exact-values.ts";
 //   It grants nothing, as no contract does: what serves its binding is
 //   still an admin's approval. Its schemas are a native action's, confirmed
 //   as an admin's are, or a server's as connect serves it to a shared
-//   connection, which holds no pattern (connect's served-schemas.ts), so
+//   connection, which holds no pattern (connect's mcp/served-schemas.ts), so
 //   core runs none a server wrote (GRA-982). That it only reads is what
 //   connect took it for then, checked again as its binding is approved and
-//   at every start (binding-targets.ts), and by connect at every call
-//   (workflows/resource-calls.ts).
+//   at every start (bindings/targets.ts), and by connect at every call
+//   (resource-calls.ts).
 
 /** A stored contract, as a validation resolves it. */
 const storedSchema = z.strictObject({

@@ -14,14 +14,14 @@ import type {
   WorkflowStateEntry,
 } from "@grasp-os/shared/workflow-resources";
 import { runOfStepKey } from "@grasp-os/shared/workflows";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
 import { mayReadWorkflowData, readableWorkflows } from "../app-provenance.ts";
-import { auditedBatch, outboxed, outboxedWhere } from "../audit-outbox.ts";
+import { auditedBatch, outboxedWhere } from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
   runChatSources,
@@ -35,7 +35,8 @@ import { notNullFailed } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { copiesEvidence } from "./resource-reads.ts";
 import type { EvidenceState } from "./resource-reads.ts";
-import { requireWorkflowRole } from "./resources.ts";
+import { requireStillBuilds, requireWorkflowRole } from "./resources.ts";
+import { stillBuildsWorkflow } from "./roles.ts";
 import { memoryEvidenceQuery, versionEvidenceQuery } from "./run-evidence.ts";
 import { workflowSourcesHold } from "./source-access.ts";
 
@@ -54,7 +55,7 @@ import { workflowSourcesHold } from "./source-access.ts";
 //   workflow's ID, which its start already holds. People read and reset it
 //   only as its builders or the organization's admins: what one person's
 //   run kept is no other user's, as its results aren't
-//   (workflows/resource-runs.ts, own.ts).
+//   (resource-runs.ts, own.ts).
 // - Oversized values: keys are names (`workflowStateKeySchema`) and values
 //   JSON; one workflow's state takes at most `workflowStateMaxBytes` in
 //   all, counted in the batch that writes it, after its own writes and
@@ -71,9 +72,9 @@ import { workflowSourcesHold } from "./source-access.ts";
 // - Concurrent runs: each key's value is the last write that landed (the
 //   database serializes batches). Nothing merges.
 // - Erasure: state is the company's record of what its runs computed, as
-//   their outputs are (D3, person-erasure-inventory.ts). It goes with its
-//   workflow when the workflow is deleted, and its builders can empty it
-//   any time.
+//   their outputs are (D3, organization/erasure/person-erasure-inventory.ts).
+//   It goes with its workflow when the workflow is deleted, and its builders
+//   can empty it any time.
 // - A copy of what a run read outliving what it was read from (GRA-1996):
 //   a step may keep part of what its run read in the Brain (a card, a
 //   passage), checked as it writes (sealed-run.ts `stepRecording`), and
@@ -87,7 +88,7 @@ import { workflowSourcesHold } from "./source-access.ts";
 //   than reading it as unset, since that run would write over it. Its
 //   value stays stored: a widened source brings it back, and an erasure
 //   is never undone, so the key is never read again. Retention keeps that
-//   run's evidence while a key names it (workflows/retention.ts), so the
+//   run's evidence while a key names it (retention.ts), so the
 //   check never passes for want of it. A copy follows what was read, not
 //   the writing run's grants or person (decision Q4): it is read as its
 //   reader reads the company.
@@ -442,15 +443,26 @@ export const resetWorkflowState = async (
 ): Promise<WorkflowState> => {
   const workflow = await requireWorkflowRole(env, by, id, "builder");
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const stillBuilds = stillBuildsWorkflow(env, by.userId, workflow.id);
+  // Audited whatever it kept, nothing included: only by whether `by` may.
+  const [, recorded] = await auditedBatch(env, db, [
     db
       .delete(workflowState)
-      .where(eq(workflowState.workflowResourceId, workflow.id)),
-    outboxed(db, {
-      actor: by.actor ?? actorOf(by),
-      action: "workflow.state.reset",
-      target: { type: "workflow_resource", id: workflow.id },
-    }),
+      .where(
+        and(eq(workflowState.workflowResourceId, workflow.id), stillBuilds)
+      ),
+    outboxedWhere(
+      db,
+      {
+        actor: by.actor ?? actorOf(by),
+        action: "workflow.state.reset",
+        target: { type: "workflow_resource", id: workflow.id },
+      },
+      stillBuilds
+    ),
   ]);
+  if (recorded.meta.changes === 0) {
+    await requireStillBuilds(env, by, workflow.id);
+  }
   return stateOf([]);
 };

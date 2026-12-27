@@ -78,13 +78,19 @@ import {
   withPackagesKept,
 } from "./app-inspection.ts";
 import { appFor, versionFiles, versionTree } from "./apps.ts";
-import { auditedBatch, outboxed } from "./audit-outbox.ts";
+import { auditedBatch, outboxed } from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
-import { sealedWorkflowBindings } from "./bound-workflows.ts";
+import { sealedWorkflowBindings } from "./bindings/bound-workflows.ts";
+import { targetKindOf } from "./bindings/resource-adapter.ts";
+import {
+  declarationHash,
+  declaredContract,
+} from "./bindings/resource-declarations.ts";
 import { buildAppTests, pageArtifact, versionPages } from "./builds.ts";
 import type { BuildProfile, BuiltPage } from "./builds.ts";
 import { checkEvidenceText, evidenceMatches } from "./check-evidence.ts";
-import { appStoreFor, openStore } from "./data-stores.ts";
+import { appStoreFor, openStore } from "./data-stores/data-stores.ts";
+import { liveStoreSql } from "./data-stores/deletion.ts";
 import {
   appReleaseStores,
   sdkReleaseManifests,
@@ -93,7 +99,6 @@ import {
 import { isUniqueViolation, notNullFailed } from "./db/d1.ts";
 import { pageModulesOf, withReferencesText } from "./draft-references.ts";
 import { hostModules } from "./host-modules.ts";
-import { keepRecent, readRecent } from "./keep-recent.ts";
 import {
   evidenceFits,
   migrationEvidence,
@@ -107,13 +112,12 @@ import {
   preloadAddresses,
 } from "./page-frame.ts";
 import type { PublishedPages, SealedPages } from "./page-frame.ts";
+import { keepRecent, readRecent } from "./platform/keep-recent.ts";
 import {
   releaseRevocationRead,
   releaseRevocationSql,
   requireInForceIn,
 } from "./release-in-force.ts";
-import { targetKindOf } from "./resource-adapter.ts";
-import { declarationHash, declaredContract } from "./resource-declarations.ts";
 import {
   artifactKey,
   generationsOf,
@@ -126,7 +130,6 @@ import {
 } from "./sealed-artifacts.ts";
 import { packageFilesReader, readsAtOnce } from "./server-packages.ts";
 import type { PackageReader, ServerPackage } from "./server-packages.ts";
-import { liveStoreSql } from "./store-deletion.ts";
 import { readAppVersion, storedDefinition } from "./versions/versions.ts";
 
 // Sealing an App's release (spec 8, 16): turning one version of an App of
@@ -164,7 +167,7 @@ import { readAppVersion, storedDefinition } from "./versions/versions.ts";
 //   nothing references it (sealed-artifacts.ts).
 // - A release reaches a store it shouldn't: no App code, request or
 //   manifest field names a store. The seal binds its App's own store, the
-//   one `app_default_stores` keys by the App (data-stores.ts,
+//   one `app_default_stores` keys by the App (data-stores/data-stores.ts,
 //   `appStoreFor`), and records the binding apart from the manifest
 //   (`app_release_stores`), only while `app_default_stores` still names the
 //   store for the App and it is live; loading requires both to agree. A
@@ -259,9 +262,9 @@ export interface Release {
   /** The store it reads and writes, if it declares tables. */
   readonly store: DataStoreBinding | null;
   /**
-   * What its seal resolved of each workflow it declares (bound-workflows.ts),
-   * as its contracts seal it: what its references were generated with,
-   * whatever the App's bindings say now.
+   * What its seal resolved of each workflow it declares
+   * (bindings/bound-workflows.ts), as its contracts seal it: what its
+   * references were generated with, whatever the App's bindings say now.
    */
   readonly workflows: readonly WorkflowBindingExtras[];
 }
@@ -2061,7 +2064,7 @@ export const sealRelease = async (
           alias,
           kind,
           // A contract, by its key: what serves it is an approval's
-          // (resource-bindings.ts), never this row's.
+          // (bindings/resource-bindings.ts), never this row's.
           targetId: contractId,
           contractId,
           schemaHash: fingerprint,

@@ -13,7 +13,7 @@ import {
   unknown,
 } from "@earendil-works/pi-schema";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
-import { catalogSourceSchema } from "@grasp-os/shared/connect";
+import { catalogSourceSchema } from "@grasp-os/shared/connector-catalog";
 import { decisionLimits } from "@grasp-os/shared/decisions";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";
@@ -59,10 +59,10 @@ import { requireTarget } from "./agent-targets.ts";
 import { appFor } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter } from "./draft-store.ts";
-import { conversation } from "./durable-objects.ts";
-import { requireResourceRole } from "./permission-resources.ts";
-import { requestPermission } from "./permissions.ts";
-import { teammatesNow } from "./teammate-access.ts";
+import { requestPermission } from "./permissions/permissions.ts";
+import { requireResourceRole } from "./permissions/resources.ts";
+import { conversation } from "./platform/durable-objects.ts";
+import { teammatesNow } from "./teammates/access.ts";
 import { rankTools } from "./tool-search.ts";
 import {
   prepareWorkflowAction,
@@ -123,7 +123,7 @@ import type {
 //   something with a grant starts it; each catalog binding it declares
 //   (a connector, model or decision) waits for an
 //   admin's approval of that binding, whichever version declares it
-//   (binding-approvals.ts); an App
+//   (bindings/approvals.ts); an App
 //   starts it only through its own `start` permission, which an admin
 //   grants; and a request asks for a permission for the workflow it
 //   names, never for the agent (`subject` is set here, whatever the code
@@ -141,7 +141,7 @@ import type {
 // - A turn that runs away. It creates nothing: a workflow is made only by
 //   Build it, once, from a plan the person saw. Test runs have their own
 //   limits per person; the rest is bounded by the calls a code run may
-//   make and the runs a turn may make (code-mode.ts).
+//   make (code-mode.ts).
 // - Two editors at once. An edit names the revision it read and is
 //   refused if anyone, the person in Grasp included, saved since
 //   (`draft.conflict`): nobody's edit is overwritten.

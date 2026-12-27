@@ -167,7 +167,7 @@ const readers: {
       clientId,
       store === null
         ? undefined
-        : { dispatcher: env.DISPATCHER, secrets: store }
+        : { dispatcher: env.CLIENT_DISPATCHER, secrets: store }
     );
     if (drift === null) {
       return null;

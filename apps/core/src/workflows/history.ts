@@ -15,7 +15,7 @@ import type {
 
 import { decisionOfEventType } from "../decisions/decisions.ts";
 import { runObjectOf } from "./engine.ts";
-import { waitKeyOf, waitStepOf, waitStepPrefix } from "./host.ts";
+import { waitKeyOf, waitStepOf, waitStepPrefix } from "./step-waits.ts";
 
 // A run's history, as Grasp's run pages show it: projected, page by page,
 // from what the run's engine journaled (workerflow's `history`), never
@@ -51,7 +51,7 @@ import { waitKeyOf, waitStepOf, waitStepPrefix } from "./host.ts";
 // of it, numbered from 1; a replay journals nothing, so it adds none, and
 // an attempt whose answer came after another took over records no
 // outcome. A step sleeping out the wait its call named runs again in
-// steps of core's own (`$grasp:wait:<key>:throttled:<round>:…`, host.ts):
+// steps of core's own (`$grasp:wait:<key>:throttled:<round>:…`, step-waits.ts):
 // those runs are told as more attempts of the step, numbered on from its
 // own, and the sleeps between them as `blocked` waits of it, while its
 // end that named the wait (its throttled end) is no completion. A sealed run's step its catch's retry policy runs again
@@ -78,7 +78,7 @@ const maxMessage = 1000;
 const stepFailedText = workflowErrors.create("workflow.step_failed").message;
 
 /**
- * One of core's steps of a round of a step (host.ts, `waitStepOf`): a
+ * One of core's steps of a round of a step (step-waits.ts, `waitStepOf`): a
  * step's sleep through the wait its call named, or its run again after
  * (`throttled`); or a retry's decision, backoff or run again.
  */

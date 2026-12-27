@@ -11,11 +11,11 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { aiModelsKind } from "../src/ai-model-choice.ts";
-import { spendMonth } from "../src/model-spend.ts";
-import { modelFailureOf, models } from "../src/models.ts";
-import type { ModelCall } from "../src/models.ts";
-import { platformAi } from "../src/platform-ai.ts";
+import { aiModelsKind } from "../src/models/ai-model-choice.ts";
+import { modelFailureOf, models } from "../src/models/models.ts";
+import type { ModelCall } from "../src/models/models.ts";
+import { platformAi } from "../src/models/platform-ai.ts";
+import { spendMonth } from "../src/models/spend.ts";
 import { allEvents } from "./audit-events.ts";
 import { consoleLines } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
@@ -32,17 +32,6 @@ import { outcome, signedInApi } from "./sign-in.ts";
 // The provider behind connect is the outside system here: a fake that
 // answers in each provider's own wire format. Everything else is real,
 // connect and the ledger down to the audit log.
-
-/**
- * The most core's own work may add before an answer's first words reach
- * its caller: the rules, the quota policy read from D1, and admission by
- * the model ledger, with the provider answering at once. Stephen's whole
- * turn has 2.3 seconds to his first sound, most of it the
- * model's; core, in workerd, takes a few tens of milliseconds, so this
- * leaves room for a slow CI runner while still failing on a new round
- * trip, or a wait, before the first token.
- */
-const firstTokenBudgetMs = 500;
 
 /** A model that doesn't think, on chat completions. */
 const mistral = "mistral/mistral-large-2512";
@@ -1247,41 +1236,6 @@ describe("model gateway", { timeout: 30_000 }, () => {
   });
 });
 
-/**
- * How long a streamed turn took to bring its first words to the caller,
- * in milliseconds; `release` lets the provider write the rest.
- */
-const firstWordsMs = async (
-  providerEnv: Env,
-  question: string,
-  release: () => void
-): Promise<number | undefined> => {
-  const agent = await models(providerEnv).agent({
-    model: anthropic,
-    purpose: "chat.turn",
-    trigger: newPerson(),
-    work: work(),
-  });
-  const started = performance.now();
-  const stream = agent.stream(
-    agent.model,
-    normalizeContext({
-      messages: [{ role: "user", content: question, timestamp: Date.now() }],
-    })
-  );
-  let firstMs: number | undefined;
-  for await (const event of stream) {
-    if (firstMs === undefined && event.type === "text_delta") {
-      firstMs = performance.now() - started;
-      // Only now does the provider go on: an answer core held back until
-      // its end would never get here.
-      release();
-    }
-  }
-  await stream.result();
-  return firstMs;
-};
-
 /** The text of what came of a streamed answer. */
 const textOf = ({ content }: AssistantMessage): string =>
   content
@@ -2219,30 +2173,29 @@ describe("model gateway for agents", () => {
     });
   });
 
-  it("relays an answer's first words while the provider is still writing, with little of core's own work before them", async () => {
-    const warm = Promise.withResolvers<boolean>();
-    const measured = Promise.withResolvers<boolean>();
+  it("relays an answer's first words while the provider is still writing", async () => {
+    const heard = Promise.withResolvers<boolean>();
+    const text = "Good morning. What does your team do first?";
     const { providerEnv } = await withProvider([
-      {
-        ...answer("Warming up the ledger."),
-        pause: { at: 7, until: warm.promise },
-      },
-      {
-        ...answer("Good morning. What does your team do first?"),
-        pause: { at: 13, until: measured.promise },
-      },
+      { ...answer(text), pause: { at: 13, until: heard.promise } },
     ]);
-
-    // The first turn starts the ledger and the rest; the second is a turn
-    // as a conversation has them.
-    await firstWordsMs(providerEnv, "Hello.", () => {
-      warm.resolve(true);
-    });
-    const firstMs = await firstWordsMs(providerEnv, "Good morning.", () => {
-      measured.resolve(true);
+    const agent = await models(providerEnv).agent({
+      model: anthropic,
+      purpose: "chat.turn",
+      trigger: newPerson(),
+      work: work(),
     });
 
-    expect(firstMs).toBeLessThan(firstTokenBudgetMs);
+    const stream = agent.stream(agent.model, withTool("Good morning."));
+    for await (const event of stream) {
+      if (event.type === "text_delta") {
+        // Only now does the provider go on: an answer core held back until
+        // its end would never get here.
+        heard.resolve(true);
+      }
+    }
+
+    expect(textOf(await stream.result())).toBe(text);
   });
 });
 

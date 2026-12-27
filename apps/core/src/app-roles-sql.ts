@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { activeMember, organizationId } from "./auth/auth.ts";
+import { activeMember, organizationId } from "./auth/membership-sql.ts";
 
 // Who may use an App now, as SQL: what admits a start by the App
 // (workflows/starts.ts) and what keeps the result of a run an App started
@@ -17,9 +17,10 @@ const activeSql = (
 
 /**
  * That App `app` lets `person` in now, as SQL, beside their role
- * (`appRoleSql`), as `stillOpenTo` decides it (app-access.ts): never an
- * archived App, and one not live yet only for its builders, in a role
- * that builds.
+ * (`appRoleSql`): never an archived App, and one not live yet only for its
+ * builders, in a role that builds. Stricter than `stillOpenTo`
+ * (app-access.ts), which lets an archived App's builders manage it: this is
+ * for what runs in the App.
  */
 const appStatusAdmitsSql = (
   env: Pick<Env, "SIGN_IN">,

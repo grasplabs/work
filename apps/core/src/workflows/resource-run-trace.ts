@@ -22,13 +22,13 @@ import type { LoadedBuild } from "./builds.ts";
 import { loadWorkflowBuild } from "./builds.ts";
 import { checkedDocument } from "./diagram.ts";
 import { runEngine, runObjectOf } from "./engine.ts";
-import { waitKeyOf, waitStepOf } from "./host.ts";
 import { readableRun } from "./resource-runs.ts";
 import { requireWorkflowRole } from "./resources.ts";
 import { detailsRemoved } from "./retention.ts";
 import { sealedStepOf, sealedStepsOf } from "./sealed-steps.ts";
 import type { SealedSteps } from "./sealed-steps.ts";
 import { drawnFor } from "./step-apps.ts";
+import { waitKeyOf, waitStepOf } from "./step-waits.ts";
 import { workflowDefinition } from "./versions.ts";
 
 // A run of an independent workflow laid over its version's diagram
@@ -39,7 +39,7 @@ import { workflowDefinition } from "./versions.ts";
 // loop's items on its count after `@`, each placed by its build's table
 // of tasks (sealed-steps.ts), and core
 // adds steps of its own to a step of a task, by the step's key under its
-// prefix (`$grasp:wait:<key>:…`, host.ts), read here as part of that step:
+// prefix (`$grasp:wait:<key>:…`, step-waits.ts), read here as part of that step:
 //
 // - a try's retry of a failed step runs it again
 //   (`…:retry:<n>:run`), after a backoff sleep (`…:retry:<n>:wait`) it

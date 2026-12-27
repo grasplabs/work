@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { revokePermission } from "../src/permissions.ts";
+import { revokePermission } from "../src/permissions/permissions.ts";
 import { sweepConnectorTriggerHolds } from "../src/workflows/connector-triggers.ts";
 import { emailKeyPrefix } from "../src/workflows/email-addresses.ts";
 import { triggerArrivals } from "../src/workflows/trigger-resources.ts";

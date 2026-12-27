@@ -5,7 +5,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import type { Held, Outbox } from "../audit-outbox.ts";
+import type { Held, Outbox } from "../audit/outbox.ts";
 import { brainHandOvers } from "../db/core/schema.ts";
 import { inList, queriesPerInvocationMax, statementsWithin } from "../db/d1.ts";
 
@@ -17,7 +17,7 @@ import { inList, queriesPerInvocationMax, statementsWithin } from "../db/d1.ts";
 // core writes in the same batch as the change (core's outbox, or a
 // Durable Object's). The drain that takes the event to the log notes the
 // hand-over before the event leaves its outbox, and holds an event it
-// fails to note for the next drain (audit-outbox.ts): that event alone,
+// fails to note for the next drain (audit/outbox.ts): that event alone,
 // so a note that keeps failing keeps no other event from the log
 // (`handOverNotes`). So every change that was made is noted at least
 // once, and nothing else is: no person, App or agent can note one. A
@@ -64,7 +64,7 @@ export const handOverProducers = {
     target: "chat_turn",
   },
   // A turn of a person's direct message with the platform's assistant in
-  // a chat app, answered (channel-conversation.ts `#captured`), as `chat`
+  // a chat app, answered (channels/conversation.ts `#captured`), as `chat`
   // is for their chats in Grasp.
   channel: {
     actions: ["chat.channel_turn_noted"],
@@ -85,7 +85,7 @@ export const handOverProducers = {
     target: "onboarding_drawing",
   },
   // An opinion of the company's, as the onboarding decides it stands
-  // (onboarding/store.ts `#noteOpinions`): what five or more people across
+  // (onboarding/opinions.ts `#note`): what five or more people across
   // the company say, never a team's nor a person's (GRA-1987).
   opinion: {
     actions: ["onboarding.opinion.brain_source"],
@@ -199,7 +199,7 @@ const noted = async (
 
 /**
  * How many notes one drain tries alone, at most (`handOverNotes`): a tenth
- * of the queries D1 runs for one invocation, which every task of the
+ * of the queries one invocation may make, which every task of the
  * clock's shares, so a drain's tries alone leave nine tenths to the rest.
  * Beside them a drain makes three queries a batch (take, note, settle): at
  * the clock's 50 batches, 250 at the very most for core's outbox. The same
@@ -217,7 +217,7 @@ const namesOf = (errors: readonly unknown[]): string[] =>
 
 /**
  * What a drain must do with an outbox's events before they leave it
- * (audit-outbox.ts `required`), for one drain, batch by batch: notes the
+ * (audit/outbox.ts `required`), for one drain, batch by batch: notes the
  * hand-overs `events` (audit events the log now has) call for, and
  * answers the events whose note failed, which the drain holds for the
  * next.
@@ -244,7 +244,7 @@ const namesOf = (errors: readonly unknown[]): string[] =>
  * notings without trying each, and the drain goes on: its events that
  * note nothing settle, so a newer sign-in still reaches the log behind
  * any number of notes that fail (up to the drain's own bound,
- * audit-outbox.ts `drain`), and a later drain tries the held ones alone
+ * audit/outbox.ts `drain`), and a later drain tries the held ones alone
  * again, oldest first. Ending the drain once the tries are spent would
  * keep the events behind them waiting for as long as that many notes keep
  * failing.

@@ -55,41 +55,41 @@ export type {
 export { useStream } from "./react/stream.ts";
 export { useWorkflow } from "./react/workflow.ts";
 export type { WorkflowViewOf } from "./react/workflow.ts";
-export { GraspError } from "./client-error.ts";
-export type { ErrorCategory } from "./client-error.ts";
+export { GraspError } from "./client/client-error.ts";
+export type { ErrorCategory } from "./client/client-error.ts";
 export type {
   MutationOptions,
   QueryOptions,
   StreamOptions,
   SubmitOptions,
-} from "./client-core.ts";
+} from "./client/client-core.ts";
 export type {
   OptimisticLocalStore,
   OptimisticUpdate,
-} from "./client-optimistic.ts";
-export type { PaginatedQueryView } from "./pager.ts";
+} from "./client/client-optimistic.ts";
+export type { PaginatedQueryView } from "./client/pager.ts";
 export type {
   ObservedRun,
   PendingControl,
   WorkflowCommands,
   WorkflowRunView,
   WorkflowView,
-} from "./workflow-view.ts";
-export type { WorkflowEventReference } from "./workflow-events.ts";
-export type { WorkflowReference } from "./workflow-references.ts";
+} from "./react/workflow-view.ts";
+export type { WorkflowEventReference } from "./workflows/workflow-events.ts";
+export type { WorkflowReference } from "./workflows/workflow-references.ts";
 export type {
   AppErrorPayload,
   RunHandle,
   WorkflowWait,
-} from "./workflow-runs.ts";
+} from "./workflows/workflow-runs.ts";
 export type {
   DeleteOptions,
   DownloadOptions,
   FileView,
   UploadOptions,
-} from "./client-files.ts";
-export type { Declaring, FileRef } from "./file-references.ts";
-export type { OpenLinkOptions } from "./client-links.ts";
+} from "./client/client-files.ts";
+export type { Declaring, FileRef } from "./client/file-references.ts";
+export type { OpenLinkOptions } from "./client/client-links.ts";
 export type {
   PageOptions,
   PeopleDirectory,
@@ -98,7 +98,7 @@ export type {
   TeamRef,
   User,
 } from "./people.ts";
-export type { UploadView } from "./upload-transfer.ts";
+export type { UploadView } from "./react/upload-transfer.ts";
 export type {
   DecisionAnswer,
   DecisionFormOptions,
@@ -109,4 +109,4 @@ export type {
   SchemaFormOptions,
   SubmitPhase,
   TextFieldName,
-} from "./form-types.ts";
+} from "./forms/form-types.ts";

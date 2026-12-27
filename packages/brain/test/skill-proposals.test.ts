@@ -19,6 +19,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { tagged, taggedShown } from "../../shared/test/tagged-text.ts";
 import { workRequest } from "./quiet-host.ts";
 import { kill } from "./store-copy.ts";
+import { putVectorsIn } from "./vectors-in.ts";
 
 let person = "";
 const own = (who = person) => env.BRAIN_STORE.getByName(`person:${who}`);
@@ -141,7 +142,7 @@ const chatTurn = async (id: string, question: string, answer = 1) => {
     change: "answer",
     access: { kind: "owner", person },
   });
-  await own().putVectors({
+  await putVectorsIn(own(), {
     model: { name: "procedure@1", centre: [0, 0] },
     vectors: [{ chunk: { source, version, position: 0 }, vector: [1, 0] }],
   });

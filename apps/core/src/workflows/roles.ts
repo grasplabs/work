@@ -2,8 +2,12 @@ import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { activeMember, organizationId } from "../auth/auth.ts";
-import { buildsNow, rowsOfNow } from "../auth/membership-sql.ts";
+import {
+  activeMember,
+  buildsNow,
+  organizationId,
+  rowsOfNow,
+} from "../auth/membership-sql.ts";
 import {
   workflowResourceMembers,
   workflowResources,
@@ -12,7 +16,7 @@ import {
 // Who has a role in an independent workflow, as SQL read in the statement
 // that decides: what a start requires of the person it acts for
 // (starts.ts), and what every call of a run requires of its
-// principal again (workflows/resource-authority.ts), and whether a
+// principal again (resource-authority.ts), and whether a
 // person's run results stay in use in the Brain (brain/run-sources.ts).
 
 /**
@@ -44,16 +48,17 @@ export const workflowRoleSql = (
 
 /**
  * That `userId` still builds workflow `id` when the statement runs, as
- * SQL, by their role, teams and shares then (`buildsNow`). For guarding a
- * builder's write `requireWorkflowRole` allowed, so a role lost since
- * stops it.
+ * SQL, by their role, teams and shares then (`buildsNow`), and that it is
+ * still live: a deleted one has no builders. For guarding a builder's write
+ * `requireWorkflowRole` allowed, so a role lost or a deletion since stops
+ * it.
  */
 export const stillBuildsWorkflow = (
   env: Pick<Env, "SIGN_IN">,
   userId: string,
   id: string
-): SQL =>
-  buildsNow(env, userId, {
+): SQL => sql`(EXISTS (SELECT 1 FROM ${workflowResources} WHERE ${workflowResources.id} = ${id} AND ${workflowResources.deletedAt} IS NULL)
+  AND ${buildsNow(env, userId, {
     owns: sql`EXISTS (SELECT 1 FROM ${workflowResources} WHERE ${workflowResources.id} = ${id} AND ${workflowResources.ownerId} = ${userId})`,
     shared: sql`EXISTS (SELECT 1 FROM ${workflowResourceMembers} WHERE ${workflowResourceMembers.workflowResourceId} = ${id} AND ${workflowResourceMembers.role} = 'builder' AND ${rowsOfNow(workflowResourceMembers, userId)})`,
-  });
+  })})`;

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { ChatSearchIndex } from "../src/chat-search-index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 
 // The person's search index (chat-search-index.ts): contentless FTS5 with
 // the trigram tokenizer, in their own object, made apart from its

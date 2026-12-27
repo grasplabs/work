@@ -7,8 +7,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { approveBinding } from "../src/binding-approvals.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
 import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";

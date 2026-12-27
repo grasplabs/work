@@ -1,10 +1,10 @@
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { connectorCredentialFor } from "../src/tokens.ts";
-import { vaultFor } from "../src/vault.ts";
+import { connectorCredentialFor } from "../src/credentials/tokens.ts";
+import { vaultFor } from "../src/credentials/vault.ts";
 import { auditEvents, classesNow, outcome, someone } from "./connect.ts";
 import { egressProps } from "./connectors-harness.ts";
 import { fakeInternet, json } from "./internet.ts";

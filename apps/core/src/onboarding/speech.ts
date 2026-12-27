@@ -20,15 +20,19 @@ import type {
 } from "@grasp-os/shared/voice";
 import { z } from "zod";
 
+import { auditStaffRoute } from "../audit/staff-audit.ts";
 import { signInConfig } from "../auth/config.ts";
 import { identify } from "../auth/identity.ts";
-import { errorResponse } from "../errors.ts";
-import { models } from "../models.ts";
-import { platformAi } from "../platform-ai.ts";
-import { keepLine, keptLine, storedKeyOf } from "../speech-cache.ts";
-import type { SpokenKey } from "../speech-cache.ts";
-import { platformSpeech, speechModel } from "../speech.ts";
-import { auditStaffRoute } from "../staff-audit.ts";
+import { errorResponse } from "../http/errors.ts";
+import { platformAi } from "../models/platform-ai.ts";
+import { voiceModels } from "../models/voice/gateway.ts";
+import {
+  keepLine,
+  keptLine,
+  storedKeyOf,
+} from "../models/voice/speech-cache.ts";
+import type { SpokenKey } from "../models/voice/speech-cache.ts";
+import { platformSpeech, speechModel } from "../models/voice/speech.ts";
 import { fromOwnSite, interviewCaller } from "./interview-caller.ts";
 import {
   interviewHeaders,
@@ -60,10 +64,11 @@ import type { Took } from "./usage.ts";
 //   system, never in anyone's name, as the interview's turns are; the
 //   onboarding's own count, which only staff read, has it by purpose.
 // - Run up the bill: a line is at most `maxSpeechChars`; a line said
-//   before is answered from the cache, for nothing (speech-cache.ts); each
-//   interview and each admin has seconds of voice a day (`voiceBudgets`);
-//   the router limits the endpoint per address, the store counts calls per
-//   interview, and the gateway's budgets hold too.
+//   before is answered from the cache, for nothing
+//   (models/voice/speech-cache.ts); each interview and each admin has seconds
+//   of voice a day (`voiceBudgets`); the router limits the endpoint per
+//   address, the store counts calls per interview, and the gateway's budgets
+//   hold too.
 // - Say a line in a tone Stephen may not use: the only direction a line
 //   takes is one of `voiceTags`, none of them sad, and a line with a
 //   bracket of its own is refused, so no direction is slipped in.
@@ -184,7 +189,7 @@ const forAdmin = async (
   if (person === undefined) {
     return refused(401, authErrors.create("auth.unauthenticated"), requestId);
   }
-  // A staff member's view is in the client's audit log (staff-audit.ts).
+  // A staff member's view is in the client's audit log (audit/staff-audit.ts).
   await auditStaffRoute(env, person, "onboarding.speech");
   if (!isAdmin(person.role)) {
     return refused(403, roleErrors.create("role.forbidden"), requestId);
@@ -326,7 +331,7 @@ const say = async ({
   const model = speechModel;
   // Stephen speaks as the agent does, in an interview and to the admin alike, its voice as its
   // dashboard sets it now (read from the agent); the voice fixed in code when it can't be read.
-  const agentVoice = await models(env).agentVoice(
+  const agentVoice = await voiceModels(env).agentVoice(
     `${platformAi.agent.provider}/${platformAi.agent.id}`
   );
   const voice = agentVoice ?? platformAi.speech.voice;

@@ -9,16 +9,15 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { revocationsOf, tellKept } from "./access-revocations.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
   outboxedEventWithDetailWhere,
   outboxedIfChanged,
-} from "./audit-outbox.ts";
+} from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
-import { sweptBoth } from "./cleanup.ts";
-import type { Swept } from "./cleanup.ts";
+import { sweptBoth } from "./clock/cleanup.ts";
+import type { Swept } from "./clock/cleanup.ts";
 import {
   appReleaseStores,
   apps,
@@ -27,8 +26,9 @@ import {
   sdkReleasePins,
   sdkResourceBindings,
 } from "./db/core/schema.ts";
-import { requireStillAdmin, stillAdminSql } from "./organization-admin.ts";
+import { requireStillAdmin, stillAdminSql } from "./organization/admin.ts";
 import { withdrawUnusedApprovals } from "./packages/approvals.ts";
+import { revocationsOf, tellKept } from "./permissions/access-revocations.ts";
 import { collectArtifacts, sweepArtifacts } from "./sealed-artifacts.ts";
 
 // How long a sealed release stays (spec 16.3), and how it is revoked.
@@ -237,8 +237,8 @@ export const releaseHold = async (
  * statement revokes them all, chosen by their content as it runs, so one
  * sealed or made live meanwhile is revoked with them; one not sealed yet
  * is refused as it goes live (apps.ts, `contentUnrevokedSql`). The App's
- * open pages are told to look again (access-revocations.ts), so a live
- * query of a build of one ends now, not at the App's next change.
+ * open pages are told to look again (permissions/access-revocations.ts), so a
+ * live query of a build of one ends now, not at the App's next change.
  */
 export const revokeRelease = async (
   env: Env,

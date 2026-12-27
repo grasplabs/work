@@ -6,26 +6,26 @@ import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { approveBinding } from "../src/binding-approvals.ts";
-import { pendingBindingsOf } from "../src/binding-requests.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
+import { pendingBindingsOf } from "../src/bindings/requests.ts";
 import {
   emailReplyContract,
   emailReplyData,
   emailReplyType,
   releaseContracts,
-} from "../src/release-contracts.ts";
+} from "../src/builtins/release-contracts.ts";
 import { generatedModule } from "../src/workflows/builds.ts";
 import {
   ensureReleaseContract,
   publishCatalogContract,
 } from "../src/workflows/catalog.ts";
 import { RunHost } from "../src/workflows/host.ts";
-import type { HostHooks } from "../src/workflows/host.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
 import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { inboxAt } from "../src/workflows/run-inboxes.ts";
+import type { HostHooks } from "../src/workflows/run-kind.ts";
 import {
   attemptHostMethods,
   loadSealedIsolate,

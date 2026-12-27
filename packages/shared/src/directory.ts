@@ -72,7 +72,7 @@ export interface DirectoryPerson {
 }
 
 /** One read of a directory: its people, and where the next read starts. */
-export interface DirectoryRead {
+export interface DirectoryPeopleRead {
   /** The connection's tenant at the provider, as it was connected. */
   tenant: string;
   people: DirectoryPerson[];
@@ -80,7 +80,7 @@ export interface DirectoryRead {
    * The provider's IDs of the page's accounts that are turned off (Entra's
    * `accountEnabled: false`, Google's suspended or archived), guests
    * aside: none of them is among `people`. The daily read keeps them
-   * apart (core's directory-people.ts); a roster leaves them out.
+   * apart (core's directory/people.ts); a roster leaves them out.
    */
   disabled: string[];
   /** Null once the provider has no more. */
@@ -90,7 +90,7 @@ export interface DirectoryRead {
 /**
  * One page of a directory's deleted accounts (Entra keeps them 30 days),
  * and where the next read starts: the proof that a person no longer
- * listed has left (core's directory-people.ts, GRA-2056).
+ * listed has left (core's directory/people.ts, GRA-2056).
  */
 export interface DirectoryDeletedRead {
   /** The connection's tenant at the provider, as it was connected. */
@@ -392,7 +392,7 @@ export const directoryErrors = defineErrorFamily({
   "directory.not_admin":
     "The account used to connect the directory isn't allowed to read it. Connect it again with a Google Workspace admin account.",
   // The directory's answer alone, Microsoft's or Google's: what came of the
-  // read is the reader's to say (core's directory-people.ts `deletedOf`),
+  // read is the reader's to say (core's directory/people.ts `deletedOf`),
   // as it differs by page.
   "directory.deleted_refused":
     "Your company directory didn't let Grasp list its deleted accounts.",
@@ -417,7 +417,7 @@ export type DirectoryErrorCode = NonNullable<
 
 /**
  * Why a daily read of the directory failed, as core records it
- * (directory-people.ts): what the read itself, and connect's reads of the
+ * (directory/people.ts): what the read itself, and connect's reads of the
  * people and the deleted accounts it makes, can throw. Any other error is
  * recorded as `directory.read_failed`. A code added to what those throw is
  * added here, and its advice to the admin follows (the web's
@@ -448,7 +448,7 @@ export const isDirectoryReadFailure = (
 
 /**
  * Why a daily read went on without the deleted accounts: their list's
- * first page refused, or not a list (core's directory-people.ts `deletedOf`).
+ * first page refused, or not a list (core's directory/people.ts `deletedOf`).
  */
 export const directoryDeletedFailures = [
   "directory.deleted_refused",

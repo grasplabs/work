@@ -26,7 +26,7 @@ import {
   signedInApi,
 } from "./sign-in.ts";
 
-// Commands from Grasp's admin (src/admin-command.ts): every change staff
+// Commands from Grasp's admin (src/staff/command.ts): every change staff
 // make to a company's onboarding, from the admin. The ways it can fail,
 // tried first:
 //

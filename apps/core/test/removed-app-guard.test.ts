@@ -17,7 +17,7 @@ const leftOpen = new Set([
   "workflow_resource_run_controls",
   "sdk_release_pins",
   // What a response used is recorded after it, even for an App removed
-  // meanwhile: the provider billed it (src/model-usage.ts).
+  // meanwhile: the provider billed it (src/models/usage.ts).
   "model_usage",
 ]);
 

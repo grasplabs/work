@@ -9,15 +9,12 @@ import type { BrainApi } from "./brain.ts";
 import type { ChannelAccountsApi } from "./channel-accounts.ts";
 import type { ChatsApi } from "./chat.ts";
 import type { ClientConnectorsApi } from "./client-connectors.ts";
-import type {
-  ConnectionsApi,
-  PendingActionsApi,
-  UnknownOutcomesApi,
-} from "./connect.ts";
+import type { ConnectionsApi } from "./connections-api.ts";
 import type { DecisionsApi } from "./decisions.ts";
 import type { DependenciesApi } from "./dependencies.ts";
 import type { DirectoryGroupsApi } from "./directory.ts";
 import type { DraftsApi, VersionsApi } from "./drafts.ts";
+import type { PendingActionsApi } from "./held-actions.ts";
 import type { HeldStartsApi } from "./held-starts.ts";
 import type { HomeApi } from "./home-preferences.ts";
 import type { InstructionsApi } from "./instruction-files.ts";
@@ -37,6 +34,7 @@ import type { SessionsApi } from "./sign-in.ts";
 import type { SkillsApi } from "./skills.ts";
 import type { StephenRequestsApi } from "./stephen-requests.ts";
 import type { TeammatesApi } from "./teammates.ts";
+import type { UnknownOutcomesApi } from "./unknown-outcomes.ts";
 import type { WaitingApi } from "./waiting.ts";
 import type { WorkflowResourcesApi } from "./workflow-resources.ts";
 import type { WorkflowsApi } from "./workflows.ts";
@@ -67,7 +65,7 @@ export interface Identity {
   /**
    * A guest (roles.ts `guestRole`): someone outside the company, who
    * reaches only the Apps shared with them, as their user, and nothing
-   * else of the platform (core's guest-access.ts). Their `role` is
+   * else of the platform (core's organization/guest-access.ts). Their `role` is
    * `user` and they are in no team.
    */
   guest?: true;

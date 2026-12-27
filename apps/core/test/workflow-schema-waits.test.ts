@@ -6,8 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { createApp } from "../src/apps.ts";
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
-import { releaseContracts } from "../src/release-contracts.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
+import { releaseContracts } from "../src/builtins/release-contracts.ts";
 import {
   ensureReleaseContract,
   publishCatalogContract,

@@ -35,11 +35,11 @@ import {
   publishedSql,
   stillEditableSql,
 } from "./apps.ts";
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
+import { routeMember } from "./audit/staff-audit.ts";
 import { actingNow, identify } from "./auth/identity.ts";
 import { apps, appVersions } from "./db/core/schema.ts";
-import { errorResponse } from "./errors.ts";
-import { routeMember } from "./staff-audit.ts";
+import { errorResponse } from "./http/errors.ts";
 import { findVersion } from "./versions/versions.ts";
 
 // One picture of each App's published version, for its card, taken once.
@@ -321,7 +321,7 @@ export const appPictureResponse = async (
     return notFound();
   }
   // `nosniff` and a policy that runs nothing come with every answer on
-  // this path (security-headers.ts).
+  // this path (http/security-headers.ts).
   return new Response(kept.body, {
     headers: {
       "content-type": type,

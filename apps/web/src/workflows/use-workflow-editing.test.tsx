@@ -5,15 +5,12 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { documentOf, topSteps } from "./draft-document.ts";
+import { loadExpressionParser } from "./expression-reads.ts";
+import { insertAction } from "./insert-action.ts";
 import { useWorkflowEditing } from "./use-workflow-editing.ts";
 import type { DraftStore, WorkflowEditing } from "./use-workflow-editing.ts";
-import {
-  deleteStep,
-  documentOf,
-  insertAction,
-  loadExpressionParser,
-  topSteps,
-} from "./workflow-edit.ts";
+import { deleteStep } from "./workflow-edit.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 

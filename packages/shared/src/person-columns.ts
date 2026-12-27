@@ -1,6 +1,7 @@
 // Which columns of a database name or hold a person, by their names: what
 // each app's erasure inventory classifies (GRA-903, GRA-1189: core's
-// person-erasure-inventory.ts, connect's and the Brain's own).
+// organization/erasure/person-erasure-inventory.ts, connect's and the Brain's
+// own).
 
 /** A column that names or holds a person, by its name in the database. */
 export const personColumn =

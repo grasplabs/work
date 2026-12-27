@@ -10,7 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { addSource } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { BrainSourcesRpc } from "../src/brain/sources-rpc.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { person } from "./sealed-apps.ts";
 
 /** The Sources page's calls, signed in as `identity`. */

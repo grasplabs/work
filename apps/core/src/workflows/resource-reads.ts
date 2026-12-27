@@ -22,7 +22,7 @@ import {
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { readableSources } from "../history-access.ts";
-import { authorize } from "../permissions.ts";
+import { authorize } from "../permissions/permissions.ts";
 import {
   brainDefaultId,
   runAuthority,
@@ -874,10 +874,10 @@ const evidenceRunsOf = async (
  * How the evidence of the runs that made `calls` stands (`runsEvidence`),
  * by run ID, for a reader that shows what a run's call would send, or
  * sent, only while the run may still read what it read (a held action's
- * input, an unknown outcome's: pending-actions.ts, unknown-outcomes.ts,
- * GRA-1999). Checked together: a list of them costs one read of the runs
- * and one check, however many it holds. A run with no row is refused, so
- * nothing of what it made shows.
+ * input, an unknown outcome's: connections/held-actions/pending-actions.ts,
+ * connections/held-actions/unknown-outcomes.ts, GRA-1999). Checked together: a
+ * list of them costs one read of the runs and one check, however many it holds.
+ * A run with no row is refused, so nothing of what it made shows.
  */
 export const callRunsEvidence = async (
   env: Env,

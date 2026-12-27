@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import { admitCall } from "../src/call-admission.ts";
 import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { repairResourceTerminations } from "../src/workflows/resource-runs.ts";

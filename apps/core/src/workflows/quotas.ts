@@ -528,7 +528,7 @@ export interface QuotaAttempt {
   generation: number;
   /**
    * How long its step has waited for load since its last admission, if it
-   * has: its rounds' waits added up, not the time between them (host.ts).
+   * has: its rounds' waits added up, not the time between them (step-waits.ts).
    */
   waitedMs?: number;
   /** When the engine gives up on it (ms since the epoch). */

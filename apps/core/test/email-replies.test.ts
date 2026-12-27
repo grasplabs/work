@@ -6,12 +6,12 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
 import {
   emailReplyContract,
   emailReplyType,
   releaseContracts,
-} from "../src/release-contracts.ts";
+} from "../src/builtins/release-contracts.ts";
 import { trustedAuthservId } from "../src/workflows/authentication-results.ts";
 import { ensureReleaseContract } from "../src/workflows/catalog.ts";
 import { frozenBindingsOf } from "../src/workflows/resource-authority.ts";

@@ -1,10 +1,10 @@
-import { unknownOutcomeKeySchema } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import type { Authority } from "@grasp-os/shared/permissions";
+import { unknownOutcomeKeySchema } from "@grasp-os/shared/unknown-outcomes";
 import type {
-  ConnectionPerson,
   ResolutionChoice,
   UnknownOutcomeKey,
-} from "@grasp-os/shared/connect";
-import type { Authority } from "@grasp-os/shared/permissions";
+} from "@grasp-os/shared/unknown-outcomes";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -25,6 +25,7 @@ import type { Signed } from "./connect.ts";
 import { invoices } from "./fixtures/graph.ts";
 import { fakeGraph } from "./graph-api.ts";
 import { fakeProviders } from "./oauth-provider.ts";
+import { queryPlansOf } from "./query-plans.ts";
 import { claimedAgo, parsedRequests, callTool as call } from "./tool-calls.ts";
 import type { Connection, Input } from "./tool-calls.ts";
 
@@ -913,45 +914,17 @@ describe("a person's many calls of unknown outcome", () => {
     const connection = await connected();
     graph.loseWriteAnswer();
     await outcome(send(connection, "run-16:send"));
-    const prepare = env.DB.prepare.bind(env.DB);
-    const statements: { query: string; values: unknown[] }[] = [];
-    vi.spyOn(env.DB, "prepare").mockImplementation((query) => {
-      const statement = prepare(query);
-      return new Proxy(statement, {
-        get: (target, property) => {
-          if (property === "bind") {
-            return (...values: unknown[]) => {
-              statements.push({ query, values });
-              return target.bind(...values);
-            };
-          }
-          const value: unknown = Reflect.get(target, property);
-          if (typeof value !== "function") {
-            return value;
-          }
-          const bound: unknown = value.bind(target);
-          return bound;
-        },
-      });
+    const steps = await queryPlansOf(async () => {
+      await exports.default.listUnknownOutcomes(connection.person);
+      const [first] = await exports.default.listAllUnknownOutcomes(
+        someone("admin")
+      );
+      await exports.default.listAllUnknownOutcomes(
+        someone("admin"),
+        first?.cursor
+      );
+      await outcome(send(connection, "run-16:other"));
     });
-    await exports.default.listUnknownOutcomes(connection.person);
-    const [first] = await exports.default.listAllUnknownOutcomes(
-      someone("admin")
-    );
-    await exports.default.listAllUnknownOutcomes(
-      someone("admin"),
-      first?.cursor
-    );
-    await outcome(send(connection, "run-16:other"));
-    vi.restoreAllMocks();
-    const steps = await Promise.all(
-      statements.map(async ({ query, values }) => {
-        const { results } = await env.DB.prepare(`EXPLAIN QUERY PLAN ${query}`)
-          .bind(...values)
-          .all<{ detail: string }>();
-        return results.map(({ detail }) => detail);
-      })
-    );
     const all = steps.flat();
     expect({
       // A person's list, by their calls alone.

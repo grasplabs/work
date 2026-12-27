@@ -8,7 +8,6 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { AgentConversation } from "../src/agent-conversation.ts";
 import type { AgentScope } from "../src/agent-scope.ts";
 import { WorkflowsApi } from "../src/agent-workflows.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import {
   addSource,
@@ -16,6 +15,7 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { confirmHeldStart, sweepHeldStartInputs } from "../src/held-starts.ts";
 import { brainVersionRead, encodeBrainPin } from "../src/history-access.ts";
 import { shareWorkflowResource } from "../src/workflows/members.ts";

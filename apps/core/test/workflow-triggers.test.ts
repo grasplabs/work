@@ -9,8 +9,8 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { permissionsOpenTo } from "../src/permissions-open.ts";
-import { grantPermission } from "../src/permissions.ts";
+import { permissionsOpenTo } from "../src/permissions/open.ts";
+import { grantPermission } from "../src/permissions/permissions.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
 import { allEvents } from "./audit-events.ts";
 import { shareTestConnection } from "./brain-audiences.ts";

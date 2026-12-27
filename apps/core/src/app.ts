@@ -17,11 +17,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { ErrorLog } from "./app-error-log.ts";
 import type { ReportedProblem } from "./app-error-log.ts";
 import { acceptAppFollower, tellAppFollowers } from "./app-followers.ts";
-import { auditedBatch, outboxed } from "./audit-outbox.ts";
+import { auditedBatch, outboxed } from "./audit/outbox.ts";
 import { eraseStorelessAppMemories } from "./brain/app-erasure.ts";
-import { CoreObject } from "./durable-objects.ts";
-import { stillAdmin } from "./organization-admin.ts";
-import { watcherHandlers } from "./socket-watchers.ts";
+import { stillAdmin } from "./organization/admin.ts";
+import { CoreObject } from "./platform/durable-objects.ts";
+import { watcherHandlers } from "./rpc/socket-watchers.ts";
 
 // An App's host object: one per App, which every connection of every
 // person to the App ends at, so what it counts can't be skipped by opening
@@ -415,8 +415,8 @@ export class App extends CoreObject {
   /**
    * Tells the connections of `userIds` (of everyone, when `null`) that
    * follow the App's live queries that their role in it may have dropped
-   * (access-revocations.ts): each checks again now, and clears what its
-   * pages show if it has. Returns at once, with how many it told.
+   * (permissions/access-revocations.ts): each checks again now, and clears what
+   * its pages show if it has. Returns at once, with how many it told.
    */
   accessRevoked(userIds: readonly string[] | null): number {
     return tellAppFollowers(this.ctx, { revoked: true }, userIds);
@@ -445,7 +445,7 @@ export class App extends CoreObject {
   /**
    * Tells every connection that follows the App's live queries that what
    * the App may start may have changed (a permission of the App granted or
-   * revoked, permissions.ts): each reads its workflow queries
+   * revoked, permissions/permissions.ts): each reads its workflow queries
    * of the App again, as its person, so a page's `canStart` and
    * `canCancel` follow the grant (page-workflows.ts). Returns at once,
    * with how many it told.

@@ -45,23 +45,23 @@ import { z } from "zod";
 import bootstrap from "#frame-bootstrap";
 
 import { heldMark, isHeld } from "./build-cache.ts";
-import type { Swept } from "./cleanup.ts";
-import { derivedHmacKey } from "./derived-keys.ts";
-import { appPreview } from "./durable-objects.ts";
-import { allInOrder } from "./in-order.ts";
+import type { Swept } from "./clock/cleanup.ts";
+import {
+  inertAppPolicy,
+  inertSvgPolicy,
+  pageFramePolicy,
+} from "./http/security-headers.ts";
 import {
   hasSha256,
   packageFileKey,
   packageFilesVouchMs,
 } from "./packages/files.ts";
+import { derivedHmacKey } from "./platform/derived-keys.ts";
+import { appPreview } from "./platform/durable-objects.ts";
+import { allInOrder } from "./platform/in-order.ts";
 import { bundlesRevoked } from "./release-in-force.ts";
 import type { FileStatus, ServedFrom } from "./release-in-force.ts";
 import { artifactKey, generationsOf } from "./sealed-artifacts.ts";
-import {
-  inertAppPolicy,
-  inertSvgPolicy,
-  pageFramePolicy,
-} from "./security-headers.ts";
 
 // The document an App's page runs in, and the only code it can run.
 //
@@ -90,12 +90,12 @@ import {
 // frame's own realm runs.
 //
 // Two things run code put together as the page runs, beside it, for the
-// packages that need them (security-headers.ts): a worker started from a
+// packages that need them (http/security-headers.ts): a worker started from a
 // `blob:` address, and WebAssembly. So a change to the App's
 // server can change what those run, not only the data the page shows: the
 // build's hash doesn't pin the code they run. What it costs is that audit
 // property, not the boundary. Neither reaches further than the page can
-// (security-headers.ts says why), and App code nobody reviewed could
+// (http/security-headers.ts says why), and App code nobody reviewed could
 // already interpret anything it was sent.
 //
 // A source ending in `/` matches every path under it (CSP3), so the
@@ -149,7 +149,7 @@ import {
 //   never sniffed, under `inertAppPolicy` (an SVG under `inertSvgPolicy`,
 //   which takes its inline styles alone): an SVG opened on its own runs
 //   nothing and fetches nothing. The policy loads stylesheets, fonts, images and media from
-//   the App's directory alone (security-headers.ts), so a package's
+//   the App's directory alone (http/security-headers.ts), so a package's
 //   `url(https://…)` or `@import` of elsewhere loads nothing.
 // - A path that the browser matches as under a directory but core reads
 //   as another (`%2e%2e/`, `..%2F`, an escaped `\`): the URL parser makes
@@ -1384,7 +1384,7 @@ const kitFileHeaders = {
  * kit's is a 404 no cache keeps.
  *
  * Served by core, not by the static assets directly: a deployment in a
- * dispatch namespace answers its static files `max-age=0` (frontend.ts
+ * dispatch namespace answers its static files `max-age=0` (http/frontend.ts
  * `cacheControlOf`), whether its assets would answer such a path without
  * starting core there isn't known, and an older release's file isn't
  * among them anyway. On-prem, core answers the same way, over its assets
@@ -1846,7 +1846,7 @@ const refused = (status: 403 | 404 | 429, text?: string): Response =>
   new Response(text ?? refusalTexts[status], {
     status,
     headers: {
-      // Inert, whoever sends a frame to it (security-headers.ts).
+      // Inert, whoever sends a frame to it (http/security-headers.ts).
       "content-security-policy": inertAppPolicy,
       "x-content-type-options": "nosniff",
       "cache-control": "no-store",

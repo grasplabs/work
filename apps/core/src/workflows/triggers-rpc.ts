@@ -1,13 +1,13 @@
-import type { ConnectionEvent } from "@grasp-os/shared/connect";
+import type { ConnectionEvent } from "@grasp-os/shared/connector-events";
 import type {
   TriggerArrival,
   WorkflowTrigger,
   WorkflowTriggersApi,
 } from "@grasp-os/shared/workflow-triggers";
 
-import { CoreRpcTarget } from "../rpc-target.ts";
-import { withPerson } from "../session-check.ts";
-import type { SessionCheck } from "../session-check.ts";
+import { withPerson } from "../rpc/session-check.ts";
+import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import {
   createTriggerResource,
   deleteTriggerResource,

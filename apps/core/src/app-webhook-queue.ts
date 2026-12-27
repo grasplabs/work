@@ -25,7 +25,7 @@ import {
   personErasures,
 } from "./db/core/schema.ts";
 import { value } from "./db/insert-where.ts";
-import type { OutboxEntry } from "./outbox-delivery.ts";
+import type { OutboxEntry } from "./platform/outbox-delivery.ts";
 
 // Queuing an App's events for its webhooks (app-webhooks.ts has the threat
 // model): from the batch of a publish or a version made current, and after
@@ -296,8 +296,8 @@ export const queueFormSent = async (
   // A form of someone erased goes nowhere: one kept untold in a run's
   // receipt or a store's outbox as their erasure was asked for is told,
   // so never again, but queued to no webhook. One queued before it is
-  // taken out by the erasure (person-erasure.ts), which asks first, so
-  // whichever runs first, none is left.
+  // taken out by the erasure (organization/erasure/person-erasure.ts), which
+  // asks first, so whichever runs first, none is left.
   const notErased = sql`NOT EXISTS (SELECT 1 FROM ${personErasures}
     WHERE ${personErasures.userId} = ${userId})`;
   await db.batch([

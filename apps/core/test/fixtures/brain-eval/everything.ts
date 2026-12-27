@@ -13,7 +13,7 @@ import { askerOf, brainEvalSet, leaksOf, mayRead, passagesOf } from "./set.ts";
 // can cost, read alike by the run in workerd
 // (test/brain-eval-model.test.ts) and by the script that plans it and
 // says what it would cost before anything is spent
-// (scripts/brain-eval-model.ts).
+// (scripts/evals/brain-eval-model.ts).
 //
 // "Everything" is every source the asker may read, newest first (the
 // set's order: later is newer), each whole, until the next no longer

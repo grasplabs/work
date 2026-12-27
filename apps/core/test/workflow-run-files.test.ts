@@ -14,7 +14,7 @@ import {
   extractionsAtOnce,
   extractionTurnWaitMs,
 } from "../src/files/extract.ts";
-import { lookAgainMs } from "../src/load-slots.ts";
+import { lookAgainMs } from "../src/platform/load-slots.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";

@@ -1,5 +1,5 @@
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
-import { chatToolPreviewChars } from "@grasp-os/shared/chat";
+import { chatToolPreviewChars } from "@grasp-os/shared/chat-tools";
 import { describe, expect, it } from "vite-plus/test";
 
 import { chatMessageOf, partialOf } from "../src/chat-messages.ts";

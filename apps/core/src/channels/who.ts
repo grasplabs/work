@@ -7,7 +7,7 @@ import { signInConfig } from "../auth/config.ts";
 import { memberMayAct } from "../auth/membership-sql.ts";
 import { accounts } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { entra, entraPersonOf, namingAccount } from "../directory-ties.ts";
+import { entra, entraPersonOf, namingAccount } from "../directory/ties.ts";
 import { entraDirectoryOf } from "../onboarding/directory.ts";
 import { mayComeIn } from "../onboarding/gate.ts";
 import { personOnChannel } from "./accounts.ts";

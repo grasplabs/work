@@ -23,8 +23,8 @@ import { callModule, callModules } from "./call-modules.ts";
 import { hostModules } from "./host-modules.ts";
 import { currentApproval, forgetManifests } from "./packages/build.ts";
 import { PackageFileGoneError } from "./packages/files.ts";
-import { callSandboxed, SandboxUnavailableError } from "./sandboxed.ts";
-import type { SandboxedEnv } from "./sandboxed.ts";
+import { callSandboxed, SandboxUnavailableError } from "./sandbox/sandboxed.ts";
+import type { SandboxedEnv } from "./sandbox/sandboxed.ts";
 import {
   packageFilesOf,
   packageFilesReader,
@@ -276,7 +276,7 @@ export const inspected = async (
   let text: unknown;
   try {
     // In the sandbox, which bounds its time on either profile
-    // (sandboxed.ts), its packages' files loaded as it starts, checked,
+    // (sandbox/sandboxed.ts), its packages' files loaded as it starts, checked,
     // and let go of once they are where it runs (server-packages.ts).
     // The platform's modules last: no App module takes one's name.
     text = await callSandboxed(

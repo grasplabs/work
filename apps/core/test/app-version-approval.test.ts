@@ -12,10 +12,10 @@ import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 // An App's next version and what an admin granted the App. An approval
 // is of access, never of a version: what was granted stays granted
 // whichever version runs, and only access the App doesn't have yet waits
-// for an admin (permissions.ts). These tests start from the ways that can
-// fail: a publish, an older version's restored included, taking access away, or asking an admin
-// again for what they granted; new access going live with a publish
-// unasked; and an admin granting over code they never saw.
+// for an admin (permissions/permissions.ts). These tests start from the ways
+// that can fail: a publish, an older version's restored included, taking access
+// away, or asking an admin again for what they granted; new access going live
+// with a publish unasked; and an admin granting over code they never saw.
 
 const idp = mockIdp();
 

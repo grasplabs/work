@@ -2,7 +2,7 @@ import { brainOf } from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 
 /** A tag no one's: 64 random hex digits, as the host's MACs are written. */
 export const aTag = (): string =>

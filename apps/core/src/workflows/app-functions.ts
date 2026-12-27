@@ -19,7 +19,7 @@ import type { Acting } from "../auth/identity.ts";
 // App they can't use gives them no function at all, so the document's
 // check says nothing of an App they can't see but that its function
 // isn't one they may name. Whether a run may call it is decided per call,
-// on the workflow's own grant (workflows/app-calls.ts). Nothing here
+// on the workflow's own grant (app-calls.ts). Nothing here
 // names a build's members: those are the document's own hints, so a build
 // is the definition's alone.
 

@@ -20,10 +20,13 @@ import {
   decisionOutcome,
   prepareDecision,
 } from "../src/decisions/decisions.ts";
-import { appHost } from "../src/durable-objects.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { reopenJitter } from "../src/upstream.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { appHost } from "../src/platform/durable-objects.ts";
+import { reopenJitter } from "../src/rpc/upstream.ts";
 import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { terminateResourceRun } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
@@ -342,7 +345,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
   });
 
   it("reads them again once its connection follows the App again, so a run change made in between isn't missed", async () => {
-    // The pause before core opens the socket again (upstream.ts), its
+    // The pause before core opens the socket again (rpc/upstream.ts), its
     // jitter's draw fixed at none: the test waits on no draw.
     const { draw } = reopenJitter;
     reopenJitter.draw = () => 0;

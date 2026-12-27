@@ -3,8 +3,8 @@ import { z } from "zod";
 
 import { auditRefusal, auditToolCall, requireOpenRun } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { chatSession } from "./durable-objects.ts";
-import { isChannelWorkspace } from "./personal-workspace.ts";
+import { chatSession } from "./platform/durable-objects.ts";
+import { isChannelWorkspace } from "./platform/personal-workspace.ts";
 
 /** A file ID, as core makes them. */
 const fileIdSchema = z.uuid();

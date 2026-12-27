@@ -51,26 +51,29 @@ import { invocationFor } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { cancelArchivedRuns, setArchived } from "../src/app-status.ts";
 import { appFor } from "../src/apps.ts";
-import { personOf } from "../src/connections.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { personOf } from "../src/connections/person.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Runner } from "../src/function-host.ts";
 import { appRead } from "../src/history-access.ts";
 import {
-  defaultMaxAttempts,
-  UnconfirmedDeliveryError,
-} from "../src/outbox-delivery.ts";
-import type { DrainOptions, OutboxConsumer } from "../src/outbox-delivery.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { StoreHost } from "../src/store-host.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import {
+  defaultMaxAttempts,
+  UnconfirmedDeliveryError,
+} from "../src/platform/outbox-delivery.ts";
+import type {
+  DrainOptions,
+  OutboxConsumer,
+} from "../src/platform/outbox-delivery.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import { setWorkflowParams } from "../src/workflows/params.ts";
 import {
@@ -101,10 +104,10 @@ import {
 } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chatIn } from "./contexts.ts";
+import { losingDb, steppedDb } from "./d1-faults.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
 import { grantSharedMail } from "./mail-connection.ts";
-import { losingDb, steppedDb } from "./racing-db.ts";
 import { runObject, sleeping, woken } from "./runs.ts";
 import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
@@ -1178,7 +1181,8 @@ describe("an action starting a workflow", () => {
     const fx = await fixture();
     const outsider = await person("user");
     // A guest (GRA-2235): an App's user from outside the company, whose
-    // identity only the routes open to guests make (guest-access.ts).
+    // identity only the routes open to guests make
+    // (organization/guest-access.ts).
     await env.DB.batch([
       env.DB.prepare(
         "UPDATE members SET role = 'guest' WHERE user_id = ?"

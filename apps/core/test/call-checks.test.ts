@@ -5,14 +5,14 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { PageFrameRpc } from "../src/app-frame-rpc.ts";
-import { checkedInCall, noteCall } from "../src/call-context.ts";
+import { checkedInCall, noteCall } from "../src/platform/call-context.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInWithRole, whoami } from "./sign-in.ts";
 import { callWaitMs, sessionMethods, targetMethods } from "./target-methods.ts";
 import type { TargetMethod } from "./target-methods.ts";
 
 // Every call a connection carries checks the session again as it answers
-// (call-context.ts): the one place it happens, around every method of
+// (platform/call-context.ts): the one place it happens, around every method of
 // every target a browser reaches. These start from the way it can fail: a
 // method that reads the session and answers without passing that place (a
 // target outside the base), which would answer someone whose session ended

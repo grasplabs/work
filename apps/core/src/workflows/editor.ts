@@ -17,9 +17,9 @@ import type { WorkflowDocument } from "@grasp-os/workflow-schema/format";
 
 import type { Acting } from "../auth/identity.ts";
 import type { ChatWriter, Live, Who } from "../draft-store.ts";
-import { draftWatch } from "../durable-objects.ts";
 import { stateOfObject, writeToObject } from "../object-drafts.ts";
 import type { Drafted } from "../object-drafts.ts";
+import { draftWatch } from "../platform/durable-objects.ts";
 import { withCurrentFunctionNames } from "./app-functions.ts";
 import type { PermittedFunctions } from "./app-functions.ts";
 import { requireWorkflowRole } from "./resources.ts";
@@ -34,9 +34,8 @@ import { definitionProblems, workflowDraftDefinition } from "./versions.ts";
 // (draft-object.ts, the store draft-store.ts), whose revisions, conflicts,
 // checkpoints and audit are the store's. Every call is let in here first
 // (`workflowDrafted`), with what is live of the workflow as that check read it.
-// Nothing runs a draft but a test run of an exact revision
-// (workflows/candidate-runs.ts); a person publishes it (versions/publish.ts,
-// publish.ts).
+// Nothing runs a draft but a test run of an exact revision (candidate-runs.ts);
+// a person publishes it (versions/publish.ts, publish.ts).
 //
 // Threat model, and how each is closed:
 //
@@ -225,7 +224,7 @@ const shown = async (
 /**
  * The text of `workflow`'s draft, as `requireWorkflowRole` read it for
  * one of its builders, at exactly `revision`, for a test run of
- * it (workflows/candidate-runs.ts): `draft.conflict` once the draft moved
+ * it (candidate-runs.ts): `draft.conflict` once the draft moved
  * past it. It is the text the page and the agent read
  * (`workflowDraftDefinition`). Whether it passes is the run's to check.
  */

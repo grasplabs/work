@@ -1,4 +1,4 @@
-import type { InputWithheld } from "@grasp-os/shared/connect";
+import type { InputWithheld } from "@grasp-os/shared/held-actions";
 import type { HeldEdits } from "@grasp-os/shared/held-edits";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
@@ -276,8 +276,8 @@ export const WarningLine = ({
       ) : null}
       {warning === "privateOrOutside" ? (
         <Trans>
-          This chat read private information or content from others. Check each
-          value.
+          This chat read private information, a file or content from others.
+          Check each value.
         </Trans>
       ) : null}
       {warning === "unknown" ? (

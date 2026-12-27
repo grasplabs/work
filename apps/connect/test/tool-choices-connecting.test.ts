@@ -1,12 +1,13 @@
-import type {
-  CompanyToolClass,
-  ConnectionPerson,
-} from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { env, exports } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
-import { releaseManifests, suiteRecord } from "../src/bundled-connectors.ts";
+import {
+  releaseManifests,
+  suiteRecord,
+} from "../src/connectors/bundled-connectors.ts";
 import { erasedPeople } from "../src/db/schema.ts";
 import { connectApp, fakeApps } from "./app-provider.ts";
 import {
@@ -29,8 +30,8 @@ import { racingBatch, racingDb } from "./racing-db.ts";
 // What a new connection to a native suite or app starts with: Read for
 // each tool its manifest declares that only reads and whose class is on
 // for anyone, written in the batch that stores it, and counted in its one
-// `connection.connect`. The threat model is in src/tool-choices.ts: a tool
-// runs that nobody allowed and connecting didn't start allowed; connecting
+// `connection.connect`. The threat model is in src/calls/tool-choices.ts: a
+// tool runs that nobody allowed and connecting didn't start allowed; connecting
 // again, in any of its ways, writes a choice; a block landing as it is
 // written is overridden; a flow that no longer stands leaves a trace.
 
@@ -596,7 +597,7 @@ describe("a connection connected again", () => {
     );
     const afterSigningIn = await stored(connection.id);
     // Its renewal failed: it waits to be connected again, its tokens
-    // gone, as connect marks it (tokens.ts `markDead`).
+    // gone, as connect marks it (credentials/tokens.ts `markDead`).
     await env.DB.batch([
       env.DB.prepare(
         "UPDATE connections SET status = 'needs_reauth' WHERE id = ?"

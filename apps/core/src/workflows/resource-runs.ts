@@ -49,7 +49,7 @@ import {
   outboxedIfChanged,
   outboxedWhere,
   storedEvent,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import { activeMember, memberMayAct } from "../auth/membership-sql.ts";
 import { holdsWorkflowSql } from "../brain/run-access.ts";
@@ -81,7 +81,6 @@ import {
   settle,
   unadmitted,
 } from "./host.ts";
-import type { RunStep } from "./host.ts";
 import { admitAttempt, triggeredAccountOf } from "./quotas.ts";
 import type { QuotaAttempt } from "./quotas.ts";
 import { callingRunOf } from "./resource-authority.ts";
@@ -95,6 +94,7 @@ import { requireWorkflowRole } from "./resources.ts";
 import { detailsRemoved, removedText } from "./retention.ts";
 import { tellQueryFollowers } from "./run-changes.ts";
 import { outsideTakenSql } from "./run-evidence.ts";
+import type { RunStep } from "./run-kind.ts";
 import { sourcesOf } from "./run-view.ts";
 import { unended } from "./runs.ts";
 import type { EngineStatus } from "./runs.ts";
@@ -1686,7 +1686,7 @@ const sendTermination = async (env: Env, runId: string): Promise<void> => {
  * Stops run `row`, which hasn't ended, as `actor` asks, audited under
  * them: whoever asks has been decided already (`terminateResourceRun`, a
  * builder's; a page's cancel, page-workflows.ts, the run's person's; a
- * lookup's, teammate-lookup.ts, of the run it started itself).
+ * lookup's, teammates/lookup.ts, of the run it started itself).
  * See `terminateResourceRun` for how a run still starting is ended.
  */
 export const stopResourceRun = async (
@@ -1898,10 +1898,10 @@ export const stopRunsStartedBy = async (
 /**
  * Stops the unfinished runs of independent workflows that ran for
  * `personId` (their principal), as an admin erased them (core's
- * person-erasure.ts): each as a builder's stop is, audited under `actor`,
- * claimed first so no pass asks it twice. A stop that fails is logged and
- * left to the next pass. Answers how many it asked to stop, and how many
- * unfinished runs of theirs no stop was taken for yet (`stopTakenAt`):
+ * organization/erasure/person-erasure.ts): each as a builder's stop is, audited
+ * under `actor`, claimed first so no pass asks it twice. A stop that fails is
+ * logged and left to the next pass. Answers how many it asked to stop, and how
+ * many unfinished runs of theirs no stop was taken for yet (`stopTakenAt`):
  * never asked, or claimed by a pass that may have died before sending it,
  * which a pass asks again once the claim is old (`stopDue`).
  */

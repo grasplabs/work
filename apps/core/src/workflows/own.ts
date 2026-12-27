@@ -8,7 +8,7 @@ import { and, desc, eq, gt, isNull, isNotNull, lt, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Acting } from "../auth/identity.ts";
-import { ofSubject } from "../binding-approvals.ts";
+import { ofSubject } from "../bindings/approvals.ts";
 import {
   bindingApprovals,
   workflowResourceRuns,
@@ -32,7 +32,7 @@ import { retentionCutoff } from "./retention.ts";
 //   hold what it read for its person, so they are listed as its results
 //   are shown (`resourceRunFor`): to that person and the organization's
 //   admins. A listing is what a file is, never its bytes: nothing serves
-//   those outside the run itself (workflows/run-files.ts). Nor of a run
+//   those outside the run itself (run-files.ts). Nor of a run
 //   that may no longer read what it read (a source erased, a memory a
 //   person's erasure took: GRA-1985): its files are left out, as its
 //   result is withheld. Runs in

@@ -1,10 +1,10 @@
-import { unmetNeeds } from "@grasp-os/shared/chat";
+import type { ChatSummary } from "@grasp-os/shared/chat";
+import { unmetNeeds } from "@grasp-os/shared/chat-plans";
 import type {
   ChatBuilt,
   ChatPlanned,
   ChatPlanNeed,
-  ChatSummary,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-plans";
 import type {
   ChatQuestionCredential,
   ModelEffort,

@@ -6,7 +6,7 @@
  * check (src/rollout/shared-secrets.ts), and the admin's reads of each
  * organization's core, read this way.
  */
-import { deadline, whenAborted } from "../deadline.ts";
+import { withinTime } from "../deadline.ts";
 
 /** How reading clients live may go. */
 export interface LiveReadLimits {
@@ -31,13 +31,10 @@ export const within = async <T>(
   task: (signal: AbortSignal) => Promise<T>,
   fallback: T
 ): Promise<T> => {
-  const limit = deadline(ms);
   try {
-    return await Promise.race([task(limit.signal), whenAborted(limit.signal)]);
+    return await withinTime(task, ms);
   } catch {
     return fallback;
-  } finally {
-    limit.clear();
   }
 };
 

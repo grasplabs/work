@@ -1,8 +1,3 @@
-import {
-  checkInMinutes,
-  checkInNote,
-} from "@grasp-os/shared/interview-check-in";
-import type { CheckInPart } from "@grasp-os/shared/interview-check-in";
 import { interviewLimits } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { FactTag, VoiceTag } from "@grasp-os/shared/interview-turn";
@@ -11,8 +6,15 @@ import { useSyncExternalStore } from "react";
 
 import { wait } from "../core.ts";
 import { readingSeconds } from "../onboarding/setup.ts";
-import { inLab, isRefused } from "./api.ts";
+import {
+  inLab,
+  isRefused,
+  interviewMetrics,
+  interviewRecorder,
+} from "./api.ts";
 import type { Refused } from "./api.ts";
+import { checkInMinutes, checkInNote } from "./check-in.ts";
+import type { CheckInPart } from "./check-in.ts";
 import { secondsLeft } from "./countdown.tsx";
 import { openEar } from "./ear.ts";
 import type { Ear } from "./ear.ts";
@@ -53,16 +55,6 @@ import {
   withSpoken,
   withoutStranger,
 } from "./progress.ts";
-import {
-  primeRecording,
-  recordingSaved,
-  stopCapture,
-} from "./research-audio.ts";
-import {
-  beginResearchMetrics,
-  clearResearchMetrics,
-  researchMetrics,
-} from "./research-metrics.ts";
 import { setSound, stopSpeaking } from "./speech.ts";
 import { questionOf } from "./spoken.tsx";
 import { leadsIn, summaryChars } from "./summary-words.ts";
@@ -322,7 +314,7 @@ export const goOn = (): void => {
   if (!on || retry === null) {
     return;
   }
-  primeRecording();
+  interviewRecorder().prime();
   unstuck();
   retry();
 };
@@ -755,9 +747,9 @@ const micHeld = (): boolean => micMuted() || summaryHeld;
 
 const followMicrophone = (): void => {
   if (micHeld()) {
-    researchMetrics()?.pause();
+    interviewMetrics().pause();
   } else if (liveEar !== null) {
-    researchMetrics()?.listen(state.doing === "speaking");
+    interviewMetrics().listen(state.doing === "speaking");
   }
 };
 
@@ -862,10 +854,9 @@ const mayCheckIn = (): boolean => {
 
 /**
  * Tells him where the interview stands against his checklist, in the conversation, as context: the
- * minutes used, the areas of their work written down so far and what is still open from the part
- * he is in (@grasp-os/shared/interview-check-in). A few lines in the conversation already open, no
- * request of its own: he finished one area up close and forgot the others they named (the owner's
- * test, 2026-12-05).
+ * minutes used, the areas of their work written down so far and what is still open from the part he
+ * is in (check-in.ts). A few lines in the conversation already open, no request of its own: he
+ * finished one area up close and forgot the others they named (the owner's test, 2026-12-05).
  */
 const tellCheckIn = (): void => {
   const { now, minutes } = usedNow();
@@ -1127,7 +1118,7 @@ const livePart = (part: CheckInPart): void => {
 
 /** The session is left, and closed. */
 const left = async (): Promise<void> => {
-  researchMetrics()?.pause();
+  interviewMetrics().pause();
   const session = live;
   liveEar?.close();
   liveEar = null;
@@ -1141,7 +1132,7 @@ const left = async (): Promise<void> => {
   liveCount += 1;
   if (!session) {
     // Capture can begin before joinLive returns the session. Release it before the microphone.
-    stopCapture();
+    interviewRecorder().stop();
   }
   liveMuting?.();
   liveMuting = null;
@@ -1230,7 +1221,7 @@ export const useStoppedForNow = (): boolean =>
 export const doneNow = async (): Promise<void> => {
   await leaving;
   // A recording the interview needs is saved before it counts as done; a failed one holds the page.
-  if (!(await recordingSaved())) {
+  if (!(await interviewRecorder().saved())) {
     return;
   }
   toldTimeUp = false;
@@ -1285,7 +1276,7 @@ const toEnd = async (): Promise<void> => {
     }
     // A recording the interview needs is saved before it is agreed: its last clips are still on
     // their way. One that failed holds the page (research.tsx), and the interview stays open.
-    const saved = await recordingSaved();
+    const saved = await interviewRecorder().saved();
     if (!on || liveCount !== count + 1) {
       return;
     }
@@ -1346,7 +1337,7 @@ const overhearLive = async (session: Live, count: number): Promise<void> => {
         return;
       }
       if (event !== "speaking") {
-        researchMetrics()?.participant(event === "stretch-start");
+        interviewMetrics().participant(event === "stretch-start");
       }
       if (event !== "stretch-end" && state.doing !== "speaking") {
         // They are talking: he waits, rather than taking a breath of theirs for the end of their turn.
@@ -1356,7 +1347,7 @@ const overhearLive = async (session: Live, count: number): Promise<void> => {
   });
   if (opened === null) {
     if (on && liveCount === count && live === session) {
-      researchMetrics()?.failure("microphoneFailures");
+      interviewMetrics().failure("microphoneFailures");
     }
     return;
   }
@@ -1495,7 +1486,7 @@ const handlersFor = (
     },
     doing: (doing) => {
       if (mine()) {
-        researchMetrics()?.interviewer(doing === "speaking");
+        interviewMetrics().interviewer(doing === "speaking");
         liveDoing(doing);
       }
     },
@@ -1511,7 +1502,7 @@ const handlersFor = (
         return;
       }
       if (mine() && words !== null) {
-        researchMetrics()?.failure("connectionFailures");
+        interviewMetrics().failure("connectionFailures");
         // It dropped: what was said is kept, and they are told, with a way to go
         // on; it opens again by itself once the connection is back.
         void leaveLive();
@@ -1570,7 +1561,7 @@ const handlersFor = (
         : notNoted,
     failed: () => {
       if (mine() && words !== null) {
-        researchMetrics()?.failure("connectionFailures");
+        interviewMetrics().failure("connectionFailures");
         // It began, but his first line never came: no conversation. Spoken, it goes on typed;
         // typed, it is said as one that could not start.
         void leaveLive();
@@ -1650,7 +1641,7 @@ const notJoined = (told: LoopWords, joined: Refused | null): void => {
     notOpened(joined.message, worthAgain(joined));
     return;
   }
-  researchMetrics()?.failure("connectionFailures");
+  interviewMetrics().failure("connectionFailures");
   // Spoken, the browser couldn't join it (no WebRTC, or it broke): it goes on typed, unless spoken only.
   if (liveTextOnly || voiceOnly) {
     notOpened(told.notStarted, true);
@@ -1691,7 +1682,7 @@ const heardOrTyped = async (
     return false;
   }
   if (voiceOnly) {
-    researchMetrics()?.failure("microphoneFailures");
+    interviewMetrics().failure("microphoneFailures");
     notOpened(told.micHelp[micProblem() ?? "blocked"], true);
     return false;
   }
@@ -1993,11 +1984,9 @@ export const startLoop = (): void => {
     isTalking(now) &&
     now.mode === "talk"
   ) {
-    beginResearchMetrics(window.innerWidth);
-  } else if (inLab()) {
-    researchMetrics()?.pause();
+    interviewMetrics().begin(window.innerWidth);
   } else {
-    clearResearchMetrics();
+    interviewMetrics().pause();
   }
   // Rejoins and language or input switches stay in the same visit.
   visitStart ??= now;
@@ -2032,7 +2021,7 @@ export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
   forgetWarmLive();
   void leaveLive();
   if (!keep) {
-    clearResearchMetrics();
+    interviewMetrics().clear();
     // Nor was he told the time is up, or owed a summary at once: the conversation the copy kept
     // elsewhere opens is told so again, as its minutes say (page.tsx `useClock`).
     unsent = [];

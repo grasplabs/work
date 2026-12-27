@@ -16,7 +16,7 @@ import {
   toApp,
   usableApp,
 } from "./apps.ts";
-import { auditedBatch, outboxedEventWhere } from "./audit-outbox.ts";
+import { auditedBatch, outboxedEventWhere } from "./audit/outbox.ts";
 import { actingNow } from "./auth/identity.ts";
 import { apps } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";

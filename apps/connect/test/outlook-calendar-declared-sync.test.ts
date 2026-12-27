@@ -10,11 +10,11 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { nativeConnector } from "../src/bundled-connectors.ts";
-import { eventServer } from "../src/connectors.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
+import { eventServer } from "../src/connectors/connectors.ts";
 import { connections, eventSources } from "../src/db/schema.ts";
-import { McpError } from "../src/mcp.ts";
-import { recordHash, syncIndex } from "../src/sync-index.ts";
+import { McpError } from "../src/mcp/mcp.ts";
+import { recordHash, syncIndex } from "../src/sync/sync-index.ts";
 import { checkCalendarRuns } from "./calendar-runs.ts";
 import { connectAccount, ownAccount, someone } from "./connect.ts";
 import { fakeInternet } from "./internet.ts";

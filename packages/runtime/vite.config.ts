@@ -11,7 +11,7 @@ export default defineProject({
   test: {
     // No module cache on disk: the root vite.config.ts says why.
     fsModuleCache: false,
-    setupFiles: ["../../scripts/assert-workerd.ts"],
+    setupFiles: ["../../scripts/test-runs/assert-workerd.ts"],
     exclude: [
       ...defaultExclude,
       "test/**/*.browser.test.ts",

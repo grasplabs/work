@@ -20,7 +20,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxed, outboxedIfChanged } from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
   eventSourceCounts,
@@ -28,7 +28,7 @@ import {
   eventSources,
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
 import { liveSource, sourceEntry, sourceUnavailable } from "./event-sources.ts";
 
 // What an event source received, for its admins to see (GRA-1997): after

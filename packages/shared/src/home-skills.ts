@@ -4,7 +4,7 @@ import { oneLineText } from "./one-line-text.ts";
 import { permissionActionSchema } from "./permissions.ts";
 
 // What Home's skills answer, checked before anything reaches a person
-// (core's home-skills.ts): the triage of what changed into cards, and the
+// (core's home/skills.ts): the triage of what changed into cards, and the
 // draft of one card. Every bound here is the one the skills themselves
 // state (apps/core/skills/home-*/SKILL.md), so an answer the skill allows
 // is never refused and one it doesn't is never shown.

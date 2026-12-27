@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { parseModelRef } from "../src/model-catalog.ts";
+import { parseModelRef } from "../src/models/catalog.ts";
 import { realProvider } from "./brain-real-provider.ts";
 import type { ModelExchange } from "./brain-real-provider.ts";
 import { soulCases } from "./fixtures/soul-cases.ts";
@@ -67,7 +67,10 @@ const realModel =
 
 const idp = mockIdp();
 
-/** Longer than the gateway gives both of a reply's calls (src/teammate-writing.ts). */
+/**
+ * Longer than the gateway gives both of a reply's calls
+ * (src/teammates/writing.ts).
+ */
 const soulPatience = 300_000;
 
 const openDesk = soulDeskOf(idp, {

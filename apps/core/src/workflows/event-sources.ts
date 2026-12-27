@@ -22,7 +22,7 @@ import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
   eventSourceCounts,
@@ -32,14 +32,14 @@ import {
   workflowResources,
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { derivedHmacKey } from "../derived-keys.ts";
-import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
+import { derivedHmacKey } from "../platform/derived-keys.ts";
 
 // Event sources (GRA-1560): where an outside system sends events into the
 // deployment, one per sender ("Stripe", "Shop system"), each an admin's
 // to create, with one URL and one secret. Webhook triggers start
 // workflows on a source's event types (trigger-resources.ts); how a
-// delivery is checked and becomes an event is workflows/source-events.ts,
+// delivery is checked and becomes an event is source-events.ts,
 // whose threat model covers the endpoint. This registry's, written before
 // the code:
 //
@@ -47,7 +47,7 @@ import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
 //   creates, rotates, revokes or deletes a source (`requireAdmin`); each
 //   change is audited. A source grants nothing by itself: a trigger on it starts a
 //   workflow only once an admin grants that trigger `start`, naming the
-//   source and the event type it starts on (permissions-open.ts).
+//   source and the event type it starts on (permissions/open.ts).
 // - The URL leaking. It ends in 128 random bits of the source's own,
 //   never its ID (which builders and the audit log see), and is shown to
 //   admins alone: builders list a source by name to start a workflow on
@@ -61,12 +61,12 @@ import { requireStillAdmin, stillAdminSql } from "../organization-admin.ts";
 //   from then on; revoking takes nothing until a new one is made; deleting
 //   the source clears its token, so its URL answers as one nobody has, and
 //   the events it kept for waits reached later are taken by nothing from
-//   then on, deleted on the clock (workflows/event-waits.ts).
+//   then on, deleted on the clock (event-waits.ts).
 //   Rotating core's auth secret changes them all. A delivery checked with
 //   a secret rotated, revoked or deleted while it was admitted starts
 //   nothing (source-events.ts).
 // - Someone but an admin learning what a source received. What it kept of
-//   its deliveries (workflows/source-deliveries.ts, whose threat model
+//   its deliveries (source-deliveries.ts, whose threat model
 //   covers them) is an admin's alone, as its URL is: a builder's listing
 //   says nothing of it. Deleting a source deletes it all, in one batch.
 // - Someone learning of a workflow they have no role in. A source's
@@ -170,7 +170,7 @@ const dayMs = 24 * 60 * 60 * 1000;
 
 /**
  * What each source received lately, from its counts by the hour
- * (workflows/source-deliveries.ts): one statement, however many sources.
+ * (source-deliveries.ts): one statement, however many sources.
  */
 const activityRead = (db: DrizzleD1Database) => {
   const now = Date.now();
@@ -420,7 +420,7 @@ export const revokeSourceSecret = async (
  * one nobody has, and no trigger on it starts anything more (each start
  * reads the source live as it is admitted). What it kept of its
  * deliveries, and its counts, go in the same batch, and nothing is
- * written for it after (workflows/source-deliveries.ts). Audited.
+ * written for it after (source-deliveries.ts). Audited.
  */
 export const deleteEventSource = async (
   env: Env,

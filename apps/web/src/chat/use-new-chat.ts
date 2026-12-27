@@ -1,4 +1,4 @@
-import type { ChatMake } from "@grasp-os/shared/chat";
+import type { ChatMake } from "@grasp-os/shared/chat-plans";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 

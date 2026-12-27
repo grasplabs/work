@@ -2,7 +2,7 @@ import type {
   ChatPlanKind,
   ChatPlanned,
   ChatPlanNeed,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-plans";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { Button } from "@grasp-os/ui/components/button";
 import { Markdown } from "@grasp-os/ui/components/markdown";

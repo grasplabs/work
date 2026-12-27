@@ -8,7 +8,7 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { appHost } from "../durable-objects.ts";
+import { appHost } from "../platform/durable-objects.ts";
 
 // Run status, live, on an App's pages: each time a run an App started
 // starts, waits for a decision, has it answered or closed, or ends, core

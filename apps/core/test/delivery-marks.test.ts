@@ -3,11 +3,11 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { DeliveryMarks } from "../src/delivery-marks.ts";
-import { chatSession } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { DeliveryMarks } from "../src/platform/delivery-marks.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 
-// A delivery's mark (delivery-marks.ts) in an object's own key-value
+// A delivery's mark (platform/delivery-marks.ts) in an object's own key-value
 // storage: a delivery clears the mark it read as it began, never one that
 // changed since, whatever its destination.
 

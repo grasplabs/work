@@ -67,8 +67,8 @@ export const mailbox = v.string().min(1).max(256).segment();
 /**
  * What each mail tool's description says of its mailbox, as no argument
  * carries words of its own: a chat's agent names it by its address alone
- * (connect's mailboxes.ts), and Graph's `me` is a path of its own, never a
- * mailbox here.
+ * (connect's calls/mailboxes.ts), and Graph's `me` is a path of its own, never
+ * a mailbox here.
  */
 export const mailboxNamed =
   "Name the mailbox by its email address, such as name@company.com: me isn't taken.";

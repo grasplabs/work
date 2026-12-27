@@ -31,12 +31,12 @@ import type {
 import { log } from "@grasp-os/shared/log";
 import type { z } from "zod";
 
-import { CoreRpcTarget } from "../rpc-target.ts";
+import { organizationName } from "../organization/company-name.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import { eraseOwedOfPersonQuietly } from "./brain-bridge.ts";
 import { sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
 import type { LinkActed, LinkAnswer, LinkCaller } from "./store.ts";
-import { companyName } from "./team-map.ts";
 import { closeVoice, openVoice } from "./voice.ts";
 
 // Everyone's own interview (`@grasp-os/shared/interview-links`): the
@@ -67,7 +67,7 @@ import { closeVoice, openVoice } from "./voice.ts";
 //   with them, and their link answers as one that never was (L10).
 // - A lost device (L9): nothing to do; they sign in on another one. Staff
 //   give a new start from Grasp's admin when an interview went wrong
-//   (admin-command.ts).
+//   (staff/command.ts).
 // - Floods (L11): the router limits the connection's upgrades
 //   (`RPC_RATE_LIMIT`) and the farewells (`INTERVIEW_RATE_LIMIT`), each
 //   connection counts its calls before anything is looked up
@@ -193,7 +193,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
     );
     // The company's name, which the start screen names: only for the
     // interview's own account, as everything else the session holds.
-    return { ...session, company: await companyName(this.#env) };
+    return { ...session, company: await organizationName(this.#env) };
   }
 
   async save(save: InterviewSave): Promise<InterviewSaved> {

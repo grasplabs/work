@@ -5,8 +5,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { signedInSession } from "../src/auth/identity.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   reconnectCloseCode,
   sessionEndedCloseCode,
@@ -16,7 +16,7 @@ import {
   coalesced,
   recheckedEvery,
   sessionRecheckMs,
-} from "../src/session-check.ts";
+} from "../src/rpc/session-check.ts";
 import { countingRequests } from "./database-requests.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant, clientOrigin } from "./sign-in-config.ts";

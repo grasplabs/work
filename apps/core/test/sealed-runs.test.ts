@@ -18,7 +18,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { revokeBinding } from "../src/binding-approvals.ts";
+import { revokeBinding } from "../src/bindings/approvals.ts";
 import { generatedModule } from "../src/workflows/builds.ts";
 import { runObjectOf } from "../src/workflows/engine.ts";
 import { cpuLimitKill } from "../src/workflows/host.ts";

@@ -5,9 +5,8 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { applyCommand } from "../src/admin-command.ts";
 import { graspAiRequests, modelUsage } from "../src/db/core/schema.ts";
-import { parseModelRef } from "../src/model-catalog.ts";
+import { parseModelRef } from "../src/models/catalog.ts";
 import {
   answerCapOf,
   endUnanswered,
@@ -16,10 +15,11 @@ import {
   reserveRequest,
   unseenNanosOf,
   usageCounter,
-} from "../src/model-meter.ts";
-import type { Reservation } from "../src/model-meter.ts";
-import { graspAiMeter, graspAiSpent, spendMonth } from "../src/model-spend.ts";
-import { recordResponse } from "../src/model-usage.ts";
+} from "../src/models/meter.ts";
+import type { Reservation } from "../src/models/meter.ts";
+import { graspAiMeter, graspAiSpent, spendMonth } from "../src/models/spend.ts";
+import { recordResponse } from "../src/models/usage.ts";
+import { applyCommand } from "../src/staff/command.ts";
 import {
   adminCommands,
   adminSnapshot,

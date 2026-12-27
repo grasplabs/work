@@ -37,9 +37,9 @@ import {
   outboxedWhere,
   storedEvent,
   uuidFromHash,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import { triggerResources } from "../db/core/schema.ts";
-import { mailInbox } from "../mail.ts";
+import { mailInbox } from "../platform/mail.ts";
 import {
   authenticationOf,
   domainOf,

@@ -11,12 +11,12 @@ import { defineConfig } from "vite-plus";
 import { z } from "zod";
 
 import { brainModules } from "./apps/core/test/brain-modules.ts";
-import DurationSequencer from "./scripts/test-sequencer.ts";
+import DurationSequencer from "./scripts/test-runs/test-sequencer.ts";
 
 /**
  * The App kit's files as the registry's CLI writes them, byte for byte but
  * for the changes packages/app-kit/local-changes.json lists, which
- * `vp run check:app-kit` holds (scripts/app-kit-sync.ts): kept from the
+ * `vp run check:app-kit` holds (scripts/sync/app-kit-sync.ts): kept from the
  * formatter and the linter, as the CLI's code style is upstream's.
  */
 const appKitRegistryFiles = Object.keys(
@@ -50,12 +50,12 @@ const generated = [
   "apps/core/test/fixtures/blueprints/*/files/server/schema.ts",
   "apps/core/test/fixtures/blueprints/*/files/server/_generated/**",
   // The SDK's connector catalog, from the release's connectors
-  // (apps/core/build-connector-catalog.ts).
+  // (apps/core/typegen/generate-connector-catalog.ts).
   "packages/runtime/src/app/connector-catalog.gen.ts",
   // Each native tool's class, from the same connectors.
-  "apps/core/src/native-tool-classes.gen.ts",
+  "apps/core/src/connections/native-tool-classes.gen.ts",
   // The names core's RPC targets give their parameters, from their source.
-  "apps/core/src/rpc-param-names.gen.ts",
+  "apps/core/src/rpc/param-names.gen.ts",
   // What App pages can import from the kit, as the compiler's build
   // writes it (packages/compiler/build.ts).
   "packages/app-kit/kit.api.md",
@@ -63,24 +63,24 @@ const generated = [
   // them (scripts/definition-schemas.ts).
   "apps/schemas/public/schemas/**",
   // The Snowball project's own stemmers, as its release ships them
-  // (scripts/brain-snowball.ts).
+  // (scripts/sync/brain-snowball.ts).
   "packages/brain/src/snowball/**",
   // The Souls' engine, byte for byte as its own repository has it, so that
   // the next of it can be copied over this one.
   "packages/souls/src/engine/**",
   // What Damsko's token generator writes, which Damsko keeps from its own
-  // formatter too: packages/ui holds them byte for byte (scripts/ui-sync.ts).
+  // formatter too: packages/ui holds them byte for byte (scripts/sync/ui-sync.ts).
   "packages/ui/src/styles/**",
   "packages/ui/src/lib/tokens.stylex.ts",
   "packages/ui/src/lib/tokens.values.ts",
   // A connector's tools, generated from its vendor's OpenAPI spec, and the
   // spec as the vendor serves it, which they record the hash of
-  // (scripts/connector-openapi.ts).
+  // (scripts/connectors/connector-openapi.ts).
   "**/tools.gen.ts",
   "**/openapi.yaml",
   "**/openapi.json",
   // A connector's vendor operation names, as derived from the vendor's
-  // spec (scripts/connector-operations.ts).
+  // spec (scripts/connectors/connector-operations.ts).
   "**/operations.json",
   // A connector's recorded vendor answers, as a recording run writes them
   // (apps/connect/test/fixture-recorder.ts).
@@ -177,24 +177,45 @@ const brainContractImports = {
  * Core's module for the Brain (src/brain/index.ts): only the modules the
  * Brain's permission harness lists (apps/core/test/brain-modules.ts)
  * import it, each with the surface that probes it
- * (test/brain-surfaces.ts), so no module reaches the Brain without
+ * (test/brain-surfaces/), so no module reaches the Brain without
  * them.
  */
 const brainModuleImports = {
   // Match paths to the module, not the shared and runtime /brain exports.
   regex: "^(?:[^@].*/)?brain(?:/index)?(?:\\.[jt]s)?$",
   message:
-    "Only the modules the Brain's permission harness probes import src/brain/index.ts: add this one to apps/core/test/brain-modules.ts, with its surface in brainSurfaces (test/brain-surfaces.ts).",
+    "Only the modules the Brain's permission harness probes import src/brain/index.ts: add this one to apps/core/test/brain-modules.ts, with its surface in brainSurfaces (test/brain-surfaces/).",
 };
 
 const brainCallerImports = [
   ...brainPrivateImports,
-  ...brainHostImports("^\\./"),
+  // Beside it, or one folder up from a folder inside brain/.
+  ...brainHostImports("^\\.\\.?/"),
   brainContractImports,
 ];
 
 const brainIndexImport = {
-  group: ["./index", "./index.ts", "./index.js"],
+  group: [
+    "./index",
+    "./index.ts",
+    "./index.js",
+    "../index",
+    "../index.ts",
+    "../index.js",
+  ],
+  message: brainModuleImports.message,
+};
+
+// A folder in the Brain folder (src/brain/sync/) reaches the same modules
+// one level up.
+const brainFolderCallerImports = [
+  ...brainPrivateImports,
+  ...brainHostImports("^\\.\\./"),
+  brainContractImports,
+];
+
+const brainFolderIndexImport = {
+  regex: "^\\.\\./index(?:\\.[jt]s)?$",
   message: brainModuleImports.message,
 };
 
@@ -256,7 +277,7 @@ export default defineConfig({
       // are checked here (each built-in's own tsconfig.json).
       "apps/core/blueprints/*/files/src/**",
       // The import boundary check's fixture workspace
-      // (scripts/check-runtime-boundary.test.ts): modules that import its
+      // (scripts/checks/check-runtime-boundary.test.ts): modules that import its
       // own stand-in packages, which nothing here resolves.
       "scripts/testdata/runtime-boundary/**",
     ],
@@ -372,7 +393,7 @@ export default defineConfig({
         // handlers they control, and add items.
         files: [
           "apps/core/test/brain-work.test.ts",
-          "apps/core/test/brain-surfaces.ts",
+          "apps/core/test/brain-surfaces/ticks.ts",
           "apps/core/test/brain-vectors-clock.test.ts",
           "apps/core/test/brain-erasure.test.ts",
           "apps/core/test/brain-report.test.ts",
@@ -458,7 +479,7 @@ export default defineConfig({
         // Connect reaches the runtime through its connector entry, that
         // entry's reader of mail addresses and, for its build and tests,
         // its recorded vendor answers alone, which carry no React,
-        // TanStack or App code (scripts/check-runtime-boundary.ts), and
+        // TanStack or App code (scripts/checks/check-runtime-boundary.ts), and
         // nothing of the SDK, which is App code's. Its sample connectors
         // are connectors.
         files: ["apps/connect/**"],
@@ -500,7 +521,7 @@ export default defineConfig({
       },
       {
         // A Durable Object of core's uses its own env, which refuses a stub
-        // of the object itself (apps/core/src/durable-objects.ts
+        // of the object itself (apps/core/src/platform/durable-objects.ts
         // `objectEnv`): never its constructor's raw one, nor a copy.
         files: ["apps/core/src/**"],
         rules: { "grasp/object-own-env": "error" },
@@ -673,6 +694,24 @@ export default defineConfig({
         },
       },
       {
+        // The same for a folder in the Brain folder.
+        files: ["apps/core/src/brain/*/**"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: unboundedTargetPaths,
+              patterns: [
+                brainStoreImports,
+                ...brainFolderCallerImports,
+                brainModuleImports,
+                brainFolderIndexImport,
+              ],
+            },
+          ],
+        },
+      },
+      {
         // The public module and its private implementation.
         files: [
           "apps/core/src/brain/index.ts",
@@ -719,7 +758,7 @@ export default defineConfig({
       {
         // A listed caller in the Brain folder must also go through index.ts.
         files: Object.keys(brainModules).filter((path) =>
-          path.startsWith("apps/core/src/brain/")
+          /^apps\/core\/src\/brain\/[^/]+$/u.test(path)
         ),
         rules: {
           "no-restricted-imports": [
@@ -727,6 +766,21 @@ export default defineConfig({
             {
               paths: unboundedTargetPaths,
               patterns: [brainStoreImports, ...brainCallerImports],
+            },
+          ],
+        },
+      },
+      {
+        // A listed caller in a folder of the Brain folder, the same.
+        files: Object.keys(brainModules).filter((path) =>
+          /^apps\/core\/src\/brain\/[^/]+\//u.test(path)
+        ),
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: unboundedTargetPaths,
+              patterns: [brainStoreImports, ...brainFolderCallerImports],
             },
           ],
         },
@@ -899,6 +953,7 @@ export default defineConfig({
       "!apps/deployer",
       "!apps/research",
       "apps/research/vite.workerd.config.ts",
+      "apps/research/vite.client.config.ts",
       "apps/admin/vite.test.config.ts",
       "apps/deployer/vite.test.config.ts",
       "apps/admin/vite.components.config.ts",
@@ -937,11 +992,11 @@ export default defineConfig({
     ],
     passWithNoTests: true,
     // CI's shards split by how long each file takes, and each shard's
-    // longest files first (scripts/test-sequencer.ts).
+    // longest files first (scripts/test-runs/test-sequencer.ts).
     sequence: { sequencer: DurationSequencer },
   },
   staged: {
     "*": ["secretlint", "vp check --fix"],
-    "*.{md,mdx}": "node scripts/check-docs.ts",
+    "*.{md,mdx}": "node scripts/checks/check-docs.ts",
   },
 });

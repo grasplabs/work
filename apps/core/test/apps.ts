@@ -1,6 +1,6 @@
 import { emptyDefinition, readDefinition } from "@grasp-os/runtime/definition";
 import type { AppVersion } from "@grasp-os/shared/apps";
-import type { LiveVersion, Version } from "@grasp-os/shared/drafts";
+import type { LiveVersion, SubjectVersion } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type {
   GrantReview,
@@ -28,8 +28,8 @@ import {
 } from "../src/apps.ts";
 import { appVersions } from "../src/db/core/schema.ts";
 import { filesOf } from "../src/drafts.ts";
-import { appPreview } from "../src/durable-objects.ts";
-import { sessionRecheckMs } from "../src/session-check.ts";
+import { appPreview } from "../src/platform/durable-objects.ts";
+import { sessionRecheckMs } from "../src/rpc/session-check.ts";
 import { publish } from "../src/versions/publish.ts";
 import {
   definitionInput,
@@ -202,11 +202,13 @@ export const pastAccessRecheck = async <T>(
 type Builder = Pick<Awaited<ReturnType<typeof signedInApi>>, "api">;
 
 /** The App versions among `versions`, as `versions.list` answers every kind's. */
-export const appVersionsOf = (versions: readonly Version[]): AppVersion[] =>
+export const appVersionsOf = (
+  versions: readonly SubjectVersion[]
+): AppVersion[] =>
   versions.flatMap((version) => ("app" in version ? [version] : []));
 
 /** `version` as an App's version, which `versions.get` of an App answers. */
-export const appVersionOf = (version: Version): AppVersion => {
+export const appVersionOf = (version: SubjectVersion): AppVersion => {
   if (!("app" in version)) {
     throw new Error("Not an App's version");
   }
@@ -384,8 +386,8 @@ export const requestGranted = async (
 /**
  * Revokes permission `id` behind the API's back, as a revoke whose drop of
  * the held actions made under it didn't reach connect (best effort,
- * permissions.ts `dropHeldFor`): only the check on confirming stands
- * between them and running.
+ * permissions/permissions.ts `dropHeldFor`): only the check on confirming
+ * stands between them and running.
  */
 export const revokedUntold = async (id: string): Promise<void> => {
   await env.DB.prepare(
