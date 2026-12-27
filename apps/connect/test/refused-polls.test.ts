@@ -1,4 +1,5 @@
-import type { CompanyToolClass, EventListener } from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import type { EventListener } from "@grasp-os/shared/connector-events";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";

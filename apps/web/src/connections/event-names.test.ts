@@ -1,4 +1,4 @@
-import { ownEventTypes } from "@grasp-os/shared/connect";
+import { ownEventTypes } from "@grasp-os/shared/connector-events";
 import { i18n } from "@lingui/core";
 import type { Messages } from "@lingui/core";
 import { afterEach, describe, expect, it } from "vite-plus/test";

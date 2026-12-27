@@ -1,5 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatChannel } from "@grasp-os/shared/chat";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";

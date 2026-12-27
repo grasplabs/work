@@ -1,4 +1,4 @@
-import type { ConnectionOwner } from "@grasp-os/shared/connect";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { Permission } from "@grasp-os/shared/permissions";

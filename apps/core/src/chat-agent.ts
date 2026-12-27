@@ -42,8 +42,11 @@ import type {
   ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
-import { chatPictureTypes, isChatPictureType } from "@grasp-os/shared/chat";
-import type { ChatPictureType } from "@grasp-os/shared/chat";
+import {
+  chatPictureTypes,
+  isChatPictureType,
+} from "@grasp-os/shared/chat-files";
+import type { ChatPictureType } from "@grasp-os/shared/chat-files";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { jsonOf } from "@grasp-os/shared/request-body";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";

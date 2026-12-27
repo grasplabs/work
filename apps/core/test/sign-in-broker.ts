@@ -13,7 +13,7 @@ import { oauthRelayOrigin } from "@grasp-os/shared/oauth-relay";
 import type { RelaySigningKeySet } from "@grasp-os/shared/sign-in-broker";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 
-import { rotate } from "../../../scripts/relay-signing-key-lib.ts";
+import { rotate } from "../../../scripts/deploy/relay-signing-key-lib.ts";
 import {
   answerBroker,
   brokerEndpointOf,

@@ -8,10 +8,10 @@ import type {
   Reader,
 } from "@grasp-os/brain/contract";
 import { firstLineOf } from "@grasp-os/shared/brain-sources";
-import { stripIgnorables } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorName, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
+import { stripIgnorables } from "@grasp-os/shared/visible-text";
 
 import { chunks } from "../db/d1.ts";
 import {

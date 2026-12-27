@@ -1,5 +1,5 @@
-import { webIconTokenSchema } from "@grasp-os/shared/chat";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
+import { webIconTokenSchema } from "@grasp-os/shared/web-sources";
 
 import { identify } from "./auth/identity.ts";
 import { errorResponse } from "./errors.ts";

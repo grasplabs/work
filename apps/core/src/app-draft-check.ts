@@ -1,11 +1,11 @@
 import type { SavedBuild } from "@grasp-os/shared/apps";
-import type { PreviewProblem } from "@grasp-os/shared/chat";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { pageErrors } from "@grasp-os/shared/pages";
 import type { ServerLog } from "@grasp-os/shared/pages";
+import type { PreviewProblem } from "@grasp-os/shared/previews";
 
 import { buildPassed } from "./app-gate.ts";
 import type { GateAnswer } from "./app-gate.ts";

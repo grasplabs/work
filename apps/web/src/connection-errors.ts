@@ -1,4 +1,5 @@
-import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { authErrors } from "@grasp-os/shared/errors";
 import { roleErrors } from "@grasp-os/shared/roles";
 import { i18n } from "@lingui/core";

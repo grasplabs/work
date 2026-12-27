@@ -3,7 +3,8 @@
  * they answered and sent: shared by the connectors' contract tests.
  */
 import { connectErrors } from "@grasp-os/shared/connect";
-import type { ConnectionPerson, ConnectResult } from "@grasp-os/shared/connect";
+import type { ConnectResult } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 

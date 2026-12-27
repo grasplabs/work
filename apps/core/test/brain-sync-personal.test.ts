@@ -1,5 +1,5 @@
 import { brainContentVersion } from "@grasp-os/runtime/connector";
-import type { BrainSyncPlaces } from "@grasp-os/shared/connect";
+import type { BrainSyncPlaces } from "@grasp-os/shared/brain-sync";
 import { sha256Hex, toBase64 } from "@grasp-os/shared/encoding";
 import { syncAboutSchema } from "@grasp-os/shared/sync";
 import { runInDurableObject } from "cloudflare:test";

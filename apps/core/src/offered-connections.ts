@@ -1,12 +1,15 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import type {
+  ConnectionScope,
+  ConnectionSummary,
+} from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import type {
   CatalogEntry,
   CatalogSource,
-  ConnectionPerson,
-  ConnectionScope,
-  ConnectionSummary,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-catalog";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import { and, eq } from "drizzle-orm";

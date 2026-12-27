@@ -3,8 +3,8 @@ import type {
   ChatPartial,
   ChatQueued,
   ChatReading,
-  ChatToolEvent,
 } from "@grasp-os/shared/chat";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import type { ModelWait } from "@grasp-os/shared/models";
 import { MessageSkeleton } from "@grasp-os/ui/components/message";
 import {

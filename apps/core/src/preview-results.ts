@@ -1,7 +1,7 @@
 import { contractsFormatVersion } from "@grasp-os/runtime/host";
 import { releaseFormatVersion } from "@grasp-os/shared/app-releases";
-import type { PreviewRefresh } from "@grasp-os/shared/chat";
 import { errorFields, log } from "@grasp-os/shared/log";
+import type { PreviewRefresh } from "@grasp-os/shared/previews";
 
 import type { BuildRun } from "./draft-runs.ts";
 import type { DraftState } from "./draft-store.ts";

@@ -12,7 +12,7 @@ import type {
   Workspace,
 } from "@grasp-os/shared/brain";
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
-import type { CatalogSource } from "@grasp-os/shared/connect";
+import type { CatalogSource } from "@grasp-os/shared/connector-catalog";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { hoursPerWeek } from "@grasp-os/shared/thinking";

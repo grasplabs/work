@@ -1,4 +1,4 @@
-import type { ChatAsked } from "@grasp-os/shared/chat";
+import type { ChatAsked } from "@grasp-os/shared/chat-asks";
 import { MessageAfter } from "@grasp-os/ui/components/message";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { durations } from "@grasp-os/ui/lib/tokens.values";

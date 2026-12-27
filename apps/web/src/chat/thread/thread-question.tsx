@@ -1,4 +1,4 @@
-import type { ShownMention } from "@grasp-os/shared/chat";
+import type { ShownMention } from "@grasp-os/shared/chat-mentions";
 import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
 import { Button } from "@grasp-os/ui/components/button";
 import {

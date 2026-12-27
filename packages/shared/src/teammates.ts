@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { chatFileMaxBytes, stripIgnorables } from "./chat.ts";
+import { chatFileMaxBytes } from "./chat-files.ts";
 import { soulSchemaUrl } from "./definition-formats.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
@@ -12,6 +12,7 @@ import type { BlueprintId } from "./ids.ts";
 import { interviewLocaleSchema } from "./onboarding.ts";
 import type { RoutinesApi } from "./routines.ts";
 import { isRudeName } from "./soul-names.ts";
+import { stripIgnorables } from "./visible-text.ts";
 
 export const teammateErrors = defineErrorFamily({
   "teammate.credential_found":

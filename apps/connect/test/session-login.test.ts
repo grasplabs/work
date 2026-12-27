@@ -1,5 +1,5 @@
 import { egressHeader } from "@grasp-os/runtime/connector";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { toBase64Url } from "@grasp-os/shared/encoding";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";

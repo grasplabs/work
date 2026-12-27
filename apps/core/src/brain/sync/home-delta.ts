@@ -1,4 +1,4 @@
-import { brainDeltaConnectionsMax } from "@grasp-os/shared/connect";
+import { brainDeltaConnectionsMax } from "@grasp-os/shared/brain-sync";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { drizzle } from "drizzle-orm/d1";
 

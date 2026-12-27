@@ -1,8 +1,6 @@
-import type {
-  ConnectionAudience,
-  ListedConnection,
-  SharedSyncPlaces,
-} from "@grasp-os/shared/connect";
+import type { SharedSyncPlaces } from "@grasp-os/shared/brain-sync";
+import type { ConnectionAudience } from "@grasp-os/shared/connection-audience";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";

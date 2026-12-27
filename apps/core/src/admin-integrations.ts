@@ -3,10 +3,8 @@ import type {
   AdminIntegrations,
   AdminNeeded,
 } from "@grasp-os/shared/admin-snapshot";
-import type {
-  CatalogSource,
-  OrganizationConnection,
-} from "@grasp-os/shared/connect";
+import type { OrganizationConnection } from "@grasp-os/shared/connections";
+import type { CatalogSource } from "@grasp-os/shared/connector-catalog";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 

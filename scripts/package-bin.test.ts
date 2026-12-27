@@ -9,7 +9,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { packageBin } from "./package-bin.ts";
-import { cleanUp, tempDir } from "./workerd-test-server.ts";
+import { cleanUp, tempDir } from "./workerd/workerd-test-server.ts";
 
 /** `script` in the folder `name` is installed in, as Node resolves it. */
 const installed = (name: string, script: string): string =>

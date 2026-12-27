@@ -1,5 +1,6 @@
 import { waitingOf } from "@grasp-os/shared/chat";
-import type { ChatHeldStep, ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
 import { Button } from "@grasp-os/ui/components/button";

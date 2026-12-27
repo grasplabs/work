@@ -1,4 +1,5 @@
-import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import type { DirectoryPerson } from "@grasp-os/shared/directory";
 import {
   hrErrors,

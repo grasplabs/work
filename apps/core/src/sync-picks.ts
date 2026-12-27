@@ -1,9 +1,7 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import { connectionAudienceSchema } from "@grasp-os/shared/connect";
-import type {
-  ConnectionPerson,
-  SharedSyncPlaces,
-} from "@grasp-os/shared/connect";
+import type { SharedSyncPlaces } from "@grasp-os/shared/brain-sync";
+import { connectionAudienceSchema } from "@grasp-os/shared/connection-audience";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";

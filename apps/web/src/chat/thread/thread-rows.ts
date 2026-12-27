@@ -1,10 +1,10 @@
 import type {
-  ChatCode,
   ChatMessage,
   ChatPartial,
   ChatQueued,
-  ShownMention,
 } from "@grasp-os/shared/chat";
+import type { ShownMention } from "@grasp-os/shared/chat-mentions";
+import type { ChatCode } from "@grasp-os/shared/chat-tools";
 import type { ReactNode } from "react";
 
 import type { ThreadAppPlan } from "../cards/app-plan-card.tsx";

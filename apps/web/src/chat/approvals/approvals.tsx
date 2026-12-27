@@ -1,5 +1,6 @@
 import { waitingOf } from "@grasp-os/shared/chat";
-import type { ChatHeldAnswer, ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatHeldAnswer } from "@grasp-os/shared/chat-held";
 import {
   Alert,
   AlertDescription,

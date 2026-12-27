@@ -69,7 +69,7 @@ const preamble = createHash("sha256")
 
 /**
  * The Apps' addresses core gives the frames it opens behind this dev
- * server (`APPS_ORIGIN`, scripts/dev.ts): each its own origin below
+ * server (`APPS_ORIGIN`, scripts/dev/dev.ts): each its own origin below
  * `apps.localhost`, at core's own port.
  */
 const devApps = appsFrameSource("http://*.apps.localhost:8787");

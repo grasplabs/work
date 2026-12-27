@@ -2,7 +2,7 @@ import { actorOf } from "@grasp-os/shared/audit";
 import { brainErrors } from "@grasp-os/shared/brain";
 import type { WorkflowVersionRecord } from "@grasp-os/shared/brain-records";
 import { connectErrors } from "@grasp-os/shared/connect";
-import type { CatalogEntry } from "@grasp-os/shared/connect";
+import type { CatalogEntry } from "@grasp-os/shared/connector-catalog";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { opportunityForms } from "@grasp-os/shared/opportunities";
 import type {
@@ -333,7 +333,7 @@ const heldOf = (
 };
 
 /**
- * Asks the careful model what `drawing` could become, through the gateway,
+ * Asks the model what `drawing` could become, through the gateway,
  * as core's own work for no one in particular, with the company's Apps
  * (every App kept, as every admin sees them): the answer held (`heldOf`).
  * Throws when no model answered, or it gave no form from the list: the

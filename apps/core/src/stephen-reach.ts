@@ -1,11 +1,7 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { actorOf } from "@grasp-os/shared/audit";
-import { chatPlatformSchema } from "@grasp-os/shared/chat";
-import {
-  connectionErrors,
-  toolClassAudienceSchema,
-} from "@grasp-os/shared/connect";
-import type { ToolClassAudience } from "@grasp-os/shared/connect";
+import { chatPlatformSchema } from "@grasp-os/shared/chat-platforms";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
@@ -18,6 +14,8 @@ import type {
   StephenPlaceSetting,
   StephenReach,
 } from "@grasp-os/shared/stephen-reach";
+import { toolClassAudienceSchema } from "@grasp-os/shared/tool-classes";
+import type { ToolClassAudience } from "@grasp-os/shared/tool-classes";
 import { asc, eq, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";

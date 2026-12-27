@@ -1,7 +1,7 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import { calendarInputHash, signCapability } from "@grasp-os/shared/capability";
 import { connectErrors } from "@grasp-os/shared/connect";
-import type { ConnectionOwner } from "@grasp-os/shared/connect";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { teammateActorSchema } from "@grasp-os/shared/ids";
 import { connectionIdSchema } from "@grasp-os/shared/ids";

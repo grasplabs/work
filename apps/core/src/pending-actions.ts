@@ -1,14 +1,14 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatPlatform } from "@grasp-os/shared/chat";
+import type { ChatPlatform } from "@grasp-os/shared/chat-platforms";
 import { connectErrors, wasTaken } from "@grasp-os/shared/connect";
-import type {
-  ConnectionPerson,
-  ConnectResult,
-  PendingAction,
-  PendingActionsApi,
-} from "@grasp-os/shared/connect";
+import type { ConnectResult } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
+import type {
+  PendingAction,
+  PendingActionsApi,
+} from "@grasp-os/shared/held-actions";
 import type { HeldEdits } from "@grasp-os/shared/held-edits";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";

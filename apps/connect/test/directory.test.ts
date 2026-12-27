@@ -1,5 +1,6 @@
-import { anyTenant, connectionCallbackPath } from "@grasp-os/shared/connect";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import { anyTenant } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
 import { directoryErrors, directoryLimits } from "@grasp-os/shared/directory";
 import type { DirectoryProvider } from "@grasp-os/shared/directory";
 import { env, exports } from "cloudflare:workers";

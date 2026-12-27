@@ -1,5 +1,6 @@
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
-import { connectErrors, sharedMailboxSchema } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { sharedMailboxSchema } from "@grasp-os/shared/connection-audience";
 import type { Json } from "@grasp-os/shared/json";
 
 import type { Connection } from "../connectors/connections.ts";

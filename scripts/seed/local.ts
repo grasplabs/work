@@ -18,7 +18,7 @@ import { localIdpOrigin } from "../../apps/core/test/sign-in-config.ts";
 
 /**
  * The frontend `vp run dev` serves, which sends `/api` and `/rpc` on to
- * core: the origin sign-in is configured for (scripts/dev.ts). Never read
+ * core: the origin sign-in is configured for (scripts/dev/dev.ts). Never read
  * from the environment, so the seed can't be pointed anywhere else.
  */
 export const origin = "http://localhost:5173";

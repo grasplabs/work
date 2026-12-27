@@ -1,8 +1,5 @@
-import type {
-  ChatAsked,
-  ChatAskItem,
-  ChatMessage,
-} from "@grasp-os/shared/chat";
+import type { ChatMessage } from "@grasp-os/shared/chat";
+import type { ChatAsked, ChatAskItem } from "@grasp-os/shared/chat-asks";
 
 import { formatList } from "../../format.ts";
 

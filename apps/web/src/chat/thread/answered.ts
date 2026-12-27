@@ -1,4 +1,4 @@
-import type { ChatAsked } from "@grasp-os/shared/chat";
+import type { ChatAsked } from "@grasp-os/shared/chat-asks";
 
 import { wordsOfItem } from "../composer/asked-questions-data.ts";
 

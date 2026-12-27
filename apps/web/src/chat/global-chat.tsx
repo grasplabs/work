@@ -1,8 +1,5 @@
-import type {
-  ChatMake,
-  ChatPlanStanding,
-  ChatWaits,
-} from "@grasp-os/shared/chat";
+import type { ChatPlanStanding, ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatMake } from "@grasp-os/shared/chat-plans";
 import type { OfferedModels } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";

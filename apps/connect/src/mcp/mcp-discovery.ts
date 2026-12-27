@@ -1,10 +1,10 @@
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import {
-  connectionCallbackPath,
-  connectionErrors,
   connectorClientMetadataPath,
   connectorTitleSchema,
-} from "@grasp-os/shared/connect";
-import type { ServerCheck } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
+import type { ServerCheck } from "@grasp-os/shared/connectors";
 import { isRecord } from "@grasp-os/shared/json";
 import { isPrivateHost } from "@grasp-os/shared/private-hosts";
 import { parse } from "tldts";
@@ -283,7 +283,7 @@ const challengeOf = (response: Response): Record<string, string> =>
 //   on Cloudflare the platform's egress, which doesn't route a Worker's
 //   subrequests to private, loopback or metadata addresses; on-prem,
 //   connect's own outbound network (its `globalOutbound`), which allows
-//   only `public` (scripts/workerd-connect-networks.ts). This lookup is
+//   only `public` (scripts/workerd/workerd-connect-networks.ts). This lookup is
 //   feedback when a server is added, so a name that leads inside is
 //   refused then rather than failing on every call.
 
@@ -924,7 +924,7 @@ const nameOf = (server: URL, said: readonly unknown[]): string | null => {
 /**
  * Takes work that holds up no answer, for its caller to see to the end: a
  * Worker's `waitUntil`. Given rather than imported, as this module also
- * runs in plain Node (scripts/connector-entry-check.ts).
+ * runs in plain Node (scripts/connectors/connector-entry-check.ts).
  */
 type AfterAnswer = (work: Promise<void>) => void;
 

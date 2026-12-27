@@ -1,19 +1,19 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import {
-  chatFileMaxBytes,
-  chatFilesPerQuestionMax,
-  chatFileTypeOf,
-  chatPictureMaxBytes,
-  seedTitleOf,
-  withoutFileReferences,
-} from "@grasp-os/shared/chat";
+import { seedTitleOf } from "@grasp-os/shared/chat";
 import type {
-  ChatMake,
   ChatMessage,
   ChatMode,
   ChatPlanStanding,
   ChatStart,
 } from "@grasp-os/shared/chat";
+import {
+  chatFileMaxBytes,
+  chatFilesPerQuestionMax,
+  chatFileTypeOf,
+  chatPictureMaxBytes,
+  withoutFileReferences,
+} from "@grasp-os/shared/chat-files";
+import type { ChatMake } from "@grasp-os/shared/chat-plans";
 import type {
   ChatQuestionCredential,
   ModelEffort,

@@ -1,19 +1,19 @@
 import { deploymentConfig } from "@grasp-os/shared/config";
+import { connectErrors } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import {
-  connectErrors,
   connectionCallbackPath,
-  connectionErrors,
-  connectorClientMetadataPath,
   isInstallState,
   releaseNameSchema,
   returnPathMaxLength,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 import type {
-  ConnectionPerson,
   ConsentAsked,
   FlowFinished,
   InstallReturn,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import { connectorClientMetadataPath } from "@grasp-os/shared/connectors";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import { authErrors } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";

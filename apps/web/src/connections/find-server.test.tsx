@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { connectionErrors } from "@grasp-os/shared/connect";
-import type { ServerSearch } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import type { ServerSearch } from "@grasp-os/shared/connectors";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {

@@ -1,4 +1,4 @@
-import type { ListedConnection } from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { noHomePreferences } from "@grasp-os/shared/home-preferences";
 import type { HomeBriefEntry } from "@grasp-os/shared/home-preferences";

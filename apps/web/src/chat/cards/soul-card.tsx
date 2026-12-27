@@ -1,4 +1,5 @@
-import type { ChatMessage, ChatSoul } from "@grasp-os/shared/chat";
+import type { ChatMessage } from "@grasp-os/shared/chat";
+import type { ChatSoul } from "@grasp-os/shared/chat-plans";
 import type { SoulMade } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";

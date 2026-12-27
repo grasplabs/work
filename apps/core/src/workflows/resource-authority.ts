@@ -158,7 +158,7 @@ export interface CallingRun {
   readonly paused?: boolean;
   /**
    * For a run an App's test started (fixture-runs.ts): it calls nothing
-   * real. Its host answers its model and store calls from its test
+   * real. Its host answers its model calls from its test
    * (fixture-calls.ts), and `makeCall` refuses every call of it.
    */
   readonly fixture?: true;

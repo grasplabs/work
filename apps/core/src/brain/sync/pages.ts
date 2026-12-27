@@ -1,7 +1,7 @@
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import { connectorEventsTakeMax } from "@grasp-os/shared/connect";
-import type { OutboxedConnectorEvent } from "@grasp-os/shared/connect";
+import { connectorEventsTakeMax } from "@grasp-os/shared/connector-events";
+import type { OutboxedConnectorEvent } from "@grasp-os/shared/connector-events";
 import { errorName, log } from "@grasp-os/shared/log";
 import {
   readerProofMaxAgeMs,

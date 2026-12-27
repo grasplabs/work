@@ -1,7 +1,7 @@
 import { connectorManifestSchema } from "@grasp-os/runtime/connector";
 import { calendarInputHash } from "@grasp-os/shared/capability";
 import type { CapabilityScope } from "@grasp-os/shared/capability";
-import type { CompanyToolClass } from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";

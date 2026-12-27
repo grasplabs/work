@@ -1,11 +1,11 @@
-import { definitionToolNames } from "@grasp-os/shared/chat";
+import type { ChatReading } from "@grasp-os/shared/chat";
+import type { ChatAsked } from "@grasp-os/shared/chat-asks";
+import { definitionToolNames } from "@grasp-os/shared/chat-tools";
 import type {
-  ChatAsked,
-  ChatReading,
   ChatToolCall,
   ChatToolEvent,
   DedicatedToolName,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-tools";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 

@@ -1,4 +1,5 @@
-import type { ChatToolEvent, ChatUpdate } from "@grasp-os/shared/chat";
+import type { ChatUpdate } from "@grasp-os/shared/chat";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";

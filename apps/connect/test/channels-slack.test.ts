@@ -12,7 +12,7 @@ import {
   channelAnswer,
   channelCredentialPlaceholder,
   channelHeader,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/channel-requests";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 

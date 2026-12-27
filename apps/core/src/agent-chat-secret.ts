@@ -4,9 +4,10 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import {
   chatSecretInputSchema,
   chatSecretRequestSchema,
-} from "@grasp-os/shared/chat";
-import type { ChatSecretInput } from "@grasp-os/shared/chat";
-import { canConnect, connectionErrors } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/chat-asks";
+import type { ChatSecretInput } from "@grasp-os/shared/chat-asks";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
 import { z } from "zod";
 
 import type { AgentScope } from "./agent-scope.ts";

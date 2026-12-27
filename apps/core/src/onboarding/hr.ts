@@ -1,5 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import { connectionErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import {
   hrCredentialsSchema,
   hrErrors,

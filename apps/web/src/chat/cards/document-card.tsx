@@ -1,4 +1,5 @@
-import type { ChatDocumentWritten, ChatMessage } from "@grasp-os/shared/chat";
+import type { ChatMessage } from "@grasp-os/shared/chat";
+import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,

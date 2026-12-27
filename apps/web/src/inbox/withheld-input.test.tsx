@@ -1,10 +1,10 @@
-// @vitest-environment happy-dom
-import type { UnknownOutcome } from "@grasp-os/shared/connect";
 import {
   connectionIdSchema,
   runIdSchema,
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
+// @vitest-environment happy-dom
+import type { UnknownOutcome } from "@grasp-os/shared/unknown-outcomes";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { at } from "../home/home-fixtures.ts";

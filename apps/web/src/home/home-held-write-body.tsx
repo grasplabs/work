@@ -1,4 +1,4 @@
-import { visitedHosts } from "@grasp-os/shared/connect";
+import { visitedHosts } from "@grasp-os/shared/held-actions";
 import { isRecord } from "@grasp-os/shared/json";
 import type { HeldWriteItem } from "@grasp-os/shared/waiting";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";

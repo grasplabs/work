@@ -1,6 +1,6 @@
 import { auditProvenanceMaxItems } from "@grasp-os/shared/audit";
-import { chatToolEventsKept } from "@grasp-os/shared/chat";
-import type { ChatToolEvent } from "@grasp-os/shared/chat";
+import { chatToolEventsKept } from "@grasp-os/shared/chat-tools";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";

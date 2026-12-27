@@ -15,7 +15,10 @@
  */
 import { describe, expect, it } from "vite-plus/test";
 
-import { filePart, partOf } from "../../../scripts/test-file-parts.ts";
+import {
+  filePart,
+  partOf,
+} from "../../../scripts/test-runs/test-file-parts.ts";
 import { stephenCasesOn } from "./fixtures/stephen-cases.ts";
 import type { StephenCase } from "./fixtures/stephen-cases.ts";
 import { crmTools, stephenClock } from "./fixtures/stephen-world.ts";
@@ -56,7 +59,7 @@ export interface StephenPart {
 
 /**
  * The part of a suite's cases the file `file` (a path or URL) runs, from
- * its own name (scripts/test-file-parts.ts):
+ * its own name (scripts/test-runs/test-file-parts.ts):
  * `stephen-eval-<part>-of-<parts>.test.ts` for Microsoft 365's,
  * `stephen-eval-google-<part>-of-<parts>.test.ts` for Google Workspace's;
  * that part of the suite's cases, in its order. Throws on a name of no

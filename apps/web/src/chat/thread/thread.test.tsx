@@ -3,14 +3,14 @@ import { setImmediate } from "node:timers/promises";
 
 import type { ThinkingGround } from "@grasp-os/shared/brain";
 import type {
-  ChatFile,
   ChatMessage,
   ChatPartial,
   ChatQueued,
   ChatReading,
-  ChatToolEvent,
 } from "@grasp-os/shared/chat";
-import { chatFilePath } from "@grasp-os/shared/chat";
+import type { ChatFile } from "@grasp-os/shared/chat-files";
+import { chatFilePath } from "@grasp-os/shared/chat-files";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import type { ModelWait } from "@grasp-os/shared/models";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";

@@ -11,9 +11,8 @@ import {
 import { agentErrors } from "@grasp-os/shared/agent";
 import {
   chatFilesPerQuestionMax,
-  stripIgnorables,
   withoutFileReferences,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-files";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { expectedMessageOf } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -29,6 +28,7 @@ import {
 } from "@grasp-os/shared/pasted-mail";
 import { teammateErrors, teammateInputs } from "@grasp-os/shared/teammates";
 import type { Card, Key } from "@grasp-os/shared/teammates";
+import { stripIgnorables } from "@grasp-os/shared/visible-text";
 import { z } from "zod";
 
 import { defineCapability } from "./agent-capabilities.ts";

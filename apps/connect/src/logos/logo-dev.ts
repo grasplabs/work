@@ -1,5 +1,5 @@
 import { retryAfterOf } from "@grasp-os/runtime/connector";
-import type { CatalogLogo } from "@grasp-os/shared/connect";
+import type { CatalogLogo } from "@grasp-os/shared/connector-catalog";
 import { readAtMost } from "@grasp-os/shared/http";
 import { z } from "zod";
 

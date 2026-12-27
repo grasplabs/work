@@ -7,8 +7,6 @@ import type {
 } from "@grasp-os/shared/app-review";
 import type { App } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
-import { readOnlyRevision } from "@grasp-os/shared/chat";
-import type { PreviewBundle } from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
@@ -18,6 +16,8 @@ import {
   previewStartSchema,
 } from "@grasp-os/shared/pages";
 import type { PageFrameOpen, PreviewStart } from "@grasp-os/shared/pages";
+import { readOnlyRevision } from "@grasp-os/shared/previews";
+import type { PreviewBundle } from "@grasp-os/shared/previews";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";

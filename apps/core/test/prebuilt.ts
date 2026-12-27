@@ -66,7 +66,7 @@ export const prebuiltInputs = [
   "patches",
   "tsconfig.base.json",
   "tsconfig.json",
-  "scripts/build-core-test-prebuilt.ts",
+  "scripts/test-runs/build-core-test-prebuilt.ts",
   ":(exclude,glob)**/*.test.ts",
   ":(exclude,glob)**/*.test.tsx",
   ":(exclude,glob)packages/*/test/**",

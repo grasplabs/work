@@ -1,8 +1,6 @@
-import {
-  companyToolClasses,
-  defaultToolClassAudiences,
-} from "@grasp-os/shared/connect";
-import type { CompanyToolClass } from "@grasp-os/shared/connect";
+import { companyToolClasses } from "@grasp-os/shared/company-tool-classes";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import { defaultToolClassAudiences } from "@grasp-os/shared/tool-classes";
 
 import { appRecords } from "../connectors/bundled-connectors.ts";
 import type { AppRecord } from "../connectors/bundled-connectors.ts";

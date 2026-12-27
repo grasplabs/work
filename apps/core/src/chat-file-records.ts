@@ -1,10 +1,10 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import { chatFilesMax, isChatPictureType } from "@grasp-os/shared/chat";
+import { chatFilesMax, isChatPictureType } from "@grasp-os/shared/chat-files";
 import type {
   ChatFile,
   ChatFileType,
   ChatPictureType,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-files";
 import { and, asc, count, eq, gt, gte, isNull, lt, or } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 

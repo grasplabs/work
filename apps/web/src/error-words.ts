@@ -4,12 +4,10 @@ import {
   chatFilesPerQuestionMax,
   chatPictureMaxBytes,
   chatPictureMaxPixels,
-} from "@grasp-os/shared/chat";
-import {
-  connectorExistsSchema,
-  urlConnectorIdSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/chat-files";
+import { connectorExistsSchema } from "@grasp-os/shared/connections-api";
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
+import { urlConnectorIdSchema } from "@grasp-os/shared/connectors";
 import {
   errorCodeOf,
   internalErrors,

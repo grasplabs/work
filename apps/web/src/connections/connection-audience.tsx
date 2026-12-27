@@ -1,9 +1,9 @@
 import type {
   ConnectionAudience,
   ConnectionAudienceSetting,
-  ListedConnection,
-} from "@grasp-os/shared/connect";
-import { connectionErrors } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connection-audience";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,

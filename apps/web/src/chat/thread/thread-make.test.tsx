@@ -1,11 +1,7 @@
 // @vitest-environment happy-dom
-import type {
-  ChatBuild,
-  ChatMessage,
-  ChatPlanned,
-  ChatSummary,
-  ChatToolEvent,
-} from "@grasp-os/shared/chat";
+import type { ChatMessage, ChatSummary } from "@grasp-os/shared/chat";
+import type { ChatBuild, ChatPlanned } from "@grasp-os/shared/chat-plans";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import type { ChatQuestionCredential } from "@grasp-os/shared/models";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";

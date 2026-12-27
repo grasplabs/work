@@ -4,7 +4,7 @@ import type {
   CapabilityDecision,
   HeldBinding,
 } from "@grasp-os/shared/capability";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { codeSubjectId } from "@grasp-os/shared/permissions";
 import type { CodeSubject, WorkContext } from "@grasp-os/shared/permissions";

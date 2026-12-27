@@ -1,4 +1,4 @@
-import type { OutboxedConnectorEvent } from "@grasp-os/shared/connect";
+import type { OutboxedConnectorEvent } from "@grasp-os/shared/connector-events";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import {

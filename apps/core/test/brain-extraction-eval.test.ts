@@ -32,7 +32,7 @@ import { testModel } from "./model-provider.ts";
 // the harness or the store, not a model: the run's units, the plants
 // reaching the checker, the reads of each team, the newer versions ending
 // what they replace and the second sources contesting. The paid run with
-// a real model is scripts/brain-eval-extraction.ts.
+// a real model is scripts/evals/brain-eval-extraction.ts.
 
 /** A share of all: `count` of `count`. */
 const all = (count: number) => ({ count, of: count });

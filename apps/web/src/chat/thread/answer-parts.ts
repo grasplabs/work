@@ -1,9 +1,5 @@
-import type {
-  ChatMessage,
-  ChatPartial,
-  ChatToolCall,
-  ChatToolEvent,
-} from "@grasp-os/shared/chat";
+import type { ChatMessage, ChatPartial } from "@grasp-os/shared/chat";
+import type { ChatToolCall, ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import type { ChatId } from "@grasp-os/shared/ids";
 
 import type { StepStatus } from "../chat-states.ts";

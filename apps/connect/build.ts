@@ -71,11 +71,11 @@ import {
   fixturesSchema,
 } from "@grasp-os/runtime/connector/fixtures";
 import type { Fixtures } from "@grasp-os/runtime/connector/fixtures";
+import { ownEventTypes } from "@grasp-os/shared/connector-events";
 import {
   clientConnectorIdSchema,
-  ownEventTypes,
   urlConnectorIdSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import { canonicalText } from "@grasp-os/shared/json";
 import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { isolateBase } from "@grasp-os/shared/runtime";
@@ -144,7 +144,7 @@ export const connectorEntries = (directory = packages): string[] => {
 
 /**
  * The spec a connector declares, from the file beside its entry
- * (`openapi.yaml` or `openapi.json`, as scripts/connector-openapi.ts writes
+ * (`openapi.yaml` or `openapi.json`, as scripts/connectors/connector-openapi.ts writes
  * it), which must be the text its tools were generated from.
  */
 const specBeside = async (
@@ -170,7 +170,7 @@ const specBeside = async (
 
 /**
  * The vendor's operation names for a connector's routes, from the file
- * beside its entry (`operations.json`), as scripts/connector-operations.ts
+ * beside its entry (`operations.json`), as scripts/connectors/connector-operations.ts
  * derives it from the vendor's documents at `sources`, if it has one.
  */
 const operationNamesBeside = (entry: string): OperationNames | undefined => {

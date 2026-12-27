@@ -1,22 +1,25 @@
 // @vitest-environment happy-dom
 
 import { agentErrors } from "@grasp-os/shared/agent";
-import { chatFilesPerQuestionMax, chatListPage } from "@grasp-os/shared/chat";
+import { chatListPage } from "@grasp-os/shared/chat";
 import type {
-  ChatAsked,
-  ChatBuild,
-  ChatHeldStep,
   ChatQuestion,
   ChatSummary,
   ChatListUpdate,
   ChatMessage,
-  ChatPlanApproval,
-  ChatPlanned,
   ChatQueued,
   ChatStop,
   ChatUpdate,
   ChatWaits,
 } from "@grasp-os/shared/chat";
+import type { ChatAsked } from "@grasp-os/shared/chat-asks";
+import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat-files";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
+import type {
+  ChatBuild,
+  ChatPlanApproval,
+  ChatPlanned,
+} from "@grasp-os/shared/chat-plans";
 import {
   authErrors,
   internalErrors,

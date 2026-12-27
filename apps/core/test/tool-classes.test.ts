@@ -1,7 +1,5 @@
-import {
-  connectErrors,
-  defaultToolClassAudiences,
-} from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { defaultToolClassAudiences } from "@grasp-os/shared/tool-classes";
 import { env } from "cloudflare:workers";
 import {
   beforeEach,

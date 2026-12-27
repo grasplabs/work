@@ -1,20 +1,20 @@
+import { connectErrors } from "@grasp-os/shared/connect";
+import { isExpectedError } from "@grasp-os/shared/errors";
+import { errorFields, log } from "@grasp-os/shared/log";
+import { permissionErrors } from "@grasp-os/shared/permissions";
+import type { Identity } from "@grasp-os/shared/rpc";
 import {
-  connectErrors,
   resolutionChoiceSchema,
   unknownOutcomeCursorSchema,
   unknownOutcomeKeySchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/unknown-outcomes";
 import type {
   ResolutionChoice,
   UnknownOutcome,
   UnknownOutcomeCursor,
   UnknownOutcomeKey,
   UnknownOutcomesApi,
-} from "@grasp-os/shared/connect";
-import { isExpectedError } from "@grasp-os/shared/errors";
-import { errorFields, log } from "@grasp-os/shared/log";
-import { permissionErrors } from "@grasp-os/shared/permissions";
-import type { Identity } from "@grasp-os/shared/rpc";
+} from "@grasp-os/shared/unknown-outcomes";
 import { z } from "zod";
 
 import { personOf } from "./connection-person.ts";

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vite-plus/test";
 
-import { stripIgnorables } from "../src/chat.ts";
 import { teammateInputs, teammateText } from "../src/teammates.ts";
+import { stripIgnorables } from "../src/visible-text.ts";
 import { tagged } from "./tagged-text.ts";
 
 describe("Teammate text", () => {

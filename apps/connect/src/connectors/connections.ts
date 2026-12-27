@@ -1,14 +1,14 @@
 import { isPaid } from "@grasp-os/runtime/connector";
+import { connectErrors } from "@grasp-os/shared/connect";
 import {
-  connectErrors,
   connectionAccessMax,
   connectionOwnersSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 import type {
   ConnectionAccess,
   ConnectionOwner,
   PersonalAccount,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import { sourceReaderProviders } from "@grasp-os/shared/source-readers";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";

@@ -5,7 +5,7 @@ import type {
   ConnectorContract,
   ConnectorContractAction,
   OfferedAction,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-contracts";
 import { isRecord } from "@grasp-os/shared/json";
 import { requireBuilder, roleErrors } from "@grasp-os/shared/roles";
 import {

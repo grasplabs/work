@@ -1,4 +1,4 @@
-import type { CatalogLogo } from "@grasp-os/shared/connect";
+import type { CatalogLogo } from "@grasp-os/shared/connector-catalog";
 
 /** An image as it was found, or that there was none, and how long that holds. */
 export interface FoundImage {

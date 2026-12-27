@@ -1,4 +1,5 @@
-import type { ChatBuilt, ChatPartial } from "@grasp-os/shared/chat";
+import type { ChatPartial } from "@grasp-os/shared/chat";
+import type { ChatBuilt } from "@grasp-os/shared/chat-plans";
 import { Button } from "@grasp-os/ui/components/button";
 import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import {

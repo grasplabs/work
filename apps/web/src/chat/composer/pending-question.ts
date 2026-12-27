@@ -1,11 +1,12 @@
-import { chatMakeSchema, chatStartSchema } from "@grasp-os/shared/chat";
+import { chatStartSchema } from "@grasp-os/shared/chat";
 import type {
-  ChatMake,
   ChatMessage,
   ChatQuestion,
   ChatQueued,
   ChatStart,
 } from "@grasp-os/shared/chat";
+import { chatMakeSchema } from "@grasp-os/shared/chat-plans";
+import type { ChatMake } from "@grasp-os/shared/chat-plans";
 import { chatQuestionCredentials, modelEfforts } from "@grasp-os/shared/models";
 import { chatAboutSchema, chatSubjectSchema } from "@grasp-os/shared/subject";
 import { useSyncExternalStore } from "react";

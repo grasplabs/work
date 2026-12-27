@@ -1,10 +1,10 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import {
-  connectionErrors,
   revocationsByHandSchema,
   revocationsListed,
-} from "@grasp-os/shared/connect";
-import type { RevocationByHand } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
+import type { RevocationByHand } from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";

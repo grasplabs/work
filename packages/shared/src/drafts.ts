@@ -1,7 +1,7 @@
 import type { AppVersion, FileChanges, FileDiff } from "./apps.ts";
-import type { PreviewBuilt } from "./chat.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { SubscriptionApi } from "./pages.ts";
+import type { PreviewBuilt } from "./previews.ts";
 import type { Subject } from "./subject.ts";
 import type { WorkflowResourceVersion } from "./workflow-resources.ts";
 

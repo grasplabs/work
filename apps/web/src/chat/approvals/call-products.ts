@@ -1,4 +1,4 @@
-import type { ActionShows } from "@grasp-os/shared/connect";
+import type { ActionShows } from "@grasp-os/shared/held-actions";
 
 import type { Brand } from "../../connections/brands.ts";
 
