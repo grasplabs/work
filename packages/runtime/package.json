@@ -5,8 +5,8 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": [
-    "./src/app/hardening.ts",
-    "./src/app/preview-refresh.ts"
+    "./src/app/isolate/hardening.ts",
+    "./src/app/page/preview-refresh.ts"
   ],
   "imports": {
     "#oxc-parse": {

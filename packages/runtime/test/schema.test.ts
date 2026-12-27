@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { defineSchema } from "../src/app/define-schema.ts";
-import { defineTable } from "../src/app/define-table.ts";
 import { managedFields } from "../src/app/host.ts";
-import type { IndexDefinition } from "../src/app/schema-types.ts";
+import { defineSchema } from "../src/app/schema/define-schema.ts";
+import { defineTable } from "../src/app/schema/define-table.ts";
+import type { IndexDefinition } from "../src/app/schema/schema-types.ts";
 import { schemaLimits } from "../src/common/schema-limits.ts";
 import { v } from "../src/common/values.ts";
 

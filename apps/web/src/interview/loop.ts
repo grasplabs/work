@@ -1,8 +1,3 @@
-import {
-  checkInMinutes,
-  checkInNote,
-} from "@grasp-os/shared/interview-check-in";
-import type { CheckInPart } from "@grasp-os/shared/interview-check-in";
 import { interviewLimits } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { FactTag, VoiceTag } from "@grasp-os/shared/interview-turn";
@@ -13,6 +8,8 @@ import { wait } from "../core.ts";
 import { readingSeconds } from "../onboarding/setup.ts";
 import { inLab, isRefused } from "./api.ts";
 import type { Refused } from "./api.ts";
+import { checkInMinutes, checkInNote } from "./check-in.ts";
+import type { CheckInPart } from "./check-in.ts";
 import { secondsLeft } from "./countdown.tsx";
 import { openEar } from "./ear.ts";
 import type { Ear } from "./ear.ts";
@@ -862,10 +859,9 @@ const mayCheckIn = (): boolean => {
 
 /**
  * Tells him where the interview stands against his checklist, in the conversation, as context: the
- * minutes used, the areas of their work written down so far and what is still open from the part
- * he is in (@grasp-os/shared/interview-check-in). A few lines in the conversation already open, no
- * request of its own: he finished one area up close and forgot the others they named (the owner's
- * test, 2026-12-05).
+ * minutes used, the areas of their work written down so far and what is still open from the part he
+ * is in (check-in.ts). A few lines in the conversation already open, no request of its own: he
+ * finished one area up close and forgot the others they named (the owner's test, 2026-12-05).
  */
 const tellCheckIn = (): void => {
   const { now, minutes } = usedNow();

@@ -36,7 +36,7 @@ import { gathered } from "./gathered.ts";
 // the person's words, where the page's address is, its theme, its
 // heartbeat while the frame's own call waits), never its App's data.
 // Its calls, live queries, streams, files and problems go to its App's own
-// address (runtime/src/app/frame-link.ts). Everything the frame sends is
+// address (runtime/src/app/page/frame-link.ts). Everything the frame sends is
 // untrusted.
 //
 // The frame's traffic is bounded: each message in size and nodes

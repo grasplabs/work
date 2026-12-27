@@ -432,7 +432,7 @@ describe("applying a client's settings", () => {
     const client = await live(before);
     // As the admin reads it: through core's health, which names each version.
     const health = {
-      dispatcher: env.DISPATCHER,
+      dispatcher: env.CLIENT_DISPATCHER,
       secrets: await deploySecrets(env),
     };
     const synced = await driftOf(db, client.clientId, health);

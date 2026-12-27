@@ -72,7 +72,7 @@ describe("a Worker's config as it deploys", () => {
     const { asked, lookups } = account(["KEY"]);
     const config = `{
   "secrets_store_secrets": [{ "binding": "KEY", "store_id": "account-secrets-store", "secret_name": "KEY" }],
-  "kv_namespaces": [{ "binding": "HOSTS", "id": "router-hosts-namespace" }],
+  "kv_namespaces": [{ "binding": "ROUTER_HOSTS", "id": "router-hosts-namespace" }],
 }`;
 
     expect({

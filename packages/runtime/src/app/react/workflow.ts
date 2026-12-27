@@ -1,19 +1,19 @@
 import { useInsertionEffect, useState, useSyncExternalStore } from "react";
 
-import { clientInternals } from "../client-core.ts";
-import { WorkflowCalls } from "../workflow-calls.ts";
-import { readWorkflowReference } from "../workflow-reference-read.ts";
+import { clientInternals } from "../client/client-core.ts";
 import type {
   AnyWorkflowReference,
   WorkflowEventsOf,
   WorkflowArgsOf,
   WorkflowReturnOf,
   WorkflowWaitOf,
-} from "../workflow-references.ts";
-import { workflowView } from "../workflow-view.ts";
-import type { WorkflowView } from "../workflow-view.ts";
+} from "../workflows/workflow-references.ts";
 import { useClient } from "./provider.ts";
 import { useQuery } from "./queries.ts";
+import { WorkflowCalls } from "./workflow-calls.ts";
+import { readWorkflowReference } from "./workflow-reference-read.ts";
+import { workflowView } from "./workflow-view.ts";
+import type { WorkflowView } from "./workflow-view.ts";
 
 /** The view `useWorkflow` answers for `Reference`. */
 export type WorkflowViewOf<Reference> = WorkflowView<

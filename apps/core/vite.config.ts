@@ -302,7 +302,7 @@ export const coreProject = (
         // Tests run fully local, including in CI without Cloudflare credentials.
         miniflare: {
           // The embed package's test model's files as bytes, for the
-          // Brain's permission harness (test/brain-surfaces.ts).
+          // Brain's permission harness (test/brain-surfaces/).
           modulesRules: [
             ...oxcParseTestConfig.modulesRules,
             { type: "Data", include: ["**/*.bin"] },

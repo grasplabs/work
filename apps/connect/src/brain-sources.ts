@@ -72,7 +72,6 @@ import {
   keyOf,
   laneOf,
   sourceAtSql,
-  sourceOfEventSql,
 } from "./event-sources.ts";
 
 // The Brain's sources (event-sources.ts says where they stand in the
@@ -515,7 +514,7 @@ export const syncBrainDelta = async (
       AND ${connectionTokens.pausedUntil} > ${now})`;
   const noPendingPage = sql`NOT EXISTS (SELECT 1 FROM ${connectorEvents}
     WHERE ${connectorEvents.triggeredAt} IS NULL
-      AND ${sourceOfEventSql} = ${eventSources.id})`;
+      AND ${connectorEvents.sourceId} = ${eventSources.id})`;
 
   // Wake every healthy source that isn't due yet, however soon it would be:
   // never one rate-limited (`limited_since`), failing (`failures > 0`),
@@ -589,7 +588,7 @@ export const syncBrainDelta = async (
       }
       try {
         // oxlint-disable-next-line no-await-in-loop -- bounded delta pass, one source at a time
-        const kept = await readSyncSource(
+        const read = await readSyncSource(
           env,
           listened,
           source,
@@ -597,11 +596,11 @@ export const syncBrainDelta = async (
           budget,
           refusals
         );
-        if (kept === null) {
+        if (read === null) {
           break;
         }
         polled += 1;
-        room -= kept;
+        room -= read.kept;
       } catch (error) {
         log.warn("events.delta_source_failed", {
           type: source.type,
@@ -630,7 +629,7 @@ export const syncBrainDelta = async (
         isNull(connectorEvents.triggeredAt),
         laneOf("brain"),
         sql`EXISTS (SELECT 1 FROM ${eventSources}
-          WHERE ${eventSources.id} = ${sourceOfEventSql}
+          WHERE ${eventSources.id} = ${connectorEvents.sourceId}
             AND ${among(eventSources.type, syncTypes)}
             AND ${brainMayRead(sourceAtSql)})`
       )
