@@ -13,12 +13,12 @@ import { AppManagement, AppSettings } from "../apps/app-settings.tsx";
 import { settingsSectionOf } from "../apps/settings-sections.ts";
 import type { AppSettingsSection } from "../apps/settings-sections.ts";
 import { useChatPage } from "../chat/global-chat.tsx";
+import { loadFromCore } from "../core/load-from-core.tsx";
 import { BackPill } from "../frame/back-pill.tsx";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { BackRow } from "../frame/calm-page.tsx";
 import { crumbLink } from "../frame/crumb.tsx";
 import { PageLoading, PageNotLoaded } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 
 // An App's settings (apps/app-settings.tsx), for everyone who opens the
 // App, each section as they may see it, from "…" on the App's bar; its

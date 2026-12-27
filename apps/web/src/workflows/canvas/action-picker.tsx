@@ -52,9 +52,9 @@ import type { ReactElement } from "react";
 import { flushSync } from "react-dom";
 
 import { integrationKey } from "../../connections/integrations.ts";
-import { ErrorText } from "../../error-text.tsx";
-import { failureText } from "../../error-words.ts";
-import { belowPhone } from "../../use-narrow.ts";
+import { ErrorText } from "../../errors/error-text.tsx";
+import { failureText } from "../../errors/error-words.ts";
+import { belowPhone } from "../../hooks/use-narrow.ts";
 import type { CallableMember } from "../insert-action.ts";
 import type { Soul } from "../souls.ts";
 import type { ActionChoice, FileAction } from "../step-bindings.ts";

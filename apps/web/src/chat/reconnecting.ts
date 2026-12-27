@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
-import { useCoreReach, useKeepAlive } from "../use-core-reach.ts";
-import { useTabShown } from "../use-tab-shown.ts";
+import { useCoreReach, useKeepAlive } from "../core/use-core-reach.ts";
+import { useTabShown } from "../hooks/use-tab-shown.ts";
 
 // Whether the chat says it is reconnecting: one quiet line under the box
 // (composer.tsx) while the tab's connection to core is gone, on the chat's

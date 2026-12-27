@@ -7,7 +7,7 @@ let typedStopped = false;
 /**
  * This page forgot typed text as its session ended: from now on it writes
  * nobody's typed text (chat/drafts.ts, onboarding/kept.ts), whatever it
- * still runs before it loads again (core-connection.ts `end`, `signOut`).
+ * still runs before it loads again (core/core-connection.ts `end`, `signOut`).
  * Never undone: a page whose session ended only loads again.
  */
 export const stopTypedWrites = (): void => {

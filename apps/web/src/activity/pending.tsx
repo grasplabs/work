@@ -16,7 +16,7 @@ import {
   integrationNames,
 } from "../connections/connection-name.ts";
 import { eventNameOf } from "../connections/event-names.ts";
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
 import {
   appName,
   appsById,

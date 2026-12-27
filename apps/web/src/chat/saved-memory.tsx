@@ -10,8 +10,8 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { useCoreAction } from "../core/use-core-action.ts";
 import { formatList } from "../format.ts";
-import { useCoreAction } from "../use-core-action.ts";
 import { ChatNote } from "./note.tsx";
 
 const styles = stylex.create({

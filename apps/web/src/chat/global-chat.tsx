@@ -10,13 +10,13 @@ import { useRouteContext } from "@tanstack/react-router";
 import { createContext, use, useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
+import { loadFromCore, notLoadedText } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { readUnlessFresh, useFrameRead, useKept } from "../frame/frame-read.ts";
 import type { FrameRead } from "../frame/frame-read.ts";
-import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import { useMediaQuery } from "../hooks/use-media-query.ts";
 import { isShortcut } from "../shortcuts.ts";
-import { useCore } from "../use-core.ts";
-import { useMediaQuery } from "../use-media-query.ts";
 import {
   setActiveChat,
   showPage,

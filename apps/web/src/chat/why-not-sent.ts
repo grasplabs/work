@@ -7,9 +7,9 @@ import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-import { CoreDroppedError } from "../core-dropped-error.ts";
-import { CoreTimeoutError } from "../core.ts";
-import { failureText } from "../error-words.ts";
+import { CoreDroppedError } from "../core/core-dropped-error.ts";
+import { CoreTimeoutError } from "../core/core.ts";
+import { failureText } from "../errors/error-words.ts";
 
 /** The refusals whose own words ask for what is done already, or beside them (trying again), said without it. */
 const refusals: ReadonlyMap<string | undefined, MessageDescriptor> = new Map([

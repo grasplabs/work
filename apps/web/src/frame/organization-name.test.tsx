@@ -13,8 +13,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { tabOn } from "../test-core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { tabOn } from "../testing/test-core.ts";
 import {
   organizationRenamed,
   useOrganizationName,

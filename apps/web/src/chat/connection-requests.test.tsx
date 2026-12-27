@@ -24,8 +24,8 @@ import {
 } from "vite-plus/test";
 
 import { useAnswersPause } from "../answer-pause.tsx";
-import { withSessionOn } from "../test-core.ts";
-import { press, settled } from "../test-dom.ts";
+import { withSessionOn } from "../testing/test-core.ts";
+import { press, settled } from "../testing/test-dom.ts";
 import { ConnectionRequests } from "./connection-requests.tsx";
 import { useWaitingForYou } from "./waiting-for-you.tsx";
 

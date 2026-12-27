@@ -8,7 +8,7 @@ import { functionErrors } from "@grasp-os/shared/functions";
 import { modelErrors } from "@grasp-os/shared/models";
 import { describe, expect, it } from "vite-plus/test";
 
-import { CoreTimeoutError } from "../core.ts";
+import { CoreTimeoutError } from "../core/core.ts";
 import { mayPass } from "./may-pass.ts";
 
 describe(mayPass, () => {

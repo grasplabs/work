@@ -25,14 +25,14 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
 import { useAnswersPause } from "../answer-pause.tsx";
-import { failureText } from "../error-words.ts";
-import { useFocusLanding } from "../focus-landing.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { DecisionCard } from "../decisions/decision-card.tsx";
+import { failureText } from "../errors/error-words.ts";
 import { formatSince } from "../format.ts";
 import { PagePanel } from "../frame/page-panel.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import { DecisionCard } from "../inbox/decision-card.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import type { Names } from "./activity-words.ts";
+import { useFocusLanding } from "./focus-landing.ts";
 import { NoRuns } from "./resource-runs.tsx";
 import { RunReadFailed, useRunPerson, useRunTitle } from "./run-detail.tsx";
 import { runStatusLabels, runToneOf } from "./run-status.ts";
@@ -40,7 +40,7 @@ import { OlderRunsLink } from "./runs.tsx";
 
 // A workflow's runs beside its canvas, in the frame's page panel
 // (frame/page-panel.tsx), as the concept has them: what waits on the
-// reader in the one approval shape (inbox/decision-card.tsx), then its
+// reader in the one approval shape (decisions/decision-card.tsx), then its
 // runs, newest first, each opening its own page (run-page.tsx). For its
 // builders, All runs opens Runs and tests, where the draft is tested too.
 // The page's bar holds the menu that shows and hides it (`WorkflowMenu`),

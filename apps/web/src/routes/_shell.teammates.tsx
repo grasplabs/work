@@ -16,16 +16,18 @@ import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
-import { readWithin } from "../core-connection.ts";
-import type { Session } from "../core.ts";
+import { readWithin } from "../core/core-connection.ts";
+import type { Session } from "../core/core.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage, CalmSkeleton } from "../frame/calm-page.tsx";
 import { useFrameRead } from "../frame/frame-read.ts";
 import { usePagePanelShown } from "../frame/page-panel.tsx";
 import { NotFound, PageNotLoaded } from "../frame/page-states.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
-import { waitingFor } from "../inbox/sidebar-inbox.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
+import { waitingFor } from "../home/waiting-feed.tsx";
+import { useNarrow } from "../hooks/use-narrow.ts";
 import { SoulIcon } from "../souls/soul-icon.ts";
 import { Company, MoreSouls } from "../teammates/company.tsx";
 import type { Teams } from "../teammates/company.tsx";
@@ -49,8 +51,6 @@ import {
   writingPace,
 } from "../teammates/sync.ts";
 import type { Person } from "../teammates/whom.ts";
-import { useCore } from "../use-core.ts";
-import { useNarrow } from "../use-narrow.ts";
 
 interface Search {
   /** With `item`, `work` is that one's work. */

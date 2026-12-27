@@ -8,18 +8,18 @@ import * as stylex from "@stylexjs/stylex";
 import { lazy, Suspense, useState } from "react";
 
 import { pendingAsk, untoldOf } from "../chat/asked-questions-data.ts";
-import type { Session } from "../core.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import type { Session } from "../core/core.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { useReadAgain } from "../teammates/sync.ts";
-import { useCore } from "../use-core.ts";
 import { HomeAnswers } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct, DismissibleKind } from "./home-card.tsx";
 import { itemDetails } from "./home-item-details.ts";
 import type { DetailedItem } from "./home-item-details.ts";
 import type { HomeItem } from "./home-items.ts";
-import { layout } from "./home-mail-styles.ts";
+import { layout } from "./tray-styles.ts";
 
 // The body of something to know (a schedule that stopped, a workflow that
 // changed, events that stopped or were dropped, a package's or an App's

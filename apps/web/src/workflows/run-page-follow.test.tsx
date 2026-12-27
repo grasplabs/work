@@ -26,9 +26,9 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { CoreConnection } from "../core-connection.ts";
-import { coreStandIn } from "../test-core.ts";
-import { untilShown } from "../test-dom.ts";
+import { CoreConnection } from "../core/core-connection.ts";
+import { coreStandIn } from "../testing/test-core.ts";
+import { untilShown } from "../testing/test-dom.ts";
 import { RunPage } from "./run-page.tsx";
 
 // A run's page follows its run while it goes on: it reads the run again

@@ -18,9 +18,9 @@ import { useLingui } from "@lingui/react/macro";
 
 import { useAskInChat } from "../chat/global-chat.tsx";
 import { withQuote } from "../chat/quote.ts";
-import { useNarrow } from "../use-narrow.ts";
+import { useNarrow } from "../hooks/use-narrow.ts";
 import type { HomeItem } from "./home-items.ts";
-import { MoreMenu, SnoozeItems } from "./home-mail-actions.tsx";
+import { MoreMenu, SnoozeItems } from "./mail/mail-actions.tsx";
 
 // A card's own tools, as quiet icons at its foot's end, as a mail's are, and
 // on a phone in one menu: Ask in chat, which
@@ -31,7 +31,7 @@ import { MoreMenu, SnoozeItems } from "./home-mail-actions.tsx";
 // to add after their words (`useAskInChat`); Remind me later, which puts
 // it off until a time the person picks, for them alone, and it comes back on its own then; and
 // Mark done, only on what settles nothing (a notice), never on what
-// waits for a decision. A mail has its own (home-mail-actions.tsx).
+// waits for a decision. A mail has its own (home/mail/mail-actions.tsx).
 
 /** The card's tools: ask in chat, remind me later, and mark done. */
 export const CardTools = ({

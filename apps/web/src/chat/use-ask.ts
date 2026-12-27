@@ -25,11 +25,11 @@ import { useLingui } from "@lingui/react/macro";
 import { useRouteContext } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 
-import type { Session } from "../core.ts";
-import { failureText } from "../error-words.ts";
-import { onItsWay } from "../newer-build.ts";
-import { useCoreAction } from "../use-core-action.ts";
-import { useHoldAlive, useHoldHeartbeat } from "../use-core-reach.ts";
+import type { Session } from "../core/core.ts";
+import { onItsWay } from "../core/newer-build.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useHoldAlive, useHoldHeartbeat } from "../core/use-core-reach.ts";
+import { failureText } from "../errors/error-words.ts";
 import { activeChat, setActiveChat, startAfresh } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import { pictureType } from "./chat-files.tsx";
@@ -913,7 +913,7 @@ export const useAsk = (
    * Asks `question`: true once core took it, false when it was not sent.
    * From the box, a question that fails stays in the thread as not sent.
    * Until then the question, its files and why it failed are in this page
-   * alone: no navigation loads the page anew meanwhile (newer-build.ts),
+   * alone: no navigation loads the page anew meanwhile (core/newer-build.ts),
    * that of its chat's page opening as it failed included, which goes
    * client-side as it starts, so that page shows the question. With
    * `planned`, it puts its chat in Plan mode, as a comment on a plan does.

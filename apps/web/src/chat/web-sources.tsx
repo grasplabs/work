@@ -40,8 +40,8 @@ import { createPortal } from "react-dom";
 
 import { logoGround } from "../connections/logo-ground.ts";
 import { formatDate, formatDayMonth } from "../format.ts";
-import { useMediaQuery } from "../use-media-query.ts";
-import { useToday } from "../use-minute.ts";
+import { useMediaQuery } from "../hooks/use-media-query.ts";
+import { useToday } from "../hooks/use-minute.ts";
 import { daysAgo } from "./chat-history.ts";
 import { domainMarkOf } from "./link-mark.tsx";
 import { excerptOf, siteOf, titleOf } from "./web-citations.ts";

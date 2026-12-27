@@ -7,7 +7,7 @@ import { authErrors, internalErrors } from "@grasp-os/shared/errors";
 import { newMessagePortRpcSession, RpcStub, RpcTarget } from "capnweb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { deadline, unlessAborted } from "../core.ts";
+import { deadline, unlessAborted } from "../core/core.ts";
 import { applyListUpdate, applyPage } from "./chat-list.ts";
 import type { ChatList } from "./chat-list.ts";
 import { follow } from "./follow-chat.ts";

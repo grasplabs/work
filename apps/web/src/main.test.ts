@@ -37,7 +37,7 @@ describe("the page's entry", () => {
       expect({
         entry: await replaceable("/src/main.tsx"),
         // A component's own file is, so the check sees what it looks for.
-        component: await replaceable("/src/error-text.tsx"),
+        component: await replaceable("/src/errors/error-text.tsx"),
       }).toStrictEqual({ entry: false, component: true });
     } finally {
       await server.close();

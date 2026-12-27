@@ -25,7 +25,7 @@ import {
   sidebarTriggerFade,
   sidebarTriggerPlace,
 } from "../frame/sidebar-trigger-place.ts";
-import { useMinute } from "../use-minute.ts";
+import { useMinute } from "../hooks/use-minute.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
 import { useChatList } from "./chat-list.ts";
 import { Composer } from "./composer.tsx";

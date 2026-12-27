@@ -17,8 +17,8 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { person } from "../home/home-fixtures.ts";
-import { tabOn } from "../test-core.ts";
+import { person } from "../home/test-fixtures.ts";
+import { tabOn } from "../testing/test-core.ts";
 import type { ThreadSoul } from "./soul-line.tsx";
 import { ChatThread } from "./thread.tsx";
 

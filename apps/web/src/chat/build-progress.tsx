@@ -16,10 +16,10 @@ import { useEffect, useState } from "react";
 
 import { markMade } from "../apps/made-tip.ts";
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { formatList } from "../format.ts";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { setActiveChat, useShownSlot } from "./active-chat.ts";
 import { slotOf } from "./chat-subject.ts";
 import { PlanCard } from "./plan-card.tsx";

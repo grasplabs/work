@@ -3,13 +3,13 @@ import type { ModelErrorCode } from "@grasp-os/shared/models";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-import type { Reader } from "../error-words.ts";
-import { codeText } from "../error-words.ts";
+import type { Reader } from "../errors/error-words.ts";
+import { codeText } from "../errors/error-words.ts";
 
 // Why an answer failed, in people's words (grasplabs/prototype
 // `components/chat/chat-thread.tsx`): core sends the model gateway's error
 // code, never its message or a provider's, and the page says it in the
-// words the error lookup has for that code (error-words.ts). A code with
+// words the error lookup has for that code (errors/error-words.ts). A code with
 // no words there says what `model.failed` says; an answer in the chat that
 // one ended reads as cut off (`endsCutOff`).
 

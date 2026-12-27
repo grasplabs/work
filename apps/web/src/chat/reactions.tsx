@@ -27,7 +27,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { Ref } from "react";
 
-import { useCore } from "../use-core.ts";
+import { useCore } from "../core/use-core.ts";
 import { rated } from "./chat-watch.ts";
 
 // The person's reaction to an answer: any one emoji, kept as the answer's

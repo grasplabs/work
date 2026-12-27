@@ -7,7 +7,7 @@ import type {
 } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import { hasNotLoaded } from "./load-from-core.tsx";
+import { hasNotLoaded } from "./core/load-from-core.tsx";
 
 // How the app's router goes from page to page (app-routes.tsx), with
 // TanStack Router's own options.

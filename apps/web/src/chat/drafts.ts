@@ -18,7 +18,7 @@ import type { PendingFile } from "./pending-question.ts";
 // question carries them (`useDraftFiles`). Every box showing a
 // chat reads the same draft (the chat's page and its dock alike).
 // Signing out forgets them all; a session that ran out keeps them for its
-// person alone, whose next sign-in finds them (core-connection.ts).
+// person alone, whose next sign-in finds them (core/core-connection.ts).
 
 /** A chat's unsent words, and what they mention (`@`). */
 export interface Draft {

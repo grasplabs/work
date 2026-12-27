@@ -14,10 +14,10 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import type { Target } from "../inbox/target-link.tsx";
-import { TargetLink } from "../inbox/target-link.tsx";
 import type { CardAct } from "./home-card.tsx";
-import { layout } from "./home-mail-styles.ts";
+import type { Target } from "./target-link.tsx";
+import { TargetLink } from "./target-link.tsx";
+import { layout } from "./tray-styles.ts";
 
 // A card's foot, in one row: its answers, its next step first (a press that
 // goes to core, one asked once more where it can't be taken back, or the way

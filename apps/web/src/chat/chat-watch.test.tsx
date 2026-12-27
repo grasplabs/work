@@ -20,8 +20,8 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { CoreTimeoutError, timeoutMs } from "../core.ts";
-import { settled } from "../test-dom.ts";
+import { CoreTimeoutError, timeoutMs } from "../core/core.ts";
+import { settled } from "../testing/test-dom.ts";
 import { starting, startTried } from "./chat-starts.ts";
 import { isLive, readOlder, readWhole, useFollowedChat } from "./chat-watch.ts";
 import type { ChatView } from "./follow-chat.ts";

@@ -3,7 +3,7 @@ import { appPictureMaxBytes } from "@grasp-os/shared/apps";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { pageSandbox } from "@grasp-os/shared/pages";
 
-import { unlessAborted, wait } from "../core.ts";
+import { unlessAborted, wait } from "../core/core.ts";
 import { startFrame } from "./frame-start.ts";
 import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";

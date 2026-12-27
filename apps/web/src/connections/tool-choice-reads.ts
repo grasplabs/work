@@ -4,10 +4,10 @@ import type {
 } from "@grasp-os/shared/connect";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { changeInTurn, inTurn } from "./tool-choice-turns.ts";
 
 // What core answers of connections' tools and their choices, read once for

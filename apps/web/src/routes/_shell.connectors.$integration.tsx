@@ -43,14 +43,14 @@ import {
   usePageChoices,
   useReadsAllowed,
 } from "../connections/tool-choice-reads.ts";
+import { loadFromCore, useAnswered } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { IntegrationsIcon } from "../frame/integrations-icon.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { NotFound, PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import { loadFromCore, useAnswered } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useTabShown } from "../use-tab-shown.ts";
+import { useTabShown } from "../hooks/use-tab-shown.ts";
 
 // One integration, on its app page (connections/app-page.tsx), in one
 // column and two views. Its overview: its head, what to ask of it, the

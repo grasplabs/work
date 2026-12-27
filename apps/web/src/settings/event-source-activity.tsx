@@ -35,9 +35,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { ErrorText } from "../error-text.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatDateTime } from "../format.ts";
-import { useCoreAction } from "../use-core-action.ts";
 
 // What a source received, in its inspector in Workflows › Webhooks
 // (core's workflows/source-deliveries.ts): when its last event came and

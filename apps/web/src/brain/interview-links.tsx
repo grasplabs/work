@@ -44,12 +44,15 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
 import { copyText } from "../copy.ts";
-import { changeFailureText, CoreDroppedError } from "../core-dropped-error.ts";
+import {
+  changeFailureText,
+  CoreDroppedError,
+} from "../core/core-dropped-error.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
 import { downloadCsv } from "../csv.ts";
 import { fullLink, linksCsv } from "../onboarding/links-to-send.ts";
 import { RowAlert, SettingsGroup } from "../settings/section.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import { needsAdmin, statusRank } from "./interview-rows.ts";
 import type { LinkRow, LinkStatus } from "./interview-rows.ts";
 import { interviewStyles as styles } from "./interviews.styles.ts";

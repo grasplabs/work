@@ -3,14 +3,14 @@ import { useLingui } from "@lingui/react/macro";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 
-import { CoreConnection } from "./core-connection.ts";
+import { CoreConnection } from "./core/core-connection.ts";
+import { useRouteErrorReason } from "./errors/route-error-reason.ts";
 import { TopError } from "./frame/top-error.tsx";
 import { UiWords } from "./frame/ui-words.tsx";
 import { Actions, Page as Calm, Words } from "./interview/calm.tsx";
 import { Frame } from "./interview/frame.tsx";
 import { interviewsRoute } from "./interview/route.tsx";
 import { fromTheTop } from "./onboarding/field/poses.ts";
-import { useRouteErrorReason } from "./route-error-reason.ts";
 import { Route as rootRoute } from "./routes/__root.tsx";
 
 // Someone's own interview (`/interviews`), loaded by main.tsx without the
@@ -26,12 +26,12 @@ const routeTree = rootRoute.addChildren([interviewsRoute]);
 
 // Its own connection to core, as the app's: when the session ends, the
 // Apps' addresses forget what they kept and the page loads again, asking
-// who signs in (core-connection.ts `#leave`).
+// who signs in (core/core-connection.ts `#leave`).
 const core = new CoreConnection({});
 
 /**
  * The interview failed to show: why, as anywhere in the app
- * (route-error-reason.ts), laid out as the interview's own notices, and
+ * (errors/route-error-reason.ts), laid out as the interview's own notices, and
  * trying again loads the page anew.
  */
 const InterviewError = ({ error }: ErrorComponentProps) => {

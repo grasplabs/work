@@ -10,7 +10,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { layout } from "../home/home-mail-styles.ts";
+import { layout } from "../home/tray-styles.ts";
 import { SoulHead } from "../souls/soul-head.tsx";
 import type { Writer } from "./checking.tsx";
 import { Foot, NothingYet } from "./foot.tsx";

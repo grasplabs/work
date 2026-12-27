@@ -12,7 +12,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { formatDraftEventTime, formatDue, formatList } from "../format.ts";
-import { useMinute } from "../use-minute.ts";
+import { useMinute } from "../hooks/use-minute.ts";
 import { Facts, RowValue } from "./approval-parts.tsx";
 import type { CardCall, Fact } from "./approval-parts.tsx";
 import { People } from "./draft-people.tsx";

@@ -40,8 +40,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent, ReactNode } from "react";
 
 import { copyPicture, copyText } from "../copy.ts";
-import { wait } from "../core.ts";
-import { useGone } from "../use-gone.ts";
+import { wait } from "../core/core.ts";
+import { useGone } from "../hooks/use-gone.ts";
 import { chartPicture, pictureParts } from "./chat-chart-picture.ts";
 import type { PictureBody } from "./chat-chart-picture.ts";
 import type { ChatChartData, ChatChartType } from "./chat-chart-schema.ts";

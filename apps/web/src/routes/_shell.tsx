@@ -3,14 +3,20 @@ import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { useChatPanels } from "../chat/chat-panel.tsx";
 import { ChatSwitcherProvider } from "../chat/chat-switcher.tsx";
 import { GlobalChatProvider, offeredModels } from "../chat/global-chat.tsx";
-import { shellStatus } from "../core-connection.ts";
-import { CoreTimeoutError, timeoutMs } from "../core.ts";
+import { shellStatus } from "../core/core-connection.ts";
+import { CoreTimeoutError, timeoutMs } from "../core/core.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
 import { frameReadsIn } from "../frame/frame-entered.ts";
 import { readUnlessFresh } from "../frame/frame-read.ts";
-import { heldWhileOnboarding, onboardingIsBehind } from "../landing.ts";
+import {
+  heldWhileOnboarding,
+  onboardingIsBehind,
+} from "../onboarding-redirect.ts";
 import { fullPageOf } from "../pages/app-address.ts";
-import { returnPathFrom, signInErrorSearch } from "../sign-in-errors.ts";
+import {
+  returnPathFrom,
+  signInErrorSearch,
+} from "../sign-in/sign-in-errors.ts";
 
 // The signed-in product: the app's sidebar beside the page, each page
 // headed by its own site header (frame/site-header.tsx). Everyone else goes

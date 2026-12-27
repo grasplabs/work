@@ -7,7 +7,7 @@ import { useId, useState } from "react";
 
 import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
-import { useCoreAction } from "../use-core-action.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { CardDisc, CardFoot } from "./chat-card.tsx";
 import { DecisionButton } from "./decision-button.tsx";
 import { FailureLine } from "./failure-line.tsx";

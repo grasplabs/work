@@ -14,9 +14,9 @@ import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 
-import { shellStatus, signOut } from "../core-connection.ts";
+import { shellStatus, signOut } from "../core/core-connection.ts";
+import { loadFromCore, NotLoaded } from "../core/load-from-core.tsx";
 import { OnboardingFrame } from "../frame/onboarding-frame.tsx";
-import { loadFromCore, NotLoaded } from "../load-from-core.tsx";
 
 // Where a guest lands (GRA-2235): someone from outside the company, who
 // reaches only the Apps shared with them (core's guest-access.ts). A plain

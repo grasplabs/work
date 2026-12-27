@@ -25,7 +25,7 @@ import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatDuration, formatList } from "../format.ts";
-import { useAdmin } from "../use-admin.ts";
+import { useAdmin } from "../hooks/use-admin.ts";
 import { answerParts, groupActivity } from "./answer-parts.ts";
 import type { AnswerParts, AnswerStep, AnswerWork } from "./answer-parts.ts";
 import { AnswerSteps, stepAtWork, workWaits } from "./answer-steps.tsx";

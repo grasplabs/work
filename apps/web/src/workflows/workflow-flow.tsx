@@ -52,10 +52,10 @@ import {
 } from "react";
 import type { ComponentProps, ReactElement, ReactNode, RefObject } from "react";
 
+import type { Loaded } from "../core/load-from-core.tsx";
 import type { Unsaved } from "../drafts/unsaved-note.tsx";
 import { canvasBar } from "../frame/canvas-bar.stylex.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { branchOnAnswer, partNoReply, underYes } from "./answer-branch.ts";
 import {
   KeepUnsaved,

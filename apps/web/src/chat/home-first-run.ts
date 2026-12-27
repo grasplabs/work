@@ -4,7 +4,7 @@ import { useRouteContext } from "@tanstack/react-router";
 
 import { useCoreRead } from "../apps/use-core-read.ts";
 import { offeredSuites, personalSuite } from "../connections/personal-suite.ts";
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
 import { homeStartersOf } from "./home-starters.ts";
 import type { HomeFacts } from "./home-starters.ts";
 

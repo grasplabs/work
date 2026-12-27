@@ -6,10 +6,10 @@ import { pageLimits } from "@grasp-os/shared/page-limits";
 import type { AppVersionPush, PageBundle } from "@grasp-os/shared/pages";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { CoreConnection } from "../core-connection.ts";
-import { wait } from "../core.ts";
-import type { Session } from "../core.ts";
-import { coreStandIn } from "../test-core.ts";
+import { CoreConnection } from "../core/core-connection.ts";
+import { wait } from "../core/core.ts";
+import type { Session } from "../core/core.ts";
+import { coreStandIn } from "../testing/test-core.ts";
 import type { FrameTarget } from "./page-bridge.ts";
 import { appPage } from "./page-host.ts";
 import type { FrameLinks, FrameLocation, PageOpening } from "./page-host.ts";

@@ -22,7 +22,7 @@ import { ProviderMark } from "../connections/provider-mark.tsx";
 import { logoOf } from "../connections/saved-logos.ts";
 import { formatDraftEventTime, formatDue, formatList } from "../format.ts";
 import { BrandGitHub, BrandSlack, BrandTeams } from "../frame/brands.ts";
-import { useMinute } from "../use-minute.ts";
+import { useMinute } from "../hooks/use-minute.ts";
 import { DraftBadge } from "./approval-parts.tsx";
 import type { CardCall } from "./approval-parts.tsx";
 import { tellingOf } from "./held-summary.ts";

@@ -22,9 +22,13 @@ import {
   vi,
 } from "vite-plus/test";
 
+import {
+  liveBuild,
+  loadAnewOnNavigation,
+  runsEntry,
+} from "../core/newer-build.ts";
 import type { LiveLine, LiveLineOptions } from "../interview/live-line.ts";
 import { micMuted } from "../interview/mic.ts";
-import { liveBuild, loadAnewOnNavigation, runsEntry } from "../newer-build.ts";
 import type { DictationMic } from "./dictation-mic.ts";
 import { dictate, lineReadyMs, useDictation } from "./dictation.ts";
 import type { DictationParts, Problem, StopNote } from "./dictation.ts";

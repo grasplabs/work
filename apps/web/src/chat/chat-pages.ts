@@ -2,9 +2,9 @@ import { chatListPage } from "@grasp-os/shared/chat";
 import type { ChatListOptions, ChatSummary } from "@grasp-os/shared/chat";
 import { useRef, useState } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { failureText } from "../error-words.ts";
-import { useCore } from "../use-core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { useCore } from "../core/use-core.ts";
+import { failureText } from "../errors/error-words.ts";
 import type { MoreChatsState } from "./more-chats.tsx";
 
 // A list of the person's chats read from core a page at a time

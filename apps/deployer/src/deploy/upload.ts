@@ -121,10 +121,10 @@ export const durableObjectCodeUpdate = {
  * hours of being open; 90 s gives about 29, a whole day's tab with a fifth
  * to spare. That was a mostly idle tab: a busy one (its App frames share
  * the socket) reaches the cap sooner. Past it the page connects again by
- * itself (apps/web core-connection.ts), as after any dropped connection. The cap is the
- * Worker's, for every invocation of core and every event of its Durable
- * Objects: what one runaway or hostile request can burn goes from 30 s to
- * 90 s of CPU, $0.0018 at $0.02 a million CPU ms. What a person can make
+ * itself (apps/web core/core-connection.ts), as after any dropped connection.
+ * The cap is the Worker's, for every invocation of core and every event of its
+ * Durable Objects: what one runaway or hostile request can burn goes from 30 s
+ * to 90 s of CPU, $0.0018 at $0.02 a million CPU ms. What a person can make
  * core run is bounded far below it where it runs: App code, builds and
  * code runs in isolates of their own with their own CPU limits
  * (`platformLimits`), and an App's page requests by their rate

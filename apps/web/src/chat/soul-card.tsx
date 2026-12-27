@@ -9,13 +9,13 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
-import { prose } from "../home/home-mail-styles.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { prose } from "../home/tray-styles.ts";
 import { SoulHead } from "../souls/soul-head.tsx";
 import { useJobs } from "../teammates/jobs.ts";
 import { lookFrom } from "../teammates/look.ts";
 import type { Look } from "../teammates/look.ts";
 import { tellDesks } from "../teammates/sync.ts";
-import { useCoreAction } from "../use-core-action.ts";
 import { CardFoot } from "./chat-card.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import { MakeCard } from "./make-card.tsx";

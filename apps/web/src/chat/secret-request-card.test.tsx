@@ -13,7 +13,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, it, expect, vi } from "vite-plus/test";
 
-import { withSessionOn } from "../test-core.ts";
+import { withSessionOn } from "../testing/test-core.ts";
 import { SecretRequestCard } from "./secret-request-card.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);

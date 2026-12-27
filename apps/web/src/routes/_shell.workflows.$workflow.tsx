@@ -44,6 +44,14 @@ import {
 } from "../chat/chat-layout.ts";
 import { chatPresence } from "../chat/chat-presence.ts";
 import { useChatAbout } from "../chat/global-chat.tsx";
+import {
+  loadFromCore,
+  notLoaded,
+  nullIfRefused,
+  useLastData,
+} from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import type { Worked } from "../drafts/publish-review.ts";
 import {
   ShareWithTeam,
@@ -76,16 +84,8 @@ import {
 import { StudioShell } from "../frame/studio-frame.tsx";
 import { StudioTabs } from "../frame/studio-tabs.tsx";
 import { TitleEdit } from "../frame/title-edit.tsx";
-import {
-  loadFromCore,
-  notLoaded,
-  nullIfRefused,
-  useLastData,
-} from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import { useMediaQuery } from "../hooks/use-media-query.ts";
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
-import { useCore } from "../use-core.ts";
-import { useMediaQuery } from "../use-media-query.ts";
 import type { Names } from "../workflows/activity-words.ts";
 import { useStepCatalog } from "../workflows/canvas/step-app.tsx";
 import type { StepCatalog } from "../workflows/canvas/step-app.tsx";

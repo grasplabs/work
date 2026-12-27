@@ -46,10 +46,10 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { CoreTimeoutError } from "../core.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import { droppedUnder, withSessionOn } from "../test-core.ts";
-import { wordsOf } from "../test-words.ts";
+import { CoreTimeoutError } from "../core/core.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { droppedUnder, withSessionOn } from "../testing/test-core.ts";
+import { wordsOf } from "../testing/test-words.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import { closeChat, expandChat, openChat } from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";

@@ -9,9 +9,9 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { forgetTyped } from "../core-connection.ts";
+import { forgetTyped } from "../core/core-connection.ts";
 import { keepStill } from "../souls/kept-stills.ts";
-import { withRoomFor } from "../test-storage.ts";
+import { withRoomFor } from "../testing/test-storage.ts";
 import { forgetChat } from "./active-chat.ts";
 import { startOf, startRefused } from "./chat-starts.ts";
 import {

@@ -1,7 +1,7 @@
 import { interviewLocaleSchema } from "@grasp-os/shared/onboarding";
 import { i18n } from "@lingui/core";
 
-import { wait } from "../core.ts";
+import { wait } from "../core/core.ts";
 
 // What saying a line in Stephen's voice takes, wherever it is said: in the
 // onboarding (voice.ts) and in an interview (`../interview/speech.ts`).

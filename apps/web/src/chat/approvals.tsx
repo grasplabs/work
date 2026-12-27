@@ -12,11 +12,11 @@ import type { ReactNode } from "react";
 
 import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
-import type { CoreConnection } from "../core-connection.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
-import type { Session } from "../core.ts";
-import { failureText } from "../error-words.ts";
-import { useCore } from "../use-core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import type { Session } from "../core/core.ts";
+import { useCore } from "../core/use-core.ts";
+import { failureText } from "../errors/error-words.ts";
 import { appCall, startCall, useWords } from "./approval-calls.ts";
 import { ApprovalCard } from "./approval-card.tsx";
 import type { CallDecision, CardCall } from "./approval-parts.tsx";

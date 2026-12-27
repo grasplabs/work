@@ -10,6 +10,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { ChatSkillSuggestion } from "../brain/brain-suggestion.tsx";
+import { useAnswered } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import {
   LoadingLines,
   NotFound,
@@ -17,8 +19,6 @@ import {
 } from "../frame/page-states.tsx";
 import { TitleEdit } from "../frame/title-edit.tsx";
 import { underButtons } from "../frame/under-buttons.stylex.ts";
-import { useAnswered } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { setActiveChat } from "./active-chat.ts";
 import { ChatBar } from "./chat-bar.tsx";
 import {

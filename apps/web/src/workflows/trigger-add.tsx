@@ -62,9 +62,9 @@ import type { ReactNode } from "react";
 import { z } from "zod";
 
 import { eventNameOf } from "../connections/event-names.ts";
-import { ErrorText } from "../error-text.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { useStartPeople } from "./people-names.ts";
 import { asksPerson, shapeOfSchema } from "./sample-values.ts";
 import type { SampleFault } from "./sample-values.ts";

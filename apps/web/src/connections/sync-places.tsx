@@ -29,11 +29,11 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
-import type { Session } from "../core.ts";
-import { ErrorText } from "../error-text.tsx";
-import { failureText } from "../error-words.ts";
-import { useCore } from "../use-core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import type { Session } from "../core/core.ts";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
+import { failureText } from "../errors/error-words.ts";
 import { useChange } from "./use-change.ts";
 
 // For an admin, on a shared connection's card beside who may use it and

@@ -25,7 +25,7 @@ import {
 } from "vite-plus/test";
 
 import { useAnswersPause } from "../answer-pause.tsx";
-import { press, settled } from "../test-dom.ts";
+import { press, settled } from "../testing/test-dom.ts";
 import { PackageRequests } from "./package-requests.tsx";
 
 // The npm packages a chat's agent asked for, as core sends them with the

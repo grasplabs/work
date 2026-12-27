@@ -16,8 +16,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
 import { PauseNote, useAnswersPause } from "../answer-pause.tsx";
-import type { Session } from "../core.ts";
-import { useCoreAction } from "../use-core-action.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { FailureLine } from "./failure-line.tsx";
 
 // The brain's open questions in the brain's chat (GRA-531, GRA-936), as

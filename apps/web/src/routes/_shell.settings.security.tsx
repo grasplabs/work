@@ -30,14 +30,15 @@ import {
 } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import type { CoreConnection } from "../core-connection.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { formatDateTime } from "../format.ts";
 import { BrandChrome, BrandFirefox, BrandSafari } from "../frame/brands.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { ChatAppsSection } from "../settings/chat-accounts.tsx";
 import type { ChatAccounts } from "../settings/chat-accounts.tsx";
 import { pendingChatLink } from "../settings/chat-link.ts";
@@ -46,7 +47,6 @@ import {
   SettingsGroup,
   TitleLine,
 } from "../settings/section.tsx";
-import { useCore } from "../use-core.ts";
 import { useHeldDialog } from "../workflows/held-dialog.ts";
 
 // Settings › Security, as the library's Settings pattern has it: the

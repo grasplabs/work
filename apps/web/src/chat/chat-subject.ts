@@ -9,9 +9,9 @@ import { msg } from "@lingui/core/macro";
 import { useNavigate, useRouteContext } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { setActiveChat, useAfresh } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import { useFollowedChat } from "./chat-watch.ts";

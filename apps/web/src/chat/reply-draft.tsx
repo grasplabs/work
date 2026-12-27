@@ -9,7 +9,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { LoadingLines } from "../frame/page-states.tsx";
-import { layout, surface } from "../home/home-mail-styles.ts";
+import { layout, surface } from "../home/tray-styles.ts";
 import { DraftBody } from "../teammates/draft-body.tsx";
 import { useStands } from "../teammates/draft-words.ts";
 import { isLocked } from "../teammates/message.ts";

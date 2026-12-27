@@ -1,8 +1,8 @@
 import type { ChatSearchHit } from "@grasp-os/shared/chat";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { failureText } from "../error-words.ts";
-import { useCore } from "../use-core.ts";
+import { useCore } from "../core/use-core.ts";
+import { failureText } from "../errors/error-words.ts";
 import { useChatList } from "./chat-list.ts";
 
 // Searching the person's chats by their titles and what was said in them

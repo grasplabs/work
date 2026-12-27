@@ -5,8 +5,8 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import { useOpensChat } from "../chat/chat-soul.ts";
-import { folded } from "../folded.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
+import { folded } from "../plain-letters.ts";
 import { GetSoul } from "./get-soul.tsx";
 import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";

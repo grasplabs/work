@@ -5,8 +5,8 @@ import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { chatPresence } from "../chat/chat-presence.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
 import { PageLoading, PageNotLoaded } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 import { readWorkflowNames } from "../workflows/reads.ts";
 import { RunPage } from "../workflows/run-page.tsx";
 

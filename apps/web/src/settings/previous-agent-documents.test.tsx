@@ -12,8 +12,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
-import { loadFromCore } from "../load-from-core.tsx";
-import { tabOn } from "../test-core.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { tabOn } from "../testing/test-core.ts";
 import {
   PreviousAgentDocuments,
   previousDocuments,

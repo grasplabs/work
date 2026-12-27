@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { keepStill } from "../souls/kept-stills.ts";
-import { withRoomFor } from "../test-storage.ts";
+import { withRoomFor } from "../testing/test-storage.ts";
 import {
   draftFor,
   emptyDraft,

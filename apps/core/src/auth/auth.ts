@@ -638,7 +638,7 @@ const startAddsSchema = z.object({
  * Refuses a sign-in's start (`ssoStartPath`) that asks the IdP for
  * anything but its account picker, before the plugin builds the IdP's
  * address. The sign-in page asks for the picker on the attempt after a
- * refused one (apps/web core.ts `signInAddress`), so the person can choose
+ * refused one (apps/web core/core.ts `signInAddress`), so the person can choose
  * another account than the one the IdP's own session would sign in again.
  * How it could fail, and what holds it:
  * - The request's `additionalParams` as an injection point: the plugin

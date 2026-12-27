@@ -18,8 +18,8 @@ import { useId, useState } from "react";
 
 import { PauseNote } from "../answer-pause.tsx";
 import type { AnswersPause } from "../answer-pause.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { formatList } from "../format.ts";
-import { useCoreAction } from "../use-core-action.ts";
 import { Facts } from "./approval-parts.tsx";
 import { DraftFoot } from "./call-foot.tsx";
 import { CardDisc } from "./chat-card.tsx";

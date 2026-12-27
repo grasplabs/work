@@ -16,8 +16,8 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 
-import { loadFromCore } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import type { Integration } from "./integrations.ts";
 import { useChange } from "./use-change.ts";
 

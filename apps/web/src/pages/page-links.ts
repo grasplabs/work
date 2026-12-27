@@ -5,7 +5,7 @@ import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-import { codeText } from "../error-words.ts";
+import { codeText } from "../errors/error-words.ts";
 
 // The page's side of a frame's links (spec 10.7.7): what the page does
 // with a link the frame asks it to open (`PageBridge.openLink`), through
@@ -61,7 +61,7 @@ export interface LinkPage {
 }
 
 // The page's own refusals, in the person's language; core's in the page's
-// words for their code (error-words.ts).
+// words for their code (errors/error-words.ts).
 const failedRequest = msg`This didn't reach Grasp. Try again.`;
 const notALink = msg`This link can't be opened.`;
 const noLinksHere = msg`Links can't be opened here.`;

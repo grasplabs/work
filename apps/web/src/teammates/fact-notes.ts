@@ -2,7 +2,7 @@ import { stripIgnorables } from "@grasp-os/shared/chat";
 import type { Card } from "@grasp-os/shared/teammates";
 import { useLingui } from "@lingui/react/macro";
 
-import { firstFew } from "../home/home-mail-words.ts";
+import { firstFew } from "../home/mail/mail-words.ts";
 
 // What to look at before a Soul's words are used, said the same wherever
 // they stand: on its desk (checking.tsx) and on a mail's card on Home

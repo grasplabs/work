@@ -25,7 +25,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { reportError } from "../error-reports.ts";
+import { reportError } from "../errors/error-reports.ts";
 import { FACE_CELLS, ditherFaces } from "./rating-faces.ts";
 import type { FaceMood } from "./rating-faces.ts";
 

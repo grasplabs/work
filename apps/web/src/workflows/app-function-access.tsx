@@ -8,9 +8,9 @@ import { useRef, useState } from "react";
 
 import { nextBindingName } from "../apps/binding-connect.ts";
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
-import { ErrorText } from "../error-text.tsx";
-import { useFocusLanding } from "../focus-landing.ts";
-import { useCoreAction } from "../use-core-action.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { ErrorText } from "../errors/error-text.tsx";
+import { useFocusLanding } from "./focus-landing.ts";
 import { RunReadFailed } from "./run-detail.tsx";
 
 // Whether a workflow may call the App's function its step names, and the way

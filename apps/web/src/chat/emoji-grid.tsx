@@ -20,7 +20,7 @@ import type {
   EmojiPickerListEmojiProps,
 } from "frimousse";
 
-import { useMediaQuery } from "../use-media-query.ts";
+import { useMediaQuery } from "../hooks/use-media-query.ts";
 import { Glyph } from "./reactions.tsx";
 
 // Every emoji, to react with one that isn't at hand: frimousse's unstyled

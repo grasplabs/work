@@ -34,8 +34,8 @@ import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { Route as apps } from "../routes/_shell.apps.index.tsx";
 import { Route as newApp } from "../routes/_shell.apps.new.tsx";
-import { withSessionOn } from "../test-core.ts";
-import { wordsOf } from "../test-words.ts";
+import { withSessionOn } from "../testing/test-core.ts";
+import { wordsOf } from "../testing/test-words.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 await Promise.all([

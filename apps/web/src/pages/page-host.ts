@@ -11,11 +11,11 @@ import type {
   PreviewStart,
 } from "@grasp-os/shared/pages";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { reconnectDelay, wait as pauseFor } from "../core.ts";
-import { inWords } from "../error-words.ts";
-import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
-import { loadAnewForFailedStart } from "../newer-build.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { reconnectDelay, wait as pauseFor } from "../core/core.ts";
+import { loadAnewForFailedStart } from "../core/newer-build.ts";
+import type { PendingConfirmation } from "../decisions/decision-confirmation.tsx";
+import { inWords } from "../errors/error-words.ts";
 import { CallHealth } from "./call-health.ts";
 import type { CallTold } from "./call-health.ts";
 import { frameActs } from "./frame-acts.ts";
@@ -203,8 +203,8 @@ export type ConfirmLink = (link: LinkDecision) => Promise<boolean>;
 
 /**
  * Asks the person, in Grasp's own dialog outside the frame, to confirm an
- * answer a page asked to give (decision-confirmation.tsx): whether they
- * did.
+ * answer a page asked to give (decisions/decision-confirmation.tsx): whether
+ * they did.
  */
 export type ConfirmDecision = (
   pending: PendingConfirmation

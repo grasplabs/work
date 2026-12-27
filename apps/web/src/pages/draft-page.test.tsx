@@ -17,10 +17,10 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { CoreConnection } from "../core-connection.ts";
+import { CoreConnection } from "../core/core-connection.ts";
 import { Route as draftRoute } from "../routes/apps.$app.draft.tsx";
-import { press, settled } from "../test-dom.ts";
-import { wordsOf } from "../test-words.ts";
+import { press, settled } from "../testing/test-dom.ts";
+import { wordsOf } from "../testing/test-words.ts";
 import { socketsTo } from "./test-socket.ts";
 
 // The draft's full page, at an address anyone may type: what it says of a

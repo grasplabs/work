@@ -3,8 +3,8 @@ import type { PreviewBundle } from "@grasp-os/shared/chat";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { describe, expect, it } from "vite-plus/test";
 
-import { CoreConnection } from "../core-connection.ts";
-import { coreStandIn } from "../test-core.ts";
+import { CoreConnection } from "../core/core-connection.ts";
+import { coreStandIn } from "../testing/test-core.ts";
 import { openPreviewEarly, takeEarlyOpen } from "./preview-opens.ts";
 
 // An App's preview opened as its route is entered, for its frame to take

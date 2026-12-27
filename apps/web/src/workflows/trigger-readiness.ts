@@ -6,8 +6,8 @@ import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
+import { fieldLabel } from "../components/json-fields.tsx";
 import { formatDateTime, formatList } from "../format.ts";
-import { fieldLabel } from "../inbox/json-fields.tsx";
 import { isUnmet, unmetBy } from "./trigger-inputs.ts";
 import type { Unmet } from "./trigger-inputs.ts";
 

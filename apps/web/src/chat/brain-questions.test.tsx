@@ -24,7 +24,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { press, typeInto } from "../test-dom.ts";
+import { press, typeInto } from "../testing/test-dom.ts";
 import { BrainQuestions } from "./brain-questions.tsx";
 
 // The brain's open questions in its chat, against core's brain as the page

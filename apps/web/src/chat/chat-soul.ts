@@ -8,12 +8,12 @@ import * as stylex from "@stylexjs/stylex";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
-import type { Session } from "../core.ts";
-import { loadFromCore } from "../load-from-core.tsx";
+import type { CoreConnection } from "../core/core-connection.ts";
+import type { Session } from "../core/core.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
 import { useReadAgain } from "../teammates/sync.ts";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import { chatLink } from "./chat-link.ts";
 import { startedWith, starting, useStart } from "./chat-starts.ts";
 import type { ChatView } from "./follow-chat.ts";

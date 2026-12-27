@@ -1,7 +1,7 @@
 import type { ListedSkill } from "@grasp-os/shared/skills";
 import { useState } from "react";
 
-import { useCore } from "../use-core.ts";
+import { useCore } from "../core/use-core.ts";
 import { callSkills, composedText, emptyComposer } from "./compose-skill.ts";
 import { ComposerView, SkillDocFrame } from "./skill-doc-dialog.tsx";
 

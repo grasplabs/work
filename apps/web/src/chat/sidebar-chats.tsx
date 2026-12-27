@@ -24,9 +24,9 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { useCoreAction } from "../core/use-core-action.ts";
 import { useOpenedAt } from "../current-page.ts";
 import { StephenMark } from "../souls/stephen-mark.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { chatLink, useGoToChat } from "./chat-link.ts";
 import { useChatList, useMoreChats, usePastChats } from "./chat-list.ts";
 import { useChatsWindow } from "./chat-switcher.tsx";

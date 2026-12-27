@@ -5,11 +5,11 @@ import { useLingui } from "@lingui/react/macro";
 import { useLocation, useMatch } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { onItsWay } from "../core/newer-build.ts";
 import { isLocale } from "../i18n.ts";
 import type { Locale } from "../i18n.ts";
 import { openLiveLine } from "../interview/live-line.ts";
 import type { LiveLine, LiveLineOptions } from "../interview/live-line.ts";
-import { onItsWay } from "../newer-build.ts";
 import { openDictationMic } from "./dictation-mic.ts";
 import type { DictationMic } from "./dictation-mic.ts";
 
@@ -461,7 +461,7 @@ export const useDictation = (
     []
   );
   // What it hears is in this page alone until it is written down: no
-  // navigation loads the page anew meanwhile (newer-build.ts), so going to
+  // navigation loads the page anew meanwhile (core/newer-build.ts), so going to
   // another page keeps it, as below.
   const barUp = listening || settling;
   useEffect(() => (barUp ? onItsWay() : undefined), [barUp]);

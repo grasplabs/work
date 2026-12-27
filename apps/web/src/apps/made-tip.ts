@@ -3,7 +3,8 @@
 // the App it made as it takes the person there, and the tip shows until they dismiss it, which this
 // browser remembers. Kept in the browser alone: a tip is a convenience,
 // and storage that is blocked or cleared only means no tip. Forgotten when
-// the session ends (core-connection.ts): which Apps someone made is theirs.
+// the session ends (core/core-connection.ts): which Apps someone made is
+// theirs.
 
 import { forgetStoredUnder } from "../stored.ts";
 

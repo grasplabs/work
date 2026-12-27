@@ -18,7 +18,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { Route as brainRoute } from "../routes/_shell.brain.tsx";
-import { untilShown } from "../test-dom.ts";
+import { untilShown } from "../testing/test-dom.ts";
 import { buildBrain } from "./brain.ts";
 import { testWorkspace } from "./test-workspace.ts";
 

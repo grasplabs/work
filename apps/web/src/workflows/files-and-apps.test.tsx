@@ -20,8 +20,8 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import type { Loaded } from "../core/load-from-core.tsx";
 import { formatDateTime } from "../format.ts";
-import type { Loaded } from "../load-from-core.tsx";
 import { FilesAndApps } from "./files-and-apps.tsx";
 
 // A workflow's What it may use dialog against core's RPC as the page reaches

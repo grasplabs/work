@@ -39,7 +39,7 @@ import {
 } from "vite-plus/test";
 
 import { messages as dutch } from "../locales/nl/messages.po";
-import { withSessionOn } from "../test-core.ts";
+import { withSessionOn } from "../testing/test-core.ts";
 import { useWaitingForYou } from "./waiting-for-you.tsx";
 
 // The calls one step of the chat's code holds for its person, as core

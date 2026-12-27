@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { messages as german } from "../locales/de/messages.po";
 import { Route as sectionRoute } from "../routes/_shell.brain.sections.$sectionId.tsx";
 import { Route as brainRoute } from "../routes/_shell.brain.tsx";
-import { untilShown } from "../test-dom.ts";
+import { untilShown } from "../testing/test-dom.ts";
 import { buildBrain } from "./brain.ts";
 import { testWorkspace } from "./test-workspace.ts";
 

@@ -25,8 +25,8 @@ import { msg } from "@lingui/core/macro";
 import { grantReviewed } from "../activity/pending.tsx";
 import { brands, isBrand, suiteByServer } from "../connections/brands.ts";
 import { integrationKey } from "../connections/integrations.ts";
-import { timeoutMs, withTimeout } from "../core.ts";
-import type { Session } from "../core.ts";
+import { timeoutMs, withTimeout } from "../core/core.ts";
+import type { Session } from "../core/core.ts";
 
 // Resolving an app's declared connector and Brain bindings in one click:
 // parsing a generated connector contract into the catalog provider it

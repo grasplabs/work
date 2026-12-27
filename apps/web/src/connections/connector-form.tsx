@@ -44,9 +44,9 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
 
-import type { Repeat } from "../core-connection.ts";
-import type { Session } from "../core.ts";
-import { useCoreAction } from "../use-core-action.ts";
+import type { Repeat } from "../core/core-connection.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { RedirectAddress } from "./redirect-address.tsx";
 
 // The form that adds a connector by its MCP server's URL, wherever an admin

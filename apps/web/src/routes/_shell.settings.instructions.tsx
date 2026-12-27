@@ -5,9 +5,9 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute } from "@tanstack/react-router";
 
+import { loadFromCore } from "../core/load-from-core.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 import { InstructionFileEditor } from "../settings/instruction-file.tsx";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
 
