@@ -1494,9 +1494,9 @@ export const mailAnswererOf = ({
   routines === "theirs" || asked === true ? undefined : routines;
 
 /**
- * The APIs of the teammate the chat is with: its desk, for who checks its
- * drafts, the one that has it answer a mail, for everyone, where they are
- * there and alone with it, as for a routine, and the person's routines.
+ * The APIs of the teammate the chat is with: its threads and drafts, for who
+ * checks them, the one that has it answer a mail, for everyone, where they
+ * are there and alone with it, as for a routine, and the person's routines.
  */
 const soulApis = (turn: TurnContext): AgentApi[] => {
   const { reviews, routines, routine } = turn;
