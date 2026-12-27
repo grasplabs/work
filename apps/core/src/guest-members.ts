@@ -12,16 +12,16 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { keepEvent, uuidFromHash } from "./audit-outbox.ts";
+import { systemAuth } from "./auth/auth.ts";
+import { signInConfig } from "./auth/config.ts";
 import {
   activeMember,
+  guestNow,
   notBanned,
   openInvitationAt,
   organizationId,
   removedUser,
-  systemAuth,
-} from "./auth/auth.ts";
-import { signInConfig } from "./auth/config.ts";
-import { guestNow } from "./auth/membership-sql.ts";
+} from "./auth/membership-sql.ts";
 import {
   invitations,
   members,

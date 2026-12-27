@@ -6,43 +6,49 @@ import { i18n, setupI18n } from "@lingui/core";
 import { describe, expect, it } from "vite-plus/test";
 
 import { messages as dutch } from "../locales/nl/messages.po";
-import { exampleSource } from "./example-workflow.ts";
+import {
+  addPath,
+  deleteFirstPath,
+  firstPathOf,
+  movePath,
+} from "./choice-paths.ts";
 import {
   StepEditError,
-  addPath,
-  anchorOf,
-  askSoul,
-  callableMembers,
-  loadExpressionParser,
-  deleteFirstPath,
-  deleteStep,
   documentOf,
-  duplicateStep,
-  fieldReaders,
-  firstPathOf,
-  insertAtOf,
-  insertStep,
-  insertAction,
-  movePath,
-  moveStep,
   isStepId,
-  keptInOrder,
-  lackFor,
-  neverRuns,
   newStepId,
-  referencingSteps,
-  requireSameTarget,
-  stepFor,
-  strandedBy,
   stepIdsOf,
   stepRecordAt,
   topSteps,
-  updateStep,
   pointerOf,
+} from "./draft-document.ts";
+import { exampleSource } from "./example-workflow.ts";
+import { loadExpressionParser } from "./expression-reads.ts";
+import {
+  callableMembers,
+  insertAction,
+  lackFor,
+  stepFor,
+} from "./insert-action.ts";
+import { neverRuns, strandedBy } from "./never-runs.ts";
+import { askSoul, withAttachedFiles } from "./step-bindings.ts";
+import {
+  fieldReaders,
+  referencingSteps,
+  requireSameTarget,
+  workflowResult,
+} from "./step-readers.ts";
+import {
+  anchorOf,
+  deleteStep,
+  duplicateStep,
+  insertAtOf,
+  insertStep,
+  moveStep,
+  keptInOrder,
+  updateStep,
   stepIdsWithin,
   updateTop,
-  withAttachedFiles,
-  workflowResult,
 } from "./workflow-edit.ts";
 
 const workflow = {

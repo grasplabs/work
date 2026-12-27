@@ -22,7 +22,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { snapshotOf } from "./admin-snapshot.ts";
 import { auditLog } from "./audit-log.ts";
-import { organizationId } from "./auth/auth.ts";
+import { organizationId } from "./auth/membership-sql.ts";
 import { appsAskedCount } from "./catalog-requests.ts";
 import { adminAsked } from "./console-signed.ts";
 import {

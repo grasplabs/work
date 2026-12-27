@@ -79,15 +79,23 @@ const rangeOf = (
     ? null
     : [takes.quickest, takes.longest];
 
-/** The tickets' newest drawing as `api` reads it in the brain, and its baseline's steps. */
-const ticketsDrawingFor = async (
-  api: { brain: { read: () => Promise<Workspace> } },
-  ids: Ids
-) => {
+/** A signed-in member's or admin's own reads of the brain. */
+interface BrainReader {
+  brain: { read: () => Promise<Workspace> };
+}
+
+/**
+ * The tickets as `api` reads them in the brain: the team's one piece of
+ * work there, as the rota, its lead's own, stays out. Found by its team.
+ */
+const ticketsFor = async (api: BrainReader, ids: Ids) => {
   const brain = await api.brain.read();
-  // The team's one piece of work in the brain: the rota, its lead's own,
-  // stays out. Found by its team.
-  const workflow = brain.workflows.find(({ teamId }) => teamId === ids.team);
+  return brain.workflows.find(({ teamId }) => teamId === ids.team);
+};
+
+/** The tickets' newest drawing as `api` reads it in the brain, and its baseline's steps. */
+const ticketsDrawingFor = async (api: BrainReader, ids: Ids) => {
+  const workflow = await ticketsFor(api, ids);
   const drawing = workflow?.drawings?.at(-1);
   return {
     baseline: workflow?.baseline.steps.map(({ text }) => text),
@@ -626,6 +634,41 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
       volumes: [["me", 32, 52]],
       takes: [3, 45],
       wrong: 2,
+    });
+  });
+
+  it.each([
+    {
+      shown: "without the name in it, once someone is checked to have told it",
+      told: true,
+      other: "Look the customer up in Salesforce, as someone does.",
+    },
+    { shown: "not at all while nobody is", told: false, other: null },
+  ])("shows the other way of a step $shown", async (way) => {
+    const ids = await givenWith(
+      (each) =>
+        drawingReply({
+          steps: [
+            {
+              text: "Look the customer up in Zendesk.",
+              by: [each.max, each.mia],
+              other: "Look the customer up in Salesforce, as Max does.",
+              other_by: [each.mo, each.noor],
+              why: "conflict",
+            },
+          ],
+        }),
+      (text) => way.told || !text.includes("Salesforce")
+    );
+    const { api } = await signedInApi(idp, "user");
+    const tickets = await ticketsFor(api, ids);
+    const drawing = tickets?.drawings?.at(-1);
+    expect({
+      steps: drawing?.steps.map(({ text }) => text),
+      other: drawing?.differs?.other ?? null,
+    }).toStrictEqual({
+      steps: ["Look the customer up in Zendesk."],
+      other: way.other,
     });
   });
 

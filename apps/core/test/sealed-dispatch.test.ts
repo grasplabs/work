@@ -20,9 +20,9 @@ import {
 } from "../src/workflows/candidate-runs.ts";
 import { fixtureDecisionLookMs } from "../src/workflows/fixture-decisions.ts";
 import { fixtureActivation } from "../src/workflows/fixture-runs.ts";
-import type { HostHooks, RunStep } from "../src/workflows/host.ts";
 import { runActivation } from "../src/workflows/resource-runs.ts";
 import type { HostedActivation } from "../src/workflows/resource-runs.ts";
+import type { HostHooks, RunStep } from "../src/workflows/run-kind.ts";
 import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { allEvents } from "./audit-events.ts";

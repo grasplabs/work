@@ -28,6 +28,7 @@ import {
   watched,
 } from "./brain-leaks-world.ts";
 import { mockIdpWith } from "./idp.ts";
+import { recallFrom } from "./recall-from.ts";
 import { signedInWithRole } from "./sign-in.ts";
 import { watched as teamsWatched } from "./teams-door.ts";
 
@@ -488,7 +489,7 @@ describe(
       /** What the shared store gives `person`, in `team`, for the marker. */
       const sharedGives = async (person: string) => {
         const reader = { person, groups: [team] };
-        const { items, memories } = await sharedStore().recall({
+        const { items, memories } = await recallFrom(sharedStore(), {
           question: marker,
           reader,
           budget: { tokens: recallBudgetMax },
