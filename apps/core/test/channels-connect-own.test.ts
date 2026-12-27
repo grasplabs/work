@@ -162,9 +162,9 @@ describe("a member's own Microsoft 365, from a chat app", setUpTime, () => {
     expect(
       ann.provider.requests.filter((request) =>
         JSON.stringify(request).includes("What's on my calendar?")
-      ).length
-    ).toBeGreaterThanOrEqual(2);
-    // Carried on once: the same flow's callback again carries nothing on.
+      )
+    ).toHaveLength(2);
+    // Carried on once: connecting again carries nothing on.
     const before = await reached(ann.teams.conversation);
     await backFromProvider(
       ann.session,
