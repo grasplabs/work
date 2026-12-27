@@ -236,8 +236,9 @@ interface __BaseEnv_Env {
  * Vite and in `vp run dev` (`--define` in package.json's `dev:start`),
  * `false` in wrangler.jsonc's `define`, which every release bundles with.
  * Code behind it is gone from a release (esbuild drops the dead branch;
- * apps/core/dev-shortcuts.bundle.node.test.ts checks it), so a local stack's
- * shortcuts can't be switched on in a deployment by setting a variable.
+ * apps/core/build-steps/dev-shortcuts.bundle.node.test.ts checks it), so a
+ * local stack's shortcuts can't be switched on in a deployment by setting a
+ * variable.
  */
 interface ImportMetaEnv {
   readonly DEV: boolean;

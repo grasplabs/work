@@ -16,13 +16,13 @@ const frontendDist = "../web/dist";
 
 export const buildSteps = {
   compiler: `node ../../packages/compiler/build.ts ${frontendDist}`,
-  extractor: `node build-extractor.ts ${frontendDist}`,
-  codemodeSandbox: `node build-codemode-sandbox.ts ${frontendDist}`,
+  extractor: `node build-steps/build-extractor.ts ${frontendDist}`,
+  codemodeSandbox: `node build-steps/build-codemode-sandbox.ts ${frontendDist}`,
   docs: `node ../docs/build.ts ${frontendDist}/docs`,
-  blueprints: "node build-blueprints.ts",
-  sealCode: "node build-seal-code.ts",
-  frameBootstrap: "node build-frame-bootstrap.ts",
+  blueprints: "node build-steps/build-blueprints.ts",
+  sealCode: "node build-steps/build-seal-code.ts",
+  frameBootstrap: "node build-steps/build-frame-bootstrap.ts",
 } as const;
 
 /** The step `build` itself runs, once the others have ended. */
-export const lastBuildStep = "node build-agent-docs.ts";
+export const lastBuildStep = "node build-steps/build-agent-docs.ts";

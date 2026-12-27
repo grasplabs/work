@@ -19,8 +19,11 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+/** Core's folder. */
+const coreDir = path.join(import.meta.dirname, "..");
+
 /** The module core imports as `#seal-code`. */
-const sealCodeModule = path.join(import.meta.dirname, "dist/seal-code.js");
+const sealCodeModule = path.join(coreDir, "dist/seal-code.js");
 
 /**
  * What decides a seal, by path from core's folder: what core inspects,
@@ -84,7 +87,7 @@ const filesOf = (at: string): string[] =>
  * The version of the code that decides a seal: the hash of its files, in
  * path order, from core's folder `root` (this one's, but in its tests).
  */
-export const sealCodeVersion = (root: string = import.meta.dirname): string => {
+export const sealCodeVersion = (root: string = coreDir): string => {
   const hash = createHash("sha256");
   const files = sealCode
     .flatMap((at) => filesOf(path.join(root, at)))

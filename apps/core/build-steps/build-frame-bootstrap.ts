@@ -16,7 +16,7 @@ import path from "node:path";
 import { build } from "vite-plus";
 import type { Rolldown } from "vite-plus";
 
-const root = import.meta.dirname;
+const root = path.join(import.meta.dirname, "..");
 
 /** The module core imports as `#frame-bootstrap`. */
 const frameBootstrapModule = path.join(root, "dist/frame-bootstrap.js");

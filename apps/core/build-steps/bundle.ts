@@ -39,9 +39,9 @@ import type { Plugin } from "esbuild";
 import { defineEnv } from "unenv";
 import { z } from "zod";
 
-import { parseJsonc } from "../../scripts/jsonc.ts";
+import { parseJsonc } from "../../../scripts/jsonc.ts";
 
-const coreDir = import.meta.dirname;
+const coreDir = path.join(import.meta.dirname, "..");
 const require = createRequire(import.meta.url);
 /**
  * Resolves as Wrangler's own code does: the unenv preset's aliases name

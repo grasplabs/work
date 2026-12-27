@@ -163,7 +163,7 @@ const run = spawnSync(
     "apps/core",
     "test",
     "-c",
-    "vite.brain-eval-model.config.ts",
+    "evals/vite.brain-eval-model.config.ts",
     "--maxWorkers=1",
   ],
   {

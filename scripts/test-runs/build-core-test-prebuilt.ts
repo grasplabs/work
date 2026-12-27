@@ -12,9 +12,8 @@ import path from "node:path";
 
 import { connectorCatalogSource } from "@grasp-os/runtime/host";
 
-import buildCodemodeSandbox from "../../apps/core/build-codemode-sandbox.ts";
-import { catalogOf } from "../../apps/core/build-connector-catalog.ts";
-import buildExtractor from "../../apps/core/build-extractor.ts";
+import buildCodemodeSandbox from "../../apps/core/build-steps/build-codemode-sandbox.ts";
+import buildExtractor from "../../apps/core/build-steps/build-extractor.ts";
 import {
   buildTestConnectors,
   bundleConnect,
@@ -25,6 +24,7 @@ import {
   prebuiltKey,
 } from "../../apps/core/test/prebuilt.ts";
 import { runNode } from "../../apps/core/test/run-node.ts";
+import { catalogOf } from "../../apps/core/typegen/generate-connector-catalog.ts";
 
 const core = path.join(import.meta.dirname, "../../apps/core");
 
@@ -48,7 +48,7 @@ await keepPrebuilt(key, async (dir) => {
   // (resource-connectors-sdk.test.ts), and it isn't a release connector:
   // the test kit's catalog, which App code is type-checked against, lists
   // the contracts of every connector the tests bundle, the release's and
-  // the fixtures', made as the release's is (build-connector-catalog.ts).
+  // the fixtures', made as the release's is (generate-connector-catalog.ts).
   const catalog = path.join(dir, "connector-catalog.ts");
   writeFileSync(catalog, connectorCatalogSource(catalogOf(manifests)));
   // The assets core's tests serve: a stand-in frontend and uploads, and

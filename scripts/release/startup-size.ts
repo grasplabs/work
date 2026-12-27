@@ -6,8 +6,8 @@
  * upload whose startup takes over 1 s of CPU (10021,
  * https://developers.cloudflare.com/workers/platform/limits/#worker-startup-time);
  * a module behind an `await import()` waits for the request that needs it
- * (apps/core/bundle.ts). Unlike a time, a size measures the same on every
- * machine: a change that pulls more into core's startup fails in the
+ * (apps/core/build-steps/bundle.ts). Unlike a time, a size measures the same
+ * on every machine: a change that pulls more into core's startup fails in the
  * merge queue here (release-checks in ci.yml), and says by how much.
  * startup-time.ts times the whole.
  *

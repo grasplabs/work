@@ -30,7 +30,7 @@ const checkout = (): string => {
   made.push(top);
   const core = path.join(top, "apps", "core");
   for (const at of sealCode) {
-    cpSync(path.join(import.meta.dirname, at), path.join(core, at), {
+    cpSync(path.join(import.meta.dirname, "..", at), path.join(core, at), {
       recursive: true,
     });
   }

@@ -136,10 +136,10 @@ const readModule = async (
 
 /**
  * Reads a Worker's bundle directory (core's split bundle, apps/core/
- * bundle.ts, or a `wrangler deploy --dry-run --outdir`): every module,
- * `mainModule` the one the upload names as its entry, with their source
- * maps when `sourceMaps` (the Worker's `upload_source_maps`). Fails on an
- * extension it doesn't know: a bundle shape this pipeline hasn't seen
+ * build-steps/bundle.ts, or a `wrangler deploy --dry-run --outdir`): every
+ * module, `mainModule` the one the upload names as its entry, with their
+ * source maps when `sourceMaps` (the Worker's `upload_source_maps`). Fails on
+ * an extension it doesn't know: a bundle shape this pipeline hasn't seen
  * needs a decision, not a guess.
  */
 export const collectModules = async (

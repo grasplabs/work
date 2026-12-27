@@ -13,8 +13,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { agentGuides, guidesDir } from "./agent-guides.ts";
 
 // The guides as core's build embeds them for the chat's agent's system
-// prompt (apps/core/build-agent-docs.ts): every guide, whole, by its
-// title and path, the one to writing a connector apart from those to
+// prompt (apps/core/build-steps/build-agent-docs.ts): every guide, whole, by
+// its title and path, the one to writing a connector apart from those to
 // building Apps and workflows, and a list of them all. If the agent can't
 // read a guide, this test fails in the pull request that added it.
 

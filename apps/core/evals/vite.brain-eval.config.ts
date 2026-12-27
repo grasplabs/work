@@ -4,8 +4,8 @@ import path from "node:path";
 
 import { shippedModel } from "@grasp-os/embed/model-files";
 
-import { cachedModelFile, isCached } from "../../scripts/model-files.ts";
-import { coreProject } from "./vite.config.ts";
+import { cachedModelFile, isCached } from "../../../scripts/model-files.ts";
+import { coreProject } from "../vite.config.ts";
 
 // The Brain evaluation (GRA-1726), on request only: it is in no project the
 // root runs, so neither `vp test` nor CI runs it. Run it from the

@@ -81,27 +81,27 @@ import { z } from "zod";
 
 import type { BuiltinBlueprint } from "#blueprints";
 
-import { blueprintsDigestText } from "./src/builtin-digest.ts";
+import { blueprintsDigestText } from "../src/builtin-digest.ts";
 
 /** Where the built-ins that ship with each release are. */
-export const blueprintsDir = path.join(import.meta.dirname, "blueprints");
+export const blueprintsDir = path.join(import.meta.dirname, "../blueprints");
 
 /** Where core's tests' own built-ins are, which only their module embeds. */
 export const testBlueprintsDir = path.join(
   import.meta.dirname,
-  "test/fixtures/blueprints"
+  "../test/fixtures/blueprints"
 );
 
 /** The module core imports as `#blueprints`. */
 export const blueprintsModule = path.join(
   import.meta.dirname,
-  "dist/blueprints.js"
+  "../dist/blueprints.js"
 );
 
 /** The module core's tests import as `#blueprints`, fixtures included. */
 export const testBlueprintsModule = path.join(
   import.meta.dirname,
-  "dist/test-blueprints.js"
+  "../dist/test-blueprints.js"
 );
 
 /**

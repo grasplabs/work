@@ -14,7 +14,7 @@ import { text } from "node:stream/consumers";
 import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { parseJsonc } from "../../scripts/jsonc.ts";
+import { parseJsonc } from "../../../scripts/jsonc.ts";
 import { bundleCore } from "./bundle.ts";
 
 // A local stack's own code in core: its routes under `/api/dev/`
@@ -36,8 +36,8 @@ import { bundleCore } from "./bundle.ts";
 // it, by Wrangler itself, which holds them all, so a needle that was never
 // there can't pass for one that was dropped.
 
-const here = import.meta.dirname;
-const wrangler = path.join(here, "node_modules/wrangler/bin/wrangler.js");
+const coreDir = path.join(import.meta.dirname, "..");
+const wrangler = path.join(coreDir, "node_modules/wrangler/bin/wrangler.js");
 /**
  * How long the two bundles may take together: each bundles the whole of
  * core, one by a cold Wrangler CLI, several seconds on a busy CI shard.
@@ -71,7 +71,7 @@ const reservedNames = "packages/shared/src/permissions.ts";
 /** Runs Wrangler with `args` to its end, failing with its output if it fails. */
 const wranglerRun = async (args: string[]): Promise<void> => {
   const child = spawn(process.execPath, [wrangler, ...args], {
-    cwd: here,
+    cwd: coreDir,
     env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" },
   });
   const [stdout, stderr] = await Promise.all([
@@ -87,7 +87,7 @@ const wranglerRun = async (args: string[]): Promise<void> => {
 /** Core's wrangler.jsonc, as a release bundles it. */
 const coreConfig = (): Record<string, unknown> => {
   const config = parseJsonc(
-    readFileSync(path.join(here, "wrangler.jsonc"), "utf-8")
+    readFileSync(path.join(coreDir, "wrangler.jsonc"), "utf-8")
   );
   if (typeof config !== "object" || config === null) {
     throw new TypeError("core's wrangler.jsonc is not an object");
@@ -143,7 +143,7 @@ describe("a local stack's code, bundled as core ships", () => {
       path.join(dir, `${name}.jsonc`),
       JSON.stringify({
         ...Object.fromEntries(bundling.map((key) => [key, config[key]])),
-        main: path.join(here, String(config.main)),
+        main: path.join(coreDir, String(config.main)),
         name: "dev-shortcuts-bundle",
         alias,
       })
@@ -167,7 +167,7 @@ describe("a local stack's code, bundled as core ships", () => {
    */
   const needlesIn = (name: string): Record<string, string[]> => {
     const out = path.join(dir, name, "out");
-    const root = path.join(here, "../..");
+    const root = path.join(coreDir, "../..");
     const modules = readdirSync(out)
       .filter((file) => file.endsWith(".js"))
       .map((file) => {

@@ -17,9 +17,9 @@ import {
   quickjsAsset,
   quickjsModule,
   sandboxAsset,
-} from "./src/codemode/asset.ts";
+} from "../src/codemode/asset.ts";
 
-const root = import.meta.dirname;
+const root = path.join(import.meta.dirname, "..");
 
 /**
  * QuickJS's WebAssembly, as pi's code mode installs it: resolved from
@@ -77,7 +77,9 @@ export default buildCodemodeSandbox;
 if (import.meta.main) {
   const [assets] = process.argv.slice(2);
   if (assets === undefined) {
-    throw new Error("Usage: node build-codemode-sandbox.ts <assets directory>");
+    throw new Error(
+      "Usage: node build-steps/build-codemode-sandbox.ts <assets directory>"
+    );
   }
   await buildCodemodeSandbox(assets);
 }

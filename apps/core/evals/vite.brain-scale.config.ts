@@ -1,17 +1,17 @@
 import { statfsSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { coreProject } from "./vite.config.ts";
+import { coreProject } from "../vite.config.ts";
 
 // The Brain's recall at scale (test/brain-scale.test.ts) over the
 // whole ladder, on request only: CI runs it at its own two small sizes. Run
 // it alone, from the repository root, with nothing else heavy beside it:
 //
-//   vp -C apps/core test -c vite.brain-scale.config.ts --maxWorkers=1
+//   vp -C apps/core test -c evals/vite.brain-scale.config.ts --maxWorkers=1
 //
 // and up to a size of the ladder only:
 //
-//   BRAIN_SCALE_MAX=100000 vp -C apps/core test -c vite.brain-scale.config.ts --maxWorkers=1
+//   BRAIN_SCALE_MAX=100000 vp -C apps/core test -c evals/vite.brain-scale.config.ts --maxWorkers=1
 //
 // Each size prints a `BRAIN_SCALE` JSON line: grep for it. The store lives
 // in the test runtime's temporary directory (a `miniflare-*` folder in

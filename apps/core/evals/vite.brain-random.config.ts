@@ -1,13 +1,13 @@
-import { coreProject } from "./vite.config.ts";
+import { coreProject } from "../vite.config.ts";
 
 // The Brain's random permission test (test/brain-random.test.ts) over
 // more seeds than CI runs, on request only. From the repository root:
 //
-//   BRAIN_RANDOM_SEEDS=2000 vp -C apps/core test -c vite.brain-random.config.ts
+//   BRAIN_RANDOM_SEEDS=2000 vp -C apps/core test -c evals/vite.brain-random.config.ts
 //
 // and one seed a failure printed, again:
 //
-//   BRAIN_RANDOM_FROM=1234 BRAIN_RANDOM_SEEDS=1 vp -C apps/core test -c vite.brain-random.config.ts
+//   BRAIN_RANDOM_FROM=1234 BRAIN_RANDOM_SEEDS=1 vp -C apps/core test -c evals/vite.brain-random.config.ts
 
 /** The first seed: 1 unless asked. */
 const from = Number(process.env.BRAIN_RANDOM_FROM ?? "1");

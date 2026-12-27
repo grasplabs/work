@@ -10,10 +10,10 @@
  */
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { BrainSourcesRpc } from "./src/brain/sources-rpc.ts";
-import { currentCall } from "./src/call-context.ts";
-import { staffViewOf } from "./src/staff-audit.ts";
-import type { StaffView } from "./src/staff-audit.ts";
+import { BrainSourcesRpc } from "../src/brain/sources-rpc.ts";
+import { currentCall } from "../src/call-context.ts";
+import { staffViewOf } from "../src/staff-audit.ts";
+import type { StaffView } from "../src/staff-audit.ts";
 
 const uploadId = "00000000-0000-4000-8000-000000000001";
 

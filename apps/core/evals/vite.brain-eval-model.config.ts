@@ -1,5 +1,6 @@
-import { everythingCapOf } from "./test/fixtures/brain-eval/everything.ts";
-import { coreProject } from "./vite.config.ts";
+import { everythingCapOf } from "../test/fixtures/brain-eval/everything.ts";
+import { coreProject } from "../vite.config.ts";
+import { budgetOf, keyOf } from "./guards.ts";
 
 // The Brain evaluation against a real model (GRA-1813), on request only:
 // it costs money, so it is in no project the root runs, and CI never runs
@@ -13,21 +14,8 @@ import { coreProject } from "./vite.config.ts";
 // shell. `BRAIN_MODEL_BUDGET_USD` is the most it may spend: required, as
 // is the key, before anything starts.
 
-/** Dollars the run may spend: required before anything is sent. */
-const budgetUsd = Number(process.env.BRAIN_MODEL_BUDGET_USD);
-if (!(Number.isFinite(budgetUsd) && budgetUsd > 0)) {
-  throw new Error(
-    "A real-model run needs BRAIN_MODEL_BUDGET_USD, in US dollars"
-  );
-}
-
-/** The provider's real key: from the shell, never committed. */
-const key = process.env.BRAIN_MODEL_KEY ?? "";
-if (key === "") {
-  throw new Error(
-    "A real-model run needs BRAIN_MODEL_KEY, the key of the model's provider"
-  );
-}
+const budgetUsd = budgetOf("BRAIN_MODEL_BUDGET_USD");
+const key = keyOf("BRAIN_MODEL_KEY");
 
 /** The model under test, as the gateway names it. */
 const named = process.env.BRAIN_MODEL;
