@@ -23,10 +23,10 @@ import { entryKey, hiddenAmong, hiddenEntries } from "./hidden-connectors.ts";
 // a connection to it either: core signs no call of one, whoever makes it
 // (`requireOfferedUse`, asked where every capability is signed, bindings.ts
 // `capabilityFor`), takes no events from one (workflows/connector-events.ts)
-// and has the Brain read none (brain/sync/connections.ts
-// `brainConnections`). Hiding never touches the connection itself, its
-// account, the permissions on it or what the Brain has of it, so all of it
-// works again once the entry is offered again; disconnecting is separate.
+// and has the Brain read none (brain/sync/connections.ts `brainConnections`).
+// Hiding never touches the connection itself, its account, the permissions on
+// it or what the Brain has of it, so all of it works again once the entry is
+// offered again; disconnecting is separate.
 
 /**
  * Which catalog entries `role`'s catalog lists (`listedTo`): every one to

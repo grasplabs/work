@@ -5,7 +5,8 @@ import { errorName, log } from "@grasp-os/shared/log";
 import type { WaitingFeed, WaitingItem } from "@grasp-os/shared/waiting";
 
 import { recallAs } from "./brain/index.ts";
-import { comingTo, shownLine } from "./home-brief.ts";
+import { comingTo } from "./home-brief.ts";
+import { shownLine } from "./home-text.ts";
 
 // An invitation can name anyone. It never grants access to a person's or
 // team's memories. Read company facts afresh, only for open cards, after

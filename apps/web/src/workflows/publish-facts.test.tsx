@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { loadExpressionParser } from "./expression-reads.ts";
 import {
   PublishAnswers,
   PublishFacts,
@@ -17,7 +18,6 @@ import {
   waitsForApproval,
 } from "./publish-facts.tsx";
 import type { PublishedWorkflow } from "./publish-facts.tsx";
-import { loadExpressionParser } from "./workflow-edit.ts";
 
 // What Publish says of a workflow before it goes live: what starts it and
 // what it uses, each opening its settings; what an admin still approves;

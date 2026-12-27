@@ -14,7 +14,7 @@ import {
   teams,
   users,
 } from "../db/core/schema.ts";
-import { inList } from "../db/d1.ts";
+import { holds, inList } from "../db/d1.ts";
 import type { MemberColumns } from "../sharing.ts";
 import { staffAccessOnSql } from "../staff-access.ts";
 import { providerIds, signInConfig } from "./config.ts";
@@ -277,3 +277,10 @@ export const guestNow = (userId: string | SQLiteColumn | SQL): SQL =>
  */
 export const erasureBegan = (userId: string | SQLiteColumn | SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${userId})`;
+
+/** Whether `userId` may act now, and no erasure of theirs is recorded. */
+export const standing = async (env: Env, userId: string): Promise<boolean> =>
+  await holds(
+    env,
+    sql`(${activeMember(env, userId)} AND NOT ${erasureBegan(userId)})`
+  );
