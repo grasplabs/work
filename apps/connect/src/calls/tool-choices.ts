@@ -203,7 +203,7 @@ import { isPaidConnectorTool } from "../mcp/server-providers.ts";
 //   (call.ts `requireAllowedEffect`), whether the tool is set to Write or,
 //   a suite's, nobody chose for it (which runs a tool there,
 //   `requireChosen`). Core offers none there either
-//   (`ConnectionOwner.paidTools`, home-calls.ts).
+//   (`ConnectionOwner.paidTools`, home/calls.ts).
 // - An agent's call core signed as a workflow run's, which no person is
 //   there for and so nothing holds: refused (call.ts
 //   `requireAllowedEffect`), as any of an agent's is that isn't held or
@@ -446,7 +446,7 @@ const heldToChoices = (claims: Pick<CapabilityClaims, "authority">): boolean =>
  * one set to Never or that nobody chose. Undefined for a call that isn't
  * held to choices (`heldToChoices`), and for a suite's tool nobody chose,
  * called on its owner's own Home: a choice says what the chat's agent may
- * do, and there the owner presses themself (core's home-calls.ts). Never
+ * do, and there the owner presses themself (core's home/calls.ts). Never
  * holds there too.
  */
 export const requireChosen = async (

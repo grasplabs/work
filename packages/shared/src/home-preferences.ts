@@ -20,7 +20,7 @@ import type { Card, Public, Reason } from "./teammates.ts";
 
 // What a person chose for their Home: the topics to show them and to leave
 // out, and the connections Home may read for them. Their own, kept only in
-// their own Workspace object (core's home-store.ts) and never read for
+// their own Workspace object (core's home/store.ts) and never read for
 // anyone else. Until their first save every connection they can use is
 // on; after it, only what they kept. A connection they chose and can no
 // longer reach is left out whenever the choices are read: a choice never
@@ -46,7 +46,7 @@ export const homePreferencesErrors = defineErrorFamily({
     "An app is no longer yours. Turn it off and save.",
   "home.preferences_changed": "Changed in another window. Open them again.",
   // A first save undone because whether the person was erased couldn't
-  // be read after it (core's home-rpc.ts): nothing of it was kept.
+  // be read after it (core's home/rpc.ts): nothing of it was kept.
   "home.preferences_not_kept": "Your choices weren't kept. Save them again.",
   // Kept choices that can't be read: refused, never read as every
   // connection (as before a first save) nor as any other choice, and
@@ -139,7 +139,7 @@ export const homePreferencesSchema = z.strictObject({
    * The connections Home may read for them, by ID, each one they can
    * use. Once saved, only a connection named here is ever read, and empty
    * is none; before their first save, Home reads every connection they
-   * can use, and shows them so (core's home-rpc.ts).
+   * can use, and shows them so (core's home/rpc.ts).
    */
   enabledConnectionIds: z
     .array(connectionIdSchema)
@@ -157,7 +157,7 @@ export type HomePreferences = z.output<typeof homePreferencesSchema>;
 /**
  * A person's choices as kept before they saved any (version 0). Not what
  * Home reads then: that is every connection they can use (core's
- * home-rpc.ts).
+ * home/rpc.ts).
  */
 export const noHomePreferences: HomePreferences = {
   enabledConnectionIds: [],
@@ -182,13 +182,16 @@ export interface HomePreferencesView {
 // connections they chose (today's and tomorrow's meetings, read from their
 // calendars as synced, and mail that waits for their answer, which a model
 // picks and words), for them alone, kept only in their own Workspace object
-// (core's home-brief.ts). Plain text: shown as text, never as Markdown or
+// (core's home/brief.ts). Plain text: shown as text, never as Markdown or
 // HTML, and whatever it cites is one of the items core listed for it, by
 // core's own key.
 
 /** The bounds of a brief. */
 export const homeBriefLimits = {
-  /** Most entries: twelve for meetings, the rest for mail (core's home-brief.ts). */
+  /**
+   * Most entries: twelve for meetings, the rest for mail (core's
+   * home/brief.ts).
+   */
   maxEntries: 60,
   /** Longest entry, in characters: one line. */
   maxEntryLength: 160,
@@ -305,7 +308,7 @@ const httpsUrlSchema = z
 /** Another thread a card's one answer settles too. */
 const relatedThreadSchema = z.strictObject({
   key: z.string().min(1).max(homeBriefLimits.maxKeyLength),
-  /** Which state of that thread was weighed (core's home-brief.ts). */
+  /** Which state of that thread was weighed (core's home/brief.ts). */
   fingerprint: z.string().min(1).max(128),
   /** Its latest message, as it was weighed. */
   cite: citedSchema,
@@ -381,7 +384,10 @@ export const replyBriefEntrySchema = z.strictObject({
 });
 export type ReplyBriefEntry = z.output<typeof replyBriefEntrySchema>;
 
-/** The working days after which a mail nobody answered has waited too long: as many as core gives those the person wrote to (home-follow-ups.ts). */
+/**
+ * The working days after which a mail nobody answered has waited too long: as
+ * many as core gives those the person wrote to (home/follow-ups.ts).
+ */
 const replyAnsweredWithin = 3;
 
 /**
@@ -486,7 +492,7 @@ const replyAddresses = z.array(recipientEmailSchema).max(replyRecipientsMax);
 /**
  * Who a reply goes to as the person left it: each a full address, once
  * over all three fields, whatever its case. Whether each may be written to
- * is core's to say (home-send.ts).
+ * is core's to say (home/send.ts).
  */
 export const replyRecipientsSchema = z
   .strictObject({
@@ -521,7 +527,7 @@ export type HomeWriter = HomeSoul &
   Pick<Card, "notes"> & { reasons: Extract<Reason, "conflict" | "lookup">[] };
 
 /**
- * What was prepared for a card (core's home-drafts.ts): what the person may
+ * What was prepared for a card (core's home/drafts.ts): what the person may
  * send with one press, and to whom. A model's words, so nothing of it is
  * sent or done before they press.
  */
@@ -580,7 +586,7 @@ export const needsAnswer = (prepared: HomePrepared): boolean =>
 /**
  * Format of a brief item's keyed ID: `brief:` followed by 64 lowercase hex
  * digits, derived inside the person's own Workspace object via HMAC-SHA256
- * keyed by a per-person secret (`home-store.ts`), so D1 `home_item_state`
+ * keyed by a per-person secret (`home/store.ts`), so D1 `home_item_state`
  * stores only the keyed digest.
  */
 export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;

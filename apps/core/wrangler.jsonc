@@ -113,7 +113,7 @@
   // Until an admin connects an AI provider, model calls fail as
   // `model.no_provider`.
   //
-  // So is `PLATFORM_CHANGE` (src/platform-updates.ts): who made this
+  // So is `PLATFORM_CHANGE` (src/builtins/platform-updates.ts): who made this
   // version, and what they changed, which core records in the audit log
   // once per version, the first time an isolate sees it.
   //
@@ -166,11 +166,11 @@
       { "name": "CONNECTOR_DRAFTS", "class_name": "ConnectorDraft" },
       { "name": "AUDIT_LOG", "class_name": "AuditLog" },
       // The one object that installs what ships with each release
-      // (src/builtins.ts).
+      // (src/builtins/builtins.ts).
       { "name": "BUILTINS", "class_name": "Builtins" },
-      // The client's maintenance clock also arms the workflow queues (src/clock.ts).
+      // The client's maintenance clock also arms the workflow queues (src/clock/clock.ts).
       { "name": "CLOCK", "class_name": "Clock" },
-      // Each workflow queue has its own alarm and D1 budget (src/workflow-clock.ts).
+      // Each workflow queue has its own alarm and D1 budget (src/clock/workflow-clock.ts).
       { "name": "WORKFLOW_CLOCKS", "class_name": "WorkflowClock" },
       // The onboarding's one store (src/onboarding/store.ts).
       { "name": "ONBOARDING", "class_name": "Onboarding" },
@@ -278,7 +278,7 @@
   // server posts there the same way.
   "send_email": [{ "name": "EMAIL" }],
   // The running version's ID, which core records once per version to
-  // audit platform updates (src/platform-updates.ts).
+  // audit platform updates (src/builtins/platform-updates.ts).
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   // `PACKAGE_BUILDER` builds an App's approved npm packages
   // (src/packages/builder.ts). Hosted, the admin binds it to the gateway's

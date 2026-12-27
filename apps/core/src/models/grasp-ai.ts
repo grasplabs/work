@@ -51,7 +51,7 @@ import {
 } from "./spend.ts";
 
 // Grasp's AI as Grasp's staff set it for this organization, from Grasp's
-// admin (admin-command.ts): who can connect their own keys, the
+// admin (staff/command.ts): who can connect their own keys, the
 // model its own calls on Grasp's key go to, and the most they may come to
 // in a month. Each kept once in `org_settings`, changed only by its
 // command, and read by every call (`graspAiOf`, `graspAiMonth`). The
@@ -59,7 +59,7 @@ import {
 // and choose neither. What can go wrong, and what stops it:
 //
 // - Someone but Grasp's staff changing them: only the admin's command,
-//   signed for this company (admin-command.ts), reaches these writes; no
+//   signed for this company (staff/command.ts), reaches these writes; no
 //   route or RPC of the organization's does.
 // - One switch overwriting another staff member's change: each is its
 //   own command and row. Turning one off revokes access without changing

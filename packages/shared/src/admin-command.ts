@@ -16,7 +16,7 @@ import {
 // Steering a client's onboarding from Grasp's admin, and setting what
 // Grasp's AI runs on for it: every change staff make to a company's
 // onboarding, or to its Grasp's AI, is a command, one envelope core applies
-// in one place (core's admin-command.ts), audited as the staff member
+// in one place (core's staff/command.ts), audited as the staff member
 // Cloudflare Access let into the admin. Steering is part of setting up a
 // deployment, so it lives in the admin, never in the company's own Grasp:
 // the agreements with the company included (the DPA and the rest, with

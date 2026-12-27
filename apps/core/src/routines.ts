@@ -34,7 +34,7 @@ import { typedKeysOf } from "./chat-addresses.ts";
 import { routineKeyPrefix } from "./chat-entries.ts";
 import { routines } from "./db/workspace/schema.ts";
 import type { RoutineClaim } from "./db/workspace/schema.ts";
-import { requireTeammate, refuse } from "./teammate-access.ts";
+import { requireTeammate, refuse } from "./teammates/access.ts";
 import type { Workspace } from "./workspace.ts";
 
 // A person's routines: a question of theirs, asked of one of their Souls

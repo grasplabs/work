@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { noticeSources } from "../src/connector-source-notices.ts";
 import { encodeBrainPin, readableSources } from "../src/history-access.ts";
 import {
@@ -31,8 +31,8 @@ import {
 } from "../src/permissions.ts";
 import { teammateObject } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
-import { createProfile } from "../src/teammate-access.ts";
-import { draftsShown, waitingDrafts } from "../src/teammate-lists.ts";
+import { createProfile } from "../src/teammates/access.ts";
+import { draftsShown, waitingDrafts } from "../src/teammates/lists.ts";
 import {
   createTriggerResource,
   deleteTriggerResource,

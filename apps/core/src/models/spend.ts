@@ -36,7 +36,7 @@ import {
   workflowResources,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { ownerName } from "../teammate-access.ts";
+import { ownerName } from "../teammates/access.ts";
 import { graspAiLimitKind, storedGraspLimitSchema } from "./ai-model-choice.ts";
 import { nanosPerDollar } from "./prices.ts";
 

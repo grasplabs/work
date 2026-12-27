@@ -140,7 +140,7 @@ export const reauthorizedCapability = async (
   // paid, decided only while the person still uses that connection so, by the
   // same rule as the call itself.
   if (call.permissionId === null) {
-    // One the person pressed on their own Home (home-calls.ts), whose
+    // One the person pressed on their own Home (home/calls.ts), whose
     // answer was lost, is theirs to settle through that connection alone.
     const { capability } =
       call.context.type === "home"

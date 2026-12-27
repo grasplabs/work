@@ -28,7 +28,7 @@ import { inJurisdiction } from "../platform/durable-objects.ts";
 // copies in the files the release names before core goes live
 // (apps/deployer/src/deploy/model-files.ts); on-prem, the clock copies them
 // from the install's release directory as it starts
-// (`ensureModelFilesFrom`, clock.ts). The
+// (`ensureModelFilesFrom`, clock/clock.ts). The
 // embedder checks every file by its hash as it loads it, so neither copy
 // is trusted: that check is the last line, whatever is checked before it.
 //

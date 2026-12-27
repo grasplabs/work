@@ -30,7 +30,7 @@ import {
   approveShare,
   saveOwnSkill,
   shareOwnSkill,
-} from "../src/skill-shares.ts";
+} from "../src/skills/shares.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";

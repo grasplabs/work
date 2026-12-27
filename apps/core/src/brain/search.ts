@@ -32,7 +32,7 @@ import {
 import { workspace } from "../platform/durable-objects.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { markPrivateRead } from "../private-reads.ts";
-import { soulsOf } from "../teammate-access.ts";
+import { soulsOf } from "../teammates/access.ts";
 import {
   asQuestion,
   memoryTypes,

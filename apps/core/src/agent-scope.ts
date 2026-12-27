@@ -45,7 +45,7 @@ import { requireActs } from "./stephen-reach.ts";
  * The platform's assistant, which every chat and every chat app's
  * conversation runs as: the organization's ID, the subject admins grant
  * to, audit events name and held starts are kept under. Never one of the
- * company's agents (agents.ts): nothing on the agents pages changes what
+ * company's agents (agents/agents.ts): nothing on the agents pages changes what
  * a chat does.
  */
 export { organizationId as chatAgentId } from "./auth/membership-sql.ts";

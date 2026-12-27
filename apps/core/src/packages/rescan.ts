@@ -32,7 +32,7 @@ import { scanPackages } from "./malware.ts";
 import { buildersOf } from "./subjects.ts";
 
 // Approvals in force (`inForce`: current, or replaced but still what an
-// older release runs on) scanned again on core's clock (clock.ts): each
+// older release runs on) scanned again on core's clock (clock/clock.ts): each
 // at most every `rescanMs`, the longest unscanned first, a few a run.
 // A build asks neither source itself: it stands on the last clean scan
 // while that is at most `cleanScanMaxAgeMs` old (packages/build.ts).

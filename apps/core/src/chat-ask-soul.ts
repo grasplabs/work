@@ -29,7 +29,7 @@ import { noUsage } from "./models/models.ts";
 import { doublingMs } from "./platform/backoff.ts";
 import { conversation, workspace } from "./platform/durable-objects.ts";
 import { describeRun } from "./run-result.ts";
-import { soulsOf } from "./teammate-access.ts";
+import { soulsOf } from "./teammates/access.ts";
 
 // One chat of a person's has another of their Souls do a part of its work,
 // and gets the answer back in the same turn. The Soul works in a chat of its

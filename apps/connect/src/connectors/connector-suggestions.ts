@@ -24,7 +24,7 @@ import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 // suggested to Grasp's catalog (GRA-2641): opt-in only. Until an admin
 // suggests it, nothing of a server added by hand leaves the deployment;
 // once they do, its stored address, its name and when reach Grasp's admin
-// through core's staff-only snapshot (core's admin-snapshot.ts), and
+// through core's staff-only snapshot (core's staff/snapshot.ts), and
 // nothing else. From its threat model:
 //
 // - Someone who isn't an admin suggests one: refused here, as core

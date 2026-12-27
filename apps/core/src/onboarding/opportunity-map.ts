@@ -25,7 +25,7 @@ import type { z } from "zod";
 import { models } from "../models/models.ts";
 import { platformAi } from "../models/platform-ai.ts";
 import { promptJsonOf } from "../models/prompt-text.ts";
-import { listOpportunities } from "../opportunities.ts";
+import { listOpportunities } from "../opportunities/opportunities.ts";
 import {
   foldTeams,
   mapProblems,
@@ -41,8 +41,8 @@ import { onboardingStore } from "./store-stub.ts";
 //
 // What it is written from is what the company already reads of its
 // interviews, never anyone's interview: the opportunities its admins read
-// (opportunities.ts), the claims and opinions every member reads on the
-// Brain page (the store's `standingClaims`, `standingOpinions`), the
+// (opportunities/opportunities.ts), the claims and opinions every member reads
+// on the Brain page (the store's `standingClaims`, `standingOpinions`), the
 // teams and how many talked as the admin sees them, and the kickoff, the
 // sponsor speaking for the company. So it can't tell what it was never
 // given. Teams under five are counted together or in the company's totals

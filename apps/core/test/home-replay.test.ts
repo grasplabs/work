@@ -3,8 +3,8 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
-import type { HomeBriefThreadDecision } from "../src/home-brief-cache.ts";
-import { makeHomeBrief } from "../src/home-brief.ts";
+import type { HomeBriefThreadDecision } from "../src/home/brief-cache.ts";
+import { makeHomeBrief } from "../src/home/brief.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";

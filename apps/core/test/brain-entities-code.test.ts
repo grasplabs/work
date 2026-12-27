@@ -16,7 +16,6 @@ import { z } from "zod";
 
 import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { teamsOf } from "../src/auth/identity.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
 import {
@@ -27,6 +26,7 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import {
   answerDecision,
   confirmDecision,

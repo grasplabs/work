@@ -599,7 +599,10 @@ const keptCurrent = async (): Promise<void> => {
   );
 };
 
-/** Whether the deck kept is shown, read as the admin reads it (src/admin-deck.ts). */
+/**
+ * Whether the deck kept is shown, read as the admin reads it
+ * (src/staff/deck.ts).
+ */
 const shown = async (): Promise<boolean> => {
   const { deck } = await onboardingStore(env).deckView(
     await deckSourcesFor(env, staff.email)

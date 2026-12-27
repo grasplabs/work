@@ -15,7 +15,7 @@ import {
   revokeBinding,
 } from "./binding-approvals.ts";
 import { pendingBindings, pendingBindingsOf } from "./binding-requests.ts";
-import { workflowAsks } from "./decision-asks.ts";
+import { workflowAsks } from "./decisions/asks.ts";
 import { reviewAppBindings } from "./resource-bindings.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";

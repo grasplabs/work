@@ -231,7 +231,7 @@ const erasedEvent = async ({
 
 /**
  * What must be done with connect's events before they leave its outbox
- * (audit/outbox.ts `required`, given by audit-drains.ts): the captures of
+ * (audit/outbox.ts `required`, given by clock/audit-drains.ts): the captures of
  * every connection a disconnect among them stopped erased, and each
  * erasure that erased something recorded (`brain.capture.erased`, ids and
  * how many). A disconnect of a connection with nothing kept leaves

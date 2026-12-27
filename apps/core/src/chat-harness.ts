@@ -2764,7 +2764,7 @@ export class ChatHarness {
     // A continue asks nothing new: its question's recall is in the context.
     // Nor is anything recalled for a mail pasted to a teammate, unless
     // something else is asked beside it: whoever writes its reply looks up
-    // what it needs itself (teammate-writing.ts).
+    // what it needs itself (teammates/writing.ts).
     const [, recall] = await allInOrder([
       settingUp,
       continues ||

@@ -21,7 +21,7 @@ import { ErrorText } from "../error-text.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 
 // An instruction file, as someone who may change it edits it: what every
-// chat it applies to starts with (core's instruction-files.ts). Saved
+// chat it applies to starts with (core's skills/instruction-files.ts). Saved
 // whole as the file's next version when they press Save, after the
 // version they started from, so it never overwrites a save they didn't
 // see; the one before stays as its history. Emptied, it loads nowhere. Core decides who may read and save each file; a

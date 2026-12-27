@@ -11,7 +11,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appFor } from "../src/apps.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
 import {
@@ -22,6 +21,7 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { brainVersionRead } from "../src/history-access.ts";
 import { MembersRpc } from "../src/members.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";

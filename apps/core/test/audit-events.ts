@@ -12,12 +12,12 @@ import type { Subject } from "@grasp-os/shared/subject";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { chainHash } from "../src/audit/chain.ts";
 import type { AuditLog } from "../src/audit/log.ts";
 import { auditLog } from "../src/audit/log.ts";
 import { drainObjectOutbox } from "../src/audit/outbox.ts";
 import { auditExportResponse } from "../src/audit/rpc.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   appPreview,

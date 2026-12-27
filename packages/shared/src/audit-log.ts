@@ -104,13 +104,13 @@ const typeRules: readonly {
   { action: "teammate.drafts.erased", type: "action" },
   // An admin making or changing one of the company's agents, pausing it
   // or turning it back on, and saying whom it reaches and for whom it has
-  // a class of tools (core's src/agent-builder.ts).
+  // a class of tools (core's src/agents/builder.ts).
   { action: "agent.made", type: "config" },
   { action: "agent.changed", type: "config" },
   { action: "agent.paused", type: "config" },
   { action: "agent.deleted", type: "config" },
   // A person offering one of their own agents to the company, and its
-  // admins taking it on or declining it (core's src/agent-builder.ts).
+  // admins taking it on or declining it (core's src/agents/builder.ts).
   { action: "agent.offered", type: "config" },
   { action: "agent.adopted", type: "config" },
   { action: "agent.declined", type: "config" },
@@ -120,11 +120,11 @@ const typeRules: readonly {
   { action: "agent.reach.changed", type: "config" },
   { action: "agent.class.changed", type: "config" },
   // An admin giving an agent a document to answer from, or taking one
-  // away (core's src/agent-documents.ts).
+  // away (core's src/agents/documents.ts).
   { action: "agent.document.added", type: "config" },
   { action: "agent.document.removed", type: "config" },
   // An admin making, pausing or deleting one of an agent's wake-ups
-  // (core's src/agent-wakes.ts).
+  // (core's src/agents/wakes.ts).
   { action: "agent.wake.made", type: "config" },
   { action: "agent.wake.paused", type: "config" },
   { action: "agent.wake.deleted", type: "config" },
@@ -264,9 +264,9 @@ const typeRules: readonly {
   { action: "admin.brain.read", type: "read" },
   { action: "admin.brain.action", type: "action" },
   // A command Grasp's admin gives the deployment, whatever came of it
-  // (core's admin-command.ts), and Grasp staff reading the deployment's
-  // snapshot, its kickoff and its opportunity map (admin-snapshot.ts,
-  // admin-kickoff.ts, admin-deck.ts).
+  // (core's staff/command.ts), and Grasp staff reading the deployment's
+  // snapshot, its kickoff and its opportunity map (core's
+  // staff/snapshot.ts, staff/kickoff.ts, staff/deck.ts).
   { action: "admin.command", type: "action" },
   // Grasp's staff setting, from Grasp's admin, the model Grasp's AI runs
   // on for the client and its monthly limit (core's models/grasp-ai.ts): from
@@ -439,8 +439,8 @@ const typeRules: readonly {
   { action: "ai_provider", type: "config" },
   { action: "personal_ai", type: "config" },
   // A directory's groups matched to teams, and its departments linked
-  // (core's directory-groups.ts, directory-teams.ts); and the directory's
-  // people read (directory-people.ts).
+  // (core's directory/groups.ts, directory/teams.ts); and the directory's
+  // people read (directory/people.ts).
   { action: "directory.people_read", type: "read" },
   { action: "directory", type: "config" },
   // A builder's or admin's instruction files, saved.

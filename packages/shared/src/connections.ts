@@ -705,7 +705,7 @@ export interface ConnectionOwner {
   /**
    * Its tools that cost the company money on each call, by name, as this
    * release's connectors declare (`ConnectionToolChoice.paid`): the
-   * person's Home uses none of them (home-calls.ts). Absent when it has
+   * person's Home uses none of them (home/calls.ts). Absent when it has
    * none, and for one of the organization's own connectors, whose tools
    * Home doesn't know.
    */

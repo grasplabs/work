@@ -85,7 +85,7 @@ import { ConversationObject } from "./platform/conversation-object.ts";
 import { callObject, workspace } from "./platform/durable-objects.ts";
 import { personOfWorkspace } from "./platform/personal-workspace.ts";
 import { watcherHandlers } from "./rpc/socket-watchers.ts";
-import { createProfile } from "./teammate-access.ts";
+import { createProfile } from "./teammates/access.ts";
 
 // One chat's agent: the object that runs its turns on pi-durable
 // (chat-harness.ts), named by its Workspace and chat (`chatSession` in

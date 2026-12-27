@@ -490,7 +490,7 @@ const withWarnings = async (
  * What connect holds for `person`, each with its warning
  * (`withWarnings`): only what was held in Grasp, as a chat app's
  * conversation is no chat here (GRA-1919). What the Inbox lists
- * (waiting-rpc.ts); a chat's own reach it through its follow.
+ * (decisions/waiting-rpc.ts); a chat's own reach it through its follow.
  */
 export const heldInGrasp = async (
   env: Env,

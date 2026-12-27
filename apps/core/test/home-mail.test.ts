@@ -27,11 +27,11 @@ import { companyDayOf, daysAround } from "../src/company-day.ts";
 import {
   autoRefreshHomeBrief,
   drainDueHomeBriefs,
-} from "../src/home-auto-refresh.ts";
-import { latestOf } from "../src/home-calls.ts";
-import { prepareCards } from "../src/home-drafts.ts";
-import { triageTextMax } from "../src/home-mail-text.ts";
-import { soulReplyTo } from "../src/home-soul.ts";
+} from "../src/home/auto-refresh.ts";
+import { latestOf } from "../src/home/calls.ts";
+import { prepareCards } from "../src/home/drafts.ts";
+import { triageTextMax } from "../src/home/mail-text.ts";
+import { soulReplyTo } from "../src/home/soul.ts";
 import {
   activeSmallModel,
   homeModelCall,
@@ -39,7 +39,7 @@ import {
   HomeSpentError,
   projectedSpendOf,
   soulsShareOf,
-} from "../src/home-spend.ts";
+} from "../src/home/spend.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { allEvents } from "./audit-events.ts";
@@ -66,7 +66,7 @@ import { setup } from "./teammate-review.ts";
 import { connectDb } from "./test-env.ts";
 
 // The mail cards of a person's Home, from a mail to the reply they send
-// (home-drafts.ts, home-send.ts, home-spend.ts), through the real connect
+// (home/drafts.ts, home/send.ts, home/spend.ts), through the real connect
 // to a Gmail of their own. The ways it can fail, attacks included, first:
 //
 // - A reply goes out that they didn't press, twice, with a gap left in

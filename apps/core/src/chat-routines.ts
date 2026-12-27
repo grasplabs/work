@@ -39,7 +39,7 @@ import {
   saveRoutine,
   switchRoutine,
 } from "./routines-rpc.ts";
-import { soulsOf } from "./teammate-access.ts";
+import { soulsOf } from "./teammates/access.ts";
 
 // A person's routines (routines.ts), made, changed and deleted by asking for
 // it, in their own chat with a Soul or in any other of theirs. The model only

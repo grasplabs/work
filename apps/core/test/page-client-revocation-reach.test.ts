@@ -2,7 +2,7 @@ import type { AppVersionPush } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { personOf } from "../src/connection-person.ts";
 import { newTeam } from "./admin-teams.ts";
 import { testApp, withFiles, withoutDefinition } from "./app-definitions.ts";

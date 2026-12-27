@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { directoryKinds, tieDirectoryPeople } from "../src/directory-ties.ts";
+import { directoryKinds, tieDirectoryPeople } from "../src/directory/ties.ts";
 import { landingAt } from "./d1-faults.ts";
 import {
   connectedDirectory,

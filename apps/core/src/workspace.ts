@@ -93,8 +93,8 @@ import {
   deletedChats,
   keptEventPayloads,
 } from "./db/workspace/schema.ts";
-import type { AutoRefreshOutcome } from "./home-auto-refresh.ts";
-import { HomeStore } from "./home-store.ts";
+import type { AutoRefreshOutcome } from "./home/auto-refresh.ts";
+import { HomeStore } from "./home/store.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import { doublingMs } from "./platform/backoff.ts";
 import {
@@ -428,7 +428,7 @@ export class Workspace extends CoreObject {
     },
   });
 
-  /** What is kept of the person's Home (home-store.ts). */
+  /** What is kept of the person's Home (home/store.ts). */
   readonly #home = new HomeStore(this.env, this.ctx, {
     personal: (personId) => this.#ownPersonal(personId),
     object: (personId) => this.#ownObject(personId),
@@ -2762,7 +2762,7 @@ export class Workspace extends CoreObject {
   }
 
   // Their Home, which its store keeps here, each as it says there
-  // (home-store.ts).
+  // (home/store.ts).
 
   async homeSignature(...args: Parameters<HomeStore["homeSignature"]>) {
     return await this.#home.homeSignature(...args);
@@ -2910,7 +2910,7 @@ export class Workspace extends CoreObject {
 
   /**
    * Refreshes `personId`'s Home by `modelId`, for the clock's run
-   * (home-auto-refresh.ts): here, so each person's refresh is an invocation
+   * (home/auto-refresh.ts): here, so each person's refresh is an invocation
    * of its own, with its own D1 queries and subrequests.
    */
   async refreshHome(
@@ -2919,7 +2919,7 @@ export class Workspace extends CoreObject {
     now: Date
   ): Promise<AutoRefreshOutcome> {
     this.#ownPersonal(personId);
-    const { autoRefreshHomeBrief } = await import("./home-auto-refresh.ts");
+    const { autoRefreshHomeBrief } = await import("./home/auto-refresh.ts");
     return await autoRefreshHomeBrief(
       withOwnObject(this.env, this.ctx, this),
       personId,

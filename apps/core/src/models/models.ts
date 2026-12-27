@@ -519,10 +519,11 @@ export const sessionShape = {
        */
       z.strictObject({ platform: z.literal("agent_builder") }),
       /**
-       * Core's own proposal for a team's routine (opportunities.ts): from
-       * the routine every member reads and the names of the company's
-       * Apps, asked by the onboarding's alarm for no one in particular, as
-       * a system call. Only core's own code makes such a call.
+       * Core's own proposal for a team's routine
+       * (opportunities/opportunities.ts): from the routine every member reads
+       * and the names of the company's Apps, asked by the onboarding's alarm
+       * for no one in particular, as a system call. Only core's own code makes
+       * such a call.
        */
       z.strictObject({ platform: z.literal("opportunities") }),
       /**
@@ -533,13 +534,13 @@ export const sessionShape = {
        */
       z.strictObject({ platform: z.literal("dictation") }),
       /**
-       * What a teammate writes (teammate-writing.ts), counted as
+       * What a teammate writes (teammates/writing.ts), counted as
        * `person`'s: who asked for it, or else who it is written for. Only
        * core's own code makes such a call.
        */
       z.strictObject({ platform: z.literal("teammate"), person: z.string() }),
       /**
-       * A member's Home brief (home-brief.ts): what Grasp synced from the
+       * A member's Home brief (home/brief.ts): what Grasp synced from the
        * apps they chose, which they may read, asked by them and made for
        * them alone, counted as theirs. Only core's own code makes such a
        * call.

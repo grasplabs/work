@@ -36,7 +36,7 @@ interface __BaseEnv_Env {
    */
   PLATFORM_AI_USUAL_HOSTS?: unknown;
   /**
-   * The change that made this version (src/platform-updates.ts): JSON,
+   * The change that made this version (src/builtins/platform-updates.ts): JSON,
    * `{by, what, release, at}`, set by the admin on every version it
    * deploys.
    */

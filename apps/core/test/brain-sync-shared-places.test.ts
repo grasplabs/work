@@ -11,7 +11,6 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import {
   addSource,
   codeCardAs,
@@ -22,6 +21,7 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { syncForStaff } from "../src/brain/sync/staff-view.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { personOf } from "../src/connection-person.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { completeOwedErasures } from "../src/shared-reads.ts";

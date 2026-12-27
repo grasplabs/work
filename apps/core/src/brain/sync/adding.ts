@@ -14,7 +14,7 @@ import {
   ExtractorUnavailableError,
   localExtractor,
 } from "../../files/extract.ts";
-import { hasMailHistory, mailBodyMax } from "../../home-mail-text.ts";
+import { hasMailHistory, mailBodyMax } from "../../home/mail-text.ts";
 import { inDomains } from "../../source-readers.ts";
 import { addSource, sourceTextProblem } from "../index.ts";
 import {

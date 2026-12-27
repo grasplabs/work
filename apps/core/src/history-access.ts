@@ -46,7 +46,7 @@ import { refusedOr } from "./http/refused.ts";
 import { grantedPermissions } from "./permissions.ts";
 import type { OutsideRead } from "./run-result.ts";
 import { connectionOfSource } from "./source-connections.ts";
-import { requireTeammate, draftVisibility } from "./teammate-access.ts";
+import { requireTeammate, draftVisibility } from "./teammates/access.ts";
 import { readsWithoutGrant, ungrantedReadOf } from "./ungranted-reads.ts";
 
 // What a chat's earlier code results may still send to the model (GRA-690).

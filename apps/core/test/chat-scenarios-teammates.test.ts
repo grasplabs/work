@@ -22,7 +22,7 @@ import {
   teammateObject,
   workspace,
 } from "../src/platform/durable-objects.ts";
-import { cleanupTeammates } from "../src/teammate-cleanup.ts";
+import { cleanupTeammates } from "../src/teammates/cleanup.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import {
   soulsAsConsole,

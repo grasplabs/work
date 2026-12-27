@@ -32,12 +32,6 @@ import { boundedBytes } from "@grasp-os/shared/request-body";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 import { webIconPath } from "@grasp-os/shared/web-sources";
 
-import { adminCommandResponse } from "./admin-command.ts";
-import { adminDeckResponse } from "./admin-deck.ts";
-import { adminKickoffResponse } from "./admin-kickoff.ts";
-import { adminSnapshotResponse } from "./admin-snapshot.ts";
-import { adminSummaryResponse } from "./admin-summary.ts";
-import { aiStatusReportResponse } from "./ai-status-report.ts";
 import { appHostResponse } from "./app-hosts.ts";
 import { appPictureResponse } from "./app-pictures.ts";
 import { auditExportResponse } from "./audit/rpc.ts";
@@ -73,6 +67,12 @@ import {
   connectVersionResponse,
   provisionProbeResponse,
 } from "./provision-probe.ts";
+import { aiStatusReportResponse } from "./staff/ai-status-report.ts";
+import { adminCommandResponse } from "./staff/command.ts";
+import { adminDeckResponse } from "./staff/deck.ts";
+import { adminKickoffResponse } from "./staff/kickoff.ts";
+import { adminSnapshotResponse } from "./staff/snapshot.ts";
+import { adminSummaryResponse } from "./staff/summary.ts";
 import {
   runFileResponse,
   runFileRouteOf,

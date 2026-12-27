@@ -84,7 +84,7 @@ import type {
 // company's or a team's to retire, for admins. New skill and Edit open a
 // composer with fields and an option to edit SKILL.md directly. From an opportunity an admin drafts as a
 // skill (`opportunity`, GRA-1751), the composer opens with a skill for it.
-// Core holds every rule (skill-shares.ts): the page only asks.
+// Core holds every rule (skills/shares.ts): the page only asks.
 
 /**
  * What `read` answers on the person's session, or why not, as every read

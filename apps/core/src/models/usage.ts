@@ -16,7 +16,7 @@ import {
   keepEvent,
   outboxedEvent,
 } from "../audit/outbox.ts";
-import type { Swept } from "../cleanup.ts";
+import type { Swept } from "../clock/cleanup.ts";
 import {
   chatTurns,
   graspAiRequests,

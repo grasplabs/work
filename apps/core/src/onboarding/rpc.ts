@@ -72,7 +72,7 @@ import { onboardingStore } from "./store-stub.ts";
 // everyone's own link, to send themselves as well (the threat model's L3:
 // a link opens only for the account whose address it was sent to, signed
 // in with the company's sign-in, whoever holds it; GRA-1790). What only
-// Grasp's staff do is a command from Grasp's admin (admin-command.ts).
+// Grasp's staff do is a command from Grasp's admin (staff/command.ts).
 // The admin also shares documents, each read at once (documents.ts).
 // Everything that comes in is checked against the shared schemas before
 // the store sees it. Who works where can also come from the
@@ -176,7 +176,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
   ): Promise<OnboardingView> {
     return await withPerson(this.#check, async (person) => {
       requireAdmin(person);
-      const { readDirectoriesNow } = await import("../directory-people.ts");
+      const { readDirectoriesNow } = await import("../directory/people.ts");
       const { eraseOwedClaimsQuietly } = await import("./brain-bridge.ts");
       const parsed = onboardingErrors.parse(
         "onboarding.invalid",

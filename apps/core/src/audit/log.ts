@@ -552,7 +552,7 @@ export class AuditLog extends CoreObject {
   /**
    * How many people did something themselves in each week from `since`
    * (a Monday, `YYYY-MM-DD`) on, by the Monday each week starts on (UTC),
-   * for the admin's summary (admin-summary.ts): the rows of `active_weeks`
+   * for the admin's summary (staff/summary.ts): the rows of `active_weeks`
    * counted by week, each a person in a week in which the log appended an
    * event whose actor is them. Weeks without anyone are left out. Only the
    * counts leave the log.

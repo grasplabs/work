@@ -20,7 +20,7 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
-import { entra } from "./directory-ties.ts";
+import { entra } from "./directory/ties.ts";
 import { derivedHmacKey } from "./platform/derived-keys.ts";
 
 // Readers copied from where an item lives (GRA-1761; the threat model and
@@ -75,7 +75,7 @@ import { derivedHmacKey } from "./platform/derived-keys.ts";
 //
 // An Entra group is held too through the company's directory (GRA-2146):
 // its read of the members of each group a list names
-// (directory-reader-groups.ts, or the daily read's of a group mapped to a
+// (directory/reader-groups.ts, or the daily read's of a group mapped to a
 // team) counts for the member the daily read tied to that object ID in
 // the deployment's tenant, while their directory account is on, for a day
 // from the read that listed them (`directory_group_members.read_at`). An

@@ -24,16 +24,16 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { banStatements, liftStatement } from "../src/auth/bans.ts";
 import { addSource, eraseSource, sourceKeyOf } from "../src/brain/index.ts";
 import { dayInWords } from "../src/company-day.ts";
-import { readCompanyEvidence } from "../src/company-evidence.ts";
 import { encodeBrainPin, readableSources } from "../src/history-access.ts";
-import { busySpans } from "../src/home-calls.ts";
+import { busySpans } from "../src/home/calls.ts";
+import { readCompanyEvidence } from "../src/home/company-evidence.ts";
 import { teammateObject } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
-import { availableTimes } from "../src/teammate-calendar.ts";
-import { cleanupTeammates } from "../src/teammate-cleanup.ts";
-import { draftsShown, waitingDrafts } from "../src/teammate-lists.ts";
-import { patiently } from "../src/teammate-tries.ts";
-import type { Hold } from "../src/teammate-tries.ts";
+import { availableTimes } from "../src/teammates/calendar.ts";
+import { cleanupTeammates } from "../src/teammates/cleanup.ts";
+import { draftsShown, waitingDrafts } from "../src/teammates/lists.ts";
+import { patiently } from "../src/teammates/tries.ts";
+import type { Hold } from "../src/teammates/tries.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   says,

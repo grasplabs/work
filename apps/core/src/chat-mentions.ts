@@ -21,7 +21,7 @@ import {
 import { members, users } from "./db/core/schema.ts";
 import { entryKey } from "./hidden-connectors.ts";
 import { catalogListing } from "./offered-connections.ts";
-import { chatSkills } from "./skills-rpc.ts";
+import { chatSkills } from "./skills/rpc.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 
 // What a question mentions (`ChatQuestion.mentions`): what the person

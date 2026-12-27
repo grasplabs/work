@@ -10,8 +10,8 @@ import { workspace } from "./platform/durable-objects.ts";
 import { personalWorkspaceId } from "./platform/personal-workspace.ts";
 import type { AskedRoutine } from "./routines.ts";
 import { CoreRpcTarget } from "./rpc/target.ts";
-import { mayActSql, requireTeammate } from "./teammate-access.ts";
-import type { Run } from "./teammate-blueprints.ts";
+import { mayActSql, requireTeammate } from "./teammates/access.ts";
+import type { Run } from "./teammates/blueprints.ts";
 
 // A person's own routines (routines.ts), each read and changed in their own
 // object alone. Made, changed or switched on only for a Soul they may chat

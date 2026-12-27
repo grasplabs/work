@@ -46,8 +46,8 @@ import {
   users,
   verifications,
 } from "../db/core/schema.ts";
-import { pinTeamMember, placeMember } from "../directory-teams.ts";
-import { directoryKinds, tieSignedIn } from "../directory-ties.ts";
+import { pinTeamMember, placeMember } from "../directory/teams.ts";
+import { directoryKinds, tieSignedIn } from "../directory/ties.ts";
 import {
   isErasedEmail,
   isErasedSubject,
@@ -310,7 +310,7 @@ const isErasedSignIn = async (
 
 /**
  * Ties the directory's people their sign-in accounts name to the member
- * signing in (directory-people.ts, GRA-2056), by the daily read's own
+ * signing in (directory/people.ts, GRA-2056), by the daily read's own
  * rule. Their sign-in goes on whatever comes of it: the next read ties
  * them all the same.
  */
@@ -1032,7 +1032,7 @@ const createAuth = (
         // look again (access-revocations.ts).
         organizationHooks: {
           // An admin's hand change of a membership, pinned ahead of Better
-          // Auth's own write (directory-teams.ts): the directory's read
+          // Auth's own write (directory/teams.ts): the directory's read
           // never undoes it. These two routes alone change a membership
           // by hand (routes.ts keeps the others off).
           beforeAddTeamMember: async ({ teamMember }) => {

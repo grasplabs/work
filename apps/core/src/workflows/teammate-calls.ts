@@ -12,7 +12,7 @@ import { z } from "zod";
 import { signInConfig } from "../auth/config.ts";
 import { memberOf } from "../auth/identity.ts";
 import { teammateObject } from "../platform/durable-objects.ts";
-import { requireTeammate } from "../teammate-access.ts";
+import { requireTeammate } from "../teammates/access.ts";
 import { requireRunStands } from "./resource-authority.ts";
 import type { CallingRun } from "./resource-authority.ts";
 import type { Effect, TeammateCall } from "./resource-calls.ts";
@@ -21,7 +21,7 @@ import type { Effect, TeammateCall } from "./resource-calls.ts";
 // `ctx.teammates.<alias>.draft(args)` in its code, a `grasp.teammate` call to
 // its host (resource-calls.ts, `makeCall`). It gives the Soul work as a
 // colleague does on its page, through its own object's `assign`
-// (teammate.ts), as the person the run acts for.
+// (teammates/teammate.ts), as the person the run acts for.
 //
 // Threat model of this step's own, and how each is closed:
 //
@@ -36,7 +36,7 @@ import type { Effect, TeammateCall } from "./resource-calls.ts";
 //   `assign` on the Soul as it writes (`workflow.teammate_may_not_read`),
 //   and again for whoever opens, lists or counts the draft: another owner or
 //   backup, or a source narrowed since, hides it (`workflowsShown` in
-//   teammate-access.ts). Not covered, as for a run's own page: what
+//   teammates/access.ts). Not covered, as for a run's own page: what
 //   somebody typed to start it, and rows of an App its role narrows. What
 //   the Soul wrote never comes back to the run.
 // - Words an editor or an outsider wrote, read as the person's own. The

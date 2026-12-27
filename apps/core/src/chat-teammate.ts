@@ -11,7 +11,7 @@ import {
   readsPlaybook,
   refuse,
   reviewsTeammate,
-} from "./teammate-access.ts";
+} from "./teammates/access.ts";
 
 // The teammate a chat is with (`ChatBinding.about`), as the chat's person
 // may have it now: read by its ID alone as a question comes and again

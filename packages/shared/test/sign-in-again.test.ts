@@ -4,8 +4,9 @@ import { canSignInAgain } from "../src/connections.ts";
 import type { ListedConnection } from "../src/connections.ts";
 
 // Who may sign in again to a connection whose access ran out: core lists
-// it as waiting on them (waiting-rpc.ts) and the web offers the button by
-// this one rule, so neither offers a flow core or connect would refuse.
+// it as waiting on them (decisions/waiting-rpc.ts) and the web offers the
+// button by this one rule, so neither offers a flow core or connect would
+// refuse.
 
 type Shown = Pick<ListedConnection, "source" | "scope" | "suite">;
 

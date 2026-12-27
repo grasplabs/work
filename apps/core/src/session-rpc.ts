@@ -5,11 +5,11 @@ import type { Identity, SessionApi } from "@grasp-os/shared/rpc";
 import { RpcPromise } from "capnweb";
 
 import { staffAudited } from "./audit/staff-audit.ts";
+import type { WaitingRpc } from "./decisions/waiting-rpc.ts";
 import { membersOnly, openToGuests } from "./guest-access.ts";
 import { withPerson } from "./rpc/session-check.ts";
 import type { SessionCheck } from "./rpc/session-check.ts";
 import { CoreRpcTarget } from "./rpc/target.ts";
-import type { WaitingRpc } from "./waiting-rpc.ts";
 
 /**
  * `build`, made at its first call: every call, the first's at once
@@ -160,7 +160,7 @@ export const sessionAreas = (
       return new BrainSourcesRpc(env, check);
     }),
     skills: once(ended, async () => {
-      const { SkillsRpc } = await import("./skills-rpc.ts");
+      const { SkillsRpc } = await import("./skills/rpc.ts");
       return new SkillsRpc(env, check);
     }),
     brainMemories: once(ended, async () => {
@@ -168,11 +168,11 @@ export const sessionAreas = (
       return new BrainMemoriesRpc(env, check);
     }),
     opportunities: once(ended, async () => {
-      const { OpportunitiesRpc } = await import("./opportunities-rpc.ts");
+      const { OpportunitiesRpc } = await import("./opportunities/rpc.ts");
       return new OpportunitiesRpc(env, check);
     }),
     instructions: once(ended, async () => {
-      const { InstructionsRpc } = await import("./instructions-rpc.ts");
+      const { InstructionsRpc } = await import("./skills/instructions-rpc.ts");
       return new InstructionsRpc(env, check);
     }),
     permissions: once(ended, async () => {
@@ -232,7 +232,7 @@ export const sessionAreas = (
       return new MembersRpc(env, check);
     }),
     directoryGroups: once(ended, async () => {
-      const { DirectoryGroupsRpc } = await import("./directory-groups.ts");
+      const { DirectoryGroupsRpc } = await import("./directory/groups.ts");
       return new DirectoryGroupsRpc(env, check);
     }),
     organization: once(ended, async () => {
@@ -273,7 +273,7 @@ export const sessionAreas = (
     }),
     // Read from and acting through the areas above, with their checks.
     teammates: once(ended, async () => {
-      const { TeammatesRpc } = await import("./teammates-rpc.ts");
+      const { TeammatesRpc } = await import("./teammates/rpc.ts");
       return new TeammatesRpc(env, check);
     }),
     waiting: once(ended, async (): Promise<WaitingRpc> => {
@@ -291,7 +291,7 @@ export const sessionAreas = (
         bindings,
         skills,
       ] = await Promise.all([
-        import("./waiting-rpc.ts"),
+        import("./decisions/waiting-rpc.ts"),
         import("./pending-actions.ts"),
         areas.pendingActions(),
         areas.unknownOutcomes(),
@@ -320,7 +320,7 @@ export const sessionAreas = (
     }),
     // The person's own Home: what they chose it shows and reads.
     home: once(ended, async () => {
-      const { HomeRpc } = await import("./home-rpc.ts");
+      const { HomeRpc } = await import("./home/rpc.ts");
       return new HomeRpc(env, check);
     }),
   } satisfies Record<SessionAreaName, () => Promise<Bounded>>;

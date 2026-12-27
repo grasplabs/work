@@ -2,10 +2,10 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { readSourceVersionAs, workBrain } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
-import { clock } from "../src/clock-start.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { clock } from "../src/clock/start.ts";
 
 // What the Brain keeps of a workflow run that ended (brain/source-producers.ts
 // `runsOfIds`), for the tests that read it back.

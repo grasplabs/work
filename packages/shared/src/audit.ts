@@ -78,7 +78,7 @@ export const auditActorSchema = z.discriminatedUnion("type", [
     /**
      * Read through Grasp's admin rather than signed in here: `userId`
      * is then the email Cloudflare Access verified, as the admin signs
-     * it (core's admin-snapshot.ts), for they have no user here.
+     * it (core's staff/snapshot.ts), for they have no user here.
      */
     via: z.literal("console").optional(),
   }),

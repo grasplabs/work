@@ -7,7 +7,7 @@ import { channelSignals } from "../db/core/schema.ts";
 
 // How Stephen fares in the chat apps, counted by the hour, for Grasp's
 // admin to show on the client's Setup (its src/clients/stephen-signals.ts)
-// through the admin snapshot (admin-snapshot.ts): requests refused at the
+// through the admin snapshot (staff/snapshot.ts): requests refused at the
 // door, turns by how they ended, answer times by bucket, and sends the
 // platform didn't take.
 //

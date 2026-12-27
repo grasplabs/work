@@ -38,7 +38,7 @@ import {
   channelWorkspaceId,
   personalWorkspaceId,
 } from "../platform/personal-workspace.ts";
-import { proposeAfterRuns } from "../skill-proposals.ts";
+import { proposeAfterRuns } from "../skills/proposals.ts";
 import { resultsOf } from "../workflows/resource-runs.ts";
 import type { RunRow } from "../workflows/resource-runs.ts";
 import { detailsRemoved } from "../workflows/retention.ts";
@@ -687,7 +687,7 @@ export const producersOf = (env: Env): Producers => ({
           await auditedBatch(env, db, [first, ...rest]);
         }
         // A run that landed in its person's own store may be one more of
-        // a streak that proposes a skill to them (skill-proposals.ts).
+        // a streak that proposes a skill to them (skills/proposals.ts).
         const runs = open.flatMap(({ taken, outcome }) =>
           taken.producer === "run" && outcome.kind === "added"
             ? [taken.sourceId]

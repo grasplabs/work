@@ -43,12 +43,12 @@ import { recordBrainReads } from "./brain/search.ts";
 import type { Typed } from "./chat-transcript.ts";
 import { companyEvidenceRead, encodeBrainPin } from "./history-access.ts";
 import type { DraftAbout } from "./history-access.ts";
-import { homeReachOf } from "./home-calls.ts";
+import { homeReachOf } from "./home/calls.ts";
 import { chatSession, teammateObject } from "./platform/durable-objects.ts";
 import { mustConfirmForOthers } from "./private-reads.ts";
-import { requireTeammate, reviewsTeammate } from "./teammate-access.ts";
-import { messageOf } from "./teammate-delivery.ts";
-import type { Reference } from "./teammate-writing.ts";
+import { requireTeammate, reviewsTeammate } from "./teammates/access.ts";
+import { messageOf } from "./teammates/delivery.ts";
+import type { Reference } from "./teammates/writing.ts";
 
 // What a chat with a teammate reads of it when asked: its threads and
 // one draft, for its owner or its backup alone. The ways it can fail:
@@ -57,7 +57,7 @@ import type { Reference } from "./teammate-writing.ts";
 //   person checked the teammate's drafts as the turn began, and that is no
 //   permission: each call asks core again (`requireTeammate`), and the
 //   teammate's own object asks once more as it answers, by the rules of its page
-//   (teammates-rpc.ts). So a backup removed or an owner suspended mid-turn
+//   (teammates/rpc.ts). So a backup removed or an owner suspended mid-turn
 //   is refused at the next call.
 // - The model names another teammate: neither tool takes one. The teammate
 //   is the one the chat is bound to.

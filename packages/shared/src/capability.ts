@@ -491,7 +491,7 @@ export const verifyCapability = async (
   // again by core; through a personal connection, connect's calls/call.ts
   // `connectionFor` refuses it. On their own Home it is what they pressed
   // there themself, through a connection of their own (core's
-  // home-calls.ts). Whatever else signed one, connect takes nothing but a
+  // home/calls.ts). Whatever else signed one, connect takes nothing but a
   // read from it.
   const grantless = claims.origin.permissionId === null;
   const heldForPerson =

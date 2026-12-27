@@ -15,7 +15,7 @@ import { checked, idSchema } from "./validation.ts";
 //   every current member, as the company's instruction file.
 // - Shared ones, each for an audience (`SkillAudience`), added only as an
 //   admin's decision on a share says (`writeSharedSkill`, from
-//   skill-shares.ts), in the shared store: the company's (`company`),
+//   skills/shares.ts), in the shared store: the company's (`company`),
 //   readable by every current member, and a team's (`team`), readable by
 //   that team's members alone, as core counts them at each read. Which
 //   of them a reader gets is the store's to filter, by the reader's
@@ -29,7 +29,7 @@ import { checked, idSchema } from "./validation.ts";
 // A skill is guidance and grants no access. Which skills a chat gets is
 // brain/skill-selection.ts's rule (a skill's needs, and which of one name takes
 // the place of another), and who may share or decide one is
-// skill-shares.ts's; each writer here checks who calls it too. No producer
+// skills/shares.ts's; each writer here checks who calls it too. No producer
 // can name a skill's key (`kindsWithoutColon`).
 
 /** Where a skill comes from: Grasp's release, the company, a team, or one person. */

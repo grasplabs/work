@@ -147,7 +147,7 @@ import { allInOrder } from "./platform/in-order.ts";
 import { privateReadEntry } from "./private-reads.ts";
 import type { OutsideRead } from "./run-result.ts";
 import { forgettingSettledCalls } from "./settled-calls.ts";
-import { soulsOf } from "./teammate-access.ts";
+import { soulsOf } from "./teammates/access.ts";
 import { recordTurn } from "./turn-records.ts";
 import type { ChatTurn } from "./turn-records.ts";
 

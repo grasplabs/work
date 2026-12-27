@@ -19,8 +19,8 @@ import {
   producersOf,
   resultForBookmark,
 } from "../../src/brain/source-producers.ts";
+import { shippedSkills } from "../../src/builtins/shipped-skills.ts";
 import { inJurisdiction } from "../../src/platform/durable-objects.ts";
-import { shippedSkills } from "../../src/shipped-skills.ts";
 import { ageOwnErasure } from "../brain-own-store.ts";
 import { routinesReadAnew } from "../brain-routines.ts";
 import { noProducers } from "../no-producers.ts";
@@ -1602,7 +1602,7 @@ export const coreProbes = {
     ];
   },
   recallPassagesAs: recallProbe(coreBrain.recallPassagesAs),
-  // Adds without a check of who writes (instruction-files.ts checks
+  // Adds without a check of who writes (skills/instruction-files.ts checks
   // first): only to files no reader is, and its refusals.
   addInstructionFile: async ({ markers }) => {
     const text = markedText(markers);
@@ -1689,7 +1689,7 @@ export const coreProbes = {
   ],
   // Reads as the member it is given, refused once they no longer are one,
   // and with the App it is told they build, on its caller's word
-  // (instruction-files.ts); which agent's file is the caller's to pick
+  // (skills/instruction-files.ts); which agent's file is the caller's to pick
   // too. So it is held here to what that reader may read: never another
   // person's file, nor an App's it wasn't told they build.
   readInstructionFilesAs: async ({
@@ -2913,7 +2913,7 @@ export const coreProbes = {
       async () => await Promise.resolve(coreBrain.audienceOf("team:"))
     ),
   ],
-  // Writes only what a recorded decision says (skill-shares.ts): text that
+  // Writes only what a recorded decision says (skills/shares.ts): text that
   // isn't a skill of the name is refused, so a marked one is never written
   // where anyone reads it; nothing of it is listed after.
   writeSharedSkill: async ({ personId, markers }) => {

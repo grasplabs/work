@@ -5,8 +5,8 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { installShippedSkills } from "../src/brain/skill-selection.ts";
+import { shippedSkills } from "../src/builtins/shipped-skills.ts";
 import { chatSession } from "../src/platform/durable-objects.ts";
-import { shippedSkills } from "../src/shipped-skills.ts";
 import {
   askIn,
   chatObjectOf,

@@ -20,7 +20,7 @@ import { organizationName } from "../company-name.ts";
 import { models } from "../models/models.ts";
 import { platformAi } from "../models/platform-ai.ts";
 import { promptJsonOf } from "../models/prompt-text.ts";
-import { listOpportunities } from "../opportunities.ts";
+import { listOpportunities } from "../opportunities/opportunities.ts";
 import { staffAccessOn } from "../staff-access.ts";
 import { privateProblems } from "./opportunity-map-checks.ts";
 import type { MapInput, PlacedText } from "./opportunity-map-checks.ts";

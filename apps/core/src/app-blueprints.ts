@@ -75,7 +75,7 @@ import { definitionProblems } from "./workflow-versions.ts";
 // an App marks one of its versions as a blueprint, which whoever has a
 // role in the App (app-access.ts) and builds (an admin or builder in the
 // organization) creates an App of their own from. The release ships
-// others, the built-ins (apps/core/blueprints/, builtins.ts), which
+// others, the built-ins (apps/core/blueprints/, builtins/builtins.ts), which
 // everyone who builds creates from, and which only the install changes.
 // Either way the new App is theirs, with a fresh ID, labelled with the
 // blueprint it came from (`apps.blueprint`), which grants nothing. Its
@@ -95,7 +95,7 @@ import { definitionProblems } from "./workflow-versions.ts";
 // Every file a builder stored in the code is copied as it is, taken to
 // hold no data: builders must not put data into code. What chats about
 // the App start with is its instruction file in the Brain, the source's
-// own, which is never copied (instruction-files.ts).
+// own, which is never copied (skills/instruction-files.ts).
 //
 // A built-in may also ship independent workflows (`workflows`, from the
 // release's `blueprint.json`): each App created from it gets one of each,
@@ -786,8 +786,8 @@ const installEntry = (
  * row names `kept`: best-effort, since nothing reads them. One that isn't
  * deleted is only logged, and deleted by the next install, which deletes
  * every tree but the one its row names. Installs run one at a time (the
- * `Builtins` singleton, builtins.ts), so none deletes a tree another is
- * about to name. A person creating an App from the built-in just as its
+ * `Builtins` singleton, builtins/builtins.ts), so none deletes a tree another
+ * is about to name. A person creating an App from the built-in just as its
  * tree is replaced may see that create fail; trying again creates it from
  * the new one.
  */

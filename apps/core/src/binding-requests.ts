@@ -49,7 +49,7 @@ import {
   teams,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import { asksOf } from "./decision-asks.ts";
+import { asksOf } from "./decisions/asks.ts";
 import { unchecked } from "./resource-adapter.ts";
 import { contractReader } from "./resource-connector.ts";
 import { modelAnswers } from "./resource-model.ts";
@@ -74,7 +74,7 @@ import { ingressOf } from "./workflows/run-inboxes.ts";
 //   one, and the admin names them as they approve it (checked as any
 //   approval is).
 //   Whom the workflow's live version asks is told beside it
-//   (decision-asks.ts), never chosen for them.
+//   (decisions/asks.ts), never chosen for them.
 // - A long or slow read: a connector's candidates are the contracts
 //   connect lists for each of the subject's own connection grants (a
 //   connector's read from its server), each checked before it is

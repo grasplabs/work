@@ -39,9 +39,10 @@ import { triggerListeners } from "./workflows/connector-triggers.ts";
 // `connection.events.dropped` with `droppingSince`, when its source began
 // leaving records out: connect's events/event-polling.ts), and can't reach
 // core; its audit events reach core as a drain of connect's outbox takes them
-// (audit-drains.ts), and that is where this tells the owners of the triggers listening there, as core
-// lists them for connect (`triggerListeners`: the owners of the connector
-// triggers listening there; a waiting run's binding tells no one). What could go wrong, and what stops it:
+// (clock/audit-drains.ts), and that is where this tells the owners of the
+// triggers listening there, as core lists them for connect (`triggerListeners`:
+// the owners of the connector triggers listening there; a waiting run's binding
+// tells no one). What could go wrong, and what stops it:
 //
 // - Told twice, or never: a drain cut short hands the same events over
 //   again, and each notice's ID comes from the stop's event, or from the

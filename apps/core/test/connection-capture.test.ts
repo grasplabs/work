@@ -12,10 +12,6 @@ import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import {
-  drainAuditOutboxes,
-  drainConnectOutboxSoon,
-} from "../src/audit-drains.ts";
-import {
   addSource,
   erasePerson,
   eraseSource,
@@ -32,6 +28,10 @@ import {
   completeOwedForgets,
   forgetCapture,
 } from "../src/capture-forgetting.ts";
+import {
+  drainAuditOutboxes,
+  drainConnectOutboxSoon,
+} from "../src/clock/audit-drains.ts";
 import { captureIdOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";

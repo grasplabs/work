@@ -130,7 +130,7 @@ export const users = sqliteTable(
   (table) => [
     index("users_ban_idx").on(table.banReason, table.bannedAt),
     // Who has an address, whatever its case: asked of every teammate's
-    // reply and each contact erased (teammate-input.ts, teammate-access.ts).
+    // reply and each contact erased (teammates/input.ts, teammates/access.ts).
     index("users_lower_email_idx").on(sql`lower(email)`),
   ]
 );
@@ -226,13 +226,13 @@ export const accounts = sqliteTable(
     index("accounts_oid_idx").on(table.oid),
     // The directory's people by the object id a sign-in of a provider
     // kept, compared lower case as the daily read keeps it
-    // (directory-ties.ts), with no other comparison of the id changed.
+    // (directory/ties.ts), with no other comparison of the id changed.
     index("accounts_provider_oid_lower_idx").on(
       table.providerId,
       sql`lower(${table.oid})`
     ),
     // Google's directory people by the sign-in's own ID (its `sub`), as
-    // directory-ties.ts compares it: through `lower()`, like Entra's.
+    // directory/ties.ts compares it: through `lower()`, like Entra's.
     index("accounts_provider_account_lower_idx").on(
       table.providerId,
       sql`lower(${table.accountId})`
@@ -674,7 +674,7 @@ export const retiredTeamIds = sqliteTable("retired_team_ids", {
 
 /**
  * Everyone the organization's directory listed at its last daily read
- * that was applied whole (GRA-2056, directory-people.ts): the provider's
+ * that was applied whole (GRA-2056, directory/people.ts): the provider's
  * ID of each, in the tenant read, with what later reads act on, and the
  * member they are tied to. Written by that read alone, which replaces
  * every row of its provider in one batch, and by the tie at sign-in
@@ -716,7 +716,7 @@ export const directoryPeople = sqliteTable(
 
 /**
  * Which members' team each department of the directory fills (GRA-2056,
- * directory-teams.ts): by the team's id, linked by name once, when the
+ * directory/teams.ts): by the team's id, linked by name once, when the
  * read first met the department and exactly one team had its name
  * (`teamNameKey`); held by id after, so a rename of either never breaks
  * it. Goes with the team. Names a department and a team, no person.
@@ -739,7 +739,7 @@ export const directoryDepartments = sqliteTable(
 
 /**
  * The team memberships the directory's daily read made (GRA-2056,
- * directory-teams.ts), by the membership's own key: the only ones it ever
+ * directory/teams.ts), by the membership's own key: the only ones it ever
  * takes away. Goes with the membership however it goes (by hand, with
  * the team, a removal or an erasure). Better Auth's `team_members` takes
  * no field of ours, so this is the mark beside it.
@@ -767,7 +767,7 @@ export const teamPins = sqliteTable(
       .references(() => users.id, { onDelete: "cascade" }),
     /**
      * Kept in the team (true) or out of it (false): the read never takes
-     * them out of it, or never puts them in it (directory-teams.ts).
+     * them out of it, or never puts them in it (directory/teams.ts).
      */
     kept: integer({ mode: "boolean" }).notNull(),
     pinnedAt: timestamp("pinned_at").notNull(),
@@ -780,7 +780,7 @@ export const teamPins = sqliteTable(
 
 /**
  * The directory's groups an admin mapped to a members' team (GRA-2056,
- * directory-groups.ts): the daily read places each group's members in its
+ * directory/groups.ts): the daily read places each group's members in its
  * team. One team per group, by the group's Entra object ID, so a rename
  * changes only the name kept here. Goes with the team. Holds no person:
  * who mapped it is in the audit log.
@@ -822,8 +822,8 @@ export const directoryGroupTeams = sqliteTable(
 
 /**
  * The members of each group mapped to a team (GRA-2056,
- * directory-group-reads.ts) or named by a copied reader list (GRA-2146,
- * directory-reader-groups.ts), nested groups' included, as the last read
+ * directory/group-reads.ts) or named by a copied reader list (GRA-2146,
+ * directory/reader-groups.ts), nested groups' included, as the last read
  * that read the group whole listed them: one row per group and person the
  * read keeps (`directory_people`), by the provider's ID. Goes with the
  * person's row, so with them leaving the directory or being erased; and
@@ -867,7 +867,7 @@ export const directoryGroupMembers = sqliteTable(
 
 /**
  * Where each provider's daily read of the directory stands (GRA-2056,
- * directory-people.ts), for the admin: the read last applied, what it
+ * directory/people.ts), for the admin: the read last applied, what it
  * counted, and the last failure since. `run` and `startedAt` are the
  * claim of the newest read, taken in the batch that applies it, which
  * holds only while no later-started read claimed it: an older read never
@@ -2990,12 +2990,12 @@ export const brainSyncDisconnects = sqliteTable(
 
 /**
  * The company's agents an admin once made or changed, records only now
- * (agents.ts): one row per agent, by the ID its permissions, audit events
- * and instruction file name.
+ * (agents/agents.ts): one row per agent, by the ID its permissions, audit
+ * events and instruction file name.
  * `face` is its look, `orb-<palette>`; `job` one line on what it is
  * for (what an agent is told is its instruction file in the Brain,
- * instruction-files.ts); `modelRole` the role it asks the gateway for, or
- * null for the model a chat would use anyway; `state` whether it answers.
+ * skills/instruction-files.ts); `modelRole` the role it asks the gateway for,
+ * or null for the model a chat would use anyway; `state` whether it answers.
  * No row for the first agent, the organization's: as Grasp ships it.
  */
 export const agents = sqliteTable(
@@ -3021,7 +3021,7 @@ export const agents = sqliteTable(
      */
     state: text({ enum: ["on", "paused", "deleted"] }).notNull(),
     /**
-     * The person whose own agent it is (agents.ts): only they see, ask
+     * The person whose own agent it is (agents/agents.ts): only they see, ask
      * and change it, and it goes when they are erased. Null: one of the
      * company's. Its name's key is null, as two people may each call
      * theirs the same.
@@ -3050,7 +3050,7 @@ export const agents = sqliteTable(
 
 /**
  * Whether one of the company's agents answers at all, and for whom
- * (agent-reach.ts): one row per agent an admin set it for, by the agent's
+ * (agents/reach.ts): one row per agent an admin set it for, by the agent's
  * ID. `who` is `nobody`, `everyone`, `teams` (the team IDs in `teams`),
  * or `maker`: the person the agent's `made_by` names, alone. The
  * organization's own agent keeps `stephen_reach`. No row: on, for
@@ -3066,7 +3066,7 @@ export const agentReach = sqliteTable("agent_reach", {
 });
 
 /**
- * An agent's wake-ups (agent-wakes.ts): when it takes a turn nobody asked
+ * An agent's wake-ups (agents/wakes.ts): when it takes a turn nobody asked
  * for, at the times `cron` names in `time_zone`, for the person
  * `person_id`, with the opening line an admin wrote as its question. Such
  * a turn only read; nothing fires them now. `next_at` is the next time
@@ -3105,7 +3105,7 @@ export const agentWakes = sqliteTable(
 
 /**
  * The documents an admin gave an agent to answer from
- * (agent-documents.ts): the text core read from each file, never the file
+ * (agents/documents.ts): the text core read from each file, never the file
  * itself, which nothing keeps. The agent reads the text in any chat it
  * answers, as its code read it. Gone with the agent.
  */
@@ -3152,7 +3152,7 @@ export const agentApps = sqliteTable(
 
 /**
  * How an agent narrows a class of tools the company turned on
- * (agent-reach.ts): one row per agent and class an admin changed.
+ * (agents/reach.ts): one row per agent and class an admin changed.
  * `asClass`: as the company has the class. It only narrows: the class
  * gate checks the company's setting and the app's first. No row: as the
  * class is.
@@ -3203,7 +3203,7 @@ export const stephenPlaces = sqliteTable("stephen_places", {
 
 /**
  * Apps people asked Grasp to add, as the catalog doesn't have them
- * (catalog-requests.ts): one row each, by its name in lower case, so the
+ * (staff/catalog-requests.ts): one row each, by its name in lower case, so the
  * same app asked for twice is one request.
  */
 export const appRequests = sqliteTable(
@@ -3225,7 +3225,7 @@ export const appRequests = sqliteTable(
 
 /**
  * Everyone who asked for an app after the first to ask for it
- * (catalog-requests.ts), once each: the first is on the request itself
+ * (staff/catalog-requests.ts), once each: the first is on the request itself
  * (`requested_by`).
  */
 export const appRequestAskers = sqliteTable(
@@ -3240,7 +3240,7 @@ export const appRequestAskers = sqliteTable(
 
 /**
  * A person's ask to share one of their own skills with the company or one
- * of their teams (skill-shares.ts, GRA-1754, GRA-1844). `text` is the exact
+ * of their teams (skills/shares.ts, GRA-1754, GRA-1844). `text` is the exact
  * `SKILL.md` they asked to share, kept only while it waits: an admin
  * decides that text and no other (`skillDecisions` takes it on).
  * `audience` is whom for: `company`, or `team:<teamId>` (brain.ts
@@ -3274,7 +3274,7 @@ export const skillShares = sqliteTable(
 
 /**
  * The admins' decisions on the shared skills, the one record of what
- * should be live (skill-shares.ts): numbered per audience and name
+ * should be live (skills/shares.ts): numbered per audience and name
  * (`seq`), the latest is what the Brain follows, an approved share's text
  * (`share_id`) or a retirement (none). `audience` as `skillShares`'s: a
  * row without one is never reconciled, never read as the company's. `text` is what the decision writes, kept with it so
@@ -3312,7 +3312,7 @@ export const skillDecisions = sqliteTable(
 
 /**
  * The names of their own skills people deleted for good: no ask of one is
- * written from then on (skill-shares.ts). The name can't be used again
+ * written from then on (skills/shares.ts). The name can't be used again
  * (the Brain closes its key), so the row is never taken back; it goes with
  * its person's erasure.
  */
@@ -3326,9 +3326,9 @@ export const skillDeletions = sqliteTable(
 );
 
 /**
- * Every version of core an isolate has seen running (src/platform-updates.ts),
- * each recorded once: the insert of a version not here is audited as
- * `platform.updated` in the same batch.
+ * Every version of core an isolate has seen running
+ * (src/builtins/platform-updates.ts), each recorded once: the insert of a
+ * version not here is audited as `platform.updated` in the same batch.
  */
 export const platformVersions = sqliteTable("platform_versions", {
   versionId: text("version_id").primaryKey(),
@@ -3440,7 +3440,7 @@ export const notifications = sqliteTable(
 );
 
 /**
- * What a person set aside of what waits on them (home-set-aside.ts): an item
+ * What a person set aside of what waits on them (home/set-aside.ts): an item
  * of their feed, by its ID there, snoozed, dismissed or answered. Only
  * theirs, never read for anyone else. Expired snoozes are pruned on read
  * or write. Dismissals stay until the person reopens the notice or it
@@ -3477,12 +3477,12 @@ export const homeItemState = sqliteTable(
 /**
  * People whose personal mail or calendar received new/changed items during
  * `brain.sync` and are queued for a debounced background Home brief refresh
- * by the dedicated `home.auto_refresh` clock task (`home-auto-refresh.ts`). Holds
- * only the user's ID, when their next refresh may run (`due_at`, preserving
- * FIFO order unless put off for a cooldown, a run under way or a failure),
- * and when their latest sync mark landed (`marked_at`, so mail arriving
- * mid-refresh is never deleted on completion). Deleted once refreshed, or
- * when the person can't have a refresh, is removed or is erased.
+ * by the dedicated `home.auto_refresh` clock task (`home/auto-refresh.ts`).
+ * Holds only the user's ID, when their next refresh may run (`due_at`,
+ * preserving FIFO order unless put off for a cooldown, a run under way or a
+ * failure), and when their latest sync mark landed (`marked_at`, so mail
+ * arriving mid-refresh is never deleted on completion). Deleted once refreshed,
+ * or when the person can't have a refresh, is removed or is erased.
  */
 export const homeBriefDue = sqliteTable(
   "home_brief_due",
@@ -5710,8 +5710,8 @@ export const sourceReaderGroups = sqliteTable("source_reader_groups", {
   /**
    * When the last whole read of an Entra group's members that was kept
    * started (GRA-2146), by either read that keeps them: the daily read of
-   * a group mapped to a team (directory-group-reads.ts) or the read of
-   * the groups reader lists name (directory-reader-groups.ts); null while
+   * a group mapped to a team (directory/group-reads.ts) or the read of
+   * the groups reader lists name (directory/reader-groups.ts); null while
    * none was. No older read's rows land after it, and the second read
    * paces itself by it. What proves a group is
    * `directory_group_members.read_at`.
@@ -5726,9 +5726,9 @@ export const sourceReaderGroups = sqliteTable("source_reader_groups", {
 });
 
 /**
- * What Grasp proposes for a team's routine (opportunities.ts, GRA-1750),
- * at the evidence it rests on: the model's answer, held to what it was
- * given, kept so it is asked once per evidence. Only while that evidence
+ * What Grasp proposes for a team's routine (opportunities/opportunities.ts,
+ * GRA-1750), at the evidence it rests on: the model's answer, held to what it
+ * was given, kept so it is asked once per evidence. Only while that evidence
  * stands: an opportunity list forgets the rest. No person's data: a form,
  * an App's id, systems from the catalog and step numbers.
  */
@@ -5739,7 +5739,9 @@ export const opportunityProposals = sqliteTable(
     routine: text().notNull(),
     /** The drawing it rests on, by its id in the Brain. */
     evidence: text().notNull(),
-    /** The proposal, as JSON (opportunities.ts `proposalSchema`). */
+    /**
+     * The proposal, as JSON (opportunities/opportunities.ts `proposalSchema`).
+     */
     proposal: text().notNull(),
     createdAt: timestamp("created_at").notNull(),
   },
@@ -5747,9 +5749,9 @@ export const opportunityProposals = sqliteTable(
 );
 
 /**
- * Opportunities an admin dismissed (opportunities.ts, GRA-1750), each at
- * the evidence it was shown with: hidden until that changes. Who dismissed
- * it is in the audit log, not here.
+ * Opportunities an admin dismissed (opportunities/opportunities.ts, GRA-1750),
+ * each at the evidence it was shown with: hidden until that changes. Who
+ * dismissed it is in the audit log, not here.
  */
 export const opportunityDismissals = sqliteTable(
   "opportunity_dismissals",
@@ -5815,7 +5817,7 @@ export const opportunityWorkflows = sqliteTable(
 
 /**
  * What an organization admin judged of one finished run of a linked
- * workflow (opportunity-workflows.ts): whether it was useful and, when
+ * workflow (opportunities/workflows.ts): whether it was useful and, when
  * they timed it, the hands-on minutes comparable manual work takes and
  * the minutes the run actually took of people, corrections, review and
  * fallback included. Both minutes or neither. Reported, never measured.

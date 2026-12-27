@@ -51,8 +51,8 @@ import { fixturePeople } from "./app-people.ts";
 import { loadRelease, sealedTests } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { releaseIdsOf } from "./apps.ts";
-import { sweptBoth } from "./cleanup.ts";
-import type { Swept } from "./cleanup.ts";
+import { sweptBoth } from "./clock/cleanup.ts";
+import type { Swept } from "./clock/cleanup.ts";
 import {
   discardFixtureStore,
   openFixtureStore,

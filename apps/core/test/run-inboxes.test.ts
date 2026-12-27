@@ -13,7 +13,7 @@ import {
   emailReplyData,
   emailReplyType,
   releaseContracts,
-} from "../src/release-contracts.ts";
+} from "../src/builtins/release-contracts.ts";
 import { generatedModule } from "../src/workflow-builds.ts";
 import {
   ensureReleaseContract,

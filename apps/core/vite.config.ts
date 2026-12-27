@@ -279,7 +279,8 @@ export const coreProject = (
     // The built-ins the global setup embeds, the tests' own included, in a
     // module of their own: core's build ships dist/blueprints.js. The
     // version of the compiler it builds into the tests' assets likewise,
-    // and the tests' own shipped skills (core ships src/release-skills.ts).
+    // and the tests' own shipped skills (core ships
+    // src/builtins/release-skills.ts).
     resolve: {
       alias: [
         { find: /^#blueprints$/u, replacement: testBlueprintsModule },

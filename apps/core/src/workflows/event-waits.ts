@@ -2233,7 +2233,7 @@ const deletionBatchesPerCall = 10;
  * deletes every kept event of theirs, of any part of each, a personal
  * connection's payload first (`payloadsDeleted`), `keptPerStatement` at a
  * time: for each disconnect that stopped one, before connect's record of
- * it leaves its outbox (audit-drains.ts), so a disconnected connection's
+ * it leaves its outbox (clock/audit-drains.ts), so a disconnected connection's
  * events are kept nowhere, however it was disconnected. The mark is
  * written first, then it deletes until none is left, so an event kept
  * before the mark (read before the disconnect, delivered late) is

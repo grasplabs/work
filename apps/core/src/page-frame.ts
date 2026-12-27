@@ -45,7 +45,7 @@ import { z } from "zod";
 import bootstrap from "#frame-bootstrap";
 
 import { heldMark, isHeld } from "./build-cache.ts";
-import type { Swept } from "./cleanup.ts";
+import type { Swept } from "./clock/cleanup.ts";
 import {
   inertAppPolicy,
   inertSvgPolicy,

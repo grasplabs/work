@@ -73,7 +73,7 @@ export const skillNeedsOf = (text: string): SkillNeeds | null => {
 //     version: 3
 //
 // The workflow at the version its admin approved, never a newer one. Like a
-// need, it grants nothing (core's teammate-lookup.ts).
+// need, it grants nothing (core's teammates/lookup.ts).
 
 const lookupSchema = z
   .strictObject({
@@ -130,7 +130,7 @@ export const meets = (held: HeldCapabilities, needs: SkillNeeds): boolean => {
   );
 };
 
-// What a skill says of itself for Home (home-skills.ts), in its
+// What a skill says of itself for Home (core's home/skills.ts), in its
 // frontmatter beside what it needs, by the names connections already give
 // their tools:
 //

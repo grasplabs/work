@@ -163,7 +163,10 @@ const bindingsSchema = z.array(
     .loose()
 );
 
-/** A few of each clock's tasks, as core's and connect's src/clock.ts name them. */
+/**
+ * A few of each clock's tasks, as core's src/clock/clock.ts and connect's
+ * src/clock.ts name them.
+ */
 const clockTaskNames = {
   core: ["audit.drain", "workflows.schedules", "connect.clock"],
   connect: ["oauth.flows", "vault.tokens"],
@@ -453,7 +456,7 @@ const answerSummary = async (
 
 /**
  * What a client's core answers the admin's summary request with, as core
- * does (core's src/admin-summary.ts): the account's summary, or its
+ * does (core's src/staff/summary.ts): the account's summary, or its
  * refusal (`adminAskedOf`); 404 from a core from before the summary. It
  * names nobody, so no reader is kept.
  */
@@ -479,8 +482,8 @@ const answerAdminSummary = async (
 
 /**
  * What a client's core answers the admin's AI status request with, as
- * core does (core's src/ai-status-report.ts): the account's report, or its
- * refusal (`adminAskedOf`).
+ * core does (core's src/staff/ai-status-report.ts): the account's report, or
+ * its refusal (`adminAskedOf`).
  */
 const answerAiStatus = async (
   { core }: CoreHost,
@@ -572,7 +575,7 @@ const hexPair = /../gu;
 
 /**
  * What a client's core answers the admin's snapshot request with,
- * as core does (core's src/admin-snapshot.ts): the account's snapshot
+ * as core does (core's src/staff/snapshot.ts): the account's snapshot
  * once the signature checks out, with the key its live version's auth
  * secret gives for the admin's purpose, and the request parses, keeping
  * whom it names as the reader; 401 for a request signed otherwise, 403
@@ -640,7 +643,7 @@ const answerAdmin = async (
 
 /**
  * What a client's core answers the admin's kickoff request with, as core
- * does (core's src/admin-kickoff.ts): the account's kickoff once the
+ * does (core's src/staff/kickoff.ts): the account's kickoff once the
  * signature checks out, with the key its live version's admin call
  * secret gives for the kickoff's purpose, and the request parses, keeping
  * it; 401 for a request signed otherwise, 403 for one that doesn't parse
@@ -685,7 +688,7 @@ const answerKickoff = async (
 
 /**
  * What a client's core answers the admin's opportunity deck request with,
- * as core does (core's src/admin-deck.ts): where its deck stands, and the
+ * as core does (core's src/staff/deck.ts): where its deck stands, and the
  * deck itself only for a read, or its refusal (`adminAskedOf`).
  */
 const answerDeck = async (
@@ -718,7 +721,7 @@ const answerDeck = async (
 
 /**
  * What a client's core answers a command from the admin with, as core does
- * (core's src/admin-command.ts): applied once the signature checks out,
+ * (core's src/staff/command.ts): applied once the signature checks out,
  * with the key its live version's admin call secret gives for commands,
  * and the envelope parses, keeping it; 401 for one signed otherwise, 403
  * for one that doesn't parse; its core's refusal when it has one.

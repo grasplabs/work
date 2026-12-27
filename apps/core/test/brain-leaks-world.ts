@@ -16,7 +16,6 @@ import { expect, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { appFor } from "../src/apps.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { handOverProducers } from "../src/brain/handover-notes.ts";
 import {
@@ -36,13 +35,14 @@ import { recordSource } from "../src/brain/origins.ts";
 import { selectSkillsFor } from "../src/brain/skill-selection.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import {
   captureIdOf,
   sharedReadHashOf,
 } from "../src/connection-capture-key.ts";
 import { captureRead, captureRunRead } from "../src/connection-capture.ts";
-import { instructionFilesFor } from "../src/instruction-files.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
+import { instructionFilesFor } from "../src/skills/instruction-files.ts";
 import { askIn, says } from "./agent-chat.ts";
 import { published } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";

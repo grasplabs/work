@@ -33,11 +33,14 @@ import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit/outbox.ts";
 import type { Acting } from "./auth/identity.ts";
+import {
+  emailReplyContract,
+  emailReplyData,
+} from "./builtins/release-contracts.ts";
 import { workflowCatalogContracts } from "./db/core/schema.ts";
 import { inList, isUniqueViolation } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { stillAdminSql } from "./organization-admin.ts";
-import { emailReplyContract, emailReplyData } from "./release-contracts.ts";
 import {
   envelopedSchema,
   envelopedSchemaText,

@@ -10,7 +10,6 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import {
@@ -23,6 +22,7 @@ import {
 import { chatSource, chatTurnSource } from "../src/brain/origins.ts";
 import { skillsFor } from "../src/brain/skill-selection.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { skillDeletions } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
@@ -30,7 +30,7 @@ import {
   dismissProposal,
   proposalRunsFor,
   skillProposalsFor,
-} from "../src/skill-proposals.ts";
+} from "../src/skills/proposals.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
 import {
   shareWorkflowResource,

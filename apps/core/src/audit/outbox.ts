@@ -291,7 +291,7 @@ const objectOutbox = (
 
 /**
  * Connect's outbox, over RPC: `required` is what must be done with its
- * events before they leave it (audit-drains.ts gives it), and `besides`
+ * events before they leave it (clock/audit-drains.ts gives it), and `besides`
  * what is done with them besides. It settles by row ID: connect stores
  * each event under the random ID it was made with (`recordEvents`), so no
  * row is ever stored again under the ID of one that left.

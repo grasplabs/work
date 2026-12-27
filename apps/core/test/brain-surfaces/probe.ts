@@ -45,13 +45,13 @@ export interface Probing {
   hiddenVersions: readonly { source: SourceRef; version: number }[];
   /**
    * Instruction files the reader may not read, each holding every marker
-   * (instruction-files.ts): another person's, another agent's, an App's
+   * (skills/instruction-files.ts): another person's, another agent's, an App's
    * they don't build, or, to someone who isn't a member, the company's.
    * Each must answer exactly as a file never written.
    */
   hiddenInstructionFiles: readonly InstructionFile[];
   /**
-   * Agents of someone else's own (core's agents.ts), each with a file
+   * Agents of someone else's own (core's agents/agents.ts), each with a file
    * holding every marker, kept in its owner's store: none may be read,
    * changed or worked out by the reader, nor tell them anything an agent
    * no one made wouldn't. None when absent.
