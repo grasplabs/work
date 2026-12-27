@@ -11,8 +11,9 @@ import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { setChannelFn } from "../src/admin/deployer-acts.ts";
 import { fetchClientGrid } from "../src/admin/deployer-reads.ts";
 import worker from "../src/server.ts";
-import { cloudflare, db, liveClient, token } from "./admin-frame.ts";
+import { cloudflare, db, token } from "./admin-frame.ts";
 import { mockCloudflare } from "./cloudflare.ts";
+import { liveClient } from "./live-client.ts";
 import { callServerFn } from "./pages.ts";
 
 mockAccess();
@@ -67,7 +68,7 @@ describe("the Access JWT", () => {
     });
 
     it("refuses every path, server functions, unknown pages and an organization's pages included, asking no core", async () => {
-      const acme = await liveClient();
+      const acme = await liveClient(cloudflare);
       made.push(acme.clientId);
       acme.core.admin = emptyAdminSnapshot("Acme");
       const paths = [
