@@ -1220,7 +1220,7 @@ const countIn = (
 /**
  * What an entry whose words depend on its detail did, in words, read as
  * it is shown: connect's events left out of a poll, or dropped, by why
- * and how many (connect's events.ts). Undefined for any other: its
+ * and how many (connect's event-polling.ts). Undefined for any other: its
  * action's words say it (`actionWords`).
  */
 export const detailWords = ({

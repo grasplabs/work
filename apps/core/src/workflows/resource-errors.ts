@@ -82,7 +82,7 @@ const neverCaught: ReadonlySet<string> = new Set([
   // Its call took effect: a catch would take it as one that didn't.
   "workflow.failed_after_effect",
   "connect.outcome_unknown",
-  // A step result of a format this release doesn't run (host.ts,
+  // A step result of a format this release doesn't run (step-waits.ts,
   // `markerOf`): a catch or a retry would run the step again under
   // another key, as the run never recorded.
   "workflow.run_format_unsupported",
