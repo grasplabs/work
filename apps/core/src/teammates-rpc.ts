@@ -21,9 +21,9 @@ import type { SessionCheck } from "./session-check.ts";
 import {
   checkAddresses,
   createProfile,
-  eligible,
-  live,
-  names,
+  mayActSql,
+  requireTeammate,
+  profileColumns,
   profileOf,
   publicOf,
   refuse,
@@ -81,7 +81,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     schema: z.ZodType<I>,
     input: I,
     ask: (
-      desk: ReturnType<typeof teammateObject>,
+      teammate: ReturnType<typeof teammateObject>,
       by: Identity,
       key: I
     ) => Promise<T>
@@ -110,7 +110,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
         email: string | null;
         sort: string;
       }>(
-        sql`select u.id userId,u.name,case when ${eligible(by.userId, true)} then u.email else null end email,lower(u.name) sort,(select json_group_array(t.name) from teams t join team_members m on t.id=m.team_id where m.user_id=u.id) teams from users u where ${eligible(sql`u.id`)} and ${eligible(by.userId)} and instr(lower(u.name),lower(${key.query ?? ""})) and (lower(u.name),u.id)>(${page.at ?? ""},${page.id}) order by sort,u.id limit ${page.limit + 1}`
+        sql`select u.id userId,u.name,case when ${mayActSql(by.userId, true)} then u.email else null end email,lower(u.name) sort,(select json_group_array(t.name) from teams t join team_members m on t.id=m.team_id where m.user_id=u.id) teams from users u where ${mayActSql(sql`u.id`)} and ${mayActSql(by.userId)} and instr(lower(u.name),lower(${key.query ?? ""})) and (lower(u.name),u.id)>(${page.at ?? ""},${page.id}) order by sort,u.id limit ${page.limit + 1}`
       );
       const result = page.finish(rows, (item) => [item.sort, item.userId]);
       return {
@@ -129,12 +129,12 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       const page = pageOf(key);
       const mine = key.view === "mine";
       const sort = mine ? sql`created_at` : sql`lower(name)`;
-      // While its owner is suspended only admins find it (`live`).
-      const found = sql`(owner_id is null or ${eligible(sql`teammates.owner_id`)} or ${eligible(by.userId, true)})`;
+      // While its owner is suspended only admins find it (`requireTeammate`).
+      const found = sql`(owner_id is null or ${mayActSql(sql`teammates.owner_id`)} or ${mayActSql(by.userId, true)})`;
       const rows = await drizzle(this.#env.DB).all<
         Row & { sort: string | number }
       >(
-        sql`select *,${names},${sort} sort from teammates where state!='erased' and ${eligible(by.userId)} and ${found} and ${mine ? sql`(owner_id=${by.userId} or backup_id=${by.userId})` : sql`1`} and ${key.ownerId === undefined ? sql`1` : sql`owner_id=${key.ownerId}`} and instr(lower(name||' '||role||' '||coalesce(owner_name,'')),lower(${key.query ?? ""})) and (${sort},id)>(${page.at ?? (mine ? 0 : "")},${page.id}) order by sort,id limit ${page.limit + 1}`
+        sql`select *,${profileColumns},${sort} sort from teammates where state!='erased' and ${mayActSql(by.userId)} and ${found} and ${mine ? sql`(owner_id=${by.userId} or backup_id=${by.userId})` : sql`1`} and ${key.ownerId === undefined ? sql`1` : sql`owner_id=${key.ownerId}`} and instr(lower(name||' '||role||' '||coalesce(owner_name,'')),lower(${key.query ?? ""})) and (${sort},id)>(${page.at ?? (mine ? 0 : "")},${page.id}) order by sort,id limit ${page.limit + 1}`
       );
       const result = page.finish(rows, (item) => [item.sort, item.id]);
       return { items: result.items.map(publicOf), next: result.next };
@@ -158,12 +158,12 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#ask(
       teammateInputs.calendar,
       input,
-      async (desk, by, key) => await desk.calendar(by, key)
+      async (teammate, by, key) => await teammate.calendar(by, key)
     );
   }
   async get(input: Input<"get">): ReturnType<TeammatesApi["get"]> {
     return await this.#run(teammateInputs.get, input, async (by, key) =>
-      profileOf(await live(this.#env, by.userId, key), by.userId)
+      profileOf(await requireTeammate(this.#env, by.userId, key), by.userId)
     );
   }
   async create(input: Input<"create">): ReturnType<TeammatesApi["create"]> {
@@ -196,12 +196,12 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
             }
           : {
               may: async (contact: string | null = null) => {
-                const row = await live(
+                const row = await requireTeammate(
                   this.#env,
                   by.userId,
                   key,
                   "owner",
-                  true,
+                  "working",
                   {
                     parties: {
                       author: null,
@@ -329,7 +329,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     input: Input<"mailboxes">
   ): ReturnType<TeammatesApi["mailboxes"]> {
     return await this.#run(teammateInputs.mailboxes, input, async (by, key) => {
-      await live(this.#env, by.userId, key, "review", true);
+      await requireTeammate(this.#env, by.userId, key, "review", "working");
       const { mailboxesOf } = await import("./teammate-mail.ts");
       return await mailboxesOf(this.#env, by);
     });
@@ -340,7 +340,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#ask(
       teammateInputs.approveSend,
       input,
-      async (desk, by, key) => await desk.approveSend(by, key)
+      async (teammate, by, key) => await teammate.approveSend(by, key)
     );
   }
   async undoSend(
@@ -349,7 +349,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#ask(
       teammateInputs.undoSend,
       input,
-      async (desk, by, key) => await desk.reviewSend(by, key)
+      async (teammate, by, key) => await teammate.reviewSend(by, key)
     );
   }
   async resolveSend(
@@ -358,7 +358,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#ask(
       teammateInputs.resolveSend,
       input,
-      async (desk, by, key) => await desk.reviewSend(by, key)
+      async (teammate, by, key) => await teammate.reviewSend(by, key)
     );
   }
   async confirmCopy(
@@ -367,7 +367,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#ask(
       teammateInputs.confirmCopy,
       input,
-      async (desk, by, key) => await desk.confirmCopy(by, key)
+      async (teammate, by, key) => await teammate.confirmCopy(by, key)
     );
   }
   async copyDraft(
@@ -376,28 +376,28 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#ask(
       teammateInputs.copyDraft,
       input,
-      async (desk, by, key) => await desk.copy(by, key)
+      async (teammate, by, key) => await teammate.copy(by, key)
     );
   }
   async assign(input: Input<"assign">): ReturnType<TeammatesApi["assign"]> {
     return await this.#ask(
       teammateInputs.assign,
       input,
-      async (desk, by, key) => await desk.assign(by, key)
+      async (teammate, by, key) => await teammate.assign(by, key)
     );
   }
   async update(input: Input<"update">): ReturnType<TeammatesApi["update"]> {
     return await this.#ask(
       teammateInputs.update,
       input,
-      async (desk, by, key) => await desk.update(by, key)
+      async (teammate, by, key) => await teammate.update(by, key)
     );
   }
   async erase(input: Input<"erase">): ReturnType<TeammatesApi["erase"]> {
     return await this.#ask(
       teammateInputs.erase,
       input,
-      async (desk, by, key) => await desk.erase(by, key)
+      async (teammate, by, key) => await teammate.erase(by, key)
     );
   }
   async eraseContact(
@@ -406,7 +406,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#ask(
       teammateInputs.eraseContact,
       input,
-      async (desk, by, key) => await desk.erase(by, key, key.address)
+      async (teammate, by, key) => await teammate.erase(by, key, key.address)
     );
   }
   async playbook(
@@ -415,7 +415,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#ask(
       teammateInputs.playbook,
       input,
-      async (desk, by, key) => await desk.playbook(by.userId, key)
+      async (teammate, by, key) => await teammate.playbook(by.userId, key)
     );
   }
   async savePlaybook(
@@ -424,25 +424,25 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#ask(
       teammateInputs.savePlaybook,
       input,
-      async (desk, by, key) => await desk.savePlaybook(by, key)
+      async (teammate, by, key) => await teammate.savePlaybook(by, key)
     );
   }
   async learn(input: Input<"learn">): ReturnType<TeammatesApi["learn"]> {
-    await this.#ask(teammateInputs.learn, input, async (desk, by, key) => {
-      await desk.learn(by, key);
+    await this.#ask(teammateInputs.learn, input, async (teammate, by, key) => {
+      await teammate.learn(by, key);
     });
   }
   async tell(input: Input<"tell">): ReturnType<TeammatesApi["tell"]> {
-    await this.#ask(teammateInputs.tell, input, async (desk, by, note) => {
-      await desk.tell(by, note);
+    await this.#ask(teammateInputs.tell, input, async (teammate, by, note) => {
+      await teammate.tell(by, note);
     });
   }
   async facts(input: Input<"facts">): ReturnType<TeammatesApi["facts"]> {
     return await this.#ask(
       teammateInputs.facts,
       input,
-      async (desk, by, about) => {
-        const kept = await desk.facts(by.userId, about);
+      async (teammate, by, about) => {
+        const kept = await teammate.facts(by.userId, about);
         return kept.map(({ text }) => text);
       }
     );
@@ -451,21 +451,21 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#ask(
       teammateInputs.draft,
       input,
-      async (desk, by, key) => await desk.draft(by.userId, key)
+      async (teammate, by, key) => await teammate.draft(by.userId, key)
     );
   }
   async threads(input: Input<"threads">): ReturnType<TeammatesApi["threads"]> {
     return await this.#ask(
       teammateInputs.threads,
       input,
-      async (desk, by, key) => await desk.threads(by.userId, key)
+      async (teammate, by, key) => await teammate.threads(by.userId, key)
     );
   }
   async redraft(input: Input<"redraft">): ReturnType<TeammatesApi["redraft"]> {
     return await this.#ask(
       teammateInputs.redraft,
       input,
-      async (desk, by, key) => await desk.decide(by, key, "redraft")
+      async (teammate, by, key) => await teammate.decide(by, key, "redraft")
     );
   }
   async dismissDraft(
@@ -474,7 +474,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#ask(
       teammateInputs.dismissDraft,
       input,
-      async (desk, by, key) => await desk.decide(by, key, "dismiss")
+      async (teammate, by, key) => await teammate.decide(by, key, "dismiss")
     );
   }
 
@@ -484,7 +484,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#ask(
       teammateInputs.finishDraft,
       input,
-      async (desk, by, key) => await desk.decide(by, key, "finish")
+      async (teammate, by, key) => await teammate.decide(by, key, "finish")
     );
   }
   async undoDraft(
@@ -493,7 +493,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#ask(
       teammateInputs.undoDraft,
       input,
-      async (desk, by, key) => await desk.decide(by, key, "undo")
+      async (teammate, by, key) => await teammate.decide(by, key, "undo")
     );
   }
   async requests(
