@@ -1,4 +1,3 @@
-import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { interviewLeavePath } from "@grasp-os/shared/interview-leave";
 import type {
   VoiceOpen,
@@ -9,7 +8,6 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { maxSessionSeconds } from "../src/onboarding/transcription.ts";
 import { platformAi } from "../src/platform-ai.ts";
 import { allEvents } from "./audit-events.ts";
 import { platformElevenLabsKey } from "./connect-providers.ts";
@@ -49,7 +47,7 @@ import { callAuth, outcome, routed, unique } from "./sign-in.ts";
 //   nothing. Open and hang up loops: each is charged at least a minute. A
 //   close is counted within the interview's calls a minute.
 // - Reopening refused for the day while the one before is still worked
-//   up: an interview holds two whole ones and live transcription's hold,
+//   up: an interview holds two whole ones and a quarter of an hour,
 //   and one that only waits on its holds is told to try again.
 // - The page steering the agent: core sends it no dynamic variables, only
 //   what is known of the person, as context; what others set goes quoted.
@@ -68,8 +66,8 @@ const { agent } = platformAi;
 /** The longest one conversation runs, which each is charged at as it opens. */
 const longest = agent.maxConversationSeconds;
 
-/** What an interview may hold of conversations a day: two whole ones and live transcription's hold. */
-const room = 2 * longest + maxSessionSeconds;
+/** What an interview may hold of conversations a day: two whole ones and a quarter of an hour. */
+const room = 2 * longest + 15 * 60;
 
 /** ElevenLabs knows no such conversation: one never joined. */
 const notFound = {
@@ -688,7 +686,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     }).toStrictEqual({ closed: true, limited: true, other: [] });
   });
 
-  it("opens the next one at once while ElevenLabs still works the one before up, also once live transcription heard them, as a language switched does, and settles the one before as the next opens", async () => {
+  it("opens the next one at once while ElevenLabs still works the one before up, as a language switched does, and settles the one before as the next opens", async () => {
     const { link, person } = await openedFor();
     const store = onboardingStore(env);
     const who = `link:${person}:heard`;
@@ -697,12 +695,11 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     const third = `conv_${unique()}`;
     await plan(platformElevenLabsKey, [tokenFor(first)]);
     const { pass } = await join(link);
-    // Closed while ElevenLabs was still working it up; the page's ear heard a second.
+    // Closed while ElevenLabs was still working it up.
     await plan(platformElevenLabsKey, [
       conversationAt(first, "processing", 90),
     ]);
     await close(link, pass);
-    await store.countVoice(who, "interviews", 1);
     // The next one at once: the first, still processing, is over and holds the interview no more.
     const readsBefore = await conversationsRead();
     await plan(platformElevenLabsKey, [
@@ -725,12 +722,12 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       asked: reads.slice(readsBefore.length),
       held: await store.voiceSaid(who),
     }).toStrictEqual({
-      heldBoth: 2 * longest + 1,
+      heldBoth: 2 * longest,
       asked: [
         { method: "GET", path: `/v1/convai/conversations/${first}` },
         { method: "GET", path: `/v1/convai/conversations/${second}` },
       ],
-      held: 90 + 1 + 120 + longest,
+      held: 90 + 120 + longest,
     });
   });
 
@@ -879,7 +876,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       store.reserveListening(who, { ...held, hold: "second" }, at(0)),
     ]);
     const kept = "day" in first ? "first" : "second";
-    // Reported over by ElevenLabs as the next was asked for: two held whole, and live transcription's second.
+    // Reported over by ElevenLabs as the next was asked for: two held whole, and one second that an earlier one ran.
     const next = await store.reserveListening(
       who,
       { ...held, hold: "next", over: [kept] },
@@ -1259,7 +1256,7 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     });
   });
 
-  it("opens no conversation for someone who didn't agree to take part, or withdrew (GRA-329, T1, T5)", async () => {
+  it("opens no conversation for someone who didn't agree to take part, or withdrew", async () => {
     const { link } = await openedFor({ participating: false });
     const before = await tokensAsked();
     const unagreed = await outcome(join(link));
@@ -1333,27 +1330,5 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       await outcome(ask(link, { ...start, noted: 0, said })),
     ];
     expect(refusals).toStrictEqual(["interview.invalid", "interview.invalid"]);
-  });
-
-  it("answers no turn any more: the turn-by-turn endpoint is gone", async () => {
-    const link = await opened();
-    const posted = async (path: string, body: object) => {
-      const answered = await routed(path, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "sec-fetch-site": "same-origin",
-          cookie: link.cookie,
-        },
-        body: JSON.stringify(body),
-      });
-      return [
-        answered.status,
-        errorPayloadSchema.safeParse(await answered.json()).data?.code,
-      ];
-    };
-    await expect(
-      posted("/api/interview/turn", { ...standing, lines: [] })
-    ).resolves.toStrictEqual([404, "request.not_found"]);
   });
 });

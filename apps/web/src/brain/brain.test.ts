@@ -307,6 +307,12 @@ describe("the inventory", () => {
     );
   });
 
+  it("says what the brain holds as one list, joined as the language does", () => {
+    expect(words(noteIn(ws, "company"), "In the brain")).toMatch(
+      /^\d+ teams?, \d+ statements?,? and \d+ pieces? of work$/u
+    );
+  });
+
   it("says how many questions are still open, and nothing under Added for a document without statements", () => {
     expect(words(noteIn(ws, "company"), "Still open")).toMatch(
       /^\d+ questions?$/u
@@ -1127,7 +1133,7 @@ const directoryRowsOf = (ws: Workspace) =>
 /**
  * What the staff list and a later directory import listed of Accounts, as
  * `view` reads them. The staff list as core gives it
- * (apps/core/src/brain/rpc.ts): an admin its count of the day it was
+ * (apps/core/src/brain/onboarding-facts.ts): an admin its count of the day it was
  * saved, with roles; a member the confirmed count, of that day or before a
  * later save. An admin's record then gives Accounts a count citing the
  * staff list a week on.
@@ -1770,7 +1776,7 @@ describe("which team an added conversation makes interviewed, and where it is fi
   };
   const readAs = (view: "admin" | "member"): Workspace => ({
     ...testWorkspace(),
-    // Core invites teams only for an admin (brain/rpc.ts `visionOf`): a
+    // Core invites teams only for an admin (brain/onboarding-facts.ts `visionOf`): a
     // member reads no onboarding facts.
     vision: {
       ...testWorkspace().vision,

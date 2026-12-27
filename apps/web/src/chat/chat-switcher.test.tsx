@@ -711,6 +711,61 @@ describe("the chats window", () => {
     expect([...archivedIds]).toStrictEqual([lease.id]);
   });
 
+  it("comes back from Rename with that chat's row highlighted, but leaves a search's first and the next opening's none", async () => {
+    await shown({
+      found: async () =>
+        await Promise.resolve(
+          [lease, board, travel].map((each) => ({
+            chat: each,
+            said: null,
+          }))
+        ),
+    });
+    await openWindow({ key: "k", ctrlKey: true });
+    const more = dialog()?.querySelector<HTMLElement>(
+      '[data-command-value="travel"] button'
+    );
+    await act(async () => {
+      more?.click();
+      await Promise.resolve();
+    });
+    const rename = await vi.waitFor(() => {
+      const found = [
+        ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+      ].find((item) => item.textContent === "Rename");
+      if (found === undefined) {
+        throw new Error("The row has no Rename");
+      }
+      return found;
+    });
+    await act(async () => {
+      rename.click();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(dialog()?.textContent).toContain("Rename chat");
+    });
+    await press({ key: "Escape" });
+    await vi.waitFor(() => {
+      expect(highlighted()).toBe("travel");
+    });
+
+    await type("lease");
+    await vi.waitFor(() => {
+      expect(rows()).toHaveLength(3);
+    });
+    expect(highlighted()).toBe("lease");
+
+    // The first Escape empties the search, the second closes the window.
+    await press({ key: "Escape" });
+    await press({ key: "Escape" });
+    await vi.waitFor(() => {
+      expect(dialog()).toBeNull();
+    });
+    await openWindow({ key: "k", ctrlKey: true });
+    expect(highlighted()).toBeUndefined();
+  });
+
   it("shows a chat core found further down than the pages read, and no archived one among the rest", async () => {
     const old = { ...chat("old", "Old lease"), archived: true };
     await shown({
@@ -784,16 +839,6 @@ describe("the chats window", () => {
 
     await openWindow({ key: "k", ctrlKey: true });
     // The same keys again, the focus now in the window, close it.
-    await press({ key: "k", ctrlKey: true });
-    await vi.waitFor(() => {
-      expect(dialog()).toBeNull();
-    });
-  });
-
-  it("closes again with the same keys", async () => {
-    await shown();
-    await openWindow({ key: "k", ctrlKey: true });
-
     await press({ key: "k", ctrlKey: true });
     await vi.waitFor(() => {
       expect(dialog()).toBeNull();

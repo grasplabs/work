@@ -52,15 +52,15 @@ import {
 // write that moves a table its query read, as soon as its transaction is
 // over.
 
+/** The key a discarded fixture store keeps, alone (`discardFixture`). */
+const discardedKey = "grasp_fixture_discarded";
+
 /**
  * A business store's Durable Object: the store's host (`StoreHost`) with
  * the deployment's outbox consumers and the real clock. Its methods are
  * the store's RPC surface, and take nothing a caller could choose to bend
  * time or delivery with.
  */
-/** The key a discarded fixture store keeps, alone (`discardFixture`). */
-const discardedKey = "grasp_fixture_discarded";
-
 export class DataStore extends CoreObject {
   readonly #host: StoreHost;
   /** The fixture store this object was found to be (`#admitScope`). */

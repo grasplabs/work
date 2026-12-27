@@ -1,8 +1,3 @@
-import {
-  defaultFlow,
-  flowScreens,
-  onboardingBehind,
-} from "@grasp-os/shared/onboarding-flow";
 import { describe, expect, it } from "vite-plus/test";
 
 import { heldWhileOnboarding } from "./landing.ts";
@@ -72,73 +67,4 @@ describe("someone signed in while the company onboards", () => {
       ).toBeNull();
     }
   );
-});
-
-/** The default flow's steps, with those in `off` switched off. */
-const flowWithout = (off: readonly string[], on = true) => ({
-  ...defaultFlow,
-  on,
-  steps: defaultFlow.steps.map((step) => ({
-    ...step,
-    on: !off.includes(step.id),
-  })),
-});
-
-describe("the onboarding being behind the company", () => {
-  it("is so at once where the company goes through no onboarding, or one with every step off", () => {
-    expect([
-      onboardingBehind({ flow: flowWithout([], false), done: [], open: false }),
-      onboardingBehind({
-        flow: flowWithout(defaultFlow.steps.map(({ id }) => id)),
-        done: [],
-        open: false,
-      }),
-    ]).toStrictEqual([true, true]);
-  });
-
-  it("is so for everyone once the gate is open, and while it is closed only for an admin who finished every screen, though its people are interviewed", () => {
-    const screens = flowScreens(defaultFlow);
-    const closed = { flow: defaultFlow, open: false };
-    expect({
-      adminHalfWay: onboardingBehind({
-        ...closed,
-        done: ["welcome", "ai", "company"],
-        admin: true,
-      }),
-      adminDone: onboardingBehind({ ...closed, done: screens, admin: true }),
-      member: onboardingBehind({ ...closed, done: screens }),
-      open: onboardingBehind({ flow: defaultFlow, done: [], open: true }),
-    }).toStrictEqual({
-      adminHalfWay: false,
-      adminDone: true,
-      member: false,
-      open: true,
-    });
-  });
-
-  it("is so once the gate is open where nobody is interviewed, or for an admin who finished every screen", () => {
-    const flow = flowWithout(["about", "leads", "interviews"]);
-    const finished = [
-      "welcome",
-      "ai",
-      "company",
-      "sources",
-      "documents",
-    ] as const;
-    expect([
-      onboardingBehind({
-        flow,
-        done: ["welcome", "ai", "company", "sources"],
-        open: false,
-        admin: true,
-      }),
-      onboardingBehind({
-        flow,
-        done: ["welcome", "ai", "company", "sources"],
-        open: true,
-      }),
-      onboardingBehind({ flow, done: finished, open: false, admin: true }),
-      onboardingBehind({ flow, done: finished, open: false }),
-    ]).toStrictEqual([false, true, true, false]);
-  });
 });

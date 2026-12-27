@@ -184,6 +184,7 @@ const startRole = async (
   const name = "Robin Day";
   await manage({
     action: "savePersona",
+    id: crypto.randomUUID(),
     persona: {
       name,
       team: "Dispatch",

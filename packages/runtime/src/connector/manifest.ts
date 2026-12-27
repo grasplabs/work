@@ -3,6 +3,7 @@ import {
   actionShowsSchema,
   appProviderSchema,
   catalogGroups,
+  catalogRegions,
   clientConnectorIdSchema,
   connectorKeyHeaderSchema,
   connectorTitleSchema,
@@ -1034,13 +1035,15 @@ export type McpManifestInput = z.input<typeof mcpManifestSchema>;
 
 /**
  * How the catalog shows a release's connector: its group among Grasp's kinds
- * of app, its categories, and the products it reaches, by their own names,
- * which a routine naming one of them is in.
+ * of app, its categories, the products it reaches, by their own names,
+ * which a routine naming one of them is in, and the one region whose
+ * accounts it takes.
  */
 const connectorCatalogSchema = z.strictObject({
   group: z.enum(catalogGroups),
   categories: z.array(z.string().min(1).max(128)).max(8).default([]),
   products: z.array(z.string().min(1).max(64)).max(16).default([]),
+  region: z.enum(catalogRegions).optional(),
 });
 export type ConnectorCatalogInput = z.input<typeof connectorCatalogSchema>;
 

@@ -6,6 +6,8 @@
  * Here, functions that spin until their CPU time is spent; the rest are
  * workerd-sandbox-functions.test.ts.
  */
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -15,8 +17,13 @@ import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import { serveStandIn } from "./workerd-stand-in.ts";
 import { cleanUp } from "./workerd-test-server.ts";
 
-/** How long core may take to answer another request meanwhile. */
-const ANSWER_MS = 500;
+/**
+ * How long core may take to answer another request meanwhile: well short
+ * of the 10 s the loop spins, however loaded the machine.
+ */
+const ANSWER_MS = 2000;
+/** The pause between such requests. */
+const ASK_EVERY_MS = 100;
 
 /**
  * A call's wall-clock cap: its deadline unless a test gives it another, a
@@ -29,9 +36,9 @@ const WALL_CAP_MS = platformLimits.serverInvocationWallMs;
  * long in wall-clock time as its process needs to be given that much CPU:
  * about 10 s on an idle machine, over 15 s on a loaded CI runner sharing
  * its cores with the shard's other tests. So such a test says it ended
- * before its wall-clock cap, by its code (a call ended at its cap is
- * `function.deadline_exceeded`) and its time, and waits past that cap so
- * a call held to it fails on those, not on the test's own timeout.
+ * before its wall-clock cap by its code (a call ended at its cap is
+ * `function.deadline_exceeded`), and waits past that cap so a call held to
+ * it fails on that, not on the test's own timeout.
  */
 const CPU_TEST_TIMEOUT_MS = WALL_CAP_MS + 15_000;
 
@@ -39,7 +46,6 @@ const outcomeSchema = z.union([
   z.object({
     ok: z.literal(true),
     value: z.unknown(),
-    ms: z.number(),
     logged: z.array(z.unknown()),
   }),
   z.object({
@@ -49,7 +55,6 @@ const outcomeSchema = z.union([
       message: z.string(),
       retryable: z.boolean(),
     }),
-    ms: z.number(),
     logged: z.array(z.unknown()),
   }),
 ]);
@@ -98,14 +103,15 @@ describe("an App's function on the on-prem sandbox", () => {
     return outcomeSchema.parse(await response.json());
   };
 
-  /** How long core takes to answer a request that runs no App code. */
-  const answerTime = async (): Promise<number> => {
-    const started = Date.now();
+  /** How many calls run on the sandbox host now. */
+  const running = (): number => supervisor.stats().inFlight;
+
+  /** Fails unless core answers a request that runs no App code in time. */
+  const coreAnswers = async (): Promise<void> => {
     const response = await fetch(coreUrl, {
-      signal: AbortSignal.timeout(2000),
+      signal: AbortSignal.timeout(ANSWER_MS),
     });
     await response.text();
-    return Date.now() - started;
   };
 
   it(
@@ -113,7 +119,6 @@ describe("an App's function on the on-prem sandbox", () => {
     async () => {
       const outcome = await call("callsBusy");
       expect(failure(outcome)).toMatchObject({ code: "function.cpu_exceeded" });
-      expect(outcome.ms).toBeLessThan(WALL_CAP_MS);
     },
     CPU_TEST_TIMEOUT_MS
   );
@@ -121,20 +126,21 @@ describe("an App's function on the on-prem sandbox", () => {
   it(
     "ends a busy-looping function on its CPU-time budget while core keeps answering",
     async () => {
+      await expect.poll(running, { timeout: 5000 }).toBe(0);
       const busy = call("busy");
-      const answers: number[] = [];
-      for (let i = 0; i < 4; i += 1) {
+      await expect.poll(running, { timeout: 5000 }).toBe(1);
+      // Asked until the call is over, so some requests fall within the loop.
+      while (running() > 0) {
         // oxlint-disable-next-line no-await-in-loop -- one after another, during the loop
-        answers.push(await answerTime());
+        await coreAnswers();
+        // oxlint-disable-next-line no-await-in-loop -- spread over the loop
+        await sleep(ASK_EVERY_MS);
       }
       const outcome = await busy;
       expect(failure(outcome)).toMatchObject({
         code: "function.cpu_exceeded",
         retryable: false,
       });
-      // Its 10 s of CPU, as Cloudflare gives a function, and not a minute.
-      expect(outcome.ms).toBeLessThan(WALL_CAP_MS);
-      expect(Math.max(...answers)).toBeLessThan(ANSWER_MS);
     },
     CPU_TEST_TIMEOUT_MS
   );

@@ -25,6 +25,7 @@ import { sessionEndedCloseCode } from "../src/rpc.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import { reopenJitter } from "../src/upstream.ts";
 import { model, pausedReply, says, steeredObjects } from "./agent-chat.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { callAuth, openRpc, signedInApi } from "./sign-in.ts";
@@ -263,7 +264,7 @@ describe("a person's list of chats", () => {
         Array.from(
           { length: 50 },
           async (_, at) =>
-            await object.createChat(`Old ${batch * 50 + at}`, ann.userId)
+            await chatIn(object, `Old ${batch * 50 + at}`, ann.userId)
         )
       );
       made.push(...chats.map(({ id }) => id));

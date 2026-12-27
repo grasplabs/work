@@ -2,6 +2,7 @@ import type {
   ConnectionEvent,
   ListedConnection,
 } from "@grasp-os/shared/connect";
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { EventSource } from "@grasp-os/shared/event-sources";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { StartPrefill } from "@grasp-os/shared/start-prefill";
@@ -62,7 +63,6 @@ import { z } from "zod";
 
 import { eventNameOf } from "../connections/event-names.ts";
 import { ErrorText } from "../error-text.tsx";
-import { codeOf } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { useStartPeople } from "./people-names.ts";
@@ -387,7 +387,7 @@ const useEventPick = (workflow: string): EventPick => {
         now?.read === read ? { connection: id, read, events } : now
       );
     } catch (error) {
-      const code = codeOf(error);
+      const code = errorCodeOf(error);
       const refused = code === undefined ? undefined : refusalWords[code];
       const failed: Offered =
         refused === undefined

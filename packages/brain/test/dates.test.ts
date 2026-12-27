@@ -5,7 +5,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { recallBudgetMax } from "../src/contract.ts";
 import { datesIn } from "../src/dates.ts";
-import { tick } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
+import { recallFrom } from "./recalls.ts";
 
 // The days a text mentions, read from CLDR's formats through workerd's own
 // `Intl` and from ISO 8601 (dates.ts), and kept with a chunk in the store.
@@ -157,7 +158,7 @@ describe("the days a chunk mentions, in the store", () => {
             .one().rows
       );
     const ask = async () =>
-      await store.recall({
+      await recallFrom(store, {
         question: "14 maart",
         reader,
         budget: { tokens: recallBudgetMax },
@@ -197,7 +198,7 @@ describe("a date said not found", () => {
       access: { kind: "audience", group },
     });
     const notFound = async (question: string): Promise<string[]> => {
-      const pack = await store.recall({
+      const pack = await recallFrom(store, {
         question,
         reader,
         budget: { tokens: recallBudgetMax },

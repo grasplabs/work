@@ -1,3 +1,4 @@
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import type {
   Opportunity,
   OpportunityBasis,
@@ -57,7 +58,6 @@ import { useNewChat } from "../chat/use-new-chat.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText, CoreDroppedError } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
-import { codeOf } from "../error-words.ts";
 import { formatDate, formatList } from "../format.ts";
 import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -1204,7 +1204,7 @@ const useDismissals = (
         setFailure({ opened, message: changeFailureText(error) });
         if (
           error instanceof CoreDroppedError ||
-          codeOf(error) === "brain.opportunity_changed"
+          errorCodeOf(error) === "brain.opportunity_changed"
         ) {
           await readAgain(reread);
         }

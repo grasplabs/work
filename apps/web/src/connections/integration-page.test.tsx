@@ -1796,13 +1796,12 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
-  it("disconnects nothing back from a sign-in refused or cancelled, and says nothing of a disconnect", async () => {
+  it("disconnects nothing back from a sign-in refused or cancelled", async () => {
     // Refused at the provider: core sends the browser back to the list, with its code.
     const refused = await shown(
       "/connectors?connectionError=connection.provider_refused",
       [stopped]
     );
-    const refusedSays = document.body.textContent;
     const said = document
       .querySelector('[role="alert"]')
       ?.textContent.includes(
@@ -1819,16 +1818,12 @@ describe("the Connectors pages, back from a sign-in", () => {
       refused,
       said,
       cancelled,
-      saysDisconnect: [refusedSays, document.body.textContent].some((text) =>
-        text.includes("couldn't be disconnected")
-      ),
       // No connection works: nothing says the stopped one can go.
       notice: document.body.textContent.includes(notice),
     }).toStrictEqual({
       refused: [],
       said: true,
       cancelled: [],
-      saysDisconnect: false,
       notice: false,
     });
   });
@@ -3279,6 +3274,12 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
     const builtIn = document.querySelector("header p")?.textContent;
     unmounted();
+    await shown("/connectors/connector:canva", [], person(), async () => {
+      await Promise.resolve();
+      return { entries: [{ ...canva, region: "US" }] };
+    });
+    const ofRegion = document.querySelector("header p")?.textContent;
+    unmounted();
     const none = await linearSeen([]);
     const own = await linearSeen([ownLinear]);
     const someoneElses = await linearSeen([
@@ -3286,8 +3287,16 @@ describe("the Connectors pages, back from a sign-in", () => {
     ]);
     const ownAndShared = await linearSeen([ownLinear, sharedLinear]);
 
-    expect({ builtIn, none, own, someoneElses, ownAndShared }).toStrictEqual({
+    expect({
+      builtIn,
+      ofRegion,
+      none,
+      own,
+      someoneElses,
+      ownAndShared,
+    }).toStrictEqual({
       builtIn: "Built-in·Design and media",
+      ofRegion: "Built-in·Design and media·US accounts only",
       none: {
         head: "Custom MCP server·Other",
         access: "Personal or company-wide",

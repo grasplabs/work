@@ -69,11 +69,8 @@ import { soulSignalsOf } from "./teammate-signals.ts";
 //   them together: never which Soul, or whose.
 
 /**
- * Where someone stands, as the prototype's admin says it
- * (`personStateOf` in @grasp-os/shared/admin/org-record), from core's
- * records: their link, if it went out, and their interview, if any.
- * Not that function itself: it takes the prototype's records, a link with
- * its secret and a plan with its `told`, which core's rows don't carry.
+ * Where someone stands, from core's records: their link, if it went out,
+ * and their interview, if any.
  */
 const linkStateOf = (
   link: { openedAt: string | null } | undefined,

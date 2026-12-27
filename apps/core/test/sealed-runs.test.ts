@@ -42,7 +42,7 @@ import { answeringProvider, connectModels } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely } from "./runs.ts";
-import { artifactKey } from "./sealed-apps.ts";
+import { artifactKey, person } from "./sealed-apps.ts";
 import {
   activationOf,
   allowedModel,
@@ -63,7 +63,6 @@ import {
   moduleOf,
   modulesOfTest,
   newerEngine,
-  person,
   ranAs,
   refusalsOf,
   refusedAs,
@@ -86,7 +85,7 @@ import type {
 } from "./sealed-run-harness.ts";
 import { failingStep, taskStep } from "./sealed-runs.ts";
 import { unique } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { alteredVersion, publishDefinition } from "./workflow-publishing.ts";
 
 // A run of a sealed build of a generated JSON workflow on the run host
 // (sealed-run.ts), from its threat model. The isolate runs the build's
@@ -132,22 +131,11 @@ const publishedBefore = async (
     .first<{ manifest: string; contract: string }>();
   const manifest = change(row?.manifest ?? "");
   const contract = changeContract(row?.contract ?? "");
-  await env.DB.batch([
-    env.DB.prepare("DROP TRIGGER workflow_resource_versions_immutable_update"),
-    env.DB.prepare(
-      "UPDATE workflow_resource_versions SET manifest = ?, manifest_hash = ?, contract = ?, contract_hash = ? WHERE workflow_resource_id = ? AND version = 1"
-    ).bind(
-      manifest,
-      await sha256Hex(manifest),
-      contract,
-      await sha256Hex(contract),
-      old.workflow.id
-    ),
-    env.DB.prepare(
-      // Back as migration 0346 left it: only a version's label changes.
-      "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
-    ),
-  ]);
+  await alteredVersion(
+    old.workflow.id,
+    "manifest = ?, manifest_hash = ?, contract = ?, contract_hash = ?",
+    [manifest, await sha256Hex(manifest), contract, await sha256Hex(contract)]
+  );
   return old;
 };
 

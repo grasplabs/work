@@ -1,7 +1,6 @@
 /* oxlint-disable unicorn/no-thenable -- an if step's list is its then */
 import { v } from "@grasp-os/runtime/app";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowRunTrace } from "@grasp-os/shared/workflow-diagrams";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
@@ -26,7 +25,7 @@ import { resourceRunTrace } from "../src/workflows/resource-run-trace.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
-import { person as identityOf } from "./sealed-apps.ts";
+import { person } from "./sealed-apps.ts";
 import {
   descriptorOf,
   mailInput,
@@ -34,7 +33,7 @@ import {
   serving,
 } from "./sealed-run-harness.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { alteredVersion, publishDefinition } from "./workflow-publishing.ts";
 
 // A run laid over its version's diagram (resource-run-trace.ts): the
 // tasks its own journal reached, each step of them in order, with its loop
@@ -42,19 +41,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // declared branches, never one the diagram suggests; the diagram of the
 // version the run pinned, whatever was published since; and only for the
 // workflow's builders.
-
-const person = async (role: Role = "builder"): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return { userId, role, teams: [], staff: false };
-};
 
 const objectSchema = (fields: Record<string, unknown>) => ({
   kind: "object",
@@ -176,6 +162,37 @@ const countingBuildLoads = (fault?: Error) => {
   };
 };
 
+/** The environment, counting how often the engine is asked a run's status, which holds what it returned. */
+const countingStatuses = () => {
+  let statuses = 0;
+  const runs = new Proxy(env.WORKFLOW_RUNS, {
+    get: (target, key): unknown => {
+      if (key === "get") {
+        return (id: DurableObjectId) => {
+          const run = target.get(id);
+          return new Proxy(run, {
+            get: (stub, method): unknown => {
+              if (method === "status") {
+                statuses += 1;
+              }
+              return Reflect.get(stub, method, stub);
+            },
+          });
+        };
+      }
+      const member: unknown = Reflect.get(target, key);
+      return typeof member === "function" ? member.bind(target) : member;
+    },
+  });
+  return {
+    env: new Proxy(env, {
+      get: (target, key): unknown =>
+        key === "WORKFLOW_RUNS" ? runs : Reflect.get(target, key),
+    }),
+    statuses: () => statuses,
+  };
+};
+
 /** A trace's steps: each one's task, state and failure's code. */
 const shown = (trace: WorkflowRunTrace) =>
   trace.steps.map(({ task, state, errorCode }) => ({ task, state, errorCode }));
@@ -204,7 +221,7 @@ const ending = (id: string, who: string, status: unknown) => ({
 
 describe("a run's trace", () => {
   it("shows the tasks the run's own journal reached, so the branch it took, over every declared one", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -232,7 +249,7 @@ describe("a run's trace", () => {
   });
 
   it("shows the early end that ended a run, completed with its result, and fails one whose result isn't what the workflow returns, past any catch", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -298,7 +315,7 @@ describe("a run's trace", () => {
   });
 
   it("is drawn over the run's own version, not one published since, and shows where it failed", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -322,7 +339,7 @@ describe("a run's trace", () => {
   });
 
   it("lists each step in the order the run reached it, with the loop item it ran in and when it ran", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -372,7 +389,7 @@ describe("a run's trace", () => {
   });
 
   it("names the code each failed step failed with", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -406,8 +423,35 @@ describe("a run's trace", () => {
     });
   });
 
+  it("is drawn without reading what the run returned, which it doesn't show", async () => {
+    const by = await person("builder");
+    const workflow = await createWorkflowResource(
+      env,
+      by,
+      `traced-${unique()}`
+    );
+    await publishDefinition(env, by, workflow.id, definitionOf(routing));
+    const ran = await ranFor(by, workflow.id, 1, "Ada");
+    const counting = countingStatuses();
+    const trace = await resourceRunTrace(counting.env, by, workflow.id, ran);
+    const traced = counting.statuses();
+    const run = await resourceRunFor(counting.env, by, workflow.id, ran);
+
+    expect({
+      status: trace.status,
+      traced,
+      returned: run.status,
+      read: counting.statuses(),
+    }).toStrictEqual({
+      status: "completed",
+      traced: 0,
+      returned: "completed",
+      read: 1,
+    });
+  });
+
   it("fails, to be read again, when storage faltered loading the build of a failed run, the load tried once", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -438,7 +482,7 @@ describe("a run's trace", () => {
   });
 
   it("still comes back for a failed run of a version an earlier platform release built, its raise not placed, its build loaded once", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -463,17 +507,9 @@ describe("a run's trace", () => {
       '"build":{"protocol":9,'
     );
     expect(manifest).not.toBe(row?.manifest);
-    await env.DB.batch([
-      env.DB.prepare(
-        "DROP TRIGGER workflow_resource_versions_immutable_update"
-      ),
-      env.DB.prepare(
-        "UPDATE workflow_resource_versions SET manifest = ?, manifest_hash = ? WHERE workflow_resource_id = ? AND version = 1"
-      ).bind(manifest, await sha256Hex(manifest), workflow.id),
-      env.DB.prepare(
-        // Back as migration 0346 left it: only a version's label changes.
-        "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
-      ),
+    await alteredVersion(workflow.id, "manifest = ?, manifest_hash = ?", [
+      manifest,
+      await sha256Hex(manifest),
     ]);
     const counting = countingBuildLoads();
 
@@ -491,7 +527,7 @@ describe("a run's trace", () => {
   });
 
   it("shows nothing a run reached once its retention is over", async () => {
-    const by = await person();
+    const by = await person("builder");
     const workflow = await createWorkflowResource(
       env,
       by,
@@ -517,7 +553,7 @@ describe("a run's trace", () => {
   });
 
   it("is only for the workflow's builders, and only of its own runs", async () => {
-    const by = await person();
+    const by = await person("builder");
     const user = await person("user");
     const workflow = await createWorkflowResource(
       env,
@@ -619,7 +655,7 @@ const unavailableMail = async (
 
 describe("a run's trace, read over the session API", () => {
   it("tells a try's retries of a failed step as that one step's attempts", async () => {
-    const admin = await identityOf("admin");
+    const admin = await person("admin");
     const builder = await signedInBuilder();
     const contract = `mail-${unique()}`;
     await publishCatalogContract(env, admin, {
@@ -691,8 +727,8 @@ describe("a run's trace, read over the session API", () => {
   });
 
   it("tells a decision's wait by the decision's task: waiting until it is answered, then reached", async () => {
-    const admin = await identityOf("admin");
-    const reviewer = await identityOf("user");
+    const admin = await person("admin");
+    const reviewer = await person("user");
     const builder = await signedInBuilder();
     const contract = `approval-${unique()}`;
     await publishCatalogContract(env, admin, {

@@ -350,7 +350,7 @@ const redactedValue = "[redacted]";
  * How many arrays and objects deep a JSON text is read by its values: one
  * nested deeper is redacted whole. Fixed, so the outcome never depends on
  * how much stack a caller has left: reviving it, writing it back and the
- * walks readers make after (code-mode.ts `returnedValue`) are recursive,
+ * walks readers make after (run-result.ts `returnedValue`) are recursive,
  * and gave out between 2,000 and 3,000 levels on workerd, sooner or later
  * with what ran before them in the same runtime (December 2026).
  */

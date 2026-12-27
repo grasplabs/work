@@ -18,7 +18,7 @@ import type { Json } from "@grasp-os/shared/json";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { WriterRoles } from "@grasp-os/shared/stores";
 import { and, asc, eq, or, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
+import type { SQLWrapper, SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { keepAuditEvent } from "./audit-outbox.ts";
@@ -276,10 +276,6 @@ const pageOf = async (
   };
 };
 
-/** `text` for a `LIKE` pattern, its wildcards and escape taken literally. */
-const likeLiteral = (text: string): string =>
-  text.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
-
 /** A letter or digit of any script. */
 const letterOrDigit = /[\p{L}\p{N}]/gu;
 
@@ -314,11 +310,13 @@ const directoryReads: Readonly<
     ) {
       throw functionErrors.create("contract.invalid_args");
     }
-    // LIKE folds ASCII case itself; any other letter matches as written.
-    const pattern = `%${likeLiteral(query)}%`;
+    // Not LIKE, whose patterns D1 takes only up to 50 bytes. SQLite folds
+    // ASCII case; any other letter matches as written.
+    const holdsQuery = (column: SQLWrapper) =>
+      sql`instr(lower(${column}), lower(${query})) > 0`;
     return await pageOf(
       env,
-      sql`(${users.name} LIKE ${pattern} ESCAPE '\\' OR (${users.email} LIKE ${pattern} ESCAPE '\\' AND ${users.email} NOT LIKE ${placeholderPattern}))`,
+      sql`(${holdsQuery(users.name)} OR (${holdsQuery(users.email)} AND ${users.email} NOT LIKE ${placeholderPattern}))`,
       args
     );
   },
