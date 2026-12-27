@@ -1,46 +1,20 @@
 // What quotes-twins.test.ts and quotes-twins-pairs.test.ts share: see
 // quotes-twins.test.ts.
-import type { Access, PersonReader } from "@grasp-os/brain/contract";
+import type { PersonReader } from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 
-import type { BrainStore } from "../src/store.ts";
 import { sequenceOf } from "../src/words.ts";
-
-type Store = DurableObjectStub<BrainStore>;
-
-export const shared = (): Store => env.BRAIN_STORE.getByName("brain");
+import { audience, shared } from "./entity-helpers.ts";
+import { refusingAsk, tick as quietTick } from "./quiet-host.ts";
 
 export const unique = (name: string): string =>
   `${name}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
-
-const audience = (group: string): Access => ({ kind: "audience", group });
 
 /** The queue's clock: a minute on per tick. */
 let clock = Date.now();
 export const tick = async (): Promise<void> => {
   clock = Math.max(clock + 60_000, Date.now());
-  await shared().work({
-    ask: async () => {
-      await Promise.resolve();
-      return { kind: "refused" };
-    },
-    at: new Date(clock),
-    embedders: {
-      model: null,
-      embed: async () => {
-        await Promise.resolve();
-        return { kind: "unavailable" };
-      },
-    },
-    handOvers: {
-      handOver: async (sources) => {
-        await Promise.resolve();
-        return sources.map(() => ({ kind: "nothing" as const }));
-      },
-    },
-    contextTokens: null,
-  });
+  await quietTick(shared(), { ask: refusingAsk, at: new Date(clock) });
 };
 
 /** Whether the store's clock is past every stamp it gave a write of memories. */
@@ -123,7 +97,7 @@ export interface Side {
   stamped: boolean;
 }
 
-export const sideOf = (): Side => ({
+const sideOf = (): Side => ({
   source: unique("doc"),
   name: unique("Twin"),
   entities: new Map(),
@@ -236,7 +210,7 @@ const holdVersion = async (side: Side, on: number): Promise<void> => {
 };
 
 /** Applies event `at` to `side`, which holds the versions of `groups` in `places`. */
-export const apply = async (
+const apply = async (
   side: Side,
   at: number,
   event: Event,
@@ -316,7 +290,7 @@ const readAll = async (
   );
 
 /** What `reader` reads of `side` through every surface, each memory by the event that made it. */
-export const surfaces = async (
+const surfaces = async (
   side: Side,
   events: number,
   reader: PersonReader,
@@ -423,7 +397,7 @@ const holdsRun = (text: string, quote: string): boolean => {
  * by main's rule of who may see a memory and the rule of out, `endedAt`
  * named as `nameOf` names it.
  */
-export const oracle = (
+const oracle = (
   side: Side,
   events: number,
   places: readonly number[],
@@ -456,7 +430,7 @@ export const oracle = (
 };
 
 /** Whether each memory of `side` was learned after its current version's add, by event order. */
-export const learnedOrder = (side: Side): Map<number, "before" | "after"> =>
+const learnedOrder = (side: Side): Map<number, "before" | "after"> =>
   new Map(
     [...side.memories.keys()].map((at) => [
       at,

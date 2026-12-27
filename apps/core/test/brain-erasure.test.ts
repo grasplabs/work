@@ -53,6 +53,7 @@ import {
   tickUntilErased,
   wordOf,
 } from "./brain-traces.ts";
+import { consoleLines } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
@@ -299,11 +300,11 @@ const putCodes = async (
     // oxlint-disable-next-line no-await-in-loop -- one put at a time
     await brain().putVectors({
       model,
-      vectors: chunks.slice(start, start + 256).map((chunk) => ({
+      vectors: chunks.slice(start, start + 256).map((chunk, at) => ({
         chunk,
-        vector: Array.from(
-          { length: model.centre.length },
-          () => Math.random() * 2 - 1
+        // One of its own for each chunk, the same in every run.
+        vector: Array.from({ length: model.centre.length }, (_, dimension) =>
+          Math.sin((start + at + 1) * (dimension + 1))
         ),
       })),
     });
@@ -388,9 +389,7 @@ describe("erasing a source", { timeout: 120_000 }, () => {
       vectors: await vectorsOf(erasedRows, keptRows),
     };
 
-    const spies = (["log", "info", "warn", "error", "debug"] as const).map(
-      (method) => vi.spyOn(console, method)
-    );
+    const lines = consoleLines();
     await eraseShared(erased, "deleted");
     // Before any tick: the erasure's own batch took the current version,
     // its codes and the block they were packed in, and its index entries.
@@ -403,10 +402,7 @@ describe("erasing a source", { timeout: 120_000 }, () => {
     };
     await tickPastGrace();
     await tickPastGrace();
-    const logs = JSON.stringify(spies.map((spy) => spy.mock.calls));
-    for (const spy of spies) {
-      spy.mockRestore();
-    }
+    const logs = JSON.stringify(lines);
 
     expect({
       before: {

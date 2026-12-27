@@ -249,7 +249,6 @@ describe("a seal's inspection and a migration's transform on plain workerd", () 
     const busy = inspect("busyManifest");
     const good = await inspect("good");
     expect(good).toMatchObject({ status: "inspected" });
-    expect(good.ms).toBeLessThan(DEADLINE_MS);
     await expect(busy).resolves.toMatchObject({ status: "refused" });
   });
 

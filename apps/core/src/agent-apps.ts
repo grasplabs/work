@@ -15,6 +15,7 @@ import {
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { App, AppFiles, AppVersion } from "@grasp-os/shared/apps";
 import { businessProcesses } from "@grasp-os/shared/business-processes";
+import { waitedCallWallMs } from "@grasp-os/shared/function-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { memberRoleSchema } from "@grasp-os/shared/subject-members";
 
@@ -53,12 +54,6 @@ import { inTurn, runSessionOf } from "./run-sessions.ts";
 // so they need no permission of the agent's own; calling an App's
 // functions, which reaches its data, does (`call`). Every call is audited
 // as the chat's agent acting for them.
-
-/**
- * How long a chat's code waits for one of an App's functions: as long as a
- * page does.
- */
-const functionCallMs = 30_000;
 
 /** What a call's kind needs of the agent's permission on the App. */
 const actionFor = (kind: string): "read" | "write" =>
@@ -203,7 +198,7 @@ export class AppsApi extends RunApi {
         : () => false,
       method: "apps.call",
       read: async (person, permissions) => {
-        const deadline = Date.now() + functionCallMs;
+        const deadline = Date.now() + waitedCallWallMs;
         // On-prem, a child of the calling run's sandbox session, which runs
         // one child at a time: the run's calls take their turns here, each
         // within its own deadline, rather than contend for it. A call waits
@@ -265,31 +260,33 @@ export class AppsApi extends RunApi {
               appId,
               text,
               "code_mode",
-              deadline,
-              async () => {
-                // The grant for the call's kind still held, and, last, the
-                // code run still open (not ended, cancelled or closed by a
-                // revocation) and its turn's approval not paused.
-                const now = await grantedPermissions(
-                  this.env,
-                  chatAuthority(scope)
-                );
-                if (!grantsAppAction(appId, action)(now)) {
-                  throw readDenied(action);
-                }
-                await admitEffect(this.env, scope, {
-                  reads: action === "read",
-                });
-              },
-              // On-prem, a child of the calling run's sandbox session: never
-              // waiting for a process the run holds while it waits for it.
-              parentSession,
-              // Named on the workflows it starts, whose staged starts need
-              // the agent's permission again as they are dispatched.
               {
-                agentId: scope.agentId,
-                workspaceId: scope.workspaceId,
-                chatId: scope.chatId,
+                deadline,
+                stillAllowed: async () => {
+                  // The grant for the call's kind still held, and, last, the
+                  // code run still open (not ended, cancelled or closed by a
+                  // revocation) and its turn's approval not paused.
+                  const now = await grantedPermissions(
+                    this.env,
+                    chatAuthority(scope)
+                  );
+                  if (!grantsAppAction(appId, action)(now)) {
+                    throw readDenied(action);
+                  }
+                  await admitEffect(this.env, scope, {
+                    reads: action === "read",
+                  });
+                },
+                // On-prem, a child of the calling run's sandbox session: never
+                // waiting for a process the run holds while it waits for it.
+                ...(parentSession === undefined ? {} : { parentSession }),
+                // Named on the workflows it starts, whose staged starts need
+                // the agent's permission again as they are dispatched.
+                agent: {
+                  agentId: scope.agentId,
+                  workspaceId: scope.workspaceId,
+                  chatId: scope.chatId,
+                },
               }
             );
             // A refusal of the platform's own (no such App, no role, no

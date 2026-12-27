@@ -1,13 +1,6 @@
-import { renderToStaticMarkup } from "react-dom/server";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  escapeMarkdown,
-  noteFileName,
-  noteMarkdown,
-} from "./brain-markdown.ts";
+import { noteMarkdown } from "./brain-markdown.ts";
 import { buildBrain } from "./brain.ts";
 import type { Note } from "./brain.ts";
 import { testWorkspace } from "./test-workspace.ts";
@@ -129,7 +122,7 @@ describe(noteMarkdown, () => {
     };
     const texts = [exported("tool-outlook"), exported("team-service")];
     const shown =
-      "\\!\\[\\](https://tracker.example/pixel.png) \\[click\\](https://evil.example) # Heading";
+      "\\!\\[\\](https://tracker.example/pixel.png) \\[click\\](https://evil.example) \\# Heading";
     expect({
       images: texts.some((text) => text.includes("![](")),
       links: texts.some((text) => text.includes("[click](")),
@@ -145,7 +138,7 @@ describe(noteMarkdown, () => {
     });
   });
 
-  it("keeps text text: no heading, underline, quote or list it could start, and no id that ends a link", () => {
+  it("keeps an id from ending a link, and a tag from ending the list", () => {
     const tagged = {
       ...note("tool-outlook"),
       id: "src.lead-team_x",
@@ -158,7 +151,6 @@ describe(noteMarkdown, () => {
       ],
     };
     expect({
-      lines: escapeMarkdown("Title\n===\n---\n> quote\n- item\n2. step"),
       link: noteMarkdown(tagged, options)
         .split("\n")
         .find((line) => line.includes("A source")),
@@ -169,58 +161,9 @@ describe(noteMarkdown, () => {
         .split("\n")
         .find((line) => line.startsWith("id: ")),
     }).toStrictEqual({
-      lines: "Title\n\\===\n\\---\n\\> quote\n\\- item\n2\\. step",
       link: "- **Seen in:** [A source](https://grasp.example/brain/src%29part%28)",
       tags: 'tags: ["tool", "a, b: c"]',
       id: 'id: "src.lead-team_x"',
     });
-  });
-
-  it("leaves record text without an image, a disguised link, a heading or markup once a GFM reader parses it", () => {
-    const crafted = [
-      "![](https://tracker.example/pixel.png) [click](https://evil.example)",
-      "Mail ada@example.com, see https://a.example or www.c.example",
-      "<img src=x> `code` **bold**",
-      "Title",
-      "===",
-    ].join("\n");
-    const html = renderToStaticMarkup(
-      <Markdown remarkPlugins={[remarkGfm]}>{escapeMarkdown(crafted)}</Markdown>
-    );
-    // A GFM reader links a bare address by itself, whatever is escaped:
-    // such a link shows where it goes. A label naming another address is
-    // the risk, and none may survive.
-    const disguised = [
-      ...html.matchAll(/<a href="(?<to>[^"]*)">(?<text>[^<]*)<\/a>/gu),
-    ]
-      .filter(({ groups }) => !(groups?.to ?? "").endsWith(groups?.text ?? ""))
-      .map(({ groups }) => groups?.text);
-    expect({
-      links: disguised,
-      images: html.includes("<img"),
-      headings: /<h\d/u.test(html),
-      markup: /<(?:code|strong)>/u.test(html),
-      kept: [
-        "ada@example.com",
-        "https://a.example",
-        "www.c.example",
-        "[click](",
-      ].every((text) => html.includes(text)),
-    }).toStrictEqual({
-      links: [],
-      images: false,
-      headings: false,
-      markup: false,
-      kept: true,
-    });
-  });
-
-  it("names the file after the note", () => {
-    expect(noteFileName(note("goal-numbers"))).toBe(
-      "the-board-sees-this-week-s-numbers-by-9-00-on-monday"
-    );
-    expect(noteFileName(note("cand-file-handover")).length).toBeLessThanOrEqual(
-      60
-    );
   });
 });

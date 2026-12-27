@@ -17,10 +17,10 @@ import { chooseAudience } from "./brain-audiences.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { triggerFed } from "./outside-fed.ts";
+import { person as directPerson } from "./sealed-apps.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 import { storedGrant, storedTrigger } from "./stored-grants.ts";
 import { connectDb } from "./test-env.ts";
-import { person as directPerson } from "./workflow-calls.ts";
 
 // Provenance on sharing: an App keeps what it reads, so sharing it must
 // reach nobody who couldn't read that where it comes from. The ways this

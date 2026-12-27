@@ -23,13 +23,12 @@ import {
 } from "vite-plus/test";
 
 import { identifierSubjectOf } from "../src/people.ts";
-import type { BrainStore } from "../src/store.ts";
-import { exportSettled, tick } from "./export-reads.ts";
+import { shared } from "./entity-helpers.ts";
+import { exportSettled } from "./export-reads.ts";
+import { tick } from "./quiet-host.ts";
 import { copyOf, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
 
-type Store = DurableObjectStub<BrainStore>;
-const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 const unique = (name: string): string => `${name}${crypto.randomUUID()}`;
 // Keep the markers alphabetic for search and equal in length for raw
 // substring checks. Dropping digits could leave "wee" inside a second mark.
@@ -266,7 +265,7 @@ const restoreEnded = async (id: string): Promise<string | undefined> => {
       return status?.state;
     }
     // oxlint-disable-next-line no-await-in-loop -- one tick after another
-    await tick(shared(), new Date(Date.now() + ticks * 3_600_000));
+    await tick(shared(), { at: new Date(Date.now() + ticks * 3_600_000) });
   }
   return "running";
 };

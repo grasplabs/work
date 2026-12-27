@@ -14,7 +14,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Store } from "./entity-helpers.ts";
-import { shared, unique } from "./entity-helpers.ts";
+import { called, shared, unique } from "./entity-helpers.ts";
 
 const own = (person: string): Store =>
   env.BRAIN_STORE.getByName(`person:${person}`);
@@ -23,12 +23,6 @@ const readerOf = (person: string): Reader & { person: string } => ({
   groups: [],
 });
 const alone = (person: string): Access => ({ kind: "owner", person });
-
-/**
- * An RPC call's answer as a plain promise, awaited: a refused call's
- * rejection is then the test's alone, never left unhandled.
- */
-const called = async <T>(rpc: Promise<T>): Promise<T> => await rpc;
 
 /** The person themselves, as an add names them. */
 const me: NewEntity = { key: "me", kind: "person", own: true };

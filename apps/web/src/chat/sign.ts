@@ -10,7 +10,7 @@ import type {
 // working line says it (grasplabs/prototype `lib/sign.ts`).
 
 /** What Grasp does while it works on a question. */
-export type WorkState = "reading" | "thinking" | "writing" | "working";
+export type WorkState = "thinking" | "writing" | "working";
 
 /**
  * What Grasp is doing on a question it works on now. `partial` is the
@@ -18,9 +18,9 @@ export type WorkState = "reading" | "thinking" | "writing" | "working";
  * to the question stored so far, oldest first; `ran` whether a code step
  * has its result. Code being written or run is work; an answer that shows
  * no words yet is thought; words are writing. Before any of that, Grasp
- * reads the workspace; between its answers, it thinks, or works while any
- * step of the last one runs: the reads of one answer run together, so its
- * last may end before the others.
+ * thinks; between its answers too, or it works while any step of the last
+ * one runs: the reads of one answer run together, so its last may end
+ * before the others.
  */
 export const signOf = ({
   partial,
@@ -36,7 +36,7 @@ export const signOf = ({
 }): WorkState => {
   const latest = partial ?? replies.at(-1);
   if (latest === undefined) {
-    return "reading";
+    return "thinking";
   }
   if ([...latest.code, ...latest.tools].some((step) => !ran(step.callId))) {
     return "working";

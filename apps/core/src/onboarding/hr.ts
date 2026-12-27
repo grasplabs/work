@@ -13,7 +13,7 @@ import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import { appendAuditEvent } from "../audit-outbox.ts";
-import { connectOnboardingWithKey } from "./connections.ts";
+import { connectOnboardingWithKey, workingFirst } from "./connections.ts";
 
 // Who leads which team, from the company's HR platform (GRA-371): the
 // admin connects it in the onboarding's confirm step with API credentials
@@ -30,11 +30,7 @@ import { connectOnboardingWithKey } from "./connections.ts";
  */
 const connectionOf = async (env: Env): Promise<HrConnection | undefined> => {
   const listed = await env.CONNECT.hrConnections();
-  return listed.toSorted(
-    (one, other) =>
-      Number(one.status !== "active") - Number(other.status !== "active") ||
-      other.connectedAt.localeCompare(one.connectedAt)
-  )[0];
+  return listed.toSorted(workingFirst)[0];
 };
 
 const viewOf = (connection: HrConnection): OnboardingHr => ({

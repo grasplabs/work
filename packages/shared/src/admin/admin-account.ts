@@ -1,8 +1,6 @@
 import type { AdminFailingJob } from "../admin-snapshot.ts";
 import type {
   Agreed,
-  Company,
-  MemberRole,
   Contact,
   ContactRole,
   Member,
@@ -31,22 +29,13 @@ export const addMonths = (day: string, months: number): string => {
 /** The month an ISO day is in: "2026-10". */
 export const monthOf = (day: string) => day.slice(0, 7);
 
-/** The company's details as they stand: its own, with what Grasp corrected. */
-export const companyOf = (org: Org, state: OrgState): Company => ({
-  ...org.company,
-  ...state.company,
-});
-
-/** Who Grasp deals with there, by what for: the company's own people, and the ones changed here. */
-export const contactsOf = (
-  org: Org,
-  state: OrgState
-): Partial<Record<ContactRole, Contact>> => {
+/** Who Grasp deals with there, by what for. */
+export const contactsOf = (org: Org): Partial<Record<ContactRole, Contact>> => {
   const own: Partial<Record<ContactRole, Contact>> = {};
   for (const contact of org.contacts) {
     own[contact.role] = contact;
   }
-  return { ...own, ...state.contacts };
+  return own;
 };
 
 /** The agreements that have to be in place before anyone is invited. */
@@ -56,19 +45,16 @@ export const AGREEMENTS = [
   "council",
 ] as const satisfies readonly (keyof Agreed)[];
 
-/** Where one agreement stands, and how it was signed. */
+/** Where one agreement stands. */
 export interface AgreementView {
   what: keyof Agreed;
   /** In place; still to sign; with the works council, which is deciding; or not needed, as there is no works council. */
   state: "signed" | "open" | "waiting" | "none";
   /** The day it was put in place, when that is known. */
   on: string | null;
-  by: string | null;
-  version: string | null;
-  file: string | null;
 }
 
-export const agreementsOf = (org: Org, state: OrgState): AgreementView[] =>
+export const agreementsOf = (state: OrgState): AgreementView[] =>
   AGREEMENTS.map((what): AgreementView => {
     const now = state.agreed[what];
     let stands: AgreementView["state"] = "open";
@@ -77,71 +63,29 @@ export const agreementsOf = (org: Org, state: OrgState): AgreementView[] =>
     } else if (now === "waiting" || now === "none") {
       stands = now;
     }
-    const paper = stands === "signed" ? org.papers[what] : undefined;
-    // Put in place here by hand: the day it was done, and no paper to show for it yet.
-    const byHand = stands === "signed" ? state.papers[what] : undefined;
-    const handDone = byHand !== undefined && byHand !== "";
     return {
       what,
       state: stands,
-      on: handDone ? byHand : (paper?.signed ?? null),
-      by: handDone ? null : (paper?.by ?? null),
-      version: handDone ? null : (paper?.version ?? null),
-      file: handDone ? null : (paper?.file ?? null),
+      on: (stands === "signed" ? state.papers[what] : undefined) ?? null,
     };
   });
 
-/** Where someone stands with the platform: their invitation waits, they are ready for when it opens, they are in, or their access was taken away. */
-export type MemberState = "invited" | "ready" | "active" | "removed";
+/** Where a member stands with the platform: ready for when it opens, or in. */
+export type MemberState = "ready" | "active";
 
-export interface MemberView extends Omit<Member, "seen"> {
+export interface MemberView extends Member {
   state: MemberState;
-  /** The last day they were in; none before the platform opens. */
-  seen: string | null;
-  /** Grasp gave them another role than they had. */
-  changed: boolean;
-  /** Grasp invited them here, on the company's request. */
-  byGrasp: boolean;
-  /** The day their invitation was sent again. */
-  resent: string | null;
 }
 
-/** Everyone invited into the company's platform by `asOf`, in the order they were invited. */
+/** Everyone with an account in the company's platform by `asOf`. */
 export const membersOf = (
   view: OrgView,
   asOf: string,
   open: boolean
-): MemberView[] => {
-  const { org, state } = view;
-  const mine = new Set(state.invited.map((member) => member.id));
-  return [...org.members, ...state.invited]
-    .filter((member) => member.invited <= asOf)
-    .map((member): MemberView => {
-      const role: MemberRole = state.roles[member.id] ?? member.role;
-      const joined = member.joined !== undefined && member.joined <= asOf;
-      let stands: MemberState = "invited";
-      if (state.removed.includes(member.id)) {
-        stands = "removed";
-      } else if (joined) {
-        stands = open ? "active" : "ready";
-      }
-      return {
-        ...member,
-        role,
-        state: stands,
-        seen:
-          stands === "active" &&
-          member.seen !== undefined &&
-          member.seen !== "" &&
-          member.seen <= asOf
-            ? member.seen
-            : null,
-        changed: role !== member.role,
-        byGrasp: mine.has(member.id),
-        resent: state.resent[member.id] ?? null,
-      };
-    });
-};
+): MemberView[] =>
+  view.org.members
+    .filter((member) => member.joined <= asOf)
+    .map((member) => ({ ...member, state: open ? "active" : "ready" }));
 
 /** Which background jobs don't do their work, and how each fares, in a sentence. */
 export const failingJobsLine = (jobs: readonly AdminFailingJob[]): string => {

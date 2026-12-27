@@ -126,6 +126,11 @@
   },
   {
     "path": "src/components/command.tsx",
+    "reason": "A command can be highlighted at first (`defaultHighlighted`), as its list first stands: a window someone comes back to, such as Grasp's chats after renaming one in a dialog, opens on the row they left, where a large CommandDialog otherwise opens on none.",
+    "since": "2026-12-24"
+  },
+  {
+    "path": "src/components/command.tsx",
     "reason": "Its rows at the regular weight, as every menu's rows and the sidebar's are, whether or not the list marks an open one; the open one (`current`) alone stays at the medium weight, the one row a menu draws heavier, so the weight still tells it apart. The matched words in a result keep the medium weight over their row.",
     "since": "2026-12-14"
   },

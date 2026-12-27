@@ -760,11 +760,19 @@ export const controlText = "\u0001".repeat(2 * 1024 * 1024);
 export const reportText =
   "Month-end report\nOpen invoices: 12\nTotal: EUR 18,340.00\n";
 
+/** The drive Graph names as an item's: its IDs compare without case. */
+const driveNamed = (drive: string, id: string): string => {
+  if (id === itemIds.foreign) {
+    // Found under this one too, though shared from another.
+    return personalDrive;
+  }
+  return id === itemIds.pdf ? drive.toUpperCase() : drive;
+};
+
 const driveItem = (drive: string, id: string) => {
   const parentReference = {
     driveType: "documentLibrary",
-    // Graph finds an item shared from another drive under this one too.
-    driveId: id === itemIds.foreign ? personalDrive : drive,
+    driveId: driveNamed(drive, id),
     id: "01BYE5RZ56Y2GOVW7725BZO354PWSELRRZ",
     path: "/drive/root:",
   };

@@ -44,16 +44,17 @@ export const workflowRoleSql = (
 
 /**
  * That `userId` still builds workflow `id` when the statement runs, as
- * SQL, by their role, teams and shares then (`buildsNow`). For guarding a
- * builder's write `requireWorkflowRole` allowed, so a role lost since
- * stops it.
+ * SQL, by their role, teams and shares then (`buildsNow`), and that it is
+ * still live: a deleted one has no builders. For guarding a builder's write
+ * `requireWorkflowRole` allowed, so a role lost or a deletion since stops
+ * it.
  */
 export const stillBuildsWorkflow = (
   env: Pick<Env, "SIGN_IN">,
   userId: string,
   id: string
-): SQL =>
-  buildsNow(env, userId, {
+): SQL => sql`(EXISTS (SELECT 1 FROM ${workflowResources} WHERE ${workflowResources.id} = ${id} AND ${workflowResources.deletedAt} IS NULL)
+  AND ${buildsNow(env, userId, {
     owns: sql`EXISTS (SELECT 1 FROM ${workflowResources} WHERE ${workflowResources.id} = ${id} AND ${workflowResources.ownerId} = ${userId})`,
     shared: sql`EXISTS (SELECT 1 FROM ${workflowResourceMembers} WHERE ${workflowResourceMembers.workflowResourceId} = ${id} AND ${workflowResourceMembers.role} = 'builder' AND ${rowsOfNow(workflowResourceMembers, userId)})`,
-  });
+  })})`;

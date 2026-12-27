@@ -10,8 +10,10 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import type { TurnContext } from "../src/onboarding/store.ts";
 import { claimsAbout } from "../src/onboarding/team-claims.ts";
 import {
+  accountOf,
   answering,
   answeringWith,
   approveAgreed,
@@ -229,6 +231,20 @@ export const agree = async (
   const saved = await saveAgreed(person, facts, version, lines);
   await approveAgreed(await openLink(person), facts);
   return saved.version;
+};
+
+/**
+ * What a turn of someone's interview knows, as their page's turns are
+ * given it: they opened it and take part. A refused turn is thrown.
+ */
+export const turnOf = async (person: string): Promise<TurnContext> => {
+  const link = await openLink(person);
+  await participate(link);
+  const context = await onboardingStore(env).turnContext(await accountOf(link));
+  if (!context.ok) {
+    throw new Error(`The turn was refused: ${context.code}`);
+  }
+  return context.value;
 };
 
 /** The map: tickets, by Max, Mia and Mo, and the rota, Lea's own. */

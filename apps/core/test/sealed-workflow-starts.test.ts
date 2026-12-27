@@ -14,6 +14,7 @@ import { startWorkflow } from "../src/workflow-starts.ts";
 import { boundIn } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { makeLive } from "./live-version.ts";
+import { planOf, recordedQueries } from "./query-plans.ts";
 import { appWith, person, queryReference, seal } from "./sealed-apps.ts";
 import {
   codeOf,
@@ -314,9 +315,11 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
       app,
       JSON.stringify({ reference: references.runs, args: { pagination: {} } }),
       "workflow",
-      Date.now() + 30_000,
-      async () => {
-        await Promise.reject(roleErrors.create("role.forbidden"));
+      {
+        deadline: Date.now() + 30_000,
+        stillAllowed: async () => {
+          await Promise.reject(roleErrors.create("role.forbidden"));
+        },
       }
     );
     expect(codeOf(withdrawn.result)).toBe("role.forbidden");
@@ -428,11 +431,13 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
     const cursor = firstPage.ok
       ? z.object({ nextCursor: z.string() }).parse(firstPage.value).nextCursor
       : "";
-    const plan = await env.DB.prepare(
-      "EXPLAIN QUERY PLAN SELECT runs.id FROM workflow_resource_runs AS runs JOIN workflow_start_receipts AS receipts ON receipts.id = runs.id WHERE runs.workflow_resource_id = ? AND receipts.invoker_type = 'app' AND receipts.invoker_id = ? AND receipts.principal_id = ? AND runs.principal_id = ? ORDER BY runs.created_at DESC, runs.id DESC LIMIT 51"
-    )
-      .bind(workflow.id, first.app, bob.userId, bob.userId)
-      .all<{ detail: string }>();
+    const asked = await recordedQueries(
+      async () => await ask({ pagination: {} })
+    );
+    const listed = asked.find(({ query }) =>
+      /workflow_resource_runs[\s\S]*order by/iu.test(query)
+    );
+    const plan = listed === undefined ? [] : await planOf(listed);
     const secondPage = await ask({ pagination: { cursor } });
     const secondCursor = secondPage.ok
       ? z.object({ nextCursor: z.string() }).parse(secondPage.value).nextCursor
@@ -457,8 +462,8 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
         cursors.parse(forty.ok ? forty.value : {}).nextCursor,
       firstPage: runIds(firstPage).length,
       secondApp: runIds(await askSecond()).length,
-      indexed: plan.results.some(({ detail }) =>
-        detail.includes("workflow_resource_runs_principal_idx")
+      indexed: plan.some((step) =>
+        step.includes("workflow_resource_runs_principal_idx")
       ),
     }).toStrictEqual({
       ended: [...runIds(firstPage), ...runIds(secondPage)],
@@ -490,7 +495,7 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
       first.app,
       JSON.stringify({ reference: runs, args: { pagination: {} } }),
       "workflow",
-      Date.now() - 1
+      { deadline: Date.now() - 1 }
     );
     expect(codeOf(lateAnswer.result)).toBe("function.deadline_exceeded");
     // Revoked, or the person's role taken away, while the call runs:
@@ -508,9 +513,11 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
           args: { pagination: {} },
         }),
         "workflow",
-        Date.now() + 30_000,
-        async () => {
-          await change();
+        {
+          deadline: Date.now() + 30_000,
+          stillAllowed: async () => {
+            await change();
+          },
         }
       );
       return codeOf(answer.result);

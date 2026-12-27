@@ -9,7 +9,7 @@ import type {
 } from "@grasp-os/shared/voice";
 import { z } from "zod";
 
-import type { Listening } from "./models.ts";
+import type { Listening } from "./model-voice.ts";
 import { platformAi } from "./platform-ai.ts";
 import { Resampler } from "./resampler.ts";
 
@@ -18,7 +18,7 @@ import { Resampler } from "./resampler.ts";
 // transcription, over a WebSocket that connect opens to Mistral with
 // Grasp's key and relays (connect's `modelSocket`): core sends no key,
 // and the browser never sees the upstream. Only for a listening the model
-// gateway admitted (models.ts, `models(env).listen`): the rules and the
+// gateway admitted (model-voice.ts, `listen`): the rules and the
 // budgets let it through first, and the socket is the one its admission
 // opens. The caller holds it to the seconds admitted, and says what it
 // heard (`Listening.heard`).
