@@ -21,8 +21,12 @@ import type { z } from "zod";
 
 import { identify } from "../auth/identity.ts";
 import { errorResponse } from "../errors.ts";
-import { models } from "../models.ts";
-import type { Listening, ListeningCall, ListeningOutcome } from "../models.ts";
+import { voiceModels } from "../model-voice.ts";
+import type {
+  Listening,
+  ListeningCall,
+  ListeningOutcome,
+} from "../model-voice.ts";
 import { isOwnOrigin } from "../own-origin.ts";
 import { sessionRecheckMs } from "../session-check.ts";
 import { auditStaffRoute } from "../staff-audit.ts";
@@ -79,7 +83,7 @@ import { onboardingStore } from "./store-stub.ts";
 //   `transcriptionOpened`), so sockets opened side by side share one budget;
 //   the router limits sockets opened per address (`VOICE_RATE_LIMIT`). The
 //   model gateway admits each socket as it opens, for the seconds it holds,
-//   before the upstream is opened (models.ts, `listen`), judged by the rules
+//   before the upstream is opened (model-voice.ts, `listen`), judged by the rules
 //   as any model call; once it closed, it is charged the seconds it heard, and
 //   audited as a model call, never with anything heard.
 //
@@ -429,7 +433,7 @@ class Relay {
   ): Promise<Listening | undefined> {
     let listening: Listening;
     try {
-      listening = await models(this.#env).listen({
+      listening = await voiceModels(this.#env).listen({
         model: transcriptionModel,
         seconds,
         // Open at most `maxOpenMs`, ended by the check after it.

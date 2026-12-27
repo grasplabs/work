@@ -93,9 +93,8 @@ const hashSchema = z.string().regex(/^[0-9a-f]{64}$/u);
  * none): the admin sets 1,000,000 on every client upload (the admin's
  * deploy/upload.ts `workerLimits`), where Cloudflare's default on Workers
  * Paid is 10,000. The shares here stay sized to that default, a tenth for
- * erasures and another for Brain sync (brain/sync.ts), so one run of the
- * clock does as much work as before and the room the raised limit gives
- * is left to the clock's other tasks in the same invocation (the audit
+ * erasures and half for Brain sync (brain/sync.ts `syncCallsPerTick`), and
+ * the rest is left to the clock's other tasks in the same invocation (the audit
  * drain, the Brain's work queue and hand-overs, the onboarding's and the
  * uploads' owed work), each a few dozen calls a tick today. Every erasure
  * under way shares it (`completeOwedErasures`); what is left is erased by

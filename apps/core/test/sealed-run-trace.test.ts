@@ -4,9 +4,13 @@ import type {
 } from "@grasp-os/workerflow/run";
 import { describe, expect, it } from "vite-plus/test";
 
-import { waitKeyOf, waitStep, waitStepPrefix } from "../src/workflows/host.ts";
 import { traceReading } from "../src/workflows/resource-run-trace.ts";
 import type { SealedSteps } from "../src/workflows/sealed-steps.ts";
+import {
+  waitKeyOf,
+  waitStep,
+  waitStepPrefix,
+} from "../src/workflows/step-waits.ts";
 
 // How a run's trace reads the steps a run of a build generated for the run
 // host runs (sealed-steps.ts): `<task>:<kind>`, from a task's second run
