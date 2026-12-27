@@ -3,7 +3,7 @@
  * stand-in core (apps/core/test/workerd/extraction-worker.ts) runs the
  * same `localExtractor` core runs for an upload, a shared document and a
  * kickoff's transcript, with `SANDBOX_HOST` bound to the supervisor
- * (workerd-sandbox.ts) and the extractors core's build makes. Plain workerd
+ * (src/supervisor.ts) and the extractors core's build makes. Plain workerd
  * ignores an isolate's CPU limit, so a file that exhausts or takes over a
  * parser must never run in core's own process.
  */
@@ -15,13 +15,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { extractorAssets } from "../apps/core/src/files/extractor/asset.ts";
-import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
-import type { SandboxSupervisor } from "./workerd-sandbox.ts";
-import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp, tempDir } from "./workerd-test-server.ts";
+import { extractorAssets } from "../../../apps/core/src/files/extractor/asset.ts";
+import { serveStandIn } from "../../../scripts/workerd-stand-in.ts";
+import { cleanUp, tempDir } from "../../../scripts/workerd-test-server.ts";
+import { nativeWorkerd } from "../src/host-files.ts";
+import { startSandboxSupervisor } from "../src/supervisor.ts";
+import type { SandboxSupervisor } from "../src/supervisor.ts";
 
-const repo = path.join(import.meta.dirname, "..");
+const repo = path.join(import.meta.dirname, "../../..");
 const uploads = path.join(repo, "apps/core/test/fixtures/assets/uploads");
 
 /** How long core may take to answer another request meanwhile. */

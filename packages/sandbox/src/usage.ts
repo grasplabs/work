@@ -1,5 +1,5 @@
 /**
- * What a sandbox process uses, as the supervisor (workerd-sandbox.ts) reads
+ * What a sandbox process uses, as the supervisor (supervisor.ts) reads
  * it while a call runs: its resident memory and its CPU time, so it can end
  * a call that passes either bound. One rule throughout: a reading is
  * `gone` only once the process's exit is confirmed; anything else that
@@ -7,11 +7,11 @@
  * A bound that silently stopped applying would leave App code unbounded.
  */
 import { spawn } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
-import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+
+import { exitOf } from "./process.ts";
 
 /** Where a process's usage is read: Linux's procfs, or macOS's `ps`. */
 export interface UsageProbe {
@@ -33,15 +33,6 @@ export type UsageReading =
   | { kind: "usage"; rssBytes: number; cpuMs: number }
   | { kind: "gone" }
   | { kind: "unreadable"; why: string };
-
-/** Settles once `child` is gone, whether it exited or never started. */
-const exitOf = async (child: ChildProcess): Promise<void> => {
-  try {
-    await once(child, "exit");
-  } catch {
-    // It never started: `error` instead of `exit`.
-  }
-};
 
 /**
  * Whether `pid` is confirmed gone: the supervisor saw it exit (`exited`),

@@ -1,5 +1,5 @@
 /**
- * How the session tests (workerd-sandbox-session*.test.ts) run a case of
+ * How the session tests (session*.test.ts) run a case of
  * the stand-in core (apps/core/test/workerd/session-worker.ts), and what
  * it answers.
  */

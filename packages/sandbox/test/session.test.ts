@@ -2,13 +2,13 @@
  * Sessions on the on-prem sandbox, on plain workerd: a stand-in core
  * (apps/core/test/workerd/session-worker.ts) runs the same `runInSession`
  * core runs, with `SANDBOX_HOST` bound to the supervisor
- * (workerd-sandbox.ts), and passes capabilities of its own into isolates
+ * (src/supervisor.ts), and passes capabilities of its own into isolates
  * that reach back through them. No Wrangler dev server, no Miniflare.
  *
  * Parents and their children, what a session's isolate may reach, and its
- * bounds; workerd-sandbox-session-crashes.test.ts has sessions whose
+ * bounds; session-crashes.test.ts has sessions whose
  * process is slow, crashes or runs out of memory, and
- * workerd-sandbox-session-pool.test.ts the pool, apart so they can run on
+ * session-pool.test.ts the pool, apart so they can run on
  * different workers and shards.
  */
 import { once } from "node:events";
@@ -26,12 +26,13 @@ import {
   sandboxOwnerHeader,
   sandboxParentHeader,
   sandboxWaitHeader,
-} from "../apps/core/src/sandbox-headers.ts";
-import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
-import type { SandboxSupervisor } from "./workerd-sandbox.ts";
-import { runIn } from "./workerd-session-cases.ts";
-import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp } from "./workerd-test-server.ts";
+} from "../../../apps/core/src/sandbox-headers.ts";
+import { serveStandIn } from "../../../scripts/workerd-stand-in.ts";
+import { cleanUp } from "../../../scripts/workerd-test-server.ts";
+import { nativeWorkerd } from "../src/host-files.ts";
+import { startSandboxSupervisor } from "../src/supervisor.ts";
+import type { SandboxSupervisor } from "../src/supervisor.ts";
+import { runIn } from "./session-cases.ts";
 
 describe("a session on the on-prem sandbox", () => {
   let supervisor: SandboxSupervisor;
@@ -452,7 +453,7 @@ describe("a session on the on-prem sandbox", () => {
     }
   });
 
-  // That core keeps answering meanwhile: workerd-sandbox-functions-cpu.test.ts,
+  // That core keeps answering meanwhile: functions-cpu.test.ts,
   // whose loop runs long enough to tell.
   it("ends a busy loop on its CPU-time budget", async () => {
     const outcome = await run("busy");

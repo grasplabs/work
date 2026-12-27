@@ -3,12 +3,12 @@
  * sandbox, on plain workerd: a stand-in core (apps/core/test/workerd/
  * migration-console-worker.ts) runs a batch in the isolate core runs it in,
  * with `SANDBOX_HOST` bound to the supervisor, run on its own as on-prem
- * runs it (workerd-sandbox.ts). Its processes print an isolate's console to
+ * runs it (src/main.ts). Its processes print an isolate's console to
  * the supervisor's own output, the deployment's logs, so that is what is
  * read here: no record value may reach it. Since GRA-776 the sandbox host
  * silences every isolate, so another isolate's log doesn't reach it
  * either; the supervisor's own lines show the output is read at all
- * (workerd-sandbox-console.test.ts has the rest).
+ * (console.test.ts has the rest).
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -19,8 +19,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp, tempDir } from "./workerd-test-server.ts";
+import { serveStandIn } from "../../../scripts/workerd-stand-in.ts";
+import { cleanUp, tempDir } from "../../../scripts/workerd-test-server.ts";
 
 /** How long the supervisor may take to say where it listens. */
 const START_MS = 30_000;
@@ -75,7 +75,7 @@ describe("a migration's transform on the on-prem sandbox", () => {
     supervisor = spawn(
       process.execPath,
       [
-        path.join(import.meta.dirname, "workerd-sandbox.ts"),
+        path.join(import.meta.dirname, "../src/main.ts"),
         "--processes=1",
         `--builder-dir=${tempDir()}`,
       ],

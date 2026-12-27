@@ -1,6 +1,6 @@
 /**
  * Grasp's own platform programs on the on-prem sandbox, on plain workerd:
- * the supervisor (workerd-sandbox.ts) keeps a process that holds a
+ * the supervisor (src/supervisor.ts) keeps a process that holds a
  * program loaded for that program's next call, one call at a time, never
  * for another program or for untrusted code, and replaces it after a stop,
  * after its most calls, past its memory once a call ended, or when idle.
@@ -13,11 +13,15 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import type { UsageProbe } from "./workerd-sandbox-usage.ts";
-import { nativeWorkerd, startSandboxSupervisor } from "./workerd-sandbox.ts";
-import type { SandboxSupervisor } from "./workerd-sandbox.ts";
-import { serveStandIn, serveStandInProcess } from "./workerd-stand-in.ts";
-import { cleanUp, tempDir } from "./workerd-test-server.ts";
+import {
+  serveStandIn,
+  serveStandInProcess,
+} from "../../../scripts/workerd-stand-in.ts";
+import { cleanUp, tempDir } from "../../../scripts/workerd-test-server.ts";
+import { nativeWorkerd } from "../src/host-files.ts";
+import { startSandboxSupervisor } from "../src/supervisor.ts";
+import type { SandboxSupervisor } from "../src/supervisor.ts";
+import type { UsageProbe } from "../src/usage.ts";
 
 const servedSchema = z.object({
   status: z.literal("ok"),

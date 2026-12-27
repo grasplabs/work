@@ -117,9 +117,9 @@ describe("the Security floor", () => {
       "scripts/relay-signing-key.ts",
       "scripts/wrangler-config-rules.ts",
       "scripts/workerd-connect-networks.ts",
-      "scripts/workerd-sandbox.ts",
-      "scripts/workerd-sandbox-usage.ts",
-      "scripts/sandbox-store.ts",
+      "packages/sandbox/src/supervisor.ts",
+      "packages/sandbox/src/usage.ts",
+      "packages/sandbox/src/store.ts",
       "apps/admin/wrangler.jsonc",
       "apps/admin/cloudflare.config.ts",
       ".github/CODEOWNERS",
@@ -187,7 +187,7 @@ describe("the Security floor", () => {
       "scripts/dev.ts",
       "scripts/release/upload-release.test.ts",
       "scripts/platform-artifact.test.ts",
-      "scripts/workerd-sandbox.test.ts",
+      "packages/sandbox/test/supervisor.test.ts",
       "apps/web/vite.config.ts",
     ]) {
       expect(assess([changed(filename, 1)]).security).toBeFalsy();
