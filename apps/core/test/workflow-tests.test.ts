@@ -11,10 +11,8 @@ import { z } from "zod";
 import { findApp, releaseIdsOf } from "../src/apps/apps.ts";
 import { loadRelease } from "../src/apps/versions/releases.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
-import {
-  fixtureHostFor,
-  sweepTestFixtures,
-} from "../src/apps/versions/tests.ts";
+import { sweepTestFixtures } from "../src/apps/versions/test-fixtures.ts";
+import { fixtureHostFor } from "../src/apps/versions/test-host.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { runEngine, runObjectOf } from "../src/workflows/engine.ts";
