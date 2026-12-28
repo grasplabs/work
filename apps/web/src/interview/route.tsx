@@ -29,7 +29,7 @@ import {
   openInterview,
   reachInterview,
 } from "./api.ts";
-import { Actions, Page as Calm, Words } from "./calm.tsx";
+import { Actions, Page as Calm, Words } from "./calm-screen.tsx";
 import { jumpOnOpen } from "./dev-jump.tsx";
 import { Frame } from "./frame.tsx";
 import { holdSession, releaseInterview } from "./kept.ts";

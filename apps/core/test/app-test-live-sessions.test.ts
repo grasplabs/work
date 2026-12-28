@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { releaseIdsOf } from "../src/apps/apps.ts";
 import { maxTornReads } from "../src/apps/pages/query-subscriptions.ts";
 import { loadRelease } from "../src/apps/versions/releases.ts";
-import { fixtureHostFor } from "../src/apps/versions/tests.ts";
+import { fixtureHostFor } from "../src/apps/versions/test-host.ts";
 import { queryMaxReruns } from "../src/sandbox/call-limits.ts";
 import { withFiles } from "./app-definitions.ts";
 import {

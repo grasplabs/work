@@ -15,7 +15,7 @@
     "./frame/ui-words": "./src/frame/ui-words.tsx",
     "./i18n": "./src/i18n.ts",
     "./interview/api": "./src/interview/api.ts",
-    "./interview/calm": "./src/interview/calm.tsx",
+    "./interview/calm": "./src/interview/calm-screen.tsx",
     "./interview/closed": "./src/interview/closed.tsx",
     "./interview/frame": "./src/interview/frame.tsx",
     "./interview/kept": "./src/interview/kept.ts",

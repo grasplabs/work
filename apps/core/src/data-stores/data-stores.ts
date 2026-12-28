@@ -767,9 +767,9 @@ export const storeFiles = async (
 };
 
 /**
- * A fixture store an App's tests run on (apps/versions/tests.ts): an object of
- * the stores' namespace that core's inventory never lists, so it is opened
- * only here, never by `openStore`, and no release binds it. Core mints
+ * A fixture store an App's tests run on (apps/versions/test-fixtures.ts): an
+ * object of the stores' namespace that core's inventory never lists, so it is
+ * opened only here, never by `openStore`, and no release binds it. Core mints
  * its ID and records it (`app_test_fixtures`) before it is first opened.
  */
 export const openFixtureStore = (

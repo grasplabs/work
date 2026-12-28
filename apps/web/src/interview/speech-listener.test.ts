@@ -8,13 +8,13 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { openEar } from "./ear.ts";
-import type { Ear, EarEvent } from "./ear.ts";
 import { hangUp } from "./mic.ts";
+import { openEar } from "./speech-listener.ts";
+import type { Ear, EarEvent } from "./speech-listener.ts";
 
-// Our own ear beside Stephen's conversation (ear.ts), by the level of the
-// microphone alone. The browser's audio is faked: a room as loud as a test
-// says. The ways it can fail, tried here:
+// Our own ear beside Stephen's conversation (speech-listener.ts), by the level
+// of the microphone alone. The browser's audio is faked: a room as loud as a
+// test says. The ways it can fail, tried here:
 //
 // - Their voice sent anywhere a second time: it goes to the agent alone.
 // - A click or a cough taken for someone talking, or, while Stephen

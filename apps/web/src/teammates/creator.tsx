@@ -43,7 +43,6 @@ import { loadDrawing, usePlain } from "../souls/drawing.ts";
 import { PillHead } from "../souls/pill-head.tsx";
 import { lineIn, NAME, nameIn, upTo, WORDS, wordsIn } from "./answers.ts";
 import { flyUp } from "./go-up.ts";
-import { keep, keptAs, useKept } from "./kept.ts";
 import { lookFrom } from "./look.ts";
 import { page as pageStyles } from "./page-styles.ts";
 import { Failed } from "./parts.tsx";
@@ -51,6 +50,7 @@ import { readyPlace } from "./ready.ts";
 import { tellDesks } from "./sync.ts";
 import { ALL } from "./told.ts";
 import type { Told } from "./told.ts";
+import { keep, keptAs, useKept } from "./unsent-drafts.ts";
 import type { Whom } from "./whom.ts";
 
 // Making a Soul: a chat like any other. Only its name is asked, and then a few

@@ -12,7 +12,7 @@ import { callAppFunction } from "../src/apps/functions/functions.ts";
 import { loadRelease } from "../src/apps/versions/releases.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
 import { sealRelease } from "../src/apps/versions/sealing.ts";
-import { sweepTestFixtures } from "../src/apps/versions/tests.ts";
+import { sweepTestFixtures } from "../src/apps/versions/test-fixtures.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import {
   discardFixtureStore,

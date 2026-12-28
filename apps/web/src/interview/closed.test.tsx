@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { Words } from "./calm.tsx";
+import { Words } from "./calm-screen.tsx";
 import { Closed } from "./closed.tsx";
 
 // The interview's last screens for a screen reader: each takes the stage's

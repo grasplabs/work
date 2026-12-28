@@ -44,7 +44,7 @@ export const toItem = async (page: Page, card: RegExp): Promise<Locator> => {
 /**
  * Waits as a calm person does before the next press: until nothing on Home
  * moves any more, and past the moment after that in which it takes no
- * press (apps/web/src/home/home-moves.ts), which `page.clock`, installed
+ * press (apps/web/src/home/home-press-guard.ts), which `page.clock`, installed
  * by the test, skips.
  */
 export const calm = async (page: Page): Promise<void> => {
