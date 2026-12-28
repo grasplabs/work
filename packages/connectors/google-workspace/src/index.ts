@@ -269,7 +269,13 @@ export default defineConnector({
   catalog: {
     category: "Email and calendar",
     tags: ["Productivity"],
-    products: ["Gmail", "Google Calendar", "Google Drive"],
+    products: [
+      "Gmail",
+      "Google Calendar",
+      "Google Drive",
+      "Google Docs",
+      "Google Sheets",
+    ],
   },
   auth: googleAuth,
   hosts: [gmailHost, apisHost, sheetsHost, userinfoHost],
