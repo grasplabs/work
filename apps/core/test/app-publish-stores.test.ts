@@ -203,6 +203,7 @@ const evolvingFiles = (
     },
     {
       "server/notes.ts": `import { v } from "@grasp-os/sdk/app";
+import { mutation, query } from "@server/_generated/server";
 
 const note = v.object({ ${fields} });
 

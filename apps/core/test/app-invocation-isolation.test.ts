@@ -777,6 +777,9 @@ export default appTest(schema, {
 
 /** App tests that count on starting with the App's module state as loaded. */
 const countingSuite = `import { appTest } from "@grasp-os/sdk/app/testing";
+import { api } from "@server/_generated/api";
+import { expect } from "vitest";
+import schema from "../server/schema.ts";
 
 export default appTest(schema, {
   "counts from one": async (t) => {

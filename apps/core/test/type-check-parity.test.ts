@@ -258,6 +258,7 @@ export const useFine = (id: Id<"greetings">) => {
 };
 `,
   "src/components/c-argument.tsx": `import { useMutation } from "@grasp-os/sdk/app/react";
+import { api } from "@server/_generated/api";
 
 export const useWrong = () => {
   const hello = useMutation(api.greetings.hello);
@@ -265,11 +266,13 @@ export const useWrong = () => {
 };
 `,
   "src/components/c-argument-type.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
+import { api } from "@server/_generated/api";
 
 export const useWrong = () => useQuery(api.cases.one, { id: 42 });
 `,
   "src/components/c-result.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
 import type { Id } from "@server/_generated/dataModel";
+import { api } from "@server/_generated/api";
 
 export const useWrong = (id: Id<"greetings">) => {
   const name: number | undefined = useQuery(api.cases.one, { id })?.name;
@@ -277,6 +280,8 @@ export const useWrong = (id: Id<"greetings">) => {
 };
 `,
   "src/components/c-nullable.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
+import type { Id } from "@server/_generated/dataModel";
+import { api } from "@server/_generated/api";
 
 export const useWrong = (id: Id<"greetings">) => {
   const one = useQuery(api.cases.one, { id });
@@ -284,10 +289,12 @@ export const useWrong = (id: Id<"greetings">) => {
 };
 `,
   "src/components/c-union.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
+import { api } from "@server/_generated/api";
 
 export const useWrong = () => useQuery(api.cases.shape, { wide: true })?.size;
 `,
   "src/components/c-paginated.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
+import { api } from "@server/_generated/api";
 
 export const useWrong = () => {
   const page = useQuery(api.greeted.list, { pagination: { pageSize: "50" } });
@@ -295,6 +302,7 @@ export const useWrong = () => {
 };
 `,
   "src/components/c-untyped.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
+import { api } from "@server/_generated/api";
 
 export const useWrong = () => {
   const length: string | undefined = useQuery(api.cases.untyped, { name: "x" })?.length;
@@ -349,6 +357,7 @@ export default defineSchema({
 });
 `,
   "server/heavy.ts": `import { v } from "@grasp-os/sdk/app";
+import { doc, query } from "@server/_generated/server";
 
 export const all = query({
   args: { status: v.enum([${Array.from({ length: 50 }, (_, at) => `"s${at}"`).join(", ")}]).optional() },
@@ -358,6 +367,7 @@ export const all = query({
 `,
   "src/components/h-fine.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
 import type { Doc } from "@server/_generated/dataModel";
+import { api } from "@server/_generated/api";
 
 export const useFine = (): Doc<"heavy">[] | undefined => useQuery(api.heavy.all, { status: "s7" });
 
@@ -381,6 +391,7 @@ export const wrong = (record: Doc<"heavy">): string =>
   record.nested.inner.inner.inner.inner.inner.inner.leaf;
 `,
   "src/components/h-call.tsx": `import { useQuery } from "@grasp-os/sdk/app/react";
+import { api } from "@server/_generated/api";
 
 export const useWrong = () => useQuery(api.heavy.all, { status: "s99" })?.[0]?.price?.cents;
 `,

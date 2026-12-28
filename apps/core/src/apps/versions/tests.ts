@@ -348,6 +348,8 @@ const sessionTestsMain = (
   path: string,
   testMs: number
 ): string => `import { WorkerEntrypoint } from "cloudflare:workers";
+import { runAppSuite } from ${JSON.stringify(kitModuleName("@grasp-os/runtime/testing"))};
+import suite from ${JSON.stringify(appModuleName(path))};
 const hostOf = (numbered) => ({
   open: async (name) => {
     const session = await numbered.open(name);

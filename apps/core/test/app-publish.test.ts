@@ -218,6 +218,7 @@ describe("publishing a version", { timeout: 120_000 }, () => {
     await makeLive(env, owner, app, 1);
     const broken = await committed(owner, app, {
       "server/hello.ts": `import { v } from "@grasp-os/sdk/app";
+import { query } from "@server/_generated/server";
 
 export const hello = query({
   args: {},

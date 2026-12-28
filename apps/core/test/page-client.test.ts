@@ -926,6 +926,7 @@ import { v } from "@grasp-os/sdk/app";
 import type { FunctionReturn } from "@grasp-os/sdk/app";
 import { useForm } from "@grasp-os/sdk/app/react";
 import { Form, FormError, SubmitButton, TextareaField, TextField } from "@grasp-os/app-kit/form";
+import { api } from "@server/_generated/api";
 
 type Note = NonNullable<FunctionReturn<typeof api.notes.get>>;
 

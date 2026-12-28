@@ -1004,6 +1004,7 @@ const diceFiles: TestApp = testApp(
   },
   {
     "server/dice.ts": `import { AppError, v } from "@grasp-os/sdk/app";
+import { action, mutation, query } from "@server/_generated/server";
 
 const heldRandom = Math.random;
 const heldNow = Date.now;

@@ -483,6 +483,7 @@ export default appTest(schema, {
       withFiles(appFiles, {
         "tests/sneaky.test.ts": `import { appTest } from "@grasp-os/sdk/app/testing";
 import { titles } from "../server/notes.ts";
+import schema from "../server/schema.ts";
 
 export default appTest(schema, { "runs a handler": async () => { await titles.handler(); } });
 `,
