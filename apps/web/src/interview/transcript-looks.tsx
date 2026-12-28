@@ -16,7 +16,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { Marked } from "./marked.tsx";
+import { Marked } from "./marked-words.tsx";
 import { useSmoothWords } from "./smooth-words.ts";
 import { lineRow } from "./transcript-looks.stylex.ts";
 import { useInterviewWords } from "./words.ts";

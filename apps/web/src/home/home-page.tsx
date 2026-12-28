@@ -21,7 +21,6 @@ import { usePageInStep, writingPace } from "../teammates/sync.ts";
 import type { CardOutcome, MailAction } from "./home-card.tsx";
 import { cardIn, HomeCards } from "./home-cards.tsx";
 import { HomeConnectSuite } from "./home-connect-suite.tsx";
-import { HomeCorner } from "./home-corner.tsx";
 import { useDeparted } from "./home-departed.ts";
 import { HomeDone } from "./home-done.tsx";
 import { HomeGone, useGoneItem } from "./home-gone.tsx";
@@ -32,9 +31,10 @@ import { HomeListFoot } from "./home-list-foot.tsx";
 import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
 import { useLookAgain } from "./home-look-again.ts";
 import { useLookedAt } from "./home-looked-at.ts";
-import { atRest } from "./home-moves.ts";
 import { HomePreferencesDialog } from "./home-preferences-dialog.tsx";
+import { atRest } from "./home-press-guard.ts";
 import { homeStyles } from "./home-styles.ts";
+import { HomeCorner } from "./home-toolbar.tsx";
 import { repliesUnderWay } from "./mail/mail-kept.ts";
 import { isMail, mailSlot, slotOf, useMailStack } from "./mail/mail-stack.ts";
 import type { Landing } from "./mail/mail-stack.ts";
@@ -56,7 +56,7 @@ import { waitingFor } from "./waiting-feed.tsx";
 // (home-looked-at.ts). A card the person settles, puts off or marks done stays
 // where it was for a while, saying what became of it, while Home reads again
 // (home-departed.ts). Look again and Tune Home stand at the page's corner,
-// beside the chat's button (home-corner.tsx).
+// beside the chat's button (home-toolbar.tsx).
 // A card under the list offers the work suites the person can connect, until
 // one is connected or they dismiss it (home-connect-suite.tsx).
 // The count here and the sidebar's are the same read (`countOpenHomeItems`),

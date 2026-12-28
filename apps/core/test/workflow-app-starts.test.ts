@@ -49,7 +49,7 @@ import {
 import { appFor } from "../src/apps/apps.ts";
 import { invocationFor } from "../src/apps/functions/functions.ts";
 import { hostFunctionCall } from "../src/apps/functions/host.ts";
-import type { HostedApp, Runner } from "../src/apps/functions/host.ts";
+import type { HostedApp, Runner } from "../src/apps/functions/invocation.ts";
 import { cancelArchivedRuns, setArchived } from "../src/apps/status.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
 import { appRead } from "../src/chat/assistant/history-access.ts";

@@ -78,8 +78,8 @@ const framedOf = async (framed: Framed) => {
 /**
  * The code a preview's frame runs: each module's content address. Not its
  * frame's artifact, which a point opened read-only has of its own
- * (apps/pages/frame.ts, `previewFrame`), whatever code it runs. Read once per
- * open: a frame opens with its code once.
+ * (apps/pages/frame/staged.ts, `previewFrame`), whatever code it runs. Read
+ * once per open: a frame opens with its code once.
  */
 const codeOf = async (framed: Framed): Promise<string> => {
   const { code } = await framedOf(framed);

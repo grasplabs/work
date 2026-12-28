@@ -17,11 +17,10 @@ import { mailTime } from "../home/mail/mail-words.ts";
 import { layout, prose, surface } from "../home/tray-styles.ts";
 import { useTakesFocus } from "../home/use-takes-focus.ts";
 import { useMinute } from "../hooks/use-minute.ts";
-import { Checking } from "./checking.tsx";
-import type { Checked } from "./checking.tsx";
+import { Folded } from "./collapsible-text.tsx";
+import { Checking } from "./draft-review.tsx";
+import type { Checked } from "./draft-review.tsx";
 import { useCopied, useNoText } from "./draft-words.ts";
-import { Folded } from "./folded.tsx";
-import { useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { isLocked, messageIn, wholeOf } from "./message.ts";
 import { Failed } from "./parts.tsx";
@@ -34,6 +33,7 @@ import {
   wordsSettled,
 } from "./undo-draft.ts";
 import type { Words } from "./undo-draft.ts";
+import { useKept } from "./unsent-drafts.ts";
 import { useAsk } from "./use-ask.ts";
 import type { DraftRead } from "./use-draft.ts";
 

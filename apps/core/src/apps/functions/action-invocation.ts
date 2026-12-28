@@ -84,7 +84,7 @@ import { nothingSentCodes } from "./host.ts";
 //   the latest it hasn't seen, when it asks for more (`highWaterMark: 0`).
 //   A gap in sequence numbers is snapshots it was too slow for.
 // - A cancel claims more than it knows: cancellation stops the run as its
-//   deadline does (host.ts), and the result is `function.cancelled`
+//   deadline does (run-handler.ts), and the result is `function.cancelled`
 //   only when nothing the run started was still under way, and the
 //   uncertain `function.outcome_unknown` otherwise. Cancelling answers
 //   only that it was asked while the run was going (`requested`).

@@ -464,8 +464,8 @@ export const memberPeople = (env: Env, reader: MemberReader): PeopleAccess => {
 };
 
 /**
- * What an App's tests are told of people (apps/versions/tests.ts): the fixture
- * principal as the person calling, in its role, and, when the App
+ * What an App's tests are told of people (apps/versions/test-host.ts): the
+ * fixture principal as the person calling, in its role, and, when the App
  * declares the directory, an empty one, as the tests reach no one outside
  * them.
  */

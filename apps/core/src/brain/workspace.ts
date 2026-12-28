@@ -391,7 +391,8 @@ const goalsFor = async (
  * `source` as the company may read who gave it: their role only where
  * five or more in its own team hold that role now, else no one, so it
  * never points at one person (`speakerOf`). Every reader gets the same, so
- * the floor holds here, not only where the web labels it (witness.ts).
+ * the floor holds here, not only where the web labels it
+ * (brain/speaker-label.ts).
  */
 const witnessed = (teams: readonly Team[], source: Source): Source => {
   const { who, ...rest } = source;

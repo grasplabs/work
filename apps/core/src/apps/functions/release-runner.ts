@@ -60,8 +60,8 @@ import type { PackageLoad } from "../versions/server-packages.ts";
 import { callMain, callModule, callModules } from "./call-modules.ts";
 import { callTimeoutMs } from "./call-timeout.ts";
 import type { CallTree, RunnerCall } from "./call-tree.ts";
-import { IsolateLostError } from "./host.ts";
-import type { HostedApp, Runner } from "./host.ts";
+import type { HostedApp, Runner } from "./invocation.ts";
+import { IsolateLostError } from "./run-handler.ts";
 
 // Running an App's server functions from its sealed release (spec 6, 8,
 // 16, 32.6): the App's server code runs in one isolate per App, kind and
@@ -527,7 +527,7 @@ const parseJson = (text: string | undefined): unknown => {
 
 /**
  * The session each caller's call runs its functions in on-prem, by that
- * call (host.ts `CallTree`), while it's open: how to run one more
+ * call (call-tree.ts `CallTree`), while it's open: how to run one more
  * function in it.
  */
 const openSessions = new WeakMap<CallTree, { run: NestedRun }>();
@@ -636,8 +636,8 @@ let runModulesDigest: string | undefined;
  * What an App's server code runs for, which its isolate is named by, so
  * no two share module state or globals: the live release, a draft's
  * preview (the agent's own calls of it too), or one run of a suite of the
- * App's tests, by its random ID (apps/versions/tests.ts), so no run depends on
- * what an earlier one left.
+ * App's tests, by its random ID (apps/versions/test-host.ts), so no run
+ * depends on what an earlier one left.
  */
 export type IsolateKind = "live" | "preview" | `tests:${string}`;
 
@@ -1115,7 +1115,7 @@ const inSessionWithPackages = async (
       asyncContext: true,
       cpuMs: sandbox.limits.cpuMs,
       // The host's own deadline ends the invocation before this
-      // (host.ts), and frees the process (`signal`); this
+      // (run-handler.ts), and frees the process (`signal`); this
       // only bounds the session.
       wallMs,
     },
@@ -1247,7 +1247,7 @@ export const releaseRunner =
     if (!data.ok) {
       const { name, message, code, details, detailsTooLarge } = data.error;
       // Details past their bound make the error one its contract doesn't
-      // allow, as the host decides of any (host.ts).
+      // allow, as the host decides of any (failures.ts).
       throw Object.assign(new Error(message), {
         name,
         ...(code === undefined ? {} : { code }),

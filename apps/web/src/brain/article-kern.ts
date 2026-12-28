@@ -16,7 +16,7 @@ export interface StatementRow {
   statement: Statement;
   place: Place;
   /**
-   * Who said it as the company may read it (witness.ts `labelOf`): a role
+   * Who said it as the company may read it (speaker-label.ts `labelOf`): a role
    * five or more in the team have, else the team; none for a document.
    */
   who?: string | undefined;

@@ -34,7 +34,7 @@ import { tabLink } from "./tab-link.ts";
 import type { FrameLink } from "./tab-link.ts";
 
 // The page's side of an App's page. The page runs in a sandboxed frame
-// at its App's own address (core's apps/pages/frame.ts and
+// at its App's own address (core's apps/pages/frame/document.ts and
 // apps/pages/hosts.ts), whose document core serves for the one build it handed
 // the page, and which runs that build's modules and nothing else. The frame
 // reaches its App itself, at that address, as the person its cookie names: its
@@ -494,9 +494,9 @@ export const runFrame = <Bundle extends FrameCode>(
   // addresses, core's http/security-headers.ts), where nothing of ours runs,
   // whatever it says. A browser doesn't say which, so the page asks the
   // frame at each: only the document it started answers (core's
-  // apps/pages/frame.ts), and a frame that doesn't in a stage's time is
-  // stopped. A `load` before `ready` (an empty frame's own) is none of
-  // its document's.
+  // apps/pages/frame/document.ts), and a frame that doesn't in a stage's time
+  // is stopped. A `load` before `ready` (an empty frame's own) is none of its
+  // document's.
   let listening: { origin: string; load: string } | undefined;
   // Once the page rendered, the frame answers at once: one that doesn't
   // in `stillThereMs` left, and is stopped and offered again promptly.

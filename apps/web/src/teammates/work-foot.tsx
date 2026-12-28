@@ -10,7 +10,7 @@ import { canBeAsked, useChatWith } from "../chat/chat-soul.ts";
 import { usePagePanelShown } from "../frame/page-panel.tsx";
 import { look } from "./look-styles.ts";
 import { page as pageStyles } from "./page-styles.ts";
-import { Running } from "./running.tsx";
+import { Running } from "./pause-toggle.tsx";
 
 // The foot of a teammate's work: the way to its chat, where it is given more,
 // or why it can't be given any now.
