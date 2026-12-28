@@ -679,9 +679,9 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     );
     expect({
       closed: answers.includes("ok"),
-      limited: answers.includes("interview.limited"),
+      limited: answers.includes("interview.rate_limited"),
       other: answers.filter(
-        (answer) => answer !== "ok" && answer !== "interview.limited"
+        (answer) => answer !== "ok" && answer !== "interview.rate_limited"
       ),
     }).toStrictEqual({ closed: true, limited: true, other: [] });
   });

@@ -432,7 +432,7 @@ describe("lines said at the speech endpoint", { timeout: 60_000 }, () => {
 
     expect({ ...result, noted }).toStrictEqual({
       again: 200,
-      new: [429, "speech.limited"],
+      new: [429, "speech.allowance_used"],
       noted: [1, 0],
     });
     await expect(carrying(before)).resolves.toHaveLength(1);

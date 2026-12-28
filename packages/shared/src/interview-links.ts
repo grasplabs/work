@@ -612,7 +612,8 @@ export const interviewErrors = defineErrorFamily({
   "interview.sign_in": "Sign in with your work account to open your interview.",
   "interview.deleted":
     "You deleted this interview. Start again to talk with Stephen.",
-  "interview.limited": "You're going a bit fast. Wait a minute, then continue.",
+  "interview.rate_limited":
+    "You're going a bit fast. Wait a minute, then continue.",
   "interview.invalid": "That isn't something an interview takes.",
   "interview.not_participating":
     "Read what this interview is for and agree to take part first.",
@@ -637,6 +638,8 @@ export const interviewErrors = defineErrorFamily({
     "Your last conversation is still closing. Try again in a minute.",
   "interview.voice_spent":
     "That is as long as the interview can run today. Come back tomorrow to go on.",
+  "interview.voice_limit_reached":
+    "This interview has reached its limit, so it can't go on. What you said is kept.",
   "interview.voice_not_started": "The interview could not start. Try again.",
 });
 export type InterviewErrorCode = Parameters<typeof interviewErrors.create>[0];

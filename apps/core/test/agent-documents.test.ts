@@ -83,15 +83,15 @@ describe("previous agent documents", () => {
       ),
     }).toStrictEqual({
       list: "role.forbidden",
-      record: "agent.unknown",
-      listByAdmin: "agent.unknown",
-      deleteByAdmin: "agent.unknown",
+      record: "agent.not_found",
+      listByAdmin: "agent.not_found",
+      deleteByAdmin: "agent.not_found",
       listByOther: "role.forbidden",
       deleteByOther: "role.forbidden",
       listByMember: "role.forbidden",
       deleteByMember: "role.forbidden",
-      guessedPersonal: "agent.document_unknown",
-      guessedCompany: "agent.document_unknown",
+      guessedPersonal: "agent.document_not_found",
+      guessedCompany: "agent.document_not_found",
     });
     expect({
       own: await mine.agentDocuments(personal),
@@ -104,7 +104,10 @@ describe("previous agent documents", () => {
       outcome(admin.deleteAgentDocument(firstAgentId, first.id)),
       outcome(admin.deleteAgentDocument(firstAgentId, first.id)),
     ]);
-    expect(removals.toSorted()).toStrictEqual(["agent.document_unknown", "ok"]);
+    expect(removals.toSorted()).toStrictEqual([
+      "agent.document_not_found",
+      "ok",
+    ]);
     await expect(
       Promise.all([personal, company, firstAgentId].map(keptFor))
     ).resolves.toStrictEqual([0, 0, 0]);

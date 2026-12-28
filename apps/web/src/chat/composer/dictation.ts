@@ -126,7 +126,7 @@ const refusalOf = (code: string): Problem => {
   if (code === "transcription.unavailable") {
     return "unavailable";
   }
-  return code === "transcription.limited" ? "limited" : "failed";
+  return code === "transcription.allowance_used" ? "limited" : "failed";
 };
 
 /** What a dictation runs on: the browser's microphone and core's line, or a test's. */

@@ -29341,6 +29341,10 @@ msgstr "No puedes reanudar esta entrevista. Aún puedes eliminarla."
 msgid "This interview can’t resume"
 msgstr "No se puede reanudar esta entrevista"
 
+#: src/errors/error-words.ts
+msgid "This interview has reached its limit, so it can't go on. What you said is kept."
+msgstr "Esta entrevista ha llegado a su límite y no puede continuar. Lo que has dicho se conserva."
+
 #: src/interview/words.ts
 msgid "This interview is open in another tab. Go on there, or continue here."
 msgstr "Esta entrevista está abierta en otra pestaña. Sigue allí o continúa aquí."

@@ -388,7 +388,7 @@ describe("an event source", () => {
     }).toStrictEqual({
       waited: {
         statuses: [202, 409, 409],
-        code: "webhook.delivery_conflict",
+        code: "event_source.delivery_conflict",
         paid: [{ invoice: "INV-1", amount: 120 }],
         voided: [],
       },
@@ -1211,7 +1211,7 @@ describe("what an event source received", () => {
       storedBeforeSweep: ['{"invoice":"INV-1","amount":120}'],
       storedAfterSweep: [null],
       weekOld: { deliveries: [], next: null },
-      readWeekOld: "webhook.delivery_unavailable",
+      readWeekOld: "event_source.delivery_not_found",
       activityWeekOld: {
         lastEventAt: null,
         acceptedLastDay: 0,
@@ -1248,10 +1248,10 @@ describe("what an event source received", () => {
     expect({ listed: theirs?.type, refused, reads }).toStrictEqual({
       listed: "invoice.paid",
       refused: {
-        underAnother: "webhook.delivery_unavailable",
-        noSuchDelivery: "webhook.delivery_unavailable",
-        noSuchSource: "webhook.source_unavailable",
-        noSuchPage: "webhook.page_invalid",
+        underAnother: "event_source.delivery_not_found",
+        noSuchDelivery: "event_source.delivery_not_found",
+        noSuchSource: "event_source.not_found",
+        noSuchPage: "event_source.page_invalid",
       },
       reads: [],
     });
@@ -1349,11 +1349,11 @@ describe("what an event source received", () => {
       payload: { invoice: marker, amount: 3 },
       listed: [{ same: true, marked: true }],
       invalid: {
-        noType: "webhook.test_invalid",
-        notAType: "webhook.test_invalid",
-        more: "webhook.test_invalid",
-        oversized: "webhook.test_invalid",
-        noSuchSource: "webhook.source_unavailable",
+        noType: "event_source.test_invalid",
+        notAType: "event_source.test_invalid",
+        more: "event_source.test_invalid",
+        oversized: "event_source.test_invalid",
+        noSuchSource: "event_source.not_found",
       },
       started: [[], [], []],
       kept: 0,
@@ -1512,8 +1512,8 @@ describe("what an event source received", () => {
       },
       statuses: [401, 401],
       stored: { deliveries: [], counts: [] },
-      listing: "webhook.source_unavailable",
-      refusals: "webhook.source_unavailable",
+      listing: "event_source.not_found",
+      refusals: "event_source.not_found",
     });
   });
 
