@@ -2,9 +2,9 @@ import type { Card } from "@grasp-os/shared/teammates";
 
 import type { CoreConnection } from "../core/core-connection.ts";
 import type { Session } from "../core/core.ts";
-import { keep, keptAs, ofTeammate } from "./kept.ts";
 import { messageIn } from "./message.ts";
 import { tellDesks } from "./sync.ts";
+import { keep, keptAs, ofTeammate } from "./unsent-drafts.ts";
 
 /** What the person made of a draft: their words, the revision they wrote them in, and whom it goes to. */
 export interface Words {

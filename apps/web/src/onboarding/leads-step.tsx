@@ -61,10 +61,10 @@ import {
   withTaking,
 } from "./people-picks.ts";
 import type { Picks } from "./people-picks.ts";
+import { orgConfirmed, orgDraft } from "./setup-drafts.ts";
 import { refreshWhileBusy, suiteNames, useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer, useLeaving } from "./step-voice.tsx";
-import { orgConfirmed, orgDraft } from "./visit.ts";
 
 // Who Stephen talks to (Ruben: no HR platform; the people come from the
 // Microsoft or Google directory the company step connected). Everyone it

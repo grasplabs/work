@@ -7,9 +7,9 @@ import { useRouteContext } from "@tanstack/react-router";
 
 import { useSkeletonReveal } from "../frame/delayed-skeleton.ts";
 import { cardStyles } from "./home-card-styles.ts";
-import { HomeHello } from "./home-hello.tsx";
 import { listStyles } from "./home-list-styles.ts";
 import { homeStyles } from "./home-styles.ts";
+import { HomeHello } from "./home-title.tsx";
 import { layout, surface } from "./tray-styles.ts";
 
 // Home before what waits is read, in the room the read page takes

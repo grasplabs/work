@@ -5,8 +5,8 @@ import { connectionStore } from "../core/connection-store.ts";
 import type { CoreConnection } from "../core/core-connection.ts";
 import { failureText } from "../errors/error-words.ts";
 import { readFiles } from "./files.ts";
-import { keep, ofTeammate } from "./kept.ts";
 import { tellDesks } from "./sync.ts";
+import { keep, ofTeammate } from "./unsent-drafts.ts";
 
 // The requests on their way to a teammate. They belong to the tab, not to
 // the page that sent them, so a request stays in sight, and goes on, while

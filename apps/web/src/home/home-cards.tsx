@@ -5,7 +5,7 @@ import { HomeCard } from "./home-card.tsx";
 import type { CardOutcome } from "./home-card.tsx";
 import type { DepartStage } from "./home-departed.ts";
 import type { HomeItem } from "./home-items.ts";
-import { useHeldAfterMoves } from "./home-moves.ts";
+import { useHeldAfterMoves } from "./home-press-guard.ts";
 import { homeStyles } from "./home-styles.ts";
 import { isMail } from "./mail/mail-stack.ts";
 import type { useMailStack } from "./mail/mail-stack.ts";
