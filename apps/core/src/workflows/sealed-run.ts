@@ -49,9 +49,12 @@ import { writeJson } from "./bounded-json.ts";
 import { generatedModule } from "./builds.ts";
 import type { LoadedBuild } from "./builds.ts";
 import { callInvalid } from "./call-receipts.ts";
+import { admitCandidateEvent } from "./candidate-events.ts";
+import { listened } from "./connector-events.ts";
 import { eventTypeKey, matchAttribute } from "./event-envelopes.ts";
 import { matchHashOf } from "./event-matches.ts";
 import type { EventMatchValue } from "./event-matches.ts";
+import { enterMatchWait, leaveMatchWait } from "./event-waits.ts";
 import { fixtureCall, fixtureCalls } from "./fixture-calls.ts";
 import {
   fixtureDecisionDeadline,
@@ -125,7 +128,7 @@ import { tookNothing } from "./teammate-calls.ts";
 // anything.
 //
 // - Code that isn't the build's. A run loads only its sealed build
-//   (resource-runs.ts, `loadedRun`, or a test run's `loadedCandidateRun`,
+//   (resource-run-activation.ts, `loadedRun`, or a test run's `loadedCandidateRun`,
 //   then `sealedRunFrom`): the build its start's receipt pins, every artifact
 //   checked against the manifest and the manifest against the pin
 //   (builds.ts, `loadWorkflowBuild`), and the build's identity
@@ -226,7 +229,7 @@ import { tookNothing } from "./teammate-calls.ts";
 //   the run's object across activations (run-object.ts, `modelSendsIn`),
 //   so a replay spends nothing its earlier activations spent; each call is
 //   one of its lineage's host calls; its attempts are admitted as its
-//   activation says (resource-runs.ts, `runActivation`): an independent
+//   activation says (resource-run-activation.ts, `runActivation`): an independent
 //   run's as its workflow's (`workflow-resource:<id>`) in its account's
 //   lineage, a test run's as its own, a run an App's test started against
 //   its test's own admission, which counts nothing of the organization's.
@@ -442,7 +445,7 @@ import { tookNothing } from "./teammate-calls.ts";
 //   bytes are read back against that digest; a kept file is typed by its
 //   bytes, never by the label it came with.
 
-/** The run an activation loaded (resource-runs.ts, `loadedRun`). */
+/** The run an activation loaded (resource-run-activation.ts, `loadedRun`). */
 export interface HostedResourceRun {
   runId: string;
   workflowId: string;
@@ -461,7 +464,7 @@ export interface HostedResourceRun {
   build: LoadedBuild;
   /** What its calls go by: its principal, invoker and frozen bindings. */
   calling: CallingRun;
-  /** The most model calls it may make: the host's ceiling (resource-runs.ts). */
+  /** The most model calls it may make: the host's ceiling (resource-run-activation.ts). */
   maxModelCalls: number;
   /**
    * For a test run that waits for real (candidate-runs.ts): the longest any
@@ -1526,8 +1529,8 @@ class SealedRun implements SealedRunKind {
   /**
    * The failure no catch took, as the engine journaled it, if one is
    * pending as the run's code ends: a run whose code ends well with one
-   * went on past it, and fails with it (resource-runs.ts), as the build's
-   * code, which rethrows what no catch took, would have.
+   * went on past it, and fails with it (resource-run-activation.ts), as the
+   * build's code, which rethrows what no catch took, would have.
    */
   get failureUntaken(): StepError | undefined {
     return this.#pending === undefined || this.#takenPending()
@@ -1549,7 +1552,7 @@ class SealedRun implements SealedRunKind {
    * claims too) is `expression.failed`: outside a step, the generated
    * code only evaluates its expressions and hands their values to the
    * SDK. What the host itself failed the run with (a CPU kill) never comes
-   * here (resource-runs.ts).
+   * here (resource-run-activation.ts).
    */
   runFailure(error: StepError): StepError {
     const pending = this.#pendingError;
@@ -2376,10 +2379,6 @@ class SealedRun implements SealedRunKind {
       ...(real
         ? {
             enter: async (until: number) => {
-              // Loaded as it is reached: it admits to the run's inbox,
-              // whose engine runs this host.
-              const { enterMatchWait } = await import("./event-waits.ts");
-              const { listened } = await import("./connector-events.ts");
               try {
                 await enterMatchWait(
                   this.#env,
@@ -2397,7 +2396,6 @@ class SealedRun implements SealedRunKind {
               }
             },
             left: async () => {
-              const { leaveMatchWait } = await import("./event-waits.ts");
               await leaveMatchWait(this.#env, calling.runId, step);
             },
           }
@@ -2427,9 +2425,6 @@ class SealedRun implements SealedRunKind {
     }
     return {
       enter: async () => {
-        // Loaded as it is reached: it admits to the run's inbox, whose
-        // engine runs this host.
-        const { admitCandidateEvent } = await import("./candidate-events.ts");
         try {
           await admitCandidateEvent(
             this.#env,
@@ -3174,10 +3169,10 @@ export interface SealedRunKind extends RunKind {
 }
 
 /**
- * Run `run`, as its activation loaded it (resource-runs.ts: an independent
- * workflow's run, or a test run of its draft at one revision), as the run
- * host serves a sealed build's: its lineage, its authority and its share
- * from what its calls go by, which its row and its root's pin.
+ * Run `run`, as its activation loaded it (resource-run-activation.ts: an
+ * independent workflow's run, or a test run of its draft at one revision), as
+ * the run host serves a sealed build's: its lineage, its authority and its
+ * share from what its calls go by, which its row and its root's pin.
  */
 export const sealedRunFrom = (
   run: Pick<

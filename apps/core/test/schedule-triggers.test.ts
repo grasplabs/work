@@ -16,10 +16,8 @@ import {
 import { requireResourceRole } from "../src/permissions/resources.ts";
 import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import { shareWorkflowResource } from "../src/workflows/members.ts";
-import {
-  resourceRunFor,
-  terminateResourceRun,
-} from "../src/workflows/resource-runs.ts";
+import { terminateResourceRun } from "../src/workflows/resource-run-stops.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { startWorkflow } from "../src/workflows/starts.ts";

@@ -15,10 +15,8 @@ import type { Acting } from "../src/auth/identity.ts";
 import { generatedModule } from "../src/workflows/builds.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import { admitAttempt } from "../src/workflows/quotas.ts";
-import {
-  repairResourceStarts,
-  resourceRunFor,
-} from "../src/workflows/resource-runs.ts";
+import { repairResourceStarts } from "../src/workflows/resource-run-starts.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { startWorkflow } from "../src/workflows/starts.ts";
 import { allEvents } from "./audit-events.ts";
