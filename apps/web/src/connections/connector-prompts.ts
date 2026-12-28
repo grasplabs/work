@@ -58,6 +58,11 @@ const own: Readonly<Record<string, Prompts>> = {
     msg`Sum up last month's journal entries, grouped by ledger account`,
     msg`How does our revenue this quarter compare with the same quarter last year?`,
   ],
+  sevdesk: [
+    msg`Which bank transactions from this month aren't booked yet?`,
+    msg`What was the balance of each of our bank accounts at the end of last month?`,
+    msg`Which quotes are still open, and what are they worth in all?`,
+  ],
 };
 
 /** The questions of each kind of connector, for one with none of its own. */
