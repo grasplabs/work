@@ -6,9 +6,9 @@ import { DownloadIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { useCore } from "../core/use-core.ts";
 import { downloadText } from "../download.ts";
-import { failureText } from "../error-words.ts";
-import { useCore } from "../use-core.ts";
+import { failureText } from "../errors/error-words.ts";
 import { buildsApp } from "./app-role.ts";
 
 // Exporting an App's definition from its page: its App's current sealed

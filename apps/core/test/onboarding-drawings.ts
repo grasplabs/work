@@ -8,7 +8,7 @@ import { onboardingStore } from "../src/onboarding/store-stub.ts";
  * standing drawing of the piece of work `workflow` of `team`, as the
  * onboarding's intake notes one (`brain_drawings`, GRA-1748): its earlier
  * drawing no longer stands. For a test that needs a drawing on the Brain
- * page without drawing one; nothing is handed to the new Brain.
+ * page without drawing one; nothing is handed to the Brain.
  */
 export const drawingHeld = async ({
   workflow,

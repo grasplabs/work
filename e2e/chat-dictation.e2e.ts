@@ -16,7 +16,7 @@ import { peopleIn } from "./people.ts";
 // the sound comes, and the settled words once the page commits. The
 // browser's fake microphone gives sound without asking. Where dictating
 // stops without the person asking, and that the microphone is let go of, is
-// the component's test (apps/web/src/chat/dictation.test.tsx).
+// the component's test (apps/web/src/chat/composer/dictation.test.tsx).
 
 test.use({
   launchOptions: {

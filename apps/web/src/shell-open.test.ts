@@ -18,7 +18,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { CoreConnection, loadCoreStatus } from "./core-connection.ts";
+import { CoreConnection, loadCoreStatus } from "./core/core-connection.ts";
 import { Route as AppsRoute } from "./routes/_shell.apps.index.tsx";
 import { Route as ShellRoute } from "./routes/_shell.tsx";
 import { Route as WaitingRoute } from "./routes/waiting.tsx";

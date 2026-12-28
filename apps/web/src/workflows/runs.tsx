@@ -24,10 +24,10 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef } from "react";
 import type { ComponentProps } from "react";
 
-import { ErrorText } from "../error-text.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatSince } from "../format.ts";
 import { useSkeletonReveal } from "../frame/delayed-skeleton.ts";
-import { useMinute } from "../use-minute.ts";
+import { useMinute } from "../hooks/use-minute.ts";
 import { personOf } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
 import { RunMark } from "./run-mark.tsx";

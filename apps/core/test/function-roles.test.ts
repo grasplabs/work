@@ -16,7 +16,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { functionRoles } from "../src/apps/access.ts";
 import { createApp } from "../src/apps/apps.ts";
 import { hostFunctionCall } from "../src/apps/functions/host.ts";
-import type { Runner } from "../src/apps/functions/host.ts";
+import type { Runner } from "../src/apps/functions/invocation.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { openStore } from "../src/data-stores/data-stores.ts";
 import type { OpenStore } from "../src/data-stores/data-stores.ts";

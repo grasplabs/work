@@ -62,8 +62,8 @@ export const ofRemovedDatabase = (file: string, view: BranchView): boolean => {
     return true;
   }
   // The database's own folder, as `src/db/<name>/` lays it out. A package
-  // that keeps its migrations at `src/db/migrations` (the old Brain's,
-  // GRA-1941) has none: its name reads `db`, and the config check below
+  // that keeps its migrations at `src/db/migrations` (Knowledge's,
+  // removed in GRA-1941) has none: its name reads `db`, and the config check below
   // searches `db/db/`, which names nothing. That is harmless: such a folder
   // counts as removed only through `removedMigrationDirs`, the D1 bindings
   // every Worker config removed, read across all of them.

@@ -20,10 +20,10 @@ import { useState } from "react";
 
 import { setActiveChat } from "../chat/active-chat.ts";
 import { openChat } from "../chat/chat-layout.ts";
-import { readChoice, resolveChoice } from "../chat/model-choice.ts";
-import type { Session } from "../core.ts";
-import { useCoreAction } from "../use-core-action.ts";
-import { useSavedSwitch } from "../use-saved-switch.ts";
+import { readChoice, resolveChoice } from "../chat/composer/model-choice.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useSavedSwitch } from "../hooks/use-saved-switch.ts";
 import { FactRow, NamedRows, SettingRow, SettingsCard } from "./section.tsx";
 import { AudienceControl, audienceOf, chosenOf } from "./stephen-audience.tsx";
 import type { Change } from "./use-agent-change.ts";

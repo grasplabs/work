@@ -1,10 +1,10 @@
 // The marks the product draws itself, other companies' own, in one module
 // for the whole app: the makers of the models a question names, Anthropic
 // and OpenAI (`makerMarks`: the model selector in the box to ask in,
-// chat/model-picker.tsx), and the browsers, AI providers and chat apps Settings
-// marks (each exported on its own, picked there by id). A connector's mark
-// is in connections/brands.ts. Each is picked only by an id that is exactly
-// its own: the first part of a model's ID, its AI provider's
+// chat/composer/model-picker.tsx), and the browsers, AI providers and chat apps
+// Settings marks (each exported on its own, picked there by id). A connector's
+// mark is in connections/brands.ts. Each is picked only by an id that is
+// exactly its own: the first part of a model's ID, its AI provider's
 // (`anthropic/…`). Any other maker has no mark on the model's chip and
 // Damsko's first-letter mark in its list. A name that starts like a brand's
 // is not that brand: `openai-compatible` is not OpenAI.

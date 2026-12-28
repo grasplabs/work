@@ -7,7 +7,6 @@ import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { useFocusLanding } from "../focus-landing.ts";
 import {
   choicesOf,
   comparable,
@@ -20,6 +19,7 @@ import {
 } from "./conditions.ts";
 import type { Condition, Rule, RuleOp, RuleValue } from "./conditions.ts";
 import { AddButton, RemoveButton } from "./field-parts.tsx";
+import { useFocusLanding } from "./focus-landing.ts";
 import { DataPicker } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
 import { NumberWord } from "./number-box.tsx";

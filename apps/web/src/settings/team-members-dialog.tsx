@@ -40,7 +40,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
-import { useDrawn } from "../use-drawn.tsx";
+import { useDrawn } from "../hooks/use-drawn.tsx";
 import { addTeamMember, removeTeamMember, renameTeam } from "./team-changes.ts";
 import { useTeamChange } from "./use-team-change.ts";
 

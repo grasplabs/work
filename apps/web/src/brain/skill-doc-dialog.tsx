@@ -63,10 +63,10 @@ import type { ReactNode } from "react";
 import { brands, isBrand } from "../connections/brands.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { logoOf } from "../connections/saved-logos.ts";
-import { ErrorText } from "../error-text.tsx";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatDate, formatList } from "../format.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
 import { Confirmed } from "./confirmed.tsx";
 import {
   serializeSkillDoc,

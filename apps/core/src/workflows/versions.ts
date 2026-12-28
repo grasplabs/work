@@ -45,7 +45,7 @@ import {
 import { auditedBatch, outboxed } from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
-  sdkResourceBindings,
+  resourceBindings,
   workflowResources,
   workflowResourceVersions,
 } from "../db/core/schema.ts";
@@ -583,16 +583,16 @@ export const versionBindingsOf = async (
 ): Promise<Map<number, PinnedBinding[]>> => {
   const rows = await drizzle(env.DB)
     .select()
-    .from(sdkResourceBindings)
+    .from(resourceBindings)
     .where(
       and(
-        eq(sdkResourceBindings.resourceId, id),
+        eq(resourceBindings.resourceId, id),
         versions === undefined
           ? undefined
-          : inList(sdkResourceBindings.resourceVersion, versions)
+          : inList(resourceBindings.resourceVersion, versions)
       )
     )
-    .orderBy(asc(sdkResourceBindings.alias));
+    .orderBy(asc(resourceBindings.alias));
   const byVersion = new Map<number, PinnedBinding[]>();
   for (const row of rows) {
     const list = byVersion.get(row.resourceVersion) ?? [];
@@ -720,7 +720,7 @@ const buildVersion = async (
         sealId: seal,
       }),
       ...bindings.map((binding) =>
-        db.insert(sdkResourceBindings).values({
+        db.insert(resourceBindings).values({
           resourceId: workflow.id,
           resourceVersion: version,
           alias: binding.alias,

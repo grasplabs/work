@@ -11,9 +11,9 @@ import * as stylex from "@stylexjs/stylex";
 
 import { Flag } from "../frame/flag.tsx";
 import { languageOptions } from "../frame/language-options.ts";
+import { useNarrow } from "../hooks/use-narrow.ts";
 import { chooseLocale, isLocale, localeNames } from "../i18n.ts";
 import type { Locale } from "../i18n.ts";
-import { useNarrow } from "../use-narrow.ts";
 
 // The language, in the setup's bar and the interview's header alike: the
 // library's Select in its quiet form (ghost, small), each language with its

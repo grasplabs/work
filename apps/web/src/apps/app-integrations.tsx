@@ -44,12 +44,12 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
 import { integrationKey } from "../connections/integrations.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
-import type { Session } from "../core.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 
 // An App's integrations, on its settings page (grasplabs/prototype
 // `components/apps/app-settings.tsx`, Integrations): those it holds a

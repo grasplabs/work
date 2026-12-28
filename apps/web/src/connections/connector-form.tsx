@@ -46,15 +46,15 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
 
-import type { Repeat } from "../core-connection.ts";
-import type { Session } from "../core.ts";
-import { useCoreAction } from "../use-core-action.ts";
+import type { Repeat } from "../core/core-connection.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { RedirectAddress } from "./redirect-address.tsx";
 
 // The form that adds a connector by its MCP server's URL, wherever an admin
 // fills it in: the connectors page's dialog (`add-connector.tsx`), and the
 // card a chat shows with what the assistant proposed already typed
-// (`chat/connector-proposal-card.tsx`). It starts from the server's URL
+// (`chat/cards/connector-proposal-card.tsx`). It starts from the server's URL
 // alone: core asks the server how it signs in (`ServerCheck`), and the form
 // asks only for what that leaves open, an app registered at the service or
 // the header a key goes in, and shows the name it found. A client goes to

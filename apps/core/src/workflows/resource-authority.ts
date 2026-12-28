@@ -423,12 +423,12 @@ const callingRunFrom = (
 /**
  * Run `runId` of workflow `workflowId` as its calls know it, from its row
  * and its start's receipt; `undefined` when there is no such run, or it
- * has ended. Every host of a run (resource-runs.ts) and every App call of
- * one builds it here. A paused run is one that hasn't ended: whether
- * anything of it runs is the engine's to say, which runs nothing of a
- * paused run, and its row follows the engine late. Read `paused` as
- * refusing, a run resumed would fail its next activation, and the calls
- * it makes, until its row heard of the resume.
+ * has ended. Every host of a run (resource-run-activation.ts) and every App
+ * call of one builds it here. A paused run is one that hasn't ended: whether
+ * anything of it runs is the engine's to say, which runs nothing of a paused
+ * run, and its row follows the engine late. Read `paused` as refusing, a run
+ * resumed would fail its next activation, and the calls it makes, until its
+ * row heard of the resume.
  */
 export const callingRunOf = async (
   env: Env,

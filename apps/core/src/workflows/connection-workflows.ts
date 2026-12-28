@@ -9,7 +9,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { Member } from "../auth/identity.ts";
 import { servesRecordedBinding } from "../bindings/approvals.ts";
 import {
-  sdkResourceBindings,
+  resourceBindings,
   bindingApprovals,
   workflowResources,
 } from "../db/core/schema.ts";
@@ -43,24 +43,21 @@ export const connectorBindingsOf = async (
     .select({
       workflowId: workflowResources.id,
       workflowName: workflowResources.name,
-      alias: sdkResourceBindings.alias,
+      alias: resourceBindings.alias,
       target: bindingApprovals.target,
     })
-    .from(sdkResourceBindings)
+    .from(resourceBindings)
     .innerJoin(
       workflowResources,
       and(
-        eq(sdkResourceBindings.resourceId, workflowResources.id),
-        eq(
-          sdkResourceBindings.resourceVersion,
-          workflowResources.currentVersion
-        )
+        eq(resourceBindings.resourceId, workflowResources.id),
+        eq(resourceBindings.resourceVersion, workflowResources.currentVersion)
       )
     )
     .leftJoin(bindingApprovals, servesRecordedBinding("workflow"))
     .where(
       and(
-        eq(sdkResourceBindings.kind, "connector"),
+        eq(resourceBindings.kind, "connector"),
         isNull(workflowResources.deletedAt)
       )
     );

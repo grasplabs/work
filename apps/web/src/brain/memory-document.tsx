@@ -53,12 +53,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { downloadText } from "../download.ts";
-import { ErrorText } from "../error-text.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { fileSlug } from "../export/file-slug.ts";
 import { formatDate } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import { ConflictBody } from "../inbox/conflict-detail.tsx";
-import { isConflictFor } from "../inbox/conflicts.ts";
+import { ConflictBody } from "./conflict-detail.tsx";
+import { isConflictFor } from "./conflicts.ts";
 import { useAsk, usePaged } from "./memories-asks.ts";
 import { ShowMore } from "./memories-show-more.tsx";
 import { memoryLineMarker } from "./memory-line.stylex.ts";

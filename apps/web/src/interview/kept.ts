@@ -7,7 +7,7 @@ import type { InterviewKind } from "@grasp-os/shared/onboarding";
 import type { TokenInputValue } from "@ui-sdk/react/token-input";
 import { useSyncExternalStore } from "react";
 
-import { reportError } from "../error-reports.ts";
+import { reportError } from "../errors/error-reports.ts";
 import { approveFacts, farewell, isRefused, saveProgress } from "./api.ts";
 import { freshProgress, resumed } from "./progress.ts";
 

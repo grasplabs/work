@@ -130,7 +130,7 @@ export const brainModules = {
   // Checks with core's readableVersionsAs that a run may still read what
   // it recalled, and hands on only a refusal.
   "apps/core/src/workflows/resource-reads.ts": "core",
-  // Gives the new Brain each interview (readable by its person) and each
+  // Gives the Brain each interview (readable by its person) and each
   // team claim enough people back (readable by that staff-list team), as
   // sources, with core's addSource and eraseSource, and answers nothing of
   // them.

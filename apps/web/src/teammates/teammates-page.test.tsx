@@ -53,14 +53,14 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { draftKeyOf } from "../chat/drafts.ts";
+import { draftKeyOf } from "../chat/composer/drafts.ts";
 import { SoulBar } from "../chat/soul-bar.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
-import { CoreTimeoutError } from "../core.ts";
+import { CoreTimeoutError } from "../core/core.ts";
 import { PageWithPanel } from "../frame/page-panel.tsx";
-import { person } from "../home/home-fixtures.ts";
+import { person } from "../home/test-fixtures.ts";
 import { Route as teammatesRoute } from "../routes/_shell.teammates.tsx";
-import { tabOn } from "../test-core.ts";
+import { tabOn } from "../testing/test-core.ts";
 import { forget } from "./kept.ts";
 import { tellDesks, waitingMs, writingMs } from "./sync.ts";
 

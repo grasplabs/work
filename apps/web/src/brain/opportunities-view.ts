@@ -1,6 +1,6 @@
 import type { Opportunity } from "@grasp-os/shared/opportunities";
 
-import { folded } from "../folded.ts";
+import { folded } from "../plain-letters.ts";
 
 // What the Opportunities page shows: the active filter tab, search matching,
 // concise weekly hours (rebuilt from the demo's brain-first rounding) and the

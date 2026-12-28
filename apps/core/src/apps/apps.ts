@@ -1,12 +1,7 @@
 import { isPageFile } from "@grasp-os/compiler";
-import {
-  definitionSources,
-  emptyDefinition,
-  isFunctionPath,
-  withExportedFunctions,
-} from "@grasp-os/runtime/definition";
+import { definitionSources } from "@grasp-os/runtime/definition";
 import type { AppDefinition } from "@grasp-os/runtime/definition";
-import { isUnderGeneratedServerFolder, ownFiles } from "@grasp-os/runtime/host";
+import { isUnderGeneratedServerFolder } from "@grasp-os/runtime/host";
 import { appLimits } from "@grasp-os/shared/app-limits";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import {
@@ -27,19 +22,15 @@ import type {
   FileDiff,
 } from "@grasp-os/shared/apps";
 import type { AuditDetailValue, AuditEntry } from "@grasp-os/shared/audit";
-import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
+import { actorOf } from "@grasp-os/shared/audit";
 import { storedProcessOf } from "@grasp-os/shared/business-processes";
-import { draftErrors } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, BlueprintId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
-import { errorFields, log } from "@grasp-os/shared/log";
 import { requireBuilder, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { dataErrors } from "@grasp-os/shared/stores";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
-import { waitUntil } from "cloudflare:workers";
 import {
   and,
   asc,
@@ -56,27 +47,13 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import {
-  auditedBatch,
-  outboxedEventWhere,
-  outboxedIfChanged,
-  outboxedWhere,
-  storedEvent,
-} from "../audit/outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
 import { actingNow } from "../auth/identity.ts";
 import type { Acting, Member } from "../auth/identity.ts";
 import { activeMember } from "../auth/membership-sql.ts";
-import { liveStoreSql } from "../data-stores/deletion.ts";
 import type { SchemaIds } from "../data-stores/schema-changes.ts";
-import {
-  appMembers,
-  appReleaseStores,
-  appVersions,
-  apps,
-} from "../db/core/schema.ts";
-import { isUniqueViolation, retriedBatch } from "../db/d1.ts";
+import { appMembers, appVersions, apps } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { versionMadeCurrent } from "../permissions/access-revocations.ts";
 import { pathCollisions } from "../platform/path-collisions.ts";
 import {
   findVersion,
@@ -84,14 +61,9 @@ import {
   readAppVersion,
   readStored,
   releaseDefinitionOf,
-  storedDefinition,
   versionColumns,
 } from "../versions/versions.ts";
-import type {
-  AppVersionRow,
-  StoredDefinition,
-  VersionRow,
-} from "../versions/versions.ts";
+import type { StoredDefinition, VersionRow } from "../versions/versions.ts";
 import {
   appRoleRead,
   appRoleReads,
@@ -109,21 +81,14 @@ import {
   schemaIdsOf,
   withGeneratedCode,
 } from "./definition.ts";
-import { nextLabel, subjectEntry } from "./drafts/drafts.ts";
 import type { DraftKind } from "./drafts/drafts.ts";
-import { landedLive, madeLiveStatement } from "./drafts/object-drafts.ts";
-import type { MadeLive } from "./drafts/object-drafts.ts";
 import type { DraftState } from "./drafts/store.ts";
-import { refuseAppWorkflows } from "./no-workflows.ts";
 import {
-  releaseInForceSql,
   releaseRevocationRead,
   releaseRevocationSql,
-  requireInForce,
   requireInForceIn,
 } from "./versions/release-in-force.ts";
 import type { Release } from "./versions/releases.ts";
-import { queuedWebhookDeliveries } from "./webhook-queue.ts";
 
 // The App registry and each App's code. The registry and the versions are
 // rows in the core database. A version is its code and its definition. Its
@@ -142,14 +107,10 @@ import { queuedWebhookDeliveries } from "./webhook-queue.ts";
 // row never names a missing tree. A commit refused as a conflict can leave
 // its tree named by no version: rare, and one version's size at most.
 //
-// Versions are linear: each commit is the latest version with its changes
-// over it, as the next number. Two commits at once both try the same
-// number, and the database keeps one; the other is refused as a conflict.
-//
 // Threat model of the definition beside the tree, and how each is closed:
 //
 // - The definition and the code generated from it drift apart: every
-//   version is written through `storedVersion`, which generates its
+//   version is written through `storedVersion` (versions/commit.ts), which generates its
 //   `grasp.config.ts`, `server/schema.ts` and `server/_generated/` from
 //   the definition it is committed with (and the last from its server
 //   modules too), whatever the files held, before the tree is hashed;
@@ -561,7 +522,7 @@ const checkLimits = (
 };
 
 /** A version's files as stored: canonical JSON, and its SHA-256. */
-interface Tree {
+export interface Tree {
   tree: string;
   json: string;
 }
@@ -586,7 +547,7 @@ export const versionTree = async (
  * definition anew, as an App's first draft does, and publishing it
  * replaces the version: nothing else would let its builders go on.
  */
-const baseVersionOf = async (
+export const baseVersionOf = async (
   env: Env,
   app: AppId,
   version: number
@@ -640,186 +601,6 @@ export const releaseFunctionsOf = async (
   release: Pick<Release, "manifest" | "app">
 ): Promise<ReadonlyMap<string, string>> =>
   functionIdsOf(await releaseDefinitionOf(env, release), release.app);
-
-/** A version as it is stored: its tree (the hash of its code) and its definition. */
-export interface StoredVersion extends Tree {
-  definition: StoredDefinition;
-}
-
-/** A version a commit is made over, as a draft builds on it (`baseVersionOf`). */
-type BaseVersion = Awaited<ReturnType<typeof baseVersionOf>>;
-
-/**
- * The definitions a commit over `latest` carries function IDs from,
- * nearest first: `latest`'s, then that of App `app`'s current version,
- * whose IDs workflows are bound by, so a function a commit in between
- * left out comes back with its ID.
- */
-const carriedDefinitions = async (
-  env: Env,
-  app: AppId,
-  latest: BaseVersion | undefined
-): Promise<AppDefinition[]> => {
-  if (latest === undefined) {
-    return [];
-  }
-  const { currentVersion } = await findApp(env, app);
-  const read = [latest.definition];
-  if (currentVersion !== null && currentVersion !== latest.row.version) {
-    read.push(await definitionToBuildOn(env, app, currentVersion));
-  }
-  return read.flatMap((stored) => (stored === null ? [] : [stored.definition]));
-};
-
-/**
- * The paths of the queries and mutations `files`' server code exports,
- * as the App compiler finds them building it with the symbolic references
- * an inspection lends it (apps/versions/inspection.ts `symbolicCode`), from
- * their syntax, so code
- * that doesn't build yet (a package not approved yet) has them too;
- * undefined for a server file that doesn't parse, a build refused (a
- * bound passed, the builders busy) or one that doesn't answer within the
- * build wait: a commit never waits
- * longer on whether its code compiles, nor fails on it. A seal refuses a
- * version whose code exports one it gave no ID (apps/versions/sealing.ts), so
- * the next commit gives it.
- */
-const exportedPaths = async (
-  env: Env,
-  app: AppId,
-  files: ReadonlyMap<string, string>
-): Promise<string[] | undefined> => {
-  // Imported here, not at the top: builds reach back into this module.
-  const [{ inspectAppCode, withinBuildWait }, { symbolicCode }] =
-    await Promise.all([
-      import("./versions/builds.ts"),
-      import("./versions/inspection.ts"),
-    ]);
-  try {
-    // Within the build wait, as a save waits on its builds: a later
-    // commit gives what this one couldn't.
-    const build = await withinBuildWait(
-      env,
-      // Without their copy of `server/_generated/`, with the symbolic
-      // references in its place, so its relative imports of them
-      // resolve: the build an inspection of the same files makes
-      // (apps/versions/inspection.ts `filesManifest`), cached.
-      async () =>
-        await inspectAppCode(
-          env,
-          symbolicCode(ownFiles(Object.fromEntries(files))),
-          app
-        )
-    );
-    if (build === "late" || build.functions === undefined) {
-      return undefined;
-    }
-    // Only paths a function may have: what a definition takes.
-    return build.functions.filter((path) => isFunctionPath(path));
-  } catch (error) {
-    // Whatever stopped the build: the commit stands, and the next one
-    // gives what this one couldn't (a seal refuses a version short of
-    // one, apps/versions/sealing.ts).
-    log.warn("app.function_ids_unbuilt", { app, ...errorFields(error) });
-    return undefined;
-  }
-};
-
-/**
- * Refuses a definition that gives a path another function's ID: one the
- * version it is committed over (`previous`) gives another ID, whose
- * function the code still exports there. A rename moves a function to a
- * new path; an ID moved onto a function the App has is that function
- * (`app.definition_invalid`).
- */
-const requireNoFunctionTaken = (
-  definition: AppDefinition,
-  previous: AppDefinition | undefined,
-  exported: readonly string[]
-): void => {
-  const held = new Map(
-    (previous?.functions ?? []).map(({ id, path }) => [path, id])
-  );
-  const taken = definition.functions.filter(
-    ({ id, path }) =>
-      exported.includes(path) &&
-      held.get(path) !== undefined &&
-      held.get(path) !== id
-  );
-  if (taken.length > 0) {
-    throw appErrors.create("app.definition_invalid", {
-      issues: taken.map(
-        ({ path }) =>
-          `\`${path}\` is another function's, with an ID of its own: rename a function to a new path, and that one away first in a version of its own.`
-      ),
-    });
-  }
-};
-
-/**
- * `definition` giving stable IDs to exactly the queries and mutations
- * `files`' server code exports (sdk's `withExportedFunctions`): each keeps
- * the ID `definition` or `previous` gives its path, a new one gets one,
- * and one gone loses its. Found as the App compiler builds the code, from
- * its syntax (the compiler's `exportedFunctionsOf`), the build cached as
- * every build is. Code that doesn't build seals nothing, so its version
- * keeps the IDs it was given, or `previous`'s, for the next commit to
- * carry on.
- */
-const exportedFunctionsOf = async (
-  env: Env,
-  app: AppId,
-  files: ReadonlyMap<string, string>,
-  definition: AppDefinition,
-  previous: readonly AppDefinition[]
-): Promise<AppDefinition> => {
-  const exported = await exportedPaths(env, app, files);
-  if (exported === undefined) {
-    const named = definition.functions.map(({ path }) => path);
-    requireNoFunctionTaken(definition, previous[0], named);
-    return withExportedFunctions(definition, previous, named);
-  }
-  requireNoFunctionTaken(definition, previous[0], exported);
-  return withExportedFunctions(definition, previous, exported);
-};
-
-/**
- * `files` and `definition` as a version stores them, `files` changed in
- * place to hold what is generated among them (`withGeneratedCode`: the
- * config, the schema and `server/_generated/`), whatever they held,
- * before the tree is hashed: every version is written through here, so its code is
- * always its definition's (see the header). `app.too_large` if they are
- * over an App's limits.
- */
-export const storedVersion = async (
-  env: Env,
-  app: AppId,
-  files: Map<string, string>,
-  definition: AppDefinition,
-  /** The definitions it carries function IDs from (`carriedDefinitions`). */
-  previous: readonly AppDefinition[] = []
-): Promise<StoredVersion> => {
-  withGeneratedCode(files, definition);
-  const defined = await exportedFunctionsOf(
-    env,
-    app,
-    files,
-    definition,
-    previous
-  );
-  return {
-    ...(await versionTree(files)),
-    definition: await storedDefinition(defined),
-  };
-};
-
-/** Whether `stored` is exactly the version `latest`: its code and its definition. */
-const sameVersion = (
-  stored: StoredVersion,
-  latest: BaseVersion | undefined
-): boolean =>
-  stored.tree === latest?.row.tree &&
-  stored.definition.hash === latest.definition?.hash;
 
 /** Stores a tree under its hash, before any version row names it. */
 export const storeTree = async (
@@ -1186,140 +967,6 @@ export const draftOwnDefinition = (
 ): AppDefinition =>
   draft.definition === null ? { ...held, answers: [] } : held;
 
-/** What a publish commits of a draft: its files and definition, over its base. */
-export interface DraftCommit {
-  parent: number | null;
-  /**
-   * The number the version takes, read as the publish began: of two
-   * publishes of one draft at once, the second finds it taken.
-   */
-  version: number;
-  files: Map<string, string>;
-  /** Null for a draft of an App with no version that holds none. */
-  definition: AppDefinition | null;
-  /**
-   * Whether it may be `parent` again, the same files and definition: a
-   * version live in a format this release doesn't read, sealed again
-   * (src/versions/publish.ts `PublishSteps.outdated`).
-   */
-  again: boolean;
-}
-
-/**
- * What committing a draft of `app` over `parent` would store
- * (`commitDraft`), worked out without committing it: its tree, and its
- * definition (`definition`, or a new App's empty one) with the function
- * IDs it carries (`storedVersion`). What a publish checks before it
- * commits (apps/versions/publish.ts).
- */
-export const draftVersion = async (
-  env: Env,
-  app: Pick<App, "id" | "name">,
-  {
-    parent,
-    files,
-    definition,
-  }: Pick<DraftCommit, "parent" | "files" | "definition">
-): Promise<StoredVersion> => {
-  const latest =
-    parent === null ? undefined : await baseVersionOf(env, app.id, parent);
-  return await storedVersion(
-    env,
-    app.id,
-    new Map(files),
-    definition ?? emptyDefinition(),
-    await carriedDefinitions(env, app.id, latest)
-  );
-};
-
-/**
- * Commits the App's draft (`DraftCommit`) as its next version, by
- * `by`, one of its builders publishing it (apps/versions/publish.ts): not live
- * yet, which the publish makes it. Its files were built as they were
- * checked. A version committed meanwhile takes the number:
- * `draft.conflict`; one that is its parent again, `draft.empty`, unless
- * it is to be (`again`).
- */
-export const commitDraft = async (
-  env: Env,
-  by: Acting,
-  app: unknown,
-  { parent, version, files, definition, again }: DraftCommit
-): Promise<AppVersion> => {
-  const { id: appId } = await editableApp(env, by, app);
-  const latest =
-    parent === null ? undefined : await baseVersionOf(env, appId, parent);
-  const carried = await carriedDefinitions(env, appId, latest);
-  const committed = definition ?? emptyDefinition();
-  // Imported here, not at the top: bindings reach back into this module.
-  const { requireRecordableBindings } = await import("./workflow-bindings.ts");
-  await requireRecordableBindings(env, by, committed, carried[0] ?? null);
-  const stored = await storedVersion(env, appId, files, committed, carried);
-  if (!again && sameVersion(stored, latest)) {
-    throw draftErrors.create("draft.empty");
-  }
-  const { tree, json } = stored;
-  refuseAppWorkflows(files.keys());
-  await storeTree(env, appId, { tree, json });
-  const row: AppVersionRow = {
-    appId,
-    version,
-    parent,
-    tree,
-    definition: stored.definition.text,
-    definitionHash: stored.definition.hash,
-    files: files.size,
-    authorId: by.userId,
-    createdAt: new Date(),
-    pages: hasPages(files),
-    label: null,
-    publishedManifestHash: null,
-    picture: null,
-  };
-  const db = drizzle(env.DB);
-  let undone: unknown;
-  try {
-    // Taken back in the same batch should the App have been archived since
-    // `editableApp` let the draft in: no version, nothing audited.
-    const write = [
-      db.insert(appVersions).values(row),
-      db
-        .delete(appVersions)
-        .where(
-          and(
-            eq(appVersions.appId, appId),
-            eq(appVersions.version, row.version),
-            archivedNow(appId)
-          )
-        )
-        .returning({ version: appVersions.version }),
-      outboxedWhere(
-        db,
-        changeEntry(by, "app.committed", appId, {
-          version: row.version,
-          parent,
-          tree,
-          definition: row.definitionHash,
-          files: row.files,
-        }),
-        sql`NOT ${archivedNow(appId)}`
-      ),
-    ] as const;
-    const results: readonly unknown[] = await auditedBatch(env, db, write);
-    // The delete's rows: what an archive took back.
-    undone = results.at(1);
-  } catch (error) {
-    if (isUniqueViolation(error)) {
-      throw draftErrors.create("draft.conflict");
-    }
-    throw error;
-  }
-  if (Array.isArray(undone) && undone.length > 0) {
-    throw appErrors.create("app.archived");
-  }
-  return toVersion(row);
-};
-
 /** An App's versions, newest first, a page at a time. */
 export const listVersions = async (
   env: Env,
@@ -1378,20 +1025,6 @@ export const diffFiles = (
 };
 
 /**
- * Holds while `version` of `app` has a sealed release in force
- * (apps/versions/release-in-force.ts), and whose bound store, if any,
- * is neither deleted nor being deleted (data-stores/data-stores.ts), as the
- * statement runs: a deletion marks the store closing first, in a statement of
- * its own that requires no current version to bind it, so of a deletion and
- * an activation of a version bound to the store, one wins.
- */
-const runnableReleaseSql = (app: AppId, version: number) =>
-  sql`${releaseInForceSql(app, version)}
-    AND NOT EXISTS (SELECT 1 FROM app_release_stores AS bound
-      WHERE bound.app_id = ${app} AND bound.version = ${version}
-        AND NOT ${liveStoreSql(sql`bound.store_id`, Date.now())})`;
-
-/**
  * Refuses `version` of `app` once its release is out of force
  * (`requireInForceIn`: an admin revoked it, or a package graph of it was
  * revoked as malware): what it holds is never restored to be shared
@@ -1418,7 +1051,7 @@ const revokedContentSql = (
   { tree, definitionHash }: { tree: SQL; definitionHash: SQL }
 ) =>
   sql`EXISTS (SELECT 1 FROM app_versions AS revoked
-    JOIN sdk_release_manifests AS manifest
+    JOIN release_manifests AS manifest
       ON manifest.app_id = revoked.app_id
       AND manifest.version = revoked.version
     WHERE revoked.app_id = ${app}
@@ -1432,7 +1065,7 @@ const revokedContentSql = (
  * the statement that makes the version live, so a revocation landing at
  * any time before refuses it.
  */
-const contentUnrevokedSql = (app: AppId, version: number) =>
+export const contentUnrevokedSql = (app: AppId, version: number) =>
   sql`NOT EXISTS (SELECT 1 FROM app_versions AS this
     WHERE this.app_id = ${app} AND this.version = ${version}
       AND ${revokedContentSql(app, {
@@ -1487,33 +1120,6 @@ export const requireVersionContentUnrevoked = async (
 };
 
 /**
- * Refuses `version` of `app` unless it has a sealed release in force
- * (`requireInForce`), on a store that isn't deleted:
- * `data.store_unavailable`.
- */
-const requireRunnableRelease = async (
-  env: Env,
-  app: AppId,
-  version: number
-): Promise<void> => {
-  await requireInForce(env, app, version);
-  const goneStore = await drizzle(env.DB)
-    .select({ store: appReleaseStores.storeId })
-    .from(appReleaseStores)
-    .where(
-      and(
-        eq(appReleaseStores.appId, app),
-        eq(appReleaseStores.version, version),
-        sql`NOT ${liveStoreSql(sql`${appReleaseStores.storeId}`, Date.now())}`
-      )
-    )
-    .get();
-  if (goneStore !== undefined) {
-    throw dataErrors.create("data.store_unavailable");
-  }
-};
-
-/**
  * Holds while `version` of `app` is published (apps/versions/publish.ts), as
  * the statement runs: it passed publishing, and the release it tested, by its
  * manifest's hash, is still stored. A release deleted, by whatever
@@ -1524,7 +1130,7 @@ const requireRunnableRelease = async (
 export const publishedSql = (app: AppId, version: number) =>
   sql`EXISTS (SELECT 1 FROM app_versions AS published
     WHERE published.app_id = ${app} AND published.version = ${version}
-      AND EXISTS (SELECT 1 FROM sdk_release_manifests AS tested
+      AND EXISTS (SELECT 1 FROM release_manifests AS tested
         WHERE tested.app_id = published.app_id
           AND tested.version = published.version
           AND tested.manifest_hash = published.published_manifest_hash))`;
@@ -1539,337 +1145,6 @@ export const isPublished = async (
     sql`SELECT (${publishedSql(app, version)}) AS published`
   );
   return row?.published === 1;
-};
-
-/**
- * What making `version` of `app` live over `previous` tells besides,
- * with the change (the audit event `eventId`) or not at all: its first
- * live version opens the App to the people it is shared with, which its
- * webhooks are told.
- */
-const firstLive = (
-  db: ReturnType<typeof drizzle<Record<string, never>, D1Database>>,
-  {
-    app,
-    version,
-    previous,
-  }: { app: AppId; version: number; previous: number | null },
-  eventId: string
-) =>
-  previous === null
-    ? queuedWebhookDeliveries(
-        db,
-        {
-          app,
-          event: "published",
-          dedupe: `published:${eventId}`,
-          version,
-        },
-        storedEvent(eventId)
-      )
-    : [];
-
-/** Whether a switch binds or unbinds anything (workflow-bindings.ts). */
-const rebound = ({
-  changes,
-  removals,
-}: {
-  readonly changes: readonly unknown[];
-  readonly removals: readonly unknown[];
-}): boolean => changes.length > 0 || removals.length > 0;
-
-/**
- * Makes a published version the one that runs, live (apps/versions/publish.ts):
- * the App's draft just published, or the version an App made from a
- * blueprint has before it ever went live. Only over `basedOn`, the version current when its publish began
- * (null for none), and only while the version is still published and
- * whoever publishes still builds the App, in the statement that makes it
- * current: they may have been let in long before, as building and testing
- * takes minutes, so their role and teams are read again first (`actingNow`). A
- * version runs only from its release, read back from storage here first, every
- * byte checked, so a publish never switches to bytes changed since they were
- * sealed. Its tests ran as it was published, never again here. It takes its
- * label (`nextLabel`) as it goes live, in the batch that makes it live, and one
- * that was live before is refused (`draft.invalid`): a version goes live once.
- * Its first live version opens the App to everyone it is shared with. That
- * batch records `made`, who made it live and from which revision of the draft
- * (apps/drafts/object-drafts.ts, `madeLiveStatement`), audited as
- * `version.published`; one whose answer was lost is answered as live once it
- * landed (`landedLive`). What an admin granted the App stays granted, whichever
- * version runs: only new access waits for an admin, asked for as the version
- * declares it.
- */
-export const activateVersion = async (
-  env: Env,
-  publisher: Identity,
-  app: unknown,
-  version: unknown,
-  basedOn: number | null,
-  made: MadeLive | null
-): Promise<App> => {
-  const by = await actingNow(env, publisher);
-  const found = await appFor(env, by, app, "builder");
-  const appId = found.id;
-  const row = await findVersion(env, appId, version);
-  const { version: number } = row;
-  if (found.currentVersion === number) {
-    return found;
-  }
-  // A version goes live once, as it is published: one live before never
-  // again, as nothing but a publish makes a version live.
-  if (row.label !== null) {
-    throw draftErrors.create("draft.invalid");
-  }
-  // Published over the version current then: any other since is a change
-  // its publish never saw.
-  if (found.currentVersion !== basedOn) {
-    throw draftErrors.create("draft.conflict");
-  }
-  if (!(await isPublished(env, appId, number))) {
-    throw versionErrors.create("version.unpublished");
-  }
-  // Nothing makes a version current unsealed or revoked: checked here for
-  // a clear refusal, and again as the version is made current, so neither
-  // a revocation nor the retention sweep's deletion lands in between.
-  await requireRunnableRelease(env, appId, number);
-  await requireVersionContentUnrevoked(env, appId, number);
-  // Imported here, not at the top: releases reach back into this module.
-  const { readBackRelease } = await import("./versions/releases.ts");
-  const { applyVersionSchema, unfinishedPublish } =
-    await import("./versions/schema.ts");
-  const { boundFunctionsServedSql, requireBoundFunctionsServed } =
-    await import("./function-bindings.ts");
-  const {
-    bindableSql,
-    bindingChangeStatements,
-    tellBindingChanged,
-    versionBindingChanges,
-  } = await import("./workflow-bindings.ts");
-  const release = await readBackRelease(env, appId, number);
-  const previous = found.currentVersion;
-  // No workflow bound to one of the App's functions loses it, or finds it
-  // changed so its calls no longer fit (function-bindings.ts).
-  const functionIds = await releaseFunctionsOf(env, release);
-  const served = await requireBoundFunctionsServed(
-    env,
-    appId,
-    previous,
-    release,
-    functionIds
-  );
-  // What the version binds of its workflows, as its release sealed it,
-  // checked now and bound in the same batch (workflow-bindings.ts).
-  const bindingsOf = async () =>
-    await versionBindingChanges(env, await actingNow(env, by), found, release);
-  // Last before the batch, after every gate above, so no refused gate
-  // leaves the store changed: the version's schema applied to its store,
-  // its migrations with it, all or nothing (apps/versions/schema.ts). The store
-  // and D1 share no transaction: the store's state is read first, D1's current
-  // version after it (still `previous`, or `draft.conflict`), and the store
-  // takes the schema only over the state read, so of two publishes at once
-  // one goes on, whatever their hashes and however long a migration ran;
-  // the batch is retried here if it fails, and a version found current
-  // after all is answered as such. A batch that doesn't make it current
-  // puts the current version's schema back, or clears a first publish's,
-  // or, where it can't, says so (`unfinishedPublish`).
-  const applied = await applyVersionSchema(env, by, release, previous, {
-    // Whether they still build the App is asked here alone: once the store
-    // has changed, the batch below holds it, so a source of the App's that
-    // can't be read just then leaves no publish unfinished.
-    admit: async () => {
-      await editableApp(env, await actingNow(env, by), appId);
-      await bindingsOf();
-    },
-  });
-  // Again, as roles may have changed while its schema applied.
-  let rebinding: Awaited<ReturnType<typeof bindingsOf>>;
-  try {
-    rebinding = await bindingsOf();
-  } catch (error) {
-    if (applied !== null) {
-      await unfinishedPublish(env, by, appId, number, applied.appliedAt);
-    }
-    throw error;
-  }
-  // Its label, taken only by the batch below that makes it live.
-  const label = await nextLabel(env, { kind: "app", id: appId }, new Date());
-  const event = createAuditEvent(
-    subjectEntry(
-      by,
-      "version.published",
-      { kind: "app", id: appId },
-      {
-        version: number,
-        label,
-        previous,
-        // What its schema did to the store, counted; each change by name is
-        // the store's own entry (data-stores/host.ts, `app.data.*`).
-        ...(applied === null
-          ? {}
-          : {
-              schemaHash: applied.schemaHash,
-              schemaChanged: applied.changed,
-              tablesRenamed: applied.changes.renamedTables.length,
-              fieldsRenamed: applied.changes.renamedFields.length,
-              tablesMigrated: applied.changes.migratedTables.length,
-              tablesKept: applied.changes.keptTables.length,
-              fieldsKept: applied.changes.keptFields.length,
-              fieldsFilled: applied.changes.filledFields.length,
-              recordsRewritten: applied.records,
-            }),
-      }
-    ),
-    "core"
-  );
-  const db = drizzle(env.DB);
-  // Only over the current version read above, so the event's `previous`
-  // is the version this replaced. The event is stored only if this batch
-  // made it current, and what follows it only then.
-  const batch = async () =>
-    await retriedBatch(
-      async () =>
-        await auditedBatch(env, db, [
-          db
-            .update(apps)
-            .set({ currentVersion: number })
-            .where(
-              and(
-                eq(apps.id, appId),
-                sql`${apps.currentVersion} IS ${previous}`,
-                // Archived since `editableApp` let it in: read-only now,
-                // and only by one who still builds it.
-                stillEditableSql(env, appId, by),
-                runnableReleaseSql(appId, number),
-                // What a release revoked since its build held, too.
-                contentUnrevokedSql(appId, number),
-                publishedSql(appId, number),
-                // Never live before: the label taken below is its own.
-                sql`(SELECT ${appVersions.label} FROM ${appVersions} WHERE ${appVersions.appId} = ${appId} AND ${appVersions.version} = ${number}) IS NULL`,
-                // A workflow granted a function since it was checked.
-                boundFunctionsServedSql(appId, served),
-                // A workflow it binds deleted, or made live at another
-                // version, since it was checked.
-                bindableSql(appId, rebinding)
-              )
-            )
-            .returning(),
-          outboxedEventWhere(db, event, sql`changes() > 0`),
-          db
-            .update(appVersions)
-            .set({ label })
-            .where(
-              and(
-                eq(appVersions.appId, appId),
-                eq(appVersions.version, number),
-                isNull(appVersions.label),
-                storedEvent(event.id)
-              )
-            ),
-          ...(made === null
-            ? []
-            : [
-                madeLiveStatement(env, "app", appId, {
-                  version: number,
-                  made,
-                  live: storedEvent(event.id),
-                }),
-              ]),
-          // Its workflows bound with it, or not at all.
-          ...bindingChangeStatements(
-            env,
-            by,
-            { app: appId, appVersion: number, switchId: event.id },
-            rebinding,
-            storedEvent(event.id)
-          ),
-          // Its webhooks told of the version, with the change or not at all.
-          ...queuedWebhookDeliveries(
-            db,
-            {
-              app: appId,
-              event: "changed",
-              dedupe: `changed:${event.id}`,
-              version: number,
-            },
-            storedEvent(event.id)
-          ),
-          ...firstLive(db, { app: appId, version: number, previous }, event.id),
-        ])
-    );
-  const [[changed]] = await batch().catch(async (error: unknown) => {
-    if (applied !== null) {
-      await unfinishedPublish(env, by, appId, number, applied.appliedAt);
-    }
-    throw error;
-  });
-  if (!changed) {
-    // Only this call's batch stores its event, and only if it made the
-    // version current: an earlier try committed and its answer was lost
-    // when its event is found, or, once the outbox drained it, the
-    // version is current with this publish's revision (`landedLive`), as
-    // a workflow's is. Read as it is now, archived since or not. The
-    // version current by someone else's hand (or over changed triggers)
-    // is a conflict, even if it is this version.
-    if (
-      await landedLive(env, "app", appId, {
-        version: number,
-        made,
-        eventId: event.id,
-      })
-    ) {
-      // The try whose answer was lost may have told no page either.
-      if (rebound(rebinding)) {
-        waitUntil(tellBindingChanged(env, appId));
-      }
-      waitUntil(versionMadeCurrent(env, appId));
-      const [current, recorded] = await Promise.all([
-        findApp(env, appId),
-        db
-          .select({ label: appVersions.label })
-          .from(appVersions)
-          .where(
-            and(eq(appVersions.appId, appId), eq(appVersions.version, number))
-          )
-          .get(),
-      ]);
-      // Carry this version's own label even if a newer version went live
-      // before the outbox drained.
-      return { ...current, liveLabel: recorded?.label ?? label };
-    }
-    if (applied !== null) {
-      await unfinishedPublish(env, by, appId, number, applied.appliedAt);
-    }
-    // Archived, or their role taken away, since it was read.
-    await editableApp(env, await actingNow(env, by), appId);
-    // Revoked or deleted since it was checked: refused as such, its own
-    // release or another holding the same.
-    await requireRunnableRelease(env, appId, number);
-    await requireVersionContentUnrevoked(env, appId, number);
-    // Unpublished since it was checked: its release deleted by the sweep.
-    if (!(await isPublished(env, appId, number))) {
-      throw versionErrors.create("version.unpublished");
-    }
-    // A workflow bound since to a function it doesn't serve: named.
-    await requireBoundFunctionsServed(
-      env,
-      appId,
-      previous,
-      release,
-      functionIds
-    );
-    // A workflow it binds deleted, or no longer the person's to bind.
-    await bindingsOf();
-    // What is left is a conflict: the base moved.
-    throw draftErrors.create("draft.conflict");
-  }
-  if (rebound(rebinding)) {
-    waitUntil(tellBindingChanged(env, appId));
-  }
-  // The pages open on the App hear of it (spec 11.5): their pages show
-  // a new version ready, and switch to it (apps/pages/rpc.ts, `watchVersion`).
-  waitUntil(versionMadeCurrent(env, appId));
-  // Its label, taken in the same batch, after this row was returned.
-  return toApp({ ...changed, liveLabel: label });
 };
 
 /**

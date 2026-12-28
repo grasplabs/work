@@ -4,7 +4,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { prose } from "../home/home-mail-styles.ts";
+import { prose } from "../home/tray-styles.ts";
 
 // Words of any length, read in full or by their first lines: a long mail
 // never pushes what is to be done with it off the page.

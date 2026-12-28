@@ -8,9 +8,9 @@ import type {
   WorkflowSummary,
 } from "@grasp-os/shared/workflows";
 
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
+import { nullIfRefused } from "../core/load-from-core.tsx";
 import { listedOrNone, readPeople } from "../directory.ts";
-import { nullIfRefused } from "../load-from-core.tsx";
 
 // Lists core refuses to the user role while sharing Apps is switched off:
 // such a person has no App to list, so a refusal reads as none, not as

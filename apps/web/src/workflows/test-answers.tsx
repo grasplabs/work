@@ -19,8 +19,8 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ComponentType, ReactNode } from "react";
 
+import { fieldLabel } from "../components/json-fields.tsx";
 import { formatList } from "../format.ts";
-import { fieldLabel } from "../inbox/json-fields.tsx";
 import type { PeopleAndTeams } from "../people/people-teams-picker.tsx";
 import { kindIconOf, Mark, toneOf } from "./canvas/step-mark.tsx";
 import { stepName } from "./canvas/step-words.ts";

@@ -5,8 +5,8 @@ import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
+import { fieldLabel } from "../components/json-fields.tsx";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
-import { fieldLabel } from "../inbox/json-fields.tsx";
 import { FactRow, GroupLine, SettingsGroup } from "../settings/section.tsx";
 import { asksOf } from "./trigger-inputs.ts";
 import type { Ask } from "./trigger-inputs.ts";

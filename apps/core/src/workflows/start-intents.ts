@@ -20,7 +20,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { mayDispatchForMember } from "../apps/access.ts";
-import type { WorkflowStarts } from "../apps/functions/host.ts";
+import type { WorkflowStarts } from "../apps/functions/invocation.ts";
 import { appStartFiles } from "../apps/functions/start-files.ts";
 import { loadRelease } from "../apps/versions/releases.ts";
 import { startAppBinding } from "../apps/workflow-bindings.ts";

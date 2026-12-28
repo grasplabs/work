@@ -13,13 +13,13 @@ import type {
 import {
   checkEvidencePath,
   releaseFormatVersion,
-  releaseManifestSchema,
+  appVersionManifestSchema,
   versionErrors,
 } from "@grasp-os/shared/app-releases";
 import type {
   DataStoreBinding,
   ReleaseArtifact,
-  ReleaseManifest,
+  AppVersionManifest,
 } from "@grasp-os/shared/app-releases";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -40,7 +40,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { appReleaseStores, sdkReleaseManifests } from "../../db/core/schema.ts";
+import { appReleaseStores, releaseManifests } from "../../db/core/schema.ts";
 import { keepRecent, readRecent } from "../../platform/keep-recent.ts";
 import type { PublishedPages, SealedPages } from "../pages/frame.ts";
 import { pageArtifact } from "./builds.ts";
@@ -76,7 +76,7 @@ import type { PackageReader, ServerPackage } from "./server-packages.ts";
 //   and only a load that verified every byte keeps its release
 //   (`verified`); a failure keeps nothing (`loadRelease`).
 // - A release vouches for itself: its trust is never the manifest's;
-//   revocation is the host's record (`sdk_release_manifests`).
+//   revocation is the host's record (`release_manifests`).
 // - A release's packages held whole: a load keeps none of their text
 //   (`verified`): its server code's are read and checked before a call,
 //   where the core isolate doesn't hold them already (server-packages.ts),
@@ -85,7 +85,7 @@ import type { PackageReader, ServerPackage } from "./server-packages.ts";
 
 /** A release as the host runs it: verified, every hash checked. */
 export interface Release {
-  readonly manifest: ReleaseManifest;
+  readonly manifest: AppVersionManifest;
   readonly manifestHash: string;
   /** The App's registration, read as the host reads it. */
   readonly app: AppManifest;
@@ -166,7 +166,7 @@ type ArtifactReader = (
 /** The live generation of each of `manifest`'s artifacts that has one, by its SHA-256: one read of D1 for all of them. */
 const artifactGenerations = async (
   env: Env,
-  manifest: ReleaseManifest
+  manifest: AppVersionManifest
 ): Promise<Map<string, string>> =>
   await generationsOf(
     env,
@@ -203,7 +203,7 @@ const artifactsAt =
  */
 const storedArtifacts = async (
   env: Env,
-  manifest: ReleaseManifest
+  manifest: AppVersionManifest
 ): Promise<ArtifactReader> =>
   artifactsAt(env, await artifactGenerations(env, manifest));
 
@@ -214,7 +214,7 @@ const storedArtifacts = async (
  */
 const storedDigests = async (
   env: Env,
-  manifest: ReleaseManifest
+  manifest: AppVersionManifest
 ): Promise<(sha256: string, bytes: number) => Promise<string>> => {
   const generations = await artifactGenerations(env, manifest);
   return async (sha256, bytes) => {
@@ -236,7 +236,7 @@ const storedDigests = async (
  */
 export const storedPackages = (
   env: Env,
-  manifest: ReleaseManifest
+  manifest: AppVersionManifest
 ): PackageReader => {
   const reader = lazyPromise(async () => await storedArtifacts(env, manifest));
   return async (sha256, bytes) => await (await reader())(sha256, bytes);
@@ -271,7 +271,7 @@ export const packageArtifactPath = (
  * pages' or the tests' where its server code has none).
  */
 export const packagesOfManifest = (
-  manifest: ReleaseManifest
+  manifest: AppVersionManifest
 ): Pick<Release, "packages" | "packageGraph" | "testPackages"> => {
   const packages: ServerPackage[] = [];
   const testPackages: ServerPackage[] = [];
@@ -320,7 +320,7 @@ const releaseArtifactReadMs = 100;
  * How long a load of `manifest` may take before it is taken for
  * abandoned, or less where tests set `RELEASE_READ_MS`.
  */
-const releaseReadMs = (env: Env, manifest: ReleaseManifest): number => {
+const releaseReadMs = (env: Env, manifest: AppVersionManifest): number => {
   const bound =
     releaseReadBaseMs + manifest.artifacts.length * releaseArtifactReadMs;
   const set = Number(env.RELEASE_READ_MS);
@@ -458,7 +458,7 @@ type SealedTests = z.infer<typeof sealedTestsSchema>;
 /** A manifest's whole release, every artifact read back and checked. */
 const verifiedRelease = async (
   read: ArtifactReader,
-  manifest: ReleaseManifest,
+  manifest: AppVersionManifest,
   /**
    * Whether the sealed pages and tests are read too. A load to run the
    * App's code leaves them: they are read, and checked against their
@@ -566,7 +566,7 @@ const verifiedRelease = async (
 const manifestOf = (
   text: string,
   key: { app: AppId; version: number }
-): ReleaseManifest => {
+): AppVersionManifest => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -582,9 +582,9 @@ const manifestOf = (
   if (typeof format === "number" && format !== releaseFormatVersion) {
     throw versionErrors.create("version.outdated");
   }
-  let manifest: ReleaseManifest;
+  let manifest: AppVersionManifest;
   try {
-    manifest = releaseManifestSchema.parse(parsed);
+    manifest = appVersionManifestSchema.parse(parsed);
   } catch {
     throw versionErrors.create("version.manifest_corrupt");
   }
@@ -601,7 +601,7 @@ const manifestOf = (
 
 /** Whether the host's record of the store binding is the manifest's. */
 const bindingAgrees = (
-  manifest: ReleaseManifest,
+  manifest: AppVersionManifest,
   binding: { storeId: string; schemaHash: string } | undefined
 ): boolean => {
   const [store] = manifest.dataStoreBindings;
@@ -635,15 +635,15 @@ export const manifestReads = (
   [
     db
       .select({
-        manifest: sdkReleaseManifests.manifest,
-        hash: sdkReleaseManifests.manifestHash,
-        revocation: releaseRevocationSql(sql`${sdkReleaseManifests}`),
+        manifest: releaseManifests.manifest,
+        hash: releaseManifests.manifestHash,
+        revocation: releaseRevocationSql(sql`${releaseManifests}`),
       })
-      .from(sdkReleaseManifests)
+      .from(releaseManifests)
       .where(
         and(
-          eq(sdkReleaseManifests.appId, app),
-          eq(sdkReleaseManifests.version, version)
+          eq(releaseManifests.appId, app),
+          eq(releaseManifests.version, version)
         )
       )
       .limit(1),
@@ -684,7 +684,7 @@ const manifestFrom = async (
   key: { app: AppId; version: number },
   [rows, [binding]]: ManifestRows,
   pinned?: string
-): Promise<{ manifest: ReleaseManifest; hash: string }> => {
+): Promise<{ manifest: AppVersionManifest; hash: string }> => {
   const { app, version } = key;
   const [row] = rows;
   if (row === undefined) {
@@ -1115,7 +1115,7 @@ export const heldManifest = async (
 
 /**
  * What running `version`'s migrations on their fixtures found as it was
- * sealed (`ReleaseManifest.migrationEvidence`); undefined while it isn't
+ * sealed (`AppVersionManifest.migrationEvidence`); undefined while it isn't
  * sealed. Read from its manifest alone, checked against its hash: its
  * artifacts aren't loaded, so asking leaves no verified release cached
  * for its first run to take (`loadRelease` checks every byte then).
@@ -1124,7 +1124,7 @@ export const sealedEvidence = async (
   env: Env,
   app: AppId,
   version: number
-): Promise<ReleaseManifest["migrationEvidence"] | undefined> => {
+): Promise<AppVersionManifest["migrationEvidence"] | undefined> => {
   const rows = await sealedRowsOf(env, app, version);
   if (rows === undefined) {
     return undefined;

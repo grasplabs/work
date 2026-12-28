@@ -13,8 +13,8 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { withSessionOn } from "../test-core.ts";
-import { untilShown } from "../test-dom.ts";
+import { withSessionOn } from "../testing/test-core.ts";
+import { untilShown } from "../testing/test-dom.ts";
 import { RemovedActions } from "./erasures.tsx";
 
 // Settings › Members, someone erased: their old address let in again, and

@@ -1,4 +1,4 @@
-import { reportError } from "./error-reports.ts";
+import { reportError } from "./errors/error-reports.ts";
 
 /**
  * Tells each of `listeners` that what they show changed: one that throws

@@ -17,9 +17,9 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { useOpensChat } from "../chat/chat-soul.ts";
+import { useCore } from "../core/use-core.ts";
 import { useRail } from "../frame/use-rail.tsx";
 import { SoulFigure } from "../souls/soul-figure.tsx";
-import { useCore } from "../use-core.ts";
 import { GetSoul } from "./get-soul.tsx";
 import { look } from "./look-styles.ts";
 import { pressed, QuietSection } from "./quiet-rows.tsx";

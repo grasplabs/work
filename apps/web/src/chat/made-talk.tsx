@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { soulTint, tintOf } from "./chat-soul.ts";
-import { Speaker, speakerRoom } from "./speaker.tsx";
+import { Speaker, speakerRoom } from "./thread/speaker.tsx";
 
 // What was said while a Soul was made (teammates/creator.tsx): Stephen asks,
 // the person answers, and in the end the Soul speaks for itself, in a chat of its own.

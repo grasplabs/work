@@ -5,9 +5,10 @@ import { Switch } from "@grasp-os/ui/components/switch";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
+import { loadFromCore } from "../core/load-from-core.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
+import { useSavedSwitch } from "../hooks/use-saved-switch.ts";
 import { BillingCard } from "../settings/billing-card.tsx";
 import type { SaveBilling } from "../settings/billing-card.tsx";
 import { ReadOnlyRow } from "../settings/read-only-row.tsx";
@@ -18,7 +19,6 @@ import {
   SettingsGroup,
 } from "../settings/section.tsx";
 import { useAgentChange } from "../settings/use-agent-change.ts";
-import { useSavedSwitch } from "../use-saved-switch.ts";
 
 // Settings → Billing, for admins: the billing details as a card at its
 // head (settings/billing-card.tsx), their form in a dialog from its one

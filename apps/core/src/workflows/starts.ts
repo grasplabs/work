@@ -66,7 +66,8 @@ import { isPaused } from "./pause.ts";
 import { triggeredAccountClaimed } from "./quotas.ts";
 import type { LineagePlace } from "./quotas.ts";
 import { frozenBindingsOf } from "./resource-authority.ts";
-import { runAdmitted, startResourceRun } from "./resource-runs.ts";
+import { runAdmitted } from "./resource-run-rows.ts";
+import { startResourceRun } from "./resource-run-starts.ts";
 import { requireWorkflowRole } from "./resources.ts";
 import { workflowRoleSql } from "./roles.ts";
 import { tellQueryFollowers } from "./run-changes.ts";
@@ -310,7 +311,7 @@ export interface StartAuthorization {
   actor: AuditActor;
   /**
    * For a run an event's trigger starts, where it sits in that event's
-   * run's lineage, pinned with its row (resource-runs.ts,
+   * run's lineage, pinned with its row (resource-run-rows.ts,
    * `RunAdmission.lineage`).
    */
   lineage?: { rootRunId: string; depth: number };
@@ -478,7 +479,7 @@ const appGrantHoldsSql = (
 ): SQL => sql`(${appRoleSql(env, person, app)}
   AND EXISTS (SELECT 1 FROM app_versions AS code
     WHERE code.app_id = ${app} AND code.version = ${appVersion})
-  AND NOT EXISTS (SELECT 1 FROM sdk_release_manifests AS sealed
+  AND NOT EXISTS (SELECT 1 FROM release_manifests AS sealed
     WHERE sealed.app_id = ${app} AND sealed.version = ${appVersion}
       AND ${releaseRevocationSql(sql.raw("sealed"))} IS NOT NULL)
   AND ${grantSql(
@@ -1652,7 +1653,7 @@ export const admitWorkflowStart = async (
       // Its workflow's account in the lineage a trigger started it in.
       ...account.claim,
       // Its run, pinned to the version's build, with the receipt or not at
-      // all (resource-runs.ts): the engine is sent it once this commits.
+      // all (resource-run-rows.ts): the engine is sent it once this commits.
       runAdmitted(db, {
         receipt: id,
         workflowId: authorization.workflowId,
@@ -1757,6 +1758,6 @@ export const startWorkflow = async (
     }
   }
   // Its run, sent to the engine while it is still starting: a start sent
-  // again finishes one core stopped in the middle of (resource-runs.ts).
+  // again finishes one core stopped in the middle of (resource-run-starts.ts).
   return { ...start, runId: await startResourceRun(env, start.id) };
 };

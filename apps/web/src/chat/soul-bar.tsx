@@ -25,23 +25,23 @@ import { Link, useMatch } from "@tanstack/react-router";
 import { lazy, Suspense, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { PagePanel, PagePanelClose } from "../frame/page-panel.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
+import { useAdmin } from "../hooks/use-admin.ts";
 import { PillHead } from "../souls/pill-head.tsx";
 import { SoulHead } from "../souls/soul-head.tsx";
 import { useRequestStands, useStands } from "../teammates/draft-words.ts";
 import { Routines, useRoutines } from "../teammates/routines.tsx";
 import { useDoes } from "../teammates/soul-does.ts";
 import { useReadAgain, writingPace } from "../teammates/sync.ts";
-import { useAdmin } from "../use-admin.ts";
-import { useCore } from "../use-core.ts";
 import { ChatBar, chatPill } from "./chat-bar.tsx";
 import { ChatMoreMenu, SoulMoreMenu } from "./chat-more.tsx";
 import { canBeAsked, useChatWith } from "./chat-soul.ts";
 import { ConnectionMark } from "./connection-mark.tsx";
-import type { SourceName } from "./sources.tsx";
 import { BackToSouls } from "./stephen-bar.tsx";
+import type { SourceName } from "./thread/sources.tsx";
 
 // The bar over a chat with a Soul: the way back to all Souls, and in the
 // middle its head and its name on one pill. Behind that, beside the chat, what

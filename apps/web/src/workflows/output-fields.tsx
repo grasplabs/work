@@ -13,9 +13,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ComponentProps, KeyboardEvent } from "react";
 
-import { useFocusLanding } from "../focus-landing.ts";
 import { humanized } from "./canvas/step-words.ts";
 import { AddButton, RemoveButton } from "./field-parts.tsx";
+import { useFocusLanding } from "./focus-landing.ts";
 import { useValueKindWords } from "./insert-data.tsx";
 import { keyFor } from "./readable-data.ts";
 

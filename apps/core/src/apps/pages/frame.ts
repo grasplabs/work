@@ -7,12 +7,10 @@ import {
 } from "@grasp-os/compiler";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import {
-  fromBase64Url,
   fromHex,
   sha256Hex,
   sha256HexOfBytes,
   toBase64,
-  toBase64Url,
 } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
@@ -55,7 +53,7 @@ import {
   packageFileKey,
   packageFilesVouchMs,
 } from "../../packages/files.ts";
-import { derivedHmacKey } from "../../platform/derived-keys.ts";
+import { macHolds, macOf } from "../../platform/derived-keys.ts";
 import { appPreview } from "../../platform/durable-objects.ts";
 import { allInOrder } from "../../platform/in-order.ts";
 import { heldMark, isHeld } from "../versions/build-cache.ts";
@@ -519,52 +517,20 @@ const signMac = async (
   env: Env,
   purpose: string,
   subject: Json
-): Promise<string> => {
-  const key = await derivedHmacKey(env, purpose, ["sign", "verify"]);
-  return toBase64Url(
-    new Uint8Array(
-      await crypto.subtle.sign(
-        "HMAC",
-        key,
-        encoder.encode(canonicalJson(subject))
-      )
-    )
-  );
-};
+): Promise<string> => await macOf(env, purpose, canonicalJson(subject));
 
 /**
  * Whether `mac` is core's under `purpose` over `subject`, spelled as
- * `signMac` spells it. The last of a MAC's 43 characters carries 2 bits
- * no byte holds, so 4 spellings decode to the same 32 bytes; only the one
- * `signMac` writes passes, so a file has one name, the one its import map
- * and integrity table name.
+ * `signMac` spells it (`macHolds`), so a file has one name, the one its
+ * import map and integrity table name.
  */
 const isValidMac = async (
   env: Env,
   purpose: string,
   subject: Json,
   mac: string | undefined
-): Promise<boolean> => {
-  if (mac?.length !== 43) {
-    return false;
-  }
-  let bytes: Uint8Array<ArrayBuffer>;
-  try {
-    bytes = fromBase64Url(mac);
-  } catch {
-    return false;
-  }
-  if (bytes.length !== 32 || toBase64Url(bytes) !== mac) {
-    return false;
-  }
-  const key = await derivedHmacKey(env, purpose, ["sign", "verify"]);
-  return await crypto.subtle.verify(
-    "HMAC",
-    key,
-    bytes,
-    encoder.encode(canonicalJson(subject))
-  );
-};
+): Promise<boolean> =>
+  await macHolds(env, purpose, canonicalJson(subject), mac);
 
 /** Whose a frame's file is: an App's, at its draft's address or its published one. */
 interface ModuleOwner {
@@ -2212,7 +2178,7 @@ const packageFileResponse = async (
  * `/_app/<scope>/<sha256>.<generation>.<address>.<mac>.js`: one of a
  * published build's App modules, as its frame's import map points the
  * module's address at it (`releasedModuleName`): its SHA-256, the
- * generation of the release's artifact holding it (`sdk_artifacts`, 32
+ * generation of the release's artifact holding it (`sealed_artifacts`, 32
  * hex digits), its address, and core's MAC over those, the App and the
  * scope. Never a package file's name (`packageFilePath`), whose second
  * part is a graph's 64.
@@ -3040,7 +3006,7 @@ export const pageFrameResponse = async (
 export interface PublishedPages {
   /** The build's artifact, which its frame's scope is. */
   artifact: string;
-  /** The addresses of the pages in this release (`ReleaseManifest.pages`). */
+  /** The addresses of the pages in this release (`AppVersionManifest.pages`). */
   pages: readonly string[];
   /** Its sealed pages, read and checked against the release. */
   read: () => Promise<SealedPages>;

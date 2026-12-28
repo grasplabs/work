@@ -15,10 +15,10 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
-import { wait } from "../core.ts";
+import { wait } from "../core/core.ts";
+import { useCore } from "../core/use-core.ts";
 import { formatList } from "../format.ts";
 import { TopErrorBar } from "../frame/top-error.tsx";
-import { useCore } from "../use-core.ts";
 import { readingTiming, saidBy, wordsOf } from "../voice/timing.ts";
 import {
   prepare,

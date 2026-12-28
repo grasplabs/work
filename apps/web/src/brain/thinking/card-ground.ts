@@ -1,8 +1,8 @@
 import type { ThinkingGround } from "@grasp-os/shared/brain";
 import { useEffect, useState } from "react";
 
-import type { CoreConnection } from "../../core-connection.ts";
-import { useCore } from "../../use-core.ts";
+import type { CoreConnection } from "../../core/core-connection.ts";
+import { useCore } from "../../core/use-core.ts";
 
 // What an answer's thinking card draws its shape from, on a page that has
 // not read the brain (the chat page, the dock outside the brain): core's

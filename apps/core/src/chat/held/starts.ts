@@ -37,7 +37,7 @@ import {
   workflowStartReceipts,
 } from "../../db/core/schema.ts";
 import { chatSession } from "../../platform/durable-objects.ts";
-import { startResourceRun } from "../../workflows/resource-runs.ts";
+import { startResourceRun } from "../../workflows/resource-run-starts.ts";
 import { requireWorkflowRole } from "../../workflows/resources.ts";
 import {
   decideWorkflowStart,

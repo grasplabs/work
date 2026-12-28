@@ -2,7 +2,7 @@
 import type { InterviewApi } from "@grasp-os/shared/interview-links";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 import {
   closeVoice,
   farewell,

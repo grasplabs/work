@@ -424,9 +424,10 @@ export class App extends CoreObject {
 
   /**
    * Tells every connection that follows the App that another of its
-   * versions was made current (apps.ts, `activateVersion`): each tells the
-   * pages that follow its version (apps/pages/rpc.ts, `watchVersion`), which
-   * read it again as their person. Returns at once, with how many it told.
+   * versions was made current (apps/versions/activation.ts,
+   * `activateVersion`): each tells the pages that follow its version
+   * (apps/pages/rpc.ts, `watchVersion`), which read it again as their person.
+   * Returns at once, with how many it told.
    */
   versionChanged(): number {
     return tellAppFollowers(this.ctx, { versionChanged: true }, null);

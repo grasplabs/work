@@ -15,7 +15,8 @@ import { runPinned } from "./dispatcher.ts";
 import { pinOf } from "./engine.ts";
 import type { RunPin } from "./engine.ts";
 import { sharesReleased } from "./quotas.ts";
-import { projectResourceRun, settleResourceControls } from "./resource-runs.ts";
+import { settleResourceControls } from "./resource-run-controls.ts";
+import { projectResourceRun } from "./resource-runs.ts";
 import { acceptRunFollower, tellRunFollowers } from "./run-followers.ts";
 import type { StepError } from "./sealed-isolate.ts";
 import type { RunModelSends } from "./sealed-run.ts";
@@ -344,7 +345,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
   }
 
   /**
-   * Marks an independent workflow's run stopped (resource-runs.ts,
+   * Marks an independent workflow's run stopped (resource-run-stops.ts,
    * `stopResourceRun`) (`#markCancelled`): from then on no attempt of it
    * holds, and should its request not terminate
    * it, the object does on its next alarm, seconds on. Decided and marked
@@ -637,7 +638,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
       : projectCandidateRun(this.env, latest.instanceId, engine, failureCode));
     // A page's pause or resume of it settles from where the engine has
     // the run now, and which controls it took, read together here from
-    // its journal (resource-runs.ts).
+    // its journal (resource-run-controls.ts).
     if (type === "resource") {
       await settleResourceControls(
         this.env,

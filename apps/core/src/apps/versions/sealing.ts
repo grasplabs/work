@@ -31,13 +31,13 @@ import type {
 import {
   checkEvidencePath,
   releaseFormatVersion,
-  releaseManifestSchema,
+  appVersionManifestSchema,
   versionErrors,
 } from "@grasp-os/shared/app-releases";
 import type {
   DataStoreBinding,
   ReleaseArtifact,
-  ReleaseManifest,
+  AppVersionManifest,
 } from "@grasp-os/shared/app-releases";
 import { appErrors } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
@@ -63,8 +63,8 @@ import { appStoreFor, openStore } from "../../data-stores/data-stores.ts";
 import { liveStoreSql } from "../../data-stores/deletion.ts";
 import {
   appReleaseStores,
-  sdkReleaseManifests,
-  sdkResourceBindings,
+  releaseManifests,
+  resourceBindings,
 } from "../../db/core/schema.ts";
 import { isUniqueViolation, notNullFailed } from "../../db/d1.ts";
 import { forgetManifests } from "../../packages/build.ts";
@@ -256,7 +256,7 @@ interface InspectedRelease {
     readonly modules: Record<string, string>;
   };
   readonly schema: string;
-  readonly evidence: ReleaseManifest["migrationEvidence"];
+  readonly evidence: AppVersionManifest["migrationEvidence"];
   /** What the inspection answered, recorded in the check's evidence. */
   readonly inspection: string;
 }
@@ -578,7 +578,7 @@ interface PackagedRelease {
   readonly artifacts: readonly Artifact[];
   /** The files of its approved packages, which it names but holds none of. */
   readonly copies: readonly PackageCopy[];
-  readonly releaseManifest: ReleaseManifest;
+  readonly releaseManifest: AppVersionManifest;
   /** The manifest's canonical text, as stored. */
   readonly text: string;
   /** The SHA-256 of `text`. */
@@ -693,7 +693,7 @@ const packageRelease = async (
     ({ entry }) => entry.path === checkEvidencePath
   );
 
-  const releaseManifest: ReleaseManifest = releaseManifestSchema.parse({
+  const releaseManifest: AppVersionManifest = appVersionManifestSchema.parse({
     ...identity,
     artifacts: named,
     pages: pages === null ? [] : [...pages.pages],
@@ -834,11 +834,12 @@ export const sealDraftRelease = async (
  * Refuses sealing a version whose definition gives no ID to a query or
  * mutation its code exports (`exported`), as the seal's inspection built
  * it with the symbolic references (`inspectForSeal`), as a commit's build
- * does (apps/apps.ts `exportedPaths`): one committed while its build
- * didn't finish in time gave none (apps/apps.ts, `storedVersion`), and the
- * next commit does. So every query and mutation the compiler finds in a
- * sealed version (`export const name = query(…)` or `mutation(…)`) has
- * one; one exported another way gets none, and can't be granted.
+ * does (apps/versions/commit.ts `exportedPaths`): one committed while its
+ * build didn't finish in time gave none (apps/versions/commit.ts,
+ * `storedVersion`), and the next commit does. So every query and mutation the
+ * compiler finds in a sealed version (`export const name = query(…)` or
+ * `mutation(…)`) has one; one exported another way gets none, and can't be
+ * granted.
  */
 const requireFunctionIds = (
   definition: AppDefinition,
@@ -939,7 +940,7 @@ export const sealRelease = async (
     );
     await copyPackages(env, sealId, copies);
     await auditedBatch(env, db, [
-      db.insert(sdkReleaseManifests).values({
+      db.insert(releaseManifests).values({
         appId: app,
         version,
         // Every approved graph it bundles, its pages' and its tests' too:
@@ -979,7 +980,7 @@ export const sealRelease = async (
             }),
           ]),
       ...declared.map(({ alias, kind, contractId, fingerprint }) =>
-        db.insert(sdkResourceBindings).values({
+        db.insert(resourceBindings).values({
           resourceId: app,
           resourceVersion: version,
           alias,
@@ -1015,7 +1016,7 @@ export const sealRelease = async (
       // Being deleted (or gone), or replaced, as the batch ran.
       throw dataErrors.create("data.store_unavailable");
     }
-    if (notNullFailed(error, "sdk_release_manifests.manifest_hash")) {
+    if (notNullFailed(error, "release_manifests.manifest_hash")) {
       throw versionErrors.create("version.seal_busy");
     }
     if (!isUniqueViolation(error)) {

@@ -21,7 +21,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { tabOn } from "../test-core.ts";
+import { tabOn } from "../testing/test-core.ts";
 import { setVoiceOn } from "../voice/voice.ts";
 import { lookAgainMs, WaitingForGo } from "./waiting-for-go.tsx";
 

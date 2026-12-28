@@ -2,9 +2,9 @@ import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { Key, Mailbox } from "@grasp-os/shared/teammates";
 import { useState } from "react";
 
-import { readWithin } from "../core-connection.ts";
-import type { CoreConnection } from "../core-connection.ts";
-import { useCore } from "../use-core.ts";
+import { readWithin } from "../core/core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { useCore } from "../core/use-core.ts";
 import { useReadAgain } from "./sync.ts";
 
 /**

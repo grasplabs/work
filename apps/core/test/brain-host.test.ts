@@ -15,7 +15,7 @@ import { mockIdp } from "./idp.ts";
 import { signedInWithRole, uniqueWord } from "./sign-in.ts";
 import { joinTeam, leaveTeam, newTeam, teamAs } from "./teams.ts";
 
-// The new Brain's first path (GRA-1720): core adds a source with who may
+// The Brain's first path (GRA-1720): core adds a source with who may
 // read it and recalls it by words, as a member core resolves from its own
 // records, through the Brain's contract into its store. From the threat
 // model on the issue: the reader is core's, never the caller's; group
@@ -113,7 +113,7 @@ const fullWidth = (text: string): string =>
     String.fromCodePoint((character.codePointAt(0) ?? 0) + 0xfe_e0)
   );
 
-describe("the new Brain, inside core", { timeout: 60_000 }, () => {
+describe("the Brain, inside core", { timeout: 60_000 }, () => {
   it("finds a source added for one person by their recall and by nobody else's", async () => {
     const [owner, other, teammate] = await Promise.all([
       person(),

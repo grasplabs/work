@@ -11,7 +11,7 @@ import { Link } from "@tanstack/react-router";
 
 import { SoulHead } from "../souls/soul-head.tsx";
 import { isStillIn, useDoubts, useFactNotes } from "../teammates/fact-notes.ts";
-import { layout } from "./home-mail-styles.ts";
+import { layout } from "./tray-styles.ts";
 
 // A reply on Home that one of the person's own Souls wrote: who, over it,
 // and what to look at before it goes out, under it, in the words of the

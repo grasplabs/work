@@ -49,7 +49,7 @@ import { orphanedSnapshotsRemoved } from "./state-snapshots.ts";
 //   receipt's input and the parameter values it froze, once it was
 //   admitted that long ago and the run it admitted, if any, ended that
 //   long ago (the run reads them from the receipt until it ends:
-//   resource-runs.ts), with the receipts of that run's attempts (its
+//   resource-run-activation.ts), with the receipts of that run's attempts (its
 //   lineage's row stays), what its decisions asked and were answered, and
 //   connect's held actions; and the values of a parameter revision once
 //   another replaced it that long ago, or its workflow was deleted. The
@@ -155,7 +155,7 @@ interface DueStart {
   id: string;
   workflowId: string;
   createdAt: number;
-  /** Whether it admitted a run: its run has its ID (resource-runs.ts). */
+  /** Whether it admitted a run: its run has its ID (resource-run-rows.ts). */
   ran: boolean;
   /** The person it runs for: a run's sources are theirs alone. */
   principalId: string;
@@ -168,8 +168,8 @@ interface DueStart {
  * no table is read whole and nothing sorted. A receipt is due once it was
  * admitted before `before`, and its run, if it admitted one, ended
  * before it too: a run that hasn't ended loads its input and parameters
- * from its receipt on every activation (resource-runs.ts), and once it
- * ended its retention counts from its end.
+ * from its receipt on every activation (resource-run-activation.ts), and once
+ * it ended its retention counts from its end.
  */
 const dueStarts = async (
   db: DrizzleD1Database,
@@ -292,7 +292,7 @@ const startDetailsRemoved = async (
   if (heldOf.length > 0) {
     await env.CONNECT.dropForEndedRuns({ runs: heldOf });
   }
-  // And what the new Brain took in of their runs (brain/origins.ts):
+  // And what the Brain took in of their runs (brain/origins.ts):
   // erased before they are marked, so a sweep it fails for marks nothing
   // and the next erases them again. A hand-over still on its way for one
   // of them is refused from now on.
@@ -313,7 +313,7 @@ const startDetailsRemoved = async (
     "retention"
   );
   await auditedBatch(env, db, [
-    // A start's run has its receipt's ID (resource-runs.ts).
+    // A start's run has its receipt's ID (resource-run-rows.ts).
     ...attemptsPruned(db, due, now),
     // What mail-stamps.ts keeps of its mail: its stamps' claims first,
     // which name them, then its calls. A copy this late starts its runs

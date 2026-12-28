@@ -5,7 +5,6 @@ import { z } from "zod";
 
 import {
   appKind,
-  commitDraft,
   createApp,
   draftDefinition,
   nextVersion,
@@ -13,6 +12,7 @@ import {
 import { filesOf } from "../src/apps/drafts/drafts.ts";
 import { draftDataModel } from "../src/apps/drafts/review.ts";
 import { inspectAppCode } from "../src/apps/versions/builds.ts";
+import { commitDraft } from "../src/apps/versions/commit.ts";
 import { sealRelease } from "../src/apps/versions/sealing.ts";
 import { deleteStore, openStore } from "../src/data-stores/data-stores.ts";
 import {
@@ -326,7 +326,7 @@ JSON.stringify = (value, ...rest) => {
     const fixture = await appWith(notesFiles());
     // A deletion of the store in flight: its closing mark is set.
     await env.DB.prepare(
-      "UPDATE business_stores SET closing_at = ?, closing_owner = 'deleting' WHERE id = ?"
+      "UPDATE data_stores SET closing_at = ?, closing_owner = 'deleting' WHERE id = ?"
     )
       .bind(Date.now(), fixture.store)
       .run();
@@ -338,7 +338,7 @@ JSON.stringify = (value, ...rest) => {
       .all();
     // That deletion refused, and its mark cleared: the seal binds it.
     await env.DB.prepare(
-      "UPDATE business_stores SET closing_at = NULL, closing_owner = NULL WHERE id = ?"
+      "UPDATE data_stores SET closing_at = NULL, closing_owner = NULL WHERE id = ?"
     )
       .bind(fixture.store)
       .run();

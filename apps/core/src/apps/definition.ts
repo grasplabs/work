@@ -221,9 +221,9 @@ const exportedFunctionPaths = (app: Pick<AppManifest, "functions">): string[] =>
  * call of the App (workflows/app-calls.ts) and a publish's check of the
  * workflows bound to it (function-bindings.ts) resolve an ID through,
  * in the release sealed with that definition. A version's definition
- * names its code's (apps.ts, `storedVersion`); one committed while its
- * build was late, or a draft's, may still name one it no longer exports,
- * which serves nothing.
+ * names its code's (apps/versions/commit.ts, `storedVersion`); one committed
+ * while its build was late, or a draft's, may still name one it no longer
+ * exports, which serves nothing.
  */
 export const functionIdsOf = (
   definition: AppDefinition,
