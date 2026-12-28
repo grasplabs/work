@@ -1,3 +1,4 @@
+import { isAppNamed, isAppNamedIn } from "@grasp-os/shared/app-names";
 import { actorOf } from "@grasp-os/shared/audit";
 import { brainErrors } from "@grasp-os/shared/brain";
 import type { WorkflowVersionRecord } from "@grasp-os/shared/brain-records";
@@ -92,7 +93,8 @@ import { workflowFeedback } from "./feedback.ts";
 // names the members' teams, GRA-2055, so a rename splits nothing), and
 // the described one names a system the seen one is in: its text names the
 // system whole, or a system its proposal found in that text is the
-// catalog's (`namesWhole`, the same test as for what is connected). Then
+// catalog's (`isAppNamedIn` and `isAppNamed`, the same tests as for what
+// is connected: by a system's name or a product it reaches). Then
 // it is one opportunity, described and seen, with where the two differ by
 // system. A seen one matching none is an opportunity of its own, seen
 // only. Suggest exploring a workflow only for verified tools, no model asked.
@@ -245,21 +247,6 @@ const isShell = ({ drawing }: StandingDrawing): boolean =>
   drawing.volumes.length === 0 &&
   drawing.takes === null;
 
-/** A text's own characters, escaped for a pattern. */
-const escaped = (text: string): string =>
-  text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
-
-/**
- * Whether `text` names `name` as a whole: not inside a longer word or
- * number, case aside. A part of a word ("e", "ticket" in "tickets") is no
- * system the routine names.
- */
-const namesWhole = (text: string, name: string): boolean =>
-  new RegExp(
-    `(?<![\\p{L}\\p{N}])${escaped(name)}(?![\\p{L}\\p{N}])`,
-    "iu"
-  ).test(text);
-
 /** What the model answers, before it is held to what it was given. */
 const answerSchema = z.object({
   form: z.string(),
@@ -314,7 +301,9 @@ const heldOf = (
     ...new Set(
       (answer.systems ?? [])
         .map((system) => system.trim())
-        .filter((system) => system !== "" && namesWhole(text, system))
+        .filter(
+          (system) => system !== "" && isAppNamedIn({ name: system }, text)
+        )
     ),
   ];
   const personApproves = [
@@ -451,10 +440,6 @@ export const eraseOpportunitiesOn = async (
       ),
   ]);
 };
-
-/** What a catalog entry says it is: its name and, for a connector of the release, the products it reaches (`connectedSystemsOf`). */
-const saysOf = ({ name, products = [] }: CatalogEntry): string =>
-  [name, ...products].join("\n");
 
 /**
  * A published App or workflow with grants for the same actions is worth
@@ -601,15 +586,15 @@ const connectedSystemsOf = async (
     );
     return related ? "review" : "explore";
   };
-  return { active, fit, descriptions: entries.map(saysOf) };
+  return { active, fit, entries };
 };
 
-/** A system a seen routine is in: its catalog name, and what its entry says (`saysOf`); its connector's id when the catalog has none. */
+/** A system a seen routine is in: its catalog name and the products it reaches; its connector's id when the catalog has none. */
 interface SeenSystem {
   /** Its connector's id. */
   id: string;
   name: string;
-  says: string;
+  products: readonly string[];
 }
 
 /** The system a connector id is, as the catalog names it. */
@@ -619,8 +604,8 @@ const systemOf = (
 ): SeenSystem => {
   const entry = catalog.find(({ id }) => id === provider);
   return entry === undefined
-    ? { id: provider, name: provider, says: provider }
-    : { id: provider, name: entry.name, says: saysOf(entry) };
+    ? { id: provider, name: provider, products: [] }
+    : { id: provider, name: entry.name, products: entry.products ?? [] };
 };
 
 /**
@@ -666,8 +651,10 @@ const seenRoutineOf = (
 /**
  * How `described` and `seen` compare, by system, the one comparison
  * pairing and the page both read: a system seen is described when the
- * text names it whole (by its catalog name or its connector), or a system
- * the proposal found in the text is the catalog's. Those seen and not
+ * text names it whole (by its catalog name or a product it reaches, never
+ * by its connector's id: "microsoft" alone is not Microsoft 365), or a
+ * system the proposal found in the text is the catalog's, by the same
+ * names. Those seen and not
  * described; those described and not seen, null until a proposal says
  * which systems the text names (nothing else can tell Excel from a word);
  * and how many seen are described, which pairing ranks by.
@@ -682,9 +669,8 @@ const comparisonOf = (
 } => {
   const { text, told } = described;
   const isDescribed = (system: SeenSystem): boolean =>
-    namesWhole(text, system.name) ||
-    namesWhole(text, system.id) ||
-    (told ?? []).some((each) => namesWhole(system.says, each));
+    isAppNamedIn(system, text) ||
+    (told ?? []).some((each) => isAppNamed(system, each));
   const describedSystems = seen.systems.filter(isDescribed);
   return {
     shared: describedSystems.length,
@@ -699,7 +685,7 @@ const comparisonOf = (
       told === null
         ? null
         : told.filter(
-            (each) => !seen.systems.some(({ says }) => namesWhole(says, each))
+            (each) => !seen.systems.some((system) => isAppNamed(system, each))
           ),
   };
 };
@@ -824,15 +810,17 @@ const seenOnlyOf = (
 };
 
 /** Whether `system`, as a routine names it, is one the company connected (`connectedSystemsOf`). */
-const isConnected = (connected: readonly string[], system: string): boolean =>
-  connected.some((says) => namesWhole(says, system));
+const isConnected = (
+  connected: readonly CatalogEntry[],
+  system: string
+): boolean => connected.some((entry) => isAppNamed(entry, system));
 
 /** `drawing` as an opportunity, with its `proposal` when there is one. */
 const opportunityOf = (
   drawing: StandingDrawing,
   proposal: Proposal | null,
   appNames: ReadonlyMap<string, string>,
-  connected: readonly string[],
+  connected: readonly CatalogEntry[],
   doers: Readonly<Record<string, number>>,
   own: Readonly<Record<string, readonly OwnCount[]>>
 ): Omit<Opportunity, "dismissed"> => {
@@ -1047,7 +1035,7 @@ type ActedOn = Pick<
 const connectionsUnread: Awaited<ReturnType<typeof connectedSystemsOf>> = {
   active: new Set(),
   fit: () => null,
-  descriptions: [],
+  entries: [],
 };
 
 const systemsNeeded = (unmatched: readonly Seen[]) =>
@@ -1174,7 +1162,7 @@ const opportunitiesOf = async (env: Env, admin: Identity, mode: Mode) => {
         drawing,
         proposal,
         appNames,
-        connected?.descriptions ?? [],
+        connected?.entries ?? [],
         doers,
         own
       ),

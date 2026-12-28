@@ -13839,6 +13839,10 @@ msgstr "Hoe een team werkt"
 msgid "How do you do that today? Tell it as you would to a new colleague."
 msgstr "Hoe doe je dat nu? Vertel het zoals aan een nieuwe collega."
 
+#: src/connections/connector-prompts.ts
+msgid "How does our revenue this quarter compare with the same quarter last year?"
+msgstr "Hoe verhoudt onze omzet dit kwartaal zich tot hetzelfde kwartaal vorig jaar?"
+
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/profile-name.tsx
 msgid "How Grasp and your colleagues see you"
@@ -16167,6 +16171,10 @@ msgstr "Doelen, beoordelingen, feedback en afwezigheid opzoeken"
 #: src/connections/descriptions.ts
 msgid "Look up incidents, on-call schedules, and services"
 msgstr "Incidenten, wachtroosters en services opzoeken"
+
+#: src/connections/descriptions.ts
+msgid "Look up ledger balances, journal entries, and contacts"
+msgstr "Grootboeksaldi, journaalposten en relaties opzoeken"
 
 #: src/connections/descriptions.ts
 msgid "Look up market prices, indicators, and fundamentals"
@@ -26344,6 +26352,10 @@ msgid "Sum up how the pipeline moved this month: what was won, lost and moved fo
 msgstr "Vat samen hoe de pipeline deze maand bewoog: wat gewonnen, verloren en verder gekomen is"
 
 #: src/connections/connector-prompts.ts
+msgid "Sum up last month's journal entries, grouped by ledger account"
+msgstr "Vat de journaalposten van vorige maand samen, gegroepeerd per grootboekrekening"
+
+#: src/connections/connector-prompts.ts
 msgid "Sum up the answers to our latest survey, with the three strongest themes"
 msgstr "Vat de antwoorden op onze laatste enquête samen, met de drie sterkste thema's"
 
@@ -32873,6 +32885,10 @@ msgstr "Wat is verstuurd wordt niet meer bewaard."
 #: src/workflows/test-outcome.tsx
 msgid "What was simulated"
 msgstr "Wat er is gesimuleerd"
+
+#: src/connections/connector-prompts.ts
+msgid "What was the balance of each of our ledger accounts at the end of last month?"
+msgstr "Wat was het saldo van elk van onze grootboekrekeningen aan het eind van vorige maand?"
 
 #: src/workflows/insert-data.tsx
 msgid "What went wrong"
