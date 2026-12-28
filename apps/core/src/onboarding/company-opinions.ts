@@ -75,7 +75,7 @@ export const opinionBackersMin = minTeamShown;
 export const companyMayHaveOpinions = (tellers: number): boolean =>
   tellers >= opinionBackersMin + 2;
 
-/** A company opinion's source in the new Brain, by the onboarding's id for it (`opinion:<id>`). */
+/** A company opinion's source in the Brain, by the onboarding's id for it (`opinion:<id>`). */
 export const opinionSource = (
   id: string
 ): { producer: "opinion"; id: string } => ({ producer: "opinion", id });

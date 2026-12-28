@@ -7,9 +7,9 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import {
   dependencyRequests,
-  sdkArtifactRefs,
-  sdkArtifacts,
-  sdkReleaseManifests,
+  sealedArtifactRefs,
+  sealedArtifacts,
+  releaseManifests,
 } from "../../db/core/schema.ts";
 import { inForce } from "../../packages/approvals.ts";
 
@@ -46,7 +46,7 @@ const graphRevokedSql = (graph: SQL): SQL =>
       AND ${inArray(dependencyRequests.status, [...inForce])})`;
 
 /**
- * Why the release `row` names (a row of `sdk_release_manifests`, by its
+ * Why the release `row` names (a row of `release_manifests`, by its
  * table or alias) is out of force, as SQL: `version` once an admin
  * revoked it, `dependency` once a package graph it records is revoked,
  * NULL while it is in force. One sealed before graphs were recorded
@@ -72,13 +72,13 @@ export const releaseRevocationRead = (
 ) =>
   db
     .select({
-      revocation: releaseRevocationSql(sql`${sdkReleaseManifests}`),
+      revocation: releaseRevocationSql(sql`${releaseManifests}`),
     })
-    .from(sdkReleaseManifests)
+    .from(releaseManifests)
     .where(
       and(
-        eq(sdkReleaseManifests.appId, app),
-        eq(sdkReleaseManifests.version, version)
+        eq(releaseManifests.appId, app),
+        eq(releaseManifests.version, version)
       )
     )
     .limit(1);
@@ -121,7 +121,7 @@ export const requireInForce = async (
  * and the change.
  */
 export const releaseInForceSql = (app: string, version: number | SQL): SQL =>
-  sql`EXISTS (SELECT 1 FROM ${sdkReleaseManifests} AS in_force
+  sql`EXISTS (SELECT 1 FROM ${releaseManifests} AS in_force
     WHERE in_force.app_id = ${app} AND in_force.version = ${version}
       AND ${releaseRevocationSql(sql.raw("in_force"))} IS NULL)`;
 
@@ -159,10 +159,10 @@ const namesArtifact = (manifest: SQL, test: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM json_each(${manifest}, '$.artifacts') AS named
     WHERE ${test})`;
 
-/** That a release of App `app` in force holds artifact `sha256` (`sdk_artifact_refs`), and `also` of its row `sealed`, as SQL. */
+/** That a release of App `app` in force holds artifact `sha256` (`sealed_artifact_refs`), and `also` of its row `sealed`, as SQL. */
 const heldInForceSql = (app: string, sha256: string, also: SQL): SQL =>
-  sql`EXISTS (SELECT 1 FROM ${sdkArtifactRefs} AS held
-    JOIN ${sdkReleaseManifests} AS sealed
+  sql`EXISTS (SELECT 1 FROM ${sealedArtifactRefs} AS held
+    JOIN ${releaseManifests} AS sealed
       ON sealed.seal_id = held.seal AND sealed.app_id = ${app}
     WHERE held.sha256 = ${sha256}
       AND ${releaseRevocationSql(sql.raw("sealed"))} IS NULL
@@ -180,11 +180,11 @@ const pagesRevokedSql = (app: string, pages: string): SQL => {
     sql.raw("sealed.manifest"),
     sql`json_extract(named.value, '$.path') = ${pages}`
   );
-  return sql`(EXISTS (SELECT 1 FROM ${sdkReleaseManifests} AS sealed
+  return sql`(EXISTS (SELECT 1 FROM ${releaseManifests} AS sealed
       WHERE sealed.app_id = ${app}
         AND ${releaseRevocationSql(sql.raw("sealed"))} = 'dependency'
         AND ${manifestHasPages})
-    AND NOT EXISTS (SELECT 1 FROM ${sdkReleaseManifests} AS sealed
+    AND NOT EXISTS (SELECT 1 FROM ${releaseManifests} AS sealed
       WHERE sealed.app_id = ${app}
         AND ${releaseRevocationSql(sql.raw("sealed"))} IS NULL
         AND ${manifestHasPages}))`;
@@ -243,8 +243,8 @@ const fileHeldSql = (
  * (`bundlesRevoked`), or a published build's file once its page build is
  * (`pagesRevokedSql`); for a file a release keeps, `unheld` unless a release
  * of the App in force (`releaseRevocationSql`) holds it among its artifacts
- * (`sdk_artifact_refs`), `moved` when one does but the artifact is at another
- * generation now (`sdk_artifacts`: its releases' artifacts went, and a later
+ * (`sealed_artifact_refs`), `moved` when one does but the artifact is at another
+ * generation now (`sealed_artifacts`: its releases' artifacts went, and a later
  * release sealed it again); for a published build's asset, `unheld` unless
  * such a release seals the very page build it is asked for and keeps it at a
  * path of its type, as its manifest names them; else `served`. Decided by
@@ -264,7 +264,7 @@ export const fileStatusRead = (
       held: fileHeldSql(app, from).as("held"),
       current: (from.released === undefined
         ? sql<number>`1`
-        : sql<number>`EXISTS (SELECT 1 FROM ${sdkArtifacts} AS stored
+        : sql<number>`EXISTS (SELECT 1 FROM ${sealedArtifacts} AS stored
         WHERE stored.sha256 = ${from.released.sha256}
           AND stored.generation = ${from.released.generation})`
       ).as("current"),

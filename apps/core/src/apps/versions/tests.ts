@@ -52,14 +52,14 @@ import type { OpenStore } from "../../data-stores/data-stores.ts";
 import type { SchemaIds } from "../../data-stores/schema-changes.ts";
 import { appTestFixtures } from "../../db/core/schema.ts";
 import { Subscription } from "../../rpc/subscription.ts";
-import { sandbox } from "../../sandbox/sandbox.ts";
 import {
   refsOf,
   SandboxUnavailableError,
   sandboxWaitMs,
   sessionHost,
   storedOnHost,
-} from "../../sandbox/sandboxed.ts";
+} from "../../sandbox/host-client.ts";
+import { sandbox } from "../../sandbox/isolate-settings.ts";
 import {
   capability,
   noPlaceOf,
@@ -138,7 +138,7 @@ import type { TestTransaction } from "./test-transactions.ts";
 // - Tests read or change the App's data: each test runs on a store of its
 //   own, created empty for it with the release's schema and discarded
 //   after it. A fixture store is never in the store inventory, so
-//   nothing opens or binds it as a business store, and its object refuses
+//   nothing opens or binds it as a data store, and its object refuses
 //   to be discarded once it is listed (`DataStore.discardFixture`). Its
 //   principals are the fixture's (`fixture-<name>`), never a person of
 //   the organization, and no resource (connection, Knowledge, model) is
@@ -2252,7 +2252,7 @@ export const appTestFailures = async (
   };
   // In hand for each suite only as its isolate starts, in a slot of the
   // App's, and let go of once handed over (server-packages.ts); on-prem
-  // stored on the sandbox host and named in its call (sandbox/sandboxed.ts
+  // stored on the sandbox host and named in its call (sandbox/host-client.ts
   // `storedOnHost`).
   const loaded = packageFilesOf(release.readPackages, packages, app);
   const failures: string[] = [];

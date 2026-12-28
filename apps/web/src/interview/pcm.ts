@@ -1,6 +1,6 @@
 // Sound as live transcription takes it (prototype `lib/pcm.ts`): numbers
 // of 16 bits, 16,000 of them a second, low byte first. Pure, so it is
-// tested; a chat's dictation (chat/dictation-mic.ts) feeds it what the
+// tested; a chat's dictation (chat/composer/dictation-mic.ts) feeds it what the
 // microphone's tap gives.
 
 /** How many numbers a second live transcription listens at. */

@@ -57,7 +57,7 @@ import type { FrameBuild, FrameRun } from "./delivery.ts";
 //
 // Who a connection reads for, and how, is its `LiveReads`: a page's are
 // the person behind its session, the App's current release and its
-// business store (`pageReads`); an App test principal's are the
+// data store (`pageReads`); an App test principal's are the
 // fixture's, on the test's own store (apps/versions/tests.ts). Everything else
 // here (ordering, gathering, watching, the gate before each push, the
 // bounds and releasing) is the same for both: a test follows a query

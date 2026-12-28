@@ -21,10 +21,10 @@ import type { Swept } from "../../clock/cleanup.ts";
 import {
   appReleaseStores,
   apps,
-  sdkArtifactRefs,
-  sdkReleaseManifests,
-  sdkReleasePins,
-  sdkResourceBindings,
+  sealedArtifactRefs,
+  releaseManifests,
+  releasePins,
+  resourceBindings,
 } from "../../db/core/schema.ts";
 import { requireStillAdmin, stillAdminSql } from "../../organization/admin.ts";
 import { withdrawUnusedApprovals } from "../../packages/approvals.ts";
@@ -100,37 +100,37 @@ export type Admin = Identity & Pick<Acting, "actor">;
  */
 const retainedSql = (now: Date): SQL =>
   sql`(
-    ${sdkReleaseManifests.revokedAt} IS NOT NULL
-    OR EXISTS (SELECT 1 FROM apps WHERE apps.id = ${sdkReleaseManifests.appId}
-      AND apps.current_version = ${sdkReleaseManifests.version})
-    OR EXISTS (SELECT 1 FROM sdk_release_pins AS holds
-      WHERE holds.app_id = ${sdkReleaseManifests.appId}
-        AND holds.version = ${sdkReleaseManifests.version})
-    OR (NOT EXISTS (SELECT 1 FROM apps WHERE apps.id = ${sdkReleaseManifests.appId}
+    ${releaseManifests.revokedAt} IS NOT NULL
+    OR EXISTS (SELECT 1 FROM apps WHERE apps.id = ${releaseManifests.appId}
+      AND apps.current_version = ${releaseManifests.version})
+    OR EXISTS (SELECT 1 FROM release_pins AS holds
+      WHERE holds.app_id = ${releaseManifests.appId}
+        AND holds.version = ${releaseManifests.version})
+    OR (NOT EXISTS (SELECT 1 FROM apps WHERE apps.id = ${releaseManifests.appId}
         AND apps.removed_at IS NOT NULL)
       AND (EXISTS (SELECT 1 FROM binding_approvals AS approval
             WHERE approval.subject_type = 'app' AND approval.kind = 'connector'
               AND approval.status = 'active'
-              AND approval.subject_id = ${sdkReleaseManifests.appId}
-              AND approval.reviewed_version = ${sdkReleaseManifests.version})
-        OR ${sdkReleaseManifests.sealedAt} > ${now.getTime() - sealGraceMs}
-        OR (SELECT COUNT(*) FROM sdk_release_manifests AS newer
-          WHERE newer.app_id = ${sdkReleaseManifests.appId}
-            AND newer.version > ${sdkReleaseManifests.version}) < ${keptReleases}))
+              AND approval.subject_id = ${releaseManifests.appId}
+              AND approval.reviewed_version = ${releaseManifests.version})
+        OR ${releaseManifests.sealedAt} > ${now.getTime() - sealGraceMs}
+        OR (SELECT COUNT(*) FROM release_manifests AS newer
+          WHERE newer.app_id = ${releaseManifests.appId}
+            AND newer.version > ${releaseManifests.version}) < ${keptReleases}))
   )`;
 
 /** The row of release `key`. */
 const releaseWhere = (key: ReleaseKey): SQL | undefined =>
   and(
-    eq(sdkReleaseManifests.appId, key.app),
-    eq(sdkReleaseManifests.version, key.version)
+    eq(releaseManifests.appId, key.app),
+    eq(releaseManifests.version, key.version)
   );
 
 /** The manifest hash of release `key`, or `version.not_sealed`. */
 const manifestHashOf = async (env: Env, key: ReleaseKey): Promise<string> => {
   const [row] = await drizzle(env.DB)
-    .select({ hash: sdkReleaseManifests.manifestHash })
-    .from(sdkReleaseManifests)
+    .select({ hash: releaseManifests.manifestHash })
+    .from(releaseManifests)
     .where(releaseWhere(key));
   if (row === undefined) {
     throw versionErrors.create("version.not_sealed");
@@ -168,21 +168,21 @@ export const placeHold = async (
   const db = drizzle(env.DB);
   const [held] = await auditedBatch(env, db, [
     db
-      .insert(sdkReleasePins)
+      .insert(releasePins)
       .select(
         db
           .select({
-            appId: sdkReleaseManifests.appId,
-            version: sdkReleaseManifests.version,
+            appId: releaseManifests.appId,
+            version: releaseManifests.version,
             holderKind: sql<"hold">`'hold'`.as("holder_kind"),
             holderId: sql<string>`${hold}`.as("holder_id"),
             pinnedAt: sql<Date>`${Date.now()}`.as("pinned_at"),
           })
-          .from(sdkReleaseManifests)
+          .from(releaseManifests)
           .where(and(releaseWhere(key), stillAdminSql(env, by)))
       )
       .onConflictDoNothing()
-      .returning({ appId: sdkReleasePins.appId }),
+      .returning({ appId: releasePins.appId }),
     outboxedIfChanged(
       db,
       releaseEntry(by, "app.release.held", key, {
@@ -209,17 +209,17 @@ export const releaseHold = async (
   const db = drizzle(env.DB);
   const [released] = await auditedBatch(env, db, [
     db
-      .delete(sdkReleasePins)
+      .delete(releasePins)
       .where(
         and(
-          eq(sdkReleasePins.appId, key.app),
-          eq(sdkReleasePins.version, key.version),
-          eq(sdkReleasePins.holderKind, "hold"),
-          eq(sdkReleasePins.holderId, hold),
+          eq(releasePins.appId, key.app),
+          eq(releasePins.version, key.version),
+          eq(releasePins.holderKind, "hold"),
+          eq(releasePins.holderId, hold),
           stillAdminSql(env, by)
         )
       )
-      .returning({ appId: sdkReleasePins.appId }),
+      .returning({ appId: releasePins.appId }),
     outboxedIfChanged(
       db,
       releaseEntry(by, "app.release.hold_released", key, { hold })
@@ -259,16 +259,16 @@ export const revokeRelease = async (
       AND other.definition_hash IS this.definition_hash
     WHERE this.app_id = ${key.app} AND this.version = ${key.version}`;
   const unrevoked = and(
-    eq(sdkReleaseManifests.appId, key.app),
-    isNull(sdkReleaseManifests.revokedAt),
-    sql`${sdkReleaseManifests.version} IN (${alike})`
+    eq(releaseManifests.appId, key.app),
+    isNull(releaseManifests.revokedAt),
+    sql`${releaseManifests.version} IN (${alike})`
   );
   const [revoked, , kept] = await auditedBatch(env, db, [
     db
-      .update(sdkReleaseManifests)
+      .update(releaseManifests)
       .set({ revokedAt: at })
       .where(and(unrevoked, stillAdminSql(env, by)))
-      .returning({ version: sdkReleaseManifests.version }),
+      .returning({ version: releaseManifests.version }),
     // One event for them all, with how many versions it revoked.
     outboxedEventWithDetailWhere(
       db,
@@ -287,7 +287,7 @@ export const revokeRelease = async (
       db,
       eq(apps.id, key.app),
       null,
-      sql`EXISTS (SELECT 1 FROM sdk_release_manifests WHERE app_id = ${key.app}
+      sql`EXISTS (SELECT 1 FROM release_manifests WHERE app_id = ${key.app}
         AND revoked_at = ${at.getTime()})`
     ),
   ]);
@@ -312,17 +312,17 @@ const deleteRelease = async (
   const db = drizzle(env.DB);
   const row = await db
     .select({
-      sealId: sdkReleaseManifests.sealId,
-      manifestHash: sdkReleaseManifests.manifestHash,
+      sealId: releaseManifests.sealId,
+      manifestHash: releaseManifests.manifestHash,
     })
-    .from(sdkReleaseManifests)
+    .from(releaseManifests)
     .where(releaseWhere(key))
     .get();
   if (row === undefined) {
     return false;
   }
   /** That the release's manifest row is gone: deleted by this batch. */
-  const gone = sql`NOT EXISTS (SELECT 1 FROM sdk_release_manifests WHERE app_id = ${key.app} AND version = ${key.version})`;
+  const gone = sql`NOT EXISTS (SELECT 1 FROM release_manifests WHERE app_id = ${key.app} AND version = ${key.version})`;
   const event = createAuditEvent(
     {
       actor: { type: "system" },
@@ -334,27 +334,27 @@ const deleteRelease = async (
   );
   const [deleted, , dropped] = await auditedBatch(env, db, [
     db
-      .delete(sdkReleaseManifests)
+      .delete(releaseManifests)
       .where(
         and(
           releaseWhere(key),
-          eq(sdkReleaseManifests.manifestHash, row.manifestHash),
+          eq(releaseManifests.manifestHash, row.manifestHash),
           sql`NOT ${retainedSql(now)}`
         )
       )
-      .returning({ appId: sdkReleaseManifests.appId }),
+      .returning({ appId: releaseManifests.appId }),
     outboxedEventWhere(db, event, sql`changes() > 0`),
     db
-      .delete(sdkArtifactRefs)
-      .where(and(sql`${sdkArtifactRefs.seal} IS ${row.sealId}`, gone))
-      .returning({ sha256: sdkArtifactRefs.sha256 }),
-    db.delete(sdkResourceBindings).where(
+      .delete(sealedArtifactRefs)
+      .where(and(sql`${sealedArtifactRefs.seal} IS ${row.sealId}`, gone))
+      .returning({ sha256: sealedArtifactRefs.sha256 }),
+    db.delete(resourceBindings).where(
       and(
         // The release's own declared bindings: a workflow resource's
         // (workflows/versions.ts) are never an App release's, whose
         // resource is the App.
-        eq(sdkResourceBindings.resourceId, key.app),
-        eq(sdkResourceBindings.resourceVersion, key.version),
+        eq(resourceBindings.resourceId, key.app),
+        eq(resourceBindings.resourceVersion, key.version),
         gone
       )
     ),
@@ -390,10 +390,10 @@ const deleteRelease = async (
 export const sweepReleases = async (env: Env, now: Date): Promise<Swept> => {
   const due = await drizzle(env.DB)
     .select({
-      app: sdkReleaseManifests.appId,
-      version: sdkReleaseManifests.version,
+      app: releaseManifests.appId,
+      version: releaseManifests.version,
     })
-    .from(sdkReleaseManifests)
+    .from(releaseManifests)
     .where(sql`NOT ${retainedSql(now)}`)
     .limit(sweepBatch);
   let deletedCount = 0;

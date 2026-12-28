@@ -11,8 +11,8 @@ import {
   fileResourceSchema,
 } from "@grasp-os/shared/app-files";
 import type { UploadState } from "@grasp-os/shared/app-files";
-import { actorOf, auditEventSchema } from "@grasp-os/shared/audit";
-import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
+import { actorOf } from "@grasp-os/shared/audit";
+import type { AuditActor } from "@grasp-os/shared/audit";
 import { storeIdSchema, sha256Schema } from "@grasp-os/shared/ids";
 import type { StoreId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -49,6 +49,7 @@ import {
   fileWrites,
 } from "../db/data-store/schema.ts";
 import { recordFiles } from "./references.ts";
+import { keepStoreEvent } from "./store-events.ts";
 
 // An App's files, as its store keeps them (spec 9.6, 10.7.5): the record
 // of each upload in the store's own SQLite, next to the records that hold
@@ -370,13 +371,7 @@ export class FileHost {
     row: FileRow,
     detail: Record<string, string | number | null> = {}
   ): void {
-    const now = Date.now();
-    const event: AuditEvent = auditEventSchema.parse({
-      id: crypto.randomUUID(),
-      at: new Date(now).toISOString(),
-      source: "core",
-      actor,
-      action,
+    keepStoreEvent(this.#db, actor, action, {
       target: { type: "file", id: row.fileId },
       detail: {
         store: this.#storeId(),
@@ -388,10 +383,6 @@ export class FileHost {
         ...detail,
       },
     });
-    this.#db
-      .insert(fileEvents)
-      .values({ id: event.id, event: JSON.stringify(event), createdAt: now })
-      .run();
   }
 
   /** The ID of the store this object holds. */

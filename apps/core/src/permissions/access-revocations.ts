@@ -126,7 +126,7 @@ const keepForLater = async (
 
 /**
  * Tells `app`'s object that another of its versions was made current
- * (apps/apps.ts, `activateVersion`), once that committed, so the pages that
+ * (apps/versions/activation.ts, `activateVersion`), once that committed, so the pages that
  * follow its version read it again (apps/pages/rpc.ts, `watchVersion`); tried
  * again after `retryDelaysMs` while the object can't be reached. An object
  * that restarted meanwhile let go of every connection, and each looks again

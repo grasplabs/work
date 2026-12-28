@@ -4,7 +4,7 @@ import { definitionText, readDefinition } from "@grasp-os/runtime/definition";
 import type { AppDefinition } from "@grasp-os/runtime/definition";
 import { descriptorFromText } from "@grasp-os/runtime/host";
 import { versionErrors } from "@grasp-os/shared/app-releases";
-import type { ReleaseManifest } from "@grasp-os/shared/app-releases";
+import type { AppVersionManifest } from "@grasp-os/shared/app-releases";
 import { appErrors, appVersionSchema } from "@grasp-os/shared/apps";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { messageOf } from "@grasp-os/shared/errors";
@@ -238,7 +238,7 @@ export const releaseDefinitionOf = async (
   env: Env,
   release: {
     readonly manifest: Pick<
-      ReleaseManifest,
+      AppVersionManifest,
       "resourceId" | "resourceVersion" | "definitionHash"
     >;
   }

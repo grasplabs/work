@@ -157,7 +157,7 @@ A change that needs the person's OK answers at once that it waits for them: noth
 /**
  * How an answer draws a chart, for Grasp's own chat only: a chat app would
  * show the JSON. What it may hold is what the page reads
- * (apps/web/src/chat/chat-chart-schema.ts); anything else shows as code.
+ * (apps/web/src/chat/charts/chart-schema.ts); anything else shows as code.
  */
 const charts = `<charts>
 When a trend, a breakdown, a ranking or a comparison of two or more numbers is clearer drawn than in a table, draw it: a \`chart\` code block holding one JSON object, which the chat shows as an interactive chart in its place in your answer.

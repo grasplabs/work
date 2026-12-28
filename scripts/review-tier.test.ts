@@ -30,7 +30,7 @@ describe("ranking a pull request's complexity", () => {
     expect(
       assess([
         changed("apps/core/src/chat/messages.ts", 20),
-        changed("apps/web/src/chat/thread.tsx", 20),
+        changed("apps/web/src/chat/thread/thread.tsx", 20),
       ]).complexity
     ).toBe("Medium");
   });
@@ -67,6 +67,15 @@ describe("ranking a pull request's complexity", () => {
   it("weighs a test line a quarter of a code line", () => {
     expect(withTests(160)).toBe("Low");
     expect(withTests(164)).toBe("Medium");
+  });
+
+  it("weighs a line of core's measurements as a test line", () => {
+    expect(
+      assess([
+        changed("apps/core/src/chat/messages.ts", 40),
+        changed("apps/core/evals/brain-reader.ts", 160),
+      ]).complexity
+    ).toBe("Low");
   });
 
   it("leaves generated files out of the count", () => {

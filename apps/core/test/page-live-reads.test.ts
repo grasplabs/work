@@ -234,7 +234,7 @@ const heldPageReads = async (opened: Opened, pageSize: number) => {
 /** Revokes the opened App's release, its telling lost. */
 const revokedUntold = async (opened: Opened): Promise<void> => {
   await env.DB.prepare(
-    "UPDATE sdk_release_manifests SET revoked_at = ? WHERE app_id = ? AND version = ?"
+    "UPDATE release_manifests SET revoked_at = ? WHERE app_id = ? AND version = ?"
   )
     .bind(Date.now(), opened.app, opened.release.manifest.resourceVersion)
     .run();

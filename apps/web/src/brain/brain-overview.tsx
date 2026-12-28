@@ -36,7 +36,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
 import { useCoreRead } from "../apps/use-core-read.ts";
-import { useChatRemovalRevision } from "../chat/chat-list.ts";
+import { useChatRemovalRevision } from "../chat/list/chat-list.ts";
 import { formatDay } from "../format.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { useRail } from "../frame/use-rail.tsx";

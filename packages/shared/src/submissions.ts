@@ -5,7 +5,7 @@ import type { Json } from "./json.ts";
 import type { storeIntentKinds } from "./stores.ts";
 
 // Submissions: one logical change a caller asks for, such as a mutation
-// of a business store, kept as a receipt under the caller's idempotency
+// of a data store, kept as a receipt under the caller's idempotency
 // key. A retry under the same key gets the outcome of the change already
 // made, never a second change; the same key with other input is refused.
 // A key is the caller's intent not to repeat itself, never a permission:

@@ -6,7 +6,7 @@ import {
   refsOf,
   SandboxUnavailableError,
   storedOnHost,
-} from "../../src/sandbox/sandboxed.ts";
+} from "../../src/sandbox/host-client.ts";
 import type { NestedCall, NestedRun } from "../../src/sandbox/session.ts";
 import {
   capability,

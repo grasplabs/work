@@ -51,9 +51,9 @@ import type { Release } from "./versions/releases.ts";
 // records the workflow in its binding in the draft's definition
 // (`bindings.workflows.<alias>.workflow`),
 // and publishing the draft binds it, in the batch that makes the version
-// current (apps.ts, `activateVersion`); a version that binds nothing
-// under an alias leaves nothing bound there. Threat model, and how each
-// is closed:
+// current (apps/versions/activation.ts, `activateVersion`); a version that
+// binds nothing under an alias leaves nothing bound there. Threat model, and
+// how each is closed:
 //
 // - Grouping or binding as a grant: a binding names a workflow and
 //   nothing more. Starting through it still takes the App's own `start`

@@ -12,12 +12,12 @@ import type { ChatBuildsRead } from "./builds.tsx";
 import { subjectOf, workedOn, slotOf } from "./chat-subject.ts";
 import type { GlobalChat } from "./global-chat.tsx";
 
-// What Grasp's chat is about, as its box says it (subject-bar.tsx): the
-// App or workflow core bound it to, for good (`ChatBinding.about`), or the
-// agent it once set up (`ChatSummary.make`), by name, wherever the chat
-// shows; and, beside the person's own chat, what they have open, which goes
-// with each question until they say not to. A chat with a Soul says so over
-// its thread instead (chat-soul.ts).
+// What Grasp's chat is about, as its box says it
+// (chat/composer/subject-bar.tsx): the App or workflow core bound it to, for
+// good (`ChatBinding.about`), or the agent it once set up (`ChatSummary.make`),
+// by name, wherever the chat shows; and, beside the person's own chat, what
+// they have open, which goes with each question until they say not to. A chat
+// with a Soul says so over its thread instead (chat-soul.ts).
 
 /** What a chat is about for good. */
 export interface ChatBound {

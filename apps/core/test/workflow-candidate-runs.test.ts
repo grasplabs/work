@@ -1565,7 +1565,7 @@ describe("test runs of a workflow's draft", () => {
       .first<{ reservation: string }>();
     const references = async () =>
       await countOf(
-        "SELECT COUNT(*) AS n FROM sdk_artifact_refs WHERE seal = ?",
+        "SELECT COUNT(*) AS n FROM sealed_artifact_refs WHERE seal = ?",
         seal?.reservation ?? ""
       );
     // A week less a minute: kept, and so are its build's references, past

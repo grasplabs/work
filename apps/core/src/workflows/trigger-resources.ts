@@ -59,7 +59,7 @@ import { connectionAccessOf } from "../connections/owners.ts";
 import {
   bindingApprovals,
   connectorTriggerHolds,
-  sdkResourceBindings,
+  resourceBindings,
   eventSources,
   permissions,
   triggerResources,
@@ -1278,11 +1278,11 @@ export const startsPublished = (): SQL => sql`EXISTS (
 // A publish can change where data goes. Keep a schedule due and stop
 // listening for events while a fixed connector awaits its version review.
 export const connectorApprovalsReady = (): SQL => sql`NOT EXISTS (
-  SELECT 1 FROM workflow_resources AS wf JOIN ${sdkResourceBindings}
-    ON ${sdkResourceBindings.resourceId} = wf.id AND ${sdkResourceBindings.resourceVersion} = wf.current_version
+  SELECT 1 FROM workflow_resources AS wf JOIN ${resourceBindings}
+    ON ${resourceBindings.resourceId} = wf.id AND ${resourceBindings.resourceVersion} = wf.current_version
   LEFT JOIN ${bindingApprovals} ON ${servesRecordedBinding("workflow")}
   WHERE wf.id = ${triggerResources.workflowResourceId}
-    AND ${sdkResourceBindings.kind} = 'connector' AND ${bindingApprovals.id} IS NULL
+    AND ${resourceBindings.kind} = 'connector' AND ${bindingApprovals.id} IS NULL
 )`;
 
 /** Where a trigger's `start` on the workflow it starts stands (`heldStatusSql`). */

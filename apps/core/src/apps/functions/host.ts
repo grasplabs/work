@@ -62,7 +62,6 @@ import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { peopleAlias } from "@grasp-os/shared/notifications";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
-import { mintRecordId } from "@grasp-os/shared/record-ids";
 import { runFileErrors } from "@grasp-os/shared/run-files";
 import {
   readRequestSchema,
@@ -102,12 +101,13 @@ import {
   callMaxResourceRequests,
   queryMaxReruns,
 } from "../../sandbox/call-limits.ts";
-import { SandboxUnavailableError } from "../../sandbox/sandboxed.ts";
+import { SandboxUnavailableError } from "../../sandbox/host-client.ts";
 import { sandboxVerdictOf } from "../../sandbox/session.ts";
 import type { WorkflowEventSends } from "../../workflows/event-sends.ts";
 import type { PeopleNotifications } from "../notifications.ts";
 import { answerPeople } from "../people.ts";
 import type { PeopleAccess } from "../people.ts";
+import { mintRecordId } from "../record-ids.ts";
 import {
   PackageFilesUnreadError,
   PackageTextsBusyError,
@@ -2818,7 +2818,7 @@ const trackedCalls = (
  * would otherwise hold its call and channel open. Nested calls share their
  * caller's invocation, so they run to the same deadline. It stops waiting,
  * not the isolate: a busy loop runs on until the CPU limit ends it
- * (sandbox/sandbox.ts).
+ * (sandbox/isolate-settings.ts).
  */
 const untilDeadline = async <Answer>(
   work: Promise<Answer>,

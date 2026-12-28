@@ -87,7 +87,7 @@ const ownedStore = async (app: string): Promise<string> => {
   const store = crypto.randomUUID();
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO business_stores (id, owner_id, created_at) VALUES (?, 'someone', ?)"
+      "INSERT INTO data_stores (id, owner_id, created_at) VALUES (?, 'someone', ?)"
     ).bind(store, Date.now()),
     env.DB.prepare(
       "INSERT INTO app_default_stores (app_id, store_id, created_at) VALUES (?, ?, ?)"
@@ -334,7 +334,7 @@ describe("removing an App", slow, () => {
         app
       ),
       store: await rowCount(
-        "SELECT count(*) AS n FROM business_stores WHERE id = ? AND deleted_at IS NULL",
+        "SELECT count(*) AS n FROM data_stores WHERE id = ? AND deleted_at IS NULL",
         store
       ),
       keyed: await rowCount(
@@ -588,7 +588,7 @@ describe("removing an App", slow, () => {
     await admin.api.apps.remove(app);
     const db = steppedDb([
       [
-        /^update "business_stores" set "closing_at"/iu,
+        /^update "data_stores" set "closing_at"/iu,
         async (run) => {
           await env.DB.prepare(
             "UPDATE members SET role = 'user' WHERE user_id = ?"
@@ -608,7 +608,7 @@ describe("removing an App", slow, () => {
     );
     await expect(
       rowCount(
-        "SELECT count(*) AS n FROM business_stores WHERE deleted_at IS NULL AND closing_at IS NULL AND id = ?",
+        "SELECT count(*) AS n FROM data_stores WHERE deleted_at IS NULL AND closing_at IS NULL AND id = ?",
         store
       )
     ).resolves.toBe(1);

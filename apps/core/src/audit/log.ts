@@ -211,7 +211,7 @@ export interface ArchivedStretch {
  * users are for what is recorded in their name by something else: what
  * the chat's agent did for them (`onBehalfOf`), and a store's cascade of a
  * commit an agent or an App made for them, which names its person
- * (data-stores/host.ts `#cascadeEvent`).
+ * (data-stores/cascades.ts).
  */
 export type AuditSearchFilter = ParsedAuditFilter & {
   staffUserIds?: readonly string[];

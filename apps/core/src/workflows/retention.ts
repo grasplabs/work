@@ -292,7 +292,7 @@ const startDetailsRemoved = async (
   if (heldOf.length > 0) {
     await env.CONNECT.dropForEndedRuns({ runs: heldOf });
   }
-  // And what the new Brain took in of their runs (brain/origins.ts):
+  // And what the Brain took in of their runs (brain/origins.ts):
   // erased before they are marked, so a sweep it fails for marks nothing
   // and the next erases them again. A hand-over still on its way for one
   // of them is refused from now on.

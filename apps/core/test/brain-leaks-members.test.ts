@@ -86,7 +86,7 @@ const holdersOwnProduced = (world: HoldersProduced) => {
 };
 
 describe(
-  "the new Brain leaks nothing to a reader without access",
+  "the Brain leaks nothing to a reader without access",
   { timeout: 120_000 },
   () => {
     /** This file's world, planted by the first of its passes that asks. */

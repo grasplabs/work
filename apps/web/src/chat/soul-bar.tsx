@@ -40,8 +40,8 @@ import { ChatBar, chatPill } from "./chat-bar.tsx";
 import { ChatMoreMenu, SoulMoreMenu } from "./chat-more.tsx";
 import { canBeAsked, useChatWith } from "./chat-soul.ts";
 import { ConnectionMark } from "./connection-mark.tsx";
-import type { SourceName } from "./sources.tsx";
 import { BackToSouls } from "./stephen-bar.tsx";
+import type { SourceName } from "./thread/sources.tsx";
 
 // The bar over a chat with a Soul: the way back to all Souls, and in the
 // middle its head and its name on one pill. Behind that, beside the chat, what
