@@ -57,7 +57,7 @@ import {
   inertAppPolicy,
   savedFilePolicy,
 } from "../../http/security-headers.ts";
-import { derivedHmacKey } from "../../platform/derived-keys.ts";
+import { macHolds, macOf } from "../../platform/derived-keys.ts";
 import { appHost } from "../../platform/durable-objects.ts";
 import { RecentChecks } from "../../platform/recent-checks.ts";
 import { decidedFunctionRoles, functionRoleReads } from "../access.ts";
@@ -254,19 +254,11 @@ const tabMarkPurpose = "grasp-os app address tab mark";
  * version, and a word of its own: `frameMarkOf`), so neither ever passes
  * for the other; a save's address has a key of its own (`savePurpose`).
  */
-const macOf = async (
+const signMac = async (
   env: Env,
   purpose: string,
   parts: readonly Json[]
-): Promise<string> => {
-  const key = await derivedHmacKey(env, purpose, ["sign"]);
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    encoder.encode(canonicalJson(parts))
-  );
-  return toBase64Url(new Uint8Array(mac));
-};
+): Promise<string> => await macOf(env, purpose, canonicalJson(parts));
 
 /**
  * The mark of `session` at the App's address `host`: what a frame's
@@ -281,27 +273,15 @@ const tabMarkOf = async (
   host: string,
   { userId, sessionId }: Pick<FrameGrant, "userId" | "sessionId">
 ): Promise<string> =>
-  await macOf(env, tabMarkPurpose, [host, userId, sessionId]);
+  await signMac(env, tabMarkPurpose, [host, userId, sessionId]);
 
-/** Whether `mac` is core's over `parts` with the key for `purpose` (`macOf`). */
-const macHolds = async (
+/** Whether `mac` is core's over `parts` with the key for `purpose` (`signMac`). */
+const isValidMac = async (
   env: Env,
   purpose: string,
   mac: string,
   parts: readonly Json[]
-): Promise<boolean> => {
-  try {
-    const key = await derivedHmacKey(env, purpose, ["verify"]);
-    return await crypto.subtle.verify(
-      "HMAC",
-      key,
-      fromBase64Url(mac),
-      encoder.encode(canonicalJson(parts))
-    );
-  } catch {
-    return false;
-  }
-};
+): Promise<boolean> => await macHolds(env, purpose, canonicalJson(parts), mac);
 
 /** Whose `session` a frame on `host` runs for, signed (`cookieName`'s value). */
 const cookieValue = async (
@@ -309,7 +289,7 @@ const cookieValue = async (
   host: string,
   { userId, sessionId }: Pick<FrameGrant, "userId" | "sessionId">
 ): Promise<string> =>
-  `${toBase64Url(encoder.encode(canonicalJson([userId, sessionId])))}.${await macOf(env, cookiePurpose, [host, userId, sessionId])}`;
+  `${toBase64Url(encoder.encode(canonicalJson([userId, sessionId])))}.${await signMac(env, cookiePurpose, [host, userId, sessionId])}`;
 
 /** What the cookie names: the person, and their session. */
 const cookiePayload = z.tuple([z.string(), z.string()]);
@@ -339,7 +319,7 @@ const cookieSession = async (
     return undefined;
   }
   const [userId, sessionId] = named;
-  return (await macHolds(env, cookiePurpose, mac, [host, userId, sessionId]))
+  return (await isValidMac(env, cookiePurpose, mac, [host, userId, sessionId]))
     ? { userId, sessionId }
     : undefined;
 };
@@ -353,7 +333,7 @@ const markedVersion = /^[1-9]\d{0,9}$/u;
 /** The longest a mark is: a hash, a version or the draft, two dots and a MAC. */
 const markMaxLength = 256;
 
-/** What a mark of `run` on `host` signs (`macOf`). */
+/** What a mark of `run` on `host` signs (`signMac`). */
 const markParts = (host: string, run: FrameRun): Json[] =>
   run.kind === "release"
     ? [host, run.build.artifact, run.build.version, "build"]
@@ -380,7 +360,7 @@ const frameMarkOf = async (
     run.kind === "release"
       ? [run.build.artifact, String(run.build.version)]
       : [run.artifact, draftMark];
-  return `${artifact}.${target}.${await macOf(env, cookiePurpose, markParts(host, run))}`;
+  return `${artifact}.${target}.${await signMac(env, cookiePurpose, markParts(host, run))}`;
 };
 
 /** What the mark `mark` names (`frameMarkOf`), unless core didn't make it for `host`. */
@@ -409,7 +389,7 @@ const frameRunOf = async (
     run = { kind: "draft", artifact };
   }
   return run !== undefined &&
-    (await macHolds(env, cookiePurpose, mac, markParts(host, run)))
+    (await isValidMac(env, cookiePurpose, mac, markParts(host, run)))
     ? run
     : undefined;
 };
@@ -1459,7 +1439,7 @@ interface NamedFile {
 }
 
 /**
- * What the address that saves `named` signs (`macOf`, with a key of its
+ * What the address that saves `named` signs (`signMac`, with a key of its
  * own), so neither a cookie nor a build's mark passes for one.
  */
 const saveParts = (
@@ -1507,7 +1487,7 @@ export const saveAddressOf = async (
     artifact: build.artifact,
     version: String(build.version),
     until: String(until),
-    mac: await macOf(
+    mac: await signMac(
       env,
       savePurpose,
       saveParts(host, userId, build, named, until)
@@ -1542,7 +1522,7 @@ const savedBuildOf = async (
     return undefined;
   }
   const build = { artifact, version: Number(version) };
-  return (await macHolds(
+  return (await isValidMac(
     env,
     savePurpose,
     mac,

@@ -9,11 +9,7 @@ import type { MutationStart, FunctionChannel } from "@grasp-os/runtime/host";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
-import {
-  fromBase64Url,
-  sha256Hex,
-  toBase64Url,
-} from "@grasp-os/shared/encoding";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   appErrorDetailsMaxBytes,
   appErrorMessageMaxLength,
@@ -35,7 +31,7 @@ import type { RpcTarget } from "cloudflare:workers";
 import { z } from "zod";
 
 import type { OpenStore } from "../../data-stores/data-stores.ts";
-import { derivedHmacKey } from "../../platform/derived-keys.ts";
+import { macHolds, macOf } from "../../platform/derived-keys.ts";
 import { packageRoomWaitMs } from "../../platform/load-slots.ts";
 import {
   envelopeModule,
@@ -847,15 +843,7 @@ type StandInParts = readonly [
 const standInTag = async (
   env: Pick<Env, "BETTER_AUTH_SECRET">,
   parts: StandInParts
-): Promise<string> => {
-  const key = await derivedHmacKey(env, standInPurpose, ["sign"]);
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(JSON.stringify(parts))
-  );
-  return toBase64Url(new Uint8Array(mac));
-};
+): Promise<string> => await macOf(env, standInPurpose, JSON.stringify(parts));
 
 /**
  * The code the Loader keeps in place of an isolate whose start couldn't
@@ -892,26 +880,11 @@ const isStandIn = async (
     return false;
   }
   const tag: unknown = Reflect.get(answer, "tag");
-  // A SHA-256 HMAC is 32 bytes, 43 characters in base64url: anything
-  // else is no tag, never decoded.
-  if (
-    Reflect.get(answer, "unloaded") !== parts[2] ||
-    typeof tag !== "string" ||
-    tag.length !== 43
-  ) {
-    return false;
-  }
-  try {
-    const key = await derivedHmacKey(env, standInPurpose, ["verify"]);
-    return await crypto.subtle.verify(
-      "HMAC",
-      key,
-      fromBase64Url(tag),
-      new TextEncoder().encode(JSON.stringify(parts))
-    );
-  } catch {
-    return false;
-  }
+  return (
+    Reflect.get(answer, "unloaded") === parts[2] &&
+    typeof tag === "string" &&
+    (await macHolds(env, standInPurpose, JSON.stringify(parts), tag))
+  );
 };
 
 /** What a call hands its isolate. */
