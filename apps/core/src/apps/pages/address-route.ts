@@ -58,7 +58,7 @@ import {
   savedFilePolicy,
 } from "../../http/security-headers.ts";
 import { macHolds, macOf } from "../../platform/derived-keys.ts";
-import { appHost } from "../../platform/durable-objects.ts";
+import { appObject } from "../../platform/durable-objects.ts";
 import { RecentChecks } from "../../platform/recent-checks.ts";
 import { decidedFunctionRoles, functionRoleReads } from "../access.ts";
 import { fileStatusOf, fileStatusRead } from "../versions/release-in-force.ts";
@@ -652,10 +652,13 @@ const scriptDocument = async (
  * which signs the person in if they must, as nothing of the App runs
  * outside Grasp's frame.
  */
-const topLevelAnswer = (host: string, app: AppId): Response =>
+const topLevelAnswer = (graspOrigin: string, app: AppId): Response =>
   new Response(null, {
     status: 303,
-    headers: { location: `${host}/apps/${app}`, "cache-control": "no-store" },
+    headers: {
+      location: `${graspOrigin}/apps/${app}`,
+      "cache-control": "no-store",
+    },
   });
 
 /** The documents a frame opens with its code (`openResponse`): the start-up script's own, which alone may run at the address's origin. */
@@ -674,7 +677,7 @@ const openResponse = async (
   env: Env,
   request: Request,
   url: URL,
-  { app, draft, host }: { app: AppId; draft: boolean; host: string }
+  { app, draft, graspOrigin }: AppAt
 ): Promise<Response> => {
   const code = url.searchParams.get("code") ?? "";
   const opened =
@@ -703,7 +706,7 @@ const openResponse = async (
   const document: FrameDocument = {
     app,
     origin: url.origin,
-    host,
+    host: graspOrigin,
     frame: grant.frame,
     artifact: grant.artifact,
     updates: grant.updates,
@@ -1053,24 +1056,24 @@ const forgetResponse = async (
   env: Env,
   request: Request,
   url: URL,
-  { app, host }: AppAt
+  { app, graspOrigin }: AppAt
 ): Promise<Response> => {
   const session = await cookieSession(env, request, url.host);
   if (session === undefined) {
     return await scriptDocument(
-      `parent.postMessage("${pageFrameForgotten}", ${JSON.stringify(host)});`,
-      host
+      `parent.postMessage("${pageFrameForgotten}", ${JSON.stringify(graspOrigin)});`,
+      graspOrigin
     );
   }
   // Counted before the session is read: another App's frame sent here
   // over and over reads nothing past what the person may ask.
-  if (!(await appHost(env, app).admitRequest(session.userId))) {
+  if (!(await appObject(env, app).admitRequest(session.userId))) {
     return refusal(429);
   }
   if (await isSignedIn(env, session)) {
     return refusal(403);
   }
-  const forgetting = await forgetDocument(host);
+  const forgetting = await forgetDocument(graspOrigin);
   forgetting.headers.append("set-cookie", setCookie("", 0));
   forgetting.headers.set("clear-site-data", '"storage"');
   frameDocuments.add(forgetting);
@@ -1095,7 +1098,7 @@ export const renewalFor = async (
   if (found === undefined) {
     throw appErrors.create("app.not_found");
   }
-  if (!(await appHost(env, found.app).admitRequest(by.userId))) {
+  if (!(await appObject(env, found.app).admitRequest(by.userId))) {
     throw rateLimited();
   }
   if (
@@ -1142,7 +1145,7 @@ const renewResponse = async (
   if (session === undefined) {
     return refusal(403);
   }
-  if (!(await appHost(env, app).admitRequest(session.userId))) {
+  if (!(await appObject(env, app).admitRequest(session.userId))) {
     return refusal(429);
   }
   const text = await boundedText(request.body, enterBytes);
@@ -1175,15 +1178,15 @@ const renewResponse = async (
   );
 };
 
-/** The App's host object, which counts what each person asks of it. */
-type AppHostStub = ReturnType<typeof appHost>;
+/** The App's own object, which counts what each person asks of it. */
+type AppObjectStub = ReturnType<typeof appObject>;
 
 /** Counts one ask of `userId`'s of the App: whether it may go on. */
-type Admit = (host: AppHostStub, userId: string) => Promise<boolean>;
+type Admit = (object: AppObjectStub, userId: string) => Promise<boolean>;
 
 /** A request of the person's of the App's pages (`App.admitRequest`). */
-const admitRequest: Admit = async (host, userId) =>
-  await host.admitRequest(userId);
+const admitRequest: Admit = async (object, userId) =>
+  await object.admitRequest(userId);
 
 /**
  * `frameCaller` once the cookie named `session` at `host`: counted
@@ -1200,7 +1203,7 @@ const sessionCaller = async (
     run,
   }: { app: AppId; draft: boolean; admit: Admit; run: FrameRun | undefined }
 ): Promise<FrameCaller | "signed-out" | "refused" | "rate-limited"> => {
-  if (!(await admit(appHost(env, app), session.userId))) {
+  if (!(await admit(appObject(env, app), session.userId))) {
     return "rate-limited";
   }
   const caller = await callerAt(env, session, { app, draft });
@@ -1359,12 +1362,12 @@ const admitOf = async (
   method: string
 ): Promise<Admit> => {
   if (asked.kind === "problem") {
-    return async (host, userId) => await host.admitReport(userId);
+    return async (object, userId) => await object.admitReport(userId);
   }
   if (asked.kind === "file") {
     const { isFileChunk } = await import("./file-route.ts");
     if (isFileChunk(url, method)) {
-      return async (host, userId) => await host.admitChunk(userId);
+      return async (object, userId) => await object.admitChunk(userId);
     }
   }
   return admitRequest;
@@ -1537,19 +1540,20 @@ const savedBuildOf = async (
 interface AppAt {
   app: AppId;
   draft: boolean;
-  host: string;
+  /** Grasp's own origin, which the address sends a tab to. */
+  graspOrigin: string;
   requestId: string;
 }
 
 /**
  * A save refused at its address (`saveResponse`): what an address no App
- * has answers, but framed by Grasp's own address (`host`) as the hidden
+ * has answers, but framed by Grasp's own address (`graspOrigin`) as the hidden
  * frame that follows it is, so the frame loads it, and the page learns
  * of the refusal with no error of a refused frame in its console.
  */
-const saveRefusal = (host: string): Response => {
+const saveRefusal = (graspOrigin: string): Response => {
   const refused = refusal(404);
-  refused.headers.set("content-security-policy", savedFilePolicy(host));
+  refused.headers.set("content-security-policy", savedFilePolicy(graspOrigin));
   return refused;
 };
 
@@ -1574,7 +1578,7 @@ const saveResponse = async (
   request: Request,
   url: URL,
   named: NamedFile,
-  { app, draft, host, requestId }: AppAt
+  { app, draft, graspOrigin, requestId }: AppAt
 ): Promise<Response> => {
   if (draft || request.headers.get("sec-fetch-mode") !== "navigate") {
     return refusal(404);
@@ -1587,7 +1591,7 @@ const saveResponse = async (
       ? undefined
       : await savedBuildOf(env, url, session.userId, named);
   if (session === undefined || build === undefined) {
-    return saveRefusal(host);
+    return saveRefusal(graspOrigin);
   }
   const caller = await sessionCaller(env, url.host, session, {
     app,
@@ -1597,7 +1601,7 @@ const saveResponse = async (
   });
   if (typeof caller !== "object") {
     log.info("app_host.save_refused", { appId: app });
-    return saveRefusal(host);
+    return saveRefusal(graspOrigin);
   }
   const { appFileResponse } = await import("./file-route.ts");
   const answered = await appFileResponse(
@@ -1609,10 +1613,13 @@ const saveResponse = async (
   );
   if (!answered.ok) {
     await answered.body?.cancel();
-    return saveRefusal(host);
+    return saveRefusal(graspOrigin);
   }
   const attachment = new Response(answered.body, answered);
-  attachment.headers.set("content-security-policy", savedFilePolicy(host));
+  attachment.headers.set(
+    "content-security-policy",
+    savedFilePolicy(graspOrigin)
+  );
   return attachment;
 };
 
@@ -1758,7 +1765,7 @@ const moduleGate = (
   { app, draft, host }: { app: AppId; draft: boolean; host: string }
 ): ModuleGate => {
   const admit = async (): Promise<boolean> =>
-    await appHost(env, app).admitRequest(caller.userId);
+    await appObject(env, app).admitRequest(caller.userId);
   return {
     mayDrop: admit,
     ask: async (from, options) => {
@@ -1926,7 +1933,7 @@ const isTab = (request: Request): boolean =>
   request.headers.get("sec-fetch-dest") === "document";
 
 /**
- * What App `app`'s address answers `request` for `url` (`host`: Grasp's
+ * What App `app`'s address answers `request` for `url` (`graspOrigin`: Grasp's
  * own origin): a tab sent to Grasp, a frame's navigations
  * (`frameNavigationAnswer`), and the frame's own requests: its modules,
  * its socket, its streams, files and problems, and its cookie renewed.
@@ -1937,9 +1944,9 @@ const ownAnswer = async (
   url: URL,
   at: AppAt
 ): Promise<Response> => {
-  const { app, draft, host, requestId } = at;
+  const { app, draft, graspOrigin, requestId } = at;
   if (isTab(request)) {
-    return topLevelAnswer(host, app);
+    return topLevelAnswer(graspOrigin, app);
   }
   const navigated = await frameNavigationAnswer(env, request, url, at);
   if (navigated !== undefined) {
@@ -2057,15 +2064,15 @@ const appAsked = async (
   return found;
 };
 
-/** What `appHostResponse` answers before it is made inert. */
+/** What `appAddressResponse` answers before it is made inert. */
 const answerAt = async (
   env: Env,
   request: Request,
   url: URL,
   requestId: string
 ): Promise<Response> => {
-  const host = signInConfig(env)?.origin;
-  if (host === undefined || request.headers.has("service-worker")) {
+  const graspOrigin = signInConfig(env)?.origin;
+  if (graspOrigin === undefined || request.headers.has("service-worker")) {
     return refusal(403);
   }
   const answer = await kitAnswer(env, request, url);
@@ -2080,7 +2087,7 @@ const answerAt = async (
         // A draft's preview and its card picture run the draft's builds,
         // for those who build the App alone.
         draft: found.kind !== "published",
-        host,
+        graspOrigin,
         requestId,
       });
 };
@@ -2093,7 +2100,7 @@ const answerAt = async (
  * Grasp; nothing else; and each of them inert but a frame's own document
  * (`atAppAddress`).
  */
-export const appHostResponse = async (
+export const appAddressResponse = async (
   env: Env,
   request: Request,
   url: URL,

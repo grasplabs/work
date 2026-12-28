@@ -24,7 +24,7 @@ import { loadVoiceHill } from "../voice/voice-hill-load.ts";
 import { Heard } from "./heard.tsx";
 import { draftNow, holdDraft, useProgress, useSaveState } from "./kept.ts";
 import type { LoopState, Said } from "./loop.ts";
-import { Marked } from "./marked.tsx";
+import { Marked } from "./marked-words.tsx";
 import { micLevel, muteMic, useMicMuted } from "./mic.ts";
 import type { MicProblem } from "./mic.ts";
 

@@ -6,7 +6,7 @@ import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 
-import { Running } from "../teammates/running.tsx";
+import { Running } from "../teammates/pause-toggle.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import { layout } from "./tray-styles.ts";
 

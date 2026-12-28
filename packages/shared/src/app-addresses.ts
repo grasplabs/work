@@ -3,12 +3,12 @@ import { z } from "zod";
 import { toBase32 } from "./encoding.ts";
 
 // Every App, its draft's preview and its card picture run at addresses of
-// their own, on a domain apart from Grasp's (core's apps/pages/hosts.ts): a
-// published App at `<key>…`, its draft at `draft-<key>…`, its card
-// picture at `picture-<key>…`, each shown inside Grasp's frame. Each
-// address is its own origin, so what one keeps in the browser (its
-// cookie, its storage, its workers') no other App, no other address of
-// the same App, and no page of Grasp's reaches.
+// their own, on a domain apart from Grasp's (core's
+// apps/pages/address-route.ts): a published App at `<key>…`, its draft at
+// `draft-<key>…`, its card picture at `picture-<key>…`, each shown inside
+// Grasp's frame. Each address is its own origin, so what one keeps in the
+// browser (its cookie, its storage, its workers') no other App, no other
+// address of the same App, and no page of Grasp's reaches.
 //
 // A page never holds two frames of one App origin: an App's published
 // pages, its draft's preview and its card picture are three origins, and
@@ -163,8 +163,8 @@ export const appsShareSiteWith = (
  * address under `appsOrigin` is below, whatever its port, trailing dots
  * or a label taken away or added: `graspusercontent.com` and anything
  * below it for `https://*-acme.graspusercontent.com`. Everything there is
- * the Apps' (core's apps/pages/hosts.ts), which answers only an App's exact
- * address; nothing there reaches Grasp's own routes. Which App, if any,
+ * the Apps' (core's apps/pages/address-route.ts), which answers only an App's
+ * exact address; nothing there reaches Grasp's own routes. Which App, if any,
  * only core's table says.
  */
 export const isUnderAppsDomain = (

@@ -16,7 +16,7 @@ import { sweepPageFrames } from "../apps/pages/frame/staging.ts";
 import { cancelArchivedRuns } from "../apps/status.ts";
 import { sweepBuilds } from "../apps/versions/builds.ts";
 import { sweepReleases } from "../apps/versions/release-retention.ts";
-import { sweepTestFixtures } from "../apps/versions/tests.ts";
+import { sweepTestFixtures } from "../apps/versions/test-fixtures.ts";
 import { drainWebhookDeliveries } from "../apps/webhooks.ts";
 import { sweepForgottenBrainStatements } from "../brain/forget.ts";
 import { expireEvents, workBrain } from "../brain/index.ts";

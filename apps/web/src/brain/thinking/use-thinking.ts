@@ -7,8 +7,8 @@ import { beatsEnd } from "./beats.ts";
 import type { BeatSay, ThinkingBeat } from "./beats.ts";
 import type { ShapeGround } from "./ground.ts";
 import { roundHours } from "./hours.ts";
-import { later } from "./later.ts";
 import { thinkingSchedule } from "./play.ts";
+import { later } from "./run-at.ts";
 import { beatsOf, figureAt, paceOf } from "./shapes.ts";
 import type { ThinkingFigure } from "./shapes.ts";
 

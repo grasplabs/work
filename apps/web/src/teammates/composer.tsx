@@ -46,13 +46,13 @@ import type { Ref } from "react";
 
 import { useCore } from "../core/use-core.ts";
 import { isAddress } from "../home/mail/recipients.ts";
-import { blank, changeOf } from "./begun.ts";
-import type { Before, Begun } from "./begun.ts";
 import { fileKinds, problemWithFiles, withFiles } from "./files.ts";
-import { keptAs, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { PriceColumns } from "./parts.tsx";
+import { blank, changeOf } from "./request-draft.ts";
+import type { Before, Begun } from "./request-draft.ts";
 import { send } from "./sending.ts";
+import { keptAs, useKept } from "./unsent-drafts.ts";
 
 // Where a request is written again in other words, in the box Grasp's chat is
 // written in: whom the reply goes to and what it is about over the words.

@@ -170,7 +170,7 @@ describe("the Security floor", () => {
       "apps/connect/src/ai/ai-endpoint-guard.ts",
       "apps/core/src/apps/functions/host.ts",
       "apps/core/src/apps/pages/frame/document.ts",
-      "apps/core/src/apps/pages/hosts.ts",
+      "apps/core/src/apps/pages/address-route.ts",
       "apps/core/src/apps/pages/frame-codes.ts",
       "apps/core/src/chat/private-reads.ts",
       "apps/core/src/apps/functions/call-admission.ts",

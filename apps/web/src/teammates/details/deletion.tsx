@@ -6,10 +6,10 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { useCore } from "../../core/use-core.ts";
 import { Asks } from "../asks.tsx";
-import { forget } from "../kept.ts";
 import { look } from "../look-styles.ts";
 import { letGoOf } from "../sending.ts";
 import { tellDesks } from "../sync.ts";
+import { forget } from "../unsent-drafts.ts";
 import { keyOf } from "./profile.ts";
 import { section } from "./section-styles.ts";
 

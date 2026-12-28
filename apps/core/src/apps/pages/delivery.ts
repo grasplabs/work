@@ -12,7 +12,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { releaseManifests } from "../../db/core/schema.ts";
-import { appHost } from "../../platform/durable-objects.ts";
+import { appObject } from "../../platform/durable-objects.ts";
 import { currentVersionSql } from "../apps.ts";
 import { releaseRevocationSql } from "../versions/release-in-force.ts";
 import type { Revocation } from "../versions/release-in-force.ts";
@@ -22,7 +22,7 @@ import type { Revocation } from "../versions/release-in-force.ts";
 // of which version a frame runs.
 //
 // A page's build needs nobody's approval. It runs in a frame at its App's
-// own address (hosts.ts), with no network but that address
+// own address (address-route.ts), with no network but that address
 // (`connect-src 'self'`, frame/document.ts and http/security-headers.ts),
 // which answers nothing of Grasp's and nothing of any other App's: it reaches
 // only its own App's functions, as the person viewing it (the address's
@@ -51,7 +51,7 @@ import type { Revocation } from "../versions/release-in-force.ts";
 // - A build of a release that was revoked (apps/versions/release-retention.ts):
 //   its pages get nothing more.
 // - Code core didn't serve: a request at the App's published address
-//   with no mark of the build its document runs (hosts.ts
+//   with no mark of the build its document runs (address-route.ts
 //   `frameRunOf`). It never gets the App's data.
 //
 // What could go wrong, and what stops it:
@@ -208,7 +208,7 @@ interface DeliveryCheck {
 /**
  * Records that `by`'s page was refused its App's data. Identifiers
  * only: never what was asked for. The same refusal (who, which build,
- * why, what and where) is recorded once a window (the App's host
+ * why, what and where) is recorded once a window (the App's object
  * remembers when, once the row is written), so a page opened again and
  * again, or a page that keeps retrying, adds no row per try.
  */
@@ -229,7 +229,7 @@ const recordRefusal = async (
     operation,
     stage,
   ]);
-  await appHost(env, app).auditOnce(refusal, {
+  await appObject(env, app).auditOnce(refusal, {
     actor: actorOf(by),
     action: "app.artifact.refused",
     target: { type: "app", id: app },

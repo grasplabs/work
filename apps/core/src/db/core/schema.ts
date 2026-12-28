@@ -1300,14 +1300,14 @@ export const appFormSubmissions = sqliteTable(
 );
 
 /**
- * Revocations an App's host couldn't be told of
+ * Revocations an App's object couldn't be told of
  * (src/permissions/access-revocations.ts): told again by the clock until it
- * takes them, so a host away for longer than its retries still clears the pages
- * of whoever lost a role. `user_ids` is null for everyone the host knows of. A
- * null `app_id` is a revocation for every App (an admin's role lost), kept as
- * one row so the change's batch stays one row however many Apps there
- * are; it is expanded into one row per App a page at a time, in App ID
- * order, `after_app_id` the last App it has expanded to (GRA-650).
+ * takes them, so an object away for longer than its retries still clears the
+ * pages of whoever lost a role. `user_ids` is null for everyone the object
+ * knows of. A null `app_id` is a revocation for every App (an admin's role
+ * lost), kept as one row so the change's batch stays one row however many
+ * Apps there are; it is expanded into one row per App a page at a time, in
+ * App ID order, `after_app_id` the last App it has expanded to (GRA-650).
  */
 export const accessRevocations = sqliteTable(
   "access_revocations",
@@ -1493,8 +1493,8 @@ export const appAddresses = sqliteTable("app_addresses", {
 
 /**
  * The one-time codes, keys and seals a frame opens and enters an App's
- * address with (apps/pages/hosts.ts), by their hash, each taken once (`DELETE …
- * RETURNING`) and gone a minute after it was made.
+ * address with (apps/pages/address-route.ts), by their hash, each taken once
+ * (`DELETE … RETURNING`) and gone a minute after it was made.
  */
 export const appFrameCodes = sqliteTable(
   "app_frame_codes",
@@ -1779,10 +1779,10 @@ export const appDefaultStores = sqliteTable("app_default_stores", {
 });
 
 /**
- * The fixture stores an App's tests run on (apps/versions/tests.ts), each
- * recorded before its object is first touched and deleted once the object is
- * discarded: a row left behind is a test run that died between the two,
- * whose store the sweep discards. A fixture store is never in the store
+ * The fixture stores an App's tests run on (apps/versions/test-fixtures.ts),
+ * each recorded before its object is first touched and deleted once the
+ * object is discarded: a row left behind is a test run that died between the
+ * two, whose store the sweep discards. A fixture store is never in the store
  * inventory (`data_stores`), so nothing opens or binds it as a store.
  */
 export const appTestFixtures = sqliteTable(

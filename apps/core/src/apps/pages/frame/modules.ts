@@ -53,7 +53,7 @@ import {
 //
 // Who may load a build's modules: a person whose frame core opened, on the
 // App's own address, by the cookie its one-time code was turned into
-// (hosts.ts), checked against their Grasp session on every request.
+// (address-route.ts), checked against their Grasp session on every request.
 // The App's address is its own origin, so the cookie is the App's alone,
 // and no secret goes in an address: routers, proxies and traces log
 // paths. A module's address is its content's hash, an immutable cache
@@ -224,7 +224,7 @@ const moduleHeaders = {
 };
 
 /**
- * Who asks for a module of the App's address (hosts.ts). `ask` is
+ * Who asks for a module of the App's address (address-route.ts). `ask` is
  * asked before anything is read from storage for the asker: `refused`
  * when they may not load the App's modules there, `limited` when they ask
  * more than they may (`App.admitRequest`), else where `from` stands,
@@ -719,7 +719,7 @@ const isDraftModuleOrAssetUrl = (url: URL): boolean => {
 
 /**
  * App `app`'s file at `url`, as its frame imports it on the App's own
- * address (hosts.ts), its draft's (`draft`) or its published one, or
+ * address (address-route.ts), its draft's (`draft`) or its published one, or
  * null when the path isn't under the App modules' path.
  *
  * On the draft's address, a preview's build, as core staged it: only bytes

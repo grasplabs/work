@@ -14,7 +14,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
 import { interviewRecorder } from "./api.ts";
-import { Actions, Page, Words } from "./calm.tsx";
+import { Actions, Page, Words } from "./calm-screen.tsx";
 import {
   micLevel,
   micProblem,
