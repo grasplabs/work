@@ -701,11 +701,6 @@ describe("the catalog", () => {
         auth: "key",
       },
       {
-        entry: "native:sevdesk",
-        group: "Finance and accounting",
-        auth: "key",
-      },
-      {
         entry: "native:bouwmakers",
         group: "Finance and accounting",
         auth: "key",
@@ -714,6 +709,11 @@ describe("the catalog", () => {
         entry: "native:microsoft",
         group: "Email and calendar",
         auth: "managed",
+      },
+      {
+        entry: "native:sevdesk",
+        group: "Finance and accounting",
+        auth: "key",
       },
       {
         entry: "native:google",
@@ -930,9 +930,9 @@ describe("offering catalog entries", () => {
     }).toStrictEqual({
       admin: [
         "sample-pipedrive:true",
-        "sevdesk:true",
         "bouwmakers:true",
         "microsoft:true",
+        "sevdesk:true",
         "google:false",
         "e-boekhouden:true",
         "sample-login:true",
@@ -947,9 +947,9 @@ describe("offering catalog entries", () => {
       ours: false,
       anna: [
         "native:sample-pipedrive",
-        "native:sevdesk",
         "native:bouwmakers",
         "native:microsoft",
+        "native:sevdesk",
         "native:e-boekhouden",
         "native:sample-login",
         "native:sample-deals",
@@ -1055,9 +1055,9 @@ describe("offering catalog entries", () => {
     await removeConnectors([connector]);
     expect(builtIn(annaAfter, connector)).toStrictEqual([
       "native:sample-pipedrive",
-      "native:sevdesk",
       "native:bouwmakers",
       "native:microsoft",
+      "native:sevdesk",
       "native:google",
       "native:e-boekhouden",
       "native:sample-login",

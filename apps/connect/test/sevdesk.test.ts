@@ -115,7 +115,6 @@ const toolNames = [
   "CommunicationWay.get",
   "CommunicationWay.list",
   "CommunicationWayKey.list",
-  "Contact.Factory.findContactsByCustomFieldValue",
   "Contact.get",
   "Contact.getTabsItemCount.getContactTabsItemCountById",
   "Contact.list",
@@ -131,21 +130,15 @@ const toolNames = [
   "Order.get",
   "Order.getDiscounts",
   "Order.getPositions.list",
-  "Order.getRelatedObjects",
   "Order.list",
   "OrderPos.get",
   "OrderPos.list",
   "Part.get",
   "Part.getStock.partGetStock",
   "Part.list",
-  "ReceiptGuidance.forAccountNumber",
-  "ReceiptGuidance.forAllAccounts",
-  "ReceiptGuidance.forExpense",
-  "ReceiptGuidance.forRevenue",
   "Tag.get",
   "Tag.list",
   "TagRelation.list",
-  "Textparser.fetchDictionaryEntriesByType.list",
   "Tools.bookkeepingSystemVersion.bookkeepingSystemVersion",
   "Voucher.get",
   "Voucher.list",
@@ -153,7 +146,7 @@ const toolNames = [
 ];
 
 /** The GETs it makes no tools of (src/index.ts says why). */
-const notReads = [
+const leftOut = [
   "CreditNote.sendByWithRender.sendCreditNoteByPrinting",
   "CreditNote.getPdf.creditNoteGetPdf",
   "Order.getPdf.orderGetPdf",
@@ -165,6 +158,13 @@ const notReads = [
   "ExportJob.jobDownloadInfo",
   "Contact.Factory.getNextCustomerNumber.getNextCustomerNumber",
   "Contact.Mapper.checkCustomerNumberAvailability.contactCustomerNumberAvailabilityCheck",
+  "Contact.Factory.findContactsByCustomFieldValue",
+  "Textparser.fetchDictionaryEntriesByType.list",
+  "Order.getRelatedObjects",
+  "ReceiptGuidance.forAllAccounts",
+  "ReceiptGuidance.forAccountNumber",
+  "ReceiptGuidance.forRevenue",
+  "ReceiptGuidance.forExpense",
 ];
 
 describe("sevdesk", () => {
@@ -259,7 +259,7 @@ describe("sevdesk", () => {
       notRead: tools
         .filter(({ readOnly }) => !readOnly)
         .map(({ name }) => name),
-      left: notReads.filter((name) => names.includes(name)),
+      left: leftOut.filter((name) => names.includes(name)),
       invoices: names.filter((name) => /invoice/iu.test(name)),
     }).toStrictEqual({ names: toolNames, notRead: [], left: [], invoices: [] });
   });

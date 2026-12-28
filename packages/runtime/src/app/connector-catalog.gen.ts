@@ -766,12 +766,6 @@ export interface ConnectorCatalog {
       readonly output: { items: Array<{ create?: string; id?: string; name?: string; objectName?: string; translationCode?: string; upadate?: string }>; next: number | null };
     };
   };
-  readonly "sevdesk.Contact.Factory@1": {
-    readonly findContactsByCustomFieldValue: {
-      readonly input: { customFieldName: string; "customFieldSetting[id]"?: string; "customFieldSetting[objectName]"?: string; limit?: number; offset?: number; value: string };
-      readonly output: { items: Array<{ academicTitle?: string; additionalInformation?: string; bankAccount?: string; bankNumber?: string; birthday?: string; buyerReference?: string; category?: { id: string; objectName: string }; create?: string; customerNumber?: string; defaultCashbackPercent?: string; defaultCashbackTime?: string; defaultDiscountAmount?: string; defaultDiscountPercentage?: string; defaultTimeToPay?: string; description?: string; exemptVat?: string; familyname?: string; gender?: string; governmentAgency?: string; id?: string; name?: string; name2?: string; objectName?: string; parent?: { id: string; objectName: string }; sevClient?: { id: number; objectName: string }; status?: string; surename?: string; taxNumber?: string; taxOffice?: string; titel?: string; update?: string; vatNumber?: string }>; next: number | null };
-    };
-  };
   readonly "sevdesk.Contact.getTabsItemCount@1": {
     readonly getContactTabsItemCountById: {
       readonly input: { contactId: number };
@@ -851,10 +845,6 @@ export interface ConnectorCatalog {
       readonly input: { embed?: Array<string>; limit?: number; offset?: number; orderId: number };
       readonly output: { items: Array<{ create?: string; id?: string; isNet?: string; object?: { id: string; objectName: string }; objectName?: string; percentage?: string; sevClient?: string; text?: string; update?: string; value?: string }>; next: number | null };
     };
-    readonly getRelatedObjects: {
-      readonly input: { embed?: Array<string>; includeItself?: boolean; limit?: number; offset?: number; orderId: number; sortByType?: boolean };
-      readonly output: { items: Array<{ create?: string; discount?: string | null; id?: string; name?: string | null; objectName?: string; optional?: boolean | null; order?: { id: string; objectName: string }; part?: { id: string; objectName: string }; positionNumber?: string | null; price?: string | null; priceGross?: string | null; priceNet?: string | null; priceTax?: string | null; quantity?: string; sevClient?: { id: string; objectName: string }; sumDiscount?: string | null; taxRate?: string; text?: string | null; unity?: { id: string; objectName: string }; update?: string }>; next: number | null };
-    };
     readonly list: {
       readonly input: { "contact[id]"?: number; "contact[objectName]"?: string; endDate?: number; limit?: number; offset?: number; orderNumber?: string; startDate?: number };
       readonly output: { items: Array<{ address?: string | null; addressCountry?: { id: string; objectName: string } | null; contact?: { id: string; objectName: string }; contactPerson?: { id: string; objectName: string }; create?: string; createUser?: { id: string; objectName: string }; currency?: string; customerInternalNote?: string | null; deliveryTerms?: string | null; footText?: string | null; headText?: string | null; header?: string; id?: string; objectName?: string; orderDate?: string; orderNumber?: string; orderType?: string; origin?: { id: string; objectName: string } | null; paymentTerms?: string | null; sendDate?: string | null; sendType?: string; sevClient?: { id: string; objectName: string }; showNet?: boolean; smallSettlement?: boolean; status?: string; sumDiscounts?: string; sumDiscountsForeignCurrency?: string; sumGross?: string; sumGrossForeignCurrency?: string; sumNet?: string; sumNetForeignCurrency?: string; sumTax?: string; sumTaxForeignCurrency?: string; taxRate?: string; taxRule?: { id: string; objectName: string }; taxSet?: { id: string; objectName: string } | null; taxText?: string; taxType?: string; update?: string; version?: string }>; next: number | null };
@@ -886,24 +876,6 @@ export interface ConnectorCatalog {
       readonly output: { items: Array<{ category?: { id: number; objectName: string } | null; create?: string; id?: number; internalComment?: string | null; name: string; objectName?: string; partNumber: string; price?: number | null; priceGross?: number | null; priceNet?: number | null; pricePurchase?: number | null; sevClient?: { id: number; objectName: string }; status?: number; stock: number; stockEnabled?: boolean; taxRate: number; text?: string | null; unity: { id: number; objectName: string }; update?: string }>; next: number | null };
     };
   };
-  readonly "sevdesk.ReceiptGuidance@1": {
-    readonly forAccountNumber: {
-      readonly input: { accountNumber: number; limit?: number; offset?: number };
-      readonly output: { items: Array<{ accountDatevId?: number; accountName?: string; accountNumber?: string; allowedReceiptTypes?: Array<string>; allowedTaxRules?: Array<{ description?: string; id?: number; name?: string; taxRates?: Array<string> }>; description?: string }>; next: number | null };
-    };
-    readonly forAllAccounts: {
-      readonly input: { limit?: number; offset?: number };
-      readonly output: { items: Array<{ accountDatevId?: number; accountName?: string; accountNumber?: string; allowedReceiptTypes?: Array<string>; allowedTaxRules?: Array<{ description?: string; id?: number; name?: string; taxRates?: Array<string> }>; description?: string }>; next: number | null };
-    };
-    readonly forExpense: {
-      readonly input: { limit?: number; offset?: number };
-      readonly output: { items: Array<{ accountDatevId?: number; accountName?: string; accountNumber?: string; allowedReceiptTypes?: Array<string>; allowedTaxRules?: Array<{ description?: string; id?: number; name?: string; taxRates?: Array<string> }>; description?: string }>; next: number | null };
-    };
-    readonly forRevenue: {
-      readonly input: { limit?: number; offset?: number };
-      readonly output: { items: Array<{ accountDatevId?: number; accountName?: string; accountNumber?: string; allowedReceiptTypes?: Array<string>; allowedTaxRules?: Array<{ description?: string; id?: number; name?: string; taxRates?: Array<string> }>; description?: string }>; next: number | null };
-    };
-  };
   readonly "sevdesk.Tag@1": {
     readonly get: {
       readonly input: { tagId: number };
@@ -918,12 +890,6 @@ export interface ConnectorCatalog {
     readonly list: {
       readonly input: { limit?: number; offset?: number };
       readonly output: { items: Array<{ additionalInformation?: string; create?: string; id?: string; object?: { id: number; objectName: string }; objectName?: string; sevClient?: { id: string; objectName: string }; tag?: { id: string; objectName: string } }>; next: number | null };
-    };
-  };
-  readonly "sevdesk.Textparser.fetchDictionaryEntriesByType@1": {
-    readonly list: {
-      readonly input: { limit?: number; objectName: "Invoice" | "CreditNote" | "Order" | "Contact" | "Letter" | "Email"; offset?: number; subObjectName?: "Invoice" | "CreditNote" | "Order" | "Contact" | "Letter" };
-      readonly output: { items: Array<{ key?: string; value?: Array<{ key?: string; value?: string }> }>; next: number | null };
     };
   };
   readonly "sevdesk.Tools.bookkeepingSystemVersion@1": {

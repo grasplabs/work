@@ -26,10 +26,11 @@
 //     --reach company --methods GET \
 //     --list objects --offset offset --limit limit --most 1000 --every-list
 //
-// The spec documents its paging once, for every list: an offset and a
-// limit of at most 1000 items. Two lists declare them too (an order's
-// positions and discounts), and are paged by them; every other list,
-// which declares neither, is given them.
+// The spec documents its paging once, for its collections: an offset and
+// a limit of at most 1000 items. Two lists declare them too (an order's
+// positions and discounts), and are paged by them; every collection, which
+// declares neither, is given them. The other GETs that answer a list are
+// left out (`unpaged`).
 // Each company's administrator has one API token, sent as it is in the
 // Authorization header.
 import { auth, defineConnector } from "@grasp-os/sdk/connector";
@@ -61,8 +62,27 @@ const notReads: ReadonlySet<string> = new Set([
   "Contact.Mapper.checkCustomerNumberAvailability.contactCustomerNumberAvailabilityCheck",
 ]);
 
+/**
+ * The GETs that answer a list but aren't one of the collections the spec
+ * says take an offset and a limit, left out: paged by the generator though
+ * the vendor declares no paging for them. Were the vendor to ignore the two
+ * there, a page that holds as many items as were asked for would say there
+ * is a next one, and each next page would answer the same items again.
+ */
+const unpaged: ReadonlySet<string> = new Set([
+  "Contact.Factory.findContactsByCustomFieldValue",
+  "Textparser.fetchDictionaryEntriesByType.list",
+  "Order.getRelatedObjects",
+  "ReceiptGuidance.forAllAccounts",
+  "ReceiptGuidance.forAccountNumber",
+  "ReceiptGuidance.forRevenue",
+  "ReceiptGuidance.forExpense",
+]);
+
+const leftOut: ReadonlySet<string> = new Set([...notReads, ...unpaged]);
+
 const generated = Object.getOwnPropertyDescriptors(tools);
-for (const name of notReads) {
+for (const name of leftOut) {
   if (!Object.hasOwn(generated, name)) {
     throw new Error(
       `${name} isn't a generated tool: regenerated, it is named otherwise`
@@ -74,7 +94,7 @@ for (const name of notReads) {
 const reads: Readonly<Record<string, ConnectorTool>> = Object.defineProperties(
   {},
   Object.fromEntries(
-    Object.entries(generated).filter(([name]) => !notReads.has(name))
+    Object.entries(generated).filter(([name]) => !leftOut.has(name))
   )
 );
 
