@@ -19,6 +19,9 @@ import type {
   FlowFinished,
   FinishInstall,
   InstallReturn,
+  InstalledAccountsRequest,
+  InstalledAccounts,
+  StartInstall,
   SealChatSecret,
   SealedChatSecret,
   ConnectWithKey,
@@ -293,6 +296,23 @@ export interface ConnectApi
    * connection stays as it is whatever the count says.
    */
   finishInstall: (request: FinishInstall) => Promise<InstallReturn>;
+  /**
+   * Where Grasp's app at the vendor of `connectionId` is installed, read
+   * now with the connection's token; null where its built-in lists no
+   * accounts, Grasp's app didn't sign it in, the deployment names no
+   * install page, or it isn't active. Only for whoever may manage it.
+   */
+  installedAccounts: (
+    request: InstalledAccountsRequest
+  ) => Promise<InstalledAccounts | null>;
+  /**
+   * The install page of Grasp's app at the vendor of `connectionId`, with a
+   * state that brings its person back through the relay as a flow's
+   * install leg does (`FlowFinished.install`), to add or change where it is
+   * installed. Only for whoever may manage it, and only where
+   * `installedAccounts` reads its accounts.
+   */
+  startInstall: (request: StartInstall) => Promise<{ url: string }>;
   sealedChatSecret: (
     binding: Pick<SealChatSecret, "userId" | "chatId" | "callId" | "target">
   ) => Promise<SealedChatSecret | undefined>;

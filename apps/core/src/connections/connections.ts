@@ -24,6 +24,7 @@ import { connectionScopeSchema } from "@grasp-os/shared/connections";
 import type {
   AppRequest,
   AppRequestInput,
+  InstalledAccounts,
   ListedConnection,
   RevocationToDo,
 } from "@grasp-os/shared/connections";
@@ -61,6 +62,7 @@ import type {
   SuggestionState,
 } from "@grasp-os/shared/connectors";
 import type { CodedError } from "@grasp-os/shared/errors";
+import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
@@ -97,7 +99,10 @@ import { hiddenConnectors, users } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { adminReaches } from "../http/console-signed.ts";
-import { startOAuthConnection } from "../http/oauth-relay.ts";
+import {
+  relayedAuthorizationUrl,
+  startOAuthConnection,
+} from "../http/oauth-relay.ts";
 import {
   requireStillAdmin,
   stillAdmin,
@@ -168,6 +173,16 @@ const startRequestSchema = z.strictObject({
   client: builtInClientSchema.optional(),
 });
 type StartRequest = Parameters<ConnectionsApi["start"]>[0];
+
+/**
+ * What the frontend sends to add or change where Grasp's app at a
+ * connection's vendor is installed: the connection, and the page on this
+ * deployment to come back to, which `onOrigin` holds to it.
+ */
+const startInstallRequestSchema = z.strictObject({
+  connectionId: connectionIdSchema,
+  returnTo: z.string(),
+});
 
 /**
  * What the frontend sends to connect with what the person typed, one of
@@ -1091,6 +1106,54 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
           connectionId
         )
     );
+  }
+
+  async installedAccounts(
+    connectionId: unknown
+  ): Promise<InstalledAccounts | null> {
+    const person = await this.#person();
+    const id = connectionIdSchema.safeParse(connectionId);
+    if (!id.success) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    return await this.#env.CONNECT.installedAccounts({
+      person,
+      connectionId: id.data,
+    });
+  }
+
+  async startInstall(request: unknown): Promise<{ url: string }> {
+    const person = await this.#person();
+    const parsed = startInstallRequestSchema.safeParse(request);
+    if (!parsed.success) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    const config = signInConfig(this.#env);
+    const callbackOrigin = config?.callbackOrigin;
+    // The vendor sends the browser back to the app's setup address, the
+    // relay: a deployment without one has no way back.
+    if (config === undefined || callbackOrigin === undefined) {
+      throw connectionErrors.create("connection.provider_unavailable");
+    }
+    const back = onOrigin(config.origin, parsed.data.returnTo);
+    if (back === undefined) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    const { url } = await this.#env.CONNECT.startInstall({
+      person,
+      connectionId: parsed.data.connectionId,
+      origin: config.origin,
+      callbackOrigin,
+      returnTo: `${back.pathname}${back.search}`,
+    });
+    return {
+      url: await relayedAuthorizationUrl(
+        this.#env,
+        config.origin,
+        callbackOrigin,
+        url
+      ),
+    };
   }
 
   async pickSyncPlaces(request: unknown): Promise<void> {
