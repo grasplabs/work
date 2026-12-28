@@ -1,12 +1,13 @@
 import type { ChatMessage, ChatUpdate } from "@grasp-os/shared/chat";
 import { chatAskLimits } from "@grasp-os/shared/chat-asks";
 import { chatMakeLimits } from "@grasp-os/shared/chat-plans";
-import type { ChatPlan } from "@grasp-os/shared/chat-plans";
+import type { ChatPlan, ChatPlanNeed } from "@grasp-os/shared/chat-plans";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { linearCopyOrigin } from "../../connect/test/linear-mcp-fake.ts";
 import { addSource } from "../src/brain/index.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
@@ -45,7 +46,8 @@ import { connectDb } from "./test-env.ts";
 // any chat; more questions than the bound in a chat "Make something"
 // started, by asking many at once or turn after turn; a plan out of
 // bounds kept as one; a part promised that needs a connection the person
-// hasn't got, built without it; Build it making more or less than the
+// hasn't got, built without it, or that needs an app that isn't one, or is
+// another than the person has; Build it making more or less than the
 // plan lists, from another blueprint, twice for one plan, from a plan the
 // chat doesn't hold, or for someone who doesn't build; a build that writes
 // to what it didn't make, as it is asked or as its person continues it or
@@ -143,6 +145,52 @@ const pendingQuestions = (
 ): number | undefined => {
   const last = messages.findLast(({ role }) => role !== "result");
   return last?.role === "assistant" ? last.asked?.questions.length : undefined;
+};
+
+/** The apps the plan `callId` needs connected, as its card reads them. */
+const needsOf = (
+  messages: readonly ChatMessage[],
+  callId: string
+): ChatPlanNeed[] | undefined => {
+  const result = messages.find(
+    (message) => message.role === "result" && message.callId === callId
+  );
+  return result?.role === "result" ? result.planNeeds : undefined;
+};
+
+/** A plan of a workflow that needs the apps `needs`, as the agent names them. */
+const mailing = (...needs: string[]) =>
+  ({
+    parts: [
+      {
+        kind: "workflow",
+        name: "Late reminder",
+        does: "Every Friday, it emails whoever has a late task.",
+        needs,
+      },
+    ],
+    who: "Finance team",
+  }) satisfies ChatPlan;
+
+/** An admin connects `provider` for everyone, as connect keeps it, until undone. */
+const connectedForAll = async (
+  kind: "native" | "connector",
+  provider: string
+): Promise<() => Promise<void>> => {
+  const id = `connection-${crypto.randomUUID()}`;
+  const now = Date.now();
+  await connectDb()
+    .prepare(
+      "INSERT INTO connections (id, provider, scope, status, server_kind, server, created_at, updated_at) VALUES (?, ?, 'shared', 'active', ?, ?, ?, ?)"
+    )
+    .bind(id, provider, kind, provider, now, now)
+    .run();
+  return async () => {
+    await connectDb()
+      .prepare("DELETE FROM connections WHERE id = ?")
+      .bind(id)
+      .run();
+  };
 };
 
 /** Waits for the agent's turn in `chatId` to end. */
@@ -720,23 +768,21 @@ describe("Make something", { timeout: 120_000 }, () => {
     });
   });
 
-  it("builds a part that needs a connection only once the person has it, making nothing before", async () => {
+  it("finds the app a plan names in the catalog, whoever carries it out, and builds what needs it only once the person has it, making nothing before", async () => {
     const builder = await signedInApi(idp, "builder");
-    // A connector an admin adds by its server's URL, under the ID connect
-    // gives one.
-    const provider = `mcp_${crypto.randomUUID().replaceAll("-", "")}`;
-    const mailing = {
+    // One of Grasp's own that signs in with a login, and one served by its
+    // vendor, which the App and the workflow both need, by two names.
+    const { chat, callId, stub } = await plannedChat(builder, {
+      ...closePlan,
       parts: [
-        {
-          kind: "workflow",
-          name: "Late reminder",
-          does: "Every Friday, it emails whoever has a late task.",
-          needs: [{ source: "connector", provider, name: "Mail" }],
-        },
+        { ...closePlan.parts[0], needs: ["bouwmakers"] },
+        { ...closePlan.parts[1], needs: ["Bouwmakers", "Linear"] },
       ],
-      who: "Finance team",
-    } as const satisfies ChatPlan;
-    const { chat, callId } = await plannedChat(builder, mailing);
+    });
+    const needs = needsOf(
+      await messagesOf(stub, chat.id, builder.userId),
+      callId
+    );
     const before = await madeBy(builder);
     const build = async () =>
       await builder.api.chats.build(chat.id, {
@@ -746,27 +792,158 @@ describe("Make something", { timeout: 120_000 }, () => {
       });
 
     const waiting = await outcome(build());
+    const disconnectOne = await connectedForAll("native", "bouwmakers");
+    const stillWaiting = await outcome(build());
     const madeWhileWaiting = await madeBy(builder);
-    // An admin connects it for everyone, as connect keeps it.
-    const now = Date.now();
-    await connectDb()
-      .prepare(
-        "INSERT INTO connections (id, provider, scope, status, server_kind, server, created_at, updated_at) VALUES (?, ?, 'shared', 'active', 'connector', ?, ?, ?)"
-      )
-      .bind(`connection-${provider}`, provider, provider, now, now)
-      .run();
-    const made = await build();
+    const disconnectOther = await connectedForAll("connector", "linear");
+    let made: Awaited<ReturnType<typeof build>>;
+    try {
+      made = await build();
+    } finally {
+      await disconnectOne();
+      await disconnectOther();
+    }
     await idle(builder, chat.id);
     const after = await madeBy(builder);
 
     expect({
+      needs,
       waiting,
+      stillWaiting,
       madeWhileWaiting,
+      apps: after.apps.filter((id) => !before.apps.includes(id)),
       workflows: after.workflows.filter((id) => !before.workflows.includes(id)),
     }).toStrictEqual({
+      needs: [
+        {
+          source: "native",
+          provider: "bouwmakers",
+          name: "Bouwmakers",
+          parts: ["app", "workflow"],
+        },
+        {
+          source: "connector",
+          provider: "linear",
+          name: "Linear",
+          parts: ["workflow"],
+        },
+      ],
       waiting: "agent.plan_needs_connection",
+      stillWaiting: "agent.plan_needs_connection",
       madeWhileWaiting: before,
+      apps: [made.app?.id],
       workflows: [made.workflow?.id],
+    });
+  });
+
+  it("takes a name of several apps for the one the person has connected, one the catalog doesn't list included", async () => {
+    const builder = await signedInApi(idp, "builder");
+    // Added by its server's URL, and called as one of the catalog's.
+    const { api } = await signedInApi(idp, "admin");
+    const { id } = await api.connections.addConnector({
+      name: "Linear",
+      url: `${linearCopyOrigin}/mcp`,
+      auth: { kind: "oauth" },
+    });
+    const unlisted = `cc_${crypto.randomUUID().replaceAll("-", "")}`;
+    const disconnect = await Promise.all([
+      connectedForAll("connector", id),
+      connectedForAll("native", unlisted),
+    ]);
+    try {
+      const { chat, callId, stub } = await plannedChat(
+        builder,
+        mailing("Linear", unlisted)
+      );
+      const needs = needsOf(
+        await messagesOf(stub, chat.id, builder.userId),
+        callId
+      );
+      const made = await builder.api.chats.build(chat.id, {
+        plan: callId,
+        text: "Build it",
+        model,
+      });
+      await idle(builder, chat.id);
+
+      expect({
+        needs: needs?.map(({ source, provider }) => ({ source, provider })),
+        made: typeof made.workflow?.id,
+      }).toStrictEqual({
+        needs: [
+          { source: "connector", provider: id },
+          { source: "native", provider: unlisted },
+        ],
+        made: "string",
+      });
+    } finally {
+      await Promise.all(
+        disconnect.map(async (undo) => {
+          await undo();
+        })
+      );
+    }
+  });
+
+  it("refuses a plan back to the agent when it needs an app nobody can connect, says what comes close, never one an admin hid, and keeps the plan it proposes next", async () => {
+    const { api } = await signedInApi(idp, "admin");
+    const builder = await signedInApi(idp, "builder");
+    const { stub, newChat, provider } = await personalChatsOf(
+      builder.userId,
+      planStep(mailing("Microsoft Outlook", "Notion", "Fabrikam Mail")),
+      planStep(mailing("Outlook"))
+    );
+    const { chat, ask } = await newChat();
+    await api.connections.setOffered("connector", "notion", false);
+    try {
+      await ask("Mail whoever is late.");
+    } finally {
+      await api.connections.setOffered("connector", "notion", true);
+    }
+    const messages = await messagesOf(stub, chat.id, builder.userId);
+    const calls = messages.flatMap((message) =>
+      message.role === "assistant" && message.planned !== undefined
+        ? [message.planned.callId]
+        : []
+    );
+    const results = calls.map((callId) =>
+      messages.find(
+        (message) => message.role === "result" && message.callId === callId
+      )
+    );
+    const [refused] = results;
+    const [refusedCall = "", keptCall = ""] = calls;
+
+    expect({
+      requests: provider.requests.length,
+      failed: results.map(
+        (result) => result?.role === "result" && result.failed
+      ),
+      said: refused?.role === "result" ? refused.text.split("\n")[0] : "",
+      needs: [refusedCall, keptCall].map((callId) => needsOf(messages, callId)),
+      build: await outcome(
+        builder.api.chats.build(chat.id, {
+          plan: refusedCall,
+          text: "Build it",
+          model,
+        })
+      ),
+    }).toStrictEqual({
+      requests: 2,
+      failed: [true, false],
+      said: 'proposePlan refused: "Microsoft Outlook" is no app the person has connected or can connect. Closest: Microsoft 365. "Notion" is no app the person has connected or can connect. "Fabrikam Mail" is no app the person has connected or can connect.',
+      needs: [
+        undefined,
+        [
+          {
+            source: "native",
+            provider: "microsoft",
+            name: "Outlook",
+            parts: ["workflow"],
+          },
+        ],
+      ],
+      build: "agent.plan_not_found",
     });
   });
 

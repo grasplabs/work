@@ -39,6 +39,7 @@ import type {
   ChatBuilt,
   ChatPlan,
   ChatPlanApproval,
+  ChatPlanNeed,
 } from "@grasp-os/shared/chat-plans";
 import { wasTaken } from "@grasp-os/shared/connect";
 import { sealChatSecretSchema } from "@grasp-os/shared/connections";
@@ -90,6 +91,7 @@ import {
   createWorkflowResource,
   requireWorkflowRole,
 } from "../workflows/resources.ts";
+import { connectionsOf } from "./assistant/plan-needs.ts";
 import type { MadePart } from "./binding.ts";
 import { decideInChat } from "./connections.ts";
 import { deleteChatFile, putChatFile } from "./file-store.ts";
@@ -933,8 +935,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (make?.kind === "agent") {
         throw agentErrors.create("agent.invalid_request");
       }
-      const { plan, parts } = await session.takePlan(person.userId, callId);
-      await this.#requireNeeds(person, plan);
+      const { plan, needs, parts } = await session.takePlan(
+        person.userId,
+        callId
+      );
+      await this.#requireNeeds(person, needs);
       const made: ChatBuilt = {};
       let failure: unknown;
       try {
@@ -1050,19 +1055,18 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   }
 
   /**
-   * Refuses `plan` while a connection a part of it needs isn't one of the
-   * person's to use: active, and shared or their own, as connect lists
-   * them.
+   * Refuses a plan while an app it `needs` has no connection the person can
+   * use: active, and shared or their own, as connect lists them.
    */
-  async #requireNeeds(person: Identity, plan: ChatPlan): Promise<void> {
-    const listed = await this.#env.CONNECT.listConnections(
+  async #requireNeeds(
+    person: Identity,
+    needs: readonly ChatPlanNeed[]
+  ): Promise<void> {
+    const usable = await connectionsOf(
+      this.#env,
       await personOf(this.#env, person)
     );
-    const usable = listed.filter(
-      ({ scope, ownerUserId }) =>
-        scope === "shared" || ownerUserId === person.userId
-    );
-    if (unmetNeeds(plan, usable).length > 0) {
+    if (unmetNeeds(needs, usable).length > 0) {
       throw agentErrors.create("agent.plan_needs_connection");
     }
   }

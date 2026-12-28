@@ -238,6 +238,7 @@ const AnswerAfter = ({
           build={context.build}
           built={context.built.get(reply.planned.callId)}
           chatId={context.chatId}
+          needs={context.results.get(reply.planned.callId)?.planNeeds}
           plan={reply.planned}
           waiting={context.waiting === reply.planned.callId}
         />
