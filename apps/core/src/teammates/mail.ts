@@ -10,7 +10,7 @@ import { signedHomeCall } from "../bindings/bindings.ts";
 import {
   homeAuthority,
   homeCall,
-  homeReachOf,
+  readHomeReach,
   mailboxSignature,
   sendActionOf,
   signed,
@@ -24,7 +24,7 @@ const mailAction = (mailbox: Pick<Mailbox, "provider">) =>
 
 /** The person's own mailboxes, each at its primary address, and whether each may send. */
 const ownMailboxesOf = async (env: Env, person: Identity) => {
-  const { suites, tools } = await homeReachOf(env, person);
+  const { suites, tools } = await readHomeReach(env, person);
   return suites
     .filter(({ primary }) => primary === true)
     .map(({ connectionId, provider, mailbox }) => ({

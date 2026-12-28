@@ -19,7 +19,7 @@ import {
   listMail,
   mailSenderOf,
 } from "../home/brief.ts";
-import { addressIn, homeReachOf } from "../home/calls.ts";
+import { addressIn, readHomeReach } from "../home/calls.ts";
 import { homeConnectionsOf } from "../home/choices.ts";
 import { ownWordsOf, redactMail } from "../home/mail-text.ts";
 import { models } from "../models/models.ts";
@@ -210,13 +210,13 @@ const fitting = async (
 };
 
 /** The mails `by` answered themselves that `setup` can be tried on (`TeammatesApi.trial`). */
-export const trialMailsOf = async (
+export const readTrialMails = async (
   env: Env,
   by: Identity,
   setup: Input<"trial">["setup"]
 ): Promise<TrialMail[]> => {
   const [{ own, suites }, reader] = await Promise.all([
-    homeReachOf(env, by),
+    readHomeReach(env, by),
     ownSyncedReaderAs(env, by.userId),
   ]);
   const until = new Date();

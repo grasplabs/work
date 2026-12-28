@@ -8,7 +8,7 @@ import type { TokenInputValue } from "@ui-sdk/react/token-input";
 import { useSyncExternalStore } from "react";
 
 import { reportError } from "../errors/error-reports.ts";
-import { approveFacts, farewell, isRefused, saveProgress } from "./api.ts";
+import { approveFacts, sendLeave, isRefused, saveProgress } from "./api.ts";
 import { freshProgress, resumed } from "./progress.ts";
 
 // Someone's interview as this page holds it, kept in core after every
@@ -429,7 +429,7 @@ export const kindNow = (): InterviewKind => kept?.kind ?? "own";
 /**
  * The page goes (`pagehide`: closed, reloaded, or kept for Back): what is
  * not kept yet, or a save on its way that may be cut off with it, goes
- * now in its farewell, kept alive by the browser (api.ts `farewell`), as
+ * now in its farewell, kept alive by the browser (api.ts `sendLeave`), as
  * the page's next save from the version it knows, with what they agreed to
  * that core hasn't answered yet. Then the page is away: no save is sent and
  * no answer taken, of the farewell or of any save before it, until it is
@@ -466,7 +466,7 @@ const leave = (): void => {
   mine.away = true;
   mine.stay += 1;
   mine.again = false;
-  farewell({
+  sendLeave({
     save: {
       version: mine.version,
       progress: mine.progress,

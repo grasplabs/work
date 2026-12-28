@@ -52,7 +52,7 @@ import type { Loaded } from "../core/load-from-core.tsx";
 import { useCoreAction } from "../core/use-core-action.ts";
 import { useCore } from "../core/use-core.ts";
 import { formatDate } from "../format.ts";
-import { beyond, nearestConnectors, stateOf } from "./connectors.ts";
+import { notYetConnected, nearestConnectors, stateOf } from "./connectors.ts";
 import type { Connector } from "./connectors.ts";
 import { ProviderMark } from "./provider-mark.tsx";
 
@@ -351,7 +351,7 @@ const RequestFlow = ({ connectors }: { connectors: readonly Connector[] }) => {
   const connected = connectors.filter(
     (each) => stateOf(each) !== "not_connected"
   );
-  const offered = beyond(connectors);
+  const offered = notYetConnected(connectors);
   const own = nearestConnectors(connected, sought);
   const others = nearestConnectors(offered, sought);
   const hasMatches = own.length + others.length > 0;

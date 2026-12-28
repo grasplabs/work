@@ -41,7 +41,7 @@ import { z } from "zod";
 
 import type { Member } from "../auth/identity.ts";
 import { quotedPromptText } from "../models/prompt-text.ts";
-import { landed } from "./audited.ts";
+import { retryLostReply } from "./audited.ts";
 import { personReaderOf, readerMemberOf } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
 import { changeSchema } from "./source-keys.ts";
@@ -137,7 +137,7 @@ export const landedMemory = async <T>(
   write: () => Promise<T>,
   reused: "brain.memory_reused" | "brain.share_reused" = "brain.memory_reused"
 ): Promise<T> =>
-  await landed(async () => {
+  await retryLostReply(async () => {
     try {
       return await whileNotRestoring(write);
     } catch (error) {

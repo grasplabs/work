@@ -1,6 +1,6 @@
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { hasUnresolvedPlaceholders } from "@grasp-os/shared/home-skills";
-import { holds, sentencesOf, stands } from "@grasp-os/shared/playbook";
+import { playbookSays, sentencesOf, stands } from "@grasp-os/shared/playbook";
 import {
   linesIn,
   playbookOpening,
@@ -444,7 +444,7 @@ const fitted = (
     (replaces !== null &&
       (!givesWay(playbook, replaces) ||
         !keepsLabel(playbook, { rule, replaces }, spoke) ||
-        holds(playbook.replace(replaces, "\n"), rule)))
+        playbookSays(playbook.replace(replaces, "\n"), rule)))
   ) {
     return null;
   }

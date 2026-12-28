@@ -22,7 +22,7 @@ import { Why } from "../../components/why-tooltip.tsx";
 import { useCore } from "../../core/use-core.ts";
 import { codeText } from "../../errors/error-words.ts";
 import { formatList } from "../../format.ts";
-import { give } from "../give-core.ts";
+import { giveToCore } from "../give-core.ts";
 import type { CardAct } from "../home-card.tsx";
 import type { HomeItem } from "../home-items.ts";
 import { WriterNotes, WrittenBy } from "../home-writer.tsx";
@@ -236,7 +236,7 @@ const useSignature = (
       if (!wanted) {
         return;
       }
-      const given = await give(
+      const given = await giveToCore(
         core,
         async (session) => await session.home.signature({ itemId })
       );

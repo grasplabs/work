@@ -106,7 +106,10 @@ export const needsAnything = (needs: SkillNeeds): boolean =>
 /** A tool must come from a named provider when the skill requires one.
  * A single provider's requirements must fit one account. A skill naming
  * several providers can use tools across those providers alone. */
-export const meets = (held: HeldCapabilities, needs: SkillNeeds): boolean => {
+export const meetsSkillNeeds = (
+  held: HeldCapabilities,
+  needs: SkillNeeds
+): boolean => {
   const providers = [...new Set(needs.connections)];
   const { tools } = needs;
   if (providers.length === 1) {

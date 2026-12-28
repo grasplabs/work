@@ -181,7 +181,7 @@ const tokenPrincipal = (token: string): string => `account:${token}`;
 /**
  * The Brain's group of `reader` where it names no account: a group's or
  * a tenant's; none for a link, which nobody holds, or for an account,
- * which is named by its token (`readerPrincipalsOf`).
+ * which is named by its token (`ensureReaderPrincipals`).
  */
 export const plainPrincipalOf = (reader: SourceReader): string | undefined => {
   switch (reader.kind) {
@@ -229,7 +229,7 @@ export const keepSignInAddress = async (
  * value, as D1 binds at most 100 a query ("Maximum bound parameters per
  * query", Cloudflare's D1 limits).
  */
-export const readerPrincipalsOf = async (
+export const ensureReaderPrincipals = async (
   env: Pick<Env, "DB" | "BETTER_AUTH_SECRET">,
   readers: readonly SourceReader[]
 ): Promise<string[]> => {
@@ -242,7 +242,7 @@ export const readerPrincipalsOf = async (
   ];
   const db = drizzle(env.DB);
   // The groups the list names, kept before the list reaches the Brain: so
-  // a person in them reads it from the next read on (`heldPrincipalsOf`).
+  // a person in them reads it from the next read on (`claimHeldPrincipals`).
   const named = plain.filter((principal) => principal.startsWith(groupPrefix));
   const nameGroups = db
     .insert(sourceReaderGroups)
@@ -316,7 +316,7 @@ export const personalAccountsRead = (db: DrizzleD1Database, userId: string) =>
 
 /**
  * The read of the accounts the person `userId` signs in with, for one
- * batch with their membership (readers.ts `memberGroupsOf`): the
+ * batch with their membership (readers.ts `readMemberGroups`): the
  * Microsoft and Google ones the sign-in made from a verified ID token.
  */
 export const signInAccountsRead = (db: DrizzleD1Database, userId: string) =>
@@ -444,7 +444,7 @@ const readingAccountsOf = (
 /**
  * The read of the Entra groups the company's directory lists the member
  * `userId` in (`directory_group_members`), for one batch with their
- * membership (readers.ts `memberGroupsOf`): through the person the
+ * membership (readers.ts `readMemberGroups`): through the person the
  * daily read tied to them (`directory_people.user_id`), while their
  * directory account is on, each with when the read that listed them
  * started. The provider is unary-plussed off the tables' own keys, which
@@ -535,7 +535,7 @@ const namedGroupsRead = (db: DrizzleD1Database, groups: readonly string[]) =>
  * and named groups are read. Nothing is minted: an account no list named
  * has no token, and holds nothing.
  */
-export const heldPrincipalsOf = async (
+export const claimHeldPrincipals = async (
   env: Pick<Env, "DB" | "SIGN_IN" | "BETTER_AUTH_SECRET">,
   userId: string,
   {

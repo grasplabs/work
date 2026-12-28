@@ -14,7 +14,7 @@ import type { DeployedLive } from "@grasp-os/shared/deployer";
 import { failureCode } from "@grasp-os/shared/deployer/failure-code";
 import {
   defaultLiveReadLimits,
-  within,
+  answerWithin,
 } from "@grasp-os/shared/deployer/live-reads";
 import type { LiveReadLimits } from "@grasp-os/shared/deployer/live-reads";
 import { log } from "@grasp-os/shared/log";
@@ -274,7 +274,7 @@ export const gridLive = async (
         async (clientId) =>
           [
             clientId,
-            await within(
+            await answerWithin(
               options.rowDeadlineMs,
               async (signal) => await coreLiveOf(coreOf, clientId, signal),
               unknownCore

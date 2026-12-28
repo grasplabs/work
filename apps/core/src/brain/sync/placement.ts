@@ -209,7 +209,7 @@ export interface VerifiedOwner {
 // A last editor may only have uploaded someone else's document. Outlook
 // allows moved mail and delegated organizers. Only personal Google mail
 // and events carry evidence of the owner's own words.
-export const verifiedOwnerOf = async (
+export const verifyOwner = async (
   env: Env,
   db: Reads,
   budget: Budget,

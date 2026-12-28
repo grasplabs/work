@@ -53,7 +53,7 @@ import type { HomeBriefThreadDecision, HomeSourceRead } from "./brief-cache.ts";
 import {
   addressIn,
   companyAddresses,
-  homeReachOf,
+  readHomeReach,
   ownAddressesOf,
 } from "./calls.ts";
 import type { BriefUsableConnection } from "./choices.ts";
@@ -63,7 +63,7 @@ import {
   followUpsMax,
   remindedKey,
   sentFingerprint,
-  sentOf,
+  readSentFollowUps,
   shownSent,
 } from "./follow-ups.ts";
 import type { FollowUp, ReadSent, SentMail } from "./follow-ups.ts";
@@ -118,9 +118,9 @@ import {
 // no model. Mail is grouped by thread. A thread whose latest human message
 // the person sent waits for them only when newer automation needs
 // attention, or as a follow-up: nobody answered, or they promised something
-// (`sentOf`). Such a mail is weighed once, with a day from which it matters
-// (`followUpOn`). Its card is kept with the brief, shown from that day on
-// when the brief is read (`withDueFollowUps`), so it needs no clock, and
+// (`readSentFollowUps`). Such a mail is weighed once, with a day from which it
+// matters (`followUpOn`). Its card is kept with the brief, shown from that day
+// on when the brief is read (`withDueFollowUps`), so it needs no clock, and
 // gone the moment anyone writes there. Up to `candidatesMax` messages are
 // read for `shortlistMax` places, without what they quote
 // (mail-text.ts). One that can need nobody (a
@@ -2659,7 +2659,7 @@ const repliesOf = async (
     changed,
     unchanged,
   } = await readThreads(reader, pending, protection, contacts, kept);
-  const sent = await sentOf(
+  const sent = await readSentFollowUps(
     async (thread) => await readMail(reader, thread, contacts),
     run,
     context,
@@ -2900,7 +2900,7 @@ export const makeHomeBrief = async (
   const [reader, days, reach, language] = await Promise.all([
     ownSyncedReaderAs(env, person.userId),
     daysAround(env, now),
-    homeReachOf(env, person, { usable, enabled }),
+    readHomeReach(env, person, { usable, enabled }),
     workspace(env, personalWorkspaceId(person.userId)).homeLanguage(
       person.userId
     ),

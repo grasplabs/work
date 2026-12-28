@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { meant } from "./words-picked.ts";
+import { meantSpan } from "./words-picked.ts";
 
 /** What is meant when this much of a text is picked by hand. */
 const pick = (text: string, part: string): string | undefined => {
   const start = text.indexOf(part);
-  const span = meant(text, { start, end: start + part.length });
+  const span = meantSpan(text, { start, end: start + part.length });
   return span && text.slice(span.start, span.end);
 };
 

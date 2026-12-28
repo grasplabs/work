@@ -42,7 +42,7 @@ import {
   releaseManifests,
   resourceBindings,
 } from "../db/core/schema.ts";
-import { holds as holdsIn, isUniqueViolation } from "../db/d1.ts";
+import { conditionHolds as holdsIn, isUniqueViolation } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
 import { tellKept } from "../permissions/access-revocations.ts";

@@ -16,7 +16,7 @@ import {
 import { actingNow } from "../auth/identity.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
-  eventContractOf,
+  readEventContract,
   versionEventContract,
 } from "../bindings/bound-workflows.ts";
 import {
@@ -287,7 +287,7 @@ export const workflowSteps: PublishSteps = {
           env,
           workflow.id,
           async () =>
-            await eventContractOf(
+            await readEventContract(
               env,
               workflow.id,
               undefined,

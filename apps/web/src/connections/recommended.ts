@@ -2,7 +2,7 @@ import { isAppNamed } from "@grasp-os/shared/app-names";
 import type { Team, Tool } from "@grasp-os/shared/brain";
 import type { RequestedConnector } from "@grasp-os/shared/connections";
 
-import { beyond } from "./connectors.ts";
+import { notYetConnected } from "./connectors.ts";
 import type { Connector } from "./connectors.ts";
 
 // Recommended, on the Connectors overview: the apps to connect first,
@@ -12,7 +12,7 @@ import type { Connector } from "./connectors.ts";
 // people asked for. Interviews and what a connected suite sees give no
 // reason yet: core links neither to an app. Only an app
 // the company could connect and has no connection to is recommended
-// (`beyond`), and a name is an app by its name or a product it reaches
+// (`notYetConnected`), and a name is an app by its name or a product it reaches
 // (`isAppNamed`): a document naming Gmail recommends Google Workspace.
 
 /** Why an app is recommended. */
@@ -53,7 +53,7 @@ export const recommendedOf = (
   connectors: readonly Connector[],
   { suites, tools, teams, requests }: Known
 ): Recommendation[] => {
-  const open = beyond(connectors);
+  const open = notYetConnected(connectors);
   const named = (name: string): Connector | undefined =>
     open.find((connector) => isAppNamed(connector, name));
   const found = new Map<string, Recommendation>();

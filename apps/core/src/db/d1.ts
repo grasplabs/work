@@ -3,7 +3,7 @@ import type { SQL, SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 /** Whether `condition` (SQL) holds now, read in core's database. */
-export const holds = async (
+export const conditionHolds = async (
   env: Pick<Env, "DB">,
   condition: SQL
 ): Promise<boolean> => {

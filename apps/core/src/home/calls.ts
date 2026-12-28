@@ -208,7 +208,7 @@ const toolsOf = (owner: ConnectionOwner) =>
  * read them already), each with the tools the gate lets it call
  * (connections/tool-classes.ts). A listing only: every call is checked again.
  */
-export const homeReachOf = async (
+export const readHomeReach = async (
   env: Env,
   person: Omit<Identity, "expiresAt">,
   connections?: HomeConnections
@@ -851,7 +851,7 @@ export const busySpans = (
  * can't be read whole, so no time is ever taken for free because a read
  * failed.
  */
-export const busyPagesOf = async (
+export const readBusyTimes = async (
   provider: HomeSuite["provider"],
   { from, until }: { from: Date; until: Date },
   timeZone: string,
@@ -891,7 +891,7 @@ export const busyPagesOf = async (
   throw connectErrors.create("connect.answer_too_large");
 };
 
-/** When the own calendars of `suites` are taken in `window` (`busyPagesOf`). */
+/** When the own calendars of `suites` are taken in `window` (`readBusyTimes`). */
 export const busyTimesOf = async (
   env: Env,
   personId: string,
@@ -902,7 +902,7 @@ export const busyTimesOf = async (
   const read = await Promise.all(
     suites.map(
       async ({ provider, connectionId }) =>
-        await busyPagesOf(provider, window, timeZone, async (action, input) =>
+        await readBusyTimes(provider, window, timeZone, async (action, input) =>
           busyOn(
             provider,
             await homeCall(env, {

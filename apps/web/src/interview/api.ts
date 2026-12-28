@@ -37,7 +37,7 @@ import type { Metrics, Recorder } from "./recorder.ts";
 // page does: core's `interview()` (core's onboarding/interview-rpc.ts),
 // which reads the session in the connection's cookie on each call and
 // opens only the interview sent to that account (GRA-1790). As the page
-// goes, its farewell goes kept alive by the browser instead (`farewell`),
+// goes, its farewell goes kept alive by the browser instead (`sendLeave`),
 // as the connection is not.
 
 /** What a call that didn't work tells: why, core's code, and words for people. */
@@ -345,7 +345,7 @@ export const discardVoice = (pass: string): void => {
  * `interviewLeaveMaxBytes`) goes over the connection instead, as far as
  * it gets.
  */
-export const farewell = (leaving: InterviewLeave): void => {
+export const sendLeave = (leaving: InterviewLeave): void => {
   if (reach === null) {
     return;
   }

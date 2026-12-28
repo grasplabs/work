@@ -13,7 +13,7 @@ import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { configuredClientDomain } from "@grasp-os/shared/deployer/client-domain";
 import {
   defaultLiveReadLimits,
-  within,
+  answerWithin,
 } from "@grasp-os/shared/deployer/live-reads";
 import type { LiveReadLimits } from "@grasp-os/shared/deployer/live-reads";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
@@ -41,7 +41,7 @@ import { operationStateOf } from "../hosting/operation/state.ts";
 import { notStartedOf } from "../provision/queries.ts";
 import { targetOf } from "../rollout/desired.ts";
 import type { ChannelReleases } from "../rollout/desired.ts";
-import { driftOf } from "../rollout/drift.ts";
+import { readClientDrift } from "../rollout/drift.ts";
 import { standingOf } from "../rollout/plan.ts";
 import { currentRollouts } from "../rollout/progress.ts";
 import { sharedSecretsStatus, storeCheck } from "../rollout/shared-secrets.ts";
@@ -316,7 +316,7 @@ const setupOf = async (
   if (last.state !== "failed") {
     // Its run read within a short deadline, a failure this row's alone: a
     // slow or failing read never stalls or breaks the grid (`unread`).
-    const read = await within(
+    const read = await answerWithin(
       runReadMs,
       async () => ({ run: await currentRun(env, row.id) }),
       null
@@ -399,7 +399,7 @@ const liveOf = async (
 ): Promise<DeployedLive> => {
   const drift = await orElse(
     async () =>
-      await driftOf(
+      await readClientDrift(
         db,
         clientId,
         secrets === null
@@ -452,7 +452,7 @@ export const deployedLive = async (
     async (clientId) =>
       [
         clientId,
-        await within(
+        await answerWithin(
           limits.rowDeadlineMs,
           async (signal) => await liveOf(sources, clientId, signal),
           unknownLive

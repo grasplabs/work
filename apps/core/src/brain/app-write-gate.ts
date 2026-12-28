@@ -17,7 +17,7 @@ import { appendAuditEvent, auditedIdOf } from "../audit/outbox.ts";
 import { memberOf } from "../auth/identity.ts";
 import type { InvocationOrigin } from "../bindings/resource-adapter.ts";
 import { authorize } from "../permissions/permissions.ts";
-import { audited, inHostBrainWords, landed } from "./audited.ts";
+import { audited, inHostBrainWords, retryLostReply } from "./audited.ts";
 import type { MemoryCaller } from "./audited.ts";
 import {
   credentialIssues,
@@ -315,7 +315,7 @@ const writeFor = async (
   }
   const as = { app: caller.app, change, writerEpoch: caller.writerEpoch };
   if (operation === "remember") {
-    const { memory, entity, learnedAt } = await landed(
+    const { memory, entity, learnedAt } = await retryLostReply(
       async () => await rememberForAppAs(env, person, as, input)
     );
     return {
@@ -324,7 +324,7 @@ const writeFor = async (
       once: { change, at: learnedAt },
     };
   }
-  const retired = await landed(
+  const retired = await retryLostReply(
     async () => await forgetForAppAs(env, person, as, input)
   );
   if (retired === null) {

@@ -391,7 +391,9 @@ export const connectionNames = (
  * to: offered to it, and not carrying the name of an app it is connected
  * to under another entry, as the prototype's `beyond` does.
  */
-export const beyond = (connectors: readonly Connector[]): Connector[] => {
+export const notYetConnected = (
+  connectors: readonly Connector[]
+): Connector[] => {
   const own = new Set(
     connectors
       .filter((connector) => stateOf(connector) !== "not_connected")

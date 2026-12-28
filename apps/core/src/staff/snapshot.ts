@@ -29,11 +29,11 @@ import { gateView } from "../onboarding/gate.ts";
 import { closesOn, talkingMs } from "../onboarding/rules.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
 import type { AdminInterviewFacts } from "../onboarding/store.ts";
-import { membersOf } from "../organization/members.ts";
+import { readMembers } from "../organization/members.ts";
 import { readOrganization } from "../organization/organization.ts";
 import { soulSignalsOf } from "../teammates/signals.ts";
 import { appsAsked } from "./connector-requests.ts";
-import { adminIntegrationsOf } from "./integrations.ts";
+import { readAdminIntegrations } from "./integrations.ts";
 
 // Grasp's admin's read of this client (GRA-638): everything its pages are
 // worked out from, as `@grasp-os/shared/admin-snapshot` says, for Grasp's
@@ -201,7 +201,7 @@ const integrationsOf = async (
   env: Env
 ): Promise<AdminSnapshot["integrations"]> => {
   try {
-    return await adminIntegrationsOf(env);
+    return await readAdminIntegrations(env);
   } catch (error) {
     log.warn("admin.snapshot.integrations_unread", errorFields(error));
     return null;
@@ -320,7 +320,7 @@ const failingJobsOf = async (
  * asks that, never the summary (summary.ts), which has no use for it
  * and is read far more often.
  */
-export const snapshotOf = async (
+export const readAdminSnapshot = async (
   env: Env,
   now: string
 ): Promise<Omit<AdminSnapshot, "souls">> => {
@@ -353,7 +353,7 @@ export const snapshotOf = async (
     store.kickoffFacts(),
     gateView(env, view, now),
     readOrganization(env),
-    membersOf(env),
+    readMembers(env),
     integrationsOf(env),
     appsAsked(env),
     stephenOf(env, now),
@@ -465,7 +465,7 @@ export const adminSnapshotResponse = async (
   // Only what the schema names leaves core, whatever was built.
   const now = new Date().toISOString();
   const [read, souls] = await Promise.all([
-    snapshotOf(env, now),
+    readAdminSnapshot(env, now),
     soulsOf(env, now),
   ]);
   const snapshot = adminSnapshotSchema.parse({ ...read, souls });

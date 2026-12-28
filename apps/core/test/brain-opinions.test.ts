@@ -150,7 +150,7 @@ const linesSchema = z.array(
   })
 );
 const viewsSchema = z.array(z.object({ id: z.string(), text: z.string() }));
-/** A backing check as sent (team-claims.ts `backingOf`): lines by label, and items each with the labels of their own. */
+/** A backing check as sent (team-claims.ts `findBackingLines`): lines by label, and items each with the labels of their own. */
 const backingSchema = z.object({
   about: z.string(),
   lines: z.array(z.object({ id: z.string(), text: z.string() })),

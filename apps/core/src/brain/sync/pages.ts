@@ -38,7 +38,7 @@ import { stampListing } from "./items.ts";
 import { finishOwedLeaves, sweep } from "./leaving.ts";
 import { pagesOf } from "./page.ts";
 import type { BrainPage } from "./page.ts";
-import { verifiedOwnerOf } from "./placement.ts";
+import { verifyOwner } from "./placement.ts";
 import {
   audienced,
   disconnectedSql,
@@ -581,7 +581,7 @@ const applyBrainPage = async (
     write,
     source,
     sequence: page.sequence,
-    verifiedOwner: await verifiedOwnerOf(env, db, budget, page, source, kind),
+    verifiedOwner: await verifyOwner(env, db, budget, page, source, kind),
     budget,
     readAt: new Date(),
     skipped: 0,

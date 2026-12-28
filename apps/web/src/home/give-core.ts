@@ -13,7 +13,7 @@ export type Given<T> =
  * Gives `work` to core: what it answered once through, else why it
  * wasn't. Outside components, as the React Compiler can't compile `try`.
  */
-export const give = async <T>(
+export const giveToCore = async <T>(
   core: ReturnType<typeof useCore>,
   work: (session: Session) => Promise<T>
 ): Promise<Given<T>> => {

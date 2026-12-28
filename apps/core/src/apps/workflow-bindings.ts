@@ -216,7 +216,7 @@ const declaredContract = (declared: DeclaredWorkflow): string | null => {
 
 /**
  * That every binding of workflow `workflow` keeps nothing the version
- * `provides` reads (`versionEventContract`, or `eventContractOf` of a
+ * `provides` reads (`versionEventContract`, or `readEventContract` of a
  * build not yet stored) doesn't give (`contractGaps`), an archived App's
  * aside: what it has besides is no App's concern. A binding follows its workflow's
  * live version, so a version that drops what an App's pages name never

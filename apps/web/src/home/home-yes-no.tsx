@@ -16,7 +16,7 @@ import { Reason } from "./mail/mail-parts.tsx";
 // only what the person read is what runs.
 
 /** Gives a verdict to core through Home's one call for it. */
-export const give =
+export const settleVerdict =
   (verdict: WaitingVerdict) =>
   async (session: Parameters<Parameters<CardAct["settle"]>[0]>[0]) =>
     await session.waiting.settle(verdict);
@@ -70,7 +70,7 @@ export const useYesNo = (
     {
       label: t`Decline`,
       onPress: () => {
-        void act.settle(give(no), t`Declined: ${title}`, "declined");
+        void act.settle(settleVerdict(no), t`Declined: ${title}`, "declined");
       },
     },
     {
@@ -80,7 +80,7 @@ export const useYesNo = (
       disabled: heldBy !== undefined,
       describedBy: heldBy,
       onPress: () => {
-        void act.settle(give(yes), t`Approved: ${title}`, "approved");
+        void act.settle(settleVerdict(yes), t`Approved: ${title}`, "approved");
       },
     },
   ];

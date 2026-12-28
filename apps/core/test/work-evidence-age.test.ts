@@ -59,7 +59,7 @@ import { outcome, signedInApi } from "./sign-in.ts";
 
 // How old what a piece of work rests on is (packages/shared/src/
 // work-knowledge.ts, the week the onboarding notes with each claim and
-// drawing it gives the Brain: brain-intake.ts `intakeOf`), through the
+// drawing it gives the Brain: brain-intake.ts `buildIntake`), through the
 // onboarding as it draws the work and gives it to the Brain, its Knowledge
 // tab, and what a chat's model is told of its hours in a real turn
 // (`show_thinking`), and of the team's claims, drawings and routines it is

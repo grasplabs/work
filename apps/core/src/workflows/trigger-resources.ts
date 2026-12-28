@@ -80,7 +80,7 @@ import {
 } from "./resources.ts";
 import { stillBuildsWorkflow } from "./roles.ts";
 import { draftInput } from "./start-form.ts";
-import { acceptedInput, liveVersionOf } from "./starts.ts";
+import { acceptedInput, readLiveWorkflow } from "./starts.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
 
 // Independent triggers (platform specification 15, 24): each a resource of
@@ -257,7 +257,11 @@ const inputDescriptorOf = async (
   workflow: TriggerWorkflow
 ): Promise<string> => {
   if (workflow.currentVersion !== null) {
-    const live = await liveVersionOf(env, workflow.id, workflow.currentVersion);
+    const live = await readLiveWorkflow(
+      env,
+      workflow.id,
+      workflow.currentVersion
+    );
     return live.inputDescriptor;
   }
   const drafted = await draftInput(env, workflow);

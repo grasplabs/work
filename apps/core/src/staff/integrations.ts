@@ -125,7 +125,7 @@ const needOf = (
  * What the company connected, and what its workflows and chats still
  * need, as Grasp's admin reads it.
  */
-export const adminIntegrationsOf = async (
+export const readAdminIntegrations = async (
   env: Env
 ): Promise<AdminIntegrations> => {
   const [listed, hidden, bindings, waiting] = await Promise.all([

@@ -146,7 +146,7 @@ const columnsOf: RunColumns = {
  * by the index named: without statistics, SQLite would as soon read every
  * open decision there is for each run.
  */
-export const waits = (
+export const waitsForDecision = (
   now: Date,
   run: SQLWrapper = workflowResourceRuns.id
 ): SQL => sql`EXISTS (

@@ -44,7 +44,7 @@ import type {
 } from "./index.ts";
 import { readSkillFor, selectSkillsFor } from "./skill-selection.ts";
 import type { HeldNow, SkillsReach } from "./skill-selection.ts";
-import { uploadersOf } from "./uploads.ts";
+import { readUploaders } from "./uploads.ts";
 
 export type { CodeEntitiesOperation, SourceVersionRef } from "./index.ts";
 
@@ -310,7 +310,7 @@ export const recallFor = async (
 //   read. The passages are the Brain's, found as recall finds them for
 //   the chat's code (`recallFor`'s reach), filtered by the reader inside
 //   the Brain's own statements; each upload is checked again in the one
-//   statement that reads its uploader (`uploadersOf`), as the same
+//   statement that reads its uploader (`readUploaders`), as the same
 //   reader. A document they may not read answers as one nobody holds.
 // - What only one person may read becomes evidence for anyone else: no
 //   person's own store is read (`personal: false`; the shared store holds
@@ -438,8 +438,8 @@ export const whoKnowsFor = async (
           : []
     );
     // A team's upload as the person reads it now, in the same statement
-    // as its uploader (`uploadersOf`); none as the company alone.
-    const found = await uploadersOf(
+    // as its uploader (`readUploaders`); none as the company alone.
+    const found = await readUploaders(
       env,
       [...new Set(uploads.map(({ source }) => source.id))],
       { person: reachesTeams ? caller.authority.onBehalfOf : null }

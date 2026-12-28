@@ -1061,7 +1061,7 @@ describe("a shared connection’s picked Google drives", () => {
     const reader = await signedInApi(idp, "user");
     // A Microsoft group of the reader's, as their own connection's latest
     // read of their groups names it (brain/source-readers.ts
-    // `heldPrincipalsOf`).
+    // `claimHeldPrincipals`).
     const providerGroup = crypto.randomUUID();
     const { connectionId: personal } = await connectMicrosoft(reader);
     await connectDb()

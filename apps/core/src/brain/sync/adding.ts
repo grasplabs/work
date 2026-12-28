@@ -56,7 +56,7 @@ interface SourceText {
  * takes (no content, a type the extractor doesn't read, a file it can't
  * read, or a text the Brain refuses), which is counted as skipped.
  */
-export const textOf = async (
+export const readItemText = async (
   { env, budget, source }: Applying,
   plan: Plan,
   item: Extract<SyncItem, { gone: false }>
@@ -281,7 +281,7 @@ const clearedFor = async (
 /**
  * Whether `item`'s content is primary message/event content eligible for
  * personal Brain `about` facts: plain text, or an HTML mail body that
- * `textOf` extracted into Markdown (such as Gmail's HTML messages from
+ * `readItemText` extracted into Markdown (such as Gmail's HTML messages from
  * `mime.ts`). Attachments have `partOf !== null` and are excluded by
  * `privateFacts`.
  */

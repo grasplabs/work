@@ -20,7 +20,7 @@ import {
   phrasingOf,
   termWeights,
 } from "./order.ts";
-import { fuse, packOf } from "./pack.ts";
+import { fuseRanks, packOf } from "./pack.ts";
 import type { Entry } from "./pack.ts";
 import {
   foldName,
@@ -643,7 +643,7 @@ const rankedFor = (
   );
   const memories = memoriesOf(findings, other);
   const dated = (index: number) => exacts[index]?.kind === "date";
-  const { ranked, trimmed } = fuse(
+  const { ranked, trimmed } = fuseRanks(
     [
       ...exact.lists.filter((_, index) => !dated(index)),
       words.found,

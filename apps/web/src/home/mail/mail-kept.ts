@@ -4,7 +4,7 @@ import { connectionStore } from "../../core/connection-store.ts";
 import type { CoreConnection } from "../../core/core-connection.ts";
 import { useCore } from "../../core/use-core.ts";
 import { frameChanged } from "../../frame/frame-read.ts";
-import { give } from "../give-core.ts";
+import { giveToCore } from "../give-core.ts";
 import type { MailWork } from "./mail-stack.ts";
 import type { Refusal, SentReply } from "./send-grace.ts";
 
@@ -100,7 +100,7 @@ export const useGiveReply = (
     // Home mount if the person returns before core answers.
     const { id } = reply.item;
     one.underWay.set(id, reply);
-    const given = await give(
+    const given = await giveToCore(
       core,
       async (session) => await session.home.sendReply(reply.input)
     );

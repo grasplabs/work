@@ -21,7 +21,10 @@ const token =
  * each word and number at its edges whole, and the full stop too of a
  * sentence picked from its start. Nothing when only spaces were picked.
  */
-export const meant = (text: string, { start, end }: Span): Span | undefined => {
+export const meantSpan = (
+  text: string,
+  { start, end }: Span
+): Span | undefined => {
   const part = text.slice(start, end);
   const inner = part.trim();
   if (!hasRewriteText(inner)) {

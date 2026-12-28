@@ -209,7 +209,7 @@ import { mailDomain, mailSends } from "../platform/mail.ts";
 import {
   checkedOwnCounts,
   intakeIds,
-  intakeOf,
+  buildIntake,
   withoutNames,
 } from "./brain-intake.ts";
 import type {
@@ -8110,7 +8110,7 @@ export class Onboarding extends CoreObject {
       claims: made,
       drawings,
       rests,
-    } = await intakeOf(intake, claims, supports);
+    } = await buildIntake(intake, claims, supports);
     // The team's claims and drawings are these now: any noted before that
     // isn't one of them goes, so no earlier one outlives what it was put
     // together from (only the drawing checked now is the team's, GRA-1084,

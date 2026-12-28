@@ -6,7 +6,7 @@
  */
 import "@tanstack/react-start/server-only";
 import { failureCode } from "@grasp-os/shared/deployer/failure-code";
-import { within } from "@grasp-os/shared/deployer/live-reads";
+import { answerWithin } from "@grasp-os/shared/deployer/live-reads";
 import { log } from "@grasp-os/shared/log";
 import type { z } from "zod";
 
@@ -67,7 +67,7 @@ export const askClientCore = async <T>(
   what: string,
   ask: (request: CoreReportRequest) => Promise<T | null>
 ): Promise<T | null> =>
-  await within(
+  await answerWithin(
     healthTimeoutMs,
     async (signal) => {
       const call = coreOf === null ? null : await coreOf(clientId);

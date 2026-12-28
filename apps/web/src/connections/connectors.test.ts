@@ -6,7 +6,7 @@ import type { ConnectionWorkflow } from "@grasp-os/shared/workflows";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  beyond,
+  notYetConnected,
   connectionNames,
   find,
   connectorsOf,
@@ -386,7 +386,7 @@ describe(parseConnectorKey, () => {
   });
 });
 
-describe("beyond and nearestConnectors", () => {
+describe("notYetConnected and nearestConnectors", () => {
   const listed = connectorsOf(
     [
       entry("microsoft", [], { name: "Microsoft 365" }),
@@ -405,7 +405,7 @@ describe("beyond and nearestConnectors", () => {
   );
 
   it("leaves out what the company is connected to, even under another entry", () => {
-    expect(beyond(listed).map(({ id }) => id)).toStrictEqual([
+    expect(notYetConnected(listed).map(({ id }) => id)).toStrictEqual([
       "hubspot",
       "hubspot_ads",
       "google_sheets",
@@ -414,16 +414,18 @@ describe("beyond and nearestConnectors", () => {
 
   it("finds the nearest apps by name, the shortest first, however it is typed", () => {
     expect(
-      nearestConnectors(beyond(listed), "hub spot").map(({ id }) => id)
+      nearestConnectors(notYetConnected(listed), "hub spot").map(({ id }) => id)
     ).toStrictEqual(["hubspot", "hubspot_ads"]);
-    expect(nearestConnectors(beyond(listed), "google_sheets")).toHaveLength(1);
+    expect(
+      nearestConnectors(notYetConnected(listed), "google_sheets")
+    ).toHaveLength(1);
   });
 
   it("finds an app whose name the typed one holds, but not a short fragment", () => {
     expect(
-      nearestConnectors(beyond(listed), "Google Sheets for finance")
+      nearestConnectors(notYetConnected(listed), "Google Sheets for finance")
     ).toHaveLength(1);
-    expect(nearestConnectors(beyond(listed), "hu")).toStrictEqual([]);
+    expect(nearestConnectors(notYetConnected(listed), "hu")).toStrictEqual([]);
   });
 
   it("leaves out an app that isn't offered", () => {
@@ -437,7 +439,7 @@ describe("beyond and nearestConnectors", () => {
       ],
       []
     );
-    expect(beyond(unoffered)).toStrictEqual([]);
+    expect(notYetConnected(unoffered)).toStrictEqual([]);
   });
 
   it("keeps the app named exactly, however many shorter names it holds", () => {
@@ -476,7 +478,9 @@ describe("beyond and nearestConnectors", () => {
   });
 
   it("offers at most the number asked for", () => {
-    expect(nearestConnectors(beyond(listed), "hubspot", 1)).toHaveLength(1);
+    expect(
+      nearestConnectors(notYetConnected(listed), "hubspot", 1)
+    ).toHaveLength(1);
   });
 });
 
