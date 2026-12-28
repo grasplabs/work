@@ -14,8 +14,8 @@ import { toBase32 } from "./encoding.ts";
 // pages, its draft's preview and its card picture are three origins, and
 // each view mounts at most one frame of each. Two frames of one origin
 // could reach into each other's windows, past what each frame's start-up
-// script locks (core's apps/pages/frame.ts); the browser keeps frames of two
-// origins apart.
+// script locks (core's apps/pages/frame/document.ts); the browser keeps
+// frames of two origins apart.
 //
 // Where those addresses are is one setting of core's, `APPS_ORIGIN`: the
 // origin every App's address is made from, `*` standing for its label.

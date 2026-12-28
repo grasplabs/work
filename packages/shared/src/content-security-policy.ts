@@ -48,7 +48,7 @@ export const frontendAssets = "/assets/";
  *   doesn't govern, so form-action needs no IdP hosts.
  * - Pages (App UIs) run in sandboxed frames at their Apps' own addresses
  *   (./app-addresses.ts), each its own origin apart from this one, with a
- *   policy of their own (core's apps/pages/frame.ts): `apps`, the source that
+ *   policy of their own (core's apps/pages/frame/document.ts): `apps`, the source that
  *   matches every App's address, is all it frames. Nothing of this origin
  *   is framed, and a frame sent elsewhere loads nothing.
  *

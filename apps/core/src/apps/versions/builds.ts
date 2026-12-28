@@ -66,7 +66,7 @@ import type {
   PlatformEnv,
   PlatformRunner,
 } from "../../sandbox/platform-sandbox.ts";
-import type { ArtifactCode, FrameCode } from "../pages/frame.ts";
+import type { ArtifactCode, FrameCode } from "../pages/frame/builds.ts";
 import {
   buildCachePrefix,
   cacheKeyOf,
@@ -1334,7 +1334,7 @@ const kitOfClosure = async (
 
 /**
  * `modules`, a build's App modules, by the SHA-256 of their bytes, as a release
- * seals them (apps/pages/frame.ts `SealedPages`).
+ * seals them (apps/pages/frame/builds.ts `SealedPages`).
  */
 const moduleHashes = async (
   modules: Readonly<Record<string, string>>
@@ -1378,7 +1378,8 @@ export const pageArtifact = async (
         modules,
         addresses,
         // Its packages' files by their bytes' SHA-256: what is approved is
-        // what the frame loads, which checks those bytes (apps/pages/frame.ts).
+        // what the frame loads, which checks those bytes
+        // (apps/pages/frame/document.ts).
         packages,
         packageGraph: packageGraph ?? null,
         kit,
@@ -1425,9 +1426,9 @@ export const framedPages = async (
     css: build.css,
   };
   // Which code a frame runs, in core's words: what an admin approves,
-  // what the frame's document runs and nothing else (apps/pages/frame.ts),
-  // and what the page expects the frame to say back once the pages have
-  // mounted (page-host.ts).
+  // what the frame's document runs and nothing else
+  // (apps/pages/frame/document.ts), and what the page expects the frame to
+  // say back once the pages have mounted (page-host.ts).
   return {
     code,
     pages: build.pages,

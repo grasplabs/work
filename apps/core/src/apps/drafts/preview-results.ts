@@ -3,7 +3,7 @@ import { releaseFormatVersion } from "@grasp-os/shared/app-releases";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { PreviewRefresh } from "@grasp-os/shared/previews";
 
-import { previewAccessMs } from "../pages/frame.ts";
+import { previewAccessMs } from "../pages/frame/staged.ts";
 import type { BuildRun } from "./runs.ts";
 import type { DraftState } from "./store.ts";
 
@@ -22,24 +22,24 @@ import type { DraftState } from "./store.ts";
 // Kept in the object's own storage, which only it writes and which goes
 // with the App (`discard`): a small record naming the staged frame. The
 // frame itself is in R2, checked as it is served every time
-// (apps/pages/frame.ts: core's MAC over the manifest and each module, every
-// package graph it bundles still approved). One record is kept, the last build
-// that passed the gate, or the App's version a draft that changes nothing
-// shows: it stands in while a newer change builds, or is refused (the gate's
-// verdict is kept beside it, gate.ts), whichever release built it, until a
-// newer one replaces it; no age takes it (apps/pages/frame.ts `heldMark`). The
-// builds it replaced, and those staged that it never was, are noted to
-// delete (`scheduleDelete`): what of them no other build names, once no frame handed
-// one can still load it (preview.ts): after each pass, and at the
-// object's alarm, set for the soonest note (`nextDue`) whenever the notes
-// change (`noted`), so a build replaced by the App's last change goes too,
-// with no change after it. So a release whose gate refuses
-// the draft as it was leaves its last good build running, as a change of
-// the draft's that is refused does; only the verdict is the release's own.
-// It names the package graphs it bundles, which are checked still approved
-// every time it is handed out (preview.ts), as its frame's document
-// checks them: a revocation the object never heard of hands out nothing of
-// it either.
+// (apps/pages/frame/document.ts and modules.ts: core's MAC over the manifest
+// and each module, every package graph it bundles still approved). One record
+// is kept, the last build that passed the gate, or the App's version a draft
+// that changes nothing shows: it stands in while a newer change builds, or is
+// refused (the gate's verdict is kept beside it, gate.ts), whichever release
+// built it, until a newer one replaces it; no age takes it
+// (apps/versions/build-cache.ts `heldMark`). The builds it replaced, and those
+// staged that it never was, are noted to delete (`scheduleDelete`): what of
+// them no other build names, once no frame handed one can still load it
+// (preview.ts): after each pass, and at the object's alarm, set for the
+// soonest note (`nextDue`) whenever the notes change (`noted`), so a build
+// replaced by the App's last change goes too, with no change after it. So a
+// release whose gate refuses the draft as it was leaves its last good build
+// running, as a change of the draft's that is refused does; only the verdict
+// is the release's own. It names the package graphs it bundles, which are
+// checked still approved every time it is handed out (preview.ts), as its
+// frame's document checks them: a revocation the object never heard of hands
+// out nothing of it either.
 
 /**
  * Raised with each change of what a kept build holds, the page runtime its
@@ -69,7 +69,7 @@ interface PendingDelete {
   readonly artifact: string;
   /**
    * Its App modules, by address, and its package files' marks, by name
-   * (apps/pages/frame.ts `packageAssetNames`).
+   * (apps/pages/frame/staging.ts `packageAssetNames`).
    */
   readonly modules: readonly string[];
   /** The key of its sealed server code, for a build kept before (`BuildRun.seal`). */
@@ -99,12 +99,12 @@ export interface PreviewResult {
   readonly contractsFormat: typeof contractsFormatVersion;
   /** The draft's revision it was built at. */
   readonly revision: number;
-  /** Its frame's artifact, staged (apps/pages/frame.ts `previewFrame`). */
+  /** Its frame's artifact, staged (apps/pages/frame/staged.ts `previewFrame`). */
   readonly artifact: string;
   readonly refresh: PreviewRefresh;
   /**
    * The marks of its package files that are no module, staged in its scope, by
-   * name (apps/pages/frame.ts `packageAssetNames`).
+   * name (apps/pages/frame/staging.ts `packageAssetNames`).
    */
   readonly assets: readonly string[];
   /** The approved package graphs its server code and pages import (their builds' `packageGraph`). */
@@ -262,8 +262,8 @@ export class PreviewResults<Said> {
   /**
    * The draft the build kept was built from (`keep`), kept while that
    * build loads files of the App's packages: its frame is trusted only so
-   * long (apps/pages/frame.ts `isFrameStaged`), past which it is built and
-   * staged again from it, as it was, whatever the draft is now
+   * long (apps/pages/frame/staging.ts `isFrameStaged`), past which it is
+   * built and staged again from it, as it was, whatever the draft is now
    * (preview.ts `#keepVersion`).
    */
   keptFrom(): DraftState | undefined {

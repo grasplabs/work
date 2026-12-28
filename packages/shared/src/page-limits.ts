@@ -297,8 +297,8 @@ export const pageLimits = {
 // A page starts in two stages, each bound to this load of the frame and
 // each within `pageLimits.stageMs`:
 //
-// 1. The frame's own document (core's apps/pages/frame.ts) says it listens
-//    (`pageFrameReady`), with the `load` its address carried.
+// 1. The frame's own document (core's apps/pages/frame/document.ts) says
+//    it listens (`pageFrameReady`), with the `load` its address carried.
 // 2. The page hands it the page (`pageFrameMessage`); once that has
 //    loaded and rendered for the first time, the runtime says so
 //    (`pageFrameMounted`), with the same `load`, the hash of the code it

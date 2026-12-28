@@ -143,12 +143,12 @@ const admittedApp = async (
  * request of theirs is counted (`admittedApp`). One that doesn't is refused
  * before a frame can load its code; one that does is handed to the frame
  * at the App's own address, where its document and modules are read from
- * what its release sealed (frame.ts `publishedFrameResponse`), with
- * a code for this person's session (`openFrame`), its document marked
- * with that build and version. Which route the frame shows is its
- * router's, from the page's address: the routes are the App's code,
- * which reads what it is given as anyone's link (spec 10.7.7), so core
- * never reads the address.
+ * what its release sealed (apps/pages/frame/document.ts
+ * `publishedFrameResponse`), with a code for this person's session
+ * (`openFrame`), its document marked with that build and version. Which route
+ * the frame shows is its router's, from the page's address: the routes are
+ * the App's code, which reads what it is given as anyone's link (spec
+ * 10.7.7), so core never reads the address.
  */
 const openPage = async (
   env: Env,
