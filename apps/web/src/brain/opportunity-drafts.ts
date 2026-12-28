@@ -3,9 +3,9 @@ import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useEffect, useRef } from "react";
 
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { formatDecimal, formatList } from "../format.ts";
-import type { Loaded } from "../load-from-core.tsx";
 import { skillSlugOf } from "./skill-card/skill-name.ts";
 
 // A chat brief or skill draft holds only what the opportunity shows.

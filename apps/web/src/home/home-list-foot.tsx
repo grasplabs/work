@@ -14,12 +14,12 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { useCoreAction } from "../use-core-action.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { listStyles } from "./home-list-styles.ts";
-import { backWords } from "./home-mail-words.ts";
 import { ItemBadge } from "./home-source-badge.tsx";
+import { backWords } from "./mail/mail-words.ts";
 
 // Under Home's list, on one row on the greeting's line, one quiet pill
 // each: Show all, while more wait than the list shows at first; and what

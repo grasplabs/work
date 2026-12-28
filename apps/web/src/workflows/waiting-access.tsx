@@ -16,9 +16,9 @@ import { useState } from "react";
 import type { ComponentProps } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
-import { asksGone, uncoveredOf } from "../decision-asks.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { asksGone, uncoveredOf } from "../decisions/decision-asks.tsx";
 import { OverPage } from "../frame/page-banner.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { listedVersion, readVersion } from "./live-version.ts";
 import type { WorkflowView } from "./page-search.ts";
 import type { WorkflowSettingsSection } from "./settings-sections.ts";

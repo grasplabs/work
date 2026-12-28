@@ -14,7 +14,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { withSessionOn } from "../test-core.ts";
+import { withSessionOn } from "../testing/test-core.ts";
 import { ForgetTeams } from "./forget-teams.tsx";
 
 // The welcome's erase of the company's teams from the Brain, against

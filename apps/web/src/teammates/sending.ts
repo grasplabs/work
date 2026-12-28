@@ -1,9 +1,9 @@
 import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { Input, TeammatesApi } from "@grasp-os/shared/teammates";
 
-import { connectionStore } from "../connection-store.ts";
-import type { CoreConnection } from "../core-connection.ts";
-import { failureText } from "../error-words.ts";
+import { connectionStore } from "../core/connection-store.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { failureText } from "../errors/error-words.ts";
 import { readFiles } from "./files.ts";
 import { keep, ofTeammate } from "./kept.ts";
 import { tellDesks } from "./sync.ts";

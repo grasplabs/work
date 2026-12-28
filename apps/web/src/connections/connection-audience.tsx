@@ -38,13 +38,13 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
-import type { Session } from "../core.ts";
-import { failureText } from "../error-words.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import type { Session } from "../core/core.ts";
+import { useCore } from "../core/use-core.ts";
+import { failureText } from "../errors/error-words.ts";
 import { InfoTip } from "../frame/info-tip.tsx";
+import { useTabShown } from "../hooks/use-tab-shown.ts";
 import { RowAlert } from "../settings/section.tsx";
-import { useCore } from "../use-core.ts";
-import { useTabShown } from "../use-tab-shown.ts";
 import { SyncPlaces } from "./sync-places.tsx";
 import { useReadsAllowed } from "./tool-choice-reads.ts";
 import type { PageChoices } from "./tool-choice-reads.ts";

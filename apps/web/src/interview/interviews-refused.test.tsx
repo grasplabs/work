@@ -16,10 +16,10 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { CoreConnection } from "../core-connection.ts";
-import type { SessionEnded } from "../core-connection.ts";
+import { CoreConnection } from "../core/core-connection.ts";
+import type { SessionEnded } from "../core/core-connection.ts";
 import { Route as rootRoute } from "../routes/__root.tsx";
-import { coreStandIn } from "../test-core.ts";
+import { coreStandIn } from "../testing/test-core.ts";
 import { isHeld } from "./kept.ts";
 import { interviewsRoute } from "./route.tsx";
 import {

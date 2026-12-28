@@ -61,7 +61,7 @@ import { draftRelease } from "./runs.ts";
 import type { DraftState } from "./store.ts";
 
 // Changing an App's draft: its files and its definition, by a chat's agent
-// (chat/assistant/builds.ts) or a person (review.ts), by the same rules.
+// (chat/assistant/builds.ts) or a person (writes.ts), by the same rules.
 
 /**
  * What Ultracite's `tidy` answers: the files it was handed, by path; null

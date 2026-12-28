@@ -12,7 +12,7 @@ import { Button } from "@grasp-os/ui/components/button";
 import { Trans } from "@lingui/react/macro";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 
-import { useCoreAction } from "../../use-core-action.ts";
+import { useCoreAction } from "../../core/use-core-action.ts";
 import { forgetChat } from "../active-chat.ts";
 import { FailureLine } from "../failure-line.tsx";
 

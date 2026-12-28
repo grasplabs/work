@@ -18,9 +18,9 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
-import { useFocusLanding } from "../focus-landing.ts";
 import { formatSince } from "../format.ts";
 import { useUnderFlow } from "./canvas/panel-place.ts";
+import { useFocusLanding } from "./focus-landing.ts";
 import { ItemTestRuns } from "./item-test.tsx";
 import { useWorkflowPeople } from "./people-names.ts";
 import type { WorkflowPeople } from "./people-names.ts";

@@ -12,7 +12,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { frameReadMs } from "../core-connection.ts";
+import { frameReadMs } from "../core/core-connection.ts";
 import {
   frameChanged,
   readNow,

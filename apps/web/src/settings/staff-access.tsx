@@ -5,7 +5,7 @@ import { Switch } from "@grasp-os/ui/components/switch";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 
-import { useSavedSwitch } from "../use-saved-switch.ts";
+import { useSavedSwitch } from "../hooks/use-saved-switch.ts";
 import { SettingRow, SettingsGroup } from "./section.tsx";
 import { useAgentChange } from "./use-agent-change.ts";
 

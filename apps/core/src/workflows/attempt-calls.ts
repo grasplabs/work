@@ -6,7 +6,7 @@ import { isCpuLimitKill } from "./host.ts";
 // as a run's host hears of them: what an activation needs once the Loader
 // stopped the isolate past its CPU time (`afterCpuKill`). Shared by every
 // kind of run whose code runs in an isolate: an App's (dispatcher.ts) and
-// an independent workflow's (resource-runs.ts).
+// an independent workflow's (resource-run-activation.ts).
 
 /** An attempt's call into the run's isolate, as it started (`attemptCall`). */
 export interface AttemptCall {

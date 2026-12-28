@@ -2,8 +2,8 @@
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { at, chatOfAda } from "./home-fixtures.ts";
-import { closeHome, openHome, pickRow } from "./home-harness.tsx";
+import { at, chatOfAda } from "./test-fixtures.ts";
+import { closeHome, openHome, pickRow } from "./test-home.tsx";
 
 // What Home's card of a Soul's chat says of how the chat stands.
 

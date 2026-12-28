@@ -3,9 +3,12 @@ import { appErrors } from "@grasp-os/shared/apps";
 import { functionErrors } from "@grasp-os/shared/functions";
 import type { Json } from "@grasp-os/shared/json";
 
+import type {
+  BoundResource,
+  ResourceBindings,
+} from "../../bindings/resource-adapter.ts";
 import { checked, contractOf } from "../../bindings/resource-connector.ts";
 import { companyDayZone } from "../../organization/company-day.ts";
-import type { BoundResource, ResourceBindings } from "../functions/host.ts";
 import type { SampleAnswer } from "./sample-answers.ts";
 import { googleAnswers } from "./sample-google.ts";
 import { sampleMailbox } from "./sample-mailbox.ts";

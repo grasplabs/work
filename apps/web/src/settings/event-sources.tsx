@@ -81,7 +81,10 @@ import * as stylex from "@stylexjs/stylex";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useId, useEffect, useRef, useState } from "react";
 
+import { SecretOnce, ShownOnceDialog } from "../components/shown-once.tsx";
 import { useCopy } from "../copy.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
 import {
   BrandDiscord,
   BrandGitHub,
@@ -91,9 +94,6 @@ import {
   BrandTeams,
 } from "../frame/brands.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { SecretOnce, ShownOnceDialog } from "../shown-once.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { RefusedBadge, SourceActivity } from "./event-source-activity.tsx";
 import { SettingsCard, SettingsStack } from "./section.tsx";
 import { useOpenings } from "./use-openings.ts";

@@ -5,16 +5,16 @@ import type {
 import { useLingui } from "@lingui/react/macro";
 
 import { triggerStartOf } from "../activity/pending.tsx";
+import { JsonBlock } from "../components/json-block.tsx";
 import { personName } from "../directory.ts";
 import type { Directory } from "../directory.ts";
 import { formatDateTime } from "../format.ts";
-import { JsonBlock } from "../inbox/json-block.tsx";
-import { RequestDetails } from "../inbox/request-details.tsx";
 import { HomeAnswers } from "./home-answers.tsx";
 import type { CardAct } from "./home-card.tsx";
 import { HeldWriteBody } from "./home-held-write-body.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { ReasonWithDetails, useYesNo } from "./home-yes-no.tsx";
+import { RequestDetails } from "./request-details.tsx";
 
 // The body of something to approve: a held write (home-held-write-body.tsx),
 // a start an agent asked for, or a permission. Each yes names exactly what

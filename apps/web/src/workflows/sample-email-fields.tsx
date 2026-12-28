@@ -16,8 +16,8 @@ import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { useLingui } from "@lingui/react/macro";
 
+import { fieldLabel } from "../components/json-fields.tsx";
 import { formatList } from "../format.ts";
-import { fieldLabel } from "../inbox/json-fields.tsx";
 import { readsAttachment } from "./sample-email.ts";
 import type { EmailArgs, EmailStart, SampleEmail } from "./sample-email.ts";
 

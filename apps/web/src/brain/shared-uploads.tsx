@@ -37,9 +37,9 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Fragment, useEffect, useId, useState } from "react";
 
-import { ErrorText } from "../error-text.tsx";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatDate } from "../format.ts";
-import { useCore } from "../use-core.ts";
 import { changeIn, notFound, readFrom } from "./source-calls.ts";
 import type { Read } from "./source-calls.ts";
 

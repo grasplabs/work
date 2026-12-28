@@ -117,7 +117,7 @@ export const useAppAddress = (
         return;
       }
       // The App moved already: the address follows, which no check of
-      // leaving the page stops (newer-build.ts, page-frame.tsx).
+      // leaving the page stops (core/newer-build.ts, page-frame.tsx).
       const target = pageHref(address, next);
       if (push) {
         router.history.push(target, undefined, { ignoreBlocker: true });

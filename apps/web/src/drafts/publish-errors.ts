@@ -1,15 +1,15 @@
 import { errorCodeOf } from "@grasp-os/shared/errors";
 import { draftSealFailures } from "@grasp-os/shared/functions";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
-import type { Session } from "../core.ts";
-import { codeText } from "../error-words.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import type { Session } from "../core/core.ts";
+import { codeText } from "../errors/error-words.ts";
 
 // What the page says when core refuses to publish the draft of an App or
 // a workflow (share-with-team.tsx), or to restore or discard it
 // (draft-history.tsx, Undo in share-with-team.tsx): the page's words for
-// the refusal's code (error-words.ts), or core's.
+// the refusal's code (errors/error-words.ts), or core's.
 
 /**
  * Why publishing didn't go through, as the page says it: every refusal

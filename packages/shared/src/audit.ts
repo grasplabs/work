@@ -107,7 +107,7 @@ export const actorOf = (
  * An App, agent or independent workflow, acting for a person, as the audit
  * log names it. A run of an independent workflow is the system, as every
  * event of such runs names it, its run being the event's target
- * (core's workflows/resource-runs.ts). An agent answering in a chat names
+ * (core's workflows/resource-run-rows.ts). An agent answering in a chat names
  * the chat's `channel` when it is a chat platform's.
  */
 export const delegateActorOf = (

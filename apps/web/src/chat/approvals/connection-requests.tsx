@@ -8,9 +8,9 @@ import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { toolWords } from "../../connections/tool-choices.ts";
-import type { Session } from "../../core.ts";
+import type { Session } from "../../core/core.ts";
+import { useCoreAction } from "../../core/use-core-action.ts";
 import { formatList } from "../../format.ts";
-import { useCoreAction } from "../../use-core-action.ts";
 import { FailureLine } from "../failure-line.tsx";
 import type { SourceName } from "../thread/sources.tsx";
 import { PauseNote } from "./answer-pause.tsx";

@@ -22,7 +22,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { Route as noteRoute } from "../routes/_shell.brain.$noteId.tsx";
-import { press, typeInto } from "../test-dom.ts";
+import { press, typeInto } from "../testing/test-dom.ts";
 import { buildBrain } from "./brain.ts";
 import { ForgetProvider } from "./forget.tsx";
 import { GoalsEditor } from "./goals-editor.tsx";

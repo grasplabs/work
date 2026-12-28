@@ -61,32 +61,32 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
+import { integrationsOf, stateOf } from "../connections/integrations.ts";
+import type { Integration } from "../connections/integrations.ts";
+import { ProviderMark } from "../connections/provider-mark.tsx";
+import type { Session } from "../core/core.ts";
+import { loadFromCore, orNull } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
 import {
   BindingFrame,
   deciderNames,
   DecidersChoice,
   PendingBindingList,
   targetWords,
-} from "../binding-approvals.tsx";
-import type { KnownNames } from "../binding-approvals.tsx";
-import { integrationsOf, stateOf } from "../connections/integrations.ts";
-import type { Integration } from "../connections/integrations.ts";
-import { ProviderMark } from "../connections/provider-mark.tsx";
-import type { Session } from "../core.ts";
+} from "../decisions/binding-approvals.tsx";
+import type { KnownNames } from "../decisions/binding-approvals.tsx";
 import {
   AsksNotes,
   pickedOf,
   uncoveredOf,
   useAskedNames,
-} from "../decision-asks.tsx";
-import { ErrorText } from "../error-text.tsx";
+} from "../decisions/decision-asks.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatBytes, formatDateTime, formatList } from "../format.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
-import { loadFromCore, orNull } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import type { PeopleAndTeams } from "../people/people-teams-picker.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import { personOf } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
 import { purposesOf } from "./binding-purposes.ts";

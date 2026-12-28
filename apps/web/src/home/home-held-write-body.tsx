@@ -33,14 +33,14 @@ import {
   formatList,
   formatTime,
 } from "../format.ts";
-import { useMinute } from "../use-minute.ts";
+import { useMinute } from "../hooks/use-minute.ts";
 import { HomeAnswers } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
-import { Reason } from "./home-mail-parts.tsx";
-import { layout, prose, surface } from "./home-mail-styles.ts";
 import { useYesNo } from "./home-yes-no.tsx";
+import { Reason } from "./mail/mail-parts.tsx";
+import { layout, prose, surface } from "./tray-styles.ts";
 
 // A held write on Home: states in one plain line who wants to do what where,
 // then draws the substance directly from the tool's own input (using the

@@ -19,8 +19,8 @@ import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
 import { fixtureDecisionLookMs } from "../src/workflows/fixture-decisions.ts";
 import { fixtureActivation } from "../src/workflows/fixture-runs.ts";
-import { runActivation } from "../src/workflows/resource-runs.ts";
-import type { HostedActivation } from "../src/workflows/resource-runs.ts";
+import { runActivation } from "../src/workflows/resource-run-activation.ts";
+import type { HostedActivation } from "../src/workflows/resource-run-activation.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import type { HostHooks, RunStep } from "../src/workflows/run-kind.ts";
 import { boundIn, testApp } from "./app-definitions.ts";
@@ -33,7 +33,7 @@ import { memoryOfTest } from "./sealed-run-harness.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// A JSON workflow's run on the run host (resource-runs.ts,
+// A JSON workflow's run on the run host (resource-run-activation.ts,
 // `runActivation`), whatever started it: an independent run, a test run of
 // a workflow's draft or a run an App's test started. Each is started for
 // real, its activation loaded as the dispatcher loads it, and run on the

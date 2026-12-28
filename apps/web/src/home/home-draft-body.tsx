@@ -23,7 +23,7 @@ import { isGoing } from "../teammates/message.ts";
 import { useDraft } from "../teammates/use-draft.ts";
 import { AskingWorkflow } from "../teammates/work.tsx";
 import { cardStyles } from "./home-card-styles.ts";
-import { layout } from "./home-mail-styles.ts";
+import { layout } from "./tray-styles.ts";
 import { paneOf } from "./use-settled-scroll.ts";
 
 const styles = stylex.create({

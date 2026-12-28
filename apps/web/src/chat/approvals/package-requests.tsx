@@ -16,8 +16,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
+import { useCoreAction } from "../../core/use-core-action.ts";
 import { formatList } from "../../format.ts";
-import { useCoreAction } from "../../use-core-action.ts";
 import { CardDisc } from "../cards/chat-card.tsx";
 import { FailureLine } from "../failure-line.tsx";
 import { PauseNote } from "./answer-pause.tsx";

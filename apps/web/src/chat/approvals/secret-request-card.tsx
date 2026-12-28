@@ -16,7 +16,7 @@ import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 
-import { useCoreAction } from "../../use-core-action.ts";
+import { useCoreAction } from "../../core/use-core-action.ts";
 import { FailureLine } from "../failure-line.tsx";
 import { useAnswersPause } from "./answer-pause.tsx";
 import { RequestCard } from "./request-card.tsx";

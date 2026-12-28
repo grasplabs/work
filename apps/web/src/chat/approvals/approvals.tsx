@@ -11,11 +11,11 @@ import { Plural, useLingui } from "@lingui/react/macro";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import type { CoreConnection } from "../../core-connection.ts";
-import { changeFailureText } from "../../core-dropped-error.ts";
-import type { Session } from "../../core.ts";
-import { failureText } from "../../error-words.ts";
-import { useCore } from "../../use-core.ts";
+import type { CoreConnection } from "../../core/core-connection.ts";
+import { changeFailureText } from "../../core/core-dropped-error.ts";
+import type { Session } from "../../core/core.ts";
+import { useCore } from "../../core/use-core.ts";
+import { failureText } from "../../errors/error-words.ts";
 import { FailureLine } from "../failure-line.tsx";
 import type { SourceName } from "../thread/sources.tsx";
 import { PauseNote } from "./answer-pause.tsx";

@@ -16,7 +16,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { wait as waitMs } from "../core.ts";
+import { wait as waitMs } from "../core/core.ts";
 import { TopErrorBar } from "../frame/top-error.tsx";
 import { stopSpeaking, useVoice } from "../voice/voice.ts";
 import { wait } from "./pixel-cursor.tsx";

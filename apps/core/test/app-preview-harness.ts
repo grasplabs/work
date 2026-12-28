@@ -10,11 +10,8 @@ import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
-import {
-  deleteExpired,
-  frameKey,
-  previewFrame,
-} from "../src/apps/pages/frame.ts";
+import { frameKey, previewScope } from "../src/apps/pages/frame/staged.ts";
+import { deleteExpired } from "../src/apps/pages/frame/staging.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
@@ -565,7 +562,7 @@ export const alarmOf = async (
 
 /** The modules staged in `app`'s preview's scope, by address. */
 export const stagedModules = async (app: AppId): Promise<string[]> => {
-  const { scope } = await previewFrame(app, "", { updates: true });
+  const scope = await previewScope(app);
   const prefix = `page-modules/${scope}/`;
   const listed = await env.FILES.list({ prefix });
   return listed.objects
@@ -591,7 +588,7 @@ export const atClock = async <T>(
 };
 
 /**
- * Runs the clock's sweep of staged frames (apps/pages/frame.ts
+ * Runs the clock's sweep of staged frames (apps/pages/frame/staging.ts
  * `sweepPageFrames`) over everything it reads, as of `at`.
  */
 export const sweptAllAt = async (at: Date): Promise<void> => {

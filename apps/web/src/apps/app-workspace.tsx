@@ -55,6 +55,7 @@ import type { PageStance } from "../chat/active-chat.ts";
 import { closePlan, usePlanOpen } from "../chat/cards/app-plan.ts";
 import { slotOf } from "../chat/chat-subject.ts";
 import { useChatAbout, useGlobalChat } from "../chat/global-chat.tsx";
+import { useCore } from "../core/use-core.ts";
 import { ConfirmChange, useDraftChange } from "../drafts/draft-history.tsx";
 import type { Asked } from "../drafts/draft-history.tsx";
 import {
@@ -81,7 +82,6 @@ import { FrameStatusLine } from "../pages/frame-status.tsx";
 import type { FrameRepair, FrameStatus } from "../pages/frame-status.tsx";
 import { dropFrame, PageFrame } from "../pages/page-frame.tsx";
 import type { FrameGuard } from "../pages/page-frame.tsx";
-import { useCore } from "../use-core.ts";
 import { AppBuilding } from "./app-building/app-building.tsx";
 import { loadAppCode } from "./app-code-load.ts";
 import { AppDataModel } from "./app-data-model.tsx";

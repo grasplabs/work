@@ -5,8 +5,8 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { untilShown } from "../test-dom.ts";
-import { withRoomFor } from "../test-storage.ts";
+import { untilShown } from "../testing/test-dom.ts";
+import { withRoomFor } from "../testing/test-storage.ts";
 
 // A Soul is always to be seen: as a plain head where the browser has no
 // WebGL2, as here, and by its still where the browser stores nothing. Each

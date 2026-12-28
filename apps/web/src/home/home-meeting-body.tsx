@@ -43,11 +43,11 @@ import type { ReactNode } from "react";
 
 import { cutOf } from "../chat/approvals/held-summary.ts";
 import { formatList, formatMeetingTime } from "../format.ts";
-import { useMinute } from "../use-minute.ts";
+import { useMinute } from "../hooks/use-minute.ts";
 import { CardFoot } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
-import { layout } from "./home-mail-styles.ts";
+import { layout } from "./tray-styles.ts";
 
 // The body of a meeting from the person's Home brief, today or tomorrow,
 // ported from EventDraft onto Damsko: structured icon-led rows (when +

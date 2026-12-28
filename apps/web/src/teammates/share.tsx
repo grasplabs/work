@@ -10,8 +10,8 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { useCoreAction } from "../use-core-action.ts";
-import { Why } from "../why-tooltip.tsx";
+import { Why } from "../components/why-tooltip.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { look } from "./look-styles.ts";
 import { Failed } from "./parts.tsx";
 import { useChange } from "./use-change.ts";

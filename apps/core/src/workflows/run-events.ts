@@ -24,7 +24,7 @@ import {
 import type { StoredEvent } from "./event-envelopes.ts";
 import { quotaLimits } from "./quotas.ts";
 import { callingRunOf, requireCallAuthority } from "./resource-authority.ts";
-import { runOf } from "./resource-runs.ts";
+import { runOf } from "./resource-run-rows.ts";
 import { markOutsideData, stageEventPins } from "./run-evidence.ts";
 import type { EventEvidence } from "./run-evidence.ts";
 

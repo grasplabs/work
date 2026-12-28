@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { wordsOf } from "../test-words.ts";
+import { wordsOf } from "../testing/test-words.ts";
 import { FrameFailure } from "./frame-failure.tsx";
 import type { PageState } from "./page-state.ts";
 

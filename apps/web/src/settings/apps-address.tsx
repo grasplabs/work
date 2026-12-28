@@ -5,10 +5,10 @@ import { useLingui } from "@lingui/react/macro";
 import { useRouteContext } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { RowAlert, SettingRow } from "../settings/section.tsx";
-import { useCore } from "../use-core.ts";
 import { controlStyles } from "./styles.ts";
 
 // Settings › Company › Address for Apps, for admins of an install on its

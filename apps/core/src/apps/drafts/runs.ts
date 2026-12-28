@@ -42,7 +42,11 @@ import type {
   FunctionRequest,
 } from "../functions/functions.ts";
 import { hostFunctionCall } from "../functions/host.ts";
-import type { Invocation, ProgressSink, RunOrigin } from "../functions/host.ts";
+import type {
+  Invocation,
+  ProgressSink,
+  RunOrigin,
+} from "../functions/invocation.ts";
 import { hostedRelease, noStore } from "../functions/release-runner.ts";
 import { checkedValue, isWorkflowMutationPath } from "../pages/workflows.ts";
 import {

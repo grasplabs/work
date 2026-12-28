@@ -52,8 +52,8 @@ const generated = [
   // The SDK's connector catalog, from the release's connectors
   // (apps/core/typegen/generate-connector-catalog.ts).
   "packages/runtime/src/app/connector-catalog.gen.ts",
-  // Each native tool's class, from the same connectors.
-  "apps/core/src/connections/native-tool-classes.gen.ts",
+  // What core knows of the native connectors, from the same connectors.
+  "apps/core/src/connections/native-connectors.gen.ts",
   // The names core's RPC targets give their parameters, from their source.
   "apps/core/src/rpc/param-names.gen.ts",
   // What App pages can import from the kit, as the compiler's build
