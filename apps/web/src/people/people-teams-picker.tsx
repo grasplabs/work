@@ -17,7 +17,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import type { ReactElement } from "react";
 
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
 import { choiceFace } from "../drafts/share-access.tsx";
 import { formatNumber } from "../format.ts";
 import { roleLabel } from "../labels.ts";

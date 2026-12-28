@@ -39,7 +39,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { folded } from "../folded.ts";
+import { folded } from "../plain-letters.ts";
 import { BackButton } from "./back-button.tsx";
 import { brainStyles } from "./brain-styles.ts";
 import { Mark, OpenCount } from "./region-marks.tsx";

@@ -5,7 +5,7 @@ import { createRouter } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { CoreConnection } from "../core-connection.ts";
+import { CoreConnection } from "../core/core-connection.ts";
 import { routeTree } from "../routeTree.gen.ts";
 
 // Which pages show the app's empty frame before they draw (index.html's

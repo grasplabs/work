@@ -20,7 +20,6 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRef } from "react";
 
-import { useFocusLanding } from "../focus-landing.ts";
 import {
   PeopleTeamsPicker,
   subjectKey,
@@ -28,6 +27,7 @@ import {
 import type { PeopleAndTeams } from "../people/people-teams-picker.tsx";
 import { isExpressionNode, parsedExpression } from "./expression-reads.ts";
 import { AddButton, RemoveButton } from "./field-parts.tsx";
+import { useFocusLanding } from "./focus-landing.ts";
 import { DataPicker } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
 import {

@@ -5,20 +5,23 @@ import type { ReactNode } from "react";
 import { InterviewsFrame } from "../brain/interviews-loading.tsx";
 import { readInterviews } from "../brain/interviews-read.ts";
 import { InterviewsPanel } from "../brain/interviews.tsx";
-import { shellStatus } from "../core-connection.ts";
-import { CoreTimeoutError, timeoutMs } from "../core.ts";
+import { shellStatus } from "../core/core-connection.ts";
+import { CoreTimeoutError, timeoutMs } from "../core/core.ts";
+import { useReread } from "../core/use-reread.ts";
 import {
   heldInterviewsPage,
   heldWhileOnboarding,
   onboardingIsBehind,
-} from "../landing.ts";
+} from "../onboarding-redirect.ts";
 import { CalmFrame } from "../onboarding/calm-frame.tsx";
-import { returnPathFrom, signInErrorSearch } from "../sign-in-errors.ts";
-import { useReread } from "../use-reread.ts";
+import {
+  returnPathFrom,
+  signInErrorSearch,
+} from "../sign-in/sign-in-errors.ts";
 
 // Brain › Interviews' page (brain/interviews.tsx) alone, for the company's
-// admins while its onboarding isn't behind them (landing.ts): in the
-// onboarding's own frame, outside the shell, so nothing of the platform is
+// admins while its onboarding isn't behind them (onboarding-redirect.ts): in
+// the onboarding's own frame, outside the shell, so nothing of the platform is
 // drawn round it or read for it (no Brain, no chats, no search, no models).
 // Back leads to the setup, and the frame's way out signs out. Once the
 // onboarding is behind them, the page is the Brain's again.

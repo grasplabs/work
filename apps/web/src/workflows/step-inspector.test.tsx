@@ -17,7 +17,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { untilShown } from "../test-dom.ts";
+import { untilShown } from "../testing/test-dom.ts";
 import type { Seen } from "./after-approval.ts";
 import { branchOnAnswer, partNoReply } from "./answer-branch.ts";
 import { KeepUnsaved } from "./autosave.tsx";

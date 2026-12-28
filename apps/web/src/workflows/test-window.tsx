@@ -29,7 +29,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { UnsavedNote } from "../drafts/unsaved-note.tsx";
-import { ErrorText } from "../error-text.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatList } from "../format.ts";
 import type { Test } from "./use-test.ts";
 

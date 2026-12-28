@@ -11,7 +11,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { layout } from "../home/home-mail-styles.ts";
+import { layout } from "../home/tray-styles.ts";
 import { ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 

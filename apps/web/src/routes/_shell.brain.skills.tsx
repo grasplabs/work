@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { opportunityOf } from "../brain/opportunity-drafts.ts";
 import { SkillsPage } from "../brain/skills-page.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
+import { loadFromCore } from "../core/load-from-core.tsx";
 
 // Brain › Skills: the person's own skills, sharing one with the company,
 // the company's, and, for admins, the shares waiting for them (GRA-1754).

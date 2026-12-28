@@ -15,9 +15,9 @@ import { Text } from "@grasp-os/ui/components/text";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
 
-import { codeText } from "../error-words.ts";
+import { useCore } from "../core/use-core.ts";
+import { codeText } from "../errors/error-words.ts";
 import { formatSince } from "../format.ts";
-import { useCore } from "../use-core.ts";
 import { failureOf, RunStatusBadge } from "./run-detail.tsx";
 import { followRunReads } from "./run-reads.ts";
 import type { RunWatch } from "./run-reads.ts";

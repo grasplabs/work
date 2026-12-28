@@ -15,14 +15,14 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { PendingBindingList } from "../binding-approvals.tsx";
-import { DecisionCard } from "../inbox/decision-card.tsx";
+import { PendingBindingList } from "../decisions/binding-approvals.tsx";
+import { DecisionCard } from "../decisions/decision-card.tsx";
 import { CardFoot, HomeAnswers } from "./home-answers.tsx";
 import type { CardAct } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
-import { layout } from "./home-mail-styles.ts";
 import { ItemFacts } from "./home-notice-body.tsx";
 import { OutcomeBody } from "./home-outcome-body.tsx";
+import { layout } from "./tray-styles.ts";
 
 // The body of something to decide or answer: whether a change whose
 // answer was lost happened (home-outcome-body.tsx), a workflow's

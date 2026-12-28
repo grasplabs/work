@@ -18,7 +18,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import type { Loaded } from "../load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { Route } from "../routes/_shell.workflows.webhooks.tsx";
 import { EventSourcesSettings } from "./event-sources.tsx";
 

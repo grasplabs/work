@@ -1,4 +1,4 @@
-import { unaccented } from "../folded.ts";
+import { unaccented } from "../plain-letters.ts";
 
 /** A name as a definition takes it: words joined in camel case, as code names things. */
 export const identifierOf = (text: string): string => {

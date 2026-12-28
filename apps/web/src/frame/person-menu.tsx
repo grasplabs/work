@@ -16,8 +16,8 @@ import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useSyncExternalStore } from "react";
 
-import { signOut } from "../core-connection.ts";
-import type { CoreConnection } from "../core-connection.ts";
+import { signOut } from "../core/core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { useOrganizationName } from "./organization-name.tsx";
 import {
   applyChoicesOf,

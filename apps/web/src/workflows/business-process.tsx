@@ -13,8 +13,8 @@ import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { ErrorText } from "../error-text.tsx";
-import { useCoreAction } from "../use-core-action.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 
 // The business process a workflow serves (GRA-511), as the prototype draws
 // it (`components/process-icon.tsx`): an icon of its own and its standard

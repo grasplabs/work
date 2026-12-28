@@ -42,13 +42,16 @@ import {
 
 import { forgetActiveChats } from "../chat/active-chat.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
-import { CoreDroppedError, droppedChangeText } from "../core-dropped-error.ts";
+import {
+  CoreDroppedError,
+  droppedChangeText,
+} from "../core/core-dropped-error.ts";
 import { formatDate, formatDateTime } from "../format.ts";
 import { PageWithPanel } from "../frame/page-panel.tsx";
 import { Route } from "../routes/_shell.brain.opportunities.tsx";
 import { Route as brainRoute } from "../routes/_shell.brain.tsx";
-import { untilShown } from "../test-dom.ts";
-import { wordsOf } from "../test-words.ts";
+import { untilShown } from "../testing/test-dom.ts";
+import { wordsOf } from "../testing/test-words.ts";
 import { buildBrain } from "./brain.ts";
 import { testWorkspace } from "./test-workspace.ts";
 

@@ -2,7 +2,7 @@
 // account: how far they went, the message they wrote to their employees,
 // and the lines said on its steps (step-voice.tsx). Their own words, left on a computer others may use:
 // forgotten when they sign out here or elsewhere, are removed, or someone
-// else signs in (core-connection.ts `end`); a session that merely ran out
+// else signs in (core/core-connection.ts `end`); a session that merely ran out
 // keeps them for its person, and anyone else's sign-in forgets them.
 
 import { storeOverStills } from "../souls/kept-stills.ts";

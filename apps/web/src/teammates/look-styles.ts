@@ -9,7 +9,7 @@ import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 // What the parts of the teammates' pages share. The grounds and edges of
-// what is decided in are Home's own (home/home-mail-styles.ts).
+// what is decided in are Home's own (home/tray-styles.ts).
 
 export const look = stylex.create({
   list: {

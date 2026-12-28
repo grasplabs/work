@@ -13,8 +13,8 @@ import { Icon, SquareIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
-import { changeFailureText } from "../core-dropped-error.ts";
-import { ErrorText } from "../error-text.tsx";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { useHeldDialog } from "./held-dialog.ts";
 
 // Stopping a run that hasn't ended, independent or in an App, asked again

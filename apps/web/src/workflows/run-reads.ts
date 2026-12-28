@@ -1,9 +1,9 @@
 import type { WorkflowRunTold } from "@grasp-os/shared/workflow-resources";
 
 import { follow } from "../chat/follow-chat.ts";
-import type { CoreConnection } from "../core-connection.ts";
-import type { Session } from "../core.ts";
-import { failureText } from "../error-words.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import type { Session } from "../core/core.ts";
+import { failureText } from "../errors/error-words.ts";
 
 // A run as a page shows it while it goes (its page, its steps, a test's
 // items): read now, and again each time core tells the page the run

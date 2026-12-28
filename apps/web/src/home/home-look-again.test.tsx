@@ -9,7 +9,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import type { CoreConnection, CoreReach } from "../core-connection.ts";
+import type { CoreConnection, CoreReach } from "../core/core-connection.ts";
 import { useLookAgain } from "./home-look-again.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);

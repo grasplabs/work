@@ -32,10 +32,10 @@ import type { MouseEvent, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import { GraspLogo } from "../connections/brand-logos.ts";
-import { signOut } from "../core-connection.ts";
+import { signOut } from "../core/core-connection.ts";
+import { useCore } from "../core/use-core.ts";
 import { LightDarkButton } from "../frame/light-dark-button.tsx";
 import { TopErrorBar } from "../frame/top-error.tsx";
-import { useCore } from "../use-core.ts";
 import {
   allowSound,
   prepare,

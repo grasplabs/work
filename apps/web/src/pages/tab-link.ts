@@ -1,11 +1,11 @@
-import type { CoreConnection, SessionEnded } from "../core-connection.ts";
-import type { Session } from "../core.ts";
-import { isTransient, retrying } from "../core.ts";
+import type { CoreConnection, SessionEnded } from "../core/core-connection.ts";
+import type { Session } from "../core/core.ts";
+import { isTransient, retrying } from "../core/core.ts";
 import { VersionFeed } from "./app-versions.ts";
 import type { VersionListener } from "./app-versions.ts";
 
 // What an App frame's page asks core: over the tab's one connection, the
-// shell's own (core-connection.ts, spec 11.2), so a tab holds one
+// shell's own (core/core-connection.ts, spec 11.2), so a tab holds one
 // authenticated connection however many frames it opens, a running App's
 // page and a draft's preview alike, and one reading of the person's
 // session. The frames themselves never see it: each reaches its App at

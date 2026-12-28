@@ -20,10 +20,10 @@ import type { ModelWait } from "@grasp-os/shared/models";
 import type { SubscriptionApi } from "@grasp-os/shared/pages";
 import { RpcStub } from "capnweb";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { CoreTimeoutError, isTransient, retrying, wait } from "../core.ts";
-import type { Session } from "../core.ts";
-import { failureText } from "../error-words.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { CoreTimeoutError, isTransient, retrying, wait } from "../core/core.ts";
+import type { Session } from "../core/core.ts";
+import { failureText } from "../errors/error-words.ts";
 
 // Following one chat as it streams (`chats.watch` in core), on the tab's
 // connection, which connects again when it drops. After a drop, the watch starts

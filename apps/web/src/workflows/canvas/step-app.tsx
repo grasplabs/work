@@ -20,7 +20,7 @@ import { useEffect, useState } from "react";
 import { brands, isBrand } from "../../connections/brands.ts";
 import { logoGround } from "../../connections/logo-ground.ts";
 import { logoOf } from "../../connections/saved-logos.ts";
-import type { Loaded } from "../../load-from-core.tsx";
+import type { Loaded } from "../../core/load-from-core.tsx";
 import { SoulHead } from "../../souls/soul-head.tsx";
 import type { Look } from "../../teammates/look.ts";
 

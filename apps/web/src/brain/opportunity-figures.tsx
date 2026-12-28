@@ -22,7 +22,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
-import { ErrorText } from "../error-text.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import {
   formatDateTime,
   formatDecimal,
@@ -30,7 +31,6 @@ import {
   formatShare,
 } from "../format.ts";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { OutcomeChanges } from "./opportunity-assessments.tsx";
 
 const styles = stylex.create({

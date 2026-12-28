@@ -26,7 +26,7 @@ import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatDuration, formatList } from "../../format.ts";
-import { useAdmin } from "../../use-admin.ts";
+import { useAdmin } from "../../hooks/use-admin.ts";
 import { RoutineLine } from "../approvals/routine-request.tsx";
 import { SecretRequestCard } from "../approvals/secret-request-card.tsx";
 import { AppPlanCard } from "../cards/app-plan-card.tsx";

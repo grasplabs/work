@@ -1,12 +1,12 @@
 import type { OriginalEmail } from "@grasp-os/shared/home-preferences";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 
 // The mails Home read whole, so a card opened again asks for nothing: each
 // by its item and the state of its conversation, once however many ask
 // while it is on its way. Kept in the tab's memory alone, for its
 // connection, so for the person signed in on it, and forgotten as that
-// person's session ends (core-connection.ts); nothing is stored. A mail
+// person's session ends (core/core-connection.ts); nothing is stored. A mail
 // that couldn't be read isn't kept: the next card opened asks again.
 
 /** One mail at one state of its conversation. */

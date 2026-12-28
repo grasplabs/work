@@ -14,7 +14,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { press, settled } from "../test-dom.ts";
+import { press, settled } from "../testing/test-dom.ts";
 import { buildBrain } from "./brain.ts";
 import { NoteBrainPage, openQuestionsOf } from "./note-page.tsx";
 import { AskButton } from "./page-properties.tsx";

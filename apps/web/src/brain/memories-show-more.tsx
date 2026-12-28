@@ -2,7 +2,7 @@ import { Button } from "@grasp-os/ui/components/button";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { ErrorText } from "../error-text.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 
 const styles = stylex.create({
   start: { alignSelf: "flex-start" },

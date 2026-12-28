@@ -10,7 +10,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { at, briefMeeting, heldAction, heldWrite } from "./home-fixtures.ts";
+import { at, briefMeeting, heldAction, heldWrite } from "./test-fixtures.ts";
 import {
   buttonIn,
   closeHome,
@@ -18,7 +18,7 @@ import {
   openHome,
   pickRow,
   press,
-} from "./home-harness.tsx";
+} from "./test-home.tsx";
 
 // What a card on Home shows of a held write before the person says yes,
 // and of a meeting: one rule a test. Confirm waits until everything that

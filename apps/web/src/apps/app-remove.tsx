@@ -17,8 +17,8 @@ import { useLingui } from "@lingui/react/macro";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { changeFailureText } from "../core-dropped-error.ts";
-import { useCore } from "../use-core.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import { useCore } from "../core/use-core.ts";
 
 // Deleting an archived App (`apps.remove`): for its owner or an admin of
 // the organization, and only once it is archived, as core checks. Its

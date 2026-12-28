@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
-import type { CoreConnection } from "../core-connection.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
-import type { Session } from "../core.ts";
-import { useCore } from "../use-core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import type { Session } from "../core/core.ts";
+import { useCore } from "../core/use-core.ts";
 
 // How the Memories page (memories-page.tsx) asks core anything: every
 // reply on the page goes through one of these two, each tied to the key

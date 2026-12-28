@@ -1,9 +1,9 @@
 import { Trans } from "@lingui/react/macro";
 import { useState } from "react";
 
-import { readWithin } from "../core-connection.ts";
+import { readWithin } from "../core/core-connection.ts";
+import { useCore } from "../core/use-core.ts";
 import { formatList } from "../format.ts";
-import { useCore } from "../use-core.ts";
 import { useReadAgain } from "./sync.ts";
 
 /** A sentence in the dialog that removes a person: the teammates they look after, which stop until someone else does. */

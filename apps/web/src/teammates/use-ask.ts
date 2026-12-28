@@ -1,8 +1,8 @@
 import { errorCodeOf } from "@grasp-os/shared/errors";
 import { useRef, useState } from "react";
 
-import type { Session } from "../core.ts";
-import { useCoreAction } from "../use-core-action.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 
 /** One thing at a time asked of core about a draft, and why it was refused. */
 export const useAsk = () => {

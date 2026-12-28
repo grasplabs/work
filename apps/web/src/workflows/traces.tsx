@@ -19,10 +19,10 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import type { Loaded } from "../core/load-from-core.tsx";
 import { formatDateTime } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { activityKey, activityText } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
 import { ListedCount } from "./listed-count.tsx";

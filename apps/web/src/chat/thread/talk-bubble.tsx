@@ -37,8 +37,8 @@ import type { ReactNode, RefObject } from "react";
 
 import { copyText } from "../../copy.ts";
 import { formatDateTime, formatTime } from "../../format.ts";
-import { useMediaQuery } from "../../use-media-query.ts";
-import { useToday } from "../../use-minute.ts";
+import { useMediaQuery } from "../../hooks/use-media-query.ts";
+import { useToday } from "../../hooks/use-minute.ts";
 import { startOf } from "../composer/quote.ts";
 import { daysAgo } from "../list/chat-history.ts";
 import { talkMarker } from "../reading.stylex.ts";
