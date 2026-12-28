@@ -22,8 +22,8 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Await, Link } from "@tanstack/react-router";
 
+import type { Loaded } from "../core/load-from-core.tsx";
 import { formatNumber } from "../format.ts";
-import type { Loaded } from "../load-from-core.tsx";
 import type { Integration } from "./integrations.ts";
 import { workflowsOf } from "./integrations.ts";
 

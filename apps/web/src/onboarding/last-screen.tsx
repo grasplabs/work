@@ -2,7 +2,7 @@ import type { SetupStepId } from "@grasp-os/shared/onboarding-flow";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { pastLastScreen } from "./go.ts";
 

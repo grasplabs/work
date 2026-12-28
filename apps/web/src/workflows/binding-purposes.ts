@@ -11,7 +11,7 @@ import { approvalContract, emailReplyContract } from "./step-bindings.ts";
 
 // What a workflow uses that an admin approves, said by what it is for
 // rather than by the name and contract its definition gives it, which stay
-// under each one's details (binding-approvals.tsx `BindingFrame`).
+// under each one's details (decisions/binding-approvals.tsx `BindingFrame`).
 
 /** What one binding is for. */
 export interface BindingPurpose {

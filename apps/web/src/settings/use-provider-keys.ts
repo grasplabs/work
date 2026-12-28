@@ -5,11 +5,11 @@ import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
-import type { Session } from "../core.ts";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
 import { submitProviderAdd } from "./ai-provider-list.tsx";
 import type {
   ConnectProviderFn,

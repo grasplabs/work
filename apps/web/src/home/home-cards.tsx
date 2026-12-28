@@ -5,11 +5,11 @@ import { HomeCard } from "./home-card.tsx";
 import type { CardOutcome } from "./home-card.tsx";
 import type { DepartStage } from "./home-departed.ts";
 import type { HomeItem } from "./home-items.ts";
-import { isMail } from "./home-mail-stack.ts";
-import type { useMailStack } from "./home-mail-stack.ts";
-import { MailTray } from "./home-mail-tray.tsx";
 import { useHeldAfterMoves } from "./home-moves.ts";
 import { homeStyles } from "./home-styles.ts";
+import { isMail } from "./mail/mail-stack.ts";
+import type { useMailStack } from "./mail/mail-stack.ts";
+import { MailTray } from "./mail/mail-tray.tsx";
 import { useSettledScroll } from "./use-settled-scroll.ts";
 
 // Home's cards beside its list, one under the other in the list's order: a

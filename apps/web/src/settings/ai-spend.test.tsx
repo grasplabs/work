@@ -17,7 +17,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import type { Loaded } from "../load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { PersonalSpendCard, SpendCard } from "./ai-spend.tsx";
 
 // Settings › AI & spend, on what core's `models.spend()` and

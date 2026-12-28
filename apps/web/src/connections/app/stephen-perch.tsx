@@ -14,8 +14,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { StarterTip } from "../../chat/starter-tip.tsx";
+import { useMediaQuery } from "../../hooks/use-media-query.ts";
 import { SoulHead } from "../../souls/soul-head.tsx";
-import { useMediaQuery } from "../../use-media-query.ts";
 import { wordsOf } from "../../voice/timing.ts";
 import { perform } from "./stephen-performance.ts";
 

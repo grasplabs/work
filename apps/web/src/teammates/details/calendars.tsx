@@ -9,9 +9,9 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { readWithin } from "../../core-connection.ts";
-import { changeFailureText } from "../../core-dropped-error.ts";
-import { useCore } from "../../use-core.ts";
+import { readWithin } from "../../core/core-connection.ts";
+import { changeFailureText } from "../../core/core-dropped-error.ts";
+import { useCore } from "../../core/use-core.ts";
 import { look } from "../look-styles.ts";
 import { Failed } from "../parts.tsx";
 import { useReadAgain } from "../sync.ts";

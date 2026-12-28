@@ -44,8 +44,8 @@ import { toText } from "@ui-sdk/react/token-input";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Ref } from "react";
 
-import { isAddress } from "../home/home-recipients.ts";
-import { useCore } from "../use-core.ts";
+import { useCore } from "../core/use-core.ts";
+import { isAddress } from "../home/mail/recipients.ts";
 import { blank, changeOf } from "./begun.ts";
 import type { Before, Begun } from "./begun.ts";
 import { fileKinds, problemWithFiles, withFiles } from "./files.ts";

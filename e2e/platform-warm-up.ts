@@ -13,7 +13,7 @@ import { e2eModel } from "./stack.ts";
 // of them into an isolate of its own, which holds every other request of the
 // stack for as long: about 2 s on a laptop, over 6 s on a CI runner. A test
 // that reads a page meanwhile, its own or another worker's, gets no answer
-// within the page's deadline (apps/web/src/core.ts) and shows Grasp as out
+// within the page's deadline (apps/web/src/core/core.ts) and shows Grasp as out
 // of reach. A running deployment has them loaded, or builds elsewhere (on
 // Cloudflare and on the on-prem sandbox host), so the stack loads them
 // once, before any test, as an App's own chat writes an App. Warm, a write

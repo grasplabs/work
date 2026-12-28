@@ -40,8 +40,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
 
-import { ErrorText } from "../error-text.tsx";
-import { useCoreAction } from "../use-core-action.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { listWorkflows } from "../workflows/reads.ts";
 import { SectionCard } from "../workflows/section-card.tsx";
 import {

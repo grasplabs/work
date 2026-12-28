@@ -5,7 +5,7 @@ import type {
 } from "@grasp-os/shared/onboarding-flow";
 import { describe, expect, it } from "vite-plus/test";
 
-import { tabOn } from "../test-core.ts";
+import { tabOn } from "../testing/test-core.ts";
 import { pastLastScreen, skipsToEnd, waitsForGo } from "./go.ts";
 
 // Where the setup leaves someone who finished a flow that opens only on

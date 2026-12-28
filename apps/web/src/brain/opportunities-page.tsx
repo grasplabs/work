@@ -55,16 +55,19 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 
 import { useNewChat } from "../chat/use-new-chat.ts";
-import type { CoreConnection } from "../core-connection.ts";
-import { changeFailureText, CoreDroppedError } from "../core-dropped-error.ts";
-import { ErrorText } from "../error-text.tsx";
+import type { CoreConnection } from "../core/core-connection.ts";
+import {
+  changeFailureText,
+  CoreDroppedError,
+} from "../core/core-dropped-error.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatDate, formatList } from "../format.ts";
 import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
 import { OpportunitiesFrame } from "./opportunities-frame.tsx";
 import {
   formFilters,

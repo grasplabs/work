@@ -15,8 +15,8 @@ import type { ReactNode } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import { RunResultBookmark } from "../brain/run-bookmark.tsx";
-import { DecisionCard } from "../inbox/decision-card.tsx";
-import { notLoadedText } from "../load-from-core.tsx";
+import { notLoadedText } from "../core/load-from-core.tsx";
+import { DecisionCard } from "../decisions/decision-card.tsx";
 import type { Names } from "./activity-words.ts";
 import {
   FixRun,

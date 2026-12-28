@@ -9,9 +9,9 @@ import {
 } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 
-import { CoreConnection } from "../core-connection.ts";
+import { CoreConnection } from "../core/core-connection.ts";
 import { Route as SetupRoute } from "../routes/setup.tsx";
-import { coreStandIn, tabOn } from "../test-core.ts";
+import { coreStandIn, tabOn } from "../testing/test-core.ts";
 
 // The setup's address (routes/setup.tsx), checked by the route's own
 // `beforeLoad` on a fake core that says who is signed in: anyone but an

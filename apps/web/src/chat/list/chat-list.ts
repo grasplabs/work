@@ -7,11 +7,11 @@ import type {
 } from "@grasp-os/shared/chat";
 import { useEffect, useSyncExternalStore } from "react";
 
-import type { CoreConnection } from "../../core-connection.ts";
-import { deadline, isTransient, unlessAborted } from "../../core.ts";
-import { failureText } from "../../error-words.ts";
+import type { CoreConnection } from "../../core/core-connection.ts";
+import { deadline, isTransient, unlessAborted } from "../../core/core.ts";
+import { useCore } from "../../core/use-core.ts";
+import { failureText } from "../../errors/error-words.ts";
 import { tellEach } from "../../listeners.ts";
-import { useCore } from "../../use-core.ts";
 import { follow, pauseAfter } from "../follow-chat.ts";
 
 // The person's list of chats as core pushes it (`chats.watchList`): one

@@ -3,9 +3,9 @@ import { workflowLabel } from "@grasp-os/shared/workflow-resources";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 
-import type { Session } from "../core.ts";
-import { loadFromCore, nullIfRefused } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
+import type { Session } from "../core/core.ts";
+import { loadFromCore, nullIfRefused } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { stopViewing } from "./active-chat.ts";
 import type { ShownPage } from "./active-chat.ts";
 import type { ChatBuildsRead } from "./builds.tsx";

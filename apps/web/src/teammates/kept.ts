@@ -1,7 +1,7 @@
-import { connectionStore } from "../connection-store.ts";
-import type { CoreConnection } from "../core-connection.ts";
+import { connectionStore } from "../core/connection-store.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { useCore } from "../core/use-core.ts";
 import { askBeforeGoing, forgetUnsaved } from "../unsaved.ts";
-import { useCore } from "../use-core.ts";
 
 // What a person wrote on the teammates' pages and nobody has yet: a request
 // half written, a draft in their own words, a teammate half made. It stays

@@ -3,8 +3,8 @@ import type { List, Profile, TeammatesApi } from "@grasp-os/shared/teammates";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { readWithin } from "../../core-connection.ts";
-import { useCore } from "../../use-core.ts";
+import { readWithin } from "../../core/core-connection.ts";
+import { useCore } from "../../core/use-core.ts";
 import type { Listed } from "../pages.tsx";
 import { useReadAgain } from "../sync.ts";
 

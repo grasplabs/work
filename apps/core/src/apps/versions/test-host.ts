@@ -44,7 +44,7 @@ import {
   refusalOf,
 } from "../functions/functions.ts";
 import { hostFunctionCall } from "../functions/host.ts";
-import type { Invocation } from "../functions/host.ts";
+import type { Invocation } from "../functions/invocation.ts";
 import { hostedRelease, noStore } from "../functions/release-runner.ts";
 import type { IsolateKind } from "../functions/release-runner.ts";
 import { QuerySubscriptions } from "../pages/query-subscriptions.ts";
@@ -396,8 +396,8 @@ class OneAtATime {
 
 /**
  * What a function's call is refused with when the sandbox, not its code,
- * stopped it (apps/functions/host.ts, `sandboxFailureOf`): its owner at its
- * share, the sandbox down or lost, or the call it ran in over.
+ * stopped it (apps/functions/failures.ts, `sandboxFailureOf`): its owner at
+ * its share, the sandbox down or lost, or the call it ran in over.
  */
 const sandboxRefusals: ReadonlySet<string> = new Set([
   "function.sandbox_busy",

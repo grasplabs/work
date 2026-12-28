@@ -28,11 +28,11 @@ import {
 } from "vite-plus/test";
 
 import { WorkKnowledgeTab } from "../brain/work-knowledge.tsx";
-import { CoreConnection } from "../core-connection.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { coreStandIn } from "../test-core.ts";
-import { wordsOf } from "../test-words.ts";
+import { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { coreStandIn } from "../testing/test-core.ts";
+import { wordsOf } from "../testing/test-words.ts";
 import { InFrame } from "./in-frame.ts";
 import {
   ErrorState,
@@ -337,7 +337,7 @@ describe("where a page can't stand", () => {
 // once a connection to core answers, and says it can't be reached only
 // while none does. Core stands in as the tab's connections, each scripted:
 // the first two drop under the page's read, as a socket does (one drop
-// alone the read gets past, read again on the next: core-connection.ts),
+// alone the read gets past, read again on the next: core/core-connection.ts),
 // and the next ones answer, or fail, as the test says. The pause before
 // each attempt is a timer of up to a second or two, full jitter, so it
 // can run out at any moment, even at once: here it is faked and never

@@ -2,8 +2,8 @@ import type { Workspace } from "@grasp-os/shared/brain";
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 
-import { folded } from "../folded.ts";
 import { formatList } from "../format.ts";
+import { folded } from "../plain-letters.ts";
 import { spacesOf } from "./brain-atlas.ts";
 import type { Atlas } from "./brain-atlas.ts";
 import { kindLabel } from "./brain.ts";

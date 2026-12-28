@@ -5,8 +5,8 @@ import type { ComboboxItems } from "@grasp-os/ui/components/combobox";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { useLingui } from "@lingui/react/macro";
 
-import { ErrorText } from "../error-text.tsx";
-import { fieldLabel } from "../inbox/json-fields.tsx";
+import { fieldLabel } from "../components/json-fields.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { roleLabel } from "../labels.ts";
 import { usePeopleApart } from "../people/people-apart.ts";
 import type { PeopleApart } from "../people/people-apart.ts";

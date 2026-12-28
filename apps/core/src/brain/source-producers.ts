@@ -39,8 +39,8 @@ import {
   personalWorkspaceId,
 } from "../platform/personal-workspace.ts";
 import { proposeAfterRuns } from "../skills/proposals.ts";
+import type { RunRow } from "../workflows/resource-run-rows.ts";
 import { resultsOf } from "../workflows/resource-runs.ts";
-import type { RunRow } from "../workflows/resource-runs.ts";
 import { detailsRemoved } from "../workflows/retention.ts";
 import { readAnythingOf } from "../workflows/run-evidence.ts";
 import { erasuresBegun } from "./erasure-begun.ts";

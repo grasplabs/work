@@ -20,7 +20,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { CoreDroppedError } from "../core-dropped-error.ts";
+import { CoreDroppedError } from "../core/core-dropped-error.ts";
 import { StartIndependentRun } from "./start-run.tsx";
 
 // Starting a workflow by hand from its page, against core's RPC as the

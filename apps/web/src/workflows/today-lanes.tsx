@@ -27,18 +27,18 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 
-import type { Session } from "../core.ts";
-import { ErrorText } from "../error-text.tsx";
-import { formatTime } from "../format.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
 import {
   confirmAndAnswer,
   DecisionConfirmDialog,
   WithheldAskNote,
-} from "../inbox/decision-confirmation.tsx";
-import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
-import { useGrace } from "../use-grace.ts";
+} from "../decisions/decision-confirmation.tsx";
+import type { PendingConfirmation } from "../decisions/decision-confirmation.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
+import { formatTime } from "../format.ts";
+import { useGrace } from "../hooks/use-grace.ts";
 import { ProcessGlyph } from "./business-process.tsx";
 import { hoursOf, laneDay, laterDay, listedRuns, placeOf } from "./lanes.ts";
 import type { Lane, LaneDay, LaneRun } from "./lanes.ts";

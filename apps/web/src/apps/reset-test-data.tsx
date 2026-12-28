@@ -13,7 +13,7 @@ import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
-import { useCoreAction } from "../use-core-action.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 
 // The test data of an App's draft preview, in the Data view's toolbar
 // while it shows the draft (app-data-model.tsx): one store per App,

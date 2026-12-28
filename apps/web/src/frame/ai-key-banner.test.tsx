@@ -21,9 +21,9 @@ import {
   vi,
 } from "vite-plus/test";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { formatSince } from "../format.ts";
-import { tabOn } from "../test-core.ts";
+import { tabOn } from "../testing/test-core.ts";
 import { AiKeyBanner, providersRead } from "./ai-key-banner.tsx";
 
 // The banner over every page while one of the organization's AI provider

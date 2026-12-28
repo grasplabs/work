@@ -4,7 +4,7 @@ import type { EmptyIllustration } from "@grasp-os/ui/components/empty";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
-import { useMediaQuery } from "../use-media-query.ts";
+import { useMediaQuery } from "../hooks/use-media-query.ts";
 import { loadDrawing, usePlain } from "./drawing.ts";
 import { PlainHead } from "./plain-head.tsx";
 

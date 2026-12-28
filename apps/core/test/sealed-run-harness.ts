@@ -29,7 +29,8 @@ import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { RunHost } from "../src/workflows/host.ts";
 import { setWorkflowParams } from "../src/workflows/params.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
-import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
+import { loadedActivation } from "../src/workflows/resource-run-activation.ts";
+import { runOf } from "../src/workflows/resource-run-rows.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import type { HostHooks, RunStep } from "../src/workflows/run-kind.ts";
 import {
@@ -365,7 +366,8 @@ export const waitingRun = async ({
 
 /**
  * What an activation of run `runId` runs, as the dispatcher loads it
- * (resource-runs.ts, `loadedActivation`, through the pin its row has).
+ * (resource-run-activation.ts, `loadedActivation`, through the pin its row
+ * has).
  */
 export const activationOf = async (runId: string) => {
   const row = await runOf(serving, runId);

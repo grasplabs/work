@@ -1,8 +1,8 @@
 import { errorCodeOf, isExpectedError } from "@grasp-os/shared/errors";
 
-import { changeFailureText } from "../core-dropped-error.ts";
-import type { Session } from "../core.ts";
-import type { useCore } from "../use-core.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import type { Session } from "../core/core.ts";
+import type { useCore } from "../core/use-core.ts";
 
 /** What core answered once through, else why it wasn't. */
 export type Given<T> =

@@ -20,7 +20,7 @@ import {
   stopRunsStartedBy,
   stopsUnsettled,
   stopsUnsettledSql,
-} from "../workflows/resource-runs.ts";
+} from "../workflows/resource-run-stops.ts";
 import { stillBuiltBy } from "./access.ts";
 import { appColumns, appFor, stillBuiltApp, toApp } from "./apps.ts";
 

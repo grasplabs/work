@@ -11,7 +11,7 @@ import * as stylex from "@stylexjs/stylex";
 import { use } from "react";
 
 import { formatDateTime } from "../../format.ts";
-import { useToday } from "../../use-minute.ts";
+import { useToday } from "../../hooks/use-minute.ts";
 import { messageTime } from "../list/chat-history.ts";
 import { TalkContext } from "./talk-bubble.tsx";
 

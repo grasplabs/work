@@ -13,7 +13,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { withSessionOn } from "../../test-core.ts";
+import { withSessionOn } from "../../testing/test-core.ts";
 import { Composer } from "./composer.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);

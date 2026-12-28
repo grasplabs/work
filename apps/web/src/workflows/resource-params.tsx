@@ -23,8 +23,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { useCoreAction } from "../core/use-core-action.ts";
 import { GroupLine, SettingsGroup } from "../settings/section.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { FieldParts } from "./field-parts.tsx";
 import {
   fieldValueOf,

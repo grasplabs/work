@@ -2,9 +2,9 @@ import { errorCodeOf } from "@grasp-os/shared/errors";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
-import { CoreTimeoutError } from "../core.ts";
-import type { Session } from "../core.ts";
-import { useCoreAction } from "../use-core-action.ts";
+import { CoreTimeoutError } from "../core/core.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { tellDesks } from "./sync.ts";
 
 /**

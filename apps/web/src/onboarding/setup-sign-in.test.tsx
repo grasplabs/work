@@ -15,9 +15,9 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { CoreConnection } from "../core-connection.ts";
+import { CoreConnection } from "../core/core-connection.ts";
 import { Route as Setup } from "../routes/setup.tsx";
-import { coreStandIn } from "../test-core.ts";
+import { coreStandIn } from "../testing/test-core.ts";
 
 // Opening a step of the setup while signed out: the setup's own check
 // (routes/setup.tsx) sends the admin to sign in with the whole address to
