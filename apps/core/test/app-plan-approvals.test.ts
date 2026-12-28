@@ -1458,7 +1458,7 @@ describe("an App its person lost as the turn ran", slow, () => {
         if (at === 1) {
           if (gone === "the App") {
             await owner.api.apps.archive(id);
-            await owner.api.apps.remove(id);
+            await owner.api.apps.delete(id);
           } else {
             await owner.api.apps.members.remove(id, member);
           }

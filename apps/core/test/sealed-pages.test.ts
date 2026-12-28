@@ -1021,7 +1021,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     await makeLive(env, await gone.builder.api.whoami(), gone.app, version);
     await sweptAway(gone.id, 1);
     await gone.builder.api.apps.archive(gone.app);
-    await gone.builder.api.apps.remove(gone.app);
+    await gone.builder.api.apps.delete(gone.app);
 
     const frame = await loadFrame(await kept.builder.api.pages.open(kept.app));
     // Each shared kit file read back through the release that names it:

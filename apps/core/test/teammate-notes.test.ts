@@ -1171,7 +1171,7 @@ describe(
         { timeout: 30_000, interval: 20 }
       );
       const given = JSON.stringify(requests.map(({ body }) => body));
-      await chats.remove(chatId);
+      await chats.delete(chatId);
 
       expect({
         given: [given.includes(told), given.includes(jane)],

@@ -606,7 +606,7 @@ describe("an App's card picture", slow, () => {
       direct: guardedAnswer(404),
     });
     await api.apps.archive(app);
-    await owner.api.apps.remove(app);
+    await owner.api.apps.delete(app);
     const removed = {
       owner: await served(path, owner.session),
       admin: await served(path, admin.session),

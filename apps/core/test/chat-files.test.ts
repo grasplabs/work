@@ -750,7 +750,7 @@ describe("files attached to a question", slow, () => {
     await settled(ann, second.id);
     const [readElsewhere] = await codeResults(objectOf(ann), second.id);
     const before = await keptFiles(ann);
-    await ann.api.chats.remove(first.id);
+    await ann.api.chats.delete(first.id);
     await vi.waitFor(
       async () => {
         await expect(keptFiles(ann)).resolves.toBe(0);
@@ -962,7 +962,7 @@ describe("pictures attached to a question", slow, () => {
     await ann.api.chats.removeFile(chat.id, unsent.id);
     const afterRemoved = await keptPictureBytes(ann);
     const before = await served(chatFilePath(chat.id, carried.id), ann.session);
-    await ann.api.chats.remove(chat.id);
+    await ann.api.chats.delete(chat.id);
     // Its object erases the chat by itself, its files with it.
     await vi.waitFor(
       async () => {

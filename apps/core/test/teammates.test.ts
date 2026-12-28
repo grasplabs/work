@@ -281,13 +281,13 @@ describe("Teammates", () => {
       book: setup.playbook,
     });
     await admin.api.orgSettings.updateMemberTeammates({ on: true });
-    await api.erase(key);
+    await api.delete(key);
     await expect(outcome(api.create(input))).resolves.toBe("teammate.conflict");
   });
 
   it("keeps the look someone chose, made or drawn by hand, until the Soul is erased", async () => {
     const { api } = await signedInApi(idp, "user");
-    const { create, erase, get, update } = api.teammates;
+    const { create, delete: remove, get, update } = api.teammates;
     const { name, role, outsideMail } = setup;
     const looks = [
       { shape: "mountain", hue: "slate", variant: 0 },
@@ -315,7 +315,7 @@ describe("Teammates", () => {
           await outcome(create({ ...setup, variant, key: crypto.randomUUID() }))
       )
     );
-    await erase({ teammateId, generation });
+    await remove({ teammateId, generation });
     const left = await env.DB.prepare(
       "SELECT shape,hue,variant FROM teammates WHERE id=?"
     )
@@ -458,7 +458,7 @@ describe("Teammates", () => {
         ["owner", renewed.generation + 1],
       ])
     );
-    await admin.api.teammates.erase({
+    await admin.api.teammates.delete({
       teammateId,
       generation: renewed.generation + 1,
     });
@@ -721,7 +721,7 @@ describe("Teammates", () => {
       generation: orphan.generation,
       ownerId: admin.userId,
     });
-    await incoming.erase({ teammateId, generation: recovered.generation });
+    await incoming.delete({ teammateId, generation: recovered.generation });
     const history = await admin.api.audit.search({ actorId: teammateId });
     expect(
       history.records.find(

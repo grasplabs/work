@@ -539,7 +539,7 @@ describe("what a chat writes for others once it used something only its person m
           team,
         });
         await admin.api.skills.approve(share.id);
-        await person.api.skills.remove(depot);
+        await person.api.skills.delete(depot);
       } else {
         await addSource(env, {
           source: { producer: "upload", id: crypto.randomUUID() },

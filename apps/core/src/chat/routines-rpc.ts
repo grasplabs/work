@@ -135,8 +135,8 @@ export class RoutinesRpc extends CoreRpcTarget implements RoutinesApi {
     );
   }
 
-  async remove(input: Parameters<RoutinesApi["remove"]>[0]) {
-    await this.#run(routineInputs.remove, input, async (by, said) => {
+  async delete(input: Parameters<RoutinesApi["delete"]>[0]) {
+    await this.#run(routineInputs.delete, input, async (by, said) => {
       await removeRoutine(this.#env, by, said);
     });
   }

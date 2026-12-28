@@ -90,7 +90,7 @@ const stillWhose = (
     OR (${id} = ${firstAgentId} AND ${ownerId} IS NULL AND NOT EXISTS (SELECT 1 FROM ${agents} WHERE ${agents.id} = ${id})))`
   );
 
-export const removeAgentDocument = async (
+export const deleteAgentDocument = async (
   env: Env,
   identity: Identity,
   agentId: unknown,

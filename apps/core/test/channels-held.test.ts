@@ -968,7 +968,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     );
     await lastCard(person.teams.conversation);
 
-    const deleted = await person.api.channelAccounts.forgetConversations();
+    const deleted = await person.api.channelAccounts.deleteConversations();
 
     expect({
       deleted,

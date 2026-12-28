@@ -66,7 +66,7 @@ export const routineInputs = {
   save: routineSchema,
   switch: z.strictObject({ id: idSchema, on: z.boolean() }),
   run: z.strictObject({ id: idSchema }),
-  remove: z.strictObject({ id: idSchema }),
+  delete: z.strictObject({ id: idSchema }),
 };
 
 /** What a person's yes can be asked for, in a chat of theirs. */
@@ -165,5 +165,5 @@ export interface RoutinesApi {
    * chat it asked in, or null where it couldn't yet: it is tried again.
    */
   run: (input: z.infer<typeof routineInputs.run>) => Promise<ChatId | null>;
-  remove: (input: z.infer<typeof routineInputs.remove>) => Promise<void>;
+  delete: (input: z.infer<typeof routineInputs.delete>) => Promise<void>;
 }

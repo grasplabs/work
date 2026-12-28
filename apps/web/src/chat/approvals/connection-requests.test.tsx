@@ -233,7 +233,7 @@ const shown = async (
         grantConnection: async (_chat: string, id: string): Promise<void> => {
           await decide(`grant ${id}`);
         },
-        denyConnection: async (_chat: string, id: string): Promise<void> => {
+        declineConnection: async (_chat: string, id: string): Promise<void> => {
           await decide(`deny ${id}`);
         },
         // Nothing else waits beside them: no held step or App write.

@@ -1198,7 +1198,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
 
     await sent(open, "notes.create", { title: "Waiting" }, "form-r");
     await open.builder.api.apps.archive(open.app);
-    await open.builder.api.apps.remove(open.app);
+    await open.builder.api.apps.delete(open.app);
     // One removed as the drain is about to send what it queued.
     await makeLive(env, await other.api.whoami(), racing, racingVersion);
     await env.DB.prepare("UPDATE apps SET removed_at = ? WHERE id = ?")
@@ -1863,7 +1863,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       startedAt: Date.now(),
     });
     await open.builder.api.apps.archive(open.app);
-    await open.builder.api.apps.remove(open.app);
+    await open.builder.api.apps.delete(open.app);
 
     const told = await queueFormSent(env, submission)
       .then(() => "done")

@@ -104,7 +104,7 @@ const ConnectionRequest = ({
   const titleOf = (app: string) => t`Allow ${app} in this chat`;
   const deny = async (): Promise<void> => {
     await decide(async (session) => {
-      await session.chats.denyConnection(chatId, request.id);
+      await session.chats.declineConnection(chatId, request.id);
     });
   };
   return (

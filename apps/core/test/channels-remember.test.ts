@@ -580,7 +580,7 @@ describe("a memory whose notice the person can't see in Teams", () => {
         expect(kept).toStrictEqual([statement]);
       });
 
-      await ann.api.channelAccounts.forgetConversations();
+      await ann.api.channelAccounts.deleteConversations();
 
       expect({
         retired: await retiredInLog(ann.userId),

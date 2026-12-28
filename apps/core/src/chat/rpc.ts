@@ -713,7 +713,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
    * finishes every step by itself (`deleteChat`), the writes it holds
    * rejected among them, so none is left that nobody can decide.
    */
-  async remove(chatId: string): Promise<void> {
+  async delete(chatId: string): Promise<void> {
     await withPerson(this.#check, async (person) => {
       await this.#chatsOf(person.userId).deleteChat(
         await this.#idOf(chatId),
@@ -1189,7 +1189,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     });
   }
 
-  async denyConnection(chatId: string, id: string): Promise<void> {
+  async declineConnection(chatId: string, id: string): Promise<void> {
     await withPerson(this.#check, async (person) => {
       await decideInChat(
         this.#env,

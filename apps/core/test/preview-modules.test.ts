@@ -482,7 +482,7 @@ describe(
       };
       const kept = await stagedIn();
       await builder.api.apps.archive(app);
-      await builder.api.apps.remove(app);
+      await builder.api.apps.delete(app);
       expect({
         before: kept > 0,
         after: await stagedIn(),

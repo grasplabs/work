@@ -443,7 +443,7 @@ describe("a chat outside its Workspace object", () => {
       { key: crypto.randomUUID(), title: "Ben's under the same ID" }
     );
     const bensBefore = await ben.api.chats.summary(chatId);
-    await ben.api.chats.remove(chatId);
+    await ben.api.chats.delete(chatId);
 
     expect({
       before,

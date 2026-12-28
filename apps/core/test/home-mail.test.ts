@@ -2539,7 +2539,7 @@ describe("a mail card on Home", slow, () => {
     const [card] = await cardsOf(person);
     const itemId = card?.id ?? "";
     const { revision, writer } = await opened(person, itemId);
-    await person.api.teammates.erase(ada.key);
+    await person.api.teammates.delete(ada.key);
 
     expect({
       by: writer?.name,

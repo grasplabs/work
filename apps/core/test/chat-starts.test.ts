@@ -193,7 +193,7 @@ describe("a chat a page starts", () => {
     const own = await startedChat(ann, "Own");
     const deleted = await startedChat(ann, "Deleted");
     const deletedStart = startOf("Deleted again");
-    await ann.api.chats.remove(deleted.id);
+    await ann.api.chats.delete(deleted.id);
     expect({
       outcomes: outcomes.toSorted(),
       // Their own chat, named as new: neither asked in nor renamed.
@@ -272,7 +272,7 @@ describe("a chat a page starts", () => {
       expect(said(benFollows.messages()).at(-1)?.text).toBe("Ben's answer.");
     });
     const deleted = await startedChat(ben, "Ben's deleted");
-    await ben.api.chats.remove(deleted.id);
+    await ben.api.chats.delete(deleted.id);
     // A chat core named itself (a chat app's conversation, a wake-up's).
     const corenamed = await teamsConversationOf(ben.userId);
     // Ann reads none of them: each as an ID nobody has, or no ID at all.
@@ -568,7 +568,7 @@ describe("a person's search past their storage's most", () => {
     // Room again, as deleting chats makes it: what was said meanwhile is
     // read from the chats again as the deletion finishes.
     await roomAgain(ann);
-    await ann.api.chats.remove(old.id);
+    await ann.api.chats.delete(old.id);
     await runDurableObjectAlarm(objectOf(ann));
     const indexed = await runInDurableObject(
       objectOf(ann),

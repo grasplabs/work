@@ -321,7 +321,7 @@ const shown = async ({
       }
       return { ...request, status: "approved" as const, version: 1 };
     },
-    remove: async (name: string) => {
+    delete: async (name: string) => {
       await Promise.resolve();
       calls.push(`remove ${name}`);
       owned.splice(

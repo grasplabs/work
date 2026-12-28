@@ -38,7 +38,7 @@ const approved = async (
   const { version } = await owner.api.skills.save(text);
   const share = await owner.api.skills.share(name, version, audience);
   await admin.api.skills.approve(share.id);
-  await owner.api.skills.remove(name);
+  await owner.api.skills.delete(name);
 };
 
 /** A teammate of `owner`, and what it writes on a task once the model answers. */

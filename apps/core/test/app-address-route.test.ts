@@ -860,7 +860,7 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     await builder.api.apps.archive(app);
     pastModuleChecks();
     const archived = await statuses();
-    await builder.api.apps.remove(app);
+    await builder.api.apps.delete(app);
     const entry = new URL(own?.page.entry ?? "");
     // A module's own address too, asked before its moment is past.
     const tabs = await Promise.all(
