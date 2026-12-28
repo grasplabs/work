@@ -2,19 +2,16 @@ import type { ChatSummary } from "@grasp-os/shared/chat";
 import { urlConnectorIdSchema } from "@grasp-os/shared/connectors";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import {
-  connectionNames,
-  integrationsOf,
-} from "../connections/integrations.ts";
-import type { CoreConnection } from "../core-connection.ts";
-import { withTimeout } from "../core.ts";
-import type { Session } from "../core.ts";
+import { connectionNames, connectorsOf } from "../connections/connectors.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { withTimeout } from "../core/core.ts";
+import type { Session } from "../core/core.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import type { FrameRead } from "../frame/frame-read.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
-import { useChatRemovalRevision, useListedChat } from "./chat-list.ts";
-import type { SourceName } from "./sources.tsx";
+import { useChatRemovalRevision, useListedChat } from "./list/chat-list.ts";
+import type { SourceName } from "./thread/sources.tsx";
 
 // What Grasp's one chat names beside its conversation (global-chat.tsx):
 // the open chat's summary, for its title and its menu, and where answers
@@ -77,24 +74,24 @@ const readSourceNames = async (session: Session): Promise<ChatNames> => {
         sourceNames.set(id, { name, provider, logo: logo ?? null });
       }
     }
-    for (const integration of integrationsOf(entries, listed)) {
+    for (const connector of connectorsOf(entries, listed)) {
       if (
-        !integration.offered ||
-        urlConnectorIdSchema.safeParse(integration.name).success
+        !connector.offered ||
+        urlConnectorIdSchema.safeParse(connector.name).success
       ) {
         continue;
       }
       if (
-        integration.connections.some(
+        connector.connections.some(
           ({ status, scope, inAudience }) =>
             status === "active" && (scope === "personal" || inAudience === true)
         )
       ) {
         chatApps.push({
-          name: integration.name,
-          provider: integration.id,
-          key: integration.key,
-          logo: integration.logo,
+          name: connector.name,
+          provider: connector.id,
+          key: connector.key,
+          logo: connector.logo,
         });
       }
     }

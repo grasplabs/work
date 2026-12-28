@@ -13,7 +13,8 @@ import { overviewStyles } from "./overview-styles.ts";
 
 // The Connectors page's head (routes/_shell.connectors.index.tsx), which is
 // known before its connectors are read: its button, its pills and the way
-// back from a kind. A module of its own, so the page that waits (integrations-skeleton.tsx) draws the very same.
+// back from a kind. A module of its own, so the page that waits
+// (connectors-skeleton.tsx) draws the very same.
 
 /** The pills over the overview: every app, what is connected (`connected` of them, once read), the company's, each person's own. */
 export const useOverviewTabs = (connected = 0) => {

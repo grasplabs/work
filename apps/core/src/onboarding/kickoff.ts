@@ -29,7 +29,7 @@ import type {
 import { uploadTypes } from "@grasp-os/shared/uploads";
 import { z } from "zod";
 
-import { nativeTenants } from "../connections/native-tool-classes.gen.ts";
+import { nativeTenants } from "../connections/native-connectors.gen.ts";
 import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import type { LocalExtractorEnv } from "../files/extract.ts";
 import { modelSettings, defaultModelOf, models } from "../models/models.ts";

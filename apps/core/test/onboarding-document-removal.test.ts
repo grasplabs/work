@@ -552,7 +552,7 @@ describe(
       });
     });
 
-    it("takes a drawing out of the new Brain on the removal's retry when taking it out failed the first time, before the reading goes", async () => {
+    it("takes a drawing out of the Brain on the removal's retry when taking it out failed the first time, before the reading goes", async () => {
       const { api: admin } = await signedInApi(idp, "admin");
       const member = await signedInApi(idp, "user");
       const word = sentinelOf();
@@ -561,7 +561,7 @@ describe(
       await sevenTold(ids);
       await drawAll(ids, word, word);
       await intakeOf(ids);
-      // Handed to the new Brain, as core's clock does.
+      // Handed to the Brain, as core's clock does.
       await allEvents();
       await relayHandOvers(env);
       await workBrain(env, new Date(), producersOf(env));

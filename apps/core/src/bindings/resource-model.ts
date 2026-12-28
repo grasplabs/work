@@ -8,9 +8,9 @@ import type { Json } from "@grasp-os/shared/json";
 import { modelErrors } from "@grasp-os/shared/models";
 import { z } from "zod";
 
-import type { ResourceContext } from "../apps/functions/host.ts";
 import { modelSettings, models, usableAnswerTokens } from "../models/models.ts";
 import type {
+  ResourceContext,
   BindingCaller,
   BindingRecord,
   DeclarationOf,
@@ -49,7 +49,7 @@ const maxTimeoutMs = 15 * 60_000;
 
 /**
  * What the request schema of the function host lets through
- * (apps/functions/host.ts).
+ * (apps/functions/resource-calls.ts).
  */
 const requestSchema = z.strictObject({
   prompt: z.string(),

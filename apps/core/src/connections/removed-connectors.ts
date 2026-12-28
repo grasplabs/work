@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Held } from "../audit/outbox.ts";
-import { appIntegrations, hiddenConnectors } from "../db/core/schema.ts";
+import { appConnectors, hiddenConnectors } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 
 // What core keeps by a connector's ID once an admin removed it (connect's
@@ -53,11 +53,11 @@ export const forgetRemovedConnectors = async (
           )
         ),
       db
-        .delete(appIntegrations)
+        .delete(appConnectors)
         .where(
           and(
-            eq(appIntegrations.source, "connector"),
-            inList(appIntegrations.connectorId, ids)
+            eq(appConnectors.source, "connector"),
+            inList(appConnectors.connectorId, ids)
           )
         ),
     ]);

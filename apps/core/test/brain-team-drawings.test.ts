@@ -50,7 +50,7 @@ import {
 import type { Ids, Key } from "./onboarding-team.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 
-// The team claims of the new Brain (brain-interviews.test.ts), for
+// The team claims of the Brain (brain-interviews.test.ts), for
 // what a team's shared lines, its lead's map and its drawings give: drawn
 // from the lines shared with the team alone, and taken out as one they
 // rest on withdraws, moves or is switched off.
@@ -80,7 +80,7 @@ const savedRoster = async (
   await onboardingStore(env).saveRoster(change(roster), { type: "system" });
 };
 
-describe("team claims in the new Brain", { timeout: 120_000 }, () => {
+describe("team claims in the Brain", { timeout: 120_000 }, () => {
   eachAloneInTheStore();
 
   it("put together a team's claims and drawings from the lines shared with it alone: one only counted anonymously reaches no prompt, claim, drawing, page or recall", async () => {

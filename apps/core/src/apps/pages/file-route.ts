@@ -59,12 +59,12 @@ import {
 } from "../versions/release-in-force.ts";
 import { loadRelease } from "../versions/releases.ts";
 import type { Release } from "../versions/releases.ts";
+import type { FrameCaller } from "./address-route.ts";
 import { withDelivery } from "./delivery.ts";
-import type { FrameCaller } from "./hosts.ts";
 
 // Core's file channel (spec 10.7.5): how a running App's page moves the
 // bytes of its App's files, which never travel in a JSON call, at its
-// App's own address (hosts.ts). `<appFilesPath>/<alias>/…`, `<alias>`
+// App's own address (address-route.ts). `<appFilesPath>/<alias>/…`, `<alias>`
 // the files binding the App declares:
 //
 // - `POST   uploads`                       starts an upload (name, type, size, hash)
@@ -89,7 +89,7 @@ import type { FrameCaller } from "./hosts.ts";
 //   the App's data (no form or link sends one).
 // - Someone without a role in the App, or who lost it, or a revoked
 //   release: the address's cookie's session is read on every request
-//   (hosts.ts), the role checked, the release of the App's current
+//   (address-route.ts), the role checked, the release of the App's current
 //   version checked not revoked, and the request runs inside
 //   `withDelivery`, which checks the marked build still gets the App's
 //   data before and after. A download decides
@@ -123,12 +123,12 @@ import type { FrameCaller } from "./hosts.ts";
 //   click in the frame, asking core over its own connection
 //   (rpc.ts `saveFile`), which checks the person may read the file
 //   now, from the build the page opened (`requireSaveable`), and signs a
-//   link to it for 30 s (hosts.ts `saveAddressOf`), bound to the
+//   link to it for 30 s (address-route.ts `saveAddressOf`), bound to the
 //   App's published host, the person, the build, the binding and the
 //   file. The page's own hidden frame follows it; core answers it only
 //   to a frame's navigation from another origin, with the address's
 //   cookie of a session of that same person signed in now, with the file
-//   as an attachment under core's name (hosts.ts `saveResponse`), and
+//   as an attachment under core's name (address-route.ts `saveResponse`), and
 //   reads the file again as any download does.
 
 /** A file channel request, as its path names it. */
@@ -499,7 +499,7 @@ export const requireSaveable = async (
 
 /**
  * The file `url` saves (`GET …/files/<file>/save`), if it names one:
- * what an App's address follows a signed link to (hosts.ts).
+ * what an App's address follows a signed link to (address-route.ts).
  */
 export const savedFileOf = (
   url: URL,
@@ -512,7 +512,8 @@ export const savedFileOf = (
 };
 
 /**
- * Whether `url` sends a chunk of an upload, which counts on its own (hosts.ts).
+ * Whether `url` sends a chunk of an upload, which counts on its own
+ * (address-route.ts).
  */
 export const isFileChunk = (url: URL, method: string): boolean =>
   fileRouteOf(url, method)?.request.kind === "chunk";
@@ -538,7 +539,7 @@ interface Channel {
   readonly reader: () => Promise<FileReader>;
   /**
    * Whether the request follows an address core signed for Grasp's page
-   * to save a file from (hosts.ts `saveResponse`): the one way to a
+   * to save a file from (address-route.ts `saveResponse`): the one way to a
    * file's bytes past a preview's; never the App's frame's own request.
    */
   readonly saving: boolean;
@@ -906,7 +907,7 @@ const channelResponse = async (
 /**
  * A request of core's file channel (see the header) under
  * `appFilesPath`, for `caller`, whom
- * the App's address read from its cookie (hosts.ts `frameCaller`), as
+ * the App's address read from its cookie (address-route.ts `frameCaller`), as
  * their frame running the release's build its mark names; or, `saving`,
  * as Grasp's page following an address core signed for it to save a file
  * from, from the build that address names.
@@ -938,7 +939,7 @@ export const appFileResponse = async (
     if (person === undefined) {
       throw authErrors.create("auth.unauthenticated");
     }
-    // Counted already, as the frame's request (hosts.ts `admitOf`).
+    // Counted already, as the frame's request (address-route.ts `admitOf`).
     const { id: app } = await usableApp(env, person, caller.app);
     const { run } = caller;
     // Only a release's page moves files: a draft's preview has none, and

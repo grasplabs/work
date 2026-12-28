@@ -1,6 +1,7 @@
 // How much one caller's call of an App function may run, as core's function
-// host counts it (apps/functions/host.ts, data-stores/reader.ts), in a module
-// of its own so the on-prem sandbox host bounds a session by the same numbers.
+// host counts it (apps/functions/budgets.ts, data-stores/reader.ts), in a
+// module of its own so the on-prem sandbox host bounds a session by the same
+// numbers.
 
 /**
  * The most functions one call may run nested in its own, at any depth:

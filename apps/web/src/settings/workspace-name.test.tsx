@@ -14,8 +14,8 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { useCore } from "../core/use-core.ts";
 import { useOrganizationName } from "../frame/organization-name.tsx";
-import { useCore } from "../use-core.ts";
 import { OrgCard } from "./org-card.tsx";
 
 // Settings › Company's card, its name against core's organization as the page

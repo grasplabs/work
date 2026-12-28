@@ -7,15 +7,15 @@
   "exports": {
     "./catalog-parts": "./catalog-parts.ts",
     "./connections/brand-logos": "./src/connections/brand-logos.ts",
-    "./error-text": "./src/error-text.tsx",
-    "./error-words": "./src/error-words.ts",
+    "./error-text": "./src/errors/error-text.tsx",
+    "./error-words": "./src/errors/error-words.ts",
     "./format": "./src/format.ts",
     "./frame/light-dark-button": "./src/frame/light-dark-button.tsx",
     "./frame/top-error": "./src/frame/top-error.tsx",
     "./frame/ui-words": "./src/frame/ui-words.tsx",
     "./i18n": "./src/i18n.ts",
     "./interview/api": "./src/interview/api.ts",
-    "./interview/calm": "./src/interview/calm.tsx",
+    "./interview/calm": "./src/interview/calm-screen.tsx",
     "./interview/closed": "./src/interview/closed.tsx",
     "./interview/frame": "./src/interview/frame.tsx",
     "./interview/kept": "./src/interview/kept.ts",
@@ -35,7 +35,7 @@
     "./onboarding/field/poses": "./src/onboarding/field/poses.ts",
     "./onboarding/language-picker": "./src/onboarding/language-picker.tsx",
     "./styles.css": "./src/styles.css",
-    "./test-setup": "./src/test-setup.ts",
+    "./test-setup": "./src/testing/test-setup.ts",
     "./theme.js": "./src/theme.js"
   },
   "scripts": {

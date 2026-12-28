@@ -9,11 +9,7 @@ import type { MutationStart, FunctionChannel } from "@grasp-os/runtime/host";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
-import {
-  fromBase64Url,
-  sha256Hex,
-  toBase64Url,
-} from "@grasp-os/shared/encoding";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   appErrorDetailsMaxBytes,
   appErrorMessageMaxLength,
@@ -35,19 +31,19 @@ import type { RpcTarget } from "cloudflare:workers";
 import { z } from "zod";
 
 import type { OpenStore } from "../../data-stores/data-stores.ts";
-import { derivedHmacKey } from "../../platform/derived-keys.ts";
+import { macHolds, macOf } from "../../platform/derived-keys.ts";
 import { packageRoomWaitMs } from "../../platform/load-slots.ts";
-import {
-  envelopeModule,
-  envelopeSource,
-} from "../../sandbox/isolate-envelope.ts";
-import { sandbox } from "../../sandbox/sandbox.ts";
 import {
   refsOf,
   SandboxUnavailableError,
   sessionHost,
   storedOnHost,
-} from "../../sandbox/sandboxed.ts";
+} from "../../sandbox/host-client.ts";
+import {
+  envelopeModule,
+  envelopeSource,
+} from "../../sandbox/isolate-envelope.ts";
+import { sandbox } from "../../sandbox/isolate-settings.ts";
 import {
   capability,
   runInSession,
@@ -64,8 +60,8 @@ import type { PackageLoad } from "../versions/server-packages.ts";
 import { callMain, callModule, callModules } from "./call-modules.ts";
 import { callTimeoutMs } from "./call-timeout.ts";
 import type { CallTree, RunnerCall } from "./call-tree.ts";
-import { IsolateLostError } from "./host.ts";
-import type { HostedApp, Runner } from "./host.ts";
+import type { HostedApp, Runner } from "./invocation.ts";
+import { IsolateLostError } from "./run-handler.ts";
 
 // Running an App's server functions from its sealed release (spec 6, 8,
 // 16, 32.6): the App's server code runs in one isolate per App, kind and
@@ -531,7 +527,7 @@ const parseJson = (text: string | undefined): unknown => {
 
 /**
  * The session each caller's call runs its functions in on-prem, by that
- * call (host.ts `CallTree`), while it's open: how to run one more
+ * call (call-tree.ts `CallTree`), while it's open: how to run one more
  * function in it.
  */
 const openSessions = new WeakMap<CallTree, { run: NestedRun }>();
@@ -640,8 +636,8 @@ let runModulesDigest: string | undefined;
  * What an App's server code runs for, which its isolate is named by, so
  * no two share module state or globals: the live release, a draft's
  * preview (the agent's own calls of it too), or one run of a suite of the
- * App's tests, by its random ID (apps/versions/tests.ts), so no run depends on
- * what an earlier one left.
+ * App's tests, by its random ID (apps/versions/test-host.ts), so no run
+ * depends on what an earlier one left.
  */
 export type IsolateKind = "live" | "preview" | `tests:${string}`;
 
@@ -847,15 +843,7 @@ type StandInParts = readonly [
 const standInTag = async (
   env: Pick<Env, "BETTER_AUTH_SECRET">,
   parts: StandInParts
-): Promise<string> => {
-  const key = await derivedHmacKey(env, standInPurpose, ["sign"]);
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(JSON.stringify(parts))
-  );
-  return toBase64Url(new Uint8Array(mac));
-};
+): Promise<string> => await macOf(env, standInPurpose, JSON.stringify(parts));
 
 /**
  * The code the Loader keeps in place of an isolate whose start couldn't
@@ -892,26 +880,11 @@ const isStandIn = async (
     return false;
   }
   const tag: unknown = Reflect.get(answer, "tag");
-  // A SHA-256 HMAC is 32 bytes, 43 characters in base64url: anything
-  // else is no tag, never decoded.
-  if (
-    Reflect.get(answer, "unloaded") !== parts[2] ||
-    typeof tag !== "string" ||
-    tag.length !== 43
-  ) {
-    return false;
-  }
-  try {
-    const key = await derivedHmacKey(env, standInPurpose, ["verify"]);
-    return await crypto.subtle.verify(
-      "HMAC",
-      key,
-      fromBase64Url(tag),
-      new TextEncoder().encode(JSON.stringify(parts))
-    );
-  } catch {
-    return false;
-  }
+  return (
+    Reflect.get(answer, "unloaded") === parts[2] &&
+    typeof tag === "string" &&
+    (await macHolds(env, standInPurpose, JSON.stringify(parts), tag))
+  );
 };
 
 /** What a call hands its isolate. */
@@ -1081,7 +1054,7 @@ const inLoader = async (
 /**
  * Runs `call` in a sandbox session on-prem, whose modules go with each
  * call: its packages' files stored on the sandbox host first, only those
- * it lacks (sandbox/sandboxed.ts `storedOnHost`), and named in the call by
+ * it lacks (sandbox/host-client.ts `storedOnHost`), and named in the call by
  * their SHA-256. What storing them threw is core's: a file gone or changed, or
  * the sandbox host refusing (`packageFilesFailure`).
  */
@@ -1142,7 +1115,7 @@ const inSessionWithPackages = async (
       asyncContext: true,
       cpuMs: sandbox.limits.cpuMs,
       // The host's own deadline ends the invocation before this
-      // (host.ts), and frees the process (`signal`); this
+      // (run-handler.ts), and frees the process (`signal`); this
       // only bounds the session.
       wallMs,
     },
@@ -1274,7 +1247,7 @@ export const releaseRunner =
     if (!data.ok) {
       const { name, message, code, details, detailsTooLarge } = data.error;
       // Details past their bound make the error one its contract doesn't
-      // allow, as the host decides of any (host.ts).
+      // allow, as the host decides of any (failures.ts).
       throw Object.assign(new Error(message), {
         name,
         ...(code === undefined ? {} : { code }),

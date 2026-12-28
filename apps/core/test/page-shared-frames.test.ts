@@ -41,9 +41,9 @@ import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 //   same live query; closing one's socket lets go of its callback at
 //   once, and the other is still pushed every change.
 //
-// Each frame's calls carry its own document's mark (apps/pages/hosts.ts), so
-// they can't borrow another frame's build: what is shared, and tried
-// here, is the App and the person behind both.
+// Each frame's calls carry its own document's mark
+// (apps/pages/address-route.ts), so they can't borrow another frame's build:
+// what is shared, and tried here, is the App and the person behind both.
 
 const idp = mockIdp();
 

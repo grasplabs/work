@@ -9,8 +9,8 @@ import type { RpcStub } from "capnweb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { CoreConnection } from "../core-connection.ts";
-import { coreStandIn } from "../test-core.ts";
+import { CoreConnection } from "../core/core-connection.ts";
+import { coreStandIn } from "../testing/test-core.ts";
 import { runPage } from "./page-host.ts";
 import type { PageState } from "./page-state.ts";
 import { runPreview } from "./preview-host.ts";

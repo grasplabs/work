@@ -8,7 +8,6 @@ import {
   workspaceIdSchema,
 } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
-import { mintRecordId } from "@grasp-os/shared/record-ids";
 import type { Role } from "@grasp-os/shared/roles";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -16,6 +15,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { AppDataRpc } from "../src/apps/data.ts";
 import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { mintRecordId } from "../src/apps/record-ids.ts";
 import { loadRelease } from "../src/apps/versions/releases.ts";
 import { identify } from "../src/auth/identity.ts";
 import { openStore } from "../src/data-stores/data-stores.ts";

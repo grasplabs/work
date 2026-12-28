@@ -1,7 +1,7 @@
 import { Plural, Trans } from "@lingui/react/macro";
 
 import { formatDate } from "../format.ts";
-import { minuteMs, useMinute } from "../use-minute.ts";
+import { minuteMs, useMinute } from "../hooks/use-minute.ts";
 
 // When a workflow's draft was last saved, as the prototype says it beside
 // its name (`SavedAgo` in `routes/workflows/$workflowId.tsx`): just now,

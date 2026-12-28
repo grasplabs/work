@@ -13,7 +13,7 @@ import {
   uuidFromHash,
 } from "../audit/outbox.ts";
 import { appDefaultStores, apps } from "../db/core/schema.ts";
-import { appHost } from "../platform/durable-objects.ts";
+import { appObject } from "../platform/durable-objects.ts";
 import { retryLostReply } from "./audited.ts";
 import { eraseWriter } from "./index.ts";
 
@@ -133,7 +133,7 @@ export const eraseDeletedStoresMemories = async (
     return;
   }
   const app = appIdSchema.parse(row.app);
-  await appHost(env, app).beginStoreErasure(store, row.removedAt !== null);
+  await appObject(env, app).beginStoreErasure(store, row.removedAt !== null);
   await eraseAppMemories(env, {
     app,
     change: `app-store-deleted:${store}`,

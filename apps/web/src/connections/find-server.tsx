@@ -36,11 +36,11 @@ import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { useCoreAction } from "../core/use-core-action.ts";
 import { EmptySoul } from "../souls/empty-soul.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { AddConnector } from "./add-connector.tsx";
 import { AlreadyAdded, existingOf, NotReviewed } from "./connector-form.tsx";
-import { integrationKey } from "./integrations.ts";
+import { connectorKey } from "./connectors.ts";
 
 // A search of the catalog that found nothing, for an admin: they type the
 // app's website, and on their press core has connect look for the vendor's
@@ -175,8 +175,8 @@ const SearchResult = ({
           name={name}
           onOpen={() => {
             void navigate({
-              to: "/connectors/$integration",
-              params: { integration: integrationKey("connector", connector) },
+              to: "/connectors/$connector",
+              params: { connector: connectorKey("connector", connector) },
             });
           }}
         >

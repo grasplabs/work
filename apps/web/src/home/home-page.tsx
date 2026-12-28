@@ -11,20 +11,16 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { HomeOpportunity } from "../brain/brain-suggestion.tsx";
+import { notLoadedText } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { keepRead } from "../frame/frame-read.ts";
-import { markListedRead, readWaitingFeed } from "../inbox/read-waiting.ts";
-import type { WaitingRead } from "../inbox/read-waiting.ts";
-import { waitingFor } from "../inbox/sidebar-inbox.tsx";
-import { notLoadedText } from "../load-from-core.tsx";
+import { useMinute } from "../hooks/use-minute.ts";
+import { useNarrow } from "../hooks/use-narrow.ts";
+import { useTabShown } from "../hooks/use-tab-shown.ts";
 import { usePageInStep, writingPace } from "../teammates/sync.ts";
-import { useCore } from "../use-core.ts";
-import { useMinute } from "../use-minute.ts";
-import { useNarrow } from "../use-narrow.ts";
-import { useTabShown } from "../use-tab-shown.ts";
 import type { CardOutcome, MailAction } from "./home-card.tsx";
 import { cardIn, HomeCards } from "./home-cards.tsx";
 import { HomeConnectSuite } from "./home-connect-suite.tsx";
-import { HomeCorner } from "./home-corner.tsx";
 import { useDeparted } from "./home-departed.ts";
 import { HomeDone } from "./home-done.tsx";
 import { HomeGone, useGoneItem } from "./home-gone.tsx";
@@ -35,28 +31,32 @@ import { HomeListFoot } from "./home-list-foot.tsx";
 import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
 import { useLookAgain } from "./home-look-again.ts";
 import { useLookedAt } from "./home-looked-at.ts";
-import { repliesUnderWay } from "./home-mail-kept.ts";
-import { isMail, mailSlot, slotOf, useMailStack } from "./home-mail-stack.ts";
-import type { Landing } from "./home-mail-stack.ts";
-import { mailToggle } from "./home-mail-tray.tsx";
-import { atRest } from "./home-moves.ts";
 import { HomePreferencesDialog } from "./home-preferences-dialog.tsx";
-import { useSendGrace } from "./home-send-grace.ts";
-import type { SentReply } from "./home-send-grace.ts";
+import { atRest } from "./home-press-guard.ts";
 import { homeStyles } from "./home-styles.ts";
+import { HomeCorner } from "./home-toolbar.tsx";
+import { repliesUnderWay } from "./mail/mail-kept.ts";
+import { isMail, mailSlot, slotOf, useMailStack } from "./mail/mail-stack.ts";
+import type { Landing } from "./mail/mail-stack.ts";
+import { mailToggle } from "./mail/mail-tray.tsx";
+import { useSendGrace } from "./mail/send-grace.ts";
+import type { SentReply } from "./mail/send-grace.ts";
+import { markListedRead, readWaitingFeed } from "./read-waiting.ts";
+import type { WaitingRead } from "./read-waiting.ts";
 import { paneOf } from "./use-settled-scroll.ts";
 import { useStaysBeside } from "./use-stays-beside.ts";
+import { waitingFor } from "./waiting-feed.tsx";
 
 // Home: what waits on the person, for every person, in two columns. On
 // the left the greeting, which says how many things wait, the list of
 // them, and under it Show all and what waits for later; on the right a card
 // for each row, one under the other in the list's order, to act on in
-// place, with all mail in one (home-mail-tray.tsx). The page scrolls through
-// them, and the row of the card looked at stands out (home-looked-at.ts). A
-// card the person settles, puts off or marks done stays where it was for a
-// while, saying what became of it, while Home reads again
+// place, with all mail in one (home/mail/mail-tray.tsx). The page scrolls
+// through them, and the row of the card looked at stands out
+// (home-looked-at.ts). A card the person settles, puts off or marks done stays
+// where it was for a while, saying what became of it, while Home reads again
 // (home-departed.ts). Look again and Tune Home stand at the page's corner,
-// beside the chat's button (home-corner.tsx).
+// beside the chat's button (home-toolbar.tsx).
 // A card under the list offers the work suites the person can connect, until
 // one is connected or they dismiss it (home-connect-suite.tsx).
 // The count here and the sidebar's are the same read (`countOpenHomeItems`),

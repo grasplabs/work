@@ -35,7 +35,7 @@ import {
   sendTestAlertFn,
   switchAlertChannelFn,
 } from "../src/admin/deployer-acts.ts";
-import { fetchAlertChannelsFn } from "../src/admin/deployer-reads.ts";
+import { fetchAlertChannels } from "../src/admin/deployer-reads.ts";
 import { callServerFn } from "./pages.ts";
 import { maintenancePage } from "./platform-page.ts";
 
@@ -1105,7 +1105,7 @@ CREATE TABLE t (id TEXT);`,
   it("switches channels and sends test alerts, audited, saying plainly when a channel isn't set up", async () => {
     const tester = { email: "tester@grasp.test" };
     const states = async () => {
-      const read = await callServerFn(fetchAlertChannelsFn, undefined, tester);
+      const read = await callServerFn(fetchAlertChannels, undefined, tester);
       return read.map(({ channel, on, ready }) => ({ channel, on, ready }));
     };
     const before = await states();

@@ -6,16 +6,16 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { sweptBoth, sweptNothing } from "../../clock/cleanup.ts";
 import type { Swept } from "../../clock/cleanup.ts";
-import { sdkArtifactRefs, sdkArtifacts } from "../../db/core/schema.ts";
+import { sealedArtifactRefs, sealedArtifacts } from "../../db/core/schema.ts";
 import { inList } from "../../db/d1.ts";
 
-// The artifacts seals name: an App release's (releases.ts) and a
+// The artifacts seals name: an App release's (sealing.ts) and a
 // JSON workflow build's (workflows/builds.ts), content-addressed and
 // shared, collected once nothing references them. The standard scheme, a
-// generation per artifact: each artifact is a row (`sdk_artifacts`), one
+// generation per artifact: each artifact is a row (`sealed_artifacts`), one
 // live row per SHA-256, with a random generation made as the row is, and
 // its bytes at `artifacts/<sha256>/<generation>`; each seal references the
-// rows it names (`sdk_artifact_refs`, by the seal's random ID, which the
+// rows it names (`sealed_artifact_refs`, by the seal's random ID, which the
 // row naming it keeps). A row is deleted, never marked dead, so the
 // primary key on `sha256` is the one live row per artifact. A seal takes
 // or makes all of its rows in one batch, and the sweep deletes in batches
@@ -103,17 +103,17 @@ const referenced = async (
     generation: string;
   }>([
     env.DB.prepare(
-      `INSERT INTO sdk_artifacts (sha256, generation, created_at)
+      `INSERT INTO sealed_artifacts (sha256, generation, created_at)
        SELECT value, lower(hex(randomblob(16))), ?1 FROM json_each(?2) WHERE true
        ON CONFLICT (sha256) DO NOTHING`
     ).bind(now, named),
     env.DB.prepare(
-      `INSERT INTO sdk_artifact_refs (seal, sha256, created_at)
+      `INSERT INTO sealed_artifact_refs (seal, sha256, created_at)
        SELECT ?1, value, ?2 FROM json_each(?3) WHERE true
        ON CONFLICT (seal, sha256) DO NOTHING`
     ).bind(seal, now, named),
     env.DB.prepare(
-      `SELECT sha256, generation FROM sdk_artifacts
+      `SELECT sha256, generation FROM sealed_artifacts
        WHERE sha256 IN (SELECT value FROM json_each(?1))`
     ).bind(named),
   ]);
@@ -129,7 +129,7 @@ const referenced = async (
  * References each of `hashes` from seal `seal` (`referenced`), and
  * answers where each one's bytes go, by its SHA-256: for a caller that
  * uploads them itself, as they stream, to that key, with the SHA-256 for
- * storage to check (releases.ts, the files of an App's packages).
+ * storage to check (sealing.ts, the files of an App's packages).
  */
 export const referencedArtifactKeys = async (
   env: { DB: D1Database },
@@ -205,7 +205,7 @@ export const sealReferencedSql = (
   path: string
 ): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM json_each(${text}, ${path}) AS named
-    WHERE NOT EXISTS (SELECT 1 FROM sdk_artifact_refs AS refs
+    WHERE NOT EXISTS (SELECT 1 FROM sealed_artifact_refs AS refs
       WHERE refs.seal = ${seal}
         AND refs.sha256 = json_extract(named.value, '$.sha256')))`;
 
@@ -216,17 +216,17 @@ export const generationsOf = async (
 ): Promise<Map<string, string>> => {
   const rows = await drizzle(env.DB)
     .select({
-      sha256: sdkArtifacts.sha256,
-      generation: sdkArtifacts.generation,
+      sha256: sealedArtifacts.sha256,
+      generation: sealedArtifacts.generation,
     })
-    .from(sdkArtifacts)
-    .where(inList(sdkArtifacts.sha256, hashes));
+    .from(sealedArtifacts)
+    .where(inList(sealedArtifacts.sha256, hashes));
   return new Map(rows.map(({ sha256, generation }) => [sha256, generation]));
 };
 
-/** That no reference names the artifact row `sdk_artifacts`, as SQL. */
-const unreferenced = sql`NOT EXISTS (SELECT 1 FROM sdk_artifact_refs AS refs
-  WHERE refs.sha256 = sdk_artifacts.sha256)`;
+/** That no reference names the artifact row `sealed_artifacts`, as SQL. */
+const unreferenced = sql`NOT EXISTS (SELECT 1 FROM sealed_artifact_refs AS refs
+  WHERE refs.sha256 = sealed_artifacts.sha256)`;
 
 /**
  * Deletes the R2 keys of `gone`, the rows just deleted, up to
@@ -266,25 +266,25 @@ export const collectArtifacts = async (
     return;
   }
   const gone = await drizzle(env.DB)
-    .delete(sdkArtifacts)
-    .where(and(inList(sdkArtifacts.sha256, hashes), unreferenced))
+    .delete(sealedArtifacts)
+    .where(and(inList(sealedArtifacts.sha256, hashes), unreferenced))
     .returning({
-      sha256: sdkArtifacts.sha256,
-      generation: sdkArtifacts.generation,
+      sha256: sealedArtifacts.sha256,
+      generation: sealedArtifacts.generation,
     });
   await deleteKeys(env, gone);
 };
 
 /**
- * That no row names the seal of the reference `sdk_artifact_refs`, as SQL:
+ * That no row names the seal of the reference `sealed_artifact_refs`, as SQL:
  * no release, workflow version or test run.
  */
-const unnamedSql = sql`NOT EXISTS (SELECT 1 FROM sdk_release_manifests AS manifests
-    WHERE manifests.seal_id = sdk_artifact_refs.seal)
+const unnamedSql = sql`NOT EXISTS (SELECT 1 FROM release_manifests AS manifests
+    WHERE manifests.seal_id = sealed_artifact_refs.seal)
   AND NOT EXISTS (SELECT 1 FROM workflow_resource_versions AS versions
-    WHERE versions.seal_id = sdk_artifact_refs.seal)
+    WHERE versions.seal_id = sealed_artifact_refs.seal)
   AND NOT EXISTS (SELECT 1 FROM workflow_candidate_runs AS candidates
-    WHERE candidates.reservation = sdk_artifact_refs.seal)`;
+    WHERE candidates.reservation = sealed_artifact_refs.seal)`;
 
 /**
  * Removes seal `seal`'s references, only while no row names it
@@ -297,9 +297,9 @@ export const releaseSeal = async (
   seal: string
 ): Promise<void> => {
   const dropped = await drizzle(env.DB)
-    .delete(sdkArtifactRefs)
-    .where(and(eq(sdkArtifactRefs.seal, seal), unnamedSql))
-    .returning({ sha256: sdkArtifactRefs.sha256 });
+    .delete(sealedArtifactRefs)
+    .where(and(eq(sealedArtifactRefs.seal, seal), unnamedSql))
+    .returning({ sha256: sealedArtifactRefs.sha256 });
   await collectArtifacts(
     env,
     dropped.map(({ sha256 }) => sha256)
@@ -400,10 +400,13 @@ const collectBatches = 20;
 export const sweepArtifacts = async (env: Env, now: Date): Promise<Swept> => {
   const db = drizzle(env.DB);
   await db
-    .delete(sdkArtifactRefs)
+    .delete(sealedArtifactRefs)
     .where(
       and(
-        lt(sdkArtifactRefs.createdAt, new Date(now.getTime() - unnamedSealMs)),
+        lt(
+          sealedArtifactRefs.createdAt,
+          new Date(now.getTime() - unnamedSealMs)
+        ),
         unnamedSql
       )
     );
@@ -411,17 +414,17 @@ export const sweepArtifacts = async (env: Env, now: Date): Promise<Swept> => {
   for (let batch = 0; batch < collectBatches; batch += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one batch after another
     const gone = await db
-      .delete(sdkArtifacts)
+      .delete(sealedArtifacts)
       .where(
         and(
-          sql`sdk_artifacts.sha256 IN (SELECT sha256 FROM sdk_artifacts
+          sql`sealed_artifacts.sha256 IN (SELECT sha256 FROM sealed_artifacts
             WHERE ${unreferenced} LIMIT ${collectBatch})`,
           unreferenced
         )
       )
       .returning({
-        sha256: sdkArtifacts.sha256,
-        generation: sdkArtifacts.generation,
+        sha256: sealedArtifacts.sha256,
+        generation: sealedArtifacts.generation,
       });
     // oxlint-disable-next-line no-await-in-loop -- as above
     await deleteKeys(env, gone);

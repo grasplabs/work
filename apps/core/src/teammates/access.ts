@@ -42,7 +42,7 @@ import {
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import type { Check, Pin } from "../home/company-evidence.ts";
-import { derivedHmacKey } from "../platform/derived-keys.ts";
+import { macBytesOf } from "../platform/derived-keys.ts";
 import { teammateObject } from "../platform/durable-objects.ts";
 import { outdated } from "../versions/versions.ts";
 import { workflowRoleSql } from "../workflows/roles.ts";
@@ -70,15 +70,7 @@ export const refuse = (
   throw teammateErrors.create(`teammate.${code}`);
 };
 export const requestDigest = async (env: Env, values: unknown[]) =>
-  toHex(
-    new Uint8Array(
-      await crypto.subtle.sign(
-        "HMAC",
-        await derivedHmacKey(env, "teammate.request", ["sign"]),
-        new TextEncoder().encode(JSON.stringify(values))
-      )
-    )
-  );
+  toHex(await macBytesOf(env, "teammate.request", JSON.stringify(values)));
 export const mayActSql = (user: string | SQL, admin = false) =>
   sql`(${memberMayAct(user, admin ? ["admin"] : undefined)} AND NOT ${erasureBegan(user)})`;
 const allowed = sql`coalesce((select case when json_valid(value) then json_type(value,'$.on') is 'true' and (select count(*) from json_each(org_settings.value))=1 else 0 end from org_settings where kind='member_teammates'),1)`;
@@ -384,7 +376,7 @@ export const profileOf = (row: LiveRow, user: string): Profile => {
     rights.push("calendar", "calendarOptions");
   }
   if (owner || row.admin) {
-    rights.push("update", "erase", "unmarkBlueprint");
+    rights.push("update", "delete", "unmarkBlueprint");
   }
   if (readsPlaybook(row, user)) {
     rights.push("playbook");

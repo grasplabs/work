@@ -11,7 +11,7 @@ import type { AppId } from "@grasp-os/shared/ids";
 
 import type { BuildOptions } from "../versions/builds.ts";
 import { filesManifest } from "../versions/inspection.ts";
-import type { sealedCheck } from "../versions/releases.ts";
+import type { sealedCheck } from "../versions/sealing.ts";
 
 // What an App's pages import as `@server/_generated/api` (spec 8, 10.1): the public
 // references the host generates from its server code, each function's
@@ -33,7 +33,7 @@ import type { sealedCheck } from "../versions/releases.ts";
 // `server/_generated/`, which is what a save and a draft's check build
 // (check-builds.ts): nothing of them is sealed. A running version's pages
 // get them from its release, built into its sealed pages
-// (apps/versions/releases.ts).
+// (apps/versions/sealing.ts).
 
 /**
  * The modules of what the host generates that a page's build holds, by
@@ -103,7 +103,7 @@ export const withReferencesText = async (
  * registers, with what running its migrations on their fixtures found
  * as its seal ran them (`evidence`, gate.ts; none from an inspection
  * alone) and what its seal's type check answered (`checked`,
- * apps/versions/releases.ts `sealedCheck`; none from an inspection alone), or
+ * apps/versions/sealing.ts `sealedCheck`; none from an inspection alone), or
  * the expected error it was refused with (it doesn't build, its registration
  * threw, or the sandbox ended it).
  */

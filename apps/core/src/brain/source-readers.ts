@@ -21,7 +21,7 @@ import {
 import { inList } from "../db/d1.ts";
 import { insertWhere, value } from "../db/insert-where.ts";
 import { entra } from "../directory/ties.ts";
-import { derivedHmacKey } from "../platform/derived-keys.ts";
+import { macBytesOf } from "../platform/derived-keys.ts";
 
 // Readers copied from where an item lives (GRA-1761; the threat model and
 // the decisions are on the issue). A sync hands core each item's readers as
@@ -134,15 +134,10 @@ const keyOf = async (
   env: Pick<Env, "BETTER_AUTH_SECRET">,
   provider: string,
   account: string
-): Promise<string> => {
-  const key = await derivedHmacKey(env, keyPurpose, ["sign"]);
-  const signed = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(`${provider}:${comparable(account)}`)
+): Promise<string> =>
+  toHex(
+    await macBytesOf(env, keyPurpose, `${provider}:${comparable(account)}`)
   );
-  return toHex(new Uint8Array(signed));
-};
 
 /** The keys of `wanted`, each once. */
 const keysOf = async (

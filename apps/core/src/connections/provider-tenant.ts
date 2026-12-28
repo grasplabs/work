@@ -1,6 +1,6 @@
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 
-import { nativeTenants } from "./native-tool-classes.gen.ts";
+import { nativeTenants } from "./native-connectors.gen.ts";
 
 /**
  * The organization's tenant at `provider`, from the sign-in config: its

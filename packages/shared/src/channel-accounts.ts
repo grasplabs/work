@@ -136,5 +136,5 @@ export interface ChannelAccountsApi {
    * How many it deleted. Audited once per call, as `chat.apps_deleted`
    * with how many went and how many didn't.
    */
-  forgetConversations: () => Promise<number>;
+  deleteConversations: () => Promise<number>;
 }

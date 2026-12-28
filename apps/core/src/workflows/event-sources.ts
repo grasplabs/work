@@ -33,7 +33,7 @@ import {
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
-import { derivedHmacKey } from "../platform/derived-keys.ts";
+import { macBytesOf } from "../platform/derived-keys.ts";
 
 // Event sources (GRA-1560): where an outside system sends events into the
 // deployment, one per sender ("Stripe", "Shop system"), each an admin's
@@ -55,7 +55,7 @@ import { derivedHmacKey } from "../platform/derived-keys.ts";
 //   signed with the source's secret.
 // - The secret leaking from core. It is never stored: it is derived from
 //   the source's ID and its secret's generation with a key of core's own
-//   (`derivedHmacKey`), answered once to the admin who made it (created or
+//   (`macBytesOf`), answered once to the admin who made it (created or
 //   rotated), never listed, logged or audited. Rotating makes a new
 //   generation, never one used before, so the old secret takes nothing
 //   from then on; revoking takes nothing until a new one is made; deleting
@@ -86,15 +86,8 @@ export const sourceSecretKeyOf = async (
   env: Pick<Env, "BETTER_AUTH_SECRET">,
   id: string,
   generation: number
-): Promise<Uint8Array<ArrayBuffer>> => {
-  const key = await derivedHmacKey(env, secretPurpose, ["sign"]);
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(`${id}\n${generation}`)
-  );
-  return new Uint8Array(mac);
-};
+): Promise<Uint8Array<ArrayBuffer>> =>
+  await macBytesOf(env, secretPurpose, `${id}\n${generation}`);
 
 /**
  * The secret of source `id` at `generation`, as Standard Webhooks writes
@@ -107,8 +100,8 @@ const secretOf = async (
 ): Promise<string> =>
   `${secretPrefix}${toBase64(await sourceSecretKeyOf(env, id, generation))}`;
 
-export const sourceUnavailable = () =>
-  eventSourceErrors.create("webhook.source_unavailable");
+export const sourceNotFound = () =>
+  eventSourceErrors.create("event_source.not_found");
 
 /** An audit entry of `by`'s `action` on source `id`. */
 export const sourceEntry = (
@@ -295,7 +288,7 @@ export const createEventSource = async (
 ): Promise<EventSourceWithSecret> => {
   requireAdmin(by);
   const { name } = eventSourceErrors.parse(
-    "webhook.source_invalid",
+    "event_source.invalid",
     eventSourceCreateSchema,
     input
   );
@@ -340,7 +333,7 @@ export const rotateSourceSecret = async (
   requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   const db = drizzle(env.DB);
   const [[rotated]] = await auditedBatch(env, db, [
@@ -365,7 +358,7 @@ export const rotateSourceSecret = async (
   ]);
   if (rotated === undefined) {
     await requireStillAdmin(env, by);
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   return {
     source: viewOf(rotated, true),
@@ -385,7 +378,7 @@ export const revokeSourceSecret = async (
   requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   const db = drizzle(env.DB);
   const [changed] = await auditedBatch(env, db, [
@@ -410,7 +403,7 @@ export const revokeSourceSecret = async (
   }
   const revoked = await liveSource(env, source.id);
   if (revoked === undefined) {
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   return viewOf(revoked, true);
 };
@@ -430,7 +423,7 @@ export const deleteEventSource = async (
   requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   const db = drizzle(env.DB);
   const gone = sql`EXISTS (SELECT 1 FROM ${eventSources}

@@ -17,7 +17,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { clock } from "../src/clock/start.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
-  appHost,
+  appObject,
   inJurisdiction,
   withOwnObject,
 } from "../src/platform/durable-objects.ts";
@@ -64,11 +64,11 @@ describe("an object's own work", () => {
       }
     );
     const host = await runInDurableObject(
-      appHost(env, app),
+      appObject(env, app),
       (instance, state) => {
         const own = envOf(instance);
         return {
-          byName: outcome(() => appHost(own, app)),
+          byName: outcome(() => appObject(own, app)),
           byId: outcome(() => inJurisdiction(own, own.APPS).get(state.id)),
           other: outcome(() => onboardingStore(own)),
         };

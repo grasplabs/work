@@ -128,7 +128,7 @@ export const sessionEndedCloseCode = 4401;
  * The close code a connection gets when its session ran its fixed length
  * (auth/auth.ts `sessionLifetimeMs`): the page keeps what the person typed
  * and didn't send, for them to find once they sign in again (the web's
- * core-connection.ts). A session ended before then never gets it.
+ * core/core-connection.ts). A session ended before then never gets it.
  */
 export const sessionExpiredCloseCode = 4410;
 
@@ -417,7 +417,7 @@ export const connectionAuthority = (
    * a moment) closes the connection as unverified, and the answer goes
    * nowhere: of the calls on their way when the connection dropped, the
    * page makes again only those safe twice, a read or a change keyed to be
-   * taken once (core-connection.ts `repeatable`), so a write the call made
+   * taken once (core/core-connection.ts `repeatable`), so a write the call made
    * is never repeated by a retry, and the page, connected again, reads what
    * it wrote. Answering it an error instead would invite that retry.
    */
@@ -751,7 +751,7 @@ export const serveRpc = (
  * over Workers RPC and hibernate on their own (rpc/socket-watchers.ts). The
  * platform may end such a long invocation at any moment (`loadShed`), so
  * the page connects again and makes again what is safe twice
- * (apps/web core-connection.ts).
+ * (apps/web core/core-connection.ts).
  *
  * The session cookie is checked when the connection opens, and again
  * before a call or a push once that reading is a few seconds old, or at

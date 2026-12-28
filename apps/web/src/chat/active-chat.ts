@@ -3,11 +3,11 @@ import { useSyncExternalStore } from "react";
 
 import { forgetCardGround } from "../brain/thinking/card-ground.ts";
 import { forgetThinking } from "../brain/thinking/log.ts";
-import { forgetPlans } from "./app-plan.ts";
+import { forgetPlans } from "./cards/app-plan.ts";
 import { resetChatLayout } from "./chat-layout.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
-import { forgetChatDraft } from "./drafts.ts";
-import { forgetChatQuestions } from "./pending-question.ts";
+import { forgetChatDraft } from "./composer/drafts.ts";
+import { forgetChatQuestions } from "./composer/pending-question.ts";
 
 // The person's open chats in this tab: `chat`, the one Grasp's chat
 // carries on from page to page (global-chat.tsx), so what is asked there
@@ -171,7 +171,8 @@ export const setActiveChat = (
  * Forgets chat `chatId` wherever the tab holds it open: in the person's
  * slot or a subject's, as after it was deleted, so the next question
  * there starts afresh (a subject's slot asks core for its chat again),
- * and what was typed and picked for it (drafts.ts) or not sent in it.
+ * and what was typed and picked for it (chat/composer/drafts.ts) or not sent in
+ * it.
  */
 export const forgetChat = (chatId: string): void => {
   forgetChatDraft(chatId);
@@ -191,8 +192,8 @@ export const forgetChat = (chatId: string): void => {
  * Forgets every open chat, the views the tab kept of chats
  * (chat-watch.ts), what it saw and read of their thinking
  * (brain/thinking/log.ts, card-ground.ts), where the chat was open
- * (chat-layout.ts) and Plan mode in their App chats (app-plan.ts): they
- * were the person's who signed out.
+ * (chat-layout.ts) and Plan mode in their App chats (chat/cards/app-plan.ts):
+ * they were the person's who signed out.
  */
 export const forgetActiveChats = (): void => {
   forgetKeptViews();

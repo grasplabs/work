@@ -38,6 +38,7 @@ export const familyNamespaces = [
   "draft",
   "effect",
   "error_report",
+  "event_source",
   "execution",
   "expression",
   "file",

@@ -11,8 +11,8 @@ import type {
 import type {
   ConnectionScope,
   ListedConnection,
-  AppRequestInput,
-  AppRequest,
+  RequestedConnectorInput,
+  RequestedConnector,
   RevocationToDo,
 } from "./connections.ts";
 import type {
@@ -39,7 +39,7 @@ import type { ToolClassSetting, ToolClassAudience } from "./tool-classes.ts";
  * A signed-in person's connections, over `/rpc`. Starting one returns the
  * provider URL to send the browser to; the provider sends it back to
  * core's callback, which returns it to `returnTo` (a path on this origin)
- * with `connection=<id>` once it finished, or to the Integrations page with
+ * with `connection=<id>` once it finished, or to the Connectors page with
  * `connectionError=<code>` when it didn't. Reconnecting a connection that
  * needs it (`needs_reauth`) is starting one for its provider and scope:
  * finished with the account it holds, it is that connection again.
@@ -239,9 +239,11 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * already, by its name in any case, isn't asked for again: that
    * request is returned.
    */
-  requestApp: (request: AppRequestInput) => Promise<AppRequest>;
-  /** The apps people asked for, latest first, at most `appRequestsListed`. */
-  appRequests: () => Promise<AppRequest[]>;
+  requestConnector: (
+    request: RequestedConnectorInput
+  ) => Promise<RequestedConnector>;
+  /** The apps people asked for, latest first, at most `requestedConnectorsListed`. */
+  requestedConnectors: () => Promise<RequestedConnector[]>;
   /**
    * The revokes at a provider connect couldn't make (stuck, or given up),
    * for the company's admins to make by hand. Admins only, each read by

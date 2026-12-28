@@ -3,7 +3,7 @@ import { z } from "zod";
 // What the company's admin chose in the onboarding about what Grasp may
 // connect (core's onboarding store keeps it): where the documents live,
 // and which HR platform they use.
-// Grasp connects what it can through Integrations; the rest is noted, for
+// Grasp connects what it can through Connectors; the rest is noted, for
 // Grasp to set up with them. Each choice counts in how much Grasp knows
 // (core's onboarding/gate.ts). From the prototype's `ClientRecord`.
 

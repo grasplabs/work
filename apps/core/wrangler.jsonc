@@ -60,8 +60,6 @@
   // (@grasp-os/shared/log), never headers or bodies (threat model R17).
   // Query strings stay out of logs and traces: the OAuth callback's carries
   // the code and state (threat model R17, CN3).
-  // Page modules' and package artifacts' tokens ride in the query for
-  // this reason, never in a path, which traces keep whole (apps/pages/frame.ts).
   "observability": {
     "enabled": true,
     "redact_query_string": true,
@@ -174,7 +172,7 @@
       { "name": "WORKFLOW_CLOCKS", "class_name": "WorkflowClock" },
       // The onboarding's one store (src/onboarding/store.ts).
       { "name": "ONBOARDING", "class_name": "Onboarding" },
-      // One object per business store, named by the store's ID
+      // One object per data store, named by the store's ID
       // (src/data-stores/data-store.ts, src/data-stores/data-stores.ts).
       { "name": "DATA_STORES", "class_name": "DataStore" },
       // One object per workflow run, App's and core's own alike: the

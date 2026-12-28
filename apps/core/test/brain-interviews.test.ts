@@ -86,14 +86,14 @@ import {
 import type { Key } from "./onboarding-team.ts";
 import { openRpc, outcome, signedInApi, unique } from "./sign-in.ts";
 
-// Interviews in the new Brain and the team claims made of them
+// Interviews in the Brain and the team claims made of them
 // (brain-interviews-harness.ts tells the ways it can fail, tried
 // here). What a team's shared lines, its lead's map and its drawings give:
 // brain-team-drawings.test.ts.
 
 mockIdpWith(idp);
 
-describe("interviews in the new Brain", { timeout: 120_000 }, () => {
+describe("interviews in the Brain", { timeout: 120_000 }, () => {
   eachAloneInTheStore();
 
   it("are refused for any readers but their own person, so none is ever in the shared store", async () => {
@@ -751,7 +751,7 @@ const claimRead = async (max: string) => {
   return { recalled: read, listed };
 };
 
-describe("team claims in the new Brain", { timeout: 120_000 }, () => {
+describe("team claims in the Brain", { timeout: 120_000 }, () => {
   eachAloneInTheStore();
 
   it("stand for every current member of the company and nobody else, and are erased for good when one they rest on withdraws", async () => {

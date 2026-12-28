@@ -151,7 +151,7 @@ const pausedAtTrust = (app: string) => {
       if (property === "prepare") {
         return (query: string): D1PreparedStatement => {
           const statement = target.prepare(query);
-          return query.includes("sdk_release_manifests")
+          return query.includes("release_manifests")
             ? held(statement)
             : statement;
         };

@@ -17,10 +17,10 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
 import type { Names } from "./activity-words.ts";
 import { RunBody } from "./run-body.tsx";
 import { RunFacts, useFollowedRun, useRunTitle } from "./run-detail.tsx";

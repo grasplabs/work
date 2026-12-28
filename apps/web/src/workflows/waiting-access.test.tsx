@@ -20,8 +20,8 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import type { Loaded } from "../load-from-core.tsx";
-import { settled } from "../test-dom.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { settled } from "../testing/test-dom.ts";
 import { useWaitingAccess, WaitingAccessNotice } from "./waiting-access.tsx";
 
 // Whether a workflow just published can run yet, as its page says it: by

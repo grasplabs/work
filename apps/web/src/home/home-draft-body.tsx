@@ -16,14 +16,14 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { LoadingLines } from "../frame/page-states.tsx";
+import { Folded } from "../teammates/collapsible-text.tsx";
 import { DraftBody } from "../teammates/draft-body.tsx";
 import { useWhoAsked } from "../teammates/draft-words.ts";
-import { Folded } from "../teammates/folded.tsx";
 import { isGoing } from "../teammates/message.ts";
 import { useDraft } from "../teammates/use-draft.ts";
 import { AskingWorkflow } from "../teammates/work.tsx";
 import { cardStyles } from "./home-card-styles.ts";
-import { layout } from "./home-mail-styles.ts";
+import { layout } from "./tray-styles.ts";
 import { paneOf } from "./use-settled-scroll.ts";
 
 const styles = stylex.create({

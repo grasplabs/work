@@ -16,9 +16,9 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 
-import { loadFromCore } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
-import type { Integration } from "./integrations.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
+import type { Connector } from "./connectors.ts";
 import { useChange } from "./use-change.ts";
 
 // Removing a connector an admin added by its server's address, from its
@@ -27,14 +27,14 @@ import { useChange } from "./use-change.ts";
 // page doesn't list, so the question asks core how many. Connect checks
 // the role and the kind again; the page offers it only where both fit.
 
-/** Whether `identity` may remove `integration`: an admin, one made from a URL. */
+/** Whether `identity` may remove `connector`: an admin, one made from a URL. */
 export const mayRemove = (
-  integration: Pick<Integration, "source" | "id">,
+  connector: Pick<Connector, "source" | "id">,
   identity: Pick<Identity, "role">
 ): boolean =>
   isAdmin(identity.role) &&
-  integration.source === "connector" &&
-  urlConnectorIdSchema.safeParse(integration.id).success;
+  connector.source === "connector" &&
+  urlConnectorIdSchema.safeParse(connector.id).success;
 
 /** How many accounts are connected through `connector`, read as the question opens; none until then, or if it can't be. */
 const useAccountCount = (connector: string): number | undefined => {
@@ -61,11 +61,11 @@ const useAccountCount = (connector: string): number | undefined => {
 };
 
 /** The question: drawn anew each time it opens, so its count and what it says of a failure are this time's. */
-const RemoveQuestion = ({ integration }: { integration: Integration }) => {
+const RemoveQuestion = ({ connector }: { connector: Connector }) => {
   const { failure, change } = useChange({ leave: true });
-  const count = useAccountCount(integration.id);
+  const count = useAccountCount(connector.id);
   const { t } = useLingui();
-  const { name } = integration;
+  const { name } = connector;
   return (
     <>
       <AlertDialogHeader>
@@ -80,7 +80,7 @@ const RemoveQuestion = ({ integration }: { integration: Integration }) => {
                   "The connector is removed for everyone at your company, and the # accounts connected to it are disconnected.",
               })}`}{" "}
           {t`Every App, agent and workflow loses it, and actions waiting on it are dropped. To use it again, add it by its address again.`}
-          {integration.connections.some(({ keepsReads }) => keepsReads === true)
+          {connector.connections.some(({ keepsReads }) => keepsReads === true)
             ? ` ${t`Everything the Brain kept from it is erased for good.`}`
             : null}
         </AlertDialogDescription>
@@ -98,7 +98,7 @@ const RemoveQuestion = ({ integration }: { integration: Integration }) => {
           onClick={async () => {
             // Once it is gone, so is this page: the list shows next.
             const gone = await change(async (session) => {
-              await session.connections.removeConnector(integration.id);
+              await session.connections.removeConnector(connector.id);
             });
             if (!gone) {
               throw new Error("Not removed");
@@ -115,17 +115,17 @@ const RemoveQuestion = ({ integration }: { integration: Integration }) => {
 
 /** The question Remove connector asks, opened by the page's Manage menu. */
 export const RemoveConnectorDialog = ({
-  integration,
+  connector,
   open,
   onOpenChange,
 }: {
-  integration: Integration;
+  connector: Connector;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) => (
   <AlertDialog onOpenChange={onOpenChange} open={open}>
     <AlertDialogContent>
-      <RemoveQuestion integration={integration} />
+      <RemoveQuestion connector={connector} />
     </AlertDialogContent>
   </AlertDialog>
 );

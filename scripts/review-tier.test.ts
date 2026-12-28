@@ -30,7 +30,7 @@ describe("ranking a pull request's complexity", () => {
     expect(
       assess([
         changed("apps/core/src/chat/messages.ts", 20),
-        changed("apps/web/src/chat/thread.tsx", 20),
+        changed("apps/web/src/chat/thread/thread.tsx", 20),
       ]).complexity
     ).toBe("Medium");
   });
@@ -67,6 +67,15 @@ describe("ranking a pull request's complexity", () => {
   it("weighs a test line a quarter of a code line", () => {
     expect(withTests(160)).toBe("Low");
     expect(withTests(164)).toBe("Medium");
+  });
+
+  it("weighs a line of core's measurements as a test line", () => {
+    expect(
+      assess([
+        changed("apps/core/src/chat/messages.ts", 40),
+        changed("apps/core/evals/brain-reader.ts", 160),
+      ]).complexity
+    ).toBe("Low");
   });
 
   it("leaves generated files out of the count", () => {
@@ -160,8 +169,8 @@ describe("the Security floor", () => {
       "apps/core/src/apps/drafts/seals.ts",
       "apps/connect/src/ai/ai-endpoint-guard.ts",
       "apps/core/src/apps/functions/host.ts",
-      "apps/core/src/apps/pages/frame.ts",
-      "apps/core/src/apps/pages/hosts.ts",
+      "apps/core/src/apps/pages/frame/document.ts",
+      "apps/core/src/apps/pages/address-route.ts",
       "apps/core/src/apps/pages/frame-codes.ts",
       "apps/core/src/chat/private-reads.ts",
       "apps/core/src/apps/functions/call-admission.ts",

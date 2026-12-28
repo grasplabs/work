@@ -51,8 +51,8 @@ if (!Object.hasOwn(document.documentElement.dataset, "standalone")) {
 
   // It also opens the tab's connection to core, here, while the page's code
   // is still on its way: the app takes this socket over as its first
-  // connection (src/core.ts `connectCore`), so the round trip that opens it
-  // is behind it by the time the app asks who is signed in; the interview
+  // connection (src/core/core.ts `connectCore`), so the round trip that opens
+  // it is behind it by the time the app asks who is signed in; the interview
   // takes it as well (src/interview-routes.tsx). Whatever core says before
   // the app listens is noted, and such a socket, or one closed by then, is
   // let go of: the app opens its own, as always. One the app never takes,
@@ -62,7 +62,7 @@ if (!Object.hasOwn(document.documentElement.dataset, "standalone")) {
     const url = new URL("/rpc", location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(url.href);
-    // Aborted as the app takes the socket over (src/core.ts).
+    // Aborted as the app takes the socket over (src/core/core.ts).
     const taken = new AbortController();
     const early = { socket, taken, heard: false };
     socket.addEventListener(

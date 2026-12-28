@@ -194,30 +194,30 @@ export const appLinkSchema = z
   });
 
 /**
- * Why an integration is one of an App's: it holds a permission on a
+ * Why a connector is one of an App's: it holds a permission on a
  * connection to it, or a builder added it by hand.
  */
-export type AppIntegrationReason = "permission" | "added";
+export type AppConnectorReason = "permission" | "added";
 
 /**
- * A catalog entry an App works with (`AppIntegrationsApi.list`): never
+ * A catalog entry an App works with (`AppConnectorsApi.list`): never
  * which connection, nor whose.
  */
-export type AppIntegration = CatalogEntryRef & {
+export type AppConnector = CatalogEntryRef & {
   /** Both, when it is added and held. */
-  why: AppIntegrationReason[];
+  why: AppConnectorReason[];
 };
 
 /**
- * The integrations an App works with: those it holds a permission on a
+ * The connectors an App works with: those it holds a permission on a
  * connection to, which its code asked for, and those its builders added
  * by hand for what it needs besides (`added`). Adding one grants nothing
  * and connects nothing: it is what the App is shown with until its code
  * asks for it.
  */
-export interface AppIntegrationsApi {
+export interface AppConnectorsApi {
   /** For anyone with a role in the App: catalog order is the page's. */
-  list: (app: string) => Promise<AppIntegration[]>;
+  list: (app: string) => Promise<AppConnector[]>;
   /** Adds one by hand, for its builders; adding it again changes nothing. */
   add: (app: string, entry: CatalogEntryRef) => Promise<void>;
   /** Takes one added by hand off, for its builders; its permissions stay. */
@@ -672,14 +672,14 @@ export interface AppsApi {
    */
   update: (app: string, changes: AppChanges) => Promise<App>;
   /**
-   * Removes an archived App, for its owner or an admin of the organization;
+   * Deletes an archived App, for its owner or an admin of the organization;
    * audited as `app.removed`. Refused with
    * `app.remove_unarchived` until it is archived, and `app.stops_pending`
    * while runs it started are still being stopped. Its stores and their
    * records, and the workflows it doesn't own, stay; its grants, members
    * and bindings end. Afterwards it is answered as an App that isn't there.
    */
-  remove: (app: string) => Promise<void>;
+  delete: (app: string) => Promise<void>;
   /**
    * Permanently erases a removed App's retained store and what its code
    * remembered in the Brain, even without a store. Admins only, confirmed
@@ -726,7 +726,7 @@ export interface AppsApi {
   readonly releases: AppReleasesApi;
   readonly members: SubjectMembersApi;
   readonly blueprints: AppBlueprintsApi;
-  readonly integrations: AppIntegrationsApi;
+  readonly connectors: AppConnectorsApi;
   readonly webhooks: AppWebhooksApi;
   readonly data: AppDataApi;
   readonly preview: AppPreviewApi;
@@ -741,7 +741,7 @@ export const appErrors = defineErrorFamily({
     "Choose someone in your company who can open this App.",
   "app.audience_invalid":
     "An App can only be shared with a person or a team in your company.",
-  "app.integrations_full":
+  "app.connectors_full":
     "This App already has the most connectors it can have. Remove one to add another.",
   "app.share_unreadable":
     "This App uses data this person isn't allowed to see, such as someone else's mailbox, so it can't be shared with them.",

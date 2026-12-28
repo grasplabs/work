@@ -7,8 +7,8 @@ import { z } from "zod";
 
 import { functionRoles } from "../src/apps/access.ts";
 import { appFor } from "../src/apps/apps.ts";
+import { addConnector } from "../src/apps/connectors.ts";
 import { eraseDraft, eraseOwedDrafts } from "../src/apps/drafts/erasures.ts";
-import { addIntegration } from "../src/apps/integrations.ts";
 import { eraseRemovedAppData, removeApp } from "../src/apps/removal.ts";
 import { updateApp } from "../src/apps/settings.ts";
 import type { Acting } from "../src/auth/identity.ts";
@@ -87,7 +87,7 @@ const ownedStore = async (app: string): Promise<string> => {
   const store = crypto.randomUUID();
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO business_stores (id, owner_id, created_at) VALUES (?, 'someone', ?)"
+      "INSERT INTO data_stores (id, owner_id, created_at) VALUES (?, 'someone', ?)"
     ).bind(store, Date.now()),
     env.DB.prepare(
       "INSERT INTO app_default_stores (app_id, store_id, created_at) VALUES (?, ?, ?)"
@@ -281,9 +281,9 @@ describe("removing an App", slow, () => {
     ]);
 
     expect({
-      notArchived: await outcome(owner.api.apps.remove(live)),
-      byBuilder: await outcome(builder.api.apps.remove(archived)),
-      byAdmin: await outcome(admin.api.apps.remove(archived)),
+      notArchived: await outcome(owner.api.apps.delete(live)),
+      byBuilder: await outcome(builder.api.apps.delete(archived)),
+      byAdmin: await outcome(admin.api.apps.delete(archived)),
     }).toStrictEqual({
       notArchived: "app.remove_unarchived",
       byBuilder: "app.remove_forbidden",
@@ -309,7 +309,7 @@ describe("removing an App", slow, () => {
     };
     const picturesBefore = await pictures();
     const events = await auditedDuring(async () => {
-      await owner.api.apps.remove(app);
+      await owner.api.apps.delete(app);
     });
     const listed = await owner.api.apps.list();
 
@@ -324,7 +324,7 @@ describe("removing an App", slow, () => {
       ),
       listed: listed.some(({ id }) => id === app),
       restore: await outcome(owner.api.apps.restore(app)),
-      again: await outcome(owner.api.apps.remove(app)),
+      again: await outcome(owner.api.apps.delete(app)),
       members: await rowCount(
         "SELECT count(*) AS n FROM app_members WHERE app_id = ?",
         app
@@ -334,7 +334,7 @@ describe("removing an App", slow, () => {
         app
       ),
       store: await rowCount(
-        "SELECT count(*) AS n FROM business_stores WHERE id = ? AND deleted_at IS NULL",
+        "SELECT count(*) AS n FROM data_stores WHERE id = ? AND deleted_at IS NULL",
         store
       ),
       keyed: await rowCount(
@@ -381,7 +381,7 @@ describe("removing an App", slow, () => {
     });
     socket.accept();
 
-    await owner.api.apps.remove(app);
+    await owner.api.apps.delete(app);
 
     await expect(closed.promise).resolves.toBe(watchEnds.gone);
   });
@@ -441,7 +441,7 @@ describe("removing an App", slow, () => {
       });
       return was;
     });
-    await owner.api.apps.remove(app);
+    await owner.api.apps.delete(app);
     const owed = {
       kept: await keptCheckpoints(app),
       erased: await draftErased(app),
@@ -467,7 +467,7 @@ describe("removing an App", slow, () => {
   it("records its draft erased by the clock when the record failed after the erasure", async () => {
     const owner = await personApi("builder");
     const app = await draftedArchivedApp(owner);
-    await owner.api.apps.remove(app);
+    await owner.api.apps.delete(app);
     await env.DB.prepare("UPDATE apps SET draft_erased_at = NULL WHERE id = ?")
       .bind(app)
       .run();
@@ -546,7 +546,7 @@ describe("removing an App", slow, () => {
     const live = await erase(admin, id);
     await owner.api.apps.archive(id);
     const archived = await erase(admin, id);
-    await owner.api.apps.remove(id);
+    await owner.api.apps.delete(id);
     const refused = {
       live,
       archived,
@@ -585,10 +585,10 @@ describe("removing an App", slow, () => {
     const app = await archivedApp(admin);
     const { name } = await admin.api.apps.get(app);
     const store = await ownedStore(app);
-    await admin.api.apps.remove(app);
+    await admin.api.apps.delete(app);
     const db = steppedDb([
       [
-        /^update "business_stores" set "closing_at"/iu,
+        /^update "data_stores" set "closing_at"/iu,
         async (run) => {
           await env.DB.prepare(
             "UPDATE members SET role = 'user' WHERE user_id = ?"
@@ -608,7 +608,7 @@ describe("removing an App", slow, () => {
     );
     await expect(
       rowCount(
-        "SELECT count(*) AS n FROM business_stores WHERE deleted_at IS NULL AND closing_at IS NULL AND id = ?",
+        "SELECT count(*) AS n FROM data_stores WHERE deleted_at IS NULL AND closing_at IS NULL AND id = ?",
         store
       )
     ).resolves.toBe(1);
@@ -632,7 +632,7 @@ describe("removing an App", slow, () => {
     await expect(outcome(admin.api.apps.get(app))).resolves.toBe(
       "app.unreadable"
     );
-    await owner.api.apps.remove(app);
+    await owner.api.apps.delete(app);
     // Its owner still builds in the organization, yet manages it no more.
     expect({
       byOwner: await outcome(deleteStore(env, acting(owner, "builder"), store)),
@@ -657,7 +657,7 @@ describe("removing an App", slow, () => {
           // Both read it archived; whichever writes second is refused.
           const [restored, removed] = await Promise.all([
             outcome(owner.api.apps.restore(app)),
-            outcome(owner.api.apps.remove(app)),
+            outcome(owner.api.apps.delete(app)),
           ]);
           outcomes.push({ app, restored, removed });
         })
@@ -743,7 +743,7 @@ describe("removing an App", slow, () => {
       removed,
       recorded: events.filter(({ action }) => action === "app.removed").length,
       // Asked again, it is refused up front, its stop still settling.
-      again: await outcome(owner.api.apps.remove(sameArchive)),
+      again: await outcome(owner.api.apps.delete(sameArchive)),
     }).toStrictEqual({ removed: 0, recorded: 0, again: "app.stops_pending" });
   });
 
@@ -767,7 +767,7 @@ describe("removing an App", slow, () => {
     await admin.api.apps.eraseRemovedData(app, name);
   });
 
-  it("takes no change that read the App before it was removed: no new name, no integration", async () => {
+  it("takes no change that read the App before it was removed: no new name, no connector", async () => {
     const owner = await personApi("builder");
     const [renamed, integrated] = await Promise.all([
       archivedApp(owner),
@@ -800,7 +800,7 @@ describe("removing an App", slow, () => {
         )
       );
       await outcome(
-        addIntegration(
+        addConnector(
           removedMeanwhile(integrated),
           acting(owner, "builder"),
           integrated,
@@ -814,12 +814,12 @@ describe("removing an App", slow, () => {
         "SELECT count(*) AS n FROM apps WHERE id = ? AND name = 'Renamed after removal'",
         renamed
       ),
-      integrations: await rowCount(
-        "SELECT count(*) AS n FROM app_integrations WHERE app_id = ?",
+      connectors: await rowCount(
+        "SELECT count(*) AS n FROM app_connectors WHERE app_id = ?",
         integrated
       ),
       recorded: events.map(({ action }) => action),
-    }).toStrictEqual({ name: 0, integrations: 0, recorded: [] });
+    }).toStrictEqual({ name: 0, connectors: 0, recorded: [] });
   });
 
   it("takes no permission request that read the App before it was removed, and the database refuses any other write that would, but to what it is", async () => {
@@ -910,13 +910,13 @@ describe("removing an App", slow, () => {
     // The restore wins; the App is usable again, and stays.
     await owner.api.apps.restore(app);
     const events = await auditedDuring(async () => {
-      await outcome(owner.api.apps.remove(app));
+      await outcome(owner.api.apps.delete(app));
     });
 
     const kept = await owner.api.apps.get(app);
 
     expect({
-      refused: await outcome(owner.api.apps.remove(app)),
+      refused: await outcome(owner.api.apps.delete(app)),
       recorded: events.filter(({ action }) => action === "app.removed").length,
       archived: kept.archived,
     }).toStrictEqual({

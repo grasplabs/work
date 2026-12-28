@@ -5,9 +5,9 @@
  * styles the whole page past its classes (a `<style>` element), and what
  * would reach past the frame (WebRTC, a nested document's realm). The
  * frame's sandbox, CSP and bootstrap hold all of it at run time (core's
- * http/security-headers.ts and apps/pages/frame.ts); these say so where it is
- * written, where it can be fixed. An inline `style` is a page's own on
- * its own elements and components; on a kit component the class checks
+ * http/security-headers.ts and apps/pages/frame/document.ts); these say so
+ * where it is written, where it can be fixed. An inline `style` is a page's
+ * own on its own elements and components; on a kit component the class checks
  * refuse it (classes.ts), as they know which components are the kit's.
  *
  * Imports nothing but data, as core reads which rules are the design

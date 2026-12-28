@@ -1746,7 +1746,7 @@ describe("what waits", slow, () => {
     await bob.api.chats.rename(bobChat.chat.id, "Bob's private salary review");
     const removedChat = await chatOf(alice.userId, says("Done."));
     await alice.api.chats.rename(removedChat.chat.id, "Removed draft");
-    await alice.api.chats.remove(removedChat.chat.id);
+    await alice.api.chats.delete(removedChat.chat.id);
 
     // Real apps: one Alice owns, one Bob owns privately.
     const aliceApp = await alice.api.apps.create({ name: "Deal Desk" });

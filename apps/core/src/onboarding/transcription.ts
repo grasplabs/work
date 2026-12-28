@@ -9,9 +9,9 @@ import {
   transcriptionCloseCodes,
   transcriptionCommitSchema,
   transcriptionErrors,
-  transcriptionFrameMaxBytes,
+  maxTranscriptionFrameBytes,
   transcriptionStartSchema,
-  transcriptionTextMaxBytes,
+  maxTranscriptionTextBytes,
 } from "@grasp-os/shared/voice";
 import type {
   TranscriptionMessage,
@@ -55,7 +55,7 @@ import { onboardingStore } from "./store-stub.ts";
 // - Core answers `{"type": "ready", "maxSeconds"}` once the
 //   upstream is open, or an `error` frame and closes.
 // - Then the page sends binary frames of audio, 16-bit little-endian PCM,
-//   mono, at `sampleRate`, each at most `transcriptionFrameMaxBytes`, and
+//   mono, at `sampleRate`, each at most `maxTranscriptionFrameBytes`, and
 //   `{"type": "commit"}` to settle what was said so far. Audio before
 //   `ready` is refused.
 // - Core sends `{"type": "partial", "text"}` as it hears, and `{"type":
@@ -329,7 +329,7 @@ class Relay {
     this.#state = "starting";
     clearTimeout(this.#deadline);
     const parsed = transcriptionStartSchema.safeParse(
-      text.length > transcriptionTextMaxBytes ? undefined : jsonOf(text)
+      text.length > maxTranscriptionTextBytes ? undefined : jsonOf(text)
     );
     if (!parsed.success) {
       this.#refuse(transcriptionErrors.create("transcription.invalid"));
@@ -352,7 +352,7 @@ class Relay {
       return;
     }
     if (hearer.heard >= heardBudget) {
-      this.#refuse(transcriptionErrors.create("transcription.limited"));
+      this.#refuse(transcriptionErrors.create("transcription.allowance_used"));
       return;
     }
     await this.#open(start, hearer);
@@ -373,7 +373,7 @@ class Relay {
     }
     if (held.held <= 0) {
       // Spent meanwhile, by another socket.
-      this.#refuse(transcriptionErrors.create("transcription.limited"));
+      this.#refuse(transcriptionErrors.create("transcription.allowance_used"));
       return;
     }
     this.#hearer = hearer;
@@ -517,7 +517,7 @@ class Relay {
 
   #control(text: string): void {
     const parsed = transcriptionCommitSchema.safeParse(
-      text.length > transcriptionTextMaxBytes ? undefined : jsonOf(text)
+      text.length > maxTranscriptionTextBytes ? undefined : jsonOf(text)
     );
     if (parsed.success) {
       this.#session?.commit();
@@ -528,13 +528,15 @@ class Relay {
 
   #audio(data: ArrayBuffer): void {
     const size = data.byteLength;
-    if (size === 0 || size > transcriptionFrameMaxBytes || size % 2 !== 0) {
+    if (size === 0 || size > maxTranscriptionFrameBytes || size % 2 !== 0) {
       this.#refuse(transcriptionErrors.create("transcription.invalid"));
       return;
     }
     if (this.#bytes + size > this.#maxBytes) {
       if (this.#byBudget) {
-        this.#refuse(transcriptionErrors.create("transcription.limited"));
+        this.#refuse(
+          transcriptionErrors.create("transcription.allowance_used")
+        );
       } else {
         this.#end("ended", transcriptionErrors.create("transcription.expired"));
       }

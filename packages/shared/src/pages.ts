@@ -15,11 +15,11 @@ import { pageFrameMounted, pageFrameReady, pageLimits } from "./page-limits.ts";
 
 // An App's pages run in a sandboxed frame in the frontend (apps/web), at
 // the App's own address (./app-addresses.ts): a document core serves for
-// one build (core's apps/pages/frame.ts), which runs that build's modules and
-// nothing else, and calls its App's server at that address itself
-// (@grasp-os/runtime's frame-link.ts). Core checks the person's session
-// and role on every call; the frame asks Grasp's page only for what is
-// the page's alone (its bridge).
+// one build (core's apps/pages/frame/document.ts), which runs that build's
+// modules and nothing else, and calls its App's server at that address itself
+// (@grasp-os/runtime's frame-link.ts). Core checks the person's session and
+// role on every call; the frame asks Grasp's page only for what is the page's
+// alone (its bridge).
 
 /**
  * Whether code gets an App's data now: `open`; `revoked` once an admin
@@ -72,7 +72,8 @@ const stageValue = z.string().min(1).max(128);
 /**
  * The frame's `ready`, as the page reads it: `supported` is false when the
  * browser doesn't enforce what keeps a page from making a document of
- * its own (core's apps/pages/frame.ts), and the frame then starts nothing.
+ * its own (core's apps/pages/frame/document.ts), and the frame then starts
+ * nothing.
  */
 export const pageReadySchema = z.strictObject({
   type: z.literal(pageFrameReady),
@@ -125,7 +126,7 @@ export interface OpenableApp {
  * one-time key, which only the page hands the frame, by message, and the
  * frame enters the App's address with (`pageEnterPath`): core turns it
  * into the frame's own cookie, for that person and their session alone
- * (core's apps/pages/hosts.ts).
+ * (core's apps/pages/address-route.ts).
  */
 export interface PageFrameOpen {
   address: string;
@@ -153,7 +154,7 @@ export interface PageBundle {
   artifact: string;
   /** Where the frame opens that build, once (`PageFrameOpen`). */
   frame: PageFrameOpen;
-  /** The addresses of the pages in this release (`ReleaseManifest.pages`). */
+  /** The addresses of the pages in this release (`AppVersionManifest.pages`). */
   pages?: readonly string[];
 }
 
@@ -332,7 +333,7 @@ export interface AppErrorLog {
    * At least how many reports were dropped unread because the App's
    * pages reported more than they may: counted, never kept one by one.
    * The last minute's count is held in memory before it is written, so a
-   * flood right before the App's host restarts is counted short.
+   * flood right before the App's object restarts is counted short.
    */
   suppressed: number;
 }
@@ -366,7 +367,7 @@ export const querySubscriptionLimits = {
   /**
    * Reads core makes of one person's live queries of one App because a
    * write changed what they read (the reads a page asks for are counted
-   * as its requests instead), held by the App's host across every tab.
+   * as its requests instead), held by the App's object across every tab.
    * Past it a read waits, gathering every change meanwhile, and is tried
    * again later: never dropped, only slower. The burst covers one write
    * waking two full tabs (2 x `perConnection`); the rate, 10 a second,
@@ -555,8 +556,8 @@ export interface PagesApi {
   /**
    * A key that gives a frame at `address`, one of the App's own addresses,
    * that entered for this person before, the cookie of their session now
-   * (`pageRenewPath`, core's apps/pages/hosts.ts): once, within a minute.
-   * Refused unless they may use the App at that address now; counted
+   * (`pageRenewPath`, core's apps/pages/address-route.ts): once, within a
+   * minute. Refused unless they may use the App at that address now; counted
    * against their requests of its pages.
    */
   renew: (address: string) => Promise<string>;
@@ -585,9 +586,9 @@ export interface PagesApi {
   /**
    * Where Grasp's page saves file `file` of the App's files resource
    * `resource` from, for the page's frame running `build`, once the
-   * person clicked to save it there (core's apps/pages/hosts.ts): an address on
-   * the App's own, signed for this person's session, this build and this
-   * file, good for 30 s. Refused as a download of the file would be;
+   * person clicked to save it there (core's apps/pages/address-route.ts): an
+   * address on the App's own, signed for this person's session, this build
+   * and this file, good for 30 s. Refused as a download of the file would be;
    * counted against their requests of the App's pages.
    */
   saveFile: (

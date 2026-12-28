@@ -21,8 +21,8 @@ import { PackageFileGoneError } from "../../packages/files.ts";
 import {
   callSandboxed,
   SandboxUnavailableError,
-} from "../../sandbox/sandboxed.ts";
-import type { SandboxedEnv } from "../../sandbox/sandboxed.ts";
+} from "../../sandbox/host-client.ts";
+import type { SandboxedEnv } from "../../sandbox/host-client.ts";
 import { callModule, callModules } from "../functions/call-modules.ts";
 import { cacheKeyOf, inOrder, readCache, throughCache } from "./build-cache.ts";
 import { inspectAppCode, buildAppCode } from "./builds.ts";
@@ -37,7 +37,7 @@ import type { ServerPackage } from "./server-packages.ts";
 
 // Inspecting an App's code of spec 8's layout (spec 8, 16): building it
 // and reading its registration in an isolate of its own, never in core.
-// Sealing a release does it twice (releases.ts); an unsealed
+// Sealing a release does it twice (sealing.ts); an unsealed
 // version's manifest (`versionManifest`) and a draft's check read the
 // manifest of what they build through it. It reaches nothing of an App's
 // records, so it can serve both without depending on either.
@@ -279,8 +279,8 @@ export const inspected = async (
   let text: unknown;
   try {
     // In the sandbox, which bounds its time on either profile
-    // (sandbox/sandboxed.ts), its packages' files loaded as it starts, checked,
-    // and let go of once they are where it runs (server-packages.ts).
+    // (sandbox/host-client.ts), its packages' files loaded as it starts,
+    // checked, and let go of once they are where it runs (server-packages.ts).
     // The platform's modules last: no App module takes one's name.
     text = await callSandboxed(
       env,

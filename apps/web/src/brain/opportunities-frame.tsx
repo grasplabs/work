@@ -5,9 +5,9 @@ import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { brainStyles } from "./brain-styles.ts";
 import { PageSkeletonList } from "./page-skeletons.tsx";
 

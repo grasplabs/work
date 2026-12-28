@@ -8,7 +8,7 @@ import type { Answer } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
-import { Reason } from "./home-mail-parts.tsx";
+import { Reason } from "./mail/mail-parts.tsx";
 
 // What every body of something to approve answers with: why it waits, with
 // what to read first under Details, then the yes and Decline. Each answer is one

@@ -17,7 +17,7 @@ import {
 import {
   apps,
   dependencyRequests,
-  sdkReleaseManifests,
+  releaseManifests,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { packageNoticed } from "../organization/notifications.ts";
@@ -179,7 +179,7 @@ const revokeGraph = async (
     db,
     or(
       inList(apps.id, appIds),
-      sql`EXISTS (SELECT 1 FROM ${sdkReleaseManifests} AS recorded,
+      sql`EXISTS (SELECT 1 FROM ${releaseManifests} AS recorded,
         json_each(recorded.package_graphs) AS graph
         WHERE recorded.app_id = ${apps.id} AND graph.value = ${row.graphHash})`
     ),

@@ -31,11 +31,11 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { failureMessage } from "../chat/failure.ts";
+import { failureMessage } from "../chat/thread/failure.ts";
 import { aiProviderLogos } from "../connections/brands.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { submitOnPaste } from "../settings/paste-key.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import type { AiReadiness } from "./setup.ts";
 
 // The AI step's one question: our own system (Grasp's AI, on Grasp's key,

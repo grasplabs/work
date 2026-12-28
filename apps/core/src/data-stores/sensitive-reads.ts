@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type {
   SensitiveRead,
   SensitiveReadsSink,
-} from "../apps/functions/host.ts";
+} from "../apps/functions/invocation.ts";
 import { keepAuditEvent } from "../audit/outbox.ts";
 
 // Reads of a table its schema declares sensitive (`defineTable(...)

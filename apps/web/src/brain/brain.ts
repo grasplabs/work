@@ -774,7 +774,7 @@ const everyStep = (steps: Step[]): Step[] =>
 
 /**
  * Workflows whose steps use any of these tool names, today or in the target
- * design. A name counts as a whole word, as the Integrations page counts it:
+ * design. A name counts as a whole word, as the Connectors page counts it:
  * a step in "Gmail" doesn't use Mail.
  */
 const workflowsUsing = (ws: Workspace, names: string[]): Workflow[] => {

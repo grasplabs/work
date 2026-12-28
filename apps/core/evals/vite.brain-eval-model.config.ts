@@ -36,13 +36,15 @@ const maxHours = 4;
 export default coreProject(
   {
     name: "@grasp-os/core:brain-eval-model",
-    include: ["test/brain-eval-model.test.ts"],
+    include: ["evals/brain-model.eval.ts"],
     fileParallelism: false,
     testTimeout: maxHours * 60 * 60 * 1000,
     hookTimeout: maxHours * 60 * 60 * 1000,
   },
   {
     bindings: {
+      // The month `charged` sums (test/model-usage.ts).
+      SPEND_MONTH: "2400-01",
       BRAIN_MODEL_KEY: key,
       BRAIN_EVAL_MODEL_RUN: {
         model,

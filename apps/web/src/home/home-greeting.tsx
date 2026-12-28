@@ -9,10 +9,10 @@ import * as stylex from "@stylexjs/stylex";
 
 import { formatList } from "../format.ts";
 import { arrival } from "./collapsible-section.tsx";
-import { HomeHello } from "./home-hello.tsx";
 import { homeStyles } from "./home-styles.ts";
+import { HomeHello } from "./home-title.tsx";
 
-// Home's greeting (home-hello.tsx) and, under it on one line, in Grasp's
+// Home's greeting (home-title.tsx) and, under it on one line, in Grasp's
 // voice, how many things wait on the person now; a second line only when an
 // app couldn't be read.
 

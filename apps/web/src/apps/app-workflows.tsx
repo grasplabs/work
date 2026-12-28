@@ -44,10 +44,10 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { noChatWork, useDraft } from "../drafts/use-draft.ts";
 import { formatDateTime } from "../format.ts";
-import { useCoreAction } from "../use-core-action.ts";
 
 // The workflows an App starts, on the App's Resources tab, for its
 // builders (`workflowResources.appBindings`, which core lets them read

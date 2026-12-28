@@ -49,10 +49,10 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { CoreTimeoutError } from "../core.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import { droppedUnder, withSessionOn } from "../test-core.ts";
-import { wordsOf } from "../test-words.ts";
+import { CoreTimeoutError } from "../core/core.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { droppedUnder, withSessionOn } from "../testing/test-core.ts";
+import { wordsOf } from "../testing/test-words.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import { closeChat, expandChat, openChat } from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
@@ -60,7 +60,14 @@ import { ChatPanel } from "./chat-panel.tsx";
 import { openedStarting, startOf, starting } from "./chat-starts.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
-import { draftFor, draftKeyOf, forgetDrafts } from "./drafts.ts";
+import { draftFor, draftKeyOf, forgetDrafts } from "./composer/drafts.ts";
+import {
+  forgetChatQuestions,
+  forgetQuestions,
+  questionsIn,
+  restoreQuestions,
+} from "./composer/pending-question.ts";
+import { useBoxDraft } from "./composer/use-ask.ts";
 import {
   askOfferOf,
   GlobalChatProvider,
@@ -68,14 +75,7 @@ import {
   useGlobalChat,
 } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
-import {
-  forgetChatQuestions,
-  forgetQuestions,
-  questionsIn,
-  restoreQuestions,
-} from "./pending-question.ts";
 import { typeInPrompt } from "./test-typing.ts";
-import { useBoxDraft } from "./use-ask.ts";
 
 // A chat's own page, read as its route reads it, against core's chats
 // faked at the session: only the address's chat shows there and is asked
@@ -90,9 +90,9 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // longer on a loaded runner. Fetched while this file loads, before any hook or
 // test runs, so none of the time one is given goes to it, however busy the
 // machine is.
-await import("./thread.tsx");
+await import("./thread/thread.tsx");
 // The form of a Soul's questions, for the same reason.
-await import("./asked-questions-card.tsx");
+await import("./composer/asked-questions-card.tsx");
 
 let root: Root | undefined;
 

@@ -41,9 +41,9 @@ import * as stylex from "@stylexjs/stylex";
 import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
-import { ErrorText } from "../error-text.tsx";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatDate } from "../format.ts";
-import { useCore } from "../use-core.ts";
 import { RowAlert, SettingsGroup } from "./section.tsx";
 import { addTeamMember, removeTeamMember } from "./team-changes.ts";
 import { useTeamChange } from "./use-team-change.ts";

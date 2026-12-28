@@ -88,6 +88,7 @@ describe("a press taking a call in the chat's own object", () => {
       taken: { plan, parts: [{ kind: "app", name: null, begun: false }] },
       again: {
         plan,
+        needs: [],
         parts: taken.parts.map((part) => ({ ...part, begun: true })),
       },
       built: "agent.plan_not_found",

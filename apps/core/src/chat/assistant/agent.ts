@@ -15,12 +15,14 @@ import {
   chatAppPlanSchema,
   chatMakeLimits,
   chatPlanSchema,
+  planNeedsApps,
 } from "@grasp-os/shared/chat-plans";
 import type {
   ChatAppPlan,
   ChatMake,
   KeptChatMake,
   ChatPlan,
+  ChatPlanNeed,
 } from "@grasp-os/shared/chat-plans";
 import { promptTextOf } from "@grasp-os/shared/instruction-files";
 import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
@@ -40,7 +42,13 @@ import type { Question } from "../turn.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
 import { codeLimits, resultLimits } from "./code-mode.ts";
 import { docsSection } from "./docs.ts";
-import { askSoulName, readAloneName, writeAppPlanName } from "./messages.ts";
+import {
+  askSoulName,
+  proposePlanName,
+  readAloneName,
+  writeAppPlanName,
+} from "./messages.ts";
+import { planNeedsOf } from "./plan-needs.ts";
 import type { OutsideRead } from "./run-result.ts";
 import type { AgentApi, AgentScope } from "./scope.ts";
 import { jsonSchemaOf, taken } from "./task.ts";
@@ -157,7 +165,7 @@ A change that needs the person's OK answers at once that it waits for them: noth
 /**
  * How an answer draws a chart, for Grasp's own chat only: a chat app would
  * show the JSON. What it may hold is what the page reads
- * (apps/web/src/chat/chat-chart-schema.ts); anything else shows as code.
+ * (apps/web/src/chat/charts/chart-schema.ts); anything else shows as code.
  */
 const charts = `<charts>
 When a trend, a breakdown, a ranking or a comparison of two or more numbers is clearer drawn than in a table, draw it: a \`chart\` code block holding one JSON object, which the chat shows as an interactive chart in its place in your answer.
@@ -293,27 +301,36 @@ const planParameters = lazy(() =>
  * as a card with Build it. It makes nothing: Grasp makes what the plan
  * lists only once the person says Build it (`ChatsApi.build`), from the
  * plan as kept with the call. It ends the turn, as the person answers
- * next. Out of bounds is refused back to the model, never trimmed.
+ * next. Out of bounds is refused back to the model, never trimmed, and so
+ * is a need that names no app the person has or can connect. Its result
+ * keeps which apps the needs are (plan-needs.ts): the model names them only
+ * as the person does.
  */
-export const proposePlan = defineTool({
-  name: "proposePlan",
-  // The model's own: a script never calls it.
-  callers: ["model"],
-  outputLimits: resultLimits,
-  description: `Proposes what to make, shown to the person as a plan with Build it, in plain words without jargon: \`parts\`, a page the team opens (\`kind: "app"\`), something that runs on its own (\`kind: "workflow"\`), or one of each, each with a short \`name\`, one short sentence of 5–7 words saying what it \`does\` (no extra clauses or trigger instructions), every connection it \`needs\` to do that, one the person hasn't got included (\`source\` and \`provider\` as \`tools.connectionsAvailable\` lists them, \`native\` for a native provider, \`connector\` for any other, and the \`name\` the person knows it by, "Outlook"), and for an App the \`blueprint\` it starts from (an \`id\` of \`tools.buildBlueprints\`) when one fits; \`who\` gets it, as the person would say it ("Finance team"); and, whenever it makes an App, the whole plan in Markdown (\`markdown\`, at most ${chatAppPlanLimits.markdownLength} characters), which the person reads full size and comments on; never for a workflow alone. Build it waits until every connection a part needs is there. It makes nothing: Grasp makes what it lists only once the person says Build it. Call it on its own, as the last thing in your response.`,
-  parameters: planParameters(),
-  prepareArguments: (args) => taken("proposePlan", chatPlanSchema, args),
-  execute: async () =>
-    await Promise.resolve({
+export const proposePlanTool = (
+  env: Env,
+  scope: Pick<AgentScope, "personId">
+) =>
+  defineTool<ReturnType<typeof planParameters>, ChatPlanNeed[]>({
+    name: proposePlanName,
+    // The model's own: a script never calls it.
+    callers: ["model"],
+    outputLimits: resultLimits,
+    description: `Proposes what to make, shown to the person as a plan with Build it, in plain words without jargon: \`parts\`, a page the team opens (\`kind: "app"\`), something that runs on its own (\`kind: "workflow"\`), or one of each, each with a short \`name\`, one short sentence of 5–7 words saying what it \`does\` (no extra clauses or trigger instructions), every app it \`needs\` connected to do that, each by the name the person knows it by ("Outlook"), one they haven't connected included, and for an App the \`blueprint\` it starts from (an \`id\` of \`tools.buildBlueprints\`) when one fits; \`who\` gets it, as the person would say it ("Finance team"); and, whenever it makes an App, the whole plan in Markdown (\`markdown\`, at most ${chatAppPlanLimits.markdownLength} characters), which the person reads full size and comments on; never for a workflow alone. Build it waits until every app a part needs is connected. It makes nothing: Grasp makes what it lists only once the person says Build it. Call it on its own, as the last thing in your response.`,
+    parameters: planParameters(),
+    prepareArguments: (args) => taken(proposePlanName, chatPlanSchema, args),
+    execute: async (plan) => ({
       output: [
         {
           type: "text" as const,
           text: "Proposed. Nothing is made until the person says Build it; their answer comes as their next message.",
         },
       ],
+      details: planNeedsApps(plan)
+        ? await planNeedsOf(env, scope.personId, plan)
+        : [],
       control: { terminate: true },
     }),
-});
+  });
 
 /** `chatAppPlanSchema` as JSON Schema: what the model is told is what core checks. */
 const appPlanParameters = lazy(() =>

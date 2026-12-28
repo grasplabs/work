@@ -44,15 +44,15 @@ import { toText } from "@ui-sdk/react/token-input";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Ref } from "react";
 
-import { isAddress } from "../home/home-recipients.ts";
-import { useCore } from "../use-core.ts";
-import { blank, changeOf } from "./begun.ts";
-import type { Before, Begun } from "./begun.ts";
+import { useCore } from "../core/use-core.ts";
+import { isAddress } from "../home/mail/recipients.ts";
 import { fileKinds, problemWithFiles, withFiles } from "./files.ts";
-import { keptAs, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { PriceColumns } from "./parts.tsx";
+import { blank, changeOf } from "./request-draft.ts";
+import type { Before, Begun } from "./request-draft.ts";
 import { send } from "./sending.ts";
+import { keptAs, useKept } from "./unsent-drafts.ts";
 
 // Where a request is written again in other words, in the box Grasp's chat is
 // written in: whom the reply goes to and what it is about over the words.

@@ -26,8 +26,8 @@ import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import { useCore } from "../use-core.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import { useCore } from "../core/use-core.ts";
 import { copyEmail } from "./invitations.tsx";
 
 // A guest's menu in the people's table (Settings › Members and roles): a

@@ -11,10 +11,10 @@ import type { ReactNode } from "react";
 
 import { formatDateTime, formatDay } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
+import { useMinute } from "../hooks/use-minute.ts";
 import { isLocale } from "../i18n.ts";
 import type { Pose } from "../onboarding/field/engine.ts";
 import { beside } from "../onboarding/field/poses.ts";
-import { useMinute } from "../use-minute.ts";
 import {
   deleteInterview,
   giveFeedback,
@@ -25,7 +25,7 @@ import {
   remindLater,
   withdrawInterview,
 } from "./api.ts";
-import { Actions, Page, Words } from "./calm.tsx";
+import { Actions, Page, Words } from "./calm-screen.tsx";
 import { Closed, DeleteInterview } from "./closed.tsx";
 import { SaveTrouble } from "./composer.tsx";
 import { besideQuery, Conversation } from "./conversation.tsx";

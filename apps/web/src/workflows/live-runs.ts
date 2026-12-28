@@ -2,8 +2,8 @@ import type { DecisionView } from "@grasp-os/shared/decisions";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { useEffect, useRef, useState } from "react";
 
-import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { followRunReads } from "./run-reads.ts";
 import type { RunWatch } from "./run-reads.ts";
 

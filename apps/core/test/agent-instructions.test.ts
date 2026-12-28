@@ -270,7 +270,7 @@ describe("a chat's instructions", setUpTime, () => {
 
     const before = await asked();
     await owner.api.apps.archive(appId);
-    await owner.api.apps.remove(appId);
+    await owner.api.apps.delete(appId);
 
     expect({ before, removed: await asked() }).toStrictEqual({
       before: true,

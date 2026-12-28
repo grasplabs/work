@@ -718,7 +718,7 @@ export interface ConnectionOwner {
  * A person's request for an app the catalog doesn't have, as they type
  * it: its name, what Grasp should do in it, and where it lives.
  */
-export const appRequestSchema = z.strictObject({
+export const requestedConnectorSchema = z.strictObject({
   name: z.string().trim().min(1).max(128),
   why: z.string().trim().max(2000).optional(),
   url: z
@@ -727,10 +727,10 @@ export const appRequestSchema = z.strictObject({
     .optional(),
 });
 
-export type AppRequestInput = z.input<typeof appRequestSchema>;
+export type RequestedConnectorInput = z.input<typeof requestedConnectorSchema>;
 
 /** An app someone asked Grasp to add, as the catalog doesn't have it. */
-export interface AppRequest {
+export interface RequestedConnector {
   id: string;
   /** As the first person to ask for it typed it. */
   name: string;
@@ -749,7 +749,7 @@ export interface AppRequest {
 }
 
 /** Most app requests listed at once: the latest. */
-export const appRequestsListed = 200;
+export const requestedConnectorsListed = 200;
 
 /** Most revokes to make by hand listed at once: the oldest first. */
 export const revocationsListed = 200;

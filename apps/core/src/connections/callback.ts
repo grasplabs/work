@@ -77,7 +77,7 @@ const errorCodeOf = (error: unknown): string => {
 };
 
 /**
- * The pages besides the Integrations page that read `connectionError` and
+ * The pages besides the Connectors page that read `connectionError` and
  * say why a flow didn't finish: a flow that fails and started on one of
  * them goes back there.
  */
@@ -222,12 +222,12 @@ export const handleConnectionCallback = async (
   if (request.method !== "GET" || config === undefined) {
     return undefined;
   }
-  // A flow that fails returns to the Integrations page, where people start
+  // A flow that fails returns to the Connectors page, where people start
   // connecting and can read why; one started on a page that says why too
   // (`saysWhy`: the setup, so an onboarding step stays the onboarding)
   // returns there. Only a live flow of the same person's says where it
   // started, and only a path on this origin is followed (`onOrigin`).
-  const integrationsPage = new URL("/connectors", config.origin);
+  const connectorsPage = new URL("/connectors", config.origin);
   let startedFrom: string | undefined;
   // What it names for support (`supportParams`) only once the person
   // signed in is known: anyone may open this URL, and the release a
@@ -240,7 +240,7 @@ export const handleConnectionCallback = async (
     const back =
       started !== undefined && saysWhy.has(started.pathname)
         ? started
-        : integrationsPage;
+        : connectorsPage;
     back.searchParams.delete("connection");
     back.searchParams.set("connectionError", code);
     const support = signedIn ? supportParams(env) : [];
@@ -279,7 +279,7 @@ export const handleConnectionCallback = async (
     } catch (error) {
       return failed(errorCodeOf(error), true);
     }
-    const back = onOrigin(config.origin, returned.returnTo) ?? integrationsPage;
+    const back = onOrigin(config.origin, returned.returnTo) ?? connectorsPage;
     back.searchParams.set("connection", returned.connectionId);
     if (returned.installed === false) {
       back.searchParams.set("approval", "pending");
@@ -347,7 +347,7 @@ export const handleConnectionCallback = async (
   if (installing !== undefined) {
     return redirect(installing);
   }
-  const back = onOrigin(config.origin, finished.returnTo) ?? integrationsPage;
+  const back = onOrigin(config.origin, finished.returnTo) ?? connectorsPage;
   back.searchParams.set("connection", finished.connectionId);
   return redirect(back);
 };

@@ -17,7 +17,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { tabOn } from "../test-core.ts";
+import { tabOn } from "../testing/test-core.ts";
 import {
   usePageInStep,
   useReadAgain,

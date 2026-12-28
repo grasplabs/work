@@ -941,7 +941,7 @@ describe("a workflow asking a Soul for a draft", () => {
     [
       "it was deleted",
       {
-        change: async ({ owner, key }) => await owner.api.teammates.erase(key),
+        change: async ({ owner, key }) => await owner.api.teammates.delete(key),
         code: "workflow.teammate_unavailable",
       },
     ],

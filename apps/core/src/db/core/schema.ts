@@ -1180,13 +1180,13 @@ export const apps = sqliteTable(
 );
 
 /**
- * The integrations a builder added to an App by hand (apps/integrations.ts):
+ * The connectors a builder added to an App by hand (apps/connectors.ts):
  * catalog entries by source and ID, for what it needs besides those it
  * holds permissions on. One row each; taking one off deletes it, and who
  * did which is in the audit log. Grants and connects nothing.
  */
-export const appIntegrations = sqliteTable(
-  "app_integrations",
+export const appConnectors = sqliteTable(
+  "app_connectors",
   {
     appId: text("app_id")
       .notNull()
@@ -1300,14 +1300,14 @@ export const appFormSubmissions = sqliteTable(
 );
 
 /**
- * Revocations an App's host couldn't be told of
+ * Revocations an App's object couldn't be told of
  * (src/permissions/access-revocations.ts): told again by the clock until it
- * takes them, so a host away for longer than its retries still clears the pages
- * of whoever lost a role. `user_ids` is null for everyone the host knows of. A
- * null `app_id` is a revocation for every App (an admin's role lost), kept as
- * one row so the change's batch stays one row however many Apps there
- * are; it is expanded into one row per App a page at a time, in App ID
- * order, `after_app_id` the last App it has expanded to (GRA-650).
+ * takes them, so an object away for longer than its retries still clears the
+ * pages of whoever lost a role. `user_ids` is null for everyone the object
+ * knows of. A null `app_id` is a revocation for every App (an admin's role
+ * lost), kept as one row so the change's batch stays one row however many
+ * Apps there are; it is expanded into one row per App a page at a time, in
+ * App ID order, `after_app_id` the last App it has expanded to (GRA-650).
  */
 export const accessRevocations = sqliteTable(
   "access_revocations",
@@ -1493,8 +1493,8 @@ export const appAddresses = sqliteTable("app_addresses", {
 
 /**
  * The one-time codes, keys and seals a frame opens and enters an App's
- * address with (apps/pages/hosts.ts), by their hash, each taken once (`DELETE …
- * RETURNING`) and gone a minute after it was made.
+ * address with (apps/pages/address-route.ts), by their hash, each taken once
+ * (`DELETE … RETURNING`) and gone a minute after it was made.
  */
 export const appFrameCodes = sqliteTable(
   "app_frame_codes",
@@ -1563,10 +1563,9 @@ export const appVersions = sqliteTable(
     /**
      * What people call it, `YY.MM.N` as the platform's releases are
      * (@grasp-os/shared/release-id): given in the statement that first
-     * makes it live (apps/apps.ts, `activateVersion`), so only a version that
-     * went live has one and the count has no gaps. Null for a version never
-     * live. The integer `version`
-     * stays its ID.
+     * makes it live (apps/versions/activation.ts, `activateVersion`), so only
+     * a version that went live has one and the count has no gaps. Null for a
+     * version never live. The integer `version` stays its ID.
      */
     label: text(),
     /**
@@ -1595,14 +1594,14 @@ export const appVersions = sqliteTable(
 
 /**
  * The sealed release of an App version of spec 8's layout (spec 16;
- * src/apps/versions/releases.ts): its manifest's canonical text, which pins the
+ * src/apps/versions/sealing.ts): its manifest's canonical text, which pins the
  * version's source tree, schema, contracts, runtime and artifacts, and the
  * SHA-256 of that text. Written once, by the seal, and never changed: a
  * seal of the same version with another manifest is refused. Its trust
  * isn't here: the manifest always says `unreviewed`.
  */
-export const sdkReleaseManifests = sqliteTable(
-  "sdk_release_manifests",
+export const releaseManifests = sqliteTable(
+  "release_manifests",
   {
     appId: text("app_id")
       .notNull()
@@ -1617,7 +1616,7 @@ export const sdkReleaseManifests = sqliteTable(
      */
     revokedAt: timestamp("revoked_at"),
     /**
-     * The seal whose references (`sdk_artifact_refs`) keep its artifacts
+     * The seal whose references (`sealed_artifact_refs`) keep its artifacts
      * (src/apps/versions/sealed-artifacts.ts). Null for a release sealed before
      * seals, which this release refuses as of another format.
      */
@@ -1634,7 +1633,7 @@ export const sdkReleaseManifests = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.appId, table.version] }),
     // Whether a release names a seal (src/apps/versions/sealed-artifacts.ts).
-    index("sdk_release_manifests_seal").on(table.sealId),
+    index("release_manifests_seal").on(table.sealId),
   ]
 );
 
@@ -1644,7 +1643,7 @@ export const sdkReleaseManifests = sqliteTable(
  * `artifacts/<sha256>/<generation>`. Deleted only in the statement that
  * finds no reference to it; a row made again gets a new generation.
  */
-export const sdkArtifacts = sqliteTable("sdk_artifacts", {
+export const sealedArtifacts = sqliteTable("sealed_artifacts", {
   sha256: text().primaryKey(),
   generation: text().notNull(),
   createdAt: timestamp("created_at").notNull(),
@@ -1655,8 +1654,8 @@ export const sdkArtifacts = sqliteTable("sdk_artifacts", {
  * `seal` is the random ID the row naming the seal keeps (a release's or a
  * workflow version's `seal_id`, a test run's `reservation`).
  */
-export const sdkArtifactRefs = sqliteTable(
-  "sdk_artifact_refs",
+export const sealedArtifactRefs = sqliteTable(
+  "sealed_artifact_refs",
   {
     seal: text().notNull(),
     sha256: text().notNull(),
@@ -1664,7 +1663,7 @@ export const sdkArtifactRefs = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.seal, table.sha256] }),
-    index("sdk_artifact_refs_sha256").on(table.sha256),
+    index("sealed_artifact_refs_sha256").on(table.sha256),
   ]
 );
 
@@ -1686,8 +1685,8 @@ export const packageTypes = sqliteTable("package_types", {
  * past its retention until the hold is released
  * (apps/versions/release-retention.ts).
  */
-export const sdkReleasePins = sqliteTable(
-  "sdk_release_pins",
+export const releasePins = sqliteTable(
+  "release_pins",
   {
     appId: text("app_id").notNull(),
     version: integer().notNull(),
@@ -1705,7 +1704,7 @@ export const sdkReleasePins = sqliteTable(
 /**
  * The bindings each version declares that an admin approves (spec 24),
  * by alias: an App release's (`resource_id` the App's, recorded as it is
- * sealed, apps/versions/releases.ts) and a workflow version's (`resource_id`
+ * sealed, apps/versions/sealing.ts) and a workflow version's (`resource_id`
  * the workflow resource's, recorded as it is published, workflows/versions.ts),
  * each by the contract it asks for (`contract_id`) and its declaration's
  * hash (`schema_hash`: an App's declaration's SHA-256, a workflow's
@@ -1714,8 +1713,8 @@ export const sdkReleasePins = sqliteTable(
  * by (bindings/requests.ts). Retention deletes an App release's rows with
  * it.
  */
-export const sdkResourceBindings = sqliteTable(
-  "sdk_resource_bindings",
+export const resourceBindings = sqliteTable(
+  "resource_bindings",
   {
     resourceId: text("resource_id").notNull(),
     resourceVersion: integer("resource_version").notNull(),
@@ -1741,7 +1740,7 @@ export const sdkResourceBindings = sqliteTable(
 
 /**
  * The store each sealed App release reads and writes, which only the host
- * chose as it sealed the release (apps/versions/releases.ts), with the hash of
+ * chose as it sealed the release (apps/versions/sealing.ts), with the hash of
  * the schema it binds. Routing, not a grant:
  * whoever calls is authorized on every call. Also how a store finds the
  * releases that still rely on it: it can't be deleted while one does
@@ -1780,11 +1779,11 @@ export const appDefaultStores = sqliteTable("app_default_stores", {
 });
 
 /**
- * The fixture stores an App's tests run on (apps/versions/tests.ts), each
- * recorded before its object is first touched and deleted once the object is
- * discarded: a row left behind is a test run that died between the two,
- * whose store the sweep discards. A fixture store is never in the store
- * inventory (`business_stores`), so nothing opens or binds it as a store.
+ * The fixture stores an App's tests run on (apps/versions/test-fixtures.ts),
+ * each recorded before its object is first touched and deleted once the
+ * object is discarded: a row left behind is a test run that died between the
+ * two, whose store the sweep discards. A fixture store is never in the store
+ * inventory (`data_stores`), so nothing opens or binds it as a store.
  */
 export const appTestFixtures = sqliteTable(
   "app_test_fixtures",
@@ -1919,7 +1918,7 @@ export const appTestDecisions = sqliteTable(
  * Which concrete resource serves each binding an App or a workflow
  * declares (bindings/approvals.ts): approved by an admin of the
  * organization for one declaration of its subject (`subject_type`,
- * `subject_id`), as a version of it records it (`sdk_resource_bindings`):
+ * `subject_id`), as a version of it records it (`resource_bindings`):
  * its alias, kind, the contract it asks for (`contract_id`) and the
  * declaration's hash (`declaration_hash`, that row's `schema_hash`), in
  * the version they reviewed it in (`reviewed_version`). `target` is the
@@ -2074,7 +2073,7 @@ export const runLineageAttempts = sqliteTable(
     /**
      * Whose slots of the attempts running at once the attempt takes while
      * it holds (src/workflows/admission.ts): its workflow's
-     * (`workflowOwnerOf`, src/workflows/resource-runs.ts).
+     * (`workflowOwnerOf`, src/workflows/resource-run-rows.ts).
      */
     resource: text().notNull().default(""),
     /**
@@ -3217,11 +3216,11 @@ export const stephenPlaces = sqliteTable("stephen_places", {
 
 /**
  * Apps people asked Grasp to add, as the catalog doesn't have them
- * (staff/catalog-requests.ts): one row each, by its name in lower case, so the
- * same app asked for twice is one request.
+ * (staff/connector-requests.ts): one row each, by its name in lower case, so
+ * the same app asked for twice is one request.
  */
-export const appRequests = sqliteTable(
-  "app_requests",
+export const connectorRequests = sqliteTable(
+  "connector_requests",
   {
     id: text().primaryKey(),
     name: text().notNull(),
@@ -3232,18 +3231,18 @@ export const appRequests = sqliteTable(
     requestedAt: timestamp("requested_at").notNull(),
   },
   (table) => [
-    uniqueIndex("app_requests_name_key_idx").on(table.nameKey),
-    index("app_requests_requested_at_idx").on(table.requestedAt),
+    uniqueIndex("connector_requests_name_key_idx").on(table.nameKey),
+    index("connector_requests_requested_at_idx").on(table.requestedAt),
   ]
 );
 
 /**
  * Everyone who asked for an app after the first to ask for it
- * (staff/catalog-requests.ts), once each: the first is on the request itself
+ * (staff/connector-requests.ts), once each: the first is on the request itself
  * (`requested_by`).
  */
-export const appRequestAskers = sqliteTable(
-  "app_request_askers",
+export const connectorRequestAskers = sqliteTable(
+  "connector_request_askers",
   {
     requestId: text("request_id").notNull(),
     userId: text("user_id").notNull(),
@@ -3518,7 +3517,7 @@ export const homeBriefDue = sqliteTable(
  * which no App, workflow or run ID becomes. A deleted store
  * keeps its row, with `deleted_at` set, and is never served again.
  */
-export const businessStores = sqliteTable("business_stores", {
+export const dataStores = sqliteTable("data_stores", {
   id: text().primaryKey(),
   /**
    * The builder whose seal created it. It gives them nothing: the App's
@@ -3533,7 +3532,7 @@ export const businessStores = sqliteTable("business_stores", {
    * its object is closed, only while no sealed release binds the store,
    * and while set (for `storeClosingMs`) no seal binds it and no version
    * bound to it is made current (data-stores/data-stores.ts,
-   * apps/versions/releases.ts, apps/apps.ts). Cleared, by its owner alone, if
+   * apps/versions/sealing.ts, apps/apps.ts). Cleared, by its owner alone, if
    * the close is refused; a deletion finished sets `deletedAt`.
    */
   closingAt: timestamp("closing_at"),
@@ -3686,7 +3685,7 @@ export const clientConnectors = sqliteTable("client_connectors", {
  * `contract` the canonical JSON of its input, output
  * and parameter schemas, and `manifest` the canonical JSON of what the
  * version pins: its definition, contract, build and the exact versions its
- * bindings resolved to (also in `sdk_resource_bindings`), each with its
+ * bindings resolved to (also in `resource_bindings`), each with its
  * SHA-256. Expressions are compiled into the build, so its hash covers
  * them: no evaluator is pinned beside it.
  */
@@ -3712,7 +3711,7 @@ export const workflowResourceVersions = sqliteTable(
     authorId: text("author_id").notNull(),
     createdAt: timestamp("created_at").notNull(),
     /**
-     * The seal whose references (`sdk_artifact_refs`) keep its build's
+     * The seal whose references (`sealed_artifact_refs`) keep its build's
      * artifacts (src/apps/versions/sealed-artifacts.ts). Null for a version
      * published before seals, which this release refuses, to publish again.
      */
@@ -4407,8 +4406,8 @@ export const workflowResourceRuns = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
     endedAt: timestamp("ended_at"),
     /**
-     * How often the repair sent its start (workflows/resource-runs.ts), and
-     * when it may next: each run backs off on its own, and ends failed
+     * How often the repair sent its start (workflows/resource-run-starts.ts),
+     * and when it may next: each run backs off on its own, and ends failed
      * past a bound, so runs that can't start never crowd out newer ones.
      */
     startAttempts: integer("start_attempts").notNull().default(0),
@@ -4628,7 +4627,7 @@ export const workflowRunFileChunks = sqliteTable(
 
 /**
  * Terminations core owes the engine for runs it ended while they were
- * still starting, cancelled or abandoned (workflows/resource-runs.ts):
+ * still starting, cancelled or abandoned (workflows/resource-run-stops.ts):
  * the run's row ends at once and never changes again, so what is still
  * to tell the engine is kept here, written with that end, until the
  * engine confirms. The repair
@@ -4676,8 +4675,8 @@ export const workflowResourceRunControls = sqliteTable(
     settledAt: timestamp("settled_at"),
     /**
      * How often the repair applied it while it stayed admitted, and when it
-     * may next (workflows/resource-runs.ts): each backs off on its own, so
-     * one whose stop keeps failing never crowds out newer ones.
+     * may next (workflows/resource-run-stops.ts): each backs off on its own,
+     * so one whose stop keeps failing never crowds out newer ones.
      */
     attempts: integer().notNull().default(0),
     nextAt: timestamp("next_at").notNull(),
@@ -4910,7 +4909,7 @@ export const appWorkflowBindings = sqliteTable(
     /**
      * What the App's live version declares of the workflow under the
      * alias (its events, listen tasks and decisions), as canonical JSON,
-     * set each time an App version is made live (apps/apps.ts,
+     * set each time an App version is made live (apps/versions/activation.ts,
      * `activateVersion`); null while it declares nothing, none is live,
      * or the App was restored and made none live since (apps/status.ts).
      * What a workflow's publish checks its version against
@@ -5525,7 +5524,7 @@ export const brainUploads = sqliteTable(
 );
 
 /**
- * What core has still to hand over to the new Brain
+ * What core has still to hand over to the Brain
  * (src/brain/handover-notes.ts): a source by its producer's kind and that
  * producer's id for it, noted from the audit event of the change that touched
  * it, until its hand-over ended: the row goes in the same batch as the one
@@ -5563,7 +5562,7 @@ export const brainHandOvers = sqliteTable(
 );
 
 /**
- * Whose run results the new Brain holds, by workflow
+ * Whose run results the Brain holds, by workflow
  * (src/brain/run-sources.ts): one row per person and workflow a run of theirs
  * was handed over for, in their own store (not one an App started). When they
  * lose the workflow's role, the clock marks the row revoked and owed, then the
@@ -5617,7 +5616,7 @@ export const brainRunSources = sqliteTable(
 );
 
 /**
- * How each person's own store of the new Brain is doing, as its own alarm
+ * How each person's own store of the Brain is doing, as its own alarm
  * last found it (src/brain/stores.ts): one row per store, written by
  * the store about itself when its tick ends, and removed once the person's
  * erasure has erased the store. Numbers and flags only, keyed by the

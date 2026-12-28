@@ -18,16 +18,16 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-import { isTransient } from "../core.ts";
-import type { Session } from "../core.ts";
-import { ErrorText } from "../error-text.tsx";
-import { codeText, failureText } from "../error-words.ts";
-import { useFocusLanding } from "../focus-landing.ts";
+import { isTransient } from "../core/core.ts";
+import type { Session } from "../core/core.ts";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
+import { codeText, failureText } from "../errors/error-words.ts";
 import { formatSince } from "../format.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
-import { useCore } from "../use-core.ts";
 import { personOf } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
+import { useFocusLanding } from "./focus-landing.ts";
 import {
   holdsSubjectKey,
   useSubjectNames,

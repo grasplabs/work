@@ -4,12 +4,12 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
 
-import { useCore } from "../../use-core.ts";
+import { useCore } from "../../core/use-core.ts";
 import { Asks } from "../asks.tsx";
-import { forget } from "../kept.ts";
 import { look } from "../look-styles.ts";
 import { letGoOf } from "../sending.ts";
 import { tellDesks } from "../sync.ts";
+import { forget } from "../unsent-drafts.ts";
 import { keyOf } from "./profile.ts";
 import { section } from "./section-styles.ts";
 
@@ -26,7 +26,7 @@ export const Deletion = ({ teammate }: { teammate: Profile }) => {
           about={t`All the work ${name} did goes with it. You can’t undo this.`}
           ask={<Trans>Delete {name}</Trans>}
           onYes={async (session) => {
-            await session.teammates.erase(keyOf(teammate));
+            await session.teammates.delete(keyOf(teammate));
             // Nothing written for it can go anywhere now: leaving loses nothing.
             letGoOf(core, teammateId);
             forget(core, teammateId);

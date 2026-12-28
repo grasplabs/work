@@ -26,9 +26,9 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { AppDataConfirmation } from "../apps/app-data-confirmation.tsx";
+import { JsonBlock } from "../components/json-block.tsx";
 import { appName, personName } from "../directory.ts";
 import type { Directory } from "../directory.ts";
-import { JsonBlock } from "../inbox/json-block.tsx";
 import { actorIcon, actorOf, entryWords } from "./audit-entry.ts";
 import { typeLabels } from "./type-labels.ts";
 

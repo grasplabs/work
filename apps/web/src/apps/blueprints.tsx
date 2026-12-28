@@ -15,8 +15,8 @@ import { CheckIcon, FloorPlanIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
-import { changeFailureText } from "../core-dropped-error.ts";
-import { useCore } from "../use-core.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import { useCore } from "../core/use-core.ts";
 
 // Blueprints, as in the prototype (grasplabs/prototype
 // `blueprint-dialog.tsx`): a version of an App saved for Grasp's agent to

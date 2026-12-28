@@ -130,7 +130,7 @@ const liveRunsSql = (id: string) => sql`(SELECT COUNT(*)
 /**
  * That something still pins a version of `id`, as SQL: a trigger that may
  * start it, an active App binding whose App may start it, or a run of it that
- * hasn't ended: its builders terminate one (resource-runs.ts) to
+ * hasn't ended: its builders terminate one (resource-run-stops.ts) to
  * delete it sooner. An App binding removed pins nothing: an App that needs it
  * again binds it again.
  */

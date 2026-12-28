@@ -23,10 +23,16 @@ export const chatPage = stylex.defineConsts({
  */
 export const threadTop = stylex.defineVars({ room: "0px" });
 
-/** The line of a message in a chat with a Soul: its actions answer a pointer on it (talk-bubble.tsx). */
+/**
+ * The line of a message in a chat with a Soul: its actions answer a pointer on
+ * it (chat/thread/talk-bubble.tsx).
+ */
 export const talkMarker = stylex.defineMarker();
 
-/** From the start of whoever speaks' head to the start of what they say (speaker.tsx): a head and a space-2. */
+/**
+ * From the start of whoever speaks' head to the start of what they say
+ * (chat/thread/speaker.tsx): a head and a space-2.
+ */
 export const speaking = stylex.defineConsts({ room: "2.25rem" });
 
 export const readingStyles = stylex.create({

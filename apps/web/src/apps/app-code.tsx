@@ -39,9 +39,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { Ref } from "react";
 
+import type { Loaded } from "../core/load-from-core.tsx";
 import { hasChanges } from "../drafts/use-draft.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { extensionOf, fileIconOf } from "./file-icon.ts";
 import { useHeldCoreRead } from "./use-core-read.ts";
 

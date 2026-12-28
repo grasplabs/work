@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import type { ChatSession } from "../src/chat/session.ts";
 import { chatSession, workspace } from "../src/platform/durable-objects.ts";
-import { model, says, storedInChat } from "./agent-chat.ts";
+import { model, noModel, says, storedInChat } from "./agent-chat.ts";
 import type { StoredMessage } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -32,22 +32,6 @@ type Person = Awaited<ReturnType<typeof person>>;
 /** The object that holds `someone`'s chats. */
 const objectOf = ({ userId }: { userId: string }) =>
   workspace(env, personalWorkspaceId(userId));
-
-/** What an answer kept without a model call keeps of one (scripts/seed/chats.ts). */
-const noModel = {
-  api: "grasp",
-  provider: "grasp",
-  model: "grasp",
-  usage: {
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    totalTokens: 0,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-  },
-  stopReason: "stop",
-} as const;
 
 /**
  * Keeps `turns` questions in `someone`'s chat, each answered after

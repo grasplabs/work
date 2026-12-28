@@ -871,19 +871,19 @@ describe("erasing a person", () => {
     const person = await signedInApi(idp, "builder");
     const name = String(person.person.name);
     // A record of theirs the company keeps: an app they asked Grasp for.
-    const asked = await person.api.connections.requestApp({
+    const asked = await person.api.connections.requestConnector({
       name: `Wanted ${crypto.randomUUID().slice(0, 8)}`,
     });
     // And one someone else asked for first, which they asked for too.
-    const joined = await admin.api.connections.requestApp({
+    const joined = await admin.api.connections.requestConnector({
       name: `Wanted ${crypto.randomUUID().slice(0, 8)}`,
     });
-    await person.api.connections.requestApp({ name: joined.name });
+    await person.api.connections.requestConnector({ name: joined.name });
     await admin.api.members.remove(person.userId);
 
     await admin.api.members.erase(person.userId, name);
 
-    const requests = await admin.api.connections.appRequests();
+    const requests = await admin.api.connections.requestedConnectors();
     expect(
       requests.find(({ id }) => id === asked.id)?.requestedBy
     ).toStrictEqual({ userId: person.userId, name });

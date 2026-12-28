@@ -45,7 +45,7 @@ import {
   openStore,
 } from "../src/data-stores/data-stores.ts";
 import { StoreHost } from "../src/data-stores/host.ts";
-import { appHost, inJurisdiction } from "../src/platform/durable-objects.ts";
+import { appObject, inJurisdiction } from "../src/platform/durable-objects.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import {
@@ -1188,7 +1188,7 @@ const freed = async (app: App): Promise<void> => {
     .bind(storeOf(app))
     .run();
   await inHost(storeOf(app), async (host) => {
-    await host.sweepReceipts(new Date(Date.now() + 31 * 24 * 3_600_000));
+    await host.receipts.sweep(new Date(Date.now() + 31 * 24 * 3_600_000));
   });
 };
 
@@ -1506,7 +1506,7 @@ describe("an App's memories go with its data", setUpTime, () => {
           await deleteStore(cut, ada, storeOf(app));
         });
         const marked = await env.DB.prepare(
-          "SELECT deleted_at FROM business_stores WHERE id = ?"
+          "SELECT deleted_at FROM data_stores WHERE id = ?"
         )
           .bind(storeOf(app))
           .first<{ deleted_at: number | null }>();
@@ -1537,7 +1537,7 @@ describe("an App's memories go with its data", setUpTime, () => {
       await host.runAlarm({});
     });
     const done = await env.DB.prepare(
-      "SELECT deleted_at FROM business_stores WHERE id = ?"
+      "SELECT deleted_at FROM data_stores WHERE id = ?"
     )
       .bind(storeOf(app))
       .first<{ deleted_at: number | null }>();
@@ -1662,7 +1662,7 @@ describe("an App's memories go with its data", setUpTime, () => {
           );
         }),
         marked: await env.DB.prepare(
-          "SELECT deleted_at FROM business_stores WHERE id = ?"
+          "SELECT deleted_at FROM data_stores WHERE id = ?"
         )
           .bind(storeOf(deleted))
           .first<{ deleted_at: number | null }>(),
@@ -1744,7 +1744,7 @@ describe("an App's memories go with its data", setUpTime, () => {
     await expect(heldBy(`app:${app.app}`)).resolves.toBe(1);
 
     // A cut before the Brain answers, then another admin resumes it.
-    const host = appHost(env, app.app);
+    const host = appObject(env, app.app);
     const restore = await setObjectEnv(host, {
       BRAIN_STORE: failing(env.BRAIN_STORE, "brain", "eraseWriter"),
     });
@@ -1778,7 +1778,7 @@ describe("an App's memories go with its data", setUpTime, () => {
     await onPage(app, ada, "remember", fact(`Laterco ${unique()}`));
     await setArchived(env, ada, app.app, true);
     await removeApp(env, ada, app.app);
-    const host = appHost(env, app.app);
+    const host = appObject(env, app.app);
     const restoreDb = await setObjectEnv(host, {
       DB: racingDb(() => {
         throw new Error("Outbox unavailable");
@@ -1891,7 +1891,7 @@ describe("an App's memories go with its data", setUpTime, () => {
     const kept = await heldBy(`app:${app.app}`);
     await sweepReleases(env, new Date());
     await inHost(storeOf(app), async (host) => {
-      await host.sweepReceipts(new Date(Date.now() + 31 * 24 * 3_600_000));
+      await host.receipts.sweep(new Date(Date.now() + 31 * 24 * 3_600_000));
     });
     await erase();
     await erase();

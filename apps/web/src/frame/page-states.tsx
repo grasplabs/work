@@ -27,13 +27,13 @@ import { use, useEffect, useEffectEvent, useRef } from "react";
 import type { ComponentType, ReactNode, SVGProps } from "react";
 
 import { Backdrop } from "../chat/backdrop/backdrop.tsx";
-import type { CoreReach } from "../core-connection.ts";
-import { isUnplannedText } from "../error-words.ts";
-import { notLoadedText } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import type { CoreReach } from "../core/core-connection.ts";
+import { notLoadedText } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCoreReach } from "../core/use-core-reach.ts";
+import { useCore } from "../core/use-core.ts";
+import { isUnplannedText } from "../errors/error-words.ts";
 import { EmptySoul } from "../souls/empty-soul.tsx";
-import { useCoreReach } from "../use-core-reach.ts";
-import { useCore } from "../use-core.ts";
 import { CalmPage, CalmSkeleton } from "./calm-page.tsx";
 import type { Crumb } from "./crumb.tsx";
 import { useSkeletonReveal } from "./delayed-skeleton.ts";
@@ -329,7 +329,10 @@ export const splitReference = (
   return { sentence: found.sentence, reference: found.reference };
 };
 
-/** What a page's own fault says (route-error-reason.ts): only that it failed. */
+/**
+ * What a page's own fault says (errors/route-error-reason.ts): only that it
+ * failed.
+ */
 const pageFault = msg`Something went wrong.`;
 
 /**

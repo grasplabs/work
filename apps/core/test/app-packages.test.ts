@@ -2137,7 +2137,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
     await seal(fixture, 2);
     // Release 1, the one bundling the replaced graph, held past retention.
     const hold = env.DB.prepare(
-      "INSERT INTO sdk_release_pins (app_id, version, holder_kind, holder_id, pinned_at) VALUES (?, 1, 'hold', 'test', ?)"
+      "INSERT INTO release_pins (app_id, version, holder_kind, holder_id, pinned_at) VALUES (?, 1, 'hold', 'test', ?)"
     ).bind(fixture.app, Date.now());
     await hold.run();
     const statusOf = async () =>
@@ -2152,15 +2152,15 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
     // Another release of the App goes: release 1 still bundles the graph.
     await sweptAway(fixture.app, 2);
     const kept = await statusOf();
-    await env.DB.prepare("DELETE FROM sdk_release_pins WHERE app_id = ?")
+    await env.DB.prepare("DELETE FROM release_pins WHERE app_id = ?")
       .bind(fixture.app)
       .run();
     // One from before graphs were recorded bundles none, so it keeps none:
     // revoked, so it stays.
     await env.DB.prepare(
-      `INSERT INTO sdk_release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at)
+      `INSERT INTO release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at)
        SELECT app_id, 0, manifest_hash, manifest, sealed_at, sealed_at
-       FROM sdk_release_manifests WHERE app_id = ? AND version = 1`
+       FROM release_manifests WHERE app_id = ? AND version = 1`
     )
       .bind(fixture.app)
       .run();

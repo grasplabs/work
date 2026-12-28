@@ -20,13 +20,13 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useGlobalChat } from "./chat/global-chat.tsx";
-import { CoreConnection, loadCoreStatus } from "./core-connection.ts";
+import { CoreConnection, loadCoreStatus } from "./core/core-connection.ts";
 import { frameReadsIn } from "./frame/frame-entered.ts";
 import { useOrganizationName } from "./frame/organization-name.tsx";
 import { navigation, readAheadFor } from "./navigation.ts";
 import { Route as shellRoute } from "./routes/_shell.tsx";
-import { coreStandIn } from "./test-core.ts";
-import { untilShown } from "./test-dom.ts";
+import { coreStandIn } from "./testing/test-core.ts";
+import { untilShown } from "./testing/test-dom.ts";
 
 // The shell, its frame and its pages, as the app mounts them, against core
 // faked as the frame reaches it. The frame shows what core last said, the

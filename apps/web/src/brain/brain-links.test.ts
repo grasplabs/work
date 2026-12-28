@@ -2,8 +2,8 @@ import type { Source, Statement, Workspace } from "@grasp-os/shared/brain";
 import { describe, expect, it } from "vite-plus/test";
 
 import { brainLinks } from "./brain-links.ts";
+import { labelOf } from "./speaker-label.ts";
 import { testWorkspace } from "./test-workspace.ts";
-import { labelOf } from "./witness.ts";
 
 // Who told a handover from which side, as the brain reads it
 // (`speakerOf`): a source whose speaker's team a replaced kickoff dropped

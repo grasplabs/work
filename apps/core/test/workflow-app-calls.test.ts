@@ -840,7 +840,7 @@ export const create = mutation({
     await admin.api.permissions.revoke(revoked.grant);
     const removed = await waitingRun();
     await removed.builder.api.apps.archive(removed.app);
-    await removed.builder.api.apps.remove(removed.app);
+    await removed.builder.api.apps.delete(removed.app);
 
     expect({
       revoked: await resumed(revoked.runId, revoked.create),

@@ -4,10 +4,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { releaseIdsOf } from "../../src/apps/apps.ts";
 import type { Release } from "../../src/apps/versions/releases.ts";
 import {
-  appTestOwnerOf,
   fixtureHostFor,
   suiteCapability,
-} from "../../src/apps/versions/tests.ts";
+} from "../../src/apps/versions/test-host.ts";
+import { appTestOwnerOf } from "../../src/apps/versions/tests.ts";
 import { runInSession } from "../../src/sandbox/session.ts";
 import {
   activation,

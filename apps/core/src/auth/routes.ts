@@ -106,9 +106,9 @@ const noEmail = { error: "invalid_provider", description: "missing_user_info" };
  * `error_description`, the IdP's, the broker's or Better Auth's own words
  * for a refusal, which would stay in the address bar and the history; the
  * page shows a fixed message for the `error` code alone (apps/web
- * sign-in-errors.ts). A token with no email address comes back as core's
- * own `email_missing` (`noEmail`), so the person is told what to do about
- * it. Only for the plugin's own refusal: when the IdP itself sent an
+ * sign-in/sign-in-errors.ts). A token with no email address comes back as
+ * core's own `email_missing` (`noEmail`), so the person is told what to do
+ * about it. Only for the plugin's own refusal: when the IdP itself sent an
  * `error` (`returned`), the code is its, passed on as it is. The code is
  * decided from the person's own token, before any account is looked up,
  * and says only what that token lacked, nothing of who has an account.

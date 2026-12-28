@@ -142,7 +142,7 @@ export const withdrawUnusedApprovals = (
         and(
           ofSubject({ type: "app", id: app }),
           eq(dependencyRequests.status, "retired"),
-          sql`NOT EXISTS (SELECT 1 FROM sdk_release_manifests AS kept
+          sql`NOT EXISTS (SELECT 1 FROM release_manifests AS kept
             WHERE kept.app_id = ${app}
               AND EXISTS (SELECT 1 FROM json_each(kept.package_graphs) AS graph
                 WHERE graph.value = ${dependencyRequests.graphHash}))`

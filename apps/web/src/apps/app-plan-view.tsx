@@ -16,23 +16,23 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { AnswerLinks } from "../chat/answer-words.tsx";
-import { PlanChanged } from "../chat/app-plan-card.tsx";
-import { latestPlanIn, planComment } from "../chat/app-plan.ts";
-import type { NewAppPlan } from "../chat/app-plan.ts";
-import { useUnmetNeeds } from "../chat/build-progress.tsx";
+import { PlanChanged } from "../chat/cards/app-plan-card.tsx";
+import { latestPlanIn, planComment } from "../chat/cards/app-plan.ts";
+import type { NewAppPlan } from "../chat/cards/app-plan.ts";
+import { useUnmetNeeds } from "../chat/cards/build-progress.tsx";
+import { PlanParts, planTitle } from "../chat/cards/plan-card.tsx";
 import { openChat } from "../chat/chat-layout.ts";
 import { FailureLine } from "../chat/failure-line.tsx";
 import { useGlobalChat } from "../chat/global-chat.tsx";
-import { PlanParts, planTitle } from "../chat/plan-card.tsx";
+import { AnswerLinks } from "../chat/thread/answer-words.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 
-// An App's plan, full size over its page (chat/app-plan.ts), while the
+// An App's plan, full size over its page (chat/cards/app-plan.ts), while the
 // person reviews it: a new App's over the New app page, a change's over the
 // App's preview. Back to the page, and the plan's title. It is built or
-// approved in the chat beside it, on its card (chat/plan-card.tsx,
-// app-plan-card.tsx). The plan is the newest the chat's agent wrote, so it
-// follows each revision as it comes. Words picked in it open a comment on
+// approved in the chat beside it, on its card (chat/cards/plan-card.tsx,
+// chat/cards/app-plan-card.tsx). The plan is the newest the chat's agent wrote,
+// so it follows each revision as it comes. Words picked in it open a comment on
 // them, sent to the same chat with the words quoted, for the agent to
 // revise the plan by.
 
@@ -437,7 +437,7 @@ export const NewAppPlanView = ({
   onBack: () => void;
 }) => {
   const { ask, view, roomBeside } = useGlobalChat();
-  const { unmet = [], failed, again } = useUnmetNeeds(plan, true);
+  const { unmet = [], failed, again } = useUnmetNeeds(plan.needs, true);
   return (
     <PlanCanvas
       lead={

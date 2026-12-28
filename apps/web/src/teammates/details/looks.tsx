@@ -8,12 +8,12 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect } from "react";
 
+import { Why } from "../../components/why-tooltip.tsx";
 import { SoulHead } from "../../souls/soul-head.tsx";
-import { Why } from "../../why-tooltip.tsx";
-import { ofTeammate, useKept } from "../kept.ts";
 import { LookPicker } from "../look-picker.tsx";
 import { look } from "../look-styles.ts";
 import { Failed } from "../parts.tsx";
+import { ofTeammate, useKept } from "../unsent-drafts.ts";
 import { useChange } from "../use-change.ts";
 import { keyOf, profileOf } from "./profile.ts";
 import { section } from "./section-styles.ts";

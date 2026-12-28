@@ -8,7 +8,7 @@ import { and, eq, gt, sql } from "drizzle-orm";
 
 import { providerIds, signInConfig } from "../../auth/config.ts";
 import { erasureBegan, memberMayAct } from "../../auth/membership-sql.ts";
-import { nativeBrainSyncs } from "../../connections/native-tool-classes.gen.ts";
+import { nativeBrainSyncs } from "../../connections/native-connectors.gen.ts";
 import { accounts, users } from "../../db/core/schema.ts";
 import { principalMaxLength } from "../index.ts";
 import type { SourceReaders } from "../index.ts";

@@ -38,9 +38,9 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { useCoreAction } from "../core/use-core-action.ts";
 import { formatList, formatNumber } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { CalmStep } from "./calm-frame.tsx";
 import { WaitingNote } from "./company-step.tsx";
 import { LeadStar } from "./lead-star.tsx";
@@ -61,10 +61,10 @@ import {
   withTaking,
 } from "./people-picks.ts";
 import type { Picks } from "./people-picks.ts";
+import { orgConfirmed, orgDraft } from "./setup-drafts.ts";
 import { refreshWhileBusy, suiteNames, useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer, useLeaving } from "./step-voice.tsx";
-import { orgConfirmed, orgDraft } from "./visit.ts";
 
 // Who Stephen talks to (Ruben: no HR platform; the people come from the
 // Microsoft or Google directory the company step connected). Everyone it

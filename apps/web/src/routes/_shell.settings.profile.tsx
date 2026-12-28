@@ -18,13 +18,13 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute } from "@tanstack/react-router";
 
+import { loadFromCore } from "../core/load-from-core.tsx";
 import { formatList } from "../format.ts";
 import { Flag } from "../frame/flag.tsx";
 import { languageOptions } from "../frame/language-options.ts";
 import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
 import { chooseLocale, isLocale } from "../i18n.ts";
 import { roleLabel } from "../labels.ts";
-import { loadFromCore } from "../load-from-core.tsx";
 import {
   PreviousAgentDocuments,
   previousDocuments,

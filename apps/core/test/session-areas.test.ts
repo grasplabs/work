@@ -556,7 +556,7 @@ describe("an area of a session, loaded at the first call into it", () => {
       // turn, before the page has heard of the close, into areas this
       // connection never loaded.
       vi.advanceTimersByTime(2000);
-      const removed = outcome(session.apps.remove(app));
+      const removed = outcome(session.apps.delete(app));
       const watched = outcome(session.chats.watchList(() => {}));
       answered = {
         removed: await removed,

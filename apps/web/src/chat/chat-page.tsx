@@ -10,6 +10,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { ChatSkillSuggestion } from "../brain/brain-suggestion.tsx";
+import { useAnswered } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import {
   LoadingLines,
   NotFound,
@@ -17,8 +19,6 @@ import {
 } from "../frame/page-states.tsx";
 import { TitleEdit } from "../frame/title-edit.tsx";
 import { underButtons } from "../frame/under-buttons.stylex.ts";
-import { useAnswered } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { setActiveChat } from "./active-chat.ts";
 import { ChatBar } from "./chat-bar.tsx";
 import {
@@ -28,14 +28,14 @@ import {
   ChatFooter,
   preloadThread,
 } from "./chat-body.tsx";
-import { useListedChat } from "./chat-list.ts";
 import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
 import { soulTint, tintOf, useSentTo } from "./chat-soul.ts";
 import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
+import { useNotSent, useQuestions } from "./composer/pending-question.ts";
 import { useGlobalChat } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
-import { useNotSent, useQuestions } from "./pending-question.ts";
+import { useListedChat } from "./list/chat-list.ts";
 import { chatPage, readingStyles, threadTop } from "./reading.stylex.ts";
 import { SoulBar } from "./soul-bar.tsx";
 import { StephenBar } from "./stephen-bar.tsx";
@@ -59,7 +59,8 @@ const fadeTop = `transparent, rgb(0 0 0 / 4%) ${space["4"]}, rgb(0 0 0 / 12%) ${
 
 const styles = stylex.create({
   // The page down the card: the bar floating over the reading column.
-  // Its width is what the thread's rail of questions asks (question-rail.tsx).
+  // Its width is what the thread's rail of questions asks
+  // (chat/thread/question-rail.tsx).
   page: {
     containerName: "chat-page",
     containerType: "inline-size",

@@ -105,8 +105,8 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       expect.arrayContaining([
         "SEARCH binding_approvals USING INDEX binding_approvals_subject_idx (subject_type=? AND subject_id=?)",
         "SEARCH binding_approvals USING INDEX binding_approvals_declaration_idx (subject_type=? AND subject_id=? AND alias=? AND kind=? AND contract_id=? AND declaration_hash=?)",
-        "SEARCH requested USING INDEX sqlite_autoindex_sdk_release_manifests_1 (app_id=? AND version=?)",
-        "SEARCH reviewed USING INDEX sqlite_autoindex_sdk_release_manifests_1 (app_id=? AND version=?)",
+        "SEARCH requested USING INDEX sqlite_autoindex_release_manifests_1 (app_id=? AND version=?)",
+        "SEARCH reviewed USING INDEX sqlite_autoindex_release_manifests_1 (app_id=? AND version=?)",
       ])
     );
   });

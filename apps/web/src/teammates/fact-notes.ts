@@ -2,10 +2,10 @@ import type { Card } from "@grasp-os/shared/teammates";
 import { stripIgnorables } from "@grasp-os/shared/visible-text";
 import { useLingui } from "@lingui/react/macro";
 
-import { firstFew } from "../home/home-mail-words.ts";
+import { firstFew } from "../home/mail/mail-words.ts";
 
 // What to look at before a Soul's words are used, said the same wherever
-// they stand: on its desk (checking.tsx) and on a mail's card on Home
+// they stand: on its desk (draft-review.tsx) and on a mail's card on Home
 // (home/home-writer.tsx). What the person took out of them is not asked about.
 
 type Note = Card["notes"][number];

@@ -36,8 +36,8 @@ import { generatedPaths } from "../definition.ts";
 import { countStages, timedStage } from "../versions/build-stages.ts";
 import { compiledPreview, framedPages } from "../versions/builds.ts";
 import type { BuiltPage, PreviewRecords } from "../versions/builds.ts";
-import { sealedCheck } from "../versions/releases.ts";
 import type { Release } from "../versions/releases.ts";
+import { sealedCheck } from "../versions/sealing.ts";
 import { draftServerBuild, checkedBuild } from "./check-builds.ts";
 import { filesOf } from "./drafts.ts";
 import { stagedPreview } from "./preview-build.ts";
@@ -555,7 +555,7 @@ const draftLint = async (
  */
 export interface GateFrame {
   page: BuiltPage;
-  /** Its frame's artifact (apps/pages/frame.ts `previewFrame`). */
+  /** Its frame's artifact (apps/pages/frame/staged.ts `previewFrame`). */
   artifact: string;
   /** Staged now, as no build before had staged it (`stageFrame`). */
   staged: boolean;

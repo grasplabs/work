@@ -452,7 +452,7 @@ describe("a chat's files and the chat itself", slow, () => {
       files: await keptFiles(ann),
     };
 
-    await ann.api.chats.remove(chatId);
+    await ann.api.chats.delete(chatId);
     await vi.waitFor(
       async () => {
         await expect(keptFiles(ann)).resolves.toBe(0);
@@ -483,7 +483,7 @@ describe("a chat's files and the chat itself", slow, () => {
     const hits = await ann.api.chats.search(topic);
     const found = hits.map(({ chat }) => chat.id);
 
-    await ann.api.chats.remove(chatId);
+    await ann.api.chats.delete(chatId);
     await vi.waitFor(
       () => {
         expect([first.ended(), second.ended()]).toStrictEqual([true, true]);

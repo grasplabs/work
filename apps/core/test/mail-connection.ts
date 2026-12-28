@@ -13,7 +13,7 @@ import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { nativeToolClasses } from "../src/connections/native-tool-classes.gen.ts";
+import { nativeToolClasses } from "../src/connections/native-connectors.gen.ts";
 import { classesOn } from "../src/connections/tool-classes.ts";
 import {
   appServerKeyHeader,

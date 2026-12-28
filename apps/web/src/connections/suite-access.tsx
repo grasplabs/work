@@ -16,7 +16,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 
-import { useSavedSwitch } from "../use-saved-switch.ts";
+import { useSavedSwitch } from "../hooks/use-saved-switch.ts";
 import { useChange } from "./use-change.ts";
 
 // What Grasp may ask Microsoft 365 and Google Workspace for, for the whole

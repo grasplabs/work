@@ -181,7 +181,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.sso_providers": { none: "stays empty: providers come from config" },
   "core.permissions": { company: "grants they asked for or gave" },
   "core.apps": { company: "Apps they own or changed" },
-  "core.app_integrations": { company: "integrations they added" },
+  "core.app_connectors": { company: "connectors they added" },
   "core.access_revocations": { kept: "revocations still to tell a host" },
   "core.app_members": { company: "who has a role in an App" },
   "core.blueprints": { company: "blueprints they marked" },
@@ -300,10 +300,12 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.agent_reach": { company: "settings an admin changed" },
   "core.agent_wakes": { erased: "workspace" },
   "core.agent_tool_classes": { company: "settings an admin changed" },
-  "core.app_requests": { company: "Apps they asked Grasp for" },
+  "core.connector_requests": { company: "connectors they asked Grasp for" },
   // Who else asked for an app after the first to ask: the same record as
   // the request's own `requested_by`, kept as it is.
-  "core.app_request_askers": { company: "Apps they asked Grasp for" },
+  "core.connector_request_askers": {
+    company: "connectors they asked Grasp for",
+  },
   // Their asks to share a skill (a waiting one holds their text) are
   // deleted; on asks they decided as an admin, `decided_by` is cleared,
   // and the decision stays.
@@ -374,7 +376,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.app_form_submissions": {
     kept: "which forms were told, as hashes, forgotten once no repeat can come",
   },
-  "core.business_stores": { company: "stores they created" },
+  "core.data_stores": { company: "stores they created" },
   "core.workflow_resources": { company: "workflows they own" },
   // A client connector: who made it and who deleted it, the company's
   // record as its audit events are; its draft is its object's, the
@@ -447,7 +449,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   "core.audit_outbox": { kept: "audit events on their way to the log (D2)" },
   "core.audit_outbox_rejected": { kept: "audit events the log refused (D2)" },
-  // What core has still to hand over to the new Brain, by a source's kind
+  // What core has still to hand over to the Brain, by a source's kind
   // and id, until its hand-over ends. A chat turn's id names its person
   // (`<person>/<chat>/<answer>`); a run's names nobody. Their erasure ends
   // their open ones as erased once the Brain erased what was theirs
@@ -487,11 +489,11 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.run_lineage_accounts": noPerson,
   "core.run_lineage_children": noPerson,
   "core.run_lineages": noPerson,
-  "core.sdk_artifact_refs": noPerson,
-  "core.sdk_artifacts": noPerson,
-  "core.sdk_release_manifests": noPerson,
-  "core.sdk_release_pins": noPerson,
-  "core.sdk_resource_bindings": noPerson,
+  "core.sealed_artifact_refs": noPerson,
+  "core.sealed_artifacts": noPerson,
+  "core.release_manifests": noPerson,
+  "core.release_pins": noPerson,
+  "core.resource_bindings": noPerson,
   "core.app_release_stores": noPerson,
   // An approved graph's pinned types-only part: public packages, no person.
   "core.package_types": noPerson,
@@ -626,7 +628,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // (`admin:<user>`), hashes of what the voice said for them, go with
   // the interview area too (person-erasure.ts).
   "onboarding.spoken_keys": { erased: "interview" },
-  // What the new Brain holds of their interview, until its erasure there
+  // What the Brain holds of their interview, until its erasure there
   // returned.
   "onboarding.brain_interviews": { erased: "interview" },
   // The roster's and the onboarding's own: who did what, by ID (D5).
@@ -720,7 +722,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "auditLog.archives": noPerson,
   // Who was active in which week, for the admin's summary counts.
   "auditLog.active_weeks": { erased: "identity" },
-  // The new Brain's shared store (@grasp-os/brain): what a team, the
+  // The Brain's shared store (@grasp-os/brain): what a team, the
   // company, an App's users or a staff-list team may read, or nobody.
   // Erasing a member removes what the Brain derived about them and what is
   // in their own word, and keeps the company's documents, even where their
@@ -909,8 +911,8 @@ export const storesWithoutTables: Readonly<Record<string, ErasureClass>> = {
   "FILES/artifacts/": { company: "what a release or a draft was built to" },
   "FILES/blueprints/": noPerson,
   // Builds, by hashes: swept 30 days after they were last used
-  // (apps/versions/builds.ts, apps/pages/frame.ts), or gone with the preview
-  // that holds them.
+  // (apps/versions/builds.ts, apps/pages/frame/staging.ts), or gone with the
+  // preview that holds them.
   "FILES/build-cache/": { company: "what a build made of an App's code" },
   "FILES/page-frames/": { company: "what a build made of an App's pages" },
   "FILES/page-modules/": { company: "what a build made of an App's pages" },
@@ -983,11 +985,11 @@ export const reviewedPersonColumns: Readonly<
   "core.agent_reach": ["changed_by"],
   "core.agent_wakes": ["changed_by", "made_by", "person_id"],
   "core.agent_tool_classes": ["changed_by"],
-  "core.app_integrations": ["added_by"],
+  "core.app_connectors": ["added_by"],
   "core.app_frame_codes": ["user_id"],
   "core.app_members": ["added_by", "member_id", "member_type"],
-  "core.app_request_askers": ["user_id"],
-  "core.app_requests": ["requested_by"],
+  "core.connector_request_askers": ["user_id"],
+  "core.connector_requests": ["requested_by"],
   "core.run_state_writers": ["writer_run_id"],
   "core.skill_shares": ["decided_by", "requested_by"],
   "core.skill_decisions": ["decided_by"],
@@ -1009,7 +1011,7 @@ export const reviewedPersonColumns: Readonly<
   "core.brain_gap_states": ["answered_by"],
   "core.brain_run_sources": ["person_id"],
   "core.brain_uploads": ["uploaded_by"],
-  "core.business_stores": ["closing_owner", "owner_id"],
+  "core.data_stores": ["closing_owner", "owner_id"],
   "core.channel_accounts": ["platform_user_id", "user_id"],
   "core.client_connectors": ["created_by", "deleted_by"],
   "core.channel_conversations": ["user_id"],

@@ -1,9 +1,9 @@
 import type { Organization } from "@grasp-os/shared/organization";
 import { useEffect } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { keepRead, readUnlessFresh, useKept } from "./frame-read.ts";
 import type { FrameRead } from "./frame-read.ts";
 

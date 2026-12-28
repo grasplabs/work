@@ -4,8 +4,8 @@ import { nothing } from "@grasp-os/ui/lib/utils";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import { changeFailureText } from "../core-dropped-error.ts";
-import { useCore } from "../use-core.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import { useCore } from "../core/use-core.ts";
 
 // "Look again": asks core to make the person's Home brief anew
 // (`home.makeBrief`) and reloads Home once done. If another tab or run is

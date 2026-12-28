@@ -113,7 +113,7 @@ interface Socket {
 
 /**
  * How long the page gives core's answer to a call, on its clock
- * (apps/web/src/core.ts's `timeoutMs`). A call unanswered for longer in
+ * (apps/web/src/core/core.ts's `timeoutMs`). A call unanswered for longer in
  * real time is past its deadline already, as the page's clock went on in
  * real time all along, or is one that never had one, such as a live
  * subscription that stays open: a step can't fail it.
@@ -256,7 +256,7 @@ const wayOnMs = 30_000;
  * once. Only that wait goes faster, still bounded as a real wait was:
  * what the test then checks is checked as before. The clock steps only
  * while the page waits on nothing from core: the page gives core's
- * answers 5 s on that clock (apps/web/src/core.ts's `timeoutMs`), and a
+ * answers 5 s on that clock (apps/web/src/core/core.ts's `timeoutMs`), and a
  * step taken while one was on its way failed a slow runner's answers as
  * out of reach (November 2026). Sound the browser plays runs on its own
  * clock, so a line heard still takes its time.

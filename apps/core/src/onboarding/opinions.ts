@@ -749,7 +749,7 @@ export class OnboardingOpinions {
   /**
    * Notes, in the caller's transaction, that `opinions` are the company's
    * opinions now (GRA-1987): each new one that stands (`opinionStands`)
-   * is to be written to the new Brain under a change key minted here, and
+   * is to be written to the Brain under a change key minted here, and
    * whom it rests on is noted here alone. Each noted before that isn't one
    * of them any more (no longer made, or no longer backed by five) falls:
    * it is out of use in the Brain before this transaction commits

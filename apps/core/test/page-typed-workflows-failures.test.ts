@@ -9,7 +9,7 @@ import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import {
   repairResourceTerminations,
   terminateResourceRun,
-} from "../src/workflows/resource-runs.ts";
+} from "../src/workflows/resource-run-stops.ts";
 import { mockIdpWith } from "./idp.ts";
 import {
   called,

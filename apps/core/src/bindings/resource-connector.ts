@@ -18,19 +18,19 @@ import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import type { ResourceContext } from "../apps/functions/host.ts";
 import { permissions } from "../db/core/schema.ts";
 import { signedCall } from "./bindings.ts";
-import {
-  isProviderUnreachable,
-  providerUnreachable,
-  unchecked,
-} from "./resource-adapter.ts";
 import type {
+  ResourceContext,
   BindingCaller,
   ContractAsks,
   DeclarationOf,
   ResourceAdapter,
+} from "./resource-adapter.ts";
+import {
+  isProviderUnreachable,
+  providerUnreachable,
+  unchecked,
 } from "./resource-adapter.ts";
 
 // A connector resource (spec 12, 32.3): the declared actions of a

@@ -15,7 +15,7 @@ import {
 } from "../src/apps/versions/migration-run.ts";
 import type { TransformRow } from "../src/apps/versions/migration-run.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
-import { SandboxUnavailableError } from "../src/sandbox/sandboxed.ts";
+import { SandboxUnavailableError } from "../src/sandbox/host-client.ts";
 import { sourceParts, testApp, withFiles } from "./app-definitions.ts";
 import type { TableSpec, TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";

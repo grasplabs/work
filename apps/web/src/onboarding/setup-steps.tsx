@@ -19,15 +19,15 @@ import { ForgetTeams } from "./forget-teams.tsx";
 import { LanguageCards } from "./language-cards.tsx";
 import { LeadsStep } from "./leads-step.tsx";
 import { PlanStory } from "./plan-story.tsx";
+import { smoothly } from "./screen-transition.ts";
+import { aiDraft } from "./setup-drafts.ts";
 import { afterAi } from "./setup.ts";
 import type { SetupStep } from "./setup.ts";
-import { smoothly } from "./smoothly.ts";
 import { SourcesStep } from "./sources-step.tsx";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer, useLeaving } from "./step-voice.tsx";
 import { TeamStep } from "./team-step.tsx";
 import { aiFrom } from "./unsaved.ts";
-import { aiDraft } from "./visit.ts";
 
 export type { SetupData, StepProps } from "./step-parts.ts";
 export { directoryProblemOf } from "./company-step.tsx";
@@ -169,7 +169,7 @@ const useAiWords = (
 const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
   const { t } = useLingui();
   const { ai } = data;
-  // Picked and not taken yet, it is as they left it (visit.ts).
+  // Picked and not taken yet, it is as they left it (setup-drafts.ts).
   const from = ai === null ? "" : aiFrom(ai);
   const [picked, setPicked] = useState<AiWay>(
     () => (ai === null ? undefined : aiDraft.of(from)) ?? firstWay(ai)

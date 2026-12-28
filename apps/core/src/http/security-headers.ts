@@ -87,18 +87,18 @@ export const isDocsPath = (pathname: string): boolean =>
   pathname === docsPath || pathname.startsWith(`${docsPath}/`);
 
 /**
- * The policy of the document pages run in (apps/pages/frame.ts), for one
- * build, on the App's own address: App code nobody reviewed line by line,
+ * The policy of the document pages run in (apps/pages/frame/document.ts), for
+ * one build, on the App's own address: App code nobody reviewed line by line,
  * so no network but its own address and the images, sounds and videos it
- * shows from https addresses, and no script but `inline`, the hash
- * sources of the document's own inline scripts, and `directories`, the
- * directory of the build's App modules and the kit's, there: a source
- * ending in `/` matches every path under it, the App's directory holds one
- * build's modules alone and never changes, and the kit's holds the
- * platform's own public code alone (apps/pages/frame.ts says how), so the
- * policy stays a few hundred bytes however many modules and kit files a page
- * loads. A document with neither runs no script. Only `ancestor`, Grasp's
- * own origin, may frame it; without one, nothing may.
+ * shows from https addresses, and no script but `inline`, the hash sources of
+ * the document's own inline scripts, and `directories`, the directory of the
+ * build's App modules and the kit's, there: a source ending in `/` matches
+ * every path under it, the App's directory holds one build's modules alone
+ * and never changes, and the kit's holds the platform's own public code alone
+ * (apps/pages/frame/document.ts says how), so the policy stays a few hundred
+ * bytes however many modules and kit files a page loads. A document with
+ * neither runs no script. Only `ancestor`, Grasp's own origin, may frame it;
+ * without one, nothing may.
  *
  * - `sandbox` (`pageSandbox`) holds even when it is opened on its own,
  *   not framed: no popups, no top-level navigation. It follows no link
@@ -129,7 +129,7 @@ export const isDocsPath = (pathname: string): boolean =>
  *   frame as a `Blob`. Stylesheets, fonts, images, sounds and videos also
  *   from `files`, the directory of the build's App modules, where its
  *   packages' stylesheets, and the files they and its modules point at,
- *   are served, each only as its type (apps/pages/frame.ts
+ *   are served, each only as its type (apps/pages/frame/modules.ts
  *   `packageAssetResponse`): stylesheets and fonts from no other
  *   address, so a package's `@import` of another site, or its font
  *   there, loads nothing.
@@ -148,7 +148,7 @@ export const isDocsPath = (pathname: string): boolean =>
  *   frame opened with leaves in one.
  * - Nothing to connect to but its own address (`'self'`: fetch,
  *   WebSocket, beacons, EventSource), no frames, no form targets and no
- *   `<base>`. `Connection-Allowlist` (apps/pages/hosts.ts) holds it to its own
+ *   `<base>`. `Connection-Allowlist` (apps/pages/address-route.ts) holds it to its own
  *   origin and https addresses in Chromium, so the images, sounds and
  *   videos above load there too, while plain `http:`, WebSockets and
  *   WebRTC don't; what it fetches of an https address `connect-src`
@@ -157,8 +157,8 @@ export const isDocsPath = (pathname: string): boolean =>
  * A sandboxed frame may still load another address in its own place. This
  * policy says nothing about that; Grasp's page's does (`frame-src`, the
  * Apps' addresses alone), so the frame gets no further than another App's
- * address, which answers it nothing (apps/pages/hosts.ts), and the page notices
- * and stops the page (the frontend's page-host.ts).
+ * address, which answers it nothing (apps/pages/address-route.ts), and the
+ * page notices and stops the page (the frontend's page-host.ts).
  *
  * WebRTC is the one way out no directive closes in the browsers we test:
  * `connect-src` doesn't govern ICE, and `webrtc 'block'`, sent for the
@@ -263,33 +263,33 @@ export interface ServedAt {
   origin: string;
   /** The source matching every App's address (@grasp-os/shared/app-addresses). */
   apps: string | undefined;
-  /** Whether the request came to an App's address (apps/pages/hosts.ts). */
+  /** Whether the request came to an App's address (apps/pages/address-route.ts). */
   app: boolean;
 }
 
 /**
  * What any answer at an App's address but a frame's own document is held
- * to (apps/pages/hosts.ts `atAppAddress`): should a frame be sent to it, a
- * document of an origin of none, which runs nothing and no other frame
+ * to (apps/pages/address-route.ts `atAppAddress`): should a frame be sent to
+ * it, a document of an origin of none, which runs nothing and no other frame
  * reaches into: no page of the App's can use its window's own browser
- * interfaces (a cookie setter the frame's start-up script never locked),
- * and no page frames it at all.
+ * interfaces (a cookie setter the frame's start-up script never locked), and
+ * no page frames it at all.
  */
 export const inertAppPolicy =
   "sandbox; default-src 'none'; frame-ancestors 'none'";
 
 /**
  * What an SVG of an App's packages is held to, served at its address
- * (apps/pages/frame.ts): `inertAppPolicy`, but for the inline styles an SVG
- * draws with, which run no script and fetch nothing.
+ * (apps/pages/frame/modules.ts): `inertAppPolicy`, but for the inline styles
+ * an SVG draws with, which run no script and fetch nothing.
  */
 export const inertSvgPolicy =
   "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
 
 /**
  * What a save link's attachment at an App's address is held to
- * (apps/pages/hosts.ts): `inertAppPolicy`, but framed by Grasp's own address
- * (`host`) alone, as the frame it is saved from is: WebKit saves no
+ * (apps/pages/address-route.ts): `inertAppPolicy`, but framed by Grasp's own
+ * address (`host`) alone, as the frame it is saved from is: WebKit saves no
  * download a frame's navigation brings whose policy refuses the frame's
  * ancestors.
  */
@@ -316,7 +316,7 @@ export const setSecurityHeaders = (
   at: ServedAt
 ): void => {
   if (at.app) {
-    // Inert unless its route gave it a policy (apps/pages/hosts.ts
+    // Inert unless its route gave it a policy (apps/pages/address-route.ts
     // `atAppAddress`).
     if (!headers.has("content-security-policy")) {
       headers.set("content-security-policy", inertAppPolicy);

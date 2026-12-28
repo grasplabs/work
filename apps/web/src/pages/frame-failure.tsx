@@ -23,7 +23,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 
-import { appUnreadable } from "../error-words.ts";
+import { appUnreadable } from "../errors/error-words.ts";
 import { shownFailure } from "../frame/page-states.tsx";
 import { FixButton } from "./fix-button.tsx";
 import type { OfferedFix } from "./fix-button.tsx";

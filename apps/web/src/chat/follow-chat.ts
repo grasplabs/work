@@ -20,16 +20,16 @@ import type { ModelWait } from "@grasp-os/shared/models";
 import type { SubscriptionApi } from "@grasp-os/shared/pages";
 import { RpcStub } from "capnweb";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { CoreTimeoutError, isTransient, retrying, wait } from "../core.ts";
-import type { Session } from "../core.ts";
-import { failureText } from "../error-words.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { CoreTimeoutError, isTransient, retrying, wait } from "../core/core.ts";
+import type { Session } from "../core/core.ts";
+import { failureText } from "../errors/error-words.ts";
 
 // Following one chat as it streams (`chats.watch` in core), on the tab's
 // connection, which connects again when it drops. After a drop, the watch starts
 // again after the last message this page has, so nothing is missed or
 // shown twice; a reload starts from the first. The person's list of chats
-// is followed the same way (chat-list.ts).
+// is followed the same way (chat/list/chat-list.ts).
 
 /** A chat as the page shows it, put together from its updates. */
 export interface ChatView {

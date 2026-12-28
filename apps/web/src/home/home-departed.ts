@@ -5,12 +5,12 @@ import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { WaitingRead } from "../inbox/read-waiting.ts";
 import type { CardOutcome } from "./home-card.tsx";
 import { homeItemsOf, homeOrder } from "./home-items.ts";
 import type { HomeItem } from "./home-items.ts";
 import type { HomeRow } from "./home-list.tsx";
-import type { SentReply } from "./home-send-grace.ts";
+import type { SentReply } from "./mail/send-grace.ts";
+import type { WaitingRead } from "./read-waiting.ts";
 
 // What Home shows of what it read: what waits now, and each item that
 // left this visit (settled, put off, marked done or left out). When an

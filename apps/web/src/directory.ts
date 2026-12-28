@@ -1,7 +1,7 @@
 import type { App } from "@grasp-os/shared/apps";
 
-import { timeoutMs, withTimeout } from "./core.ts";
-import type { Session } from "./core.ts";
+import { timeoutMs, withTimeout } from "./core/core.ts";
+import type { Session } from "./core/core.ts";
 
 // Who and what a page names by ID: people, teams and Apps, read beside
 // the page's own data, only for their names. Either list may be refused or
@@ -20,10 +20,10 @@ export interface Directory {
   /** Only explicit, verified erasures in the audit trail. */
   deletedTeammates?: ReadonlySet<string>;
   /**
-   * Integrations' names by provider ID, where the page read the catalog
-   * (the Inbox's requests, `integrationNames`).
+   * Connectors' names by provider ID, where the page read the catalog
+   * (the Inbox's requests, `connectorNames`).
    */
-  integrations?: ReadonlyMap<string, string>;
+  connectors?: ReadonlyMap<string, string>;
 }
 
 /**

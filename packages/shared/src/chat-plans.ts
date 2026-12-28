@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { catalogSourceSchema } from "./connector-catalog.ts";
 import type { ModelEffort, ChatQuestionCredential } from "./models.ts";
 import type { SoulProposal, SoulMade } from "./teammates.ts";
 import { askLine } from "./visible-text.ts";
@@ -25,8 +26,7 @@ export const chatMakeLimits = {
   sentenceLength: 300,
   whoLength: 100,
   needs: 4,
-  needNameLength: 60,
-  providerLength: 100,
+  needNameLength: 80,
   blueprintLength: 256,
 } as const;
 
@@ -50,31 +50,21 @@ export type ChatMake = z.infer<typeof chatMakeSchema>;
 export type KeptChatMake = ChatMake | { kind: "agent" };
 
 /**
- * A connection a part of a plan needs to do what it says (sending mail
- * through Outlook, say), as the integrations name it: who carries it out
- * (`native` connect, or a `connector`, one made from its server's URL or
- * a vendor's MCP built-in), its provider (`microsoft`, a connector's ID)
- * and the name the person knows it by.
- */
-const planNeedSchema = z.strictObject({
-  source: z.enum(["native", "connector"]),
-  provider: askLine(chatMakeLimits.providerLength),
-  name: askLine(chatMakeLimits.needNameLength),
-});
-
-export type ChatPlanNeed = z.infer<typeof planNeedSchema>;
-
-/**
  * One thing a plan makes: its kind, its name, one plain sentence of what
- * it does, the connections it needs, and, for an App, the blueprint it
- * starts from (`apps.blueprints.list`), if any.
+ * it does, the apps it needs connected to do that (sending mail through
+ * Outlook, say), each by the name the person knows it by, and, for an App,
+ * the blueprint it starts from (`apps.blueprints.list`), if any. Which app
+ * a name is, core says ({@link chatPlanNeedsSchema}), never the agent.
  */
 const planPartSchema = z
   .strictObject({
     kind: z.enum(chatPlanKinds),
     name: askLine(chatMakeLimits.nameLength),
     does: askLine(chatMakeLimits.sentenceLength),
-    needs: z.array(planNeedSchema).max(chatMakeLimits.needs).optional(),
+    needs: z
+      .array(askLine(chatMakeLimits.needNameLength))
+      .max(chatMakeLimits.needs)
+      .optional(),
     blueprint: z.string().min(1).max(chatMakeLimits.blueprintLength).optional(),
   })
   .refine(({ kind, blueprint }) => blueprint === undefined || kind === "app", {
@@ -134,6 +124,28 @@ export const chatPlanSchema = z
 
 export type ChatPlan = z.infer<typeof chatPlanSchema>;
 
+/**
+ * The apps a plan's parts need connected, each once: what core found the
+ * names in the parts' `needs` to be as the plan was proposed, kept with the
+ * call's result, so the card and Build it read the same. `source` and
+ * `provider` name the app as the catalog and its connections do, `name` is
+ * the app's or its product's own, and `parts` are the parts that need it.
+ */
+export const chatPlanNeedsSchema = z.array(
+  z.strictObject({
+    source: catalogSourceSchema,
+    provider: z.string().min(1).max(128),
+    name: z.string().min(1).max(128),
+    parts: z.array(z.enum(chatPlanKinds)).min(1),
+  })
+);
+
+export type ChatPlanNeed = z.infer<typeof chatPlanNeedsSchema>[number];
+
+/** Whether a part of `plan` needs an app connected. */
+export const planNeedsApps = ({ parts }: ChatPlan): boolean =>
+  parts.some(({ needs = [] }) => needs.length > 0);
+
 /** A plan the agent proposed: data, never commands, made only on Build it. */
 export interface ChatPlanned extends ChatPlan {
   /** The call that proposed it: what Build it names (`ChatBuild.plan`). */
@@ -168,34 +180,27 @@ export interface ChatSoul extends SoulProposal {
 }
 
 /**
- * The needs of `plan` none of `connections` meets, each once: a need is
- * met by an active connection of its provider the person can use, a
- * native one's by a native connection, any other's by a connection that
- * isn't. Build it waits until there are none (`agent.plan_needs_connection`).
+ * Those of a plan's `needs` none of `connections` meets: a need is met by
+ * an active connection to its app the person can use. Build it waits until
+ * there are none (`agent.plan_needs_connection`).
  */
 export const unmetNeeds = (
-  plan: ChatPlan,
+  needs: readonly ChatPlanNeed[],
   connections: readonly {
     source: string;
     provider: string;
     status: string;
   }[]
-): ChatPlanNeed[] => {
-  const met = (need: ChatPlanNeed): boolean =>
-    connections.some(
-      ({ source, provider, status }) =>
-        status === "active" &&
-        (source === "native") === (need.source === "native") &&
-        provider === need.provider
-    );
-  const unmet = new Map<string, ChatPlanNeed>();
-  for (const need of plan.parts.flatMap(({ needs = [] }) => needs)) {
-    if (!met(need)) {
-      unmet.set(`${need.source}:${need.provider}`, need);
-    }
-  }
-  return [...unmet.values()];
-};
+): ChatPlanNeed[] =>
+  needs.filter(
+    (need) =>
+      !connections.some(
+        ({ source, provider, status }) =>
+          status === "active" &&
+          source === need.source &&
+          provider === need.provider
+      )
+  );
 
 /** Build it, for a chat's plan (`ChatsApi.build`). */
 export interface ChatBuild {

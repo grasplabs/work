@@ -108,7 +108,7 @@ const failures: Readonly<Record<string, FailureReason>> = {
   "page.no_address": "no-address",
   "auth.principal_changed": "principal-changed",
   // Refused at the App's own address: someone who may not use the App
-  // (core's apps/pages/hosts.ts, a socket closed 4403).
+  // (core's apps/pages/address-route.ts, a socket closed 4403).
   "request.forbidden": "forbidden",
   // A sealed version's page, refused as it is opened (`sealedPages`).
   "version.artifact_corrupt": "corrupt",

@@ -6,10 +6,10 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
+import { fieldLabel } from "../components/json-fields.tsx";
 import { formatList, formatSince } from "../format.ts";
-import { fieldLabel } from "../inbox/json-fields.tsx";
+import { useAdmin } from "../hooks/use-admin.ts";
 import type { PeopleAndTeams } from "../people/people-teams-picker.tsx";
-import { useAdmin } from "../use-admin.ts";
 import { stepName } from "./canvas/step-words.ts";
 import { SampleEmailFields } from "./sample-email-fields.tsx";
 import type { EmailStart } from "./sample-email.ts";

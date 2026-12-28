@@ -51,10 +51,10 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { flushSync } from "react-dom";
 
-import { integrationKey } from "../../connections/integrations.ts";
-import { ErrorText } from "../../error-text.tsx";
-import { failureText } from "../../error-words.ts";
-import { belowPhone } from "../../use-narrow.ts";
+import { connectorKey } from "../../connections/connectors.ts";
+import { ErrorText } from "../../errors/error-text.tsx";
+import { failureText } from "../../errors/error-words.ts";
+import { belowPhone } from "../../hooks/use-narrow.ts";
 import type { CallableMember } from "../insert-action.ts";
 import type { Soul } from "../souls.ts";
 import type { ActionChoice, FileAction } from "../step-bindings.ts";
@@ -225,7 +225,7 @@ const appsOf = (
 ): ListedApp[] => {
   const apps = new Map<string, ListedApp>();
   for (const action of actions) {
-    const key = integrationKey(action.source, action.connector);
+    const key = connectorKey(action.source, action.connector);
     const app = apps.get(key) ?? {
       key,
       name: action.app,
@@ -240,7 +240,7 @@ const appsOf = (
     apps.set(key, app);
   }
   for (const entry of catalog.values()) {
-    const key = integrationKey(entry.source, entry.id);
+    const key = connectorKey(entry.source, entry.id);
     if (!apps.has(key) && entry.supersededBy === undefined) {
       apps.set(key, {
         key,

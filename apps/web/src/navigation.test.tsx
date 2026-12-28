@@ -21,8 +21,8 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { activeChat, setActiveChat } from "./chat/active-chat.ts";
-import { CoreConnection } from "./core-connection.ts";
-import { loadFromCore } from "./load-from-core.tsx";
+import { CoreConnection } from "./core/core-connection.ts";
+import { loadFromCore } from "./core/load-from-core.tsx";
 import {
   keepNoFailedPreload,
   navigation,
@@ -35,7 +35,7 @@ import { Route as inboxRoute } from "./routes/_shell.inbox.tsx";
 import { Route as auditRoute } from "./routes/_shell.settings.audit.tsx";
 import { Route as shellRoute } from "./routes/_shell.tsx";
 import { Route as signInRoute } from "./routes/sign-in.tsx";
-import { coreStandIn } from "./test-core.ts";
+import { coreStandIn } from "./testing/test-core.ts";
 
 // Going from page to page with the app's router settings, through the
 // shell's own check of who is signed in, against core faked as the pages

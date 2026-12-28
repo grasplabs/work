@@ -175,10 +175,10 @@ const hubspot = (account: string | null): ConnectionLabel => ({
 describe("a pending request for a connection", () => {
   const listed = {
     ...directory,
-    integrations: new Map([["hubspot", "HubSpot"]]),
+    connectors: new Map([["hubspot", "HubSpot"]]),
   };
 
-  it("names a shared connection by its integration and its account, and by its integration alone without an account", () => {
+  it("names a shared connection by its connector and its account, and by its connector alone without an account", () => {
     const words = [
       requestWords(labelled(hubspot("sales@acme.test")), listed),
       requestWords(labelled(hubspot(null)), listed),
@@ -199,7 +199,7 @@ describe("a pending request for a connection", () => {
     });
   });
 
-  it("names an integration the catalog no longer lists by its provider's ID", () => {
+  it("names a connector the catalog no longer lists by its provider's ID", () => {
     expect(
       requestWords(labelled(hubspot("sales@acme.test")), directory)
     ).toMatch(/: read on Connection hubspot · sales@acme\.test$/u);

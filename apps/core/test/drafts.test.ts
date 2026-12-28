@@ -78,8 +78,8 @@ const framedOf = async (framed: Framed) => {
 /**
  * The code a preview's frame runs: each module's content address. Not its
  * frame's artifact, which a point opened read-only has of its own
- * (apps/pages/frame.ts, `previewFrame`), whatever code it runs. Read once per
- * open: a frame opens with its code once.
+ * (apps/pages/frame/staged.ts, `previewFrame`), whatever code it runs. Read
+ * once per open: a frame opens with its code once.
  */
 const codeOf = async (framed: Framed): Promise<string> => {
   const { code } = await framedOf(framed);
@@ -1112,7 +1112,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     });
     const { revision } = await draftOf(env, app);
     await builder.api.apps.archive(app);
-    await builder.api.apps.remove(app);
+    await builder.api.apps.delete(app);
 
     const late = await outcome(
       writeToObject(await appDraftedAt(env, app), await builder.api.whoami(), {
@@ -1336,7 +1336,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     );
 
     await owner.api.apps.archive(app);
-    await owner.api.apps.remove(app);
+    await owner.api.apps.delete(app);
     const removed = await turnCheck(env, scope, "turn-1");
     const worked = await workedOf(owner.api.chats, chatId);
     const listed = await owner.api.apps.list();

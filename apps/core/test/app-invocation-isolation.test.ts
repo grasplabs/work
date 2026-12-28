@@ -12,7 +12,7 @@ import { callDraftOn } from "../src/apps/drafts/runs.ts";
 import { callAppFunction } from "../src/apps/functions/functions.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
 import { appMembers } from "../src/db/core/schema.ts";
-import { sandbox } from "../src/sandbox/sandbox.ts";
+import { sandbox } from "../src/sandbox/isolate-settings.ts";
 import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined, release as released } from "./apps.ts";

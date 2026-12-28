@@ -109,7 +109,7 @@ const seeded = async (
       ),
       ...(subject.bindings ?? []).map((binding) =>
         env.DB.prepare(
-          "INSERT INTO sdk_resource_bindings (resource_id, resource_version, alias, kind, target_id, schema_hash, manifest_hash, contract_id) VALUES (?, ?, ?, ?, ?, ?, 'manifest', ?)"
+          "INSERT INTO resource_bindings (resource_id, resource_version, alias, kind, target_id, schema_hash, manifest_hash, contract_id) VALUES (?, ?, ?, ?, ?, ?, 'manifest', ?)"
         ).bind(
           id,
           binding.version ?? live ?? 1,

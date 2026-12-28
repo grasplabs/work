@@ -243,7 +243,7 @@ describe("a person's list of chats", () => {
       ]);
       expect(follower.archived()).toBe(1);
     });
-    await ann.api.chats.remove(travel.id);
+    await ann.api.chats.delete(travel.id);
     await until(() => {
       expect(follower.rows()).toStrictEqual([]);
     });
@@ -291,7 +291,7 @@ describe("a person's list of chats", () => {
     // in, which moves it to the top, out of the pages still to come.
     const deleted = made[100] ?? "";
     const askedIn = made[50] ?? "";
-    await ann.api.chats.remove(deleted);
+    await ann.api.chats.delete(deleted);
     await ann.api.chats.send(askedIn, { text: "Still there?", model });
     await until(() => {
       expect(follower.rows()[0]?.title).toBe("Old 50");
@@ -775,7 +775,7 @@ describe("a person's list of chats", () => {
       warned.mockRestore();
     });
 
-    await ann.api.chats.remove(chat.id);
+    await ann.api.chats.delete(chat.id);
 
     await until(() => {
       expect(released.now).toBeTruthy();

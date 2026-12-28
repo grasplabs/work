@@ -1,11 +1,11 @@
 import type { WorkflowDraft } from "@grasp-os/shared/workflow-resources";
 import { useEffect, useState } from "react";
 
-import { isTransient, retrying } from "../core.ts";
+import { isTransient, retrying } from "../core/core.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import type { Worked } from "../drafts/publish-review.ts";
 import type { Unsaved } from "../drafts/unsaved-note.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
 import { laterDraft } from "./use-workflow-editing.ts";
 
 // A workflow's draft as its page shows it, for its builders

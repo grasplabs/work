@@ -2,8 +2,8 @@ import type { Organization } from "@grasp-os/shared/organization";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import type { Session } from "../core.ts";
-import { useCoreAction } from "../use-core-action.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import type { SettingRowState } from "./section.tsx";
 
 // Settings › Company's own changes: a change to the organization, saved

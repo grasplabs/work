@@ -3,14 +3,14 @@ import { isAdmin } from "@grasp-os/shared/roles";
 import { useLingui } from "@lingui/react/macro";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 
-import { ErrorText } from "../error-text.tsx";
-import { useCoreAction } from "../use-core-action.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { useBrainData } from "./brain-data.ts";
 import { Confirmed } from "./confirmed.tsx";
 
 // What the company's admins do with one of the brain's questions on its
-// note, beyond answering and asking (chat/brain-questions.tsx): close an
-// open one that needs no answer (`brain.closeGap`), or take an answer away,
+// note, beyond answering and asking (chat/approvals/brain-questions.tsx): close
+// an open one that needs no answer (`brain.closeGap`), or take an answer away,
 // and who gave it, keeping the question closed (`brain.redactGapAnswer`).
 // Each is asked first, as neither can be undone. Core decides who may;
 // the page offers them only to the company's admins, as core does.

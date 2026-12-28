@@ -63,12 +63,12 @@ import { useRouter } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
+import { ShownOnceDialog } from "../components/shown-once.tsx";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { decidesRequests } from "../decisions/decides-requests.ts";
 import { formatList } from "../format.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
-import { decidesRequests } from "../inbox/waiting.ts";
-import { ShownOnceDialog } from "../shown-once.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 
 // An App's webhooks (core's apps/webhooks.ts): https addresses its
 // builders give it, which Grasp sends its events to, signed with each

@@ -19,8 +19,8 @@ import { Textarea } from "@grasp-os/ui/components/textarea";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
+import { useCoreAction } from "../core/use-core-action.ts";
 import { formatList } from "../format.ts";
-import { useCoreAction } from "../use-core-action.ts";
 
 // What the organization's admins do to an App's sealed releases, on its
 // History (`apps.releases.list`, `revoke`, `placeHold`, `releaseHold`,

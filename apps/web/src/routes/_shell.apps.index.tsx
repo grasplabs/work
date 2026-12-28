@@ -3,10 +3,10 @@ import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { AppsOverview } from "../apps/apps-overview.tsx";
+import { loadFromCore } from "../core/load-from-core.tsx";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { LoadingLines, PageNotLoaded } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 import { noneIfRefused } from "../workflows/reads.ts";
 
 // The Apps page (apps/apps-overview.tsx): the Apps the person can open,

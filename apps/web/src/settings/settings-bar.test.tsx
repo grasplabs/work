@@ -19,7 +19,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { Route as settingsRoute } from "../routes/_shell.settings.tsx";
-import { untilShown } from "../test-dom.ts";
+import { untilShown } from "../testing/test-dom.ts";
 
 // Settings' header names the section shown (current-page.ts): it
 // changes in the same frame as the section beneath it, its skeleton

@@ -24,7 +24,7 @@ import { z } from "zod";
 
 import { auditStaffRoute } from "../../audit/staff-audit.ts";
 import { errorResponse } from "../../http/errors.ts";
-import { appHost, appPreview } from "../../platform/durable-objects.ts";
+import { appObject, appPreview } from "../../platform/durable-objects.ts";
 import { connectionAuthority, serveRpc } from "../../rpc.ts";
 import { isStub } from "../../rpc/page-callbacks.ts";
 import type { SessionCheck } from "../../rpc/session-check.ts";
@@ -32,19 +32,19 @@ import { Subscription } from "../../rpc/subscription.ts";
 import { CoreRpcTarget, frameRpcAccounting } from "../../rpc/target.ts";
 import { usableApp } from "../apps.ts";
 import { readCall } from "../functions/call-admission.ts";
+import type { FrameCaller } from "./address-route.ts";
 import { buildOf, pageCall, statusOf } from "./calls.ts";
 import { requireDelivery } from "./delivery.ts";
 import type { FrameBuild, FrameRun } from "./delivery.ts";
-import type { FrameCaller } from "./hosts.ts";
 import { QuerySubscriptions, pageReads } from "./query-subscriptions.ts";
 import { countedRequest } from "./rpc.ts";
 
 // A frame's own connection to its App, at the App's own address
-// (hosts.ts, `pageLivePath`): the socket the runtime in the frame
+// (address-route.ts, `pageLivePath`): the socket the runtime in the frame
 // opens, over which its calls and live queries go, with no page between.
 // Who calls is the person the address's cookie names, read again as every
 // connection's session is (src/rpc.ts `connectionAuthority`); which build is
-// core's mark the frame's document was handed (hosts.ts
+// core's mark the frame's document was handed (address-route.ts
 // `frameMarkOf`), never what the frame says.
 
 /** What a frame's connection holds (`PageFrameRpc`). */
@@ -284,7 +284,7 @@ const closedSocket = (code: number, why: CodedError): Response => {
 
 /**
  * Serves a frame's socket for `caller` (`pageLivePath`), as its address
- * read them (hosts.ts `frameCaller`): its calls and live queries as
+ * read them (address-route.ts `frameCaller`): its calls and live queries as
  * `PageFrameRpc` decides them, over Cap'n Web as a browser's connection
  * is served (src/rpc.ts `serveRpc`), its session read again as every
  * connection's is, and closed as one is when it ends, sized as the
@@ -365,7 +365,7 @@ const problemSchema = z.strictObject({
 });
 
 /**
- * Keeps a problem a frame's page ran into, as `caller` (hosts.ts
+ * Keeps a problem a frame's page ran into, as `caller` (address-route.ts
  * `frameCaller`), counted against what one person's pages and all of the
  * App's may report before anything of it is read, a draft's preview's as
  * a running App's: a running App's in the App's error log its builders
@@ -383,7 +383,7 @@ export const frameProblemResponse = async (
 ): Promise<Response> => {
   const { app, run, person } = caller;
   try {
-    // Counted before anything was read (hosts.ts `admitOf`): a report
+    // Counted before anything was read (address-route.ts `admitOf`): a report
     // that says nothing valid, or more than is kept, costs the App's log
     // one number at most.
     const report = pageErrors.parse(
@@ -402,7 +402,7 @@ export const frameProblemResponse = async (
       operation: "report",
       stage: "admission",
     });
-    await appHost(env, app).logError({
+    await appObject(env, app).logError({
       at: new Date().toISOString(),
       version: run.build.version,
       path: report.path,

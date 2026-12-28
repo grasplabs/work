@@ -53,16 +53,16 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { draftKeyOf } from "../chat/drafts.ts";
+import { draftKeyOf } from "../chat/composer/drafts.ts";
 import { SoulBar } from "../chat/soul-bar.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
-import { CoreTimeoutError } from "../core.ts";
+import { CoreTimeoutError } from "../core/core.ts";
 import { PageWithPanel } from "../frame/page-panel.tsx";
-import { person } from "../home/home-fixtures.ts";
+import { person } from "../home/test-fixtures.ts";
 import { Route as teammatesRoute } from "../routes/_shell.teammates.tsx";
-import { tabOn } from "../test-core.ts";
-import { forget } from "./kept.ts";
+import { tabOn } from "../testing/test-core.ts";
 import { tellDesks, waitingMs, writingMs } from "./sync.ts";
+import { forget } from "./unsent-drafts.ts";
 
 // Teammates at its address, over the tab's connection to a fake core at its
 // RPC session, which keeps two drafts as core does: what a draft says of
@@ -127,7 +127,7 @@ const another = (n: number, name: string): Public => ({
 const profile: Profile = {
   ...ada,
   generation: 1,
-  rights: ["threads", "playbook", "assign", "erase"],
+  rights: ["threads", "playbook", "assign", "delete"],
   calendar: null,
   management: {
     blueprintId: null,
@@ -376,7 +376,7 @@ const fakeCore = () => {
         }
       },
       run: async () => await never,
-      remove: async ({ id }) => {
+      delete: async ({ id }) => {
         await Promise.resolve();
         routines.splice(
           routines.findIndex((routine) => routine.id === id),
@@ -3732,7 +3732,7 @@ describe("teammates", () => {
       await Promise.resolve({
         ...profile,
         ...finn,
-        rights: ["assign", "update", "erase", "unmarkBlueprint"],
+        rights: ["assign", "update", "delete", "unmarkBlueprint"],
         management: {
           backupId: null,
           backupName: null,
@@ -4251,7 +4251,7 @@ describe("teammates", () => {
       await Promise.resolve({
         ...profile,
         state: "paused",
-        rights: ["threads", "playbook", "mailboxes", "update", "erase"],
+        rights: ["threads", "playbook", "mailboxes", "update", "delete"],
       });
     core.routines.push({
       id: "0b5d2bd2-7b07-402d-8000-000000000041",
@@ -4581,7 +4581,7 @@ describe("teammates", () => {
       await Promise.resolve({
         ...profile,
         ...ownerless,
-        rights: ["update", "erase"],
+        rights: ["update", "delete"],
         management: null,
       });
     core.teammates.list = async () =>

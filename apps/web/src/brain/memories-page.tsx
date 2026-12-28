@@ -37,6 +37,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
+import { decidesRequests } from "../decisions/decides-requests.ts";
+import type { Viewer } from "../decisions/decides-requests.ts";
 import { frameChanged, useFrameRead } from "../frame/frame-read.ts";
 import { PagePanel } from "../frame/page-panel.tsx";
 import {
@@ -46,12 +48,10 @@ import {
 } from "../frame/page-states.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
-import { ConflictBody } from "../inbox/conflict-detail.tsx";
-import { conflictItemId } from "../inbox/conflicts.ts";
-import { conflictsFor } from "../inbox/sidebar-inbox.tsx";
-import { decidesRequests } from "../inbox/waiting.ts";
-import type { Viewer } from "../inbox/waiting.ts";
+import { conflictsFor } from "../home/waiting-feed.tsx";
 import { brainStyles } from "./brain-styles.ts";
+import { ConflictBody } from "./conflict-detail.tsx";
+import { conflictItemId } from "./conflicts.ts";
 import { usePaged } from "./memories-asks.ts";
 import { ShowMore } from "./memories-show-more.tsx";
 import type { MemoriesPill, MemoriesView } from "./memories-view.ts";
@@ -79,7 +79,7 @@ import { shelfStyles } from "./shelf-parts.tsx";
 // settled; searched by name and by what memories say. A card opens its
 // memories in the page's panel beside the shelf (memory-document.tsx).
 // To check lists the facts sources disagree on that are the person's to
-// settle, one line each (inbox/conflicts.ts): one opens under its line on
+// settle, one line each (conflicts.ts): one opens under its line on
 // a card of its own, and keeping a side opens the next, so they are
 // settled one after another without losing the place. Core answers each
 // from what they may read alone; what is theirs alone is marked with a

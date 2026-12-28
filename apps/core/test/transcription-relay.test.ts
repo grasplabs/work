@@ -630,7 +630,7 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
 
       expect(result).toStrictEqual({
         ready: [900, 900],
-        spent: { errors: ["transcription.limited"], code: 1008 },
+        spent: { errors: ["transcription.allowance_used"], code: 1008 },
         others: 900,
         again: 899,
       });
@@ -669,7 +669,7 @@ describe("live transcription relayed through core", { timeout: 60_000 }, () => {
     expect(result).toStrictEqual({
       left: [3, 2, 1],
       calls: 3,
-      spent: { errors: ["transcription.limited"], code: 1008 },
+      spent: { errors: ["transcription.allowance_used"], code: 1008 },
     });
   });
 

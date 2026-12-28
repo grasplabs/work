@@ -25,7 +25,7 @@ import {
   newRecordId,
 } from "./store-schemas.ts";
 
-// Full-text search of a business store (data-stores/search.ts,
+// Full-text search of a data store (data-stores/search.ts,
 // data-stores/queries.ts `searchMatches`), through core's way into a store and
 // its Durable Object, asked as App code asks it (`ctx.db.search`). The cases
 // follow the search's threat model: what a search finds and in which order,
