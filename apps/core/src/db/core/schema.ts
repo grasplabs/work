@@ -1300,14 +1300,14 @@ export const appFormSubmissions = sqliteTable(
 );
 
 /**
- * Revocations an App's host couldn't be told of
+ * Revocations an App's object couldn't be told of
  * (src/permissions/access-revocations.ts): told again by the clock until it
- * takes them, so a host away for longer than its retries still clears the pages
- * of whoever lost a role. `user_ids` is null for everyone the host knows of. A
- * null `app_id` is a revocation for every App (an admin's role lost), kept as
- * one row so the change's batch stays one row however many Apps there
- * are; it is expanded into one row per App a page at a time, in App ID
- * order, `after_app_id` the last App it has expanded to (GRA-650).
+ * takes them, so an object away for longer than its retries still clears the
+ * pages of whoever lost a role. `user_ids` is null for everyone the object
+ * knows of. A null `app_id` is a revocation for every App (an admin's role
+ * lost), kept as one row so the change's batch stays one row however many
+ * Apps there are; it is expanded into one row per App a page at a time, in
+ * App ID order, `after_app_id` the last App it has expanded to (GRA-650).
  */
 export const accessRevocations = sqliteTable(
   "access_revocations",
@@ -1493,8 +1493,8 @@ export const appAddresses = sqliteTable("app_addresses", {
 
 /**
  * The one-time codes, keys and seals a frame opens and enters an App's
- * address with (apps/pages/hosts.ts), by their hash, each taken once (`DELETE …
- * RETURNING`) and gone a minute after it was made.
+ * address with (apps/pages/address-route.ts), by their hash, each taken once
+ * (`DELETE … RETURNING`) and gone a minute after it was made.
  */
 export const appFrameCodes = sqliteTable(
   "app_frame_codes",
@@ -1594,7 +1594,7 @@ export const appVersions = sqliteTable(
 
 /**
  * The sealed release of an App version of spec 8's layout (spec 16;
- * src/apps/versions/releases.ts): its manifest's canonical text, which pins the
+ * src/apps/versions/sealing.ts): its manifest's canonical text, which pins the
  * version's source tree, schema, contracts, runtime and artifacts, and the
  * SHA-256 of that text. Written once, by the seal, and never changed: a
  * seal of the same version with another manifest is refused. Its trust
@@ -1704,7 +1704,7 @@ export const releasePins = sqliteTable(
 /**
  * The bindings each version declares that an admin approves (spec 24),
  * by alias: an App release's (`resource_id` the App's, recorded as it is
- * sealed, apps/versions/releases.ts) and a workflow version's (`resource_id`
+ * sealed, apps/versions/sealing.ts) and a workflow version's (`resource_id`
  * the workflow resource's, recorded as it is published, workflows/versions.ts),
  * each by the contract it asks for (`contract_id`) and its declaration's
  * hash (`schema_hash`: an App's declaration's SHA-256, a workflow's
@@ -1740,7 +1740,7 @@ export const resourceBindings = sqliteTable(
 
 /**
  * The store each sealed App release reads and writes, which only the host
- * chose as it sealed the release (apps/versions/releases.ts), with the hash of
+ * chose as it sealed the release (apps/versions/sealing.ts), with the hash of
  * the schema it binds. Routing, not a grant:
  * whoever calls is authorized on every call. Also how a store finds the
  * releases that still rely on it: it can't be deleted while one does
@@ -1779,10 +1779,10 @@ export const appDefaultStores = sqliteTable("app_default_stores", {
 });
 
 /**
- * The fixture stores an App's tests run on (apps/versions/tests.ts), each
- * recorded before its object is first touched and deleted once the object is
- * discarded: a row left behind is a test run that died between the two,
- * whose store the sweep discards. A fixture store is never in the store
+ * The fixture stores an App's tests run on (apps/versions/test-fixtures.ts),
+ * each recorded before its object is first touched and deleted once the
+ * object is discarded: a row left behind is a test run that died between the
+ * two, whose store the sweep discards. A fixture store is never in the store
  * inventory (`data_stores`), so nothing opens or binds it as a store.
  */
 export const appTestFixtures = sqliteTable(
@@ -3532,7 +3532,7 @@ export const dataStores = sqliteTable("data_stores", {
    * its object is closed, only while no sealed release binds the store,
    * and while set (for `storeClosingMs`) no seal binds it and no version
    * bound to it is made current (data-stores/data-stores.ts,
-   * apps/versions/releases.ts, apps/apps.ts). Cleared, by its owner alone, if
+   * apps/versions/sealing.ts, apps/apps.ts). Cleared, by its owner alone, if
    * the close is refused; a deletion finished sets `deletedAt`.
    */
   closingAt: timestamp("closing_at"),

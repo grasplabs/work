@@ -317,7 +317,7 @@ const kitFileHeaders = {
   "content-type": "text/javascript; charset=utf-8",
   "cache-control": `public, max-age=${kitFileMaxAge}, immutable`,
   // Kept apart by whose request it answered: an App's address answers a
-  // kit file only to its own frame (hosts.ts `isOwn`), so no shared
+  // kit file only to its own frame (address-route.ts `isOwn`), so no shared
   // cache may answer another site's ask with the copy its own frame got,
   // nor a service worker's script fetch (`Service-Worker: script`) with
   // the copy a module import got.

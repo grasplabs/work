@@ -25,7 +25,7 @@ import {
   requestPermission,
 } from "../src/permissions/permissions.ts";
 import { requireResourceRole } from "../src/permissions/resources.ts";
-import { appHost } from "../src/platform/durable-objects.ts";
+import { appObject } from "../src/platform/durable-objects.ts";
 import { reopenJitter } from "../src/rpc/upstream.ts";
 import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { terminateResourceRun } from "../src/workflows/resource-run-stops.ts";
@@ -368,7 +368,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
     try {
       const following = await followingRuns(async (appId) => {
         await runInDurableObject(
-          appHost(env, appIdSchema.parse(appId)),
+          appObject(env, appIdSchema.parse(appId)),
           (instance) => {
             // SAFETY: an App's object's prototype holds its methods.
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -403,7 +403,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
       // Let go of by the host, as a reset does: the connection opens its
       // socket again, held.
       await runInDurableObject(
-        appHost(env, appIdSchema.parse(app)),
+        appObject(env, appIdSchema.parse(app)),
         (_instance, state) => {
           for (const socket of state.getWebSockets()) {
             socket.close(1012, "Restarted");
@@ -714,7 +714,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
     await env.DB.prepare("DELETE FROM team_members WHERE id = ?")
       .bind(membership)
       .run();
-    await appHost(env, appIdSchema.parse(fixture.app)).accessRevoked([
+    await appObject(env, appIdSchema.parse(fixture.app)).accessRevoked([
       admin.userId,
     ]);
     await inbox([]);

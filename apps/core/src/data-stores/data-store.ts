@@ -513,14 +513,15 @@ export class DataStore extends CoreObject {
   }
 
   /**
-   * Discards a fixture store an App's tests ran on (apps/versions/tests.ts):
-   * everything the object holds, and its alarm, and marks it discarded,
-   * so it refuses every call after (`#live`) and wakes to nothing. Only
-   * for a store core recorded as a fixture (`app_test_fixtures`) and its
-   * inventory doesn't list, whatever asks: a data store is only ever
-   * deleted through its deletion (deletion.ts), audited and kept
-   * until nothing refers to it. Its live queries' watches go with it. Both are read in one query, and nothing
-   * is awaited between it and emptying the object.
+   * Discards a fixture store an App's tests ran on
+   * (apps/versions/test-fixtures.ts): everything the object holds, and its
+   * alarm, and marks it discarded, so it refuses every call after (`#live`)
+   * and wakes to nothing. Only for a store core recorded as a fixture
+   * (`app_test_fixtures`) and its inventory doesn't list, whatever asks: a
+   * data store is only ever deleted through its deletion (deletion.ts),
+   * audited and kept until nothing refers to it. Its live queries' watches go
+   * with it. Both are read in one query, and nothing is awaited between it
+   * and emptying the object.
    */
   async discardFixture(storeId: StoreId): Promise<void> {
     if (this.ctx.id.name !== undefined && this.ctx.id.name !== storeId) {

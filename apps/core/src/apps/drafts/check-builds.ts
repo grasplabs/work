@@ -278,7 +278,7 @@ const checkedDraftCode = async (
   }
   const { manifest, evidence = [] } = inspected;
   const functions = serverFunctionsIn(code);
-  // Checked as it sealed, where it did (apps/versions/releases.ts
+  // Checked as it sealed, where it did (apps/versions/sealing.ts
   // `sealedCheck`): with the references it generates and the workflows it
   // binds, so never type-checked twice.
   const checked =
@@ -289,7 +289,7 @@ const checkedDraftCode = async (
       app,
       options
     ));
-  // What a seal refuses (apps/versions/releases.ts,
+  // What a seal refuses (apps/versions/sealing.ts,
   // `requireDeclaredFunctions`), the check says first, by name.
   const undeclared = undeclaredFunctions(manifest, functions).map(
     (path): Diagnostic => ({

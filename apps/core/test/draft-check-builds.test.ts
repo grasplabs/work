@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { checkedBuild } from "../src/apps/drafts/check-builds.ts";
 import { buildPages, versionPages } from "../src/apps/versions/builds.ts";
-import { sealRelease } from "../src/apps/versions/releases.ts";
+import { sealRelease } from "../src/apps/versions/sealing.ts";
 import { commitApp } from "./apps.ts";
 import { holdingBuilds } from "./build-holds.ts";
 import { gateVerdict } from "./draft-verdicts.ts";

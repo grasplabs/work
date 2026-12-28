@@ -25,7 +25,7 @@ import {
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { insertWhere, value } from "../db/insert-where.ts";
-import { appHost } from "../platform/durable-objects.ts";
+import { appObject } from "../platform/durable-objects.ts";
 
 // Telling an App's open pages that someone's access to it may have
 // dropped (spec 11.4). Our own writes that can take a role in an App away
@@ -38,15 +38,15 @@ import { appHost } from "../platform/durable-objects.ts";
 // connections/captures/shared-reads.ts), for everyone of the App,
 // keep a revocation for each App they reached in their own batch
 // (`revocationsOf`), so it commits with the change or not at all, and tell
-// the hosts from those rows once it has (`tellKept`); the clock
+// the objects from those rows once it has (`tellKept`); the clock
 // tells again whatever is still kept (`retryAccessRevocations`). Better
 // Auth's team endpoints (a team left or deleted, auth/auth.ts) commit in
 // the plugin's own batch, so they keep theirs just after it
-// (`teamAccessMayHaveDropped`). The App's host tells each connection of those people that
-// follows the App's live queries, and the connection checks their access
-// again at once (apps/pages/query-subscriptions.ts): a page of someone who lost
-// it is cleared within the event's delivery, with no commit and no periodic
-// recheck needed.
+// (`teamAccessMayHaveDropped`). The App's object tells each connection of
+// those people that follows the App's live queries, and the connection checks
+// their access again at once (apps/pages/query-subscriptions.ts): a page of
+// someone who lost it is cleared within the event's delivery, with no commit
+// and no periodic recheck needed.
 //
 // An admin's role reaches every App, so its loss keeps one revocation for
 // every App (a null `app_id`), not one per App: the change's batch stays
@@ -54,7 +54,7 @@ import { appHost } from "../platform/durable-objects.ts";
 // expanded, a page of Apps at a time in ID order, into one row per App,
 // each page with the cursor that moves past it in one batch, and the
 // every-App row goes once no App is left above the cursor; each page's
-// rows are told at once and kept like any other until their host takes
+// rows are told at once and kept like any other until their object takes
 // them. Right after the change, and every minute after, as many pages are
 // expanded and told as `expansionBudget` allows. None of this grants
 // anything: what the person may do is decided by the role the change
@@ -65,20 +65,20 @@ import { appHost } from "../platform/durable-objects.ts";
 // The event says only "look again", never who lost what: the connection's
 // own check, read now, decides. So an event that names too many people,
 // arrives late or twice, or comes from anywhere else changes nothing for
-// someone who still has their role. Only core reaches an App's host.
+// someone who still has their role. Only core reaches an App's object.
 
-/** How many Apps' hosts are told at once. */
+/** How many Apps' objects are told at once. */
 const toldAtOnce = 16;
 
 /**
- * How long to wait before telling a host again that couldn't be reached:
- * a host that is away for a moment is told within a second.
+ * How long to wait before telling an object again that couldn't be reached:
+ * an object that is away for a moment is told within a second.
  */
 const retryDelaysMs = [100, 500] as const;
 
 /**
  * `attempt`, run again after `retryDelaysMs` while it fails: a lookup or
- * a host away for a moment is tried once more. Throws what the last
+ * an object away for a moment is tried once more. Throws what the last
  * attempt threw.
  */
 const withRetries = async <T>(attempt: () => Promise<T>): Promise<T> => {
@@ -98,7 +98,7 @@ const withRetries = async <T>(attempt: () => Promise<T>): Promise<T> => {
 };
 
 /**
- * Keeps a revocation `app`'s host couldn't be told of, for the clock
+ * Keeps a revocation `app`'s object couldn't be told of, for the clock
  * trigger to tell it again (`retryAccessRevocations`). A database away
  * too is logged: the pages then fall back on the check before each push.
  */
@@ -125,12 +125,12 @@ const keepForLater = async (
 };
 
 /**
- * Tells `app`'s host that another of its versions was made current
+ * Tells `app`'s object that another of its versions was made current
  * (apps/versions/activation.ts, `activateVersion`), once that committed, so
  * the pages that follow its version read it again (apps/pages/rpc.ts,
- * `watchVersion`); tried again after `retryDelaysMs` while the host can't be
- * reached. A host that restarted meanwhile let go of every connection, and
- * each looks again as it follows anew, reading the version then. One that
+ * `watchVersion`); tried again after `retryDelaysMs` while the object can't
+ * be reached. An object that restarted meanwhile let go of every connection,
+ * and each looks again as it follows anew, reading the version then. One that
  * still can't be reached gets a revocation for everyone, kept for the clock
  * (`keepForLater`): the looks it causes read the version too, so no page
  * misses it. Never throws: the version is current already.
@@ -140,7 +140,7 @@ export const versionMadeCurrent = async (
   app: AppId
 ): Promise<void> => {
   try {
-    await withRetries(async () => await appHost(env, app).versionChanged());
+    await withRetries(async () => await appObject(env, app).versionChanged());
   } catch (error) {
     log.error("app.version_change_untold", {
       appId: app,
@@ -150,7 +150,7 @@ export const versionMadeCurrent = async (
   }
 };
 
-/** A revocation kept in the table, told until its host takes it. */
+/** A revocation kept in the table, told until its object takes it. */
 export type KeptRevocation = typeof accessRevocations.$inferSelect;
 
 /** The insert of a revocation of `userIds`' access to each App `where` finds. */
@@ -187,8 +187,8 @@ const expandedAtOnce = 200;
 const expansionBudget = { apps: 2000, ms: 5000 } as const;
 
 /**
- * How many hosts of an expanded page are told at once: more than a change
- * tells (`toldAtOnce`), since a page's hosts are mostly asleep and each
+ * How many objects of an expanded page are told at once: more than a change
+ * tells (`toldAtOnce`), since a page's objects are mostly asleep and each
  * takes a moment to wake.
  */
 const expandedToldAtOnce = 64;
@@ -296,7 +296,7 @@ export const revocationsOf = (
 };
 
 /**
- * Tells the host of one revocation a change kept (`revocationsOf`), trying
+ * Tells the object of one revocation a change kept (`revocationsOf`), trying
  * again after `retryDelaysMs`: whether it took it. One that still can't be
  * reached is logged, and its row left to the clock trigger, which tells it
  * again: a second word changes nothing.
@@ -304,7 +304,7 @@ export const revocationsOf = (
 const toldOne = async (env: Env, row: KeptRevocation): Promise<boolean> => {
   try {
     await withRetries(async () => {
-      await appHost(env, appIdSchema.parse(row.appId)).accessRevoked(
+      await appObject(env, appIdSchema.parse(row.appId)).accessRevoked(
         row.userIds
       );
     });
@@ -319,8 +319,8 @@ const toldOne = async (env: Env, row: KeptRevocation): Promise<boolean> => {
 };
 
 /**
- * Tells the hosts of `rows`, each one App's, `atOnce` at a time, then
- * drops the rows their hosts took in one statement, however many: a page
+ * Tells the objects of `rows`, each one App's, `atOnce` at a time, then
+ * drops the rows their objects took in one statement, however many: a page
  * of an every-App revocation costs one query to drop, not one per App. A
  * row the database won't drop is left to the clock trigger, which tells
  * it again.
@@ -333,7 +333,7 @@ const tellEach = async (
   const taken: string[] = [];
   for (let at = 0; at < rows.length; at += atOnce) {
     const told = rows.slice(at, at + atOnce);
-    // oxlint-disable-next-line no-await-in-loop -- a few hosts at a time
+    // oxlint-disable-next-line no-await-in-loop -- a few objects at a time
     const took = await Promise.all(
       told.map(async (row) => ((await toldOne(env, row)) ? [row.id] : []))
     );
@@ -371,7 +371,7 @@ const expansionFailed = async (env: Env, id: string): Promise<void> => {
 
 /**
  * Expands the every-App revocations `everyApp`, in order, a page after the
- * other, telling each page's hosts as it is written, within
+ * other, telling each page's objects as it is written, within
  * `expansionBudget`: what is left is the clock's. Answers how many failed to
  * expand.
  */
@@ -411,7 +411,7 @@ const expandWithin = async (
 };
 
 /**
- * Tells the hosts of the revocations a change kept in its batch
+ * Tells the objects of the revocations a change kept in its batch
  * (`revocationsOf`), a few at a time, from the rows themselves; an
  * every-App revocation is expanded and told within `expansionBudget`,
  * which reads the Apps. Never throws: the change has committed, and
@@ -438,7 +438,7 @@ const retriedAtOnce = 100;
 
 /**
  * How long a kept revocation is told for: a day, counted from when it was
- * kept, however often it was tried. One whose host is away longer
+ * kept, however often it was tried. One whose object is away longer
  * is logged and dropped; the pages then fall back on the check before
  * each push.
  */
@@ -451,7 +451,9 @@ const retryOne = async (
 ): Promise<boolean> => {
   const db = drizzle(env.DB);
   try {
-    await appHost(env, appIdSchema.parse(row.appId)).accessRevoked(row.userIds);
+    await appObject(env, appIdSchema.parse(row.appId)).accessRevoked(
+      row.userIds
+    );
   } catch (error) {
     log.warn("app.access_revocation_retry_failed", {
       appId: row.appId ?? undefined,
@@ -518,7 +520,7 @@ const expandedRowsAtOnce = 5;
 /**
  * Expands the every-App revocations still kept within `expansionBudget`,
  * least failed first and oldest first among them, so one that keeps failing
- * never holds the others back, telling the hosts of the rows written: what
+ * never holds the others back, telling the objects of the rows written: what
  * isn't told now is kept, and told by a later run. Answers how many failed to
  * expand.
  */
@@ -533,11 +535,11 @@ const expandKept = async (env: Env): Promise<number> => {
 };
 
 /**
- * Tells the hosts of the revocations still kept: those a change kept that
- * weren't told yet (`revocationsOf`), and those a host couldn't be told of
+ * Tells the objects of the revocations still kept: those a change kept that
+ * weren't told yet (`revocationsOf`), and those an object couldn't be told of
  * (`keepForLater`), least tried first, once those a day old are dropped; and
  * a page more of each every-App revocation (`expandKept`). The clock runs it
- * every minute. Answers how many failed: hosts that couldn't be told, and
+ * every minute. Answers how many failed: objects that couldn't be told, and
  * every-App revocations that couldn't be expanded.
  */
 export const retryAccessRevocations = async (env: Env): Promise<number> => {
@@ -547,12 +549,12 @@ export const retryAccessRevocations = async (env: Env): Promise<number> => {
     .select()
     .from(accessRevocations)
     .where(isNotNull(accessRevocations.appId))
-    // The least tried first: one whose host stays away moves behind
+    // The least tried first: one whose object stays away moves behind
     // those not tried yet, so it never holds them back.
     .orderBy(asc(accessRevocations.attempts), asc(accessRevocations.createdAt))
     .limit(retriedAtOnce);
   for (let at = 0; at < kept.length; at += toldAtOnce) {
-    // oxlint-disable-next-line no-await-in-loop -- a few hosts at a time
+    // oxlint-disable-next-line no-await-in-loop -- a few objects at a time
     const told = await Promise.all(
       kept
         .slice(at, at + toldAtOnce)

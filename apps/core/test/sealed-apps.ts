@@ -13,9 +13,9 @@ import {
   sealGraceMs,
   sweepReleases,
 } from "../src/apps/versions/release-retention.ts";
-import { sealRelease } from "../src/apps/versions/releases.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
 import { artifactKey as keyOf } from "../src/apps/versions/sealed-artifacts.ts";
+import { sealRelease } from "../src/apps/versions/sealing.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { appStoreFor } from "../src/data-stores/data-stores.ts";
 import type { TestSource } from "./app-definitions.ts";

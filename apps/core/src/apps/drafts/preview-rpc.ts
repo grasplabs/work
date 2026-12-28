@@ -35,7 +35,7 @@ import {
   editableApp,
   isPublished,
 } from "../apps.ts";
-import { openFrame } from "../pages/hosts.ts";
+import { openFrame } from "../pages/address-route.ts";
 import { pictureOf } from "../pictures.ts";
 import { withPackagesKept } from "../versions/inspection.ts";
 import { appDraftedAt } from "./drafted.ts";
@@ -90,8 +90,9 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
   /**
    * Where `by`'s frame of App `app`'s draft opens the build staged as
    * `artifact` (its frame's, `previewFrame`), taking the draft's updates
-   * and calling the draft as it is then, or neither (apps/pages/hosts.ts
-   * `openFrame`): the draft's own address, or its card picture's (`kind`).
+   * and calling the draft as it is then, or neither
+   * (apps/pages/address-route.ts `openFrame`): the draft's own address, or
+   * its card picture's (`kind`).
    */
   async #frameOpen(
     by: Identity,

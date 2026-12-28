@@ -6,14 +6,14 @@
 /**
  * Where a frame's document, handed its key by Grasp's page, enters its
  * App's address: core sets the frame's cookie there (core's
- * apps/pages/hosts.ts).
+ * apps/pages/address-route.ts).
  */
 export const pageEnterPath = "/_grasp/enter";
 
 /**
  * Where a frame's document, once it forgot what the address kept for
  * someone else, finishes entering its App's address: core sets the
- * frame's cookie only there (core's apps/pages/hosts.ts).
+ * frame's cookie only there (core's apps/pages/address-route.ts).
  */
 export const pageEnteredPath = "/_grasp/entered";
 
@@ -107,7 +107,7 @@ export const pageFramePong = "grasp:page-pong";
 /**
  * What a frame's document tells the page, `{ type, load }`, when its App's
  * address didn't let it in with the key the page handed it (core's
- * apps/pages/hosts.ts): a key past its minute, as in a tab long in the
+ * apps/pages/address-route.ts): a key past its minute, as in a tab long in the
  * background, a person who may no longer open the App, or a failure. The
  * page stops the frame at once, and the person may try again.
  */
@@ -116,6 +116,6 @@ export const pageFrameNotEntered = "grasp:page-not-entered";
 /**
  * What an App's address's page that forgets tells the page, once it
  * forgot what the address kept, or held nothing to forget (core's
- * apps/pages/hosts.ts).
+ * apps/pages/address-route.ts).
  */
 export const pageFrameForgotten = "grasp:app-forgotten";

@@ -177,10 +177,10 @@ export interface Invocation {
    */
   readonly people?: PeopleAccess;
   /**
-   * Set only by a test's own transaction (`t.run`, apps/versions/tests.ts), on
-   * a test's fixture store: what it reads and writes isn't held to the
-   * App's access modes or row rules. The store takes it on no other store
-   * (data-stores/data-store.ts).
+   * Set only by a test's own transaction (`t.run`,
+   * apps/versions/test-host.ts), on a test's fixture store: what it reads and
+   * writes isn't held to the App's access modes or row rules. The store takes
+   * it on no other store (data-stores/data-store.ts).
    */
   readonly unrestricted?: true;
 }

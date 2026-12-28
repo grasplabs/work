@@ -41,9 +41,9 @@ import {
   signedInWithRole,
 } from "./sign-in.ts";
 
-// Every App's frame at the App's own address (apps/pages/hosts.ts), from its
-// threat model. Who may open it is decided where the page opens it, over
-// its connection, as before; what is new is the address, apart from
+// Every App's frame at the App's own address (apps/pages/address-route.ts),
+// from its threat model. Who may open it is decided where the page opens it,
+// over its connection, as before; what is new is the address, apart from
 // Grasp's and every other App's, and how the frame proves there who it is
 // for: a one-time code core hands the page, turned into the frame's own
 // cookie. The ways it can fail:

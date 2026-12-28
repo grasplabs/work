@@ -23,7 +23,7 @@ import { ErrorLog } from "./error-log.ts";
 import type { ReportedProblem } from "./error-log.ts";
 import { acceptAppFollower, tellAppFollowers } from "./followers.ts";
 
-// An App's host object: one per App, which every connection of every
+// An App's own object: one per App, which every connection of every
 // person to the App ends at, so what it counts can't be skipped by opening
 // another. It keeps the App's error log and its rate buckets, tells the
 // connections of open pages of its runs and revocations over sockets that
@@ -54,7 +54,7 @@ const finalStoreErasureKey = (store: StoreId): string =>
   `final-store-erasure:${store}`;
 
 /**
- * One App's host object (see above): core reaches it through `appHost`;
+ * One App's own object (see above): core reaches it through `appObject`;
  * no App code does.
  */
 export class App extends CoreObject {

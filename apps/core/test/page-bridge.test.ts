@@ -26,7 +26,7 @@ import {
 } from "../src/apps/pages/frame/staging.ts";
 import { PagesRpc } from "../src/apps/pages/rpc.ts";
 import { versionPages } from "../src/apps/versions/builds.ts";
-import { appHost } from "../src/platform/durable-objects.ts";
+import { appObject } from "../src/platform/durable-objects.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -198,7 +198,7 @@ const inAppStorage = async <T>(
   run: (storage: DurableObjectStorage) => Promise<T>
 ): Promise<T> =>
   await runInDurableObject(
-    appHost(env, appIdSchema.parse(app)),
+    appObject(env, appIdSchema.parse(app)),
     async (_host, state) => await run(state.storage)
   );
 
@@ -862,7 +862,7 @@ export const Route = createFileRoute("/")({ component: Notes });
         break;
       }
     }
-    await appHost(env, appIdSchema.parse(app)).versionChanged();
+    await appObject(env, appIdSchema.parse(app)).versionChanged();
     await expect(followed.next()).resolves.toStrictEqual({
       type: "current",
       version: 1,

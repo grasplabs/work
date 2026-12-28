@@ -19,7 +19,7 @@ import {
   callAppFunction,
   callPageFunction,
 } from "../src/apps/functions/functions.ts";
-import { sealRelease } from "../src/apps/versions/releases.ts";
+import { sealRelease } from "../src/apps/versions/sealing.ts";
 import { teamsOf } from "../src/auth/identity.ts";
 import { approveBinding } from "../src/bindings/approvals.ts";
 import {
@@ -143,7 +143,7 @@ export const sealedAppOf = async (
     /**
      * Whether it has a store. Without, it is as production makes an App
      * with no tables: created and sealed, and never given a store
-     * (apps/versions/releases.ts binds none to a release without tables).
+     * (apps/versions/sealing.ts binds none to a release without tables).
      */
     store?: boolean;
   } = {}
