@@ -9,7 +9,8 @@ import {
   brainSourceErrors,
   brainUploadErrors,
 } from "@grasp-os/shared/brain-sources";
-import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { directoryErrors } from "@grasp-os/shared/directory";
 import { placeErrors } from "@grasp-os/shared/document-places";
 import {

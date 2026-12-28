@@ -1,20 +1,20 @@
 import { heldPool } from "@grasp-os/shared/rpc-accounting";
 
-import { sessionMaxRuns } from "../../src/call-limits.ts";
-import { sandboxDeadlineHeader } from "../../src/sandbox-headers.ts";
-import type { NestedCall, NestedRun } from "../../src/sandbox-session.ts";
+import { sessionMaxRuns } from "../../src/sandbox/call-limits.ts";
+import { sandboxDeadlineHeader } from "../../src/sandbox/headers.ts";
+import {
+  refsOf,
+  SandboxUnavailableError,
+  storedOnHost,
+} from "../../src/sandbox/host-client.ts";
+import type { NestedCall, NestedRun } from "../../src/sandbox/session.ts";
 import {
   capability,
   functionCapability,
   passedCapability,
   runInSession,
   sandboxVerdictOf,
-} from "../../src/sandbox-session.ts";
-import {
-  refsOf,
-  SandboxUnavailableError,
-  storedOnHost,
-} from "../../src/sandboxed.ts";
+} from "../../src/sandbox/session.ts";
 import { AttemptHost } from "../../src/workflows/attempt-host.ts";
 import type { AttemptCalls } from "../../src/workflows/attempt-host.ts";
 import { isCpuLimitKill } from "../../src/workflows/host.ts";

@@ -40,7 +40,7 @@ import { msg, ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { shownModelName } from "../chat/model-names.ts";
+import { shownModelName } from "../chat/composer/model-names.ts";
 import { notLoadedText } from "../core/load-from-core.tsx";
 import type { Loaded } from "../core/load-from-core.tsx";
 import { formatDollars, formatShare } from "../format.ts";

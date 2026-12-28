@@ -9,8 +9,8 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { permissionsOpenTo } from "../src/permissions-open.ts";
-import { grantPermission } from "../src/permissions.ts";
+import { permissionsOpenTo } from "../src/permissions/open.ts";
+import { grantPermission } from "../src/permissions/permissions.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
 import { allEvents } from "./audit-events.ts";
 import { shareTestConnection } from "./brain-audiences.ts";
@@ -22,8 +22,8 @@ import { connectDb } from "./test-env.ts";
 import { publishAs } from "./workflow-publishing.ts";
 
 // An independent workflow's triggers over the session's `/rpc`
-// (`workflowResources.triggers`), from trigger-resources.ts's threat model:
-// a trigger starts runs on its own, acting for its creator, so only a
+// (`workflowResources.triggers`), from workflows/trigger-resources.ts's threat
+// model: a trigger starts runs on its own, acting for its creator, so only a
 // builder of the workflow creates one; nobody but who manages it sees,
 // disables or deletes it; only its owner, still a builder, enables it
 // again; and it starts the workflow's live version, so another builder

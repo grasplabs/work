@@ -5,11 +5,11 @@ import type { AppOverview } from "@grasp-os/shared/apps";
 import { defaultBackdrop } from "@grasp-os/shared/backdrop";
 import type { BackdropKind } from "@grasp-os/shared/backdrop";
 import type {
-  ChatFile,
   ChatListUpdate,
   ChatQuestion,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
+import type { ChatFile } from "@grasp-os/shared/chat-files";
 import type { ModelEfforts } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ChatSkill } from "@grasp-os/shared/skills";
@@ -50,7 +50,7 @@ import { activeChat, forgetActiveChats } from "./active-chat.ts";
 import { preloadThread } from "./chat-body.tsx";
 import { ChatPage } from "./chat-page.tsx";
 import { startOf } from "./chat-starts.ts";
-import { draftFor } from "./drafts.ts";
+import { draftFor } from "./composer/drafts.ts";
 import { GlobalChatProvider } from "./global-chat.tsx";
 import { typeInPrompt } from "./test-typing.ts";
 
@@ -64,7 +64,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 await Promise.all([
   preloadThread(),
   startRoute.options.component?.preload?.(),
-  import("./skill-preview-dialog.tsx"),
+  import("./composer/skill-preview-dialog.tsx"),
   import("../brain/new-skill-dialog.tsx"),
 ]);
 

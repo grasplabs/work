@@ -1,8 +1,6 @@
-import { brainPagePartSchema } from "@grasp-os/shared/connect";
-import type {
-  BrainPagePart,
-  OutboxedConnectorEvent,
-} from "@grasp-os/shared/connect";
+import { brainPagePartSchema } from "@grasp-os/shared/brain-sync";
+import type { BrainPagePart } from "@grasp-os/shared/brain-sync";
+import type { OutboxedConnectorEvent } from "@grasp-os/shared/connector-events";
 import { syncItemSchema } from "@grasp-os/shared/sync";
 import { connectorEventSchema } from "@grasp-os/shared/workflows";
 import { z } from "zod";

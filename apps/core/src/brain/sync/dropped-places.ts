@@ -31,7 +31,7 @@ import type { Database, Reads, Source, Writes } from "./rows.ts";
 /**
  * Hides at once every place of the shared connection `connectionId`'s
  * sync `feed` that `picks` no longer names, once connect saved the
- * admin's picks (sync-picks.ts), before their save answers (GRA-1719), or
+ * admin's picks (brain/sync-picks.ts), before their save answers (GRA-1719), or
  * of a person's own connection's sync of `listed` places that connect's
  * last whole listing of them no longer names (`syncAtConnect`), in
  * one batch: from the next read on nobody is in an
@@ -91,12 +91,13 @@ export const hideUnpickedPlaces = async (
 
 /**
  * Drops every place of each shared connection whose records an admin's
- * "Erase what the Brain kept" is erasing (shared-reads.ts, GRA-2066), as
- * an un-pick of all of them does: the clock then erases
+ * "Erase what the Brain kept" is erasing (connections/captures/shared-reads.ts,
+ * GRA-2066), as an un-pick of all of them does: the clock then erases
  * what they copied (`completeDroppedPlaces`), each copy counted in that
- * erasure, which ends only once none is left (shared-reads.ts `ended`).
- * The places stay picked, so once an admin chooses an audience again,
- * connect lists them again from the start.
+ * erasure, which ends only once none is left
+ * (connections/captures/shared-reads.ts `ended`). The places stay picked, so
+ * once an admin chooses an audience again, connect lists them again from the
+ * start.
  */
 export const dropErasedPlaces = async (
   db: Database,

@@ -150,8 +150,14 @@ import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
+import { ObjectOutbox } from "../audit/object-outbox.ts";
+import {
+  emailHashOf,
+  erasedEmailsAmong,
+  isErasedEmail,
+  normalizedEmail,
+} from "../auth/erased-people.ts";
 import { handOverProducers } from "../brain/handover-notes.ts";
-import { organizationName } from "../company-name.ts";
 import { personErasures } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { migrateOnWake } from "../db/migrate.ts";
@@ -189,23 +195,17 @@ import {
   teams,
   works,
 } from "../db/onboarding/schema.ts";
-import { CoreObject, withOwnObject } from "../durable-objects.ts";
-import {
-  emailHashOf,
-  erasedEmailsAmong,
-  isErasedEmail,
-  normalizedEmail,
-} from "../erased-people.ts";
+import { forgetStored } from "../models/voice/speech-cache.ts";
+import { organizationName } from "../organization/company-name.ts";
+import { CoreObject, withOwnObject } from "../platform/durable-objects.ts";
 import {
   dropMailAbout,
   mailAbout,
   queueAgain,
   queueMail,
-} from "../mail-outbox.ts";
-import type { MailState } from "../mail-outbox.ts";
-import { mailDomain, mailSends } from "../mail.ts";
-import { ObjectOutbox } from "../object-outbox.ts";
-import { forgetStored } from "../speech-cache.ts";
+} from "../platform/mail-outbox.ts";
+import type { MailState } from "../platform/mail-outbox.ts";
+import { mailDomain, mailSends } from "../platform/mail.ts";
 import {
   checkedOwnCounts,
   intakeIds,
@@ -310,13 +310,13 @@ import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 //   link, by staff, with a new start or by taking someone off the roster,
 //   takes out at once what they said, where it stood, every drawing it
 //   was in (drawn again from who is left, or emptied), every claim and
-//   drawing of the new Brain that no longer stands without it (out of use
+//   drawing of the Brain that no longer stands without it (out of use
 //   before the change commits, `#recountStanding`), and Stephen's lines
 //   kept from it (shared/interview-speech.ts). A drawing or an intake under way when
 //   it goes is thrown away, or what it noted forgotten, as it ends.
 // - A mail going twice, or a link to someone gone from the list: mail goes
-//   through the outbox (mail-outbox.ts), once by its key, the link filled
-//   in only as the mail is sent. Each link goes by email on its day, and
+//   through the outbox (platform/mail-outbox.ts), once by its key, the link
+//   filled in only as the mail is sent. Each link goes by email on its day, and
 //   one reminder after `remindAfterWorkingDays`; the admin's update twice
 //   a week holds the admin's own numbers, never a name (mail-text.ts).
 // - A removed document's reading living on (GRA-970): removing a shared
@@ -346,7 +346,7 @@ const queuedKey = "forget_lines_queued";
 
 /**
  * How often the kickoff changed (a save or an answer), store-wide: the
- * key the new Brain is given with its text at each hand-over
+ * key the Brain is given with its text at each hand-over
  * (`kickoffToHand`). A version is that text as it stood when the
  * hand-over ran: changes that land between two hand-overs are one
  * version, the later text holding all of them, so nothing anyone could
@@ -381,8 +381,9 @@ export interface OnboardingHooks {
 /**
  * The teams of the list the admin last confirmed (GRA-2055), by id and
  * name, with a version one more at each confirm: what core makes in
- * Settings › Members when it doesn't have them yet (staff-list-teams.ts
- * `syncTeams`), never an older version after a newer.
+ * Settings › Members when it doesn't have them yet
+ * (organization/staff-list-teams.ts `syncTeams`), never an older version after
+ * a newer.
  */
 const confirmedTeamsKey = "confirmed_teams";
 
@@ -416,7 +417,7 @@ const rosterConfirmedSchema = z.object({
 });
 
 /**
- * What the new Brain was last given of the company's teams: under which of
+ * What the Brain was last given of the company's teams: under which of
  * its ids (`rosterBrainId`), the key of that change (a count that only
  * grows, so a text back to an earlier one is a new version), and the text.
  * Gone once the admin erased it (`eraseTeamsFromBrain`), so the next
@@ -448,7 +449,7 @@ const rosterErasurePrefix = "roster_erasure_owed:";
 
 /**
  * What starts the key of each kickoff the admin deleted whose source the
- * new Brain still holds (`deleteKickoff`), the rest being its id there:
+ * Brain still holds (`deleteKickoff`), the rest being its id there:
  * set with the delete in one transaction, gone once core's erasure of it
  * returned (`kickoffErased`). One a deleted kickoff, so a second delete
  * before the first's erasure leaves both owed.
@@ -503,7 +504,7 @@ export type LinkAnswer<T> =
   | { ok: false; code: LinkRefusal };
 
 /**
- * What core settles with the new Brain after a request on someone's link
+ * What core settles with the Brain after a request on someone's link
  * (interview-rpc.ts, onboarding/brain-bridge.ts): whose link it is, and the teams
  * whose claims they backed before it. Only for whoever holds the link, so
  * anyone else's request does nothing more on a real link than on one that
@@ -514,7 +515,7 @@ export interface LinkWork {
   backed: string[];
 }
 
-/** A request on a link that may change what the new Brain holds. */
+/** A request on a link that may change what the Brain holds. */
 export type LinkActed<T> = LinkAnswer<T> & { work?: LinkWork };
 
 const refused = (code: LinkRefusal) => ({ ok: false, code }) as const;
@@ -866,7 +867,7 @@ export interface StandingClaim {
 }
 
 /**
- * An erasure the onboarding still owes the new Brain (`owedErasures`), for
+ * An erasure the onboarding still owes the Brain (`owedErasures`), for
  * core to do with `eraseSource` (onboarding/brain-bridge.ts): a source it
  * gave that no longer stands.
  */
@@ -881,7 +882,7 @@ export type OwedErasure =
   | { kind: "opinion"; source: string };
 
 /**
- * When what the new Brain holds of someone's interview is to be decided
+ * When what the Brain holds of someone's interview is to be decided
  * again, as SQL over their link `l` (`links.brain_mark`): their account,
  * their link's version (every save, delete and new start moves it), their
  * withdrawal and their approvals. It says only when to
@@ -1559,7 +1560,7 @@ export class Onboarding extends CoreObject {
     ).length;
   }
 
-  /** Whether the kickoff is kept, or deleted with its source in the new Brain still being erased (`kickoffErasuresOwed`). */
+  /** Whether the kickoff is kept, or deleted with its source in the Brain still being erased (`kickoffErasuresOwed`). */
   #kickoffState(): OnboardingView["kickoff"] {
     const [row] = this.#db.select({ id: kickoff.id }).from(kickoff).all();
     if (row !== undefined) {
@@ -2441,7 +2442,7 @@ export class Onboarding extends CoreObject {
         this.#letGoElsewhere(id, caller.account, roster, true);
         this.#db
           .update(links)
-          .set({ account: caller.account })
+          .set({ userId: caller.account })
           .where(eq(links.person, id))
           .run();
         return true;
@@ -2455,7 +2456,7 @@ export class Onboarding extends CoreObject {
    * their account holds, or, before any account holds it, the one sent to
    * the address the company's sign-in verified for them (`#heldAt`). The
    * first such opening makes the interview that account's, for good
-   * (`links.account`, GRA-1790): from then on that account alone opens it,
+   * (`links.userId`, GRA-1790): from then on that account alone opens it,
    * whatever the list says. Anyone else is told they have no interview.
    */
   openInterview(
@@ -2520,7 +2521,7 @@ export class Onboarding extends CoreObject {
     caller: LinkCaller,
     now: string
   ): LinkAnswer<never> | null {
-    if (link.account !== null && link.openedAt !== null) {
+    if (link.userId !== null && link.openedAt !== null) {
       return null;
     }
     if (!this.#letGoElsewhere(person.id, caller.account, roster, false)) {
@@ -2533,8 +2534,8 @@ export class Onboarding extends CoreObject {
       .update(links)
       .set({
         openedAt: link.openedAt ?? now,
-        account: caller.account,
-        sentTo: link.sentTo ?? foldedAddress(caller.address ?? ""),
+        userId: caller.account,
+        sentToEmail: link.sentToEmail ?? foldedAddress(caller.address ?? ""),
       })
       .where(eq(links.person, person.id))
       .run();
@@ -2564,7 +2565,7 @@ export class Onboarding extends CoreObject {
     const elsewhere = this.#db
       .select({ person: links.person })
       .from(links)
-      .where(and(eq(links.account, account), ne(links.person, person)))
+      .where(and(eq(links.userId, account), ne(links.person, person)))
       .all();
     if (
       !anyway &&
@@ -2577,7 +2578,7 @@ export class Onboarding extends CoreObject {
     if (elsewhere.length > 0) {
       this.#db
         .update(links)
-        .set({ account: null })
+        .set({ userId: null })
         .where(
           inArray(
             links.person,
@@ -2729,13 +2730,17 @@ export class Onboarding extends CoreObject {
           keeping.person === "completed" &&
           this.#openWithoutMap(person.id, keeping, roster, now);
         const forgetting = this.#keepErased(person.id, erasing, now);
-        return { work, next, forgetting, lost, changed, opened };
+        // A line removed took its review (`#keepErased`), owed again while
+        // anything still counts (`agreedAt`, `#admissionChanged`).
+        const reviewOwed = erasing.lines > 0 && after.length > 0;
+        return { work, next, forgetting, lost, changed, opened, reviewOwed };
       })
     );
     if ("ok" in result) {
       return result;
     }
-    const { work, next, forgetting, lost, changed, opened } = result;
+    const { work, next, forgetting, lost, changed, opened, reviewOwed } =
+      result;
     // The lines it queued go from the cache before it answers, so the
     // voice serves none of what they erased once they see it gone; what
     // the cache doesn't take waits for the alarm. Only its own: after a
@@ -2747,9 +2752,10 @@ export class Onboarding extends CoreObject {
       // now, or from the alarm until it does.
       this.ctx.waitUntil(this.#afterForget([]));
     }
-    // One alarm, as an approval sets it: what they agreed to is drawn, and
-    // a team their save opened gets its links, from it.
-    if (opened || (!lost && changed)) {
+    // One alarm, as an approval sets it: what they agreed to is drawn, a
+    // team their save opened gets its links, and a review a line removed
+    // took is written again, from it.
+    if (opened || reviewOwed || (!lost && changed)) {
       await this.#alarmBy(Date.parse(now) + drawAfterMs);
     }
     return acted(work, answered({ saved: true, version: next }));
@@ -4470,8 +4476,8 @@ export class Onboarding extends CoreObject {
       this.#db
         .update(links)
         .set({
-          account: null,
-          sentTo: null,
+          userId: null,
+          sentToEmail: null,
           deletedAt: null,
           version: link.version + 1,
         })
@@ -4636,7 +4642,7 @@ export class Onboarding extends CoreObject {
         const roster = this.#roster();
         if (out !== undefined && roster !== null && plan !== null) {
           // Queued now, marked as the link it carries: a mail waits a day
-          // at most from when it is queued (mail-outbox.ts).
+          // at most from when it is queued (platform/mail-outbox.ts).
           this.#mail.queuePerson(
             { roster, plan, said, person, sentAt: out.sentAt },
             "link",
@@ -5074,8 +5080,8 @@ export class Onboarding extends CoreObject {
 
   /**
    * Notes that the voice was asked to say, for `who`, the text whose cache
-   * key is `stored` (speech-cache.ts `storedKeyOf`: a hash, never the
-   * words): what erasing anything of theirs takes out of the cache, as
+   * key is `stored` (models/voice/speech-cache.ts `storedKeyOf`: a hash, never
+   * the words): what erasing anything of theirs takes out of the cache, as
    * said, a sentence or a story at a time (GRA-1897). Only for a line
    * that may be said (`sayable`): one past the day's budget is said only
    * from the cache, where a line said before, and noted then, is kept.
@@ -5107,9 +5113,9 @@ export class Onboarding extends CoreObject {
 
   /**
    * Takes everything the voice said for the admin `user` out of the cache,
-   * as erasing them as a person does (person-erasure.ts). Otherwise their
-   * notes are bounded by their voice budget (an hour of new speech a
-   * day) and go with the kickoff's deletion.
+   * as erasing them as a person does (organization/erasure/person-erasure.ts).
+   * Otherwise their notes are bounded by their voice budget (an hour of new
+   * speech a day) and go with the kickoff's deletion.
    */
   async forgetSpokenForAdmin(user: string): Promise<void> {
     const forgetting = this.ctx.storage.transactionSync(() =>
@@ -5197,8 +5203,8 @@ export class Onboarding extends CoreObject {
    * charged given back to `who`'s budget on the day it was held
    * (`transcriptionOpened`). Charged is what it heard in whole seconds,
    * rounded up, as the model gateway charges and audits each socket
-   * (model-voice.ts `chargedSeconds`), and a second at least: every socket
-   * opened may be an upstream session and a model call in the audit log
+   * (models/voice/gateway.ts `chargedSeconds`), and a second at least: every
+   * socket opened may be an upstream session and a model call in the audit log
    * however little it heard, so opening and closing them runs out of the
    * day's budget too, after as many sockets as it has seconds.
    */
@@ -5822,7 +5828,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * The kickoff's id in the new Brain (`kickoff:<id>`, onboarding/
+   * The kickoff's id in the Brain (`kickoff:<id>`, onboarding/
    * brain-bridge.ts): one a kickoff, from how often one was deleted
    * (`purgeMark`), so a kickoff brought in after a delete is a source of
    * its own, never under the key that delete's erasure closed.
@@ -5837,7 +5843,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * The kickoff `id` as the hand-over gives the new Brain now: its text
+   * The kickoff `id` as the hand-over gives the Brain now: its text
    * for every member as it stands (kickoff-company.ts), under the count of
    * changes so far (`kickoffChangesKey`). Changes since the last hand-over
    * are in this one text, one version. Null when `id` is not the kickoff
@@ -5984,7 +5990,7 @@ export class Onboarding extends CoreObject {
   /**
    * The roster as Grasp's staff read it: what each team does as its lead's
    * map drew it, where it did (`mappedDoes`), else as the admin described
-   * it. Staff's alone (admin-snapshot.ts); never a member's, never the
+   * it. Staff's alone (staff/snapshot.ts); never a member's, never the
    * Brain's (GRA-1748).
    */
   rosterAsMapped(): Roster | null {
@@ -6010,20 +6016,20 @@ export class Onboarding extends CoreObject {
     };
   }
 
-  /** The company's teams' id in the new Brain now: `teams-<erases>` (`rosterErasesKey`). */
+  /** The company's teams' id in the Brain now: `teams-<erases>` (`rosterErasesKey`). */
   rosterBrainId(): string {
     const erases = this.ctx.storage.kv.get(rosterErasesKey);
     return `teams-${typeof erases === "number" ? erases : 0}`;
   }
 
-  /** What the new Brain was last given of the company's teams (`rosterHandedKey`); null before any, or since the admin erased it. */
+  /** What the Brain was last given of the company's teams (`rosterHandedKey`); null before any, or since the admin erased it. */
   #rosterHanded(): z.infer<typeof rosterHandedSchema> | null {
     const held = this.ctx.storage.kv.get(rosterHandedKey);
     return held === undefined ? null : rosterHandedSchema.parse(held);
   }
 
   /**
-   * The company's teams as the hand-over gives the new Brain now: as the
+   * The company's teams as the hand-over gives the Brain now: as the
    * admin last confirmed them, under the key of that change, so confirmed
    * changes since the last hand-over are one version. Null for any
    * id but the one they were given under, or once the admin erased them.
@@ -6109,7 +6115,7 @@ export class Onboarding extends CoreObject {
     );
   }
 
-  /** Notes that core erased the company's teams `id` from the new Brain: nothing of them is owed. */
+  /** Notes that core erased the company's teams `id` from the Brain: nothing of them is owed. */
   rosterErased(id: string): void {
     this.ctx.storage.kv.delete(`${rosterErasurePrefix}${id}`);
   }
@@ -6122,14 +6128,14 @@ export class Onboarding extends CoreObject {
     return this.#rosterHanded() === null ? null : "in";
   }
 
-  /** The ids of the deleted kickoffs whose source the new Brain still holds (`kickoffErasurePrefix`). */
+  /** The ids of the deleted kickoffs whose source the Brain still holds (`kickoffErasurePrefix`). */
   kickoffErasuresOwed(): string[] {
     return [...this.ctx.storage.kv.list({ prefix: kickoffErasurePrefix })].map(
       ([key]) => key.slice(kickoffErasurePrefix.length)
     );
   }
 
-  /** Notes that core erased the deleted kickoff `id` from the new Brain: nothing of it is owed. */
+  /** Notes that core erased the deleted kickoff `id` from the Brain: nothing of it is owed. */
   kickoffErased(id: string): void {
     this.ctx.storage.kv.delete(`${kickoffErasurePrefix}${id}`);
   }
@@ -6171,7 +6177,7 @@ export class Onboarding extends CoreObject {
   /**
    * Keeps the kickoff's transcript and its reading, replacing any before
    * them; the sponsor's answers stay, for they answer the company, not one
-   * transcript. What every member reads of it goes to the new Brain at the
+   * transcript. What every member reads of it goes to the Brain at the
    * next hand-over, as a version of the kickoff's source
    * (`#kickoffChanged`). A save whose
    * reading began before the kickoff was deleted (`mark`, `purgeMark` as
@@ -6219,7 +6225,7 @@ export class Onboarding extends CoreObject {
    * its file's name, its reading and the sponsor's answers. Whatever reads
    * it reads nothing of it from then on: the admin's onboarding, Stephen's
    * setup, every interview turn's brief and the Brain page. Its source in
-   * the new Brain is owed an erasure in the same transaction
+   * the Brain is owed an erasure in the same transaction
    * (`kickoffErasuresOwed`), which core does right after and on its clock
    * until done (onboarding/brain-bridge.ts `eraseOwedKickoffs`); the purge
    * mark moves on, so a staff save whose reading began before is refused
@@ -6256,7 +6262,7 @@ export class Onboarding extends CoreObject {
   /**
    * Keeps the sponsor's answer to what the kickoff left open about
    * `field`; an empty one takes it back. An answer about the vision, what
-   * every member reads of the kickoff, goes to the new Brain at the
+   * every member reads of the kickoff, goes to the Brain at the
    * next hand-over (`#kickoffChanged`). False before
    * the kickoff is in, or after its delete: there is nothing to answer.
    */
@@ -6305,7 +6311,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * When the kickoff came in and how much of it is known, for Grasp's
-   * admin (admin-snapshot.ts): null before it is in. No word of it, nor its
+   * admin (staff/snapshot.ts): null before it is in. No word of it, nor its
    * file's name, leaves the store.
    */
   kickoffFacts(): { at: string; known: number } | null {
@@ -6436,7 +6442,7 @@ export class Onboarding extends CoreObject {
    * to be the member the directory made (`to`), at their first sign-in once
    * the gate opened (joining.ts `adoptDirectoryMember`), while their interview
    * was opened under the account their sign-in made before. Its copy in the
-   * new Brain is replaced under `to` (`#decideInterview`: the mark names the
+   * Brain is replaced under `to` (`#decideInterview`: the mark names the
    * account), erased under `from` by core's clock. Nothing when `from` holds
    * none, or `to` holds one already.
    */
@@ -6446,22 +6452,22 @@ export class Onboarding extends CoreObject {
       const [held] = this.#db
         .select({ person: links.person })
         .from(links)
-        .where(eq(links.account, to))
+        .where(eq(links.userId, to))
         .all();
       if (held !== undefined) {
         return;
       }
       this.#db
         .update(links)
-        .set({ account: to })
-        .where(eq(links.account, from))
+        .set({ userId: to })
+        .where(eq(links.userId, from))
         .run();
     });
     this.#decideInterviews();
   }
 
   /**
-   * Whose interview belongs to `account` now (`links.account`, GRA-1790):
+   * Whose interview belongs to `account` now (`links.userId`, GRA-1790):
    * for core's erasure of that account, which finds it so whatever address
    * the list has for them now. Null when none does. What the Brain still
    * holds under the account, from a link it no longer holds, is erased by
@@ -6471,7 +6477,7 @@ export class Onboarding extends CoreObject {
     const [link] = this.#db
       .select({ person: links.person })
       .from(links)
-      .where(eq(links.account, account))
+      .where(eq(links.userId, account))
       .all();
     return link?.person ?? null;
   }
@@ -6539,7 +6545,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * What Grasp's admin reads of the links and interviews (admin-snapshot.ts),
+   * What Grasp's admin reads of the links and interviews (staff/snapshot.ts),
    * by person: each link's times, and each interview as numbers. What was
    * said is read here, inside the store, and only its counts leave it.
    */
@@ -6552,8 +6558,8 @@ export class Onboarding extends CoreObject {
       | "ledTeam"
       | "takenAt"
       | "erasedAt"
-      | "account"
-      | "sentTo"
+      | "userId"
+      | "sentToEmail"
       | "brainMark"
       | "savedByPage"
       | "savedPageSave"
@@ -7995,7 +8001,7 @@ export class Onboarding extends CoreObject {
   /**
    * Notes what a team learned, as it was due at `dueAt` (brain-intake.ts):
    * its claims and the drawings of its work, which the onboarding keeps
-   * and hands the new Brain itself (GRA-1748), and who each rests on, here
+   * and hands the Brain itself (GRA-1748), and who each rests on, here
    * alone. Noting the same again adds nothing. Whether it gave the team:
    * not where something it was made from moved under it, when it notes
    * nothing it made and the team is tried again (`#intakeDue`).
@@ -8215,7 +8221,7 @@ export class Onboarding extends CoreObject {
             .onConflictDoNothing()
             .run();
         }
-        // The team's claims (GRA-1741) and drawings (GRA-1748), for the new
+        // The team's claims (GRA-1741) and drawings (GRA-1748), for the
         // Brain and the Brain page, each standing as read.
         this.#noteClaims(
           teamId,
@@ -8283,8 +8289,8 @@ export class Onboarding extends CoreObject {
     }
     this.#db
       .update(links)
-      .set({ sentTo: address })
-      .where(and(eq(links.person, person), isNull(links.account)))
+      .set({ sentToEmail: address })
+      .where(and(eq(links.person, person), isNull(links.userId)))
       .run();
   }
 
@@ -8304,18 +8310,18 @@ export class Onboarding extends CoreObject {
       (roster?.people ?? []).map(({ id, email: on }) => [id, foldedAddress(on)])
     );
     return this.#db
-      .select({ person: links.person, sentTo: links.sentTo })
+      .select({ person: links.person, sentToEmail: links.sentToEmail })
       .from(links)
       .where(isNull(links.erasedAt))
       .all()
       .some(
-        ({ person, sentTo }) =>
-          listed.has(person) && (sentTo ?? listed.get(person)) === address
+        ({ person, sentToEmail }) =>
+          listed.has(person) && (sentToEmail ?? listed.get(person)) === address
       );
   }
 
   /**
-   * People whose interview the new Brain may hold otherwise than the
+   * People whose interview the Brain may hold otherwise than the
    * store last decided: something it rests on moved (`interviewDueSql`),
    * or they left the list with a source of theirs still standing.
    */
@@ -8345,7 +8351,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * What the new Brain should hold of `person`'s interview now: the facts
+   * What the Brain should hold of `person`'s interview now: the facts
    * they approved, readable by the account it belongs to, and its mark,
    * which names exactly that: the account and each approved fact at its
    * revision (`#admittedKeys`, a hash of what was read back and kept).
@@ -8355,11 +8361,11 @@ export class Onboarding extends CoreObject {
     person: string
   ): { account: string; text: string; mark: string } | null {
     const [link] = this.#db
-      .select({ account: links.account, erasedAt: links.erasedAt })
+      .select({ userId: links.userId, erasedAt: links.erasedAt })
       .from(links)
       .where(eq(links.person, person))
       .all();
-    if (link === undefined || link.account === null || link.erasedAt !== null) {
+    if (link === undefined || link.userId === null || link.erasedAt !== null) {
       return null;
     }
     const text = this.#admitted(person)
@@ -8370,11 +8376,11 @@ export class Onboarding extends CoreObject {
       return null;
     }
     const approved = this.#admittedKeys(person).toSorted().join(",");
-    return { account: link.account, text, mark: `${link.account}|${approved}` };
+    return { account: link.userId, text, mark: `${link.userId}|${approved}` };
   }
 
   /**
-   * Decides, in the caller's transaction, what the new Brain is to hold
+   * Decides, in the caller's transaction, what the Brain is to hold
    * of `person`'s interview, from one read of the store: a source stands
    * for one mark of it (`#interviewWanted`), so one made for another mark
    * is marked to be erased at once, and a new one is noted
@@ -8397,7 +8403,7 @@ export class Onboarding extends CoreObject {
         !row.erase &&
         wanted !== null &&
         row.mark === wanted.mark &&
-        row.account === wanted.account
+        row.userId === wanted.account
     );
     for (const row of rows) {
       if (row !== standing && !row.erase) {
@@ -8414,7 +8420,7 @@ export class Onboarding extends CoreObject {
         .values({
           source: crypto.randomUUID(),
           person,
-          account: wanted.account,
+          userId: wanted.account,
           mark: wanted.mark,
         })
         .run();
@@ -8428,7 +8434,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Notes, in the caller's transaction, that the new Brain is to take the
+   * Notes, in the caller's transaction, that the Brain is to take the
    * team claim `source`: an audit event naming it, which the outbox's
    * drain notes as a hand-over (brain/handover-notes.ts), in the same
    * transaction as the row that says it stands. What it holds is read when
@@ -8439,7 +8445,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Notes `producer`'s source `id` for core's hand-over to the new Brain,
+   * Notes `producer`'s source `id` for core's hand-over to the Brain,
    * in the transaction of the change that moved it: an event in the
    * onboarding's log, and its audit event in the outbox, whose drain
    * notes the hand-over (brain/handover-notes.ts). Names the source by its id
@@ -8471,7 +8477,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Decides, in one transaction, what the new Brain is to hold of every
+   * Decides, in one transaction, what the Brain is to hold of every
    * interview whose decision is due (`#decideInterview`): at most everyone
    * on the list, which `onboardingPeopleMax` bounds. Each new source waits
    * for core to add it (`interviewsToAdd`); each that no longer stands is
@@ -8519,7 +8525,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * The interview sources core is to add to the new Brain now: each the
+   * The interview sources core is to add to the Brain now: each the
    * store decided stands and core hasn't added yet, with the account that
    * reads it and the text it stands for, as they are now; only `person`'s
    * when given (after a request of theirs). Core adds each with
@@ -8536,13 +8542,13 @@ export class Onboarding extends CoreObject {
       const wanted = this.#interviewWanted(row.person);
       return wanted === null ||
         wanted.mark !== row.mark ||
-        wanted.account !== row.account
+        wanted.account !== row.userId
         ? []
-        : [{ source: row.source, account: row.account, text: wanted.text }];
+        : [{ source: row.source, account: row.userId, text: wanted.text }];
     });
   }
 
-  /** Notes that core added the interview `source` to the new Brain: it is not added again. */
+  /** Notes that core added the interview `source` to the Brain: it is not added again. */
   addedToBrain(source: string): void {
     this.ctx.storage.transactionSync(() => {
       this.#db
@@ -8628,8 +8634,8 @@ export class Onboarding extends CoreObject {
    * What each person gave as their own count of each piece of work, by its Brain id: how many a
    * week, and how many minutes one takes them when they said, as the brain's intake checked them
    * (brain-intake.ts `checkedOwnCounts`), never as drawn. For Grasp's admins alone, as a figure
-   * over everyone who gave one (opportunities.ts), never as anyone's. A count someone gave as the
-   * whole team's is not one of these.
+   * over everyone who gave one (opportunities/opportunities.ts), never as
+   * anyone's. A count someone gave as the whole team's is not one of these.
    */
   async ownCountsOfWorkflows(): Promise<Record<string, OwnCount[]>> {
     const rows = this.#db
@@ -8713,7 +8719,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Every erasure the onboarding still owes the new Brain: each source it
+   * Every erasure the onboarding still owes the Brain: each source it
    * noted that no longer stands, until core says it is erased
    * (`erasedFromBrain`). Interviews are decided first. Scoped to what a
    * request erases at once, the rest left to core's clock:
@@ -8771,7 +8777,7 @@ export class Onboarding extends CoreObject {
         .select({
           source: brainInterviews.source,
           person: brainInterviews.person,
-          account: brainInterviews.account,
+          account: brainInterviews.userId,
         })
         .from(brainInterviews)
         .where(eq(brainInterviews.erase, true)),
@@ -8916,7 +8922,7 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * What core settles with the new Brain once `person`'s own request on
+   * What core settles with the Brain once `person`'s own request on
    * their link is done (`LinkWork`), read before it changes anything.
    */
   #linkWork(person: string): LinkWork {
@@ -8970,7 +8976,7 @@ export class Onboarding extends CoreObject {
   /**
    * Notes, in the caller's transaction, that the statements `claims` of
    * `team` are the team's claims now: each new one is to be written to
-   * the new Brain under a change key minted here. Each written before that
+   * the Brain under a change key minted here. Each written before that
    * isn't one of them any more (no longer made, or no longer backed by
    * five) falls: it is out of use in the Brain before this transaction
    * commits (`SourcesFallError`, `#fallenFirst`), as for any change that
@@ -9029,7 +9035,7 @@ export class Onboarding extends CoreObject {
   /**
    * Notes, in the caller's transaction, that `drawings` of `team` are the
    * drawings of its pieces of work now (GRA-1748): each new one is to be
-   * written to the new Brain under a change key minted here, and shown on
+   * written to the Brain under a change key minted here, and shown on
    * the Brain page. Each noted before that isn't one of them any more
    * (drawn anew, no longer drawn, or no longer standing) falls: it is out
    * of use in the Brain before this transaction commits
@@ -9646,7 +9652,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * Whether core erased `person`: it recorded the erasure of the address
-   * their entry has (erased-people.ts), or of the account their link
+   * their entry has (auth/erased-people.ts), or of the account their link
    * belongs to, whatever address the entry has (`#linkedToErased`), or its
    * interview area took the address off and closed their link already
    * (`eraseEntries`), read last, after the wait.
@@ -9669,12 +9675,12 @@ export class Onboarding extends CoreObject {
   async #linkedToErased(persons: readonly string[]): Promise<Set<string>> {
     const wanted = new Set(persons);
     const held = this.#db
-      .select({ person: links.person, account: links.account })
+      .select({ person: links.person, userId: links.userId })
       .from(links)
-      .where(isNotNull(links.account))
+      .where(isNotNull(links.userId))
       .all()
-      .flatMap(({ person, account }) =>
-        account !== null && wanted.has(person) ? [{ person, account }] : []
+      .flatMap(({ person, userId }) =>
+        userId !== null && wanted.has(person) ? [{ person, userId }] : []
       );
     if (held.length === 0) {
       return new Set();
@@ -9685,14 +9691,12 @@ export class Onboarding extends CoreObject {
       .where(
         inList(
           personErasures.userId,
-          held.map(({ account }) => account)
+          held.map(({ userId }) => userId)
         )
       );
     const erased = new Set(rows.map(({ userId }) => userId));
     return new Set(
-      held.flatMap(({ person, account }) =>
-        erased.has(account) ? [person] : []
-      )
+      held.flatMap(({ person, userId }) => (erased.has(userId) ? [person] : []))
     );
   }
 
@@ -9725,7 +9729,7 @@ export class Onboarding extends CoreObject {
     const teamNames = new Map(roster.teams.map(({ id, name }) => [id, name]));
     // Someone erased stays on the list, the company's entry (D5), but is
     // never named again: found by the address that was theirs, as their
-    // erasure keeps it (erased-people.ts), until an admin releases it, and
+    // erasure keeps it (auth/erased-people.ts), until an admin releases it, and
     // by the account their link belongs to, whatever address the entry has
     // (`#linkedToErased`); and, once their erasure took the address off
     // their entry, by its link, closed for good (`eraseEntries`). Core's
@@ -10370,8 +10374,8 @@ export class Onboarding extends CoreObject {
     if (caller.account === "") {
       return null;
     }
-    if (link.account !== null) {
-      return link.account === caller.account ? (link.sentTo ?? "") : null;
+    if (link.userId !== null) {
+      return link.userId === caller.account ? (link.sentToEmail ?? "") : null;
     }
     return open ? this.#heldByAddress(link, listed, caller) : null;
   }
@@ -10389,7 +10393,7 @@ export class Onboarding extends CoreObject {
     caller: { account: string; address?: string }
   ): string | null {
     const address = foldedAddress(caller.address ?? "");
-    const to = link.sentTo ?? foldedAddress(listed);
+    const to = link.sentToEmail ?? foldedAddress(listed);
     if (to === "" || address !== to) {
       return null;
     }
@@ -10399,7 +10403,7 @@ export class Onboarding extends CoreObject {
       .where(
         and(
           ne(links.person, link.person),
-          or(eq(links.sentTo, address), eq(links.account, caller.account))
+          or(eq(links.sentToEmail, address), eq(links.userId, caller.account))
         )
       )
       .all();
@@ -10427,7 +10431,7 @@ export class Onboarding extends CoreObject {
     const held = this.#db
       .select({ person: links.person })
       .from(links)
-      .where(eq(links.account, caller.account))
+      .where(eq(links.userId, caller.account))
       .all()
       .find(({ person }) => listed.has(person))?.person;
     const address = foldedAddress(caller.address ?? "");
@@ -10436,10 +10440,10 @@ export class Onboarding extends CoreObject {
     }
     const addressed = new Map(
       this.#db
-        .select({ person: links.person, sentTo: links.sentTo })
+        .select({ person: links.person, sentToEmail: links.sentToEmail })
         .from(links)
         .all()
-        .map(({ person, sentTo }) => [person, sentTo])
+        .map(({ person, sentToEmail }) => [person, sentToEmail])
     );
     return roster.people.find(
       ({ id, email }) => (addressed.get(id) ?? foldedAddress(email)) === address
@@ -11047,7 +11051,7 @@ export class Onboarding extends CoreObject {
    */
   async #afterForget(forgetting: readonly string[]): Promise<void> {
     await this.#armDrawing();
-    // What the new Brain holds of their interview is decided again: an
+    // What the Brain holds of their interview is decided again: an
     // erasure owed, before anything else (`owedErasures`).
     this.#decideInterviews();
     this.#forgetFallen();
@@ -11071,8 +11075,8 @@ export class Onboarding extends CoreObject {
    * Whether any of the voice's lines waits to go from its cache
    * (`linesToForget`), whoever it was said for: a line queued to go names
    * no one. A person's formal erasure is done only once none does
-   * (person-erasure.ts). While one does, the alarm is set for it: one
-   * lost with an object that went mid-erasure is set again.
+   * (organization/erasure/person-erasure.ts). While one does, the alarm is set
+   * for it: one lost with an object that went mid-erasure is set again.
    */
   async linesWaiting(): Promise<boolean> {
     const waiting =
@@ -11089,7 +11093,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * Most stored lines one try takes out of the cache: each is a line's
-   * folder, listed before its objects go (speech-cache.ts).
+   * folder, listed before its objects go (models/voice/speech-cache.ts).
    */
   static readonly #linesPerTry = 100;
 

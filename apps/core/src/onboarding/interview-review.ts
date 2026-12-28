@@ -16,13 +16,13 @@ import type {
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import type { InterviewKind } from "@grasp-os/shared/onboarding";
 
-import { defaultModelOf, modelSettings, models } from "../models.ts";
-import { promptJsonOf } from "../prompt-text.ts";
+import { defaultModelOf, modelSettings, models } from "../models/models.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import { tookOf } from "./took.ts";
 import type { Took } from "./usage.ts";
 
 // How one interview did its job (GRA-2604): once someone agreed to theirs,
-// the store asks the careful model to read the conversation and grade it
+// the store asks the model to read the conversation and grade it
 // (`OnboardingReviews.next`, reviews.ts), and keeps the review. Grasp's
 // staff read only what a company's reviews come to (`reviewTotalsOf`), in
 // the admin. Everyone who talks agreed, under the participation notice
@@ -78,7 +78,7 @@ import type { Took } from "./usage.ts";
 //   and of it only the lines they kept: a line they removed holds nothing
 //   (`removedLine`).
 // - The company's own admin reading the totals: they leave the store only
-//   in the admin's snapshot (admin-snapshot.ts), which only Grasp's signed
+//   in the admin's snapshot (staff/snapshot.ts), which only Grasp's signed
 //   request reads, never `/rpc` or any session.
 // - What was said reaching a log: a failure is logged by its kind of
 //   error alone, never the answer.
@@ -148,7 +148,7 @@ const promptOf = (input: ReviewInput): string =>
   ].join("\n");
 
 /**
- * The review of one interview, from the careful model, as the store keeps
+ * The review of one interview, from the model, as the store keeps
  * it: only what the review's schema names (`interviewReviewSchema`).
  * Throws when no model answers or its answer doesn't fit.
  */

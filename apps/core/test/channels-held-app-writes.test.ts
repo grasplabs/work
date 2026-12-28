@@ -3,17 +3,17 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import type { Release } from "../src/app-releases.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
 import { inTeams } from "../src/channels/inert.ts";
 import { say } from "../src/channels/words.ts";
-import { piTablePrefix } from "../src/chat-entries.ts";
-import { heldOutcomes } from "../src/chat-held-calls.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { heldStartMs } from "../src/held-starts.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { piTablePrefix } from "../src/chat/entries.ts";
+import { heldOutcomes } from "../src/chat/held/calls.ts";
+import { heldStartMs } from "../src/chat/held/starts.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   askIn,
   codeStep,
@@ -65,7 +65,7 @@ import {
 // chat recalled something only its person may read, its write to an App
 // waits for them, on the turn's card of held writes there (channels/
 // held.ts, cards.tsx), and a press decides it through the same path
-// Grasp's own chat does (held-app-calls.ts). Through the real door, as
+// Grasp's own chat does (chat/held/app-calls.ts). Through the real door, as
 // Teams posts a message and a press, with the real Workspace, Brain, App
 // and connect behind it; the model provider is the fake. The ways it can
 // fail come first, from the threat model on the issue: someone else's

@@ -60,7 +60,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // is given goes to it, however busy the machine.
 await Promise.all([
   Route.options.component?.preload?.(),
-  import("../chat/thread.tsx"),
+  import("../chat/thread/thread.tsx"),
 ]);
 
 const workflow = "wf-invoices";

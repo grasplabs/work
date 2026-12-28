@@ -13,7 +13,7 @@
  * the URL as the URL parser writes it.
  */
 
-import type { AddConnector } from "@grasp-os/shared/connect";
+import type { AddConnector } from "@grasp-os/shared/connectors";
 
 /** The manifest fields a connector made from a URL is generated from. */
 export interface McpConnectorFields {

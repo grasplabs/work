@@ -11,12 +11,12 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   eraseOwedKickoffs,
   settleOnboardingBrain,
 } from "../src/onboarding/brain-bridge.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { adminKickoff } from "./admin-kickoff.ts";
 import { allEvents } from "./audit-events.ts";
 import { erasuresFailing } from "./brain-erasures-failing.ts";
@@ -25,7 +25,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
-// The kickoff in the new Brain (GRA-1748): what every member reads of it,
+// The kickoff in the Brain (GRA-1748): what every member reads of it,
 // the vision and the teams it named, as one source readable by everyone,
 // a new version at each hand-over, holding every save and answer since the
 // last; the admin's delete erases it,
@@ -167,7 +167,7 @@ const kickoffState = async (
   return view.kickoff;
 };
 
-describe("the kickoff in the new Brain", { timeout: 120_000 }, () => {
+describe("the kickoff in the Brain", { timeout: 120_000 }, () => {
   it("gives every member its vision and teams as one source, a new version at each change, never the transcript or what the company does", async () => {
     const member = await signedInApi(idp, "user");
     const words = markers();

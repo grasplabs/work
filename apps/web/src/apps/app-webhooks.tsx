@@ -70,7 +70,7 @@ import { decidesRequests } from "../decisions/decides-requests.ts";
 import { formatList } from "../format.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
 
-// An App's webhooks (core's app-webhooks.ts): https addresses its
+// An App's webhooks (core's apps/webhooks.ts): https addresses its
 // builders give it, which Grasp sends its events to, signed with each
 // one's secret. The secret is shown once, as the webhook is added. Until an
 // admin approves an address, what goes there is IDs and the event only;

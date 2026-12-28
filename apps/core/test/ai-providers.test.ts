@@ -6,8 +6,8 @@
  * fetch (test/ai-providers-fake.ts); core, connect, the usage record and
  * the audit log are real.
  *
- * The ways it can fail come first (threat model in src/ai-providers.ts,
- * src/model-transport-connect.ts and connect's
+ * The ways it can fail come first (threat model in src/models/ai-providers.ts,
+ * src/models/transport-connect.ts and connect's
  * src/credentials/ai-provider-keys.ts and src/ai/model-transport.ts): a key
  * that lands in core's database, its logs, the audit log or an answer; a key
  * sent to any host but its provider's, or in more than one header; a custom
@@ -54,25 +54,25 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { analysisPurpose } from "../src/chat/assistant/turn-recall.ts";
+import { modelUsage, graspAiRequests } from "../src/db/core/schema.ts";
 import {
   graspAiModelsOf,
   graspAiOf,
   graspModelStanding,
   smallModelOf,
   usableModels,
-} from "../src/ai-model-choice.ts";
-import { modelUsage, graspAiRequests } from "../src/db/core/schema.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { parseModelRef, pricedModelOf } from "../src/model-catalog.ts";
-import { quoteModel } from "../src/model-meter.ts";
-import { nanosPerDollar } from "../src/model-prices.ts";
-import { graspAiMonth, monthSpend, spendMonth } from "../src/model-spend.ts";
-import { modelFailureOf, models, modelSettings } from "../src/models.ts";
-import type { ModelCall } from "../src/models.ts";
+} from "../src/models/ai-model-choice.ts";
+import { parseModelRef, pricedModelOf } from "../src/models/catalog.ts";
+import { quoteModel } from "../src/models/meter.ts";
+import { modelFailureOf, models, modelSettings } from "../src/models/models.ts";
+import type { ModelCall } from "../src/models/models.ts";
+import { nanosPerDollar } from "../src/models/prices.ts";
+import { graspAiMonth, monthSpend, spendMonth } from "../src/models/spend.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { analysisPurpose } from "../src/turn-recall.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   adminCommands,
   adminSnapshot,
@@ -127,7 +127,10 @@ const idp = mockIdp();
 /** Grasp's staff member the admin's commands come from, as the audit log records them. */
 const staffActor = { type: "staff", userId: commandStaff, via: "console" };
 
-/** The organization's AI as Grasp's admin reads it (core's ai-status-report.ts). */
+/**
+ * The organization's AI as Grasp's admin reads it (core's
+ * staff/ai-status-report.ts).
+ */
 const aiStatusReport = async () => {
   const body = JSON.stringify({ sentAt: new Date().toISOString() });
   const response = await routed(aiStatusReportPath, {
@@ -3707,7 +3710,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
     });
 
     // Grasp's AI as Grasp's staff set it from Grasp's admin: the model it
-    // runs on and its monthly limit, one command each (grasp-ai.ts). The
+    // runs on and its monthly limit, one command each (models/grasp-ai.ts). The
     // ways it can go wrong, tried first:
     //
     // - Someone but Grasp's admin setting them: a command not signed with

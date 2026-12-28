@@ -1,5 +1,5 @@
 import type { ViewedApp } from "@grasp-os/shared/apps";
-import type { CatalogTool } from "@grasp-os/shared/connect";
+import type { CatalogTool } from "@grasp-os/shared/connector-catalog";
 import {
   bindingNameSchema,
   permissionMaxActions,

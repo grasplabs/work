@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
@@ -125,7 +123,11 @@ const opened = async (
   const integrations = integrationsOf(
     [
       entry("microsoft", "Microsoft 365"),
-      entry("google", "Google Workspace"),
+      // Known also by the products it reaches, as connect sends them.
+      {
+        ...entry("google", "Google Workspace"),
+        products: ["Gmail", "Google Calendar", "Google Drive"],
+      },
       // Only an admin connects it, for everyone.
       { ...entry("acme-crm", "Acme CRM", "connector"), sharedOnly: true },
       entry("ledger", "Ledger", "connector"),
@@ -292,6 +294,8 @@ describe("the Connectors overview", () => {
       suites: ["microsoft"],
       tools: [
         { name: "Ledger", teamIds: ["t-finance", "t-ops"] },
+        // A product a suite reaches names the suite.
+        { name: "Gmail", teamIds: ["t-ops"] },
         { name: "Spreadsheets", teamIds: ["t-finance"] },
       ],
       teams: [
@@ -317,6 +321,7 @@ describe("the Connectors overview", () => {
     expect(rowsOf(host, "Recommended").map((row) => heard(row))).toStrictEqual([
       "Microsoft 365You work in Microsoft 365",
       "LedgerIn Finance and Operations documents",
+      "Google WorkspaceIn Operations documents",
       "Acme CRMAsked for by 2 people",
     ]);
     expect(host.textContent).toContain(

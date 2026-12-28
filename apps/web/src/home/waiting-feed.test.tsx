@@ -1,4 +1,4 @@
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";

@@ -3,8 +3,9 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { runsWithReadableSources } from "../app-provenance.ts";
-import { appRoleSql } from "../app-roles-sql.ts";
+import { runsWithReadableSources } from "../apps/provenance.ts";
+import { appRoleSql } from "../apps/roles-sql.ts";
+import { releaseRevocationSql } from "../apps/versions/release-in-force.ts";
 import {
   appVersions,
   appWorkflowBindings,
@@ -14,8 +15,7 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { chunks, inList } from "../db/d1.ts";
-import { releaseRevocationSql } from "../release-in-force.ts";
-import { workflowRoleSql } from "../workflow-roles.ts";
+import { workflowRoleSql } from "../workflows/roles.ts";
 import { detailsRemoved } from "../workflows/run-retention.ts";
 
 // Threat model: what a workflow run handed a person's own Brain store
@@ -24,12 +24,12 @@ import { detailsRemoved } from "../workflows/run-retention.ts";
 // an admin demoted, a member removed), the App that started it for them
 // (unshared, archived, its binding or contract changed, its release gone), or the
 // App's or workflow's sources (a connection's audience or owner changed, a
-// connection disconnected, a Brain team left: app-provenance.ts
+// connection disconnected, a Brain team left: apps/provenance.ts
 // `runsWithReadableSources`). Then the run page and the App page refuse them its
 // result at once, but their own store still holds the copy: their recall,
 // the source and its history, the Sources page, and every chat pin and
-// run that rests on a version of it (history-access.ts, resource-reads.ts)
-// would keep serving it until the clock takes it out of use
+// run that rests on a version of it (chat/assistant/history-access.ts,
+// resource-reads.ts) would keep serving it until the clock takes it out of use
 // (brain/run-sources.ts), which can take hours for many revocations and
 // never comes for a run an App started.
 //

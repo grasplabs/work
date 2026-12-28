@@ -17,8 +17,8 @@ import { markMade, showsMadeTip } from "../apps/made-tip.ts";
 import { close as closeNotice, isClosed } from "../apps/test-data-closed.ts";
 import { activeChat, setActiveChat } from "../chat/active-chat.ts";
 import { slotOf } from "../chat/chat-subject.ts";
-import { draftFor } from "../chat/drafts.ts";
-import { reconnectQuietMs } from "../chat/reconnecting.ts";
+import { draftFor } from "../chat/composer/drafts.ts";
+import { reconnectQuietMs } from "../chat/composer/reconnecting.ts";
 import { closeBanner } from "../frame/closed-banners.ts";
 import { keptOriginal, readOriginal } from "../home/home-originals.ts";
 import { keptKey, keptLinesKey } from "../onboarding/kept.ts";
@@ -1888,7 +1888,7 @@ describe("a call on its way when the tab's connection drops", () => {
       ["drops late", "answers"],
       page
     );
-    // A question goes, kept alive while it is on its way (use-ask.ts), and
+    // A question goes, kept alive while it is on its way (chat/composer/use-ask.ts), and
     // the person switches tab while its files go up.
     const letGo = core.keepAlive();
     const asking = outcomeOf(

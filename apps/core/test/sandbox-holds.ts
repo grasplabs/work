@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
 // The sandbox's inspections of App code, counted, and held where a test
-// needs a seal under way (draft-seals.ts): the one step of a seal no cache
-// answers.
+// needs a seal under way (apps/drafts/seals.ts): the one step of a seal no
+// cache answers.
 
 /** The sandbox's inspections of App code since it was counted, and a hold on the first. */
 export interface Sandbox {
@@ -81,7 +81,10 @@ export const withSandbox = async <T>(
   }
 };
 
-/** The compiler's call that builds a draft's pages (builds.ts `compiledPreview`). */
+/**
+ * The compiler's call that builds a draft's pages (apps/versions/builds.ts
+ * `compiledPreview`).
+ */
 const pageCompile = "buildIncrementally";
 
 /**
@@ -108,8 +111,8 @@ const compilesStopped = (worker: WorkerStub): WorkerStub =>
 /**
  * Runs `test` with every compile of an App's pages stopped at the
  * compiler's CPU time, in the warm isolate and the fresh one it is tried
- * in again (platform-sandbox.ts), as a cold build of a large App after a
- * release can be: in every isolate of the test's runtime, the preview
+ * in again (sandbox/platform-sandbox.ts), as a cold build of a large App after
+ * a release can be: in every isolate of the test's runtime, the preview
  * object's included. Put back however it ends.
  */
 export const withPageCompilesStopped = async <T>(

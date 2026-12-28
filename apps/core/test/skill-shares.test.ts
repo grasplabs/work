@@ -11,7 +11,6 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { withheldResult } from "../src/agent.ts";
 import { erasePerson } from "../src/brain/index.ts";
 import {
   readSkillFor,
@@ -21,20 +20,21 @@ import {
 } from "../src/brain/skill-selection.ts";
 import type { SkillAt, SkillsReach } from "../src/brain/skill-selection.ts";
 import type { ChannelPlace } from "../src/channels/door-steps.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
 import {
   personErasures,
   skillDecisions,
   skillDeletions,
   skillShares,
 } from "../src/db/core/schema.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   approveShare,
   reconcileSkills,
   retireSkill,
   shareOwnSkill,
-} from "../src/skill-shares.ts";
+} from "../src/skills/shares.ts";
 import {
   chatObjectOf,
   chatOf,

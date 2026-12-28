@@ -3,8 +3,8 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { emailMissing } from "@grasp-os/shared/sign-in";
 import { z } from "zod";
 
-import { errorResponse } from "../errors.ts";
-import { mailSends } from "../mail.ts";
+import { errorResponse } from "../http/errors.ts";
+import { mailSends } from "../platform/mail.ts";
 import { authBasePath, authFor, notOpenYet } from "./auth.ts";
 import { signInConfig } from "./config.ts";
 import {
@@ -24,13 +24,13 @@ import {
  * read through core's own API alone (`members.teams()`,
  * `organization.teams()`), which checks the role. Removing
  * members and changing roles go only through core's own API
- * (`members.ts`), which keeps the organization an admin: no route here
- * may change a membership or a role. Nor are Better Auth's own session
+ * (`organization/members.ts`), which keeps the organization an admin: no route
+ * here may change a membership or a role. Nor are Better Auth's own session
  * routes (`/list-sessions`,
  * `/revoke-session(s)`, `/revoke-other-sessions`): they name sessions by
  * their tokens, which are what the cookie holds. A person lists and ends
- * their own sessions over `/rpc` instead (own-sessions.ts). Nor are its
- * member lists (`/get-full-organization`, `/list-members`), which would
+ * their own sessions over `/rpc` instead (organization/own-sessions.ts). Nor
+ * are its member lists (`/get-full-organization`, `/list-members`), which would
  * name guests to every member: who is in the company comes from core's
  * own reads, which leave guests out (membership-sql.ts `mayAct`).
  * A guest signs in with a code mailed to them (guest-codes.ts): asking

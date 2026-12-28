@@ -1,4 +1,4 @@
-import { canConnect } from "@grasp-os/shared/connect";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";

@@ -15,7 +15,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState, useRef } from "react";
 import type { RefObject } from "react";
 
-import { useChatRemovalRevision } from "../chat/chat-list.ts";
+import { useChatRemovalRevision } from "../chat/list/chat-list.ts";
 import { loadFromCore } from "../core/load-from-core.tsx";
 import { useCore } from "../core/use-core.ts";
 import { useTabShown } from "../hooks/use-tab-shown.ts";

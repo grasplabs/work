@@ -369,8 +369,8 @@ export interface Term extends Word {
  * Whatever words or meaning found would be unrelated, yet would take the
  * budget and mark the chat for what it read. A follow-up such as "and
  * him?" is searched in the words the chat's analysis gives it (core's
- * turn-recall.ts), and a phrase of common words is found when quoted, as
- * an exact part (exact.ts).
+ * chat/assistant/turn-recall.ts), and a phrase of common words is found when
+ * quoted, as an exact part (exact.ts).
  */
 export interface Terms {
   telling: Term[];

@@ -1,9 +1,9 @@
 import type { ChatView } from "./follow-chat.ts";
 
 // Which turns of a chat repair what its page shows: those Fix with Grasp
-// asked for in this tab (use-ask.ts, `"repair"`), known by the key each
-// question went with. A page says that a problem is being fixed only while
-// one of them runs, never because the chat answers something else, and
+// asked for in this tab (chat/composer/use-ask.ts, `"repair"`), known by the
+// key each question went with. A page says that a problem is being fixed only
+// while one of them runs, never because the chat answers something else, and
 // never from a guess: a repair asked for elsewhere, or before the page
 // loaded, shows as the problem it still is.
 

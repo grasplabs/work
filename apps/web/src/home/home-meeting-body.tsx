@@ -41,7 +41,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { cutOf } from "../chat/held-summary.ts";
+import { cutOf } from "../chat/approvals/held-summary.ts";
 import { formatList, formatMeetingTime } from "../format.ts";
 import { useMinute } from "../hooks/use-minute.ts";
 import { CardFoot } from "./home-answers.tsx";

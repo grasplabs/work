@@ -1,12 +1,10 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import {
-  connectionErrors,
-  sealChatSecretSchema,
-} from "@grasp-os/shared/connect";
+import { sealChatSecretSchema } from "@grasp-os/shared/connections";
 import type {
   SealedChatSecret,
   ChatCredential,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { and, eq, gt, lte, not, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";

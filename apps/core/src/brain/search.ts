@@ -13,6 +13,12 @@ import { withinTime } from "@grasp-os/shared/deadline";
 import { errorName, log } from "@grasp-os/shared/log";
 import { freshnessOf, oldEvidenceNote } from "@grasp-os/shared/work-knowledge";
 
+import { appendAuditEvent } from "../audit/outbox.ts";
+import {
+  brainReadsAreCompanyWide,
+  brainVersionRead,
+  encodeBrainPin,
+} from "../chat/assistant/history-access.ts";
 import {
   agentCallEntry,
   auditToolCall,
@@ -20,19 +26,13 @@ import {
   recordRunReads,
   recordToolCall,
   requireOpenRun,
-} from "../agent-scope.ts";
-import type { AgentScope } from "../agent-scope.ts";
-import { appendAuditEvent } from "../audit-outbox.ts";
-import { chatTurnOf } from "../chat-source-keys.ts";
-import { workspace } from "../durable-objects.ts";
-import {
-  brainReadsAreCompanyWide,
-  brainVersionRead,
-  encodeBrainPin,
-} from "../history-access.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
-import { markPrivateRead } from "../private-reads.ts";
-import { soulsOf } from "../teammate-access.ts";
+} from "../chat/assistant/scope.ts";
+import type { AgentScope } from "../chat/assistant/scope.ts";
+import { markPrivateRead } from "../chat/private-reads.ts";
+import { chatTurnOf } from "../chat/source-keys.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
+import { soulsOf } from "../teammates/access.ts";
 import {
   asQuestion,
   memoryTypes,
@@ -42,13 +42,13 @@ import {
 import type { PinnedMemory, RecalledPack, SourceRef } from "./index.ts";
 
 // One search of the Brain for a chat (GRA-2203): the recall before a
-// question (turn-recall.ts) and the model's own search (`searchBrain`,
-// agent-tools.ts) both search over everything the
+// question (chat/assistant/turn-recall.ts) and the model's own search
+// (`searchBrain`, chat/assistant/tools.ts) both search over everything the
 // turn may read (documents' passages and memories, the person's own store
 // beside the shared one where they read as themselves), and hand over
 // what they found the same way (`handOver`), in the same shape
-// (`forModel`). Kept apart from turn-recall.ts so the tools reach it
-// without the chat's own modules.
+// (`forModel`). Kept apart from chat/assistant/turn-recall.ts so the tools
+// reach it without the chat's own modules.
 //
 // Use the Knowledge tab's rule for claims, drawings and routine facts.
 // The model gets a warning, never the supporting week or the people.
@@ -154,10 +154,10 @@ export const turnRecallMethod = "brain.recall";
  * facts sources disagree on, and what is missing. Everything the pack
  * holds, as it holds it: its budget was spent on exactly this. Data
  * alone, as a tool's result is: how to read it is said once, in the
- * system prompt (agent.ts `preamble`), not in every result, where the
- * person reads it in the chat's step and every search pays for it again;
- * but for the old evidence warning, outside the budget's count of the text.
- * `souls` names whom a question was asked of (`soulsAskedIn`).
+ * system prompt (chat/assistant/agent.ts `preamble`), not in every result,
+ * where the person reads it in the chat's step and every search pays for it
+ * again; but for the old evidence warning, outside the budget's count of the
+ * text. `souls` names whom a question was asked of (`soulsAskedIn`).
  */
 export const forModel = (
   pack: RecalledPack,
@@ -224,7 +224,8 @@ export const forModel = (
 
 /**
  * What {@link forModel} answers, as \`searchBrain\` declares it: the
- * answer check (agent-capabilities.ts \`answered\`) holds every search to it.
+ * answer check (chat/assistant/capabilities.ts \`answered\`) holds every search
+ * to it.
  */
 export const searchAnswer = obj(
   {
@@ -336,7 +337,7 @@ export const recordBrainReads = async (
  * Hands `pack` over to the model of the run of `scope`, read as `reads`:
  * marks the chat first for personal or restricted shared results
  * (`recordBrainReads`), for good, so what it writes for others then waits
- * for them (private-reads.ts); pins every version and memory it holds
+ * for them (chat/private-reads.ts); pins every version and memory it holds
  * with the run, so a later request withholds it once it may no longer be
  * read, and records the call in the audit log (`brain.recall`, how many
  * versions and memories, the run and what it read as: never who nor
@@ -409,14 +410,14 @@ export const handOver = async (
 export const searchBrainBudget = { tokens: 4000 } as const;
 
 /**
- * The model's own search of the Brain (`searchBrain`, agent-tools.ts), in
- * its run `scope`: the search the recall before a question makes
+ * The model's own search of the Brain (`searchBrain`, chat/assistant/tools.ts),
+ * in its run `scope`: the search the recall before a question makes
  * (`recallOwnedAs`), over everything the turn may read, documents'
  * passages and memories alike, for the model's own words, read as the
  * turn reads (`readsAs`): in the person's own chat, a turn they started,
  * as them, their own store included; in a turn nobody started there, as the
  * company alone.
- * A chat others share has no search (agent-apis.ts
+ * A chat others share has no search (chat/assistant/apis.ts
  * gives it no Brain). Handed over as the recall hands over (`handOver`),
  * in the same shape. One search in core, whoever asks for it (Nick on
  * GRA-2203: "so the search should basically search the whole brain").

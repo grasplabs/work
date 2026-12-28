@@ -1,4 +1,4 @@
-import type { OutboxedConnectorEvent } from "@grasp-os/shared/connect";
+import type { OutboxedConnectorEvent } from "@grasp-os/shared/connector-events";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import {
@@ -11,8 +11,8 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { personOf } from "../src/connection-person.ts";
-import { pickSyncPlaces } from "../src/sync-picks.ts";
+import { pickSyncPlaces } from "../src/brain/sync-picks.ts";
+import { personOf } from "../src/connections/person.ts";
 import { audienceNow, chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
 import {

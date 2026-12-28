@@ -1,4 +1,4 @@
-import type { ConnectorEventsAck } from "@grasp-os/shared/connect";
+import type { ConnectorEventsAck } from "@grasp-os/shared/connector-events";
 import { env } from "cloudflare:workers";
 import { beforeEach } from "vite-plus/test";
 

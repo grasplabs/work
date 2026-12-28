@@ -1,5 +1,5 @@
 /**
- * A client's AI as its core reports it (core's src/ai-status-report.ts):
+ * A client's AI as its core reports it (core's src/staff/ai-status-report.ts):
  * the providers its organization connected and how their real calls last
  * fared, read live at `aiStatusReportPath`, signed for
  * (src/clients/core-report.ts), and said in one line

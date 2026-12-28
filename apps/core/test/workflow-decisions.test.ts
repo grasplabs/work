@@ -10,7 +10,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { memberOf, membersAmong } from "../src/auth/identity.ts";
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
 import { teamsAdapter } from "../src/channels/teams.ts";
 import {
   answerDecision,
@@ -21,19 +21,16 @@ import {
   waitingDecisions,
   withheldAskText,
 } from "../src/decisions/decisions.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
-import { workflowVersions } from "../src/workflow-versions.ts";
 import {
   candidateRunFor,
   startCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
 import { runEngine, runRetentionDays } from "../src/workflows/engine.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { listAllRuns } from "../src/workflows/overview.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
 import { callingRunOf } from "../src/workflows/resource-authority.ts";
 import {
   askDeciders,
@@ -43,8 +40,11 @@ import {
   resourceRunFor,
   terminateResourceRun,
 } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { removedText } from "../src/workflows/retention.ts";
 import { withRespond } from "../src/workflows/run-waits.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { workflowVersions } from "../src/workflows/versions.ts";
 import { repairWakes } from "../src/workflows/wakes.ts";
 import { racingDb } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -428,7 +428,7 @@ const pinUnreadableChat = (runId: "NEW.id" | "?") =>
 /**
  * Pins, to each run of workflow `id` as it starts, a source the chat it
  * started from had read and its agent can no longer read, as a start
- * from a chat pins what the chat read (workflow-starts.ts).
+ * from a chat pins what the chat read (workflows/starts.ts).
  */
 const startedFromUnreadableChat = async (id: string): Promise<void> => {
   const trigger = `chat_pinned_${unique().replaceAll("-", "_")}`;

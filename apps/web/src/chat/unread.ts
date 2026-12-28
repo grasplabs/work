@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { useCore } from "../core/use-core.ts";
 import { frameChanged } from "../frame/frame-read.ts";
 import { useTabShown } from "../hooks/use-tab-shown.ts";
-import { pendingAsk } from "./asked-questions-data.ts";
 import { markedRead } from "./chat-watch.ts";
+import { pendingAsk } from "./composer/asked-questions-data.ts";
 import type { ChatView } from "./follow-chat.ts";
 
 export interface ChatOpening {

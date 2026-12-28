@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { frontendBuild } from "../src/frontend.ts";
+import { frontendBuild } from "../src/http/frontend.ts";
 
 // Which build of the frontend core serves, as every connection's first
 // round trip tells the page (apps/web/src/core/newer-build.ts): read from the

@@ -69,16 +69,16 @@ jobs:
           secrets: R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
           required: R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
       # The account's R2 endpoint, and each bucket, by the names module.
-      - run: echo "R2_ENDPOINT=$(node scripts/platform-names.ts production r2Endpoint)" >> "$GITHUB_ENV"
+      - run: echo "R2_ENDPOINT=$(node scripts/deploy/platform-names.ts production r2Endpoint)" >> "$GITHUB_ENV"
       - name: Fetch the release from staging's bucket
         run: |
           set -euo pipefail
-          R2_BUCKET=$(node scripts/platform-names.ts staging releasesBucket)
+          R2_BUCKET=$(node scripts/deploy/platform-names.ts staging releasesBucket)
           export R2_BUCKET
           node scripts/release/download-release.ts --release "$RELEASE" --out release-out
       - name: Publish it to production's bucket
         run: |
           set -euo pipefail
-          R2_BUCKET=$(node scripts/platform-names.ts production releasesBucket)
+          R2_BUCKET=$(node scripts/deploy/platform-names.ts production releasesBucket)
           export R2_BUCKET
           node scripts/release/upload-release.ts --release release-out

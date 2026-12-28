@@ -1,11 +1,11 @@
-import type { UnknownOutcome } from "@grasp-os/shared/connect";
+import type { UnknownOutcome } from "@grasp-os/shared/unknown-outcomes";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { Described, ExactInput } from "../chat/held-writes.tsx";
-import type { Shown } from "../chat/held-writes.tsx";
+import { Described, ExactInput } from "../chat/approvals/held-writes.tsx";
+import type { Shown } from "../chat/approvals/held-writes.tsx";
 import { formatDateTime } from "../format.ts";
 
 // A call of unknown outcome, as Home shows it: a change Grasp sent

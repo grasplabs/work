@@ -9,9 +9,9 @@ import {
   transcriptionCloseCodes,
   transcriptionCommitSchema,
   transcriptionErrors,
-  transcriptionFrameMaxBytes,
+  maxTranscriptionFrameBytes,
   transcriptionStartSchema,
-  transcriptionTextMaxBytes,
+  maxTranscriptionTextBytes,
 } from "@grasp-os/shared/voice";
 import type {
   TranscriptionMessage,
@@ -19,27 +19,30 @@ import type {
 } from "@grasp-os/shared/voice";
 import type { z } from "zod";
 
+import { auditStaffRoute } from "../audit/staff-audit.ts";
 import { identify } from "../auth/identity.ts";
-import { errorResponse } from "../errors.ts";
-import { voiceModels } from "../model-voice.ts";
+import { errorResponse } from "../http/errors.ts";
+import { isOwnOrigin } from "../http/own-origin.ts";
+import { voiceModels } from "../models/voice/gateway.ts";
 import type {
   Listening,
   ListeningCall,
   ListeningOutcome,
-} from "../model-voice.ts";
-import { isOwnOrigin } from "../own-origin.ts";
-import { sessionRecheckMs } from "../session-check.ts";
-import { auditStaffRoute } from "../staff-audit.ts";
-import { platformTranscription, transcriptionModel } from "../transcription.ts";
+} from "../models/voice/gateway.ts";
+import {
+  platformTranscription,
+  transcriptionModel,
+} from "../models/voice/transcription.ts";
+import { sessionRecheckMs } from "../rpc/session-check.ts";
 import { onboardingStore } from "./store-stub.ts";
 
 // `GET /api/transcription` (`@grasp-os/shared/voice`): what a member dictates
 // into the chat's composer (GRA-1998), written down as they say it. The page
 // streams its microphone to its own origin over a WebSocket, as `connect-src
 // 'self'` allows and nothing else; core relays it to live transcription behind
-// its interface (src/transcription.ts), which reaches the provider fixed in
-// src/platform-ai.ts, through connect with Grasp's own key. No provider token
-// or host ever reaches the browser (GRA-361, A2).
+// its interface (src/models/voice/transcription.ts), which reaches the provider
+// fixed in src/models/platform-ai.ts, through connect with Grasp's own key. No
+// provider token or host ever reaches the browser (GRA-361, A2).
 //
 // The socket's protocol, one session per socket:
 //
@@ -52,7 +55,7 @@ import { onboardingStore } from "./store-stub.ts";
 // - Core answers `{"type": "ready", "maxSeconds"}` once the
 //   upstream is open, or an `error` frame and closes.
 // - Then the page sends binary frames of audio, 16-bit little-endian PCM,
-//   mono, at `sampleRate`, each at most `transcriptionFrameMaxBytes`, and
+//   mono, at `sampleRate`, each at most `maxTranscriptionFrameBytes`, and
 //   `{"type": "commit"}` to settle what was said so far. Audio before
 //   `ready` is refused.
 // - Core sends `{"type": "partial", "text"}` as it hears, and `{"type":
@@ -83,9 +86,9 @@ import { onboardingStore } from "./store-stub.ts";
 //   `transcriptionOpened`), so sockets opened side by side share one budget;
 //   the router limits sockets opened per address (`VOICE_RATE_LIMIT`). The
 //   model gateway admits each socket as it opens, for the seconds it holds,
-//   before the upstream is opened (model-voice.ts, `listen`), judged by the rules
-//   as any model call; once it closed, it is charged the seconds it heard, and
-//   audited as a model call, never with anything heard.
+//   before the upstream is opened (models/voice/gateway.ts, `listen`), judged
+//   by the rules as any model call; once it closed, it is charged the seconds
+//   it heard, and audited as a model call, never with anything heard.
 //
 // Every member may dictate (GRA-1998), where only admins could listen.
 // What that changes, and what holds it:
@@ -209,7 +212,7 @@ const forSignedIn = async (
   if (person === undefined) {
     return authErrors.create("auth.unauthenticated");
   }
-  // A staff member's view is in the client's audit log (staff-audit.ts).
+  // A staff member's view is in the client's audit log (audit/staff-audit.ts).
   await auditStaffRoute(env, person, "onboarding.transcription");
   // One budget a person, by their user ID, whatever their role.
   const { who, heard } = await onboardingStore(env).heardForUser(person.userId);
@@ -326,7 +329,7 @@ class Relay {
     this.#state = "starting";
     clearTimeout(this.#deadline);
     const parsed = transcriptionStartSchema.safeParse(
-      text.length > transcriptionTextMaxBytes ? undefined : jsonOf(text)
+      text.length > maxTranscriptionTextBytes ? undefined : jsonOf(text)
     );
     if (!parsed.success) {
       this.#refuse(transcriptionErrors.create("transcription.invalid"));
@@ -514,7 +517,7 @@ class Relay {
 
   #control(text: string): void {
     const parsed = transcriptionCommitSchema.safeParse(
-      text.length > transcriptionTextMaxBytes ? undefined : jsonOf(text)
+      text.length > maxTranscriptionTextBytes ? undefined : jsonOf(text)
     );
     if (parsed.success) {
       this.#session?.commit();
@@ -525,7 +528,7 @@ class Relay {
 
   #audio(data: ArrayBuffer): void {
     const size = data.byteLength;
-    if (size === 0 || size > transcriptionFrameMaxBytes || size % 2 !== 0) {
+    if (size === 0 || size > maxTranscriptionFrameBytes || size % 2 !== 0) {
       this.#refuse(transcriptionErrors.create("transcription.invalid"));
       return;
     }

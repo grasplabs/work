@@ -111,7 +111,7 @@ export const drafts = sqliteTable(
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     // The line of the playbook that how it was corrected taught, and what
-    // its owner said to it (teammate-lessons.ts `Taught`).
+    // its owner said to it (teammates/lessons.ts `Taught`).
     lesson: text("lesson"),
   },
   (t) => [
@@ -125,7 +125,7 @@ export const drafts = sqliteTable(
     ),
     index("drafts_message_id_idx").on(t.messageId),
     // A page of the open or the settled drafts, the latest first (`threads`,
-    // teammate.ts), which must spell the expression the same.
+    // teammates/teammate.ts), which must spell the expression the same.
     index("drafts_settled_updated_at_id_idx").on(
       sql`(settled_at is not null)`,
       t.updatedAt,
@@ -181,7 +181,10 @@ export const playbookVersions = sqliteTable(
     check("playbook_versions_valid_0", sql`version>0`),
   ]
 );
-/** What whoever checks its replies had the Soul keep about one person (teammate.ts `tell`). */
+/**
+ * What whoever checks its replies had the Soul keep about one person
+ * (teammates/teammate.ts `tell`).
+ */
 export const facts = sqliteTable(
   "facts",
   {

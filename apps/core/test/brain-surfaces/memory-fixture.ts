@@ -2,7 +2,7 @@ import { personalBrainOf } from "@grasp-os/brain/contract";
 import type { NewEntity, NewMemory } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 
-import { inJurisdiction } from "../../src/durable-objects.ts";
+import { inJurisdiction } from "../../src/platform/durable-objects.ts";
 import { markedText, first } from "./asked.ts";
 import { stranger } from "./probe.ts";
 import type { Probing } from "./probe.ts";

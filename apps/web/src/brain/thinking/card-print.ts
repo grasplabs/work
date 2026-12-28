@@ -17,7 +17,7 @@ import { seeded } from "./seeded-random.ts";
 // as the brain lays it out, looked at by a camera fitted to it, its
 // neurons printed from the brain's own designs,
 // and names kept the size they are on screen however close the camera
-// comes. Drawn by chat/thinking-card.tsx.
+// comes. Drawn by chat/cards/thinking-card.tsx.
 
 /** The room the shape is laid out in, as the brain would lay it out on a page. */
 export const CARD_ROOM = { width: 720, height: 420 };

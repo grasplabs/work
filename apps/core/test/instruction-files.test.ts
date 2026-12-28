@@ -10,8 +10,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { auditLog } from "../src/audit-log.ts";
+import { auditLog } from "../src/audit/log.ts";
 import {
   addInstructionFile,
   erasePerson,
@@ -19,13 +18,14 @@ import {
   recallAs,
 } from "../src/brain/index.ts";
 import type { InstructionFile } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   instructionFileToEdit,
   instructionFilesFor,
   saveInstructionFile,
-} from "../src/instruction-files.ts";
-import type { InstructionContext } from "../src/instruction-files.ts";
+} from "../src/skills/instruction-files.ts";
+import type { InstructionContext } from "../src/skills/instruction-files.ts";
 import { outlook, requestGranted } from "./apps.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { actingFor } from "./contexts.ts";

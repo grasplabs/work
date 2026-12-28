@@ -1,5 +1,6 @@
-import { canSignInAgain } from "@grasp-os/shared/connect";
-import type { CatalogTool, ListedConnection } from "@grasp-os/shared/connect";
+import { canSignInAgain } from "@grasp-os/shared/connections";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { CatalogTool } from "@grasp-os/shared/connector-catalog";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowLabel } from "@grasp-os/shared/workflow-resources";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";

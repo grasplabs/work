@@ -7,31 +7,31 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
-import {
-  createTriggerResource,
-  deleteTriggerResource,
-} from "../src/trigger-resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import {
   deleteWorkflowResource,
   releaseWorkflowName,
-} from "../src/workflow-deletion.ts";
+} from "../src/workflows/deletion.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
   workflowMembers,
-} from "../src/workflow-members.ts";
+} from "../src/workflows/members.ts";
 import {
   createWorkflowResource,
   getWorkflowResource,
   listWorkflowResources,
   setWorkflowProcess,
   setWorkflowTitle,
-} from "../src/workflow-resources.ts";
+} from "../src/workflows/resources.ts";
+import {
+  createTriggerResource,
+  deleteTriggerResource,
+} from "../src/workflows/trigger-resources.ts";
 import {
   workflowDefinition,
   workflowVersions,
-} from "../src/workflow-versions.ts";
+} from "../src/workflows/versions.ts";
 import { standInBinding } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { racingDb } from "./d1-faults.ts";
@@ -45,7 +45,7 @@ import {
   publishDefinition,
 } from "./workflow-publishing.ts";
 
-// Independent workflows (workflow-resources.ts), from its threat model:
+// Independent workflows (workflows/resources.ts), from its threat model:
 // a definition's text names no workflow, so it carries no authority; a
 // published version never changes; an App neither gains nor removes a
 // workflow; and what an App or a trigger pins keeps a workflow's name

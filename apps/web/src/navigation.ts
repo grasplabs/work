@@ -101,7 +101,7 @@ export const pageTransitionAs = (type: string) =>
  * Links read ahead for `identity`, once the shell knows who is signed in
  * (routes/_shell.tsx), before any of its links: never for Grasp's staff,
  * every call of whose core writes to the client's audit log as a view
- * (core's staff-audit.ts), and a link only pointed at is no page they
+ * (core's audit/staff-audit.ts), and a link only pointed at is no page they
  * viewed.
  */
 export const readAheadFor = (

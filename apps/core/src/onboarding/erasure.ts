@@ -2,6 +2,7 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
+import { normalizedEmail } from "../auth/erased-people.ts";
 import {
   askedAbout,
   erasedAddresses,
@@ -10,7 +11,6 @@ import {
   mailOutbox,
   people,
 } from "../db/onboarding/schema.ts";
-import { normalizedEmail } from "../erased-people.ts";
 
 // Erasing a person from the onboarding's list, in its object's SQLite
 // (store.ts): their entries lose their addresses, their link closes for
@@ -19,7 +19,10 @@ import { normalizedEmail } from "../erased-people.ts";
 
 /** What an erasure takes from the store it is part of (store.ts). */
 export interface ErasureHost {
-  /** The keyed hash erasure keeps of `address` (erased-people.ts `emailHashOf`). */
+  /**
+   * The keyed hash erasure keeps of `address` (auth/erased-people.ts
+   * `emailHashOf`).
+   */
   hashOf: (address: string) => Promise<string>;
   /** Whose interview belongs to `account` now, if anyone's. */
   personOfAccount: (account: string) => string | null;
@@ -77,18 +80,18 @@ export class OnboardingErasure {
   }
 
   /**
-   * Takes whoever core erases as `account` (person-erasure.ts) off the
-   * list's addresses, in one transaction (GRA-2111): their entries, found
-   * by the account their link belongs to (GRA-1790) and, with `hash`, by
-   * every address that hashes to it (erased-people.ts `emailHashOf`),
-   * whatever the list has since. Their addresses the store still has
-   * (`hash`, and those of the entry and link their account holds; not one
-   * on an entry taken off the list before, GRA-2194) go from the store:
-   * from their entries, from mail to it and from any link's record of
-   * having gone to it. Each entry stays, the company's (D5), without its
-   * address; its link is closed for good (`links.erased_at`, a closed one
-   * made where none went out), its interview goes, and so do its code,
-   * what it was asked about and every mail about it, sent or not. An
+   * Takes whoever core erases as `account`
+   * (organization/erasure/person-erasure.ts) off the list's addresses, in one
+   * transaction (GRA-2111): their entries, found by the account their link
+   * belongs to (GRA-1790) and, with `hash`, by every address that hashes to it
+   * (auth/erased-people.ts `emailHashOf`), whatever the list has since. Their
+   * addresses the store still has (`hash`, and those of the entry and link
+   * their account holds; not one on an entry taken off the list before,
+   * GRA-2194) go from the store: from their entries, from mail to it and from
+   * any link's record of having gone to it. Each entry stays, the company's
+   * (D5), without its address; its link is closed for good (`links.erased_at`,
+   * a closed one made where none went out), its interview goes, and so do its
+   * code, what it was asked about and every mail about it, sent or not. An
    * entry whose link another account opened only loses the address: the
    * interview is that account's (GRA-1790). Each address stays out
    * (`erasedAddresses`, under `account`), so no save writes it again
@@ -120,9 +123,9 @@ export class OnboardingErasure {
         .from(people)
         .all();
       const [ownedLink] = this.#db
-        .select({ sentTo: links.sentTo })
+        .select({ sentToEmail: links.sentToEmail })
         .from(links)
-        .where(eq(links.account, account))
+        .where(eq(links.userId, account))
         .all();
       // With those of entries that left the list after its link was
       // opened (`keepLeftAddresses`): moved into the ones kept out, and
@@ -137,7 +140,7 @@ export class OnboardingErasure {
         [
           hash ?? undefined,
           hashOf(listed.find(({ id }) => id === owned)?.email),
-          hashOf(ownedLink?.sentTo),
+          hashOf(ownedLink?.sentToEmail),
           ...left,
         ].filter((each) => each !== undefined),
         account
@@ -199,8 +202,8 @@ export class OnboardingErasure {
    * went out), its interview, code, what it was asked about and mail
    * about it gone. Every link on it went to an address of the erased
    * person's: none is released while their erasure's step is still to
-   * run (person-erasure.ts `releaseAddress`). Whether it took only the
-   * address, or closed a link that held an interview.
+   * run (organization/erasure/person-erasure.ts `releaseAddress`). Whether it
+   * took only the address, or closed a link that held an interview.
    */
   eraseEntry(
     person: string,
@@ -219,11 +222,7 @@ export class OnboardingErasure {
       .run();
     // A link someone else's account opened is theirs (GRA-1790), and so is
     // its interview: only the address that was the erased person's goes.
-    if (
-      link !== undefined &&
-      link.account !== null &&
-      link.account !== account
-    ) {
+    if (link !== undefined && link.userId !== null && link.userId !== account) {
       return { erased: "address", forgetting: [] };
     }
     let erased: "address" | "closed" = "address";
@@ -238,7 +237,7 @@ export class OnboardingErasure {
     } else if (link.erasedAt === null) {
       this.#db
         .update(links)
-        .set({ account: null, sentTo: null, erasedAt: now })
+        .set({ userId: null, sentToEmail: null, erasedAt: now })
         .where(eq(links.person, person))
         .run();
       forgetting = this.#host.deleteInterview(person, now);
@@ -262,15 +261,15 @@ export class OnboardingErasure {
         this.#db.delete(mailOutbox).where(eq(mailOutbox.key, key)).run();
       }
     }
-    for (const { person, sentTo } of this.#db
-      .select({ person: links.person, sentTo: links.sentTo })
+    for (const { person, sentToEmail } of this.#db
+      .select({ person: links.person, sentToEmail: links.sentToEmail })
       .from(links)
-      .where(isNotNull(links.sentTo))
+      .where(isNotNull(links.sentToEmail))
       .all()) {
-      if (sentTo !== null && theirs(sentTo)) {
+      if (sentToEmail !== null && theirs(sentToEmail)) {
         this.#db
           .update(links)
-          .set({ sentTo: null })
+          .set({ sentToEmail: null })
           .where(eq(links.person, person))
           .run();
       }
@@ -292,14 +291,14 @@ export class OnboardingErasure {
     hashes: ReadonlyMap<string, string>
   ): void {
     const [link] = this.#db
-      .select({ account: links.account, sentTo: links.sentTo })
+      .select({ userId: links.userId, sentToEmail: links.sentToEmail })
       .from(links)
       .where(eq(links.person, person))
       .all();
-    if (link === undefined || link.account === null) {
+    if (link === undefined || link.userId === null) {
       return;
     }
-    for (const address of [email, link.sentTo]) {
+    for (const address of [email, link.sentToEmail]) {
       const folded = normalizedEmail(address ?? "");
       if (folded === "") {
         continue;
@@ -312,7 +311,7 @@ export class OnboardingErasure {
       }
       this.#db
         .insert(leftAddresses)
-        .values({ userId: link.account, hash })
+        .values({ userId: link.userId, hash })
         .onConflictDoNothing()
         .run();
     }
@@ -323,9 +322,10 @@ export class OnboardingErasure {
    * `userId`, in the caller's transaction (`erasedAddresses`): which of
    * them this attempt erases by. One kept out for them that an admin
    * released was released after this attempt began (a release waits for
-   * their erasure's step, person-erasure.ts `releaseAddress`): it is
-   * left released, and nothing is erased by it. One released for someone
-   * else is kept out for them now, the address having come to them since.
+   * their erasure's step, organization/erasure/person-erasure.ts
+   * `releaseAddress`): it is left released, and nothing is erased by it. One
+   * released for someone else is kept out for them now, the address having come
+   * to them since.
    */
   #keepOut(hashes: readonly string[], userId: string): Set<string> {
     const erasing = new Set<string>();
@@ -379,8 +379,8 @@ export class OnboardingErasure {
   /**
    * Whom the address that hashes to `hash` is kept out for, by their ID
    * (`erasedAddresses`): for core to hold a release of it while their
-   * erasure's step is still to finish (person-erasure.ts). Null when it
-   * isn't kept out.
+   * erasure's step is still to finish (organization/erasure/person-erasure.ts).
+   * Null when it isn't kept out.
    */
   keptOutFor(hash: string): string | null {
     const [row] = this.#db
@@ -395,11 +395,11 @@ export class OnboardingErasure {
 
   /**
    * Lets the address that hashes to `hash` onto the list again, as core
-   * asks once an admin released it (person-erasure.ts `releaseAddress`):
-   * kept as released, so an attempt of the erasure it was kept out for
-   * still under way writes nothing by it (`#keepOut`). A release waits for
-   * that erasure's step, which keeps the hash, so the row is there for
-   * every address core releases. Recorded as `by`'s when given: for an
+   * asks once an admin released it (organization/erasure/person-erasure.ts
+   * `releaseAddress`): kept as released, so an attempt of the erasure it was
+   * kept out for still under way writes nothing by it (`#keepOut`). A release
+   * waits for that erasure's step, which keeps the hash, so the row is there
+   * for every address core releases. Recorded as `by`'s when given: for an
    * address only the store kept out, whose release core's own record
    * doesn't cover. Only while it is still kept out for `of`, the erased
    * person core checked the release against, never for anyone else.
@@ -475,11 +475,13 @@ export class OnboardingErasure {
         .all()
         .map(({ email }) => email),
       ...this.#db
-        .select({ sentTo: links.sentTo })
+        .select({ sentToEmail: links.sentToEmail })
         .from(links)
-        .where(isNotNull(links.sentTo))
+        .where(isNotNull(links.sentToEmail))
         .all()
-        .flatMap(({ sentTo }) => (sentTo === null ? [] : [sentTo])),
+        .flatMap(({ sentToEmail }) =>
+          sentToEmail === null ? [] : [sentToEmail]
+        ),
       ...this.#db
         .selectDistinct({ to: mailOutbox.to })
         .from(mailOutbox)
@@ -490,7 +492,7 @@ export class OnboardingErasure {
 
   /**
    * The keyed hash erasure keeps of each address in `addresses`
-   * (erased-people.ts `emailHashOf`), by the address as it compares them
+   * (auth/erased-people.ts `emailHashOf`), by the address as it compares them
    * (`normalizedEmail`): made before a transaction, which can't wait on one.
    */
   async hashesOf(addresses: readonly string[]): Promise<Map<string, string>> {

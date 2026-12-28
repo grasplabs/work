@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import type { ChatQuestion } from "@grasp-os/shared/chat";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import type {
   CatalogTool,
-  ListedConnection,
   OfferedCatalog,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-catalog";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectorSkill } from "@grasp-os/shared/skills";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
@@ -34,7 +34,7 @@ import { closeChat, openChat } from "../chat/chat-layout.ts";
 import { ChatPage } from "../chat/chat-page.tsx";
 import { useChatPanels } from "../chat/chat-panel.tsx";
 import { chatPresence } from "../chat/chat-presence.ts";
-import { draftFor, emptyDraft, keepDraft } from "../chat/drafts.ts";
+import { draftFor, emptyDraft, keepDraft } from "../chat/composer/drafts.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import type { Loaded } from "../core/load-from-core.tsx";
 import { formatDate } from "../format.ts";
@@ -54,7 +54,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 // Transform the lazy conversation module before the tests. The starter
 // still loads it when the skill opens, as it does in the app.
-await import("../chat/thread.tsx");
+await import("../chat/thread/thread.tsx");
 
 let narrow = false;
 

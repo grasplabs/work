@@ -11,17 +11,16 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { workflowsWithoutSources } from "../app-provenance.ts";
-import { auditedBatch, outboxedWhere } from "../audit-outbox.ts";
+import { workflowsWithoutSources } from "../apps/provenance.ts";
+import { auditedBatch, outboxedWhere } from "../audit/outbox.ts";
 import { membersAmong } from "../auth/identity.ts";
-import { chatTurnOf, chatsOf } from "../chat-source-keys.ts";
+import { chatTurnOf, chatsOf } from "../chat/source-keys.ts";
 import {
   brainHandOvers,
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { channelConversation, workspace } from "../durable-objects.ts";
 import {
   claimOf,
   drawingOf,
@@ -34,11 +33,12 @@ import {
 } from "../onboarding/brain-bridge.ts";
 import { opinionSource } from "../onboarding/company-opinions.ts";
 import { claimSource } from "../onboarding/team-claims.ts";
+import { channelConversation, workspace } from "../platform/durable-objects.ts";
 import {
   channelWorkspaceId,
   personalWorkspaceId,
-} from "../personal-workspace.ts";
-import { proposeAfterRuns } from "../skill-proposals.ts";
+} from "../platform/personal-workspace.ts";
+import { proposeAfterRuns } from "../skills/proposals.ts";
 import { resultsOf } from "../workflows/resource-runs.ts";
 import type { RunRow } from "../workflows/resource-runs.ts";
 import { detailsRemoved } from "../workflows/retention.ts";
@@ -59,7 +59,7 @@ import { chatSource, runSource } from "./origins.ts";
 import { holdsRunSql } from "./run-access.ts";
 import { runSourceInUse } from "./run-sources.ts";
 
-// What core hands over to the new Brain (GRA-1727), each source with who
+// What core hands over to the Brain (GRA-1727), each source with who
 // may read it, read from core's own records when the Brain's work queue
 // runs its hand-over (brain/work.ts `workBrain`), never from what a caller
 // said or what waited in a queue. Each producer registers its source's
@@ -93,7 +93,7 @@ import { runSourceInUse } from "./run-sources.ts";
 //   from anyone): recalled into its person's chats, a third party's words
 //   would read as the company's own, where the Brain's own copy of a
 //   connection's data is keyed to that connection and named as outside
-//   data (run-result.ts `describeRun`).
+//   data (chat/assistant/run-result.ts `describeRun`).
 //
 // - A turn of a person's own chat (`chat:<person>/<chat>/<answer>`), in
 //   their own store alone, in its chat's group (brain/origins.ts):
@@ -687,7 +687,7 @@ export const producersOf = (env: Env): Producers => ({
           await auditedBatch(env, db, [first, ...rest]);
         }
         // A run that landed in its person's own store may be one more of
-        // a streak that proposes a skill to them (skill-proposals.ts).
+        // a streak that proposes a skill to them (skills/proposals.ts).
         const runs = open.flatMap(({ taken, outcome }) =>
           taken.producer === "run" && outcome.kind === "added"
             ? [taken.sourceId]
@@ -706,11 +706,11 @@ export const producersOf = (env: Env): Producers => ({
  * (each producer's `ofPerson`: their chats' turns) as refused `erased`,
  * each with its one outcome and only while it is still open as read here,
  * by the pair of statements an attempt ends with (`ending`): for their
- * erasure (person-erasure.ts), once the Brain erased what was theirs, so
- * no noting keeps their id after it, also one whose item the queue parked
- * for good. All in one batch, which D1 counts as one query, and one drain
- * after. Such an item, if it runs later, finds nothing open and closes its
- * key. A noting made after this read is ended by its own attempt, as
+ * erasure (organization/erasure/person-erasure.ts), once the Brain erased what
+ * was theirs, so no noting keeps their id after it, also one whose item the
+ * queue parked for good. All in one batch, which D1 counts as one query, and
+ * one drain after. Such an item, if it runs later, finds nothing open and
+ * closes its key. A noting made after this read is ended by its own attempt, as
  * `erased`. Safe to repeat: one already ended is ended no more.
  */
 export const endHandOversOf = async (

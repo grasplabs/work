@@ -1,9 +1,7 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import {
-  connectErrors,
-  syncEventSourcesSchema,
-} from "@grasp-os/shared/connect";
-import type { CompanyToolClass } from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { syncEventSourcesSchema } from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { SourceEventDetail } from "@grasp-os/shared/notifications";
@@ -587,8 +585,8 @@ const droppingOf = (
  * left none out clears it, and a read that found nothing leaves it. Its
  * audit event names it (`droppingSince`), read in the same transaction as
  * it is set: the owners of the source's triggers are told once each time
- * it is set, each by that time (core's connector-source-notices.ts), never
- * once a poll: every record of a connector that matches nothing is left
+ * it is set, each by that time (core's workflows/connector-source-notices.ts),
+ * never once a poll: every record of a connector that matches nothing is left
  * out, poll after poll, and a quiet poll in between says nothing of
  * whether records fit again.
  *
@@ -844,7 +842,7 @@ const failuresAfter = (
  * type and part (`sourceEntry`): the status it last failed with, and what
  * the failure was where no change to the connection helps, so the inbox
  * says what does and offers no way to the connection (core's
- * connector-source-notices.ts reads it as `SourceEventDetail`): the
+ * workflows/connector-source-notices.ts reads it as `SourceEventDetail`): the
  * service isn't switched on for Grasp, the company's own settings there
  * don't allow Grasp, or the source itself failed. Never so of a refusal
  * (`failRead`).
@@ -989,8 +987,8 @@ const limitOf = (
  * is kept (`stretchKept`) or its connection is signed in to again
  * (`signedInSources`), and a limit more than a day after that tells its
  * people as a failing source's stretch is told (`failSyncRead`): once,
- * marked `rateLimited` (which core's connector-source-notices.ts reads).
- * The event and the told mark (`failing_told_at`) are written in one
+ * marked `rateLimited` (which core's workflows/connector-source-notices.ts
+ * reads). The event and the told mark (`failing_told_at`) are written in one
  * transaction under one condition, read before the update: the lease
  * held, the mark unset, and `limited_since` over a day old, so a sign-in
  * that starts the day over while the read is out leaves both unwritten.
@@ -1133,8 +1131,8 @@ const failRelistRead = async (
  * outright (`failsSource`), the audit log says so, once, in the same
  * transaction, as refused when the provider refused access, else as
  * failed, which tells the owners of its triggers (core's
- * connector-source-notices.ts), and the source is read only daily from
- * then on. It keeps when it was told (`failing_told_at`), so each daily
+ * workflows/connector-source-notices.ts), and the source is read only daily
+ * from then on. It keeps when it was told (`failing_told_at`), so each daily
  * failure after tells nothing, until a page of its changes is kept
  * (`toldKept`) or someone signs in to its connection again
  * (`signedInSources`). Nothing

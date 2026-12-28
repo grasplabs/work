@@ -15,7 +15,6 @@ import type { RecoveryMode } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import {
   connectErrors,
-  toolClassOf,
   homeSignatureRead,
   teammateMailPrefix,
   homeReadPermission,
@@ -23,7 +22,6 @@ import {
 import type {
   ConnectCall,
   ConnectResult,
-  HeldOutcome,
   PendingReference,
 } from "@grasp-os/shared/connect";
 import {
@@ -34,9 +32,11 @@ import {
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import type { HeldOutcome } from "@grasp-os/shared/held-actions";
 import { maxCallInputBytes } from "@grasp-os/shared/held-edits";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { toolClassOf } from "@grasp-os/shared/tool-classes";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
@@ -383,7 +383,7 @@ const asksFirst = (
   visits: readonly string[]
 ): boolean => visits.length > 0 || agentSpends(claims, tool);
 
-/** Whether the call is made on its person's own Home (core's home-calls.ts). */
+/** Whether the call is made on its person's own Home (core's home/calls.ts). */
 const onHome = ({ origin }: CapabilityClaims): boolean =>
   origin.context.type === "home";
 
@@ -408,8 +408,8 @@ const mustHold = (
  * The connection a call may use, as `usableConnection` says; for a held
  * action, only while it reaches the account it reached when the action was
  * held (CN15). A call no grant allows may change something only through a
- * shared connection (core's ungranted-reads.ts): through a personal one,
- * it may only read. A call of the person's own Home reaches their own
+ * shared connection (core's permissions/ungranted-reads.ts): through a personal
+ * one, it may only read. A call of the person's own Home reaches their own
  * personal connections alone, and may change something there
  * (`mustHold`).
  */

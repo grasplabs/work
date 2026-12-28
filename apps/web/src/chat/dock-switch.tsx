@@ -10,10 +10,10 @@ import { useWorkspaceSearch, versionSearch } from "../apps/workspace-search.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { showOwnChat, showPageChat, useActiveChat } from "./active-chat.ts";
 import type { ShownPage } from "./active-chat.ts";
-import { useChatList } from "./chat-list.ts";
 import { subjectOf } from "./chat-subject.ts";
-import { useHasNewDraft } from "./drafts.ts";
+import { useHasNewDraft } from "./composer/drafts.ts";
 import { useGlobalChat } from "./global-chat.tsx";
+import { useChatList } from "./list/chat-list.ts";
 import { readingStyles } from "./reading.stylex.ts";
 
 // The one quiet line at the top of the dock beside an App or a workflow the

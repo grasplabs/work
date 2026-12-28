@@ -8,10 +8,10 @@ import {
   actOnBrainForStaff,
   workBrain,
 } from "../src/brain/index.ts";
-import { embedderModel } from "../src/embedder.ts";
+import { embedderModel } from "../src/models/embedder.ts";
 import { noProducers } from "./no-producers.ts";
 
-// The new Brain's embedding as core drives it (GRA-1768): core's clock
+// The Brain's embedding as core drives it (GRA-1768): core's clock
 // ticks the store with core's bulk embedders, running the model core
 // ships from MODEL_FILES (in tests, the embed package's test model). The
 // store's own tests try the queue's every turn

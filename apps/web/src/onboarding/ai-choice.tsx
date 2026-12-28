@@ -31,7 +31,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { failureMessage } from "../chat/failure.ts";
+import { failureMessage } from "../chat/thread/failure.ts";
 import { aiProviderLogos } from "../connections/brands.ts";
 import { useCoreAction } from "../core/use-core-action.ts";
 import { TopError } from "../frame/top-error.tsx";
@@ -243,7 +243,8 @@ export const firstWay = (ai: AiReadiness | null): AiWay => {
 
 /**
  * Our own system chosen in core: admin-only, audited, and refused where
- * this deployment has no key of Grasp's for it (ai-providers.ts setSource).
+ * this deployment has no key of Grasp's for it (core's
+ * models/ai-providers.ts setSource).
  * True once it's set and the page has read it again.
  */
 export const useChooseGrasp = () => {

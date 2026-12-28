@@ -1,7 +1,5 @@
-import {
-  connectionErrors,
-  requireClassRightsSchema,
-} from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import { requireClassRightsSchema } from "@grasp-os/shared/tool-classes";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -14,9 +12,9 @@ import {
 import { providerFor } from "../credentials/providers.ts";
 import { connections, connectionTokens } from "../db/schema.ts";
 
-// Turning a class on (core's tool-classes.ts) reaches the grants already
-// given: a suite's connection (Microsoft 365's, Google Workspace's) whose
-// grant lacks the rights of the classes on now is asked to connect again,
+// Turning a class on (core's connections/tool-classes.ts) reaches the grants
+// already given: a suite's connection (Microsoft 365's, Google Workspace's)
+// whose grant lacks the rights of the classes on now is asked to connect again,
 // in place (`needs_reauth`: the same connection, its permissions standing,
 // once the same account comes back), rather than run calls the provider
 // would refuse. Its tokens go, as for any connection that needs connecting

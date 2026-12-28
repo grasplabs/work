@@ -8,13 +8,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { drainObjectOutbox } from "../src/audit-outbox.ts";
+import { drainObjectOutbox } from "../src/audit/outbox.ts";
 import { recallAs, recallPassagesAs, workBrain } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { companyMayHaveOpinions } from "../src/onboarding/company-opinions.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
-import { retryErasures } from "../src/person-erasure.ts";
+import { retryErasures } from "../src/organization/erasure/person-erasure.ts";
 import { withRemovalsRefused } from "./brain-erasures-failing.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { mockIdp } from "./idp.ts";

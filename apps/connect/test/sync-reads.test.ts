@@ -1,4 +1,4 @@
-import type { EventListener } from "@grasp-os/shared/connect";
+import type { EventListener } from "@grasp-os/shared/connector-events";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { maxEventPayloadLength } from "@grasp-os/shared/poll-limits";
 import {

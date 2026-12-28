@@ -4,9 +4,9 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
+import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
 import { addSource } from "../src/brain/index.ts";
-import { appPreview } from "../src/durable-objects.ts";
+import { appPreview } from "../src/platform/durable-objects.ts";
 import {
   createdApp,
   fixed,
@@ -318,8 +318,9 @@ export const shout = action({
     await chat.ask("Build a notes App");
 
     // The agent's own `buildCall` never counts as a viewer having the preview
-    // open (preview-reports.ts): a long-wait `reports` RPC returns before a
-    // later `called` report lands on the same stub, with `seen: false`.
+    // open (apps/drafts/preview-reports.ts): a long-wait `reports` RPC returns
+    // before a later `called` report lands on the same stub, with `seen:
+    // false`.
     const app = await createdApp(person.api);
     const { revision } = await draftOf(env, app.id);
     const preview = appPreview(env, appIdSchema.parse(app.id));

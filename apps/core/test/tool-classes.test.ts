@@ -1,7 +1,5 @@
-import {
-  connectErrors,
-  defaultToolClassAudiences,
-} from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { defaultToolClassAudiences } from "@grasp-os/shared/tool-classes";
 import { env } from "cloudflare:workers";
 import {
   beforeEach,
@@ -13,12 +11,12 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
+import { nativeToolClasses } from "../src/connections/native-tool-classes.gen.ts";
 import {
   checkedClassOf,
   classOff,
   withClassesOff,
-} from "../src/tool-classes.ts";
+} from "../src/connections/tool-classes.ts";
 import {
   askSettled,
   chatOf,
@@ -92,7 +90,7 @@ const connectShared = async (
     throw new Error("Expected the shared connection");
   }
   // Opened to everyone in the company, as the chat uses no shared one
-  // before an admin chooses who may (connection-audiences.ts).
+  // before an admin chooses who may (connections/audiences.ts).
   await chooseAudience(admin.api, connection.id, { kind: "everyone" });
   return { id: connection.id, mailbox };
 };

@@ -58,7 +58,7 @@ const stackHasModel = async (): Promise<boolean> => {
 /**
  * Resolves once core has warmed the question embedder up, which its
  * clock does at its first alarm, a second after the stack's first request
- * arms it (apps/core/src/clock.ts). With the model's files there, that
+ * arms it (apps/core/src/clock/clock.ts). With the model's files there, that
  * first load copies the model into the embedder's storage and holds the
  * stack's one workerd thread for seconds: core answers nothing meanwhile.
  * A sign-in's callback caught in it had its fetch of the IdP's keys time

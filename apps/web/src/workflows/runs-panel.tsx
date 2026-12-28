@@ -24,7 +24,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
-import { useAnswersPause } from "../answer-pause.tsx";
+import { useAnswersPause } from "../chat/approvals/answer-pause.tsx";
 import type { Loaded } from "../core/load-from-core.tsx";
 import { DecisionCard } from "../decisions/decision-card.tsx";
 import { failureText } from "../errors/error-words.ts";
@@ -49,8 +49,8 @@ import { OlderRunsLink } from "./runs.tsx";
 // shows is the frame's to keep (frame/page-panel.tsx), so the button and
 // the panel never disagree. An answer given in it is said to a screen
 // reader, and its card goes at once as the page is read again, the cards
-// under it holding their answers a moment (answer-pause.tsx); focus the
-// answered card took with it goes on in the panel as it goes, as the
+// under it holding their answers a moment (chat/approvals/answer-pause.tsx);
+// focus the answered card took with it goes on in the panel as it goes, as the
 // Inbox's does (focus-landing.ts): into the next card, its heading while
 // its answers are held, else to the runs. The runs and what
 // waits follow the runs that go on (live-runs.ts).
@@ -67,8 +67,8 @@ const usable = "a[href], button:not(:disabled), textarea:not(:disabled)";
 /**
  * Where focus goes on in the panel: in the next card that waits (`cards`)
  * the first thing to use, or its heading while its answers are held a
- * moment (answer-pause.tsx); with no card left, the first thing to use,
- * Try again or the first run, or, with nothing there, the panel's
+ * moment (chat/approvals/answer-pause.tsx); with no card left, the first thing
+ * to use, Try again or the first run, or, with nothing there, the panel's
  * heading, beside the canvas as in the sheet.
  */
 const landingIn = (

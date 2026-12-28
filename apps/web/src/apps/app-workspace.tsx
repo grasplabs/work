@@ -52,7 +52,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ReactNode, Ref, RefObject } from "react";
 
 import type { PageStance } from "../chat/active-chat.ts";
-import { closePlan, usePlanOpen } from "../chat/app-plan.ts";
+import { closePlan, usePlanOpen } from "../chat/cards/app-plan.ts";
 import { slotOf } from "../chat/chat-subject.ts";
 import { useChatAbout, useGlobalChat } from "../chat/global-chat.tsx";
 import { useCore } from "../core/use-core.ts";
@@ -128,7 +128,7 @@ const AppCode = lazy(async () => {
 });
 
 // The App's plan, over its preview while the person reviews it
-// (chat/app-plan.ts): its Markdown loads only then.
+// (chat/cards/app-plan.ts): its Markdown loads only then.
 const AppPlanView = lazy(async () => {
   const { AppPlanView: view } = await import("./app-plan-view.tsx");
   return { default: view };

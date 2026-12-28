@@ -8,7 +8,7 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { appHost } from "../durable-objects.ts";
+import { appHost } from "../platform/durable-objects.ts";
 
 // Run status, live, on an App's pages: each time a run an App started
 // starts, waits for a decision, has it answered or closed, or ends, core
@@ -24,10 +24,10 @@ import { appHost } from "../durable-objects.ts";
  * an App did, that its person's runs of the App's workflow references
  * changed: admitted, a new status, ended. Each connection of that person
  * that follows a workflow query of the App (`workflows.<alias>.queries.*`,
- * workflow-reference-queries.ts) reads it again, through the gate, the
+ * reference-queries.ts) reads it again, through the gate, the
  * coalescing and the live-read budget a write to a table it read goes
- * through (query-subscriptions.ts). The signal names no run and carries
- * nothing: what a read answers is what the person may see now. Best
+ * through (apps/pages/query-subscriptions.ts). The signal names no run and
+ * carries nothing: what a read answers is what the person may see now. Best
  * effort, after the change is written: it never fails what changed the
  * run, and a page not told keeps what it shows until it follows again.
  */

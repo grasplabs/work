@@ -15,7 +15,7 @@ import {
   responseTimes,
 } from "../../../scripts/seed/documents.ts";
 import { addSource, forgetAs, rememberAs } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   chatObjectOf,
   chatOf,
@@ -79,7 +79,10 @@ const stringsIn = (value: unknown): string[] => {
   return [];
 };
 
-/** A question's recall part, as chat-agent.ts `questionContent` writes it. */
+/**
+ * A question's recall part, as chat/assistant/chat-agent.ts `questionContent`
+ * writes it.
+ */
 const recallPart = /^<recall run="[^"\s]+">\n(?<text>[\s\S]*)\n<\/recall>$/u;
 
 /** What the latest question's recall in `body` (a request to the provider) handed over. */

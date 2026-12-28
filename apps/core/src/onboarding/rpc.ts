@@ -59,10 +59,13 @@ import { uploadMaxBytes } from "@grasp-os/shared/uploads";
 import { waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 
-import { CoreRpcTarget } from "../rpc-target.ts";
-import { withPerson } from "../session-check.ts";
-import type { SessionCheck } from "../session-check.ts";
-import { intoMembersTeams, syncTeams } from "../staff-list-teams.ts";
+import {
+  intoMembersTeams,
+  syncTeams,
+} from "../organization/staff-list-teams.ts";
+import { withPerson } from "../rpc/session-check.ts";
+import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import { gateOpen, gateView, openAsFinished } from "./gate.ts";
 import { onboardingStore } from "./store-stub.ts";
 
@@ -72,7 +75,7 @@ import { onboardingStore } from "./store-stub.ts";
 // everyone's own link, to send themselves as well (the threat model's L3:
 // a link opens only for the account whose address it was sent to, signed
 // in with the company's sign-in, whoever holds it; GRA-1790). What only
-// Grasp's staff do is a command from Grasp's admin (admin-command.ts).
+// Grasp's staff do is a command from Grasp's admin (staff/command.ts).
 // The admin also shares documents, each read at once (documents.ts).
 // Everything that comes in is checked against the shared schemas before
 // the store sees it. Who works where can also come from the
@@ -176,7 +179,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
   ): Promise<OnboardingView> {
     return await withPerson(this.#check, async (person) => {
       requireAdmin(person);
-      const { readDirectoriesNow } = await import("../directory-people.ts");
+      const { readDirectoriesNow } = await import("../directory/people.ts");
       const { eraseOwedClaimsQuietly } = await import("./brain-bridge.ts");
       const parsed = onboardingErrors.parse(
         "onboarding.invalid",
@@ -419,7 +422,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
       requireAdmin(person);
       const { eraseOwedKickoffs } = await import("./brain-bridge.ts");
       await onboardingStore(this.#env).deleteKickoff(actorOf(person));
-      // Its source in the new Brain goes now; whatever fails is core's
+      // Its source in the Brain goes now; whatever fails is core's
       // clock's, and the admin may ask again.
       if (!(await eraseOwedKickoffs(this.#env))) {
         throw onboardingErrors.create("onboarding.kickoff_unfinished");

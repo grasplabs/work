@@ -8,14 +8,18 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { AgentConversation } from "../src/agent-conversation.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
-import { ChatHarness } from "../src/chat-harness.ts";
-import { questionDataOf } from "../src/chat-shown.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { personOf } from "../src/connection-person.ts";
-import { callObject, chatSession, workspace } from "../src/durable-objects.ts";
-import { analysisPurpose } from "../src/turn-recall.ts";
+import { AgentConversation } from "../src/chat/assistant/conversation.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { analysisPurpose } from "../src/chat/assistant/turn-recall.ts";
+import { ChatHarness } from "../src/chat/harness.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { questionDataOf } from "../src/chat/shown.ts";
+import { personOf } from "../src/connections/person.ts";
+import {
+  callObject,
+  chatSession,
+  workspace,
+} from "../src/platform/durable-objects.ts";
 import { adminCommands } from "./admin-command.ts";
 import {
   activeTurnIn,
@@ -60,7 +64,7 @@ import { outcome as codeOf, signedInApi, signedInWithRole } from "./sign-in.ts";
 import { startedThrough } from "./started-chats.ts";
 import { connectDb } from "./test-env.ts";
 
-// A chat's own object (chat-session.ts), through its Workspace: pi-durable
+// A chat's own object (chat/session.ts), through its Workspace: pi-durable
 // keeps the chat's transcript there, on the object's SQLite in tables of
 // its own, compacts it through the model gateway as the chat's, and goes
 // with the chat, or with its person.
@@ -775,8 +779,8 @@ describe("a chat's ChatSession", () => {
     }
     // Confirmed outside the chat, which tells the chat once; then its
     // decider tells it again, as it does when its call broke
-    // (pending-actions.ts `tellChat`). A stub of its own: one to an
-    // object that restarted stays broken.
+    // (connections/held-actions/pending-actions.ts `tellChat`). A stub of its
+    // own: one to an object that restarted stays broken.
     await person.api.pendingActions.confirm(held.id, held.inputHash);
     await workspace(env, asking.id).heldDecided(
       asking.chat.id,
@@ -2101,7 +2105,7 @@ describe("a chat Pi 1.4 wrote", () => {
   // Its code step called the code tool by its earlier name (`executeCode`),
   // which this code doesn't read as code: the reply shows no step, its
   // result stays under that call, which a page shows only under its step
-  // (web thread-rows.ts `rowsOf`), and every word is as it was.
+  // (web chat/thread/thread-rows.ts `rowsOf`), and every word is as it was.
   it("opens with every question and answer as written, the script it ran under the code tool's earlier name shown as no step", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const asking = await chatOf(userId);

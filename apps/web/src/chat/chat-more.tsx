@@ -25,9 +25,9 @@ import { exportAs, fileNameOf } from "../export/export-file.tsx";
 import type { ExportFormat } from "../export/export-file.tsx";
 import type { chatMarkdown } from "./chat-markdown.ts";
 import { readWhole, useFollowedChat } from "./chat-watch.ts";
-import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
-import { usePins } from "./pins.ts";
-import type { SourceName } from "./sources.tsx";
+import { DeleteChatDialog } from "./list/delete-chat-dialog.tsx";
+import { usePins } from "./list/pins.ts";
+import type { SourceName } from "./thread/sources.tsx";
 
 // The open chat at the head of its panel (chat-panel.tsx): its name,
 // renamed where it stands (the panel's title: a double-click, F2 or Enter), and
@@ -77,7 +77,7 @@ export const useRenameChat = (
 
 /**
  * The item that pins `soul`, whom the chat is with, to the person's sidebar
- * (pinned-souls.tsx), or unpins it.
+ * (chat/list/pinned-souls.tsx), or unpins it.
  */
 export const usePinItem = (soul: Soul | undefined): DropdownMenuMoreItem[] => {
   const { t } = useLingui();

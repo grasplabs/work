@@ -1,4 +1,4 @@
-import { brainPagePartSchema } from "@grasp-os/shared/connect";
+import { brainPagePartSchema } from "@grasp-os/shared/brain-sync";
 import { relistDueAt } from "@grasp-os/shared/source-readers";
 import { deliveredConnectorEventSchema } from "@grasp-os/shared/workflows";
 import { env, exports } from "cloudflare:workers";

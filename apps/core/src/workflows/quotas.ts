@@ -127,7 +127,7 @@ import { busyRetryAfterSeconds, slotFree } from "./admission.ts";
  * calls one run makes (`maxModelCalls`), the host calls its attempts make,
  * the attempts running at once in the client and of one App
  * (admission.ts), how long one step waits for load, and the independent
- * workflows and live triggers one person creates (workflow-resources.ts,
+ * workflows and live triggers one person creates (resources.ts,
  * trigger-resources.ts).
  */
 const quotaLimitNames = [

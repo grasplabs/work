@@ -1,4 +1,4 @@
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import type {
   BindingApprovalItem,
   DroppedEventsItem,
@@ -15,8 +15,8 @@ import type { MessageDescriptor } from "@lingui/core";
 import { msg, t } from "@lingui/core/macro";
 
 import { requestAsker, requestQuestion } from "../activity/pending.tsx";
-import { draftOf } from "../chat/held-drafts.ts";
-import { summaryOf, tellingOf } from "../chat/held-summary.ts";
+import { draftOf } from "../chat/approvals/held-drafts.ts";
+import { summaryOf, tellingOf } from "../chat/approvals/held-summary.ts";
 import { eventNameOf } from "../connections/event-names.ts";
 import {
   connectionLabel,

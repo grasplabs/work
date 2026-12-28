@@ -6,7 +6,6 @@ import type {
   Theme,
 } from "@grasp-os/runtime/page";
 import { fileIdSchema, fileResourceSchema } from "@grasp-os/shared/app-files";
-import type { PreviewAt } from "@grasp-os/shared/chat";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { portTransport } from "@grasp-os/shared/page-port";
@@ -18,6 +17,7 @@ import {
   pageLimits,
 } from "@grasp-os/shared/pages";
 import type { PageProblem } from "@grasp-os/shared/pages";
+import type { PreviewAt } from "@grasp-os/shared/previews";
 import {
   accountedTransport,
   rpcCopyNodeBounds,

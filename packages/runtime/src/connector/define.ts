@@ -1,16 +1,15 @@
 import type {
-  ActionShows,
   CatalogGroup,
   CatalogRegion,
   CatalogTag,
-  InputPath,
-  ToolReach,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connect-names";
 import {
   attachmentLimits,
   attachmentsMatch,
   attachmentsProperty,
 } from "@grasp-os/shared/connector-attachment-rules";
+import type { ToolReach } from "@grasp-os/shared/connector-specs";
+import type { ActionShows, InputPath } from "@grasp-os/shared/held-actions";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { isRecord } from "@grasp-os/shared/json";
 import { runFileLimits, runFileTypes } from "@grasp-os/shared/run-file-limits";

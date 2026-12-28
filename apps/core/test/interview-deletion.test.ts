@@ -8,15 +8,15 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { platformAi } from "../src/platform-ai.ts";
+import { platformAi } from "../src/models/platform-ai.ts";
 import {
   keepLine,
   keptLine,
   spokenKeepMs,
   sweepSpokenLines,
-} from "../src/speech-cache.ts";
-import type { SpokenKey } from "../src/speech-cache.ts";
+} from "../src/models/voice/speech-cache.ts";
+import type { SpokenKey } from "../src/models/voice/speech-cache.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -332,7 +332,7 @@ const ways: {
         { type: "system" }
       );
     },
-    // The confirmed teams' sizes changed: handed to the new Brain for the
+    // The confirmed teams' sizes changed: handed to the Brain for the
     // company's admins (GRA-1748).
     audited: ["onboarding.roster.brain_source", "onboarding.roster.saved"],
   },

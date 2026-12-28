@@ -24,7 +24,7 @@ import {
 // - One kept since removed from Grasp's list: the first is shown, not a
 //   broken one.
 // - Someone removed since their session was read keeping one; a guest,
-//   who reaches only what guest-access.ts opens to them.
+//   who reaches only what organization/guest-access.ts opens to them.
 
 const idp = mockIdp();
 

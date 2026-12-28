@@ -2,7 +2,7 @@
  * The desk a Soul's replies are tried on, and one mail from start to
  * finish: through the Souls' own API, the Brain and the model gateway, with
  * only the model provider scripted (stephen-eval-souls.test.ts says why) or
- * a real one (stephen-real-model.test.ts).
+ * a real one (evals/stephen-model.eval.ts).
  */
 import type { Card, Input } from "@grasp-os/shared/teammates";
 import { z } from "zod";
@@ -28,7 +28,7 @@ import {
   teachesNothing,
 } from "./teammate-review.ts";
 
-/** The mail and what goes with it (src/teammate-writing.ts), as JSON. */
+/** The mail and what goes with it (src/teammates/writing.ts), as JSON. */
 const inputSchema = z
   .string()
   .transform((text): unknown => JSON.parse(text))

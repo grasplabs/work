@@ -1,4 +1,5 @@
-import type { CatalogEntry, ListedConnection } from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { CatalogEntry } from "@grasp-os/shared/connector-catalog";
 import {
   homePreferencesErrors,
   homePreferencesLimits,

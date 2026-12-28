@@ -1,4 +1,4 @@
-import { canConnect } from "@grasp-os/shared/connect";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
 import type { ContextWords } from "@grasp-os/shared/onboarding-context";
 import { Button } from "@grasp-os/ui/components/button";

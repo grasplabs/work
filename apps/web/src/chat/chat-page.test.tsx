@@ -1,22 +1,25 @@
 // @vitest-environment happy-dom
 
 import { agentErrors } from "@grasp-os/shared/agent";
-import { chatFilesPerQuestionMax, chatListPage } from "@grasp-os/shared/chat";
+import { chatListPage } from "@grasp-os/shared/chat";
 import type {
-  ChatAsked,
-  ChatBuild,
-  ChatHeldStep,
   ChatQuestion,
   ChatSummary,
   ChatListUpdate,
   ChatMessage,
-  ChatPlanApproval,
-  ChatPlanned,
   ChatQueued,
   ChatStop,
   ChatUpdate,
   ChatWaits,
 } from "@grasp-os/shared/chat";
+import type { ChatAsked } from "@grasp-os/shared/chat-asks";
+import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat-files";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
+import type {
+  ChatBuild,
+  ChatPlanApproval,
+  ChatPlanned,
+} from "@grasp-os/shared/chat-plans";
 import {
   authErrors,
   internalErrors,
@@ -57,7 +60,14 @@ import { ChatPanel } from "./chat-panel.tsx";
 import { openedStarting, startOf, starting } from "./chat-starts.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
-import { draftFor, draftKeyOf, forgetDrafts } from "./drafts.ts";
+import { draftFor, draftKeyOf, forgetDrafts } from "./composer/drafts.ts";
+import {
+  forgetChatQuestions,
+  forgetQuestions,
+  questionsIn,
+  restoreQuestions,
+} from "./composer/pending-question.ts";
+import { useBoxDraft } from "./composer/use-ask.ts";
 import {
   askOfferOf,
   GlobalChatProvider,
@@ -65,14 +75,7 @@ import {
   useGlobalChat,
 } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
-import {
-  forgetChatQuestions,
-  forgetQuestions,
-  questionsIn,
-  restoreQuestions,
-} from "./pending-question.ts";
 import { typeInPrompt } from "./test-typing.ts";
-import { useBoxDraft } from "./use-ask.ts";
 
 // A chat's own page, read as its route reads it, against core's chats
 // faked at the session: only the address's chat shows there and is asked
@@ -87,9 +90,9 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // longer on a loaded runner. Fetched while this file loads, before any hook or
 // test runs, so none of the time one is given goes to it, however busy the
 // machine is.
-await import("./thread.tsx");
+await import("./thread/thread.tsx");
 // The form of a Soul's questions, for the same reason.
-await import("./asked-questions-card.tsx");
+await import("./composer/asked-questions-card.tsx");
 
 let root: Root | undefined;
 

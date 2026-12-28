@@ -1,15 +1,13 @@
 import { heldBindingSchema } from "@grasp-os/shared/capability";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import { connectErrors } from "@grasp-os/shared/connect";
-import type {
-  ConnectResult,
-  UnknownOutcomeOrigin,
-} from "@grasp-os/shared/connect";
+import type { ConnectResult } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { codeSubjectId, workContextSchema } from "@grasp-os/shared/permissions";
 import type { CodeSubject } from "@grasp-os/shared/permissions";
+import type { UnknownOutcomeOrigin } from "@grasp-os/shared/unknown-outcomes";
 import { and, eq, inArray, isNotNull, lt, lte, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";

@@ -1,15 +1,14 @@
+import { appProviderSchema } from "@grasp-os/shared/app-provider";
 import { auditIdentifierMaxLength } from "@grasp-os/shared/audit";
+import { catalogGroups, catalogRegions } from "@grasp-os/shared/connect-names";
+import { attachmentsProperty } from "@grasp-os/shared/connector-attachments";
+import { toolReachSchema } from "@grasp-os/shared/connector-specs";
 import {
-  actionShowsSchema,
-  appProviderSchema,
-  catalogGroups,
-  catalogRegions,
   clientConnectorIdSchema,
   connectorTitleSchema,
-  toolReachSchema,
   urlConnectorIdSchema,
-} from "@grasp-os/shared/connect";
-import { attachmentsProperty } from "@grasp-os/shared/connector-attachments";
+} from "@grasp-os/shared/connectors";
+import { actionShowsSchema } from "@grasp-os/shared/held-actions";
 import { isRecord } from "@grasp-os/shared/json";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { syncFeedSchema } from "@grasp-os/shared/sync";
@@ -745,7 +744,7 @@ const manifestShape = z
     ({ name, mcp }) =>
       mcp?.query === undefined || !urlConnectorIdSchema.safeParse(name).success,
     // An admin names a server by its URL alone, which has no query
-    // (shared connect.ts): settings in a server's address are a
+    // (shared connectors.ts): settings in a server's address are a
     // release's, never a company's.
     "A connector made from a URL fixes no settings in its server's address"
   )

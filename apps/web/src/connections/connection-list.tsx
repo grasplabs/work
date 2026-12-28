@@ -1,5 +1,6 @@
-import { canConnect, signsInAgainHere } from "@grasp-os/shared/connect";
-import type { ListedConnection } from "@grasp-os/shared/connect";
+import { signsInAgainHere } from "@grasp-os/shared/connections";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
 import type { Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";

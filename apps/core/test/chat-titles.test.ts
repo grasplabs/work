@@ -14,10 +14,10 @@ import {
   tagged,
   taggedShown,
 } from "../../../packages/shared/test/tagged-text.ts";
-import { aiSmallModelKind } from "../src/ai-model-choice.ts";
 import { modelUsage, orgSettings } from "../src/db/core/schema.ts";
-import { isRouteApi, parseModelRef } from "../src/model-catalog.ts";
-import { spendMonth } from "../src/model-spend.ts";
+import { aiSmallModelKind } from "../src/models/ai-model-choice.ts";
+import { isRouteApi, parseModelRef } from "../src/models/catalog.ts";
+import { spendMonth } from "../src/models/spend.ts";
 import { adminCommands } from "./admin-command.ts";
 import { model, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";

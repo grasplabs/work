@@ -31,8 +31,8 @@ import type {
 import { log } from "@grasp-os/shared/log";
 import type { z } from "zod";
 
-import { organizationName } from "../company-name.ts";
-import { CoreRpcTarget } from "../rpc-target.ts";
+import { organizationName } from "../organization/company-name.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import { eraseOwedOfPersonQuietly } from "./brain-bridge.ts";
 import { sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
@@ -67,7 +67,7 @@ import { closeVoice, openVoice } from "./voice.ts";
 //   with them, and their link answers as one that never was (L10).
 // - A lost device (L9): nothing to do; they sign in on another one. Staff
 //   give a new start from Grasp's admin when an interview went wrong
-//   (admin-command.ts).
+//   (staff/command.ts).
 // - Floods (L11): the router limits the connection's upgrades
 //   (`RPC_RATE_LIMIT`) and the farewells (`INTERVIEW_RATE_LIMIT`), each
 //   connection counts its calls before anything is looked up
@@ -168,7 +168,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
   }
 
   /**
-   * What a call of their own took out of their interview leaves the new
+   * What a call of their own took out of their interview leaves the
    * Brain in the same call, and what it added goes in: the store says
    * whose interview it is, and the teams whose claims they backed before
    * it (`LinkWork`), only to whoever holds it, so anyone else's call does

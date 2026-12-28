@@ -1,7 +1,5 @@
-import type {
-  ConnectionEvent,
-  ListedConnection,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { ConnectionEvent } from "@grasp-os/shared/connector-events";
 import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { EventSource } from "@grasp-os/shared/event-sources";
 import { connectionIdSchema } from "@grasp-os/shared/ids";

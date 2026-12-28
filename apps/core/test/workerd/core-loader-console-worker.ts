@@ -1,14 +1,14 @@
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 
-import { callSandboxed } from "../../src/sandboxed.ts";
-import type { SandboxedEnv } from "../../src/sandboxed.ts";
+import { callSandboxed } from "../../src/sandbox/host-client.ts";
+import type { SandboxedEnv } from "../../src/sandbox/host-client.ts";
 import type { Host } from "./core-loader-console-host.ts";
 import { isMode, isObjectCase } from "./core-loader-console-host.ts";
 
 export { Host } from "./core-loader-console-host.ts";
 
 // Isolates core loads in its own Loader off Cloudflare
-// (scripts/workerd-core-loader-console.test.ts, GRA-910): no `SANDBOX_HOST`,
+// (scripts/workerd/workerd-core-loader-console.test.ts, GRA-910): no `SANDBOX_HOST`,
 // `SANDBOX_IN_PROCESS=unbounded`, on a workerd served `--verbose`, which
 // prints an isolate's console and its uncaught errors with their message.
 //

@@ -1,6 +1,6 @@
 /**
  * A standalone definition project's type check (`npm run typecheck`), as
- * scripts/package-definition-lib.ts writes it to `grasp/check.ts`, beside
+ * scripts/package-definition/package-definition-lib.ts writes it to `grasp/check.ts`, beside
  * `grasp/directives.ts` and `grasp/positions.ts`: this file and those two,
  * as they are. It checks the App the way the platform does, so code that builds here builds on
  * Grasp, and code Grasp refuses fails here.

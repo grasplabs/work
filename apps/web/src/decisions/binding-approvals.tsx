@@ -4,10 +4,8 @@ import type {
   DecisionAsks,
   PendingBindings,
 } from "@grasp-os/shared/binding-approvals";
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import { decisionLimits } from "@grasp-os/shared/decisions";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
@@ -71,7 +69,7 @@ import {
 } from "./decision-asks.tsx";
 
 // The bindings of an App's or a workflow's live version that wait on an
-// admin, each approved for that version (core's binding-approvals.ts):
+// admin, each approved for that version (core's bindings/approvals.ts):
 // where core offers targets that would serve it, the choice of one; for a
 // decision, the people, teams and roles who answer it, which core can't
 // pick; otherwise why nothing can be approved yet. The inbox, an App's

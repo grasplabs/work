@@ -1,10 +1,10 @@
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import {
-  connectErrors,
-  connectionErrors,
   connectorRequestSchema,
   urlConnectorIdSchema,
-} from "@grasp-os/shared/connect";
-import type { ConnectorRequest } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
+import type { ConnectorRequest } from "@grasp-os/shared/connectors";
 import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -39,7 +39,7 @@ import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 //   it is: its grant revoked at the server where that names a revocation
 //   endpoint, its tokens, tool list and choices deleted, its held actions
 //   dropped. `stop`'s own event for each is what core erases and closes by
-//   (core's audit-drains.ts). A revoke the server wouldn't take can't be
+//   (core's clock/audit-drains.ts). A revoke the server wouldn't take can't be
 //   tried again without the connector, which holds the endpoint and the
 //   client: the sealed copies kept for it go with the connector, and the
 //   revokes end given up, for the company's admins to make by hand

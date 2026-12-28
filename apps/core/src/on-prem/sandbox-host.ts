@@ -16,10 +16,10 @@
  *
  * Core never sees this module. On Cloudflare, whose runtime enforces
  * `cpuMs`, core loads the isolate with its own Loader, as it always has
- * (apps/core/src/sandboxed.ts). An env-less isolate comes as one call,
- * modules in and JSON out (`/call`). One that reaches back into core comes
- * as a session (`/session`, sandbox-session.ts): a WebSocket per call that
- * carries the capabilities core passes it, as no workerd stub crosses a
+ * (apps/core/src/sandbox/host-client.ts). An env-less isolate comes as one
+ * call, modules in and JSON out (`/call`). One that reaches back into core
+ * comes as a session (`/session`, sandbox-session.ts): a WebSocket per call
+ * that carries the capabilities core passes it, as no workerd stub crosses a
  * process.
  *
  * Whatever it's sent, the isolate gets no env and no network: this Worker
@@ -147,7 +147,7 @@ const run = async (
     const value: unknown = await Reflect.apply(fn, stub, args);
     // Never undefined, which JSON drops: an answer always carries its value,
     // so whatever the App's code returns reads as its answer, never as an
-    // outage (apps/core/src/sandboxed.ts).
+    // outage (apps/core/src/sandbox/host-client.ts).
     return { ok: true, value: value ?? null };
   } catch (error) {
     return {

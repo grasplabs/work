@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { CatalogEntry } from "@grasp-os/shared/connect";
+import type { CatalogEntry } from "@grasp-os/shared/connector-catalog";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { WorkflowAction } from "@grasp-os/shared/workflow-actions";

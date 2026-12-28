@@ -39,7 +39,7 @@ export const indexMaxFields = 16;
 /**
  * The most tables a store may define. Every live query's read set names
  * the tables it read with their generations, which its socket to the store
- * carries in its 16 KiB attachment (store-watches.ts): this bounds each.
+ * carries in its 16 KiB attachment (data-stores/watches.ts): this bounds each.
  */
 export const storeMaxTables = 64;
 
@@ -112,7 +112,7 @@ export const queryMaxScannedBytes = 16 * 1024 * 1024;
 /**
  * The longest a pagination cursor may be, in characters (spec 9.2: 4 KiB):
  * it travels in every page's arguments. A cursor whose last record's
- * values don't fit holds its ID alone (store-cursors.ts).
+ * values don't fit holds its ID alone (data-stores/cursors.ts).
  */
 export const cursorMaxLength = 4096;
 

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { AppRequest, AppRequestInput } from "@grasp-os/shared/connect";
+import type { AppRequest, AppRequestInput } from "@grasp-os/shared/connections";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -44,6 +44,11 @@ const integrations = integrationsOf(
     entry("fireflies", "Fireflies"),
     entry("hubspot", "HubSpot"),
     entry("personio_hr", "Personio HR"),
+    // Known also by the products it reaches, as connect sends them.
+    {
+      ...entry("acme_suite", "Acme Suite"),
+      products: ["Inkwell", "Acme Ledger"],
+    },
   ],
   []
 );
@@ -250,6 +255,22 @@ describe("requesting an app", () => {
     expect(button("It is not one of these")).toBeDefined();
     expect(document.querySelector("#request-url")).toBeNull();
     expect(document.querySelector("#request-why")).toBeNull();
+  });
+
+  it("offers the app a product it reaches names, and no request for one already here", async () => {
+    await opened();
+    await type(field("request-name"), "inkwell");
+    expect(document.body.textContent).toContain("Acme Suite");
+    expect(button("It is not one of these")).toBeUndefined();
+    expect(document.querySelector("#request-url")).toBeNull();
+  });
+
+  it("offers the app whose product holds the name typed, and still lets it be asked for", async () => {
+    await opened();
+    // "Ledger" is a word of the product Acme Ledger, not its name.
+    await type(field("request-name"), "ledger");
+    expect(document.body.textContent).toContain("Acme Suite");
+    expect(button("It is not one of these")).toBeDefined();
   });
 
   it("draws one separator between two matching apps", async () => {

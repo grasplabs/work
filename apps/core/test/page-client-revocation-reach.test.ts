@@ -2,8 +2,8 @@ import type { AppVersionPush } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { personOf } from "../src/connection-person.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { personOf } from "../src/connections/person.ts";
 import { newTeam } from "./admin-teams.ts";
 import { testApp, withFiles, withoutDefinition } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
@@ -54,11 +54,11 @@ import { ended, published, started as runStarted } from "./workflow-calls.ts";
 // the clock held (held-clock.ts), so what clears it is the change's
 // revocation, never a session reading running out: a team its owner or an
 // admin leaves (what a Brain grant recalled of the team, rows a table's
-// team rule shows), the one way a team left revokes (access-revocations.ts
-// `teamLeftRevocations`), kept for the clock when nothing can be told at
-// once; a shared connection narrowed or erased, a personal or shared
-// connection disconnected or needing sign-in, a lost race that narrows
-// nothing; and a grant of a source those it is
+// team rule shows), the one way a team left revokes
+// (permissions/access-revocations.ts `teamLeftRevocations`), kept for the clock
+// when nothing can be told at once; a shared connection narrowed or erased, a
+// personal or shared connection disconnected or needing sign-in, a lost race
+// that narrows nothing; and a grant of a source those it is
 // shared with can't read. Unsharing, roles and removals:
 // page-client-revocation*.test.ts.
 

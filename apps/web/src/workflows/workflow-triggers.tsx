@@ -1,4 +1,4 @@
-import type { ListedConnection } from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import type { EventSource } from "@grasp-os/shared/event-sources";
 import { taggedAddress } from "@grasp-os/shared/inbound-mail";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
@@ -96,7 +96,8 @@ import type { Readiness, StartedWorkflow } from "./trigger-readiness.ts";
 // that is as it starts, and acts for whoever made it: they alone change it
 // or turn it on again; its builders and admins turn it off and delete it
 // (deleting asks first). Core decides every change again
-// (trigger-resources.ts) and what it refuses is said where it was asked.
+// (workflows/trigger-resources.ts) and what it refuses is said where it was
+// asked.
 //
 // Each says one thing of where it stands (trigger-readiness.ts): the first
 // that keeps it from starting a run, with what to do about it. Core asks for

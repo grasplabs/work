@@ -26,7 +26,7 @@ import {
 // them built.
 await Promise.all([
   import("./core-connection.ts"),
-  import("../chat/drafts.ts"),
+  import("../chat/composer/drafts.ts"),
   import("../onboarding/kept.ts"),
   import("../pages/app-addresses.ts"),
   import("../teammates/kept.ts"),
@@ -37,7 +37,7 @@ await Promise.all([
 const page = async () => {
   vi.resetModules();
   const connection = await import("./core-connection.ts");
-  const drafts = await import("../chat/drafts.ts");
+  const drafts = await import("../chat/composer/drafts.ts");
   const kept = await import("../onboarding/kept.ts");
   const addresses = await import("../pages/app-addresses.ts");
   const teammates = await import("../teammates/kept.ts");

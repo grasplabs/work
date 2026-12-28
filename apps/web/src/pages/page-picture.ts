@@ -9,7 +9,7 @@ import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";
 import { refuseLinks } from "./page-links.ts";
 
-// Takes an App's card picture (threat model in core's app-pictures.ts): the
+// Takes an App's card picture (threat model in core's apps/pictures.ts): the
 // published version's own build in a frame of its own whose calls run on
 // no build, its reads answered here with samples core has the small model
 // write (`PageBridge.sample`), everything else refused. An error the page

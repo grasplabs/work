@@ -6,7 +6,7 @@ import type { Public } from "./teammates.ts";
 import { isTimeZone, nextScheduledRun } from "./workflows.ts";
 
 // A routine is a question a person asks one of their Souls at set times, in
-// a chat of their own (core's routines.ts). It names days and one local
+// a chat of their own (core's chat/routines.ts). It names days and one local
 // time, so it can ask at most once a day.
 
 const daysSchema = z.enum([
@@ -82,7 +82,7 @@ export const routineActs = [
 const keptSchema = routineSchema.strip();
 
 /**
- * What a person's yes is asked for (core's chat-routines.ts): the
+ * What a person's yes is asked for (core's chat/routine-proposals.ts): the
  * routine as it is once they say yes, or, for one to delete, as it was.
  */
 export const routineAskSchema = z.strictObject({

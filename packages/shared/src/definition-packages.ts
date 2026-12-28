@@ -18,7 +18,7 @@ import {
 // approval, catalog target, parameter value, store, member, record or
 // audit data; bindings are their aliases and kinds, which the destination
 // binds anew. What builders wrote into source is theirs, scanned for
-// known secret formats before it leaves (definition-export.ts).
+// known secret formats before it leaves (apps/definition-export.ts).
 
 /** The most workflow versions one package holds. */
 export const definitionPackageMaxWorkflows = 64;

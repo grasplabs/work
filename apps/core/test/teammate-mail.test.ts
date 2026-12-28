@@ -16,10 +16,13 @@ import {
 } from "vite-plus/test";
 
 import { addSource, eraseSource } from "../src/brain/index.ts";
-import { teammateObject, workspace } from "../src/durable-objects.ts";
-import { encodeBrainPin, erasedSources } from "../src/history-access.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { cleanupTeammates } from "../src/teammate-cleanup.ts";
+import {
+  encodeBrainPin,
+  erasedSources,
+} from "../src/chat/assistant/history-access.ts";
+import { teammateObject, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
+import { cleanupTeammates } from "../src/teammates/cleanup.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";
 import { newSource } from "./brain-leaks-harness.ts";

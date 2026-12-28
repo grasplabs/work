@@ -10,8 +10,8 @@ import type {
   ChatUpdate,
   ChatWaits,
 } from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import { routerSecretHeader } from "@grasp-os/shared/router";
@@ -22,14 +22,14 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { bindingsFor } from "../src/bindings.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { personOf } from "../src/connection-person.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
-import { chatTurnPurpose } from "../src/model-spend.ts";
-import { confirmPendingAction } from "../src/pending-actions.ts";
-import { sessionRecheckMs } from "../src/session-check.ts";
+import { bindingsFor } from "../src/bindings/bindings.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { confirmPendingAction } from "../src/connections/held-actions/pending-actions.ts";
+import { personOf } from "../src/connections/person.ts";
+import { chatTurnPurpose } from "../src/models/spend.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
+import { sessionRecheckMs } from "../src/rpc/session-check.ts";
 import {
   chatObjectOf,
   codeStep,
@@ -169,9 +169,10 @@ const pageOf = async (cookie: string) => {
 
 /** Follows a chat, keeping every update. */
 /**
- * Whether `message` is the recall before a question (turn-recall.ts names
- * its calls `recall_…`): a step of its own every turn shows, which these
- * tests of how a chat streams leave aside (turn-recall.test.ts holds it).
+ * Whether `message` is the recall before a question
+ * (chat/assistant/turn-recall.ts names its calls `recall_…`): a step of its own
+ * every turn shows, which these tests of how a chat streams leave aside
+ * (turn-recall.test.ts holds it).
  */
 const ofRecall = (message: ChatMessage): boolean =>
   (message.role === "result" && message.callId.startsWith("recall_")) ||

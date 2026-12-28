@@ -1,4 +1,4 @@
-import type { CatalogGroup } from "@grasp-os/shared/connect";
+import type { CatalogGroup } from "@grasp-os/shared/connect-names";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
@@ -52,6 +52,11 @@ const own: Readonly<Record<string, Prompts>> = {
     msg`Which projects are over budget, and by how much?`,
     msg`Sum up the hours booked on our projects last week, grouped by project`,
     msg`Which quotes are still waiting for an answer, and what are they worth in all?`,
+  ],
+  "e-boekhouden": [
+    msg`What was the balance of each of our ledger accounts at the end of last month?`,
+    msg`Sum up last month's journal entries, grouped by ledger account`,
+    msg`How does our revenue this quarter compare with the same quarter last year?`,
   ],
 };
 

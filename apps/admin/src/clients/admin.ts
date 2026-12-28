@@ -2,7 +2,7 @@
  * Every client's admin snapshot, as Grasp's admin reads it: its pages, its
  * chat and its MCP all read the same organizations from here. Each client's
  * core answers what it holds at `adminSnapshotPath` (core's
- * src/admin-snapshot.ts), asked as the grid asks for the onboarding summary
+ * src/staff/snapshot.ts), asked as the grid asks for the onboarding summary
  * (onboarding.ts): through the router (src/clients/admin-call.ts),
  * signed with the key both derive from the client's admin call secret,
  * here for the admin's purpose alone, and naming the staff member Access
@@ -137,7 +137,7 @@ const statusError = async (response: Response): Promise<AdminReadError> => {
     return answeredByCore(response) ? "not_served" : "no_route";
   }
   if (status === 403 && answeredByCore(response)) {
-    // Its company keeps Grasp's staff out (core's staff-access.ts).
+    // Its company keeps Grasp's staff out (core's auth/staff-access.ts).
     return (await errorCodeOf(response)) === staffAccessOffCode
       ? "staff_access_off"
       : "refused";

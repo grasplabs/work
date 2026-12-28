@@ -15,36 +15,28 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { noticeSources } from "../src/connector-source-notices.ts";
-import { teammateObject } from "../src/durable-objects.ts";
-import { encodeBrainPin, readableSources } from "../src/history-access.ts";
+import {
+  encodeBrainPin,
+  readableSources,
+} from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import {
   listNotifications,
   markNotificationsRead,
-} from "../src/notifications.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
+} from "../src/organization/notifications.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { createProfile } from "../src/teammate-access.ts";
-import { draftsShown, waitingDrafts } from "../src/teammate-lists.ts";
-import {
-  createTriggerResource,
-  deleteTriggerResource,
-  listConnectionEvents,
-  listWorkflowTriggers,
-  setTriggerEnabled,
-} from "../src/trigger-resources.ts";
-import { deleteWorkflowResource } from "../src/workflow-deletion.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { pauseWorkflow, resumeWorkflow } from "../src/workflow-pause.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { teammateObject } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
+import { createProfile } from "../src/teammates/access.ts";
+import { draftsShown, waitingDrafts } from "../src/teammates/lists.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
+import { noticeSources } from "../src/workflows/connector-source-notices.ts";
 import {
   holdsKeptMs,
   maxHeldMs,
@@ -52,12 +44,23 @@ import {
   sweptPerStatement,
   triggerListeners,
 } from "../src/workflows/connector-triggers.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import { stampedMail } from "../src/workflows/mail-stamps.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { pauseWorkflow, resumeWorkflow } from "../src/workflows/pause.ts";
 import {
   resourceRunFor,
   terminateResourceRun,
 } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
+import {
+  createTriggerResource,
+  deleteTriggerResource,
+  listConnectionEvents,
+  listWorkflowTriggers,
+  setTriggerEnabled,
+} from "../src/workflows/trigger-resources.ts";
 import { allEvents } from "./audit-events.ts";
 import { shareTestConnection } from "./brain-audiences.ts";
 import {

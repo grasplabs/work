@@ -8,8 +8,11 @@ import type { UserWorkspaceConfig } from "vite-plus";
 import { int8Model } from "../../packages/embed/test/test-model-files.ts";
 import { oxcParseTestConfig } from "../../packages/runtime/oxc-parse-test-config.ts";
 import { appClients } from "../connect/test/provider-config.ts";
-import { digestModuleOf, testBlueprintsModule } from "./build-blueprints.ts";
-import { buildSteps, lastBuildStep } from "./build-steps.ts";
+import {
+  digestModuleOf,
+  testBlueprintsModule,
+} from "./build-steps/build-blueprints.ts";
+import { buildSteps, lastBuildStep } from "./build-steps/build-steps.ts";
 import { connectBundle, connectModules } from "./test/build-connect.ts";
 import { testVersionModule } from "./test/compiler-version.ts";
 import {
@@ -182,7 +185,7 @@ export const coreProject = (
       // runtime is workerd.
       isolate: false,
       setupFiles: [
-        "../../scripts/assert-workerd.ts",
+        "../../scripts/test-runs/assert-workerd.ts",
         "./test/start-each-file.ts",
       ],
       // Logs go straight to workerd's output, not to Vitest over RPC. A log
@@ -276,7 +279,8 @@ export const coreProject = (
     // The built-ins the global setup embeds, the tests' own included, in a
     // module of their own: core's build ships dist/blueprints.js. The
     // version of the compiler it builds into the tests' assets likewise,
-    // and the tests' own shipped skills (core ships src/release-skills.ts).
+    // and the tests' own shipped skills (core ships
+    // src/builtins/release-skills.ts).
     resolve: {
       alias: [
         { find: /^#blueprints$/u, replacement: testBlueprintsModule },
@@ -329,16 +333,16 @@ export const coreProject = (
             // The client's Slack app, so its door is open too.
             SLACK_SIGNING_SECRET: slackApp.signingSecret,
             // A live-read budget a test spends in dozens of reads
-            // (src/app.ts, test/page-client-load.test.ts).
+            // (src/apps/app.ts, test/page-client-load.test.ts).
             LIVE_READ_LIMITS: "50/300",
-            // The gateway runs call the model through; tests fake the AI binding.
-            // Who core's mail is from (src/mail.ts); tests capture what
-            // the EMAIL binding is given (test/mail-capture.ts).
+            // Who core's mail is from (src/platform/mail.ts); tests capture
+            // what the EMAIL binding is given (test/mail-capture.ts).
             MAIL_FROM: {
               name: "Stephen at Grasp",
               address: "onboarding@mail.grasp.test",
             },
-            // The address the organization receives mail at (src/mail.ts).
+            // The address the organization receives mail at
+            // (src/platform/mail.ts).
             MAIL_INBOX: testInbox,
             // workerd doesn't implement Durable Object jurisdictions.
             DURABLE_OBJECT_JURISDICTION: "none",
@@ -346,12 +350,12 @@ export const coreProject = (
             RUNTIME_PROFILE: "workerd",
             // No sandbox supervisor in tests but the on-prem project's: App
             // code is inspected in the test's own workerd, where a busy loop
-            // would hold it (src/sandboxed.ts). packages/sandbox/test/supervisor.test.ts
-            // tests the supervisor on plain workerd. The on-prem project
-            // accepts it too, for what no sandbox runs yet (the page
-            // compiler, App tests, an App's server object): wherever one
-            // does, a bound SANDBOX_HOST comes first, so App code still runs
-            // in its sessions there.
+            // would hold it (src/sandbox/host-client.ts).
+            // packages/sandbox/test/supervisor.test.ts tests the supervisor on
+            // plain workerd. The on-prem project accepts it too, for what no
+            // sandbox runs yet (the page compiler, App tests, an App's server
+            // object): wherever one does, a bound SANDBOX_HOST comes first, so
+            // App code still runs in its sessions there.
             SANDBOX_IN_PROCESS: "unbounded",
             // So the test of a call that never ends doesn't wait a minute.
             APP_CALL_TIMEOUT_MS: "10000",
@@ -538,28 +542,16 @@ const build = {
 };
 
 export default {
+  // The default include takes `*.test.ts` alone, so no measurement in evals/
+  // (`*.eval.ts`) runs here: each has a config of its own there.
   ...coreProject({
     exclude: [
       ...defaultExclude,
       ...pageTests,
       // With the sandbox supervisor bound: vite.on-prem.config.ts.
       "test/on-prem/**",
-      // The Brain evaluation, on request only: vite.brain-eval.config.ts.
-      "test/brain-eval.test.ts",
-      "test/brain-eval-turns.test.ts",
-      // The Brain evaluation against a real model, which costs money, on
-      // request only: vite.brain-eval-model.config.ts.
-      "test/brain-eval-model.test.ts",
-      // The evaluation of extraction against a real model, which costs
-      // money, on request only: vite.brain-eval-extraction.config.ts.
-      "test/brain-eval-extraction.test.ts",
       // Stephen's eval, in a group of its own: vite.stephen.config.ts.
       "test/stephen-eval*.test.ts",
-      // Stephen's eval against a real model, which costs money, on request
-      // only: vite.stephen-model.config.ts.
-      "test/stephen-real-model.test.ts",
-      // Paid chat quality trials run only with vite.chat-quality.config.ts.
-      "test/chat-quality-real-model.test.ts",
     ],
   }),
   run: { tasks: build },

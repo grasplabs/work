@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { RevocationToDo } from "@grasp-os/shared/connect";
+import type { RevocationToDo } from "@grasp-os/shared/connections";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {

@@ -1,10 +1,10 @@
 import { z } from "zod";
 
-import { catalogSourceSchema } from "./connect.ts";
+import { catalogSourceSchema } from "./connector-catalog.ts";
 import { catalogKeySchema } from "./workflow-resources.ts";
 
 // The actions a workflow's builder picks from, in the canvas and the chat
-// alike (core's workflow-actions.ts): the apps' own, as connect describes
+// alike (core's workflows/actions.ts): the apps' own, as connect describes
 // them, and what a call of one takes.
 
 /**

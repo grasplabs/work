@@ -4,9 +4,9 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { z } from "zod";
 
 // A value as the native descriptor of a contract takes it: a workflow's
-// input as a start takes it (workflow-starts.ts), an event's data as a
+// input as a start takes it (starts.ts), an event's data as a
 // run's inbox (event-contracts.ts) or an App's send
-// (workflow-event-sends.ts) takes it. One check; each caller answers what
+// (event-sends.ts) takes it. One check; each caller answers what
 // is wrong with its own error code.
 
 const jsonSchema = z.json();

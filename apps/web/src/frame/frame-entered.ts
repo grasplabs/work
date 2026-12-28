@@ -1,7 +1,7 @@
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { chatListFollowed } from "../chat/chat-list.ts";
+import { chatListFollowed } from "../chat/list/chat-list.ts";
 import { backdropRead } from "../chat/own-backdrop.ts";
 import type { CoreConnection } from "../core/core-connection.ts";
 import { providersRead } from "./ai-key-banner.tsx";
@@ -14,7 +14,7 @@ import { organizationRead } from "./organization-name.tsx";
 // the person's chat background (chat/own-backdrop.ts) come in the one
 // fade from the empty frame (styles.css), and none pops
 // in after it. Each is kept where every part that shows it reads it
-// (frame/frame-read.ts, chat/chat-list.ts): a loader reads only what isn't
+// (frame/frame-read.ts, chat/list/chat-list.ts): a loader reads only what isn't
 // kept, or is old or didn't load, so a later load waits for nothing. Not
 // the Inbox's dot: its read is up to three round trips one after another
 // (home/read-waiting.ts), which held the frame twice as long on a slow

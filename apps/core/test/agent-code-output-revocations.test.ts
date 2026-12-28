@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import {
   chatObjectOf,
   codeResults,

@@ -1,8 +1,8 @@
 import changelog from "@grasp-os/app-kit/CHANGELOG.md";
 import { GraspClient } from "@grasp-os/runtime/host";
-import type { PreviewBundle } from "@grasp-os/shared/chat";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppVersionPush } from "@grasp-os/shared/pages";
+import type { PreviewBundle } from "@grasp-os/shared/previews";
 import {
   evictDurableObject,
   runDurableObjectAlarm,
@@ -12,15 +12,15 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { checkedDraft } from "../src/app-draft-check.ts";
-import { appDraftedAt } from "../src/app-drafted.ts";
-import { loadRelease } from "../src/app-releases.ts";
-import { sweepBuilds } from "../src/builds.ts";
-import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
-import { kitEntries } from "../src/kit-changes.ts";
-import { frameKey, previewAccessMs } from "../src/page-frame.ts";
-import { reopenJitter } from "../src/upstream.ts";
+import { checkedDraft } from "../src/apps/drafts/check.ts";
+import { appDraftedAt } from "../src/apps/drafts/drafted.ts";
+import { eraseOwedDrafts } from "../src/apps/drafts/erasures.ts";
+import { frameKey, previewAccessMs } from "../src/apps/pages/frame.ts";
+import { sweepBuilds } from "../src/apps/versions/builds.ts";
+import { kitEntries } from "../src/apps/versions/kit-changes.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import { appPreview, inJurisdiction } from "../src/platform/durable-objects.ts";
+import { reopenJitter } from "../src/rpc/upstream.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import {
   alarmOf,
@@ -372,7 +372,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
   });
 
   it("tells a page of a write made while the draft's object reset, once, as its socket opens again, and of the next write live", async () => {
-    // The pause before the Worker opens the socket again (upstream.ts),
+    // The pause before the Worker opens the socket again (rpc/upstream.ts),
     // its jitter's draw fixed at none: the test waits on no draw.
     const { draw } = reopenJitter;
     reopenJitter.draw = () => 0;
@@ -1077,8 +1077,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       "server/notes.ts": titlesSaying("from version 2"),
     });
     // Version 2 goes live with no write of the draft, and the draft's
-    // object follows it, as after a publish (publish.ts `followLive`): the
-    // draft over it, one revision on.
+    // object follows it, as after a publish (versions/publish.ts `followLive`):
+    // the draft over it, one revision on.
     await forcedLive(app, version);
     const drafted = await appDraftedAt(env, app);
     await drafted.object().activated(drafted.live);
@@ -2641,7 +2641,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     const { apps } = builder.api;
     const good = await apps.preview.open(app);
     // A version gone live with no write of the draft, which follows it
-    // changing nothing (publish.ts `followLive`).
+    // changing nothing (versions/publish.ts `followLive`).
     const { version } = await commitApp(builder.api, app, {
       "src/routes/index.tsx": "export default function Desk( {",
     });

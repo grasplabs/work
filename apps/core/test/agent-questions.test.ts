@@ -1,5 +1,5 @@
-import { chatAskLimits } from "@grasp-os/shared/chat";
 import type { ChatMessage } from "@grasp-os/shared/chat";
+import { chatAskLimits } from "@grasp-os/shared/chat-asks";
 import { describe, expect, it } from "vite-plus/test";
 
 import { chatObjectOf, chatOf, says } from "./agent-chat.ts";

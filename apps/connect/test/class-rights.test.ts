@@ -1,10 +1,8 @@
 import googleWorkspace from "@grasp-os/connector-google-workspace";
 import microsoft365 from "@grasp-os/connector-microsoft-365";
-import { toolClassOf } from "@grasp-os/shared/connect";
-import type {
-  CompanyToolClass,
-  ConnectionPerson,
-} from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import { toolClassOf } from "@grasp-os/shared/tool-classes";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -301,8 +299,8 @@ describe("Read others' words", () => {
 
 /**
  * A mail tool's class in its person's own mailbox, as core checks its
- * agent's call there (core's tool-classes.ts): what the company keeps
- * together is the person's own in their own mailbox.
+ * agent's call there (core's connections/tool-classes.ts): what the company
+ * keeps together is the person's own in their own mailbox.
  */
 const inOwnMailbox: Readonly<Record<CompanyToolClass, CompanyToolClass>> = {
   "read-own": "read-own",

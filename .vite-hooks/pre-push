@@ -1,4 +1,4 @@
-node scripts/check-branch-name.ts
+node scripts/checks/check-branch-name.ts
 # Format, lint and types of the files this branch changed since main, as
 # static checks them all in CI: 4 to 6 s for a pull request of 12 to 23
 # files (October 2026), against CI's full `vp check`. A change that breaks

@@ -10,7 +10,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { emailHashOf } from "../src/erased-people.ts";
+import { emailHashOf } from "../src/auth/erased-people.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { drawnOf, knownOf } from "../src/onboarding/work-drawing.ts";
 import type { RawDrawing } from "../src/onboarding/work-drawing.ts";

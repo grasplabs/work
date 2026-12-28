@@ -4,7 +4,7 @@ import type { DataModelRule, DataModelTable } from "./data-model.ts";
 // Who can see and who can change a table's records, as one answer each,
 // mapped exactly onto the definition's access (a mode and its row rules,
 // `setAccess`) and back, as the App's store enforces it (core's
-// store-host.ts): reading takes the read mode and the read rules; writing
+// data-stores/host.ts): reading takes the read mode and the read rules; writing
 // takes the write mode, the read rules, and the write rules (the read
 // rules again where it has none), and never the read mode. So:
 //

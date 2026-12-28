@@ -6,14 +6,14 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { auditLog } from "../src/audit-log.ts";
+import { auditLog } from "../src/audit/log.ts";
 import {
   databaseOutbox,
   drainLogged,
   drainMaxBatches,
   drainObjectOutbox,
   keepAuditEvent,
-} from "../src/audit-outbox.ts";
+} from "../src/audit/outbox.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { loggedEvents } from "./audit-events.ts";
 import { consoleLines } from "./console-lines.ts";
@@ -699,7 +699,7 @@ describe("draining core's outbox", () => {
     await storeUnreadable([unreadable]);
     const original = taken ?? newEvent();
     // Other bytes under the same IDs, as a store's hand-over may bring
-    // once the first rows left (file-host.ts).
+    // once the first rows left (data-stores/file-host.ts).
     const forged = { ...original, action: "permission.revoked" };
     const reused = { ...newEvent(), id: unreadable };
     const overtaken = beforeAppending(original.id, async () => {
@@ -739,7 +739,7 @@ describe("draining core's outbox", () => {
     };
     await keep(1);
     // The same bytes again, as a store's hand-over may bring once the
-    // first row left (file-host.ts), kept at another time.
+    // first row left (data-stores/file-host.ts), kept at another time.
     const overtaken = beforeAppending(original.id, async () => {
       await runMinuteTasks();
       await keep(2);

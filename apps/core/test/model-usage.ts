@@ -12,7 +12,7 @@ import {
 } from "../src/db/core/schema.ts";
 import { latestProvider } from "./model-provider.ts";
 
-// What the gateway recorded after each response (src/model-usage.ts), read
+// What the gateway recorded after each response (src/models/usage.ts), read
 // from core's D1 as the spend overview reads it. The gateway records in
 // the background, after the answer: a test that reads what a call it just
 // made recorded waits for it (`recordedUsage`, `answersRecorded`).
@@ -141,7 +141,7 @@ export const providerHealthRows = async () =>
   await drizzle(env.DB).select().from(providerHealth);
 
 /**
- * The records of `chatId`'s turns (src/turn-records.ts), in the order they
+ * The records of `chatId`'s turns (src/chat/turn-records.ts), in the order they
  * were asked, once there are `count`: each is written in the background
  * as its turn settles.
  */

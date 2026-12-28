@@ -3,17 +3,20 @@ import { isolateBase } from "@grasp-os/shared/runtime";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { cachedFilesManifest, filesManifest } from "../src/app-inspection.ts";
-import { buildCachePrefix } from "../src/build-cache.ts";
-import { buildPages, versionPages } from "../src/builds.ts";
+import { buildCachePrefix } from "../src/apps/versions/build-cache.ts";
+import { buildPages, versionPages } from "../src/apps/versions/builds.ts";
+import {
+  cachedFilesManifest,
+  filesManifest,
+} from "../src/apps/versions/inspection.ts";
 import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { notesFiles } from "./notes-client-app.ts";
 
 // The toolchain's output kept in R2, served again only as core kept it
-// (build-cache.ts). From its threat model: bytes core never kept under a
-// key (forged, cut short, rotted, or moved there from another key) served
-// as a build; an entry that can't be read failing the build; views of
+// (apps/versions/build-cache.ts). From its threat model: bytes core never kept
+// under a key (forged, cut short, rotted, or moved there from another key)
+// served as a build; an entry that can't be read failing the build; views of
 // one App's page at once each running the compiler; and a build waiting
 // on R2 to keep what it made. A build keeps its entry in the background,
 // so a test that reads R2 after one waits for it to land (`landed`).
@@ -40,7 +43,7 @@ const counting = () => {
   const loader: WorkerLoader = {
     get: (name, code) => {
       // By prefix: core's Loader names each isolate with its console's
-      // owner after it (quietLoader, platform-sandbox.ts).
+      // owner after it (quietLoader, sandbox/platform-sandbox.ts).
       if (name?.startsWith(appCompilerName) === true) {
         started.compiler += 1;
       }
@@ -67,7 +70,7 @@ const noBuilds: WorkerLoader = {
 /**
  * A Worker Loader that fails the test if anything is built, but starts the
  * bundler, in a fresh isolate of its own: what a release's pages are
- * bundled in once built (builds.ts `bundledPages`), never cached.
+ * bundled in once built (apps/versions/builds.ts `bundledPages`), never cached.
  */
 const bundlesOnly: WorkerLoader = {
   get: () => {

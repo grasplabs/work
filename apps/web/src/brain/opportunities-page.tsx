@@ -95,7 +95,7 @@ import { OpportunityFigures } from "./opportunity-figures.tsx";
 // skill / opening the covered App; any row that cannot be started stays
 // focusable with a one-line tooltip saying why), and full evidence opening in
 // the page's side panel (`frame/page-panel.tsx`). Core holds every rule
-// (opportunities.ts): the page only asks.
+// (opportunities/opportunities.ts): the page only asks.
 
 /** Below this list width, the row drops its icon tile, team and button so the full name wraps beside its hours. */
 const ROW_NARROW = "@container (width < 36rem)";

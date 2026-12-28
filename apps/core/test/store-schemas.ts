@@ -7,11 +7,11 @@ import {
   schemaManifest,
 } from "@grasp-os/runtime/host";
 import type { AccessMode, SchemaManifest } from "@grasp-os/runtime/host";
-import { mintRecordId } from "@grasp-os/shared/record-ids";
 import type { WriterRoles } from "@grasp-os/shared/stores";
 
-import type { SchemaIds } from "../src/schema-changes.ts";
-import type { AppliedSchema, SchemaApply } from "../src/store-host.ts";
+import { mintRecordId } from "../src/apps/record-ids.ts";
+import type { AppliedSchema, SchemaApply } from "../src/data-stores/host.ts";
+import type { SchemaIds } from "../src/data-stores/schema-changes.ts";
 
 /**
  * The manifest text of a schema of tables `names`, each with a `title`, as

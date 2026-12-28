@@ -87,7 +87,7 @@ import { readPeople } from "../directory.ts";
 import { formatDateTime, formatList, valueText } from "../format.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 
-// An App's data, for its builders and the admins (core's app-data.ts):
+// An App's data, for its builders and the admins (core's apps/data.ts):
 // pick a table, page through its records, open one to read its fields and
 // its change history, export a table as CSV and import CSV rows into one.
 // Reading only, but for an import, which core checks row by row and lands

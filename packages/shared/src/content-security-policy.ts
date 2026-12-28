@@ -1,6 +1,7 @@
-// Content Security Policies core sends (apps/core/src/security-headers.ts),
-// here so the frontend's dev server sends the frontend's too
-// (apps/web/vite.config.ts), and a fault it refuses shows in development.
+// Content Security Policies core sends
+// (apps/core/src/http/security-headers.ts), here so the frontend's dev server
+// sends the frontend's too (apps/web/vite.config.ts), and a fault it refuses
+// shows in development.
 
 /** A policy of `directives`, each a name and its sources. */
 export const policy = (directives: Record<string, string>): string =>
@@ -47,7 +48,7 @@ export const frontendAssets = "/assets/";
  *   doesn't govern, so form-action needs no IdP hosts.
  * - Pages (App UIs) run in sandboxed frames at their Apps' own addresses
  *   (./app-addresses.ts), each its own origin apart from this one, with a
- *   policy of their own (core's page-frame.ts): `apps`, the source that
+ *   policy of their own (core's apps/pages/frame.ts): `apps`, the source that
  *   matches every App's address, is all it frames. Nothing of this origin
  *   is framed, and a frame sent elsewhere loads nothing.
  *

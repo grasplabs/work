@@ -11,10 +11,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { exportAppDefinition } from "../src/apps/definition-export.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { exportAppDefinition } from "../src/definition-export.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { boundIn, testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { published as publishedApp } from "./apps.ts";
@@ -23,7 +23,7 @@ import { appWith, person, seal } from "./sealed-apps.ts";
 import { auditedDuring, outcome, refusal, unique } from "./sign-in.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
-// Exporting an App's definition (definition-export.ts): its current
+// Exporting an App's definition (apps/definition-export.ts): its current
 // sealed release and the exact workflow versions it binds, as portable
 // source. What a package may carry is its schema's allow-list, so these
 // assert its shape key by key, not only that known secrets are absent.

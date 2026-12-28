@@ -1,4 +1,4 @@
-import type { CatalogEntry } from "@grasp-os/shared/connect";
+import type { CatalogEntry } from "@grasp-os/shared/connector-catalog";
 // @vitest-environment happy-dom
 import { isRecord } from "@grasp-os/shared/json";
 import type {

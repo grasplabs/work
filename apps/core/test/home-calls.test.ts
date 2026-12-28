@@ -3,7 +3,6 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { workingDayAfter } from "../src/company-day.ts";
 import {
   latestOf,
   sendInThread,
@@ -11,14 +10,15 @@ import {
   isTaken,
   lookupInputOf,
   recipientsOf,
-} from "../src/home-calls.ts";
-import { carries } from "../src/home-drafts.ts";
+} from "../src/home/calls.ts";
+import { carries } from "../src/home/drafts.ts";
+import { workingDayAfter } from "../src/organization/company-day.ts";
 import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi, outcome } from "./sign-in.ts";
 
-// What Home works out itself rather than ask a model (home-calls.ts,
-// home-drafts.ts): who a reply reaches, when the person is free, what a
+// What Home works out itself rather than ask a model (home/calls.ts,
+// home/drafts.ts): who a reply reaches, when the person is free, what a
 // lookup asks and whether a draft says what isn't its card's to say. The
 // ways it can fail: a reply reaches someone who wasn't on the message, or
 // leaves out the one it asks to answer; a taken time is offered, or one at

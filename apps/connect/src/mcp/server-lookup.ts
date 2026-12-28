@@ -1,9 +1,6 @@
-import {
-  connectionErrors,
-  findServerSchema,
-  websiteHostOf,
-} from "@grasp-os/shared/connect";
-import type { ServerSearch } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import { findServerSchema, websiteHostOf } from "@grasp-os/shared/connectors";
+import type { ServerSearch } from "@grasp-os/shared/connectors";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { recordedHostOf } from "@grasp-os/shared/website";
 import { asc } from "drizzle-orm";

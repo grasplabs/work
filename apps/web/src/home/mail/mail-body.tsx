@@ -15,9 +15,9 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useState } from "react";
 
+import { ExactText } from "../../chat/approvals/held-writes.tsx";
+import { withQuote } from "../../chat/composer/quote.ts";
 import { useAskInChat } from "../../chat/global-chat.tsx";
-import { ExactText } from "../../chat/held-writes.tsx";
-import { withQuote } from "../../chat/quote.ts";
 import { Why } from "../../components/why-tooltip.tsx";
 import { useCore } from "../../core/use-core.ts";
 import { codeText } from "../../errors/error-words.ts";
@@ -45,7 +45,7 @@ import type { SentReply } from "./send-grace.ts";
 // address isn't whole, a gap in [brackets] is left or nothing is written
 // yet; what Grasp could do beside it in another app is shown with exactly
 // what it would send, one button each. Core checks all of it again (core's
-// home-send.ts).
+// home/send.ts).
 
 const styles = stylex.create({
   // What follows the reply stands on the card's edge, a step apart.

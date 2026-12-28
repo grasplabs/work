@@ -1,10 +1,10 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { draftOf } from "../src/app-drafted.ts";
-import { buildPages } from "../src/builds.ts";
-import { withReferencesText } from "../src/draft-references.ts";
-import { draftRelease, releaseReferences } from "../src/draft-runs.ts";
+import { draftOf } from "../src/apps/drafts/drafted.ts";
+import { withReferencesText } from "../src/apps/drafts/references.ts";
+import { draftRelease, releaseReferences } from "../src/apps/drafts/runs.ts";
+import { buildPages } from "../src/apps/versions/builds.ts";
 import { sourceParts, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import {
@@ -24,7 +24,7 @@ import { appWith } from "./sealed-apps.ts";
 
 /**
  * `files`, the notes App's server code with pages of a test's own, as a
- * draft's pages build has them (app-gate.ts): with the references the
+ * draft's pages build has them (apps/drafts/gate.ts): with the references the
  * release its draft seals to generates, the data model's types among
  * them. A seal reads no page, so the notes App's own draft seals to it.
  */

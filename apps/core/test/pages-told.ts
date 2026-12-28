@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 
 /**
  * The Apps whose every open page is told to look again
- * (access-revocations.ts, a revocation for everyone) by what `run` does,
- * by ID, each once. Read as each revocation is kept, in the change's own
+ * (permissions/access-revocations.ts, a revocation for everyone) by what `run`
+ * does, by ID, each once. Read as each revocation is kept, in the change's own
  * batch: its row goes once it is told.
  */
 export const toldDuring = async (

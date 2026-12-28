@@ -1,9 +1,9 @@
 import { linkErrors } from "@grasp-os/shared/app-links";
-import { readOnlyRevision } from "@grasp-os/shared/chat";
-import type { PreviewAt } from "@grasp-os/shared/chat";
 import { decisionErrors } from "@grasp-os/shared/decisions";
 import { pageSandbox } from "@grasp-os/shared/pages";
 import type { PreviewStartReason } from "@grasp-os/shared/pages";
+import { readOnlyRevision } from "@grasp-os/shared/previews";
+import type { PreviewAt } from "@grasp-os/shared/previews";
 import {
   AlertDialog,
   AlertDialogAction,

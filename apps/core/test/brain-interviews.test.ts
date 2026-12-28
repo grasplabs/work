@@ -4,7 +4,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import {
   brainExportFile,
   brainExportStatus,
@@ -18,13 +17,14 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { producersOf } from "../src/brain/source-producers.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import {
   addOwedInterviews,
   eraseOwedOnboardingSources,
 } from "../src/onboarding/brain-bridge.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { retryErasures } from "../src/person-erasure.ts";
+import { retryErasures } from "../src/organization/erasure/person-erasure.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { adminCommands } from "./admin-command.ts";
 import { withRemovalsRefused } from "./brain-erasures-failing.ts";
 import {
@@ -86,14 +86,14 @@ import {
 import type { Key } from "./onboarding-team.ts";
 import { openRpc, outcome, signedInApi, unique } from "./sign-in.ts";
 
-// Interviews in the new Brain and the team claims made of them
+// Interviews in the Brain and the team claims made of them
 // (brain-interviews-harness.ts tells the ways it can fail, tried
 // here). What a team's shared lines, its lead's map and its drawings give:
 // brain-team-drawings.test.ts.
 
 mockIdpWith(idp);
 
-describe("interviews in the new Brain", { timeout: 120_000 }, () => {
+describe("interviews in the Brain", { timeout: 120_000 }, () => {
   eachAloneInTheStore();
 
   it("are refused for any readers but their own person, so none is ever in the shared store", async () => {
@@ -341,9 +341,9 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
     const lea = await accountOfPerson(ids.lea);
     await settled();
     const key = await interviewKeyOf(lea);
-    // Core's erasure of her (person-erasure.ts): an admin removes her,
-    // then erases her, which takes her interview out of the Brain before
-    // its area is done.
+    // Core's erasure of her (organization/erasure/person-erasure.ts): an admin
+    // removes her, then erases her, which takes her interview out of the Brain
+    // before its area is done.
     const admin = await signedInApi(idp, "admin");
     await admin.api.members.remove(lea);
     const name = await env.DB.prepare("SELECT name FROM users WHERE id = ?")
@@ -751,7 +751,7 @@ const claimRead = async (max: string) => {
   return { recalled: read, listed };
 };
 
-describe("team claims in the new Brain", { timeout: 120_000 }, () => {
+describe("team claims in the Brain", { timeout: 120_000 }, () => {
   eachAloneInTheStore();
 
   it("stand for every current member of the company and nobody else, and are erased for good when one they rest on withdraws", async () => {

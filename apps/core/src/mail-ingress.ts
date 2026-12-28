@@ -17,9 +17,9 @@ import {
 } from "@grasp-os/shared/mail-ingress";
 import type { SignedMail } from "@grasp-os/shared/mail-ingress";
 
-import { errorResponse } from "./errors.ts";
-import { mailInbox } from "./mail.ts";
-import { acceptedSecrets } from "./router-secret.ts";
+import { errorResponse } from "./http/errors.ts";
+import { acceptedSecrets } from "./http/router-secret.ts";
+import { mailInbox } from "./platform/mail.ts";
 import { receiveEmail } from "./workflows/inbound-email.ts";
 
 // Raw mail over HTTP (@grasp-os/shared/mail-ingress): the router's mail

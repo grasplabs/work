@@ -12,18 +12,18 @@ import { say } from "./words.ts";
 
 // What the agent remembers in a person's direct message on a chat app
 // (GRA-1920, threat model on the issue): as in their own chat in Grasp
-// (agent-remember.ts), each memory a turn saved is shown to them where the
-// turn answered, as a notice with Undo (cards.tsx `rememberedCard`), and
+// (chat/assistant/remember.ts), each memory a turn saved is shown to them where
+// the turn answered, as a notice with Undo (cards.tsx `rememberedCard`), and
 // Undo retires it through the same `forgetFor` as Grasp's own notice does.
 //
 // What could go wrong, and what stops each:
 // - A memory kept that the person never sees. Its notice is part of what
-//   the conversation posts (channel-conversation.ts `partsOf`), kept until
+//   the conversation posts (conversation.ts `partsOf`), kept until
 //   it is posted, through a restart too. One the platform refuses is
 //   retired at once, and so is one whose conversation was erased or
-//   forgotten first (unseen-memories.ts). What is left, in use with no
-//   notice (it is still on their Memories page in Grasp): one saved as its
-//   conversation's object stopped, before the call's result was kept (pi
+//   forgotten first (chat/assistant/unseen-memories.ts). What is left, in use
+//   with no notice (it is still on their Memories page in Grasp): one saved as
+//   its conversation's object stopped, before the call's result was kept (pi
 //   ends that call as interrupted, and doesn't run it again); one whose
 //   retiring failed twice; and one of a person no longer a member, which
 //   can't be retired as them (`forgetAs` refuses), whose store their

@@ -3,7 +3,7 @@ import { schemaFromDescriptor } from "@grasp-os/runtime/host";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { z } from "zod";
 
-import { keepRecent } from "../keep-recent.ts";
+import { keepRecent } from "../platform/keep-recent.ts";
 import { envelopedSchema, readEnvelope } from "./connector-schemas.ts";
 
 // What a JSON workflow run's schemas and contracts check: a value as it

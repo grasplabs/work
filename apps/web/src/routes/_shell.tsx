@@ -1,8 +1,8 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import { useChatPanels } from "../chat/chat-panel.tsx";
-import { ChatSwitcherProvider } from "../chat/chat-switcher.tsx";
 import { GlobalChatProvider, offeredModels } from "../chat/global-chat.tsx";
+import { ChatSwitcherProvider } from "../chat/list/chat-switcher.tsx";
 import { shellStatus } from "../core/core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core/core.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
@@ -39,7 +39,7 @@ const ShellFrame = () => {
 const Shell = () => {
   const { identity } = Route.useRouteContext();
   return (
-    // The chats window, ⌘K away on every page (chat/chat-switcher.tsx).
+    // The chats window, ⌘K away on every page (chat/list/chat-switcher.tsx).
     // Keyed by who is signed in: someone else signing in on the browser
     // finds nothing of theirs open.
     <ChatSwitcherProvider key={identity.userId}>

@@ -169,8 +169,8 @@ const useReview = (
 /**
  * Whether the check stopped before it could say: it didn't pass, yet it
  * names no problem. Core answers so for an App whose builds couldn't run
- * or didn't finish (`unchecked`, app-gate.ts), keeps no such answer, and
- * builds again at the next check. So there is nothing to fix, only to
+ * or didn't finish (`unchecked`, apps/drafts/gate.ts), keeps no such answer,
+ * and builds again at the next check. So there is nothing to fix, only to
  * check again.
  */
 const checkUnfinished = ({ passed, problems }: Review): boolean =>
@@ -216,8 +216,8 @@ const endedShort = (found: Review | undefined, has: number): boolean =>
  * its preview, so it is never run for nobody: not as the workspace opens,
  * nor at each write while Publish is closed. Publishing waits for it
  * all the same (`ready`), and core checks and builds the draft again as
- * it publishes it (publish.ts). Where the page works on the draft apart
- * (`worked`), what is published is what shows there: it waits for what
+ * it publishes it (versions/publish.ts). Where the page works on the draft
+ * apart (`worked`), what is published is what shows there: it waits for what
  * isn't saved yet, and until both are at the revision reviewed.
  */
 export const usePublishable = (

@@ -6,8 +6,8 @@ import type { StoreFields } from "@grasp-os/shared/stores";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
@@ -18,7 +18,7 @@ import type { Fixture } from "./sealed-apps.ts";
 import { newRecordId } from "./store-schemas.ts";
 
 // A Notes App whose next version migrates its notes with an explicit
-// migration (spec 17.2): the fixtures of custom-migration-runs.test.ts.
+// migration (spec 17.2): the fixtures of the tests that publish one.
 
 const placeholder = "0".repeat(64);
 

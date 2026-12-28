@@ -17,8 +17,8 @@ import { organizationOf } from "./organization.ts";
 // binding, Cloudflare's Email Sending, locked to that address: no core
 // holds a binding or a secret that sends mail, and none sends as another.
 // It answers as the binding does, its errors carrying Email Sending's
-// `code`, so core's mail outbox (core's src/mail.ts) is the same wherever
-// it runs.
+// `code`, so core's mail outbox (core's src/platform/mail.ts) is the same
+// wherever it runs.
 //
 // The sending domain is every organization's, so one organization's mail
 // is held to `MAIL_LIMIT` a minute (wrangler.jsonc says how many, and

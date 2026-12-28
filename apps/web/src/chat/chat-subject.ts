@@ -15,7 +15,7 @@ import { useCore } from "../core/use-core.ts";
 import { setActiveChat, useAfresh } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import { useFollowedChat } from "./chat-watch.ts";
-import { giveNewDraft } from "./drafts.ts";
+import { giveNewDraft } from "./composer/drafts.ts";
 import type { ChatView } from "./follow-chat.ts";
 
 // What Grasp's one chat is about on a page (global-chat.tsx): by default

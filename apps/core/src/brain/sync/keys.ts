@@ -12,7 +12,7 @@ export const syncGroupOf = (connectionId: string): SourceRef => ({
 
 /**
  * The key of an item in its `generation`, read back as the connection's
- * by source-connections.ts `connectionOfSource`.
+ * by brain/source-connections.ts `connectionOfSource`.
  */
 export const keyOf = async (
   connectionId: string,

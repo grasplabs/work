@@ -1,4 +1,4 @@
-import type { OutboxedConnectorEvent } from "@grasp-os/shared/connect";
+import type { OutboxedConnectorEvent } from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
 import { vi } from "vite-plus/test";

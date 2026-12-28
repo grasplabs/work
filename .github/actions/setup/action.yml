@@ -19,7 +19,7 @@
 # lockfile installed, and a store is saved only by the install that filled it.
 #
 # Only the tests that install offline read the store
-# (scripts/package-definition*.test.ts, all in the first test shard): a
+# (scripts/package-definition/*.test.ts, all in the first test shard): a
 # job restores node_modules alone, about 9 s sooner than with the store,
 # and the store only to install when node_modules missed, unless it
 # passes `store: true`.

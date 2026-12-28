@@ -6,9 +6,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import bootstrap from "#frame-bootstrap";
 
-import { appAddress } from "../src/app-addresses.ts";
-import { frameCodesSweptPerOpen } from "../src/frame-codes.ts";
-import { frameKey } from "../src/page-frame.ts";
+import { appAddress } from "../src/apps/pages/addresses.ts";
+import { frameCodesSweptPerOpen } from "../src/apps/pages/frame-codes.ts";
+import { frameKey } from "../src/apps/pages/frame.ts";
 import { testApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
@@ -41,7 +41,7 @@ import {
   signedInWithRole,
 } from "./sign-in.ts";
 
-// Every App's frame at the App's own address (app-hosts.ts), from its
+// Every App's frame at the App's own address (apps/pages/hosts.ts), from its
 // threat model. Who may open it is decided where the page opens it, over
 // its connection, as before; what is new is the address, apart from
 // Grasp's and every other App's, and how the frame proves there who it is

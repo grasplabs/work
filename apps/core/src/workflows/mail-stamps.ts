@@ -1,4 +1,4 @@
-import type { ConnectionOwner } from "@grasp-os/shared/connect";
+import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
@@ -7,10 +7,10 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { connectionOwnersOf } from "../connection-owners.ts";
+import { nativeMailTools } from "../connections/native-tool-classes.gen.ts";
+import { connectionOwnersOf } from "../connections/owners.ts";
 import { resourceRunMailCalls, runMailStampClaims } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { nativeMailTools } from "../native-tool-classes.gen.ts";
 import { envelopeVouched } from "./authentication-results.ts";
 
 // The runs a run's own mail starts, as its descendants. A run that mails

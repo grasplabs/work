@@ -73,7 +73,7 @@ const useDeviceName = ({ browser, system }: SessionDevice): string => {
 
 /**
  * The browsers with a mark of their own, by the name core gives them
- * (core's user-agent.ts); any other (Edge, Opera) keeps the device's icon.
+ * (core's http/user-agent.ts); any other (Edge, Opera) keeps the device's icon.
  */
 const browserMarks: Partial<Record<string, IconData>> = {
   Chrome: BrandChrome,

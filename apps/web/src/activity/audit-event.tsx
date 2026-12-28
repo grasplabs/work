@@ -1,6 +1,6 @@
 import type { AuditDetailValue, AuditEvent } from "@grasp-os/shared/audit";
 import type { AuditRecord } from "@grasp-os/shared/audit-log";
-import { chatPlatformName } from "@grasp-os/shared/chat";
+import { chatPlatformName } from "@grasp-os/shared/chat-platforms";
 import { Inspector } from "@grasp-os/ui/blocks/inspector-01/inspector-01";
 import type { InspectorSection } from "@grasp-os/ui/blocks/inspector-01/inspector-01";
 import { Button } from "@grasp-os/ui/components/button";
@@ -63,7 +63,7 @@ const isIdentifier = (value: string): boolean =>
   value.length >= 12 && !/\s/u.test(value);
 
 /**
- * The record as the JSON export holds it (core's audit-rpc.ts
+ * The record as the JSON export holds it (core's audit/rpc.ts
  * `jsonRecord`): its event only as `eventJson`, the bytes that were
  * hashed, never read and written again, so a copy checks as the export
  * does.

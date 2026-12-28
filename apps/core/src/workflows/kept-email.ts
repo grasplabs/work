@@ -1,7 +1,7 @@
 import { log } from "@grasp-os/shared/log";
 
-import type { Swept } from "../cleanup.ts";
-import { sweptNothing } from "../cleanup.ts";
+import type { Swept } from "../clock/cleanup.ts";
+import { sweptNothing } from "../clock/cleanup.ts";
 
 // What of the mail an email trigger received (inbound-email.ts) waits in
 // R2 (`FILES`, in the EU): an attachment a delivery's start copies into

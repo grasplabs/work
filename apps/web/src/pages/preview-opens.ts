@@ -1,4 +1,4 @@
-import type { PreviewBundle } from "@grasp-os/shared/chat";
+import type { PreviewBundle } from "@grasp-os/shared/previews";
 
 import type { CoreConnection } from "../core/core-connection.ts";
 

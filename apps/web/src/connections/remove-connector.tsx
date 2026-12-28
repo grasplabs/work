@@ -1,4 +1,4 @@
-import { urlConnectorIdSchema } from "@grasp-os/shared/connect";
+import { urlConnectorIdSchema } from "@grasp-os/shared/connectors";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";

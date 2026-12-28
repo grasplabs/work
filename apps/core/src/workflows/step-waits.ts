@@ -143,7 +143,10 @@ export const waitMarkerOf = (
   return waitsOut ? throttledMarker(sleepMs) : undefined;
 };
 
-/** The schema of what the gateway tells of a provider's trouble (models.ts, `troubleError`). */
+/**
+ * The schema of what the gateway tells of a provider's trouble
+ * (models/models.ts, `troubleError`).
+ */
 const aiWaitSchema = z.object({
   provider: z.string(),
   trouble: z.enum(providerTroubles),
@@ -160,7 +163,7 @@ const aiWaitOf = (error: unknown): AiWait | undefined =>
 
 /**
  * `aiWaitOf`, for a call tried once: only when the gateway saw that it
- * provably billed nothing (models.ts, `provablyUnbilled`), so running it
+ * provably billed nothing (models/models.ts, `provablyUnbilled`), so running it
  * again can't send anything twice that may have been taken on.
  */
 export const unbilledAiWaitOf = (error: unknown): AiWait | undefined =>

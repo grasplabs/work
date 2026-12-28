@@ -1,6 +1,6 @@
 import { isJsonArray } from "@grasp-os/runtime/connector";
 import type { ToolHints } from "@grasp-os/runtime/connector";
-import { connectorToolNameSchema } from "@grasp-os/shared/connect";
+import { connectorToolNameSchema } from "@grasp-os/shared/connector-tools";
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
@@ -10,7 +10,7 @@ import { isShallowJson, maxSchemaBytes } from "./served-schemas.ts";
 // Which of the tools an MCP server lists connect keeps, and as what: the
 // part of reading a list (mcp-connectors.ts `currentList`) that needs no
 // Worker, so the check of a vendor's server before it becomes a connector
-// (scripts/connector-entry-check.ts) runs the same rules in Node.
+// (scripts/connectors/connector-entry-check.ts) runs the same rules in Node.
 
 /** Most tools a server may list for connect to read the list at all. */
 export const maxListedTools = 500;

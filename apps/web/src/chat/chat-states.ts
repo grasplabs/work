@@ -47,9 +47,9 @@ export const answerStatusOf = ({
  * Where one step of an answer (a tool call or a code step) stands:
  * `writing` while the model still writes its input, `running` once it
  * runs, then `done` or `failed`; `retried` for one that failed and a later
- * step of its turn recovered from (recovered.ts), which is no failure to
- * the person; `waiting` while what it does waits for the person's OK;
- * `stopped` for one the turn stopped before it finished; `refused` for a
+ * step of its turn recovered from (chat/thread/recovered-steps.ts), which is no
+ * failure to the person; `waiting` while what it does waits for the person's
+ * OK; `stopped` for one the turn stopped before it finished; `refused` for a
  * call of a code step's code refused as expected (no permission, a run
  * that had ended), never a step of the answer's own.
  */

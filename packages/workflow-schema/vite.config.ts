@@ -10,7 +10,7 @@ export default defineProject({
     // No module cache on disk: the root vite.config.ts says why.
     fsModuleCache: false,
     // Fails the suite when it isn't running in workerd.
-    setupFiles: ["../../scripts/assert-workerd.ts"],
+    setupFiles: ["../../scripts/test-runs/assert-workerd.ts"],
     // Pure logic runs in Node (the root config's `scripts`).
     exclude: [...defaultExclude, "**/*.node.test.ts"],
   },

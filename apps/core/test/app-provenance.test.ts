@@ -1,4 +1,4 @@
-import { connectionOwnersMax } from "@grasp-os/shared/connect";
+import { connectionOwnersMax } from "@grasp-os/shared/connections";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
@@ -10,7 +10,7 @@ import {
   runsWithReadableSources,
   sourceWalkDepth,
   sourcesOfApps,
-} from "../src/app-provenance.ts";
+} from "../src/apps/provenance.ts";
 import { newTeam } from "./admin-teams.ts";
 import { outlook, published, requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
@@ -501,7 +501,10 @@ describe("sharing an App", () => {
   });
 });
 
-/** A permission row's subject and object types, as permissions.ts names them. */
+/**
+ * A permission row's subject and object types, as permissions/permissions.ts
+ * names them.
+ */
 type SubjectType = "app" | "workflow";
 type ObjectType = "connection" | "workflow";
 

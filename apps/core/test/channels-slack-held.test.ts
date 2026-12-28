@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { confirmAction, pressOf } from "../src/channels/cards.tsx";
 import { inertOn } from "../src/channels/inert.ts";
 import { say } from "../src/channels/words.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { pause } from "./connection-pause.ts";

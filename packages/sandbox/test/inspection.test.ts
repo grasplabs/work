@@ -23,7 +23,7 @@ import {
   cleanUp,
   serveOnWorkerd,
   tempDir,
-} from "../../../scripts/workerd-test-server.ts";
+} from "../../../scripts/workerd/workerd-test-server.ts";
 import { nativeWorkerd } from "../src/host-files.ts";
 import type { SandboxSupervisorOptions } from "../src/settings.ts";
 import { startSandboxSupervisor } from "../src/supervisor.ts";

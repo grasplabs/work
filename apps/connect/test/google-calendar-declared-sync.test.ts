@@ -3,8 +3,8 @@ import {
   syncModeMetaKey,
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
 import { connectErrors } from "@grasp-os/shared/connect";
-import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";

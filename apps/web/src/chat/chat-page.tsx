@@ -28,14 +28,14 @@ import {
   ChatFooter,
   preloadThread,
 } from "./chat-body.tsx";
-import { useListedChat } from "./chat-list.ts";
 import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
 import { soulTint, tintOf, useSentTo } from "./chat-soul.ts";
 import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
+import { useNotSent, useQuestions } from "./composer/pending-question.ts";
 import { useGlobalChat } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
-import { useNotSent, useQuestions } from "./pending-question.ts";
+import { useListedChat } from "./list/chat-list.ts";
 import { chatPage, readingStyles, threadTop } from "./reading.stylex.ts";
 import { SoulBar } from "./soul-bar.tsx";
 import { StephenBar } from "./stephen-bar.tsx";
@@ -59,7 +59,8 @@ const fadeTop = `transparent, rgb(0 0 0 / 4%) ${space["4"]}, rgb(0 0 0 / 12%) ${
 
 const styles = stylex.create({
   // The page down the card: the bar floating over the reading column.
-  // Its width is what the thread's rail of questions asks (question-rail.tsx).
+  // Its width is what the thread's rail of questions asks
+  // (chat/thread/question-rail.tsx).
   page: {
     containerName: "chat-page",
     containerType: "inline-size",

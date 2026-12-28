@@ -38,7 +38,7 @@ import {
   outboxedEventWhere,
   outboxedIfChanged,
   uuidFromHash,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import { isStaffUser, memberOf } from "../auth/identity.ts";
 import type { Member } from "../auth/identity.ts";
 import {
@@ -57,7 +57,7 @@ import { inList } from "../db/d1.ts";
 import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import { hasText, signatures } from "../files/upload-checks.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
-import { logErasureOwed } from "../owed-erasures.ts";
+import { logErasureOwed } from "../platform/owed-erasures.ts";
 import { landed } from "./audited.ts";
 import {
   addSource,
@@ -75,7 +75,7 @@ import { uploadSource } from "./origins.ts";
 // may read it: only them, one of their teams, or everyone. The file is
 // checked as every upload is, by what arrived (its size, and that it
 // starts as the type its name says), and its text read by the local
-// extractor in its sandbox, as a chat's file is (chat-files.ts), so
+// extractor in its sandbox, as a chat's file is (chat/files.ts), so
 // the parser sends nothing outside the deployment. Only an explicit choice
 // for this file lets the Brain send its text to the model for memories.
 // The uploader is not necessarily the author. Never attribute the text to

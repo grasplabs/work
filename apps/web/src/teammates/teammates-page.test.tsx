@@ -1,10 +1,8 @@
 // @vitest-environment happy-dom
 import { setTimeout } from "node:timers/promises";
 
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import { internalErrors } from "@grasp-os/shared/errors";
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import {
@@ -55,7 +53,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { draftKeyOf } from "../chat/drafts.ts";
+import { draftKeyOf } from "../chat/composer/drafts.ts";
 import { SoulBar } from "../chat/soul-bar.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { CoreTimeoutError } from "../core/core.ts";

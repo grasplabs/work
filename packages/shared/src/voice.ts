@@ -1,18 +1,18 @@
 // Grasp's voice: saying a line (speech synthesis) and hearing a person
 // (live transcription), each behind an interface so the provider behind it
 // can be swapped, as the on-prem profile swaps platform services. Core's
-// implementation goes through the model gateway (core's src/model-voice.ts):
-// what is said or heard is interview content, judged by the same rules as
-// any model call.
+// implementation goes through the model gateway (core's
+// src/models/voice/gateway.ts): what is said or heard is interview content,
+// judged by the same rules as any model call.
 //
 // Each goes to the provider and model the platform's settings name
 // (@grasp-os/shared/platform-ai), with Grasp's own key, which connect
 // holds: ElevenLabs says lines, Mistral writes down what is heard.
 //
-// Speech is core's src/speech.ts, said for the onboarding's pages at
-// `POST /api/speech` (core's src/onboarding/speech.ts). Live transcription
-// is core's src/transcription.ts, which the page reaches over a WebSocket
-// on its own origin, `GET /api/transcription` (core's
+// Speech is core's src/models/voice/speech.ts, said for the onboarding's pages
+// at `POST /api/speech` (core's src/onboarding/speech.ts). Live transcription
+// is core's src/models/voice/transcription.ts, which the page reaches over a
+// WebSocket on its own origin, `GET /api/transcription` (core's
 // src/onboarding/transcription.ts): no provider token or host ever reaches
 // the browser.
 
@@ -117,7 +117,7 @@ export type InterviewCall = z.input<typeof interviewCallSchema>;
 export const speechPath = "/api/speech";
 
 /** The most a speech request's body may hold: a line and a few fields. */
-export const speechRequestMaxBytes = 8 * 1024;
+export const maxSpeechRequestBytes = 8 * 1024;
 
 /** A bracket, which would read as a direction to the voice. */
 const directionMark = /[[\]]/u;
@@ -199,10 +199,10 @@ export const transcriptionSampleRates = [
 ] as const;
 
 /** The most one audio frame may hold: about a second of 16 kHz audio. */
-export const transcriptionFrameMaxBytes = 32 * 1024;
+export const maxTranscriptionFrameBytes = 32 * 1024;
 
 /** The most a text frame from the page may hold: a start, or a commit. */
-export const transcriptionTextMaxBytes = 4 * 1024;
+export const maxTranscriptionTextBytes = 4 * 1024;
 
 /** The first frame: the language, and the audio's rate. */
 export const transcriptionStartSchema = z.strictObject({
