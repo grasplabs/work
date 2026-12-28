@@ -59,8 +59,10 @@ const styles = stylex.create({
     marginInline: space.tableCellInline,
     marginBlock: space["3"],
   },
-  // A notice across the card, on the rows' inset.
+  // A notice across the card, on the rows' inset: at its own full width
+  // the inset would push it past the card's edge.
   alert: {
+    width: "auto",
     marginInline: space.tableCellInline,
     marginBlock: space["2"],
   },
