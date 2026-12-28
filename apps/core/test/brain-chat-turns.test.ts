@@ -80,7 +80,7 @@ import { startedChat } from "./started-chats.ts";
 import { setup } from "./teammate-review.ts";
 import { conversationTurn } from "./teams-door.ts";
 
-// A person's chat turns in the new Brain (GRA-1805), through the real
+// A person's chat turns in the Brain (GRA-1805), through the real
 // path: a turn answered in their Workspace, noted from its audit event as
 // the Workspace's outbox drains, relayed to the Brain's queue and handed
 // over by a tick, as core's clock does; and a chat deleted through `/rpc`.

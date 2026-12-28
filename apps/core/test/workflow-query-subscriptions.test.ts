@@ -28,7 +28,7 @@ import { requireResourceRole } from "../src/permissions/resources.ts";
 import { appHost } from "../src/platform/durable-objects.ts";
 import { reopenJitter } from "../src/rpc/upstream.ts";
 import { publishCatalogContract } from "../src/workflows/catalog.ts";
-import { terminateResourceRun } from "../src/workflows/resource-runs.ts";
+import { terminateResourceRun } from "../src/workflows/resource-run-stops.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";

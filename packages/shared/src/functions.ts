@@ -14,7 +14,8 @@ import { valueDepth } from "./value-depth.ts";
 // puts it in, whether trying again may help, and the request ID to quote.
 // Never more: no cause, stack, SQL, provider error or credential reaches
 // a caller, whatever the App's code threw (core's function host,
-// apps/core/src/apps/functions/host.ts, decides what each failure becomes).
+// apps/core/src/apps/functions/failures.ts, decides what each failure
+// becomes).
 
 /** A failed function call, as its caller gets it. */
 export interface AppErrorPayload {

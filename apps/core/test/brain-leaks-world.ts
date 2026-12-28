@@ -86,7 +86,7 @@ import {
   start,
 } from "./workflow-resource-runs-harness.ts";
 
-// The new Brain's leak test's world, planted for each file of it that
+// The Brain's leak test's world, planted for each file of it that
 // asks for one (brain-leaks.test.ts and brain-leaks-members
 // .test.ts), and what those files and brain-leaks-conversations
 // .test.ts share: the IdP they sign in with (each file registers it for

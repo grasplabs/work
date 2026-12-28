@@ -135,7 +135,7 @@ describe("the session client", { timeout: 120_000 }, () => {
     // answer goes back. The socket drops there.
     const drop: { armed: boolean; socket?: WebSocket } = { armed: false };
     const { db } = countingRequests(undefined, async (statement) => {
-      if (drop.armed && statement.includes('"sdk_release_manifests"')) {
+      if (drop.armed && statement.includes('"release_manifests"')) {
         drop.armed = false;
         drop.socket?.close();
       }
@@ -247,7 +247,7 @@ describe("the session client", { timeout: 120_000 }, () => {
       async (_instance, state) => {
         // The store's sweep, as at 31 days from now: past the receipt's
         // retention, within its tombstone's.
-        await new StoreHost(state, env).sweepReceipts(
+        await new StoreHost(state, env).receipts.sweep(
           new Date(Date.now() + 31 * 24 * 3_600_000)
         );
       }
@@ -926,7 +926,6 @@ import { v } from "@grasp-os/sdk/app";
 import type { FunctionReturn } from "@grasp-os/sdk/app";
 import { useForm } from "@grasp-os/sdk/app/react";
 import { Form, FormError, SubmitButton, TextareaField, TextField } from "@grasp-os/app-kit/form";
-import { api } from "@server/_generated/api";
 
 type Note = NonNullable<FunctionReturn<typeof api.notes.get>>;
 

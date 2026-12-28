@@ -36,7 +36,7 @@ import { allowingPermissionSql } from "../permissions/permissions.ts";
 import { rowsPerAlarm } from "./clock-batch.ts";
 import type { StampedRun } from "./mail-stamps.ts";
 import { admitInLineage } from "./quotas.ts";
-import { runOf } from "./resource-runs.ts";
+import { runOf } from "./resource-run-rows.ts";
 import { triggeredRunsPerHour } from "./runs.ts";
 import type { StartFiles } from "./start-files.ts";
 import { isStaleRefusal, refusedForNow, startWorkflow } from "./starts.ts";

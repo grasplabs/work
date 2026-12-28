@@ -6,9 +6,10 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { activateVersion, appKind, findApp } from "../src/apps/apps.ts";
+import { appKind, findApp } from "../src/apps/apps.ts";
 import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
 import { addMember, removeMember } from "../src/apps/members.ts";
+import { activateVersion } from "../src/apps/versions/activation.ts";
 import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import { loadRelease, sealRelease } from "../src/apps/versions/releases.ts";
 import type { Acting } from "../src/auth/identity.ts";
@@ -217,7 +218,6 @@ describe("publishing a version", { timeout: 120_000 }, () => {
     await makeLive(env, owner, app, 1);
     const broken = await committed(owner, app, {
       "server/hello.ts": `import { v } from "@grasp-os/sdk/app";
-import { query } from "@server/_generated/server";
 
 export const hello = query({
   args: {},
@@ -352,7 +352,7 @@ export const hello = query({
     const { owner, app } = await builtNotLive();
     // Deleted past core's sweep: the version's own columns untouched.
     await env.DB.prepare(
-      "DELETE FROM sdk_release_manifests WHERE app_id = ? AND version = 2"
+      "DELETE FROM release_manifests WHERE app_id = ? AND version = 2"
     )
       .bind(app)
       .run();
@@ -423,7 +423,7 @@ export const hello = query({
     // The copy sealed and made live just before the revocation writes.
     const racing = racingDb(async () => {
       await makeLive(env, owner, app, copy);
-    }, /update "sdk_release_manifests"/iu);
+    }, /update "release_manifests"/iu);
 
     await revokeRelease(
       { ...env, DB: racing },

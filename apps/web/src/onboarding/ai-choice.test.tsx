@@ -20,7 +20,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { TopErrorBar } from "../frame/top-error.tsx";
-import { tabOn } from "../test-core.ts";
+import { tabOn } from "../testing/test-core.ts";
 import { AiChoice } from "./ai-choice.tsx";
 
 // The setup's AI step against core's `aiProviders`, faked: what it asks

@@ -22,8 +22,11 @@ import type { PinnedResourceRun } from "./engine.ts";
 import { taskIdSchema } from "./fixture-decisions.ts";
 import { fixtureParams } from "./params.ts";
 import { quotaLimits } from "./quotas.ts";
-import { runActivation } from "./resource-runs.ts";
-import type { HostedActivation, ResourceRunMemory } from "./resource-runs.ts";
+import { runActivation } from "./resource-run-activation.ts";
+import type {
+  HostedActivation,
+  ResourceRunMemory,
+} from "./resource-run-activation.ts";
 import type { RunStep } from "./run-kind.ts";
 import { acceptedInput, liveVersionOf } from "./starts.ts";
 
@@ -383,7 +386,7 @@ const withFault = (
 
 /**
  * Runs one activation of the test's run `runId` (`fixtureActivation`)
- * against a host that reaches nothing outside it (resource-runs.ts,
+ * against a host that reaches nothing outside it (resource-run-activation.ts,
  * `runActivation`), with the fault its test gave it.
  */
 export const runFixtureWorkflow = async (

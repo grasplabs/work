@@ -1,4 +1,4 @@
-// Erasing a member, through core's real erasure path, in the new Brain's
+// Erasing a member, through core's real erasure path, in the Brain's
 // shared store (GRA-1747, threat model on the issue): what the Brain
 // derived about them and what is in their own word goes; the documents
 // stay, also where their text names them.

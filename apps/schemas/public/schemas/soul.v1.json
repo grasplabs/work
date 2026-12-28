@@ -26,7 +26,8 @@
         "violet",
         "rose",
         "slate"
-      ]
+      ],
+      "description": "The colour. Grasp shows espresso as Indigo and slate as Aqua, and each other one by its own name."
     },
     "shape": {
       "type": "string",
@@ -42,7 +43,8 @@
         "mountain",
         "egg",
         "square"
-      ]
+      ],
+      "description": "The figure. Grasp shows orb as Curl, oval as Tuft, squircle as Block, pill as Bean, triangle as Flame, hex as Pebble, cloud as Cloud and drop as Sprout. It draws mountain as cloud, egg as orb and square as squircle."
     },
     "variant": {
       "default": null,

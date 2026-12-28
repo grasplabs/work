@@ -35,12 +35,12 @@ import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
+import type { Loaded } from "../core/load-from-core.tsx";
 import { formatDate } from "../format.ts";
 import { BackPill } from "../frame/back-pill.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useSavedSwitch } from "../use-saved-switch.ts";
+import { useSavedSwitch } from "../hooks/use-saved-switch.ts";
 import { membersConnect, waitsForAdmin } from "./connect-dialog.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
 import {

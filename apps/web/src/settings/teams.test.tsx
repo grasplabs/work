@@ -21,7 +21,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { Route } from "../routes/_shell.settings.teams.tsx";
-import { untilShown } from "../test-dom.ts";
+import { untilShown } from "../testing/test-dom.ts";
 
 // Settings › Members › Teams: creating a team and renaming one in its
 // dialog, and deleting one, as the admin hears why Better Auth refused it

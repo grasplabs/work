@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
   cancelRepairAfterMs,
   repairResourceTerminations,
-} from "../src/workflows/resource-runs.ts";
+} from "../src/workflows/resource-run-stops.ts";
 import { modelSendsIn } from "../src/workflows/run-object.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";

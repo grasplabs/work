@@ -353,7 +353,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // src/connectors/client-connectors.ts).
   "RUNTIME_PROFILE",
   // The on-prem sandbox for untrusted isolates (core's
-  // src/sandbox/sandboxed.ts).
+  // src/sandbox/host-client.ts).
   "SANDBOX_DEADLINE_MS",
   "SANDBOX_HOST",
   "SANDBOX_IN_PROCESS",

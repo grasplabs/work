@@ -25,13 +25,13 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent, ReactNode } from "react";
 
-import { ErrorText } from "../error-text.tsx";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatDate, formatDay } from "../format.ts";
 import { PagePanel } from "../frame/page-panel.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
 import { EmptySoul } from "../souls/empty-soul.tsx";
-import { useCore } from "../use-core.ts";
 import { brainStyles } from "./brain-styles.ts";
 import { given } from "./brain.ts";
 import {
@@ -62,7 +62,7 @@ import type { UploadTeam } from "./upload-files-dialog.tsx";
 // The Brain's sources, on a shelf per who the Brain may answer with each
 // for (All, Only you), each source a miniature-sheet card: the interviews,
 // documents, chats, imports and run logs the Brain learned from (each
-// opens its own page), and what the new Brain keeps that the person may
+// opens its own page), and what the Brain keeps that the person may
 // read (GRA-1734), a page at a time, newest first, each marked when only
 // they may read it; one kept source's versions and text, in an inspector
 // beside the shelf, its source and version in the address so a link opens

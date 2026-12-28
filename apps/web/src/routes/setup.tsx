@@ -28,11 +28,12 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-import { loadCoreStatus } from "../core-connection.ts";
-import { CoreTimeoutError, timeoutMs } from "../core.ts";
-import type { Session } from "../core.ts";
+import { loadCoreStatus } from "../core/core-connection.ts";
+import { CoreTimeoutError, timeoutMs } from "../core/core.ts";
+import type { Session } from "../core/core.ts";
+import { loadFromCore, notLoadedText } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { PageError } from "../frame/page-states.tsx";
-import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import { CalmFrame } from "../onboarding/calm-frame.tsx";
 import type { Ways } from "../onboarding/calm-frame.tsx";
 import { poses } from "../onboarding/field/poses.ts";
@@ -65,8 +66,10 @@ import { StepVoice } from "../onboarding/step-voice.tsx";
 import { unsavedIn } from "../onboarding/unsaved.ts";
 import { draftsChanged } from "../onboarding/visit.ts";
 import { WaitingForGo } from "../onboarding/waiting-for-go.tsx";
-import { returnPathFrom, signInErrorSearch } from "../sign-in-errors.ts";
-import { useCore } from "../use-core.ts";
+import {
+  returnPathFrom,
+  signInErrorSearch,
+} from "../sign-in/sign-in-errors.ts";
 
 /** The suites whose directory the company step offers, in order. */
 const directorySuites = directorySuiteSchema.options;

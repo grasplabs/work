@@ -14,7 +14,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { timeoutMs } from "../core.ts";
+import { timeoutMs } from "../core/core.ts";
 import type { OwnExport } from "./own-export-route.ts";
 import { followEveryMs, OwnExportSection } from "./own-export.tsx";
 

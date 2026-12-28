@@ -2,7 +2,7 @@ import { Heading } from "@grasp-os/ui/components/heading";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { useMinute } from "../use-minute.ts";
+import { useMinute } from "../hooks/use-minute.ts";
 import { homeStyles } from "./home-styles.ts";
 
 // Home's title, the greeting ("Good morning, Sanne"), in Damsko's serif at

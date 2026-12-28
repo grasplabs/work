@@ -34,8 +34,8 @@ import * as stylex from "@stylexjs/stylex";
 import { Fragment, useState } from "react";
 
 import { holderName } from "../activity/pending.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { formatList } from "../format.ts";
-import type { Loaded } from "../load-from-core.tsx";
 import { RowAlert } from "../settings/section.tsx";
 import { canReconnect, ConnectDialog } from "./connect-dialog.tsx";
 import { AudienceChoice } from "./connection-audience.tsx";

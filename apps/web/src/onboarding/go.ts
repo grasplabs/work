@@ -5,14 +5,14 @@ import type {
   SetupStepId,
 } from "@grasp-os/shared/onboarding-flow";
 
-import { readWithin } from "../core-connection.ts";
-import type { CoreConnection } from "../core-connection.ts";
+import { readWithin } from "../core/core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { setupFinished } from "./setup.ts";
 
 // Where the company's Grasp opens only on Grasp's go (core's
 // onboarding/gate.ts), its admin who finished every screen waits in the
 // setup for it (waiting-for-go.tsx), held as anyone still in the setup is
-// (landing.ts). Never Grasp's staff, whom nothing holds.
+// (onboarding-redirect.ts). Never Grasp's staff, whom nothing holds.
 
 /**
  * Whether Grasp gave its go, as core answers it now: the onboarding is

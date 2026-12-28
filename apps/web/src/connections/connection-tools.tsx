@@ -28,10 +28,10 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import type { Session } from "../core.ts";
-import { notLoadedText } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
+import type { Session } from "../core/core.ts";
+import { notLoadedText } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { canReconnect } from "./connect-dialog.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
 import { isTurnedOff } from "./connector-facts.ts";

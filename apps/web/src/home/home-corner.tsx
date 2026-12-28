@@ -5,7 +5,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { useChatEdge, useChatToggles } from "../chat/global-chat.tsx";
-import { Why } from "../why-tooltip.tsx";
+import { Why } from "../components/why-tooltip.tsx";
 import { homeStyles } from "./home-styles.ts";
 
 // Home's own buttons, quiet at the page's corner beside the chat's: Look

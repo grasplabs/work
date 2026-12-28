@@ -68,16 +68,16 @@ import {
   ReleaseMenuItems,
 } from "../apps/release-controls.tsx";
 import type { ReleaseAction } from "../apps/release-controls.tsx";
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
+import { decidesRequests } from "../decisions/decides-requests.ts";
 import { readPeople } from "../directory.ts";
-import { ErrorText } from "../error-text.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatList, formatSince } from "../format.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
-import { decidesRequests } from "../inbox/waiting.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import { askCore, isConflict, publishFailureText } from "./publish-errors.ts";
 import { hasChanges, noChatWork, useDraft } from "./use-draft.ts";
 

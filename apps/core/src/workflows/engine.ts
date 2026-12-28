@@ -440,8 +440,8 @@ export const runEngine = (env: Env): RunEngine => ({
   },
   // Each with the run's control generation it was admitted under: the run
   // ignores one older than the newest it took, in the same write as the
-  // pause or resume (resource-runs.ts), so a late one can't undo a newer
-  // one.
+  // pause or resume (resource-run-controls.ts), so a late one can't undo a
+  // newer one.
   pause: async (id, generation) => {
     await runStub(env, id).pause({ fence: generation });
   },

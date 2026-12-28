@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { bubbleText } from "./chat-files.tsx";
-import { boxCodec, draftOf, textOf } from "./mentions.tsx";
+import { boxCodec, draftOf, textOf } from "./composer/mentions.tsx";
 
 const chip = (id: string, name: string) => ({
   type: "attachment",

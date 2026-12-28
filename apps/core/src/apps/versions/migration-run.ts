@@ -31,8 +31,11 @@ import { PackageFileGoneError } from "../../packages/files.ts";
 import {
   callSandboxed,
   SandboxUnavailableError,
-} from "../../sandbox/sandboxed.ts";
-import type { SandboxedEnv, SandboxedWorker } from "../../sandbox/sandboxed.ts";
+} from "../../sandbox/host-client.ts";
+import type {
+  SandboxedEnv,
+  SandboxedWorker,
+} from "../../sandbox/host-client.ts";
 import type { Release } from "./releases.ts";
 import { packageFilesOf } from "./server-packages.ts";
 

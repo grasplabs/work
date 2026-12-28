@@ -67,13 +67,13 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 // What App runs' retention alone does (the engine instance of a cancel it
 // couldn't terminate; a row marked after its receipts in two batches) has
 // no JSON counterpart: a JSON run's cancel ends its row only as the engine
-// confirms, or owes the engine its termination (resource-runs.ts), and its
-// details go in one batch. Covered elsewhere for JSON runs:
+// confirms, or owes the engine its termination (resource-run-stops.ts), and
+// its details go in one batch. Covered elsewhere for JSON runs:
 // workflow-resource-runs.test.ts (a live run's receipt kept),
-// workflow-resource-run-quotas.test.ts (attempt receipts removed, one
-// still held settled), workflow-resource-run-clock.test.ts (reads past
-// retention, swept or not) and workflow-bindings.test.ts (a swept start sent again is the
-// same start).
+// workflow-resource-run-quotas.test.ts (attempt receipts removed, one still
+// held settled), workflow-resource-run-clock.test.ts (reads past retention,
+// swept or not) and workflow-bindings.test.ts (a swept start sent again is
+// the same start).
 
 const idp = mockIdp();
 const { signedIn } = jsonWorkflowAppsOf(idp);

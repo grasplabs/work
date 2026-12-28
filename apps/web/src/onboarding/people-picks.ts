@@ -6,7 +6,7 @@ import {
 import type { RosterPerson, RosterTeam } from "@grasp-os/shared/onboarding";
 import { z } from "zod";
 
-import { folded } from "../folded.ts";
+import { folded } from "../plain-letters.ts";
 import { slugOf } from "./staff-list.ts";
 
 // Who Stephen talks to, as the admin picks it on the leads step

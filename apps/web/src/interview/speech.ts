@@ -4,7 +4,7 @@ import { speechPath } from "@grasp-os/shared/voice";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 
-import { wait } from "../core.ts";
+import { wait } from "../core/core.ts";
 import { readingSeconds } from "../onboarding/setup.ts";
 import {
   allowSoon,

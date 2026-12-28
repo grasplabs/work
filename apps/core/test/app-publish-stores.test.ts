@@ -203,7 +203,6 @@ const evolvingFiles = (
     },
     {
       "server/notes.ts": `import { v } from "@grasp-os/sdk/app";
-import { mutation, query } from "@server/_generated/server";
 
 const note = v.object({ ${fields} });
 
@@ -554,7 +553,7 @@ describe(
       // while a version bound to it is kept: this is the guard behind that).
       const racing = racingDb(async () => {
         await env.DB.prepare(
-          "UPDATE business_stores SET deleted_at = ? WHERE id = ?"
+          "UPDATE data_stores SET deleted_at = ? WHERE id = ?"
         )
           .bind(Date.now(), store?.storeId ?? "")
           .run();

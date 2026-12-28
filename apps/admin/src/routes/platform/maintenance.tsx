@@ -14,7 +14,7 @@ import type { ReactNode } from "react";
 import { AlertChannels } from "../../admin/alert-parts.tsx";
 import {
   fetchPlatform,
-  fetchAlertChannelsFn,
+  fetchAlertChannels,
   fetchClientGrid,
 } from "../../admin/deployer-reads.ts";
 import { PageLoading, UnreadSection } from "../../admin/failure.tsx";
@@ -151,7 +151,7 @@ export const Route = createFileRoute("/platform/maintenance")({
     const [rows, platform, alertChannels] = await Promise.allSettled([
       fetchClientGrid(),
       fetchPlatform(),
-      fetchAlertChannelsFn(),
+      fetchAlertChannels(),
     ]);
     return { rows, platform, alertChannels };
   },

@@ -12,7 +12,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { buildPages } from "../src/apps/versions/builds.ts";
-import { callStub } from "../src/sandbox/sandboxed.ts";
+import { callStub } from "../src/sandbox/host-client.ts";
 import { designCases, designFindings } from "./design-cases.ts";
 
 /** A typical page: a list with a filter, on the kit, with its own component. */
@@ -95,7 +95,6 @@ export const Route = createFileRoute("/")({ component: Tickets });
 `,
   "src/components/status.tsx": `import { Badge } from "@grasp-os/app-kit/components/badge";
 
-import type { Ticket } from "../../server";
 
 const variants = {
   open: "default",
@@ -327,7 +326,6 @@ export const Route = createFileRoute("/server")({ component: Server });
         ),
         // A hook called on a condition, which the React Compiler refuses.
         "src/routes/when.tsx": `import { createFileRoute } from "@tanstack/react-router"; import { useState } from "react";
-import { Button } from "@grasp-os/app-kit/components/button";
 
 const nothing = (): void => undefined;
 
@@ -374,7 +372,6 @@ export const Route = createFileRoute("/when")({ component: When });
       app({
         [generatedPaths.api]: symbolicModules()[generatedPaths.api] ?? "",
         "src/routes/writer.tsx": `import { createFileRoute } from "@tanstack/react-router"; import { useMutation, usePaginatedQuery, useQuery, useStream } from "@grasp-os/sdk/app/react";
-import { Button } from "@grasp-os/app-kit/components/button";
 
 import { api } from "@server/_generated/api";
 

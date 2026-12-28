@@ -16,7 +16,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
-import { press, settled } from "../test-dom.ts";
+import { press, settled } from "../testing/test-dom.ts";
 import { DeleteWorkflow } from "./delete-workflow.tsx";
 import { useLeaveUnsaved } from "./use-leave-unsaved.ts";
 

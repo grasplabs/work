@@ -35,7 +35,7 @@ import { personOf } from "../connections/person.ts";
 import {
   bindingApprovals,
   permissions,
-  sdkResourceBindings,
+  resourceBindings,
   teams,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
@@ -60,7 +60,7 @@ import type { OrgReads } from "./targets.ts";
 
 // The bindings that wait on an admin (`bindingApprovals.pending`, the
 // waiting feed's `bindings`): every binding the live version of an App or
-// a workflow declares (`sdk_resource_bindings`) that no approval serves,
+// a workflow declares (`resource_bindings`) that no approval serves,
 // so an App's requests through it and a workflow's starts are refused.
 // What could go wrong, and what stops it:
 //
@@ -160,7 +160,7 @@ const pageOf = async (
   only: string | undefined
 ): Promise<{ waiting: Waiting[]; more: boolean; last: Cursor | undefined }> => {
   const { table, live } = liveSubjects[type];
-  const declared = sdkResourceBindings;
+  const declared = resourceBindings;
   // The contract key the version declared, which `target_id` names too
   // (workflows/versions.ts, `versionBindingsOf`).
   const contractOf = sql`coalesce(${declared.contractId}, ${declared.targetId})`;

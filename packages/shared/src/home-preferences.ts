@@ -485,9 +485,9 @@ export const homeRecipientsSchema = z.strictObject({
 export type HomeRecipients = z.output<typeof homeRecipientsSchema>;
 
 /** Most people a reply goes to in one field, as the mail tools take. */
-export const replyRecipientsMax = 100;
+export const maxReplyRecipients = 100;
 
-const replyAddresses = z.array(recipientEmailSchema).max(replyRecipientsMax);
+const replyAddresses = z.array(recipientEmailSchema).max(maxReplyRecipients);
 
 /**
  * Who a reply goes to as the person left it: each a full address, once

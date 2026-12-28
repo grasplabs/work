@@ -3,8 +3,8 @@ import { vi } from "vite-plus/test";
 
 /**
  * The line core writes for each App function run while `work` runs
- * (apps/functions/host.ts, `function.ran`): where it came from, its kind and
- * depth, without the request it was part of.
+ * (apps/functions/run-handler.ts, `function.ran`): where it came from, its
+ * kind and depth, without the request it was part of.
  */
 export const functionRuns = async (
   work: () => Promise<unknown>

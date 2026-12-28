@@ -46,7 +46,7 @@ import type { AuditLogEnv } from "./log.ts";
 // (connect can't reach core).
 //
 // Core's own events, and a Durable Object's, also note what core hands
-// over to the new Brain (brain/handover-notes.ts) before they leave the
+// over to the Brain (brain/handover-notes.ts) before they leave the
 // outbox: an event a drain can't note is held, alone, for the next drain.
 
 /** Most batches one clock drain of an outbox appends: 5,000 events. */
@@ -235,7 +235,7 @@ export const databaseOutbox = (
 });
 
 /**
- * Core's own outbox, whose events note what core hands over to the new
+ * Core's own outbox, whose events note what core hands over to the
  * Brain (`handOverNotes`) before they leave it: one whose note fails is
  * held, alone. One drain's, which tries at most `loneNotes` notes alone:
  * its notes count what the drain tried.
@@ -251,7 +251,7 @@ export const coreOutbox = (env: OutboxEnv, loneNotes: number): Outbox => ({
  * the same transaction as the change. Its rows go in rowid order. A row
  * the log can't take is recorded with an `audit.gap`, as any outbox's, and
  * removed: the object keeps no rejected table. Its events note what core
- * hands over to the new Brain (`handOverNotes`: a chat's turns) before
+ * hands over to the Brain (`handOverNotes`: a chat's turns) before
  * they leave it, as core's own outbox's do, in core's database: while that
  * is out of reach, the events that note something are held, and every
  * other reaches the log. One drain's, as core's own outbox is.

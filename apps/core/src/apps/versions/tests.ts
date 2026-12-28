@@ -52,14 +52,14 @@ import type { OpenStore } from "../../data-stores/data-stores.ts";
 import type { SchemaIds } from "../../data-stores/schema-changes.ts";
 import { appTestFixtures } from "../../db/core/schema.ts";
 import { Subscription } from "../../rpc/subscription.ts";
-import { sandbox } from "../../sandbox/sandbox.ts";
 import {
   refsOf,
   SandboxUnavailableError,
   sandboxWaitMs,
   sessionHost,
   storedOnHost,
-} from "../../sandbox/sandboxed.ts";
+} from "../../sandbox/host-client.ts";
+import { sandbox } from "../../sandbox/isolate-settings.ts";
 import {
   capability,
   noPlaceOf,
@@ -93,7 +93,7 @@ import {
   refusalOf,
 } from "../functions/functions.ts";
 import { hostFunctionCall } from "../functions/host.ts";
-import type { Invocation } from "../functions/host.ts";
+import type { Invocation } from "../functions/invocation.ts";
 import { hostedRelease, noStore } from "../functions/release-runner.ts";
 import type { IsolateKind } from "../functions/release-runner.ts";
 import { QuerySubscriptions } from "../pages/query-subscriptions.ts";
@@ -138,7 +138,7 @@ import type { TestTransaction } from "./test-transactions.ts";
 // - Tests read or change the App's data: each test runs on a store of its
 //   own, created empty for it with the release's schema and discarded
 //   after it. A fixture store is never in the store inventory, so
-//   nothing opens or binds it as a business store, and its object refuses
+//   nothing opens or binds it as a data store, and its object refuses
 //   to be discarded once it is listed (`DataStore.discardFixture`). Its
 //   principals are the fixture's (`fixture-<name>`), never a person of
 //   the organization, and no resource (connection, Knowledge, model) is
@@ -348,8 +348,6 @@ const sessionTestsMain = (
   path: string,
   testMs: number
 ): string => `import { WorkerEntrypoint } from "cloudflare:workers";
-import { runAppSuite } from ${JSON.stringify(kitModuleName("@grasp-os/runtime/testing"))};
-import suite from ${JSON.stringify(appModuleName(path))};
 const hostOf = (numbered) => ({
   open: async (name) => {
     const session = await numbered.open(name);
@@ -799,8 +797,8 @@ class OneAtATime {
 
 /**
  * What a function's call is refused with when the sandbox, not its code,
- * stopped it (apps/functions/host.ts, `sandboxFailureOf`): its owner at its
- * share, the sandbox down or lost, or the call it ran in over.
+ * stopped it (apps/functions/failures.ts, `sandboxFailureOf`): its owner at
+ * its share, the sandbox down or lost, or the call it ran in over.
  */
 const sandboxRefusals: ReadonlySet<string> = new Set([
   "function.sandbox_busy",
@@ -2252,7 +2250,7 @@ export const appTestFailures = async (
   };
   // In hand for each suite only as its isolate starts, in a slot of the
   // App's, and let go of once handed over (server-packages.ts); on-prem
-  // stored on the sandbox host and named in its call (sandbox/sandboxed.ts
+  // stored on the sandbox host and named in its call (sandbox/host-client.ts
   // `storedOnHost`).
   const loaded = packageFilesOf(release.readPackages, packages, app);
   const failures: string[] = [];

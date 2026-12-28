@@ -3,7 +3,9 @@ import { useLingui } from "@lingui/react";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import { CoreConnection } from "./core-connection.ts";
+import { CoreConnection } from "./core/core-connection.ts";
+import { loadAnewOnNavigation } from "./core/newer-build.ts";
+import { RouteError } from "./errors/route-error.tsx";
 import { NotFound } from "./frame/page-states.tsx";
 import { UiWords } from "./frame/ui-words.tsx";
 import {
@@ -12,8 +14,6 @@ import {
   readAheadFor,
   startPagesAtTheirTop,
 } from "./navigation.ts";
-import { loadAnewOnNavigation } from "./newer-build.ts";
-import { RouteError } from "./route-error.tsx";
 import { routeTree } from "./routeTree.gen.ts";
 
 // The whole app: every route, loaded by main.tsx at every address but the
@@ -22,7 +22,7 @@ import { routeTree } from "./routeTree.gen.ts";
 // The tab's one connection to core, made once and handed to every route
 // and every App frame. When the person's session ends, the frames stop,
 // the Apps' addresses forget what they kept, and the page loads again
-// (core-connection.ts `#leave`): the shell finds nobody signed
+// (core/core-connection.ts `#leave`): the shell finds nobody signed
 // in, and sends them to sign in and back to where they were.
 // Whether the company's onboarding is behind it is asked as it opens only
 // where the page the tab opened on asks it at once (the shell's pages, the
@@ -42,7 +42,7 @@ const core = new CoreConnection({
 });
 
 // Every route shows a failure the same way, and reports a fault of the
-// page's own to core (route-error.tsx), the root route included: the
+// page's own to core (errors/route-error.tsx), the root route included: the
 // boundary around the whole app. What isn't there shows the same
 // not-found, and each page under the shell its skeleton while it loads
 // (frame/page-states.tsx). Pages are read as a link is pointed at, once
@@ -71,7 +71,7 @@ startPagesAtTheirTop(router, '[data-slot="app-shell-page"]');
  */
 keepNoFailedPreload(router);
 // Once another build of Grasp is live, the next page the person goes to
-// is loaded anew from it, once (newer-build.ts): the first check of
+// is loaded anew from it, once (core/newer-build.ts): the first check of
 // leaving, so the browser asks where a page holds what would be lost, and
 // it is checked as the navigation starts, before anything else runs.
 loadAnewOnNavigation(router.history);

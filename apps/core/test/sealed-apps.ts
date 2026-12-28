@@ -120,7 +120,7 @@ export const failure = async (
 /** Where the artifact `sha256`'s bytes are kept: under its live generation. */
 export const artifactKey = async (sha256: string): Promise<string> => {
   const row = await env.DB.prepare(
-    "SELECT generation FROM sdk_artifacts WHERE sha256 = ?"
+    "SELECT generation FROM sealed_artifacts WHERE sha256 = ?"
   )
     .bind(sha256)
     .first<{ generation: string }>();
@@ -143,10 +143,10 @@ export const putArtifact = async (
 ): Promise<void> => {
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO sdk_artifacts (sha256, generation, created_at) VALUES (?, lower(hex(randomblob(16))), ?) ON CONFLICT (sha256) DO NOTHING"
+      "INSERT INTO sealed_artifacts (sha256, generation, created_at) VALUES (?, lower(hex(randomblob(16))), ?) ON CONFLICT (sha256) DO NOTHING"
     ).bind(sha256, Date.now()),
     env.DB.prepare(
-      "INSERT INTO sdk_artifact_refs (seal, sha256, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING"
+      "INSERT INTO sealed_artifact_refs (seal, sha256, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING"
     ).bind(heldBy, sha256, Date.now()),
   ]);
   await env.FILES.put(await artifactKey(sha256), body, options);
@@ -166,13 +166,13 @@ export const newerReleases = async (
   await env.DB.batch(
     Array.from({ length: keptReleases }, (_, index) =>
       env.DB.prepare(
-        "INSERT INTO sdk_release_manifests (app_id, version, manifest_hash, manifest, sealed_at, package_graphs) VALUES (?, ?, 'stand-in', '{}', ?, '[]')"
+        "INSERT INTO release_manifests (app_id, version, manifest_hash, manifest, sealed_at, package_graphs) VALUES (?, ?, 'stand-in', '{}', ?, '[]')"
       ).bind(app, newerFrom + index, Date.now())
     )
   );
   return async () => {
     await env.DB.prepare(
-      "DELETE FROM sdk_release_manifests WHERE app_id = ? AND version >= ?"
+      "DELETE FROM release_manifests WHERE app_id = ? AND version >= ?"
     )
       .bind(app, newerFrom)
       .run();
@@ -194,7 +194,7 @@ export const sweptAway = async (app: AppId, version: number): Promise<void> => {
       await sweepReleases(env, new Date(Date.now() + sealGraceMs + 60_000));
       // oxlint-disable-next-line no-await-in-loop -- see above
       const kept = await env.DB.prepare(
-        "SELECT 1 FROM sdk_release_manifests WHERE app_id = ? AND version = ?"
+        "SELECT 1 FROM release_manifests WHERE app_id = ? AND version = ?"
       )
         .bind(app, version)
         .first();

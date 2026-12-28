@@ -9,7 +9,6 @@ import { permissionErrors } from "@grasp-os/shared/permissions";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import type { BoundResource } from "../apps/functions/host.ts";
 import { markBrainOutsideRead } from "../apps/provenance.ts";
 import { isGuestNow } from "../auth/guest-codes.ts";
 import { appUsersReadBy, appWriteFor } from "../brain/app-write-gate.ts";
@@ -29,6 +28,7 @@ import { brainDefaultReads } from "../db/core/schema.ts";
 import { tellKept } from "../permissions/access-revocations.ts";
 import { reachWidened } from "../permissions/reach-widened.ts";
 import type {
+  BoundResource,
   BindingCaller,
   InvocationSources,
   ResourceAdapter,

@@ -30,8 +30,8 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { ErrorText } from "../error-text.tsx";
-import { useCore } from "../use-core.ts";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { changeIn, notFound } from "./source-calls.ts";
 import type { Read } from "./source-calls.ts";
 import {

@@ -483,7 +483,6 @@ export default appTest(schema, {
       withFiles(appFiles, {
         "tests/sneaky.test.ts": `import { appTest } from "@grasp-os/sdk/app/testing";
 import { titles } from "../server/notes.ts";
-import schema from "../server/schema.ts";
 
 export default appTest(schema, { "runs a handler": async () => { await titles.handler(); } });
 `,
@@ -855,7 +854,7 @@ describe("fixture stores", () => {
     await expect(alarmOf(id)).resolves.toBeNull();
   });
 
-  it("are never opened as business stores", async () => {
+  it("are never opened as data stores", async () => {
     const id = await fixtureStore(await sealed());
     await expect(openStore(env, id)).rejects.toMatchObject({
       code: "data.store_unavailable",

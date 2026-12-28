@@ -1,8 +1,8 @@
 import { useRouter } from "@tanstack/react-router";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import type { Session } from "../core.ts";
-import { useCoreAction } from "../use-core-action.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 
 /**
  * A change on a Connectors page (see changeThenRefresh), then the page

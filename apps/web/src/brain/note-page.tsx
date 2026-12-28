@@ -9,7 +9,7 @@ import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
-import { LeavingLink } from "../chat/answer-words.tsx";
+import { LeavingLink } from "../chat/thread/answer-words.tsx";
 import { escapedLabel, escapeMarkdown } from "../markdown-text.ts";
 import { mentionParts } from "./brain.ts";
 import type { Note } from "./brain.ts";

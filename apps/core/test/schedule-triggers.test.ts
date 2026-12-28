@@ -16,10 +16,8 @@ import {
 import { requireResourceRole } from "../src/permissions/resources.ts";
 import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import { shareWorkflowResource } from "../src/workflows/members.ts";
-import {
-  resourceRunFor,
-  terminateResourceRun,
-} from "../src/workflows/resource-runs.ts";
+import { terminateResourceRun } from "../src/workflows/resource-run-stops.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { startWorkflow } from "../src/workflows/starts.ts";
@@ -794,7 +792,7 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
       await dueAt(trigger.id, occurrence, maxFailedStarts - 1);
       const needsReview = async () => {
         await env.DB.prepare(
-          "INSERT INTO sdk_resource_bindings (resource_id, resource_version, alias, kind, target_id, schema_hash, manifest_hash, contract_id) VALUES (?, 1, 'mail', 'connector', 'acme/mail@1', 'h1', 'manifest', 'acme/mail@1')"
+          "INSERT INTO resource_bindings (resource_id, resource_version, alias, kind, target_id, schema_hash, manifest_hash, contract_id) VALUES (?, 1, 'mail', 'connector', 'acme/mail@1', 'h1', 'manifest', 'acme/mail@1')"
         )
           .bind(workflow.id)
           .run();
@@ -823,7 +821,7 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
     const workflow = await reporting(admin);
     // Its live version declares a binding no admin approved.
     await env.DB.prepare(
-      "INSERT INTO sdk_resource_bindings (resource_id, resource_version, alias, kind, target_id, schema_hash, manifest_hash, contract_id) VALUES (?, 1, 'ai', 'model', 'acme/model@1', 'h1', 'manifest', 'acme/model@1')"
+      "INSERT INTO resource_bindings (resource_id, resource_version, alias, kind, target_id, schema_hash, manifest_hash, contract_id) VALUES (?, 1, 'ai', 'model', 'acme/model@1', 'h1', 'manifest', 'acme/model@1')"
     )
       .bind(workflow.id)
       .run();

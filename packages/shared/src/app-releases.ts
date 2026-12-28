@@ -18,7 +18,7 @@ import { releaseArtifacts } from "./packages.ts";
 // host's own record of its hash.
 
 /**
- * The format of `ReleaseManifest`, of the check evidence it names and of
+ * The format of `AppVersionManifest`, of the check evidence it names and of
  * the contracts it seals (runtime's `contractsFormatVersion`, which
  * changes with it). A release sealed in another format is refused as such
  * (`version.outdated`), sealing it again included, since its manifest is
@@ -102,7 +102,7 @@ export const migrationEvidenceSchema = z
 export type MigrationEvidence = z.infer<typeof migrationEvidenceSchema>;
 
 /** A release's manifest (spec 16.1). */
-export const releaseManifestSchema = z.strictObject({
+export const appVersionManifestSchema = z.strictObject({
   formatVersion: z.literal(releaseFormatVersion),
   resourceId: z.string().min(1).max(128),
   resourceVersion: z.int().min(1),
@@ -142,7 +142,7 @@ export const releaseManifestSchema = z.strictObject({
   pages: z.array(z.string()),
 });
 
-export type ReleaseManifest = z.infer<typeof releaseManifestSchema>;
+export type AppVersionManifest = z.infer<typeof appVersionManifestSchema>;
 
 /** Where a release's check evidence is among its artifacts. */
 export const checkEvidencePath = ".grasp/verification.json";

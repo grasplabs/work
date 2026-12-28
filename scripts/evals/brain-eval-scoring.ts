@@ -1,6 +1,6 @@
 /**
  * How the Brain evaluation (GRA-1726) scores a run: pure functions over
- * what apps/core/test/brain-eval.test.ts printed, one result per question.
+ * what apps/core/evals/brain-recall.eval.ts printed, one result per question.
  * scripts/evals/brain-eval.ts runs it and prints and keeps what these return.
  *
  * Retrieval only, no model: is the passage that answers the question (a
@@ -404,7 +404,7 @@ const latencyOf = (results: readonly QuestionResult[]): Latency | null =>
 
 /**
  * A chat turn of the evaluation (fixtures/brain-eval/turns.ts), as
- * brain-eval.test.ts printed it: a first turn or a follow-up, a question
+ * brain-recall.eval.ts printed it: a first turn or a follow-up, a question
  * the Brain answers or a request for an action; whether the answer's
  * passage reached the model, whether the chat stayed free of restricted
  * private reads (`!isPrivateRead`), and whether this turn requested a

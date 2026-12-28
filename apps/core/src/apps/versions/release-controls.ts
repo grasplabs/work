@@ -13,7 +13,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { sdkReleaseManifests, sdkReleasePins } from "../../db/core/schema.ts";
+import { releaseManifests, releasePins } from "../../db/core/schema.ts";
 import { inList } from "../../db/d1.ts";
 import { findApp } from "../apps.ts";
 import { placeHold, releaseHold, revokeRelease } from "./release-retention.ts";
@@ -64,46 +64,44 @@ const releasesOf = async (
   const db = drizzle(env.DB);
   const manifests = await db
     .select({
-      version: sdkReleaseManifests.version,
-      manifestHash: sdkReleaseManifests.manifestHash,
-      sealedAt: sdkReleaseManifests.sealedAt,
-      revokedAt: sdkReleaseManifests.revokedAt,
+      version: releaseManifests.version,
+      manifestHash: releaseManifests.manifestHash,
+      sealedAt: releaseManifests.sealedAt,
+      revokedAt: releaseManifests.revokedAt,
     })
-    .from(sdkReleaseManifests)
+    .from(releaseManifests)
     .where(
       and(
-        eq(sdkReleaseManifests.appId, app),
-        before === undefined
-          ? undefined
-          : lt(sdkReleaseManifests.version, before),
+        eq(releaseManifests.appId, app),
+        before === undefined ? undefined : lt(releaseManifests.version, before),
         version === undefined
           ? undefined
-          : eq(sdkReleaseManifests.version, version)
+          : eq(releaseManifests.version, version)
       )
     )
-    .orderBy(desc(sdkReleaseManifests.version))
+    .orderBy(desc(releaseManifests.version))
     .limit(releasesPerPage);
   const holds =
     manifests.length === 0
       ? []
       : await db
           .select({
-            version: sdkReleasePins.version,
-            hold: sdkReleasePins.holderId,
-            placedAt: sdkReleasePins.pinnedAt,
+            version: releasePins.version,
+            hold: releasePins.holderId,
+            placedAt: releasePins.pinnedAt,
           })
-          .from(sdkReleasePins)
+          .from(releasePins)
           .where(
             and(
-              eq(sdkReleasePins.appId, app),
+              eq(releasePins.appId, app),
               // One bound parameter for the whole page of versions.
               inList(
-                sdkReleasePins.version,
+                releasePins.version,
                 manifests.map((manifest) => manifest.version)
               )
             )
           )
-          .orderBy(asc(sdkReleasePins.pinnedAt), asc(sdkReleasePins.holderId));
+          .orderBy(asc(releasePins.pinnedAt), asc(releasePins.holderId));
   // The App's other versions holding the same code and definition, whose
   // releases may still run: revoked with each (release-retention.ts).
   const alike =
@@ -116,7 +114,7 @@ const releasesOf = async (
               AND other.tree = this.tree
               AND other.definition_hash IS this.definition_hash
               AND other.version != this.version
-            JOIN sdk_release_manifests AS manifest
+            JOIN release_manifests AS manifest
               ON manifest.app_id = other.app_id
               AND manifest.version = other.version
               AND manifest.revoked_at IS NULL

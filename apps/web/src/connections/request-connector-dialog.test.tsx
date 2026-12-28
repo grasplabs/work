@@ -16,7 +16,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import type { Loaded } from "../load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { connectorsOf } from "./connectors.ts";
 import { RequestConnectorDialog } from "./request-connector-dialog.tsx";
 import { RequestedConnectors } from "./requested-connectors.tsx";

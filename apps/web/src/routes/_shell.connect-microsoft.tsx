@@ -5,10 +5,10 @@ import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute } from "@tanstack/react-router";
 
-import { deadline, unlessAborted } from "../core.ts";
+import { deadline, unlessAborted } from "../core/core.ts";
+import { notLoaded } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import { notLoaded } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 
 // Where Stephen's card in a chat app sends someone to connect their own
 // Microsoft 365 (core's channels/connect-own.ts). The link carries nothing

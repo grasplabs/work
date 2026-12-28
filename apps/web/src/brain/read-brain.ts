@@ -1,8 +1,8 @@
 import type { Workspace } from "@grasp-os/shared/brain";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 
 /**
  * What the brain is built from (`buildBrain`), as core assembles it for

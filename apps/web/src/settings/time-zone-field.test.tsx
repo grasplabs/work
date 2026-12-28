@@ -13,7 +13,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { droppedUnder, withSessionOn } from "../test-core.ts";
+import { droppedUnder, withSessionOn } from "../testing/test-core.ts";
 import { TimeZoneField } from "./time-zone-field.tsx";
 
 // Settings › Company's time zone, saved as it is chosen, against core's

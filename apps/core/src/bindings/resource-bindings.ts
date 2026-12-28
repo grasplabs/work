@@ -20,10 +20,6 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { appFor, findApp } from "../apps/apps.ts";
-import type {
-  BoundResource,
-  ResourceBindings,
-} from "../apps/functions/host.ts";
 import { loadRelease } from "../apps/versions/releases.ts";
 import { shownTeamsOf } from "../brain/grant-teams.ts";
 import { personOf } from "../connections/person.ts";
@@ -31,7 +27,7 @@ import {
   apps,
   bindingApprovals,
   permissions,
-  sdkResourceBindings,
+  resourceBindings,
 } from "../db/core/schema.ts";
 // Each list bound as one parameter: a review may name more permissions
 // than D1's 100 bound parameters.
@@ -45,12 +41,14 @@ import {
   approvalServing,
 } from "./approvals.ts";
 import type { Declaration } from "./approvals.ts";
-import { targetKindOf, unchecked } from "./resource-adapter.ts";
 import type {
+  BoundResource,
+  ResourceBindings,
   BindingCaller,
   ContractAsks,
   ServedBinding,
 } from "./resource-adapter.ts";
+import { targetKindOf, unchecked } from "./resource-adapter.ts";
 import { brainByDefault } from "./resource-brain.ts";
 import { contractReader } from "./resource-connector.ts";
 import { bindWith } from "./targets.ts";
@@ -90,7 +88,7 @@ import { bindWith } from "./targets.ts";
 //   resolved.
 // - A binding the review misses: a request resolves only an alias the
 //   release's manifest declares as a permission an action reaches, which
-//   the function host checks first (apps/functions/host.ts). The review lists
+//   the function host checks first (apps/functions/resource-calls.ts). The review lists
 //   exactly the manifest's declarations, and every active approval of a
 //   declaration it doesn't make as `undeclared`, which serves nothing: no
 //   approval reaches a version without being listed with it.
@@ -483,7 +481,7 @@ export const modelBindingSpend = async (
   env: Pick<Env, "DB">,
   month: string
 ): Promise<ModelSettings["bindings"]> => {
-  const declared = sdkResourceBindings;
+  const declared = resourceBindings;
   // One more than are listed, to tell whether any are left out.
   const rows = await drizzle(env.DB)
     .select({ row: bindingApprovals, appName: apps.name })

@@ -21,8 +21,8 @@ import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
+import { Why } from "../components/why-tooltip.tsx";
 import type { Connector } from "../connections/connectors.ts";
-import { Why } from "../why-tooltip.tsx";
 import { HomeSourceBadge } from "./home-source-badge.tsx";
 
 // The parts of Home's preferences (home-preferences-dialog.tsx): each a

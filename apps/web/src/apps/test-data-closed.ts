@@ -2,7 +2,7 @@ import { forgetStoredUnder } from "../stored.ts";
 
 // Which notice of an App's emptied test data (test-data.tsx) the person
 // closed, kept in this browser alone, by App: a convenience, forgotten
-// when the session ends (core-connection.ts), as which Apps someone
+// when the session ends (core/core-connection.ts), as which Apps someone
 // works on is theirs.
 
 const prefix = "grasp:test-data-emptied:";

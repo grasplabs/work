@@ -410,8 +410,8 @@ export class OnboardingMail {
     }
     this.#db
       .update(links)
-      .set({ sentTo: null })
-      .where(and(eq(links.person, person), isNull(links.account)))
+      .set({ sentToEmail: null })
+      .where(and(eq(links.person, person), isNull(links.userId)))
       .run();
   }
 

@@ -39,11 +39,11 @@ import * as stylex from "@stylexjs/stylex";
 import { Await } from "@tanstack/react-router";
 import { useState } from "react";
 
+import type { Loaded } from "../core/load-from-core.tsx";
 import { formatDate, formatDayMonth } from "../format.ts";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import { useMinute } from "../hooks/use-minute.ts";
 import { EmptySoul } from "../souls/empty-soul.tsx";
-import { useMinute } from "../use-minute.ts";
 import { isBrand } from "./brands.ts";
 import { ProviderMark } from "./provider-mark.tsx";
 import { logoOf } from "./saved-logos.ts";
