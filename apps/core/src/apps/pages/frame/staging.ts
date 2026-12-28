@@ -54,10 +54,10 @@ import type { FrameManifest } from "./staged.ts";
 // updates has the preview's scope, shared by every write of its draft.
 // Only a frame both staged as a preview's build (`preview`, under core's
 // MAC) and opened with a code core made for taking updates
-// (hosts.ts `openFrame`, the draft as it is now alone) is served with a
-// directory other than its own build's; a version opened read-only is
-// staged in a scope of its own (`previewFrame`). The ways it could fail,
-// and what closes each:
+// (address-route.ts `openFrame`, the draft as it is now alone) is served with
+// a directory other than its own build's; a version opened read-only is
+// staged in a scope of its own (`previewFrame`). The ways it could fail, and
+// what closes each:
 //
 // - The production frame's directory holds more than its build: its
 //   scope is its artifact, the hash of exactly its code, and a preview's

@@ -34,7 +34,7 @@ import {
 import type { VersionEventContract } from "../bindings/bound-workflows.ts";
 import { apps, appWorkflowBindings } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { appHost } from "../platform/durable-objects.ts";
+import { appObject } from "../platform/durable-objects.ts";
 import { liveWorkflow, requireWorkflowRole } from "../workflows/resources.ts";
 import { startWorkflow } from "../workflows/starts.ts";
 import type { StartingAgent, StartOptions } from "../workflows/starts.ts";
@@ -298,7 +298,7 @@ export const tellBindingChanged = async (
   app: string
 ): Promise<void> => {
   try {
-    await appHost(env, appIdSchema.parse(app)).workflowPolicyChanged();
+    await appObject(env, appIdSchema.parse(app)).workflowPolicyChanged();
   } catch (error) {
     log.error("app.workflow_policy_tell_failed", {
       appId: app,

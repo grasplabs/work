@@ -187,7 +187,7 @@ const appMemberEntry = (
 ): AuditEntry => memberEntry(by, action, { type: "app", id: app.id }, member);
 
 /**
- * Whose role a change of `member`'s row can lower, for the App's host to
+ * Whose role a change of `member`'s row can lower, for the App's object to
  * tell (permissions/access-revocations.ts): the person, or everyone, for a
  * team, whose members each connection's own check sorts out.
  */
@@ -404,7 +404,7 @@ export const addMember = async (
  * and their open pages of it stop: at once, as the App's server code
  * restarts and lets go of their subscriptions, and within seconds anyway,
  * as every push checks their role again (apps/pages/rpc.ts); their live
- * queries are cleared as soon as the App's host tells their connections
+ * queries are cleared as soon as the App's object tells their connections
  * (permissions/access-revocations.ts), with no commit needed. Unsharing with
  * someone it isn't shared with changes, records and restarts nothing.
  */

@@ -21,7 +21,7 @@ export const appsOriginOf = (
  * under the domain their addresses are below (`isUnderAppsDomain`), and
  * not Grasp's own host name (`grasp`, whatever the port), which a local
  * deployment serves at `localhost` with its Apps below it. Its requests go to the Apps' routes
- * alone (hosts.ts), which answer one only once its host is found in
+ * alone (address-route.ts), which answer one only once its host is found in
  * `app_addresses`, and nothing else: an install on its own premises has
  * no router in front to keep anything else of the domain from core.
  */

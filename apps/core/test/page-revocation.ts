@@ -5,7 +5,7 @@ import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { retryAccessRevocations } from "../src/permissions/access-revocations.ts";
-import { appHost } from "../src/platform/durable-objects.ts";
+import { appObject } from "../src/platform/durable-objects.ts";
 import { sessionRecheckMs } from "../src/rpc/session-check.ts";
 import { writes } from "./d1-faults.ts";
 import { apiOf } from "./notes-client-app.ts";
@@ -508,7 +508,7 @@ export const nothingToUndo = (): void => {
  */
 export const slowToFollow = async (opened: Opened) => {
   let undo = nothingToUndo;
-  await runInDurableObject(appHost(env, opened.app), (instance) => {
+  await runInDurableObject(appObject(env, opened.app), (instance) => {
     // SAFETY: an App's object's prototype holds its methods.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const methods = Object.getPrototypeOf(instance) as Record<
@@ -537,7 +537,7 @@ export const slowToFollow = async (opened: Opened) => {
  */
 export const lettingGoEarly = async (opened: Opened) => {
   let undo = nothingToUndo;
-  await runInDurableObject(appHost(env, opened.app), (instance, state) => {
+  await runInDurableObject(appObject(env, opened.app), (instance, state) => {
     // SAFETY: an App's object's prototype holds its methods.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const methods = Object.getPrototypeOf(instance) as Record<
@@ -582,7 +582,7 @@ export const hostAway = async (opened: Opened, losesTellings = false) => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     (self as { ctx: DurableObjectState }).ctx.id.name === opened.app;
 
-  await runInDurableObject(appHost(env, opened.app), (instance) => {
+  await runInDurableObject(appObject(env, opened.app), (instance) => {
     // SAFETY: an App's object's prototype holds its methods.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const methods = Object.getPrototypeOf(instance) as Record<
@@ -615,7 +615,7 @@ export const hostAway = async (opened: Opened, losesTellings = false) => {
     },
     /** Closes the host's followers' sockets, as its reset does. */
     reset: async () => {
-      await runInDurableObject(appHost(env, opened.app), (_app, state) => {
+      await runInDurableObject(appObject(env, opened.app), (_app, state) => {
         for (const socket of state.getWebSockets()) {
           socket.close(1012, "Restarted");
         }
