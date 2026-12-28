@@ -437,7 +437,7 @@ export const NewAppPlanView = ({
   onBack: () => void;
 }) => {
   const { ask, view, roomBeside } = useGlobalChat();
-  const { unmet = [], failed, again } = useUnmetNeeds(plan, true);
+  const { unmet = [], failed, again } = useUnmetNeeds(plan.needs, true);
   return (
     <PlanCanvas
       lead={

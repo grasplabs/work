@@ -22,9 +22,14 @@ import {
 } from "@grasp-os/shared/chat-asks";
 import type { ChatSecretRequest } from "@grasp-os/shared/chat-asks";
 import type { ChatFile } from "@grasp-os/shared/chat-files";
-import { chatAppPlanSchema, chatPlanSchema } from "@grasp-os/shared/chat-plans";
+import {
+  chatAppPlanSchema,
+  chatPlanNeedsSchema,
+  chatPlanSchema,
+} from "@grasp-os/shared/chat-plans";
 import type {
   ChatPlan,
+  ChatPlanNeed,
   ChatPlanned,
   ChatSoul,
 } from "@grasp-os/shared/chat-plans";
@@ -59,6 +64,7 @@ import {
   proposeAddMcpName,
   proposeConnectAppName,
   proposeNoteName,
+  proposePlanName,
   proposeRoutineName,
   proposeSoulName,
   rememberName,
@@ -137,6 +143,25 @@ const connectorProposalOf = (
   }
   const proposal = chatConnectionProposalSchema.safeParse(message.details);
   return proposal.success ? proposal.data : undefined;
+};
+
+/**
+ * The apps a plan needs connected, as core found them when its call was
+ * taken (chat/assistant/plan-needs.ts), for the plan's card,
+ * which only Grasp's own app has (`asking`); none for any other result, or a
+ * plan that needs none.
+ */
+const planNeedsOf = (
+  message: ToolResultMessage,
+  asking: boolean
+): { planNeeds?: ChatPlanNeed[] } => {
+  if (!asking || message.toolName !== proposePlanName || message.isError) {
+    return {};
+  }
+  const needs = chatPlanNeedsSchema.safeParse(message.details);
+  return needs.success && needs.data.length > 0
+    ? { planNeeds: needs.data }
+    : {};
 };
 
 /**
@@ -329,7 +354,7 @@ export const planNameOf = ({ parts }: ChatPlan): string | undefined =>
 export const proposedOf = (
   message: AssistantMessage
 ): ChatPlanned | undefined =>
-  takenOf(message, "proposePlan", chatPlanSchema)[0];
+  takenOf(message, proposePlanName, chatPlanSchema)[0];
 
 /**
  * The Soul a response proposed (`proposeSoul`): its last call the tool took,
@@ -629,6 +654,7 @@ export const chatMessageOf = (
       ...(thinking === undefined ? {} : { thinking }),
       ...(saved === undefined ? {} : { saved }),
       ...(connectorProposal === undefined ? {} : { connectorProposal }),
+      ...planNeedsOf(message, asking),
       ...routineOf(message),
       ...noteOf(message, asking),
       ...replyOf(message, asking),

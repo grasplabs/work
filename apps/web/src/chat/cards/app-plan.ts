@@ -1,5 +1,10 @@
 import type { ChatMessage } from "@grasp-os/shared/chat";
-import type { ChatAppPlanned, ChatPlanned } from "@grasp-os/shared/chat-plans";
+import { planNeedsApps } from "@grasp-os/shared/chat-plans";
+import type {
+  ChatAppPlanned,
+  ChatPlanned,
+  ChatPlanNeed,
+} from "@grasp-os/shared/chat-plans";
 import { useSyncExternalStore } from "react";
 
 import type { ChatSlot } from "../active-chat.ts";
@@ -91,19 +96,41 @@ export const usePlanOpen = (slot: ChatSlot | undefined): boolean =>
     () => slot !== undefined && reviewing.has(slot)
   );
 
-/** The plan `reply` proposed (`proposePlan`): none when the tool refused the call. */
+/** The apps plan `callId` needs connected, as core found them: in its call's result. */
+const planNeedsOf = (
+  callId: string,
+  messages: readonly ChatMessage[]
+): ChatPlanNeed[] =>
+  messages.flatMap((message) =>
+    message.role === "result" && message.callId === callId
+      ? (message.planNeeds ?? [])
+      : []
+  );
+
+/**
+ * The plan `reply` proposed (`proposePlan`): none when the tool refused the
+ * call, nor, for one that needs apps, before its result says which.
+ */
 export const plannedOf = (
   reply: ChatMessage | undefined,
   messages: readonly ChatMessage[]
-): ChatPlanned | undefined =>
-  reply?.role !== "assistant" ||
-  reply.planned === undefined ||
-  isRefused(reply.planned.callId, messages)
+): ChatPlanned | undefined => {
+  if (reply?.role !== "assistant" || reply.planned === undefined) {
+    return undefined;
+  }
+  const { planned } = reply;
+  return isRefused(planned.callId, messages) ||
+    (planNeedsApps(planned) &&
+      planNeedsOf(planned.callId, messages).length === 0)
     ? undefined
-    : reply.planned;
+    : planned;
+};
 
-/** A plan of a new App with its words in Markdown, to review full size. */
-export type NewAppPlan = ChatPlanned & { markdown: string };
+/** A plan of a new App with its words in Markdown, to review full size, and the apps it needs. */
+export type NewAppPlan = ChatPlanned & {
+  markdown: string;
+  needs: ChatPlanNeed[];
+};
 
 /**
  * The newest plan the chat proposed, while it is a new App's to review full
@@ -120,7 +147,9 @@ export const newAppPlanIn = (
     const plan = plannedOf(message, messages);
     if (plan !== undefined) {
       const { markdown } = plan;
-      return markdown === undefined ? undefined : { ...plan, markdown };
+      return markdown === undefined
+        ? undefined
+        : { ...plan, markdown, needs: planNeedsOf(plan.callId, messages) };
     }
   }
   return undefined;

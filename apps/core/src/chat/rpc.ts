@@ -39,8 +39,9 @@ import type {
   ChatBuilt,
   ChatPlan,
   ChatPlanApproval,
+  ChatPlanNeed,
 } from "@grasp-os/shared/chat-plans";
-import { wasTaken } from "@grasp-os/shared/connect";
+import { connectErrors, wasTaken } from "@grasp-os/shared/connect";
 import { sealChatSecretSchema } from "@grasp-os/shared/connections";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -66,6 +67,7 @@ import {
   confirmPendingAction,
   declinePendingAction,
 } from "../connections/held-actions/pending-actions.ts";
+import { entryKey, hiddenEntries } from "../connections/hidden-connectors.ts";
 import { personOf } from "../connections/person.ts";
 import {
   chatModelSettings,
@@ -933,8 +935,11 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (make?.kind === "agent") {
         throw agentErrors.create("agent.invalid_request");
       }
-      const { plan, parts } = await session.takePlan(person.userId, callId);
-      await this.#requireNeeds(person, plan);
+      const { plan, needs, parts } = await session.takePlan(
+        person.userId,
+        callId
+      );
+      await this.#requireNeeds(person, needs);
       const made: ChatBuilt = {};
       let failure: unknown;
       try {
@@ -1050,19 +1055,25 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   }
 
   /**
-   * Refuses `plan` while a connection a part of it needs isn't one of the
-   * person's to use: active, and shared or their own, as connect lists
-   * them.
+   * Refuses a plan while an app it `needs` is one an admin hid since
+   * (`connect.not_offered`: connecting it wouldn't help), or has none of
+   * the person's active connections, shared or their own.
    */
-  async #requireNeeds(person: Identity, plan: ChatPlan): Promise<void> {
-    const listed = await this.#env.CONNECT.listConnections(
-      await personOf(this.#env, person)
-    );
-    const usable = listed.filter(
-      ({ scope, ownerUserId }) =>
-        scope === "shared" || ownerUserId === person.userId
-    );
-    if (unmetNeeds(plan, usable).length > 0) {
+  async #requireNeeds(
+    person: Identity,
+    needs: readonly ChatPlanNeed[]
+  ): Promise<void> {
+    const asked = await personOf(this.#env, person);
+    const [hidden, listed] = await Promise.all([
+      hiddenEntries(this.#env),
+      this.#env.CONNECT.listConnections(asked),
+    ]);
+    if (
+      needs.some((need) => hidden.has(entryKey(need.source, need.provider)))
+    ) {
+      throw connectErrors.create("connect.not_offered");
+    }
+    if (unmetNeeds(needs, listed).length > 0) {
       throw agentErrors.create("agent.plan_needs_connection");
     }
   }
