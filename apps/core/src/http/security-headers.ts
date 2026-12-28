@@ -87,18 +87,18 @@ export const isDocsPath = (pathname: string): boolean =>
   pathname === docsPath || pathname.startsWith(`${docsPath}/`);
 
 /**
- * The policy of the document pages run in (apps/pages/frame.ts), for one
- * build, on the App's own address: App code nobody reviewed line by line,
+ * The policy of the document pages run in (apps/pages/frame/document.ts), for
+ * one build, on the App's own address: App code nobody reviewed line by line,
  * so no network but its own address and the images, sounds and videos it
- * shows from https addresses, and no script but `inline`, the hash
- * sources of the document's own inline scripts, and `directories`, the
- * directory of the build's App modules and the kit's, there: a source
- * ending in `/` matches every path under it, the App's directory holds one
- * build's modules alone and never changes, and the kit's holds the
- * platform's own public code alone (apps/pages/frame.ts says how), so the
- * policy stays a few hundred bytes however many modules and kit files a page
- * loads. A document with neither runs no script. Only `ancestor`, Grasp's
- * own origin, may frame it; without one, nothing may.
+ * shows from https addresses, and no script but `inline`, the hash sources of
+ * the document's own inline scripts, and `directories`, the directory of the
+ * build's App modules and the kit's, there: a source ending in `/` matches
+ * every path under it, the App's directory holds one build's modules alone
+ * and never changes, and the kit's holds the platform's own public code alone
+ * (apps/pages/frame/document.ts says how), so the policy stays a few hundred
+ * bytes however many modules and kit files a page loads. A document with
+ * neither runs no script. Only `ancestor`, Grasp's own origin, may frame it;
+ * without one, nothing may.
  *
  * - `sandbox` (`pageSandbox`) holds even when it is opened on its own,
  *   not framed: no popups, no top-level navigation. It follows no link
@@ -129,7 +129,7 @@ export const isDocsPath = (pathname: string): boolean =>
  *   frame as a `Blob`. Stylesheets, fonts, images, sounds and videos also
  *   from `files`, the directory of the build's App modules, where its
  *   packages' stylesheets, and the files they and its modules point at,
- *   are served, each only as its type (apps/pages/frame.ts
+ *   are served, each only as its type (apps/pages/frame/modules.ts
  *   `packageAssetResponse`): stylesheets and fonts from no other
  *   address, so a package's `@import` of another site, or its font
  *   there, loads nothing.
@@ -280,8 +280,8 @@ export const inertAppPolicy =
 
 /**
  * What an SVG of an App's packages is held to, served at its address
- * (apps/pages/frame.ts): `inertAppPolicy`, but for the inline styles an SVG
- * draws with, which run no script and fetch nothing.
+ * (apps/pages/frame/modules.ts): `inertAppPolicy`, but for the inline styles
+ * an SVG draws with, which run no script and fetch nothing.
  */
 export const inertSvgPolicy =
   "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";

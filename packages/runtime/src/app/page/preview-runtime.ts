@@ -67,8 +67,8 @@ const nextTask = async (): Promise<void> => {
 /**
  * Where `load`'s module is, beside `first`, the address the frame first
  * loaded the route tree's module at: in the same directory, the
- * preview's own on the App's address (core's apps/pages/frame.ts), under its
- * visit from 1 on.
+ * preview's own on the App's address (core's apps/pages/frame/modules.ts),
+ * under its visit from 1 on.
  */
 const addressOf = (first: string, { entry, visit }: PreviewLoad): string =>
   new URL(visit === 0 ? `${entry}.js` : `${visit}/${entry}.js`, first).href;

@@ -42,7 +42,8 @@ import { z } from "zod";
 
 import { appReleaseStores, releaseManifests } from "../../db/core/schema.ts";
 import { keepRecent, readRecent } from "../../platform/keep-recent.ts";
-import type { PublishedPages, SealedPages } from "../pages/frame.ts";
+import type { SealedPages } from "../pages/frame/builds.ts";
+import type { PublishedPages } from "../pages/frame/document.ts";
 import { pageArtifact } from "./builds.ts";
 import { evidenceMatches } from "./check-evidence.ts";
 import { cachedFilesManifest, filesManifest } from "./inspection.ts";
@@ -363,11 +364,11 @@ const artifactText = async (
   );
 
 /**
- * Where a release's sealed pages are among its artifacts (apps/pages/frame.ts
- * `sealedPagesPath`): one build of them all, named by its artifact
- * (`pageArtifact`, what an admin approves and its frame's scope), each of
- * its App modules, bundled, an artifact of its own (`sealedChunkPath`),
- * served from there as its frame asks for it.
+ * Where a release's sealed pages are among its artifacts
+ * (apps/pages/frame/builds.ts `sealedPagesPath`): one build of them all,
+ * named by its artifact (`pageArtifact`, what an admin approves and its
+ * frame's scope), each of its App modules, bundled, an artifact of its own
+ * (`sealedChunkPath`), served from there as its frame asks for it.
  */
 const sealedPagesPattern = /^page-builds\/(?<artifact>[0-9a-f]{64})\.json$/u;
 
@@ -380,7 +381,7 @@ const sealedChunksDir = "page-chunks/";
  * sealed by every App and version is stored once, and kept while any
  * release names it (sealed-artifacts.ts). Their pages' frame loads it
  * from where core archives it, put back from here when it is gone
- * (apps/pages/frame.ts `publishedFrameResponse`).
+ * (apps/pages/frame/document.ts `publishedFrameResponse`).
  */
 export const kitArtifactPath = (file: string): string => `kit/${file}.js`;
 
@@ -393,7 +394,7 @@ const isPagesPath = (path: string): boolean =>
 const kitFileSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
- * Sealed pages, as their artifact holds them (apps/pages/frame.ts
+ * Sealed pages, as their artifact holds them (apps/pages/frame/builds.ts
  * `SealedPages`): core's own build of them, the App's alone, each module
  * by the SHA-256 of its bytes; those modules and the kit's files they
  * load are artifacts of their own (`sealedChunkPath`, `kitArtifactPath`).
@@ -469,7 +470,7 @@ const verifiedRelease = async (
 ): Promise<VerifiedRelease> => {
   // Its packages' files are never read here: an isolate's start reads
   // its server code's (server-packages.ts), a published frame serves its
-  // pages' from the release's own (apps/pages/frame.ts).
+  // pages' from the release's own (apps/pages/frame/modules.ts).
   const wanted = manifest.artifacts.filter(
     ({ path }) =>
       !packagePattern.test(path) &&
@@ -882,19 +883,18 @@ export const sealedTests = async (
 };
 
 /**
- * The sealed pages of `app`'s `version`, not read yet (apps/pages/frame.ts
- * `PublishedPages`): the build they are (`artifact`), as the release's
- * manifest names them, how to read that build (`read`), each kit file it
- * loads (`kitFile`), and where the release keeps each of its modules and
- * package files (`generation`): the very bytes its release sealed, read
- * back and checked against the manifest's hash of them, the build against
- * its name too, never built; `version.artifact_corrupt` when their bytes
- * are missing or changed. Undefined when the release seals no pages;
- * `version.outdated` for a release sealed in another format (`manifestOf`),
- * and the refusals of a release that can't load or is out of force
- * (`requireInForceIn`), read now. A page's open reads
- * this, and its frame's document reads the build
- * (`publishedFrameResponse`).
+ * The sealed pages of `app`'s `version`, not read yet
+ * (apps/pages/frame/document.ts `PublishedPages`): the build they are
+ * (`artifact`), as the release's manifest names them, how to read that build
+ * (`read`), each kit file it loads (`kitFile`), and where the release keeps
+ * each of its modules and package files (`generation`): the very bytes its
+ * release sealed, read back and checked against the manifest's hash of them,
+ * the build against its name too, never built; `version.artifact_corrupt`
+ * when their bytes are missing or changed. Undefined when the release seals
+ * no pages; `version.outdated` for a release sealed in another format
+ * (`manifestOf`), and the refusals of a release that can't load or is out of
+ * force (`requireInForceIn`), read now. A page's open reads this, and its
+ * frame's document reads the build (`publishedFrameResponse`).
  */
 export const sealedPages = async (
   env: Env,

@@ -76,8 +76,8 @@ import {
   sealedChunkPath,
   sealedPagesPath,
   preloadAddresses,
-} from "../pages/frame.ts";
-import type { SealedPages } from "../pages/frame.ts";
+} from "../pages/frame/builds.ts";
+import type { SealedPages } from "../pages/frame/builds.ts";
 import { buildAppTests, versionPages } from "./builds.ts";
 import type { BuildProfile, BuiltPage } from "./builds.ts";
 import { checkEvidenceText } from "./check-evidence.ts";
@@ -425,11 +425,11 @@ const builtPages = async (
 };
 
 /**
- * The artifacts of `pages`, as a release seals them (apps/pages/frame.ts
- * `SealedPages`): their build, named by its artifact (`sealedPagesPath`),
- * each of its App modules apart (`sealedChunkPath`), named in it by the
- * SHA-256 of its bytes, and each kit file it loads apart
- * (`kitArtifactPath`).
+ * The artifacts of `pages`, as a release seals them
+ * (apps/pages/frame/builds.ts `SealedPages`): their build, named by its
+ * artifact (`sealedPagesPath`), each of its App modules apart
+ * (`sealedChunkPath`), named in it by the SHA-256 of its bytes, and each kit
+ * file it loads apart (`kitArtifactPath`).
  */
 const pagesArtifacts = async (pages: BuiltPage): Promise<Artifact[]> => {
   const { kitCode, modules, ...own } = pages.code;

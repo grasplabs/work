@@ -149,7 +149,7 @@ export interface PageBridge {
 /**
  * A version of an App's preview's pages for its frame to import: the
  * address of their route tree's module among the frame's own (core's
- * apps/pages/frame.ts), and the CSS of that version.
+ * apps/pages/frame/document.ts), and the CSS of that version.
  */
 export interface PreviewLoad {
   /** The address of the route tree's module. */
