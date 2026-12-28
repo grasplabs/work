@@ -25,7 +25,7 @@ import {
   SandboxUnavailableError,
   sandboxWaitMs,
   sessionHost,
-} from "./sandboxed.ts";
+} from "./host-client.ts";
 import {
   functionCapability,
   noPlaceOf,

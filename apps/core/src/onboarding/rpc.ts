@@ -422,7 +422,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
       requireAdmin(person);
       const { eraseOwedKickoffs } = await import("./brain-bridge.ts");
       await onboardingStore(this.#env).deleteKickoff(actorOf(person));
-      // Its source in the new Brain goes now; whatever fails is core's
+      // Its source in the Brain goes now; whatever fails is core's
       // clock's, and the admin may ask again.
       if (!(await eraseOwedKickoffs(this.#env))) {
         throw onboardingErrors.create("onboarding.kickoff_unfinished");

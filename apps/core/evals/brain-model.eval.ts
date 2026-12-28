@@ -4,10 +4,8 @@ import { z } from "zod";
 
 import { recallAs } from "../src/brain/index.ts";
 import { parseModelRef } from "../src/models/catalog.ts";
-import { answerAndJudge, bothArms } from "./brain-eval-arms.ts";
-import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";
-import { realProvider } from "./brain-real-provider.ts";
-import type { BrainEvalQuestion } from "./fixtures/brain-eval/company.ts";
+import { realProvider } from "../test/brain-real-provider.ts";
+import type { BrainEvalQuestion } from "../test/fixtures/brain-eval/company.ts";
 import {
   answeringPassageOf,
   costOf,
@@ -18,33 +16,35 @@ import {
   requireReadableContext,
   seededOrder,
   sourceBlock,
-} from "./fixtures/brain-eval/everything.ts";
+} from "../test/fixtures/brain-eval/everything.ts";
 import {
   askerOf,
   brainEvalSet,
   groupingOf,
   setDigestOf,
   setProblems,
-} from "./fixtures/brain-eval/set.ts";
-import { mockIdp } from "./idp.ts";
-import { answeringProvider, latestProvider } from "./model-provider.ts";
-import { answersRecorded, spentMicros } from "./model-usage.ts";
-import { withoutEmbedder } from "./question-embedder.ts";
-import { realProviderTakes, unreachableModel } from "./real-providers.ts";
-import { testBinding } from "./test-env.ts";
+} from "../test/fixtures/brain-eval/set.ts";
+import { mockIdp } from "../test/idp.ts";
+import { answeringProvider } from "../test/model-provider.ts";
+import { charged } from "../test/model-usage.ts";
+import { withoutEmbedder } from "../test/question-embedder.ts";
+import { realProviderTakes, unreachableModel } from "../test/real-providers.ts";
+import { testBinding } from "../test/test-env.ts";
+import { answerAndJudge, bothArms } from "./brain-arms.ts";
+import { idIn, setUpEvalCompany } from "./brain-company.ts";
 
 // The Brain evaluation against a real model (GRA-1813), on request only:
 // scripts/evals/brain-eval-model.ts says how to run it and scores what it
 // prints (vite.brain-eval-model.config.ts). It puts the evaluation's
-// company into a fresh core (brain-eval-company.ts), then asks each
+// company into a fresh core (brain-company.ts), then asks each
 // question, in a seeded order, of the model twice, through core's model
 // gateway as any of core's calls: once with the Brain's recall pack for
 // the asker, once with everything the asker may read
-// (fixtures/brain-eval/everything.ts). The same model judges an answer
+// (test/fixtures/brain-eval/everything.ts). The same model judges an answer
 // against the reference passage when the quote is in context and the
 // model did not abstain.
 // The model is reached through core's model gateway, connect's provider bridge, then the provider's own API with the real key
-// (brain-real-provider.ts). It prints one JSON line per question
+// (test/brain-real-provider.ts). It prints one JSON line per question
 // (`BRAIN_EVAL_MODEL_RESULT`).
 //
 // The budget: no question starts once what core recorded as spent, plus
@@ -74,26 +74,6 @@ const micros = 1_000_000;
 
 const idp = mockIdp();
 
-/** The months a run's spend is in: the one it started in, and now. */
-const monthOf = (at: Date): string => at.toISOString().slice(0, 7);
-
-/**
- * What core recorded as spent in `months`, in micros, once the gateway
- * recorded every answer of the provider answering now.
- */
-const spentIn = async (months: ReadonlySet<string>): Promise<number> => {
-  const provider = latestProvider();
-  if (provider !== undefined) {
-    await answersRecorded(provider);
-  }
-  let total = 0;
-  for (const month of months) {
-    // oxlint-disable-next-line no-await-in-loop -- a month or two
-    total += await spentMicros(month);
-  }
-  return total;
-};
-
 describe("the Brain evaluation against a real model", () => {
   it(`answers every question from the recall pack and from everything, with ${settings.model}, within its budget`, async () => {
     const ref = parseModelRef(settings.model);
@@ -110,8 +90,6 @@ describe("the Brain evaluation against a real model", () => {
       { models: [settings.model] }
     );
     const { contextWindow, cost } = ref.catalog;
-    const months = new Set([monthOf(new Date())]);
-    const before = await spentIn(months);
     const budget = settings.budgetUsd * micros;
 
     console.log(
@@ -140,12 +118,10 @@ describe("the Brain evaluation against a real model", () => {
         )
       );
       const passage = answeringPassageOf(sources, question);
-      months.add(monthOf(new Date()));
-      const spent = (await spentIn(months)) - before;
       const most =
         costOf(questionTokensMax(question, everything.tokens, passage), cost) *
         micros;
-      if (spent + most > budget) {
+      if ((await charged()) + most > budget) {
         return false;
       }
       // By words and exact parts, as the pack arm is defined and its
@@ -231,7 +207,7 @@ describe("the Brain evaluation against a real model", () => {
     } catch (error) {
       failure = error instanceof Error ? error : new Error(String(error));
     }
-    const spentUsd = ((await spentIn(months)) - before) / micros;
+    const spentUsd = (await charged()) / micros;
     console.log(
       `BRAIN_EVAL_MODEL_END ${JSON.stringify({ asked, stoppedAtBudget, failed: failure !== null, spentUsd })}`
     );

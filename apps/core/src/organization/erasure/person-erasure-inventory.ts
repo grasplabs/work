@@ -447,7 +447,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   "core.audit_outbox": { kept: "audit events on their way to the log (D2)" },
   "core.audit_outbox_rejected": { kept: "audit events the log refused (D2)" },
-  // What core has still to hand over to the new Brain, by a source's kind
+  // What core has still to hand over to the Brain, by a source's kind
   // and id, until its hand-over ends. A chat turn's id names its person
   // (`<person>/<chat>/<answer>`); a run's names nobody. Their erasure ends
   // their open ones as erased once the Brain erased what was theirs
@@ -626,7 +626,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // (`admin:<user>`), hashes of what the voice said for them, go with
   // the interview area too (person-erasure.ts).
   "onboarding.spoken_keys": { erased: "interview" },
-  // What the new Brain holds of their interview, until its erasure there
+  // What the Brain holds of their interview, until its erasure there
   // returned.
   "onboarding.brain_interviews": { erased: "interview" },
   // The roster's and the onboarding's own: who did what, by ID (D5).
@@ -720,7 +720,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "auditLog.archives": noPerson,
   // Who was active in which week, for the admin's summary counts.
   "auditLog.active_weeks": { erased: "identity" },
-  // The new Brain's shared store (@grasp-os/brain): what a team, the
+  // The Brain's shared store (@grasp-os/brain): what a team, the
   // company, an App's users or a staff-list team may read, or nobody.
   // Erasing a member removes what the Brain derived about them and what is
   // in their own word, and keeps the company's documents, even where their

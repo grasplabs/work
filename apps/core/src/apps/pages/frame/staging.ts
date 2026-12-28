@@ -17,7 +17,6 @@ import {
 } from "./builds.ts";
 import { archiveKitFiles } from "./kit-files.ts";
 import {
-  encoder,
   stagedPurpose,
   manifestPurpose,
   modulePurpose,
@@ -78,6 +77,8 @@ import type { FrameManifest } from "./staged.ts";
 //   its own address (`connect-src 'self'`), at the draft's own address;
 //   the directory adds only modules of the same draft. Still no `data:`, no `blob:`, no eval and
 //   no inline script but the document's own.
+
+const encoder = new TextEncoder();
 
 /** A module's Subresource Integrity: the sha384 of the bytes served. */
 const moduleIntegrity = async (bytes: Uint8Array): Promise<string> =>

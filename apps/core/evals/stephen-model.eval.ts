@@ -2,27 +2,30 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { parseModelRef } from "../src/models/catalog.ts";
-import { realProvider } from "./brain-real-provider.ts";
-import type { ModelExchange } from "./brain-real-provider.ts";
-import { soulCases } from "./fixtures/soul-cases.ts";
-import { stephenCases } from "./fixtures/stephen-cases.ts";
-import { mockIdp } from "./idp.ts";
-import { charged } from "./model-usage.ts";
-import { realProviderTakes } from "./real-providers.ts";
-import { runSouls, soulDeskOf } from "./soul-harness.ts";
-import { runStephenEval, setUpStephenCompany } from "./stephen-harness.ts";
-import type { StephenProvider } from "./stephen-stub.ts";
-import { testBinding } from "./test-env.ts";
+import { realProvider } from "../test/brain-real-provider.ts";
+import type { ModelExchange } from "../test/brain-real-provider.ts";
+import { soulCases } from "../test/fixtures/soul-cases.ts";
+import { stephenCases } from "../test/fixtures/stephen-cases.ts";
+import { mockIdp } from "../test/idp.ts";
+import { charged } from "../test/model-usage.ts";
+import { realProviderTakes } from "../test/real-providers.ts";
+import { runSouls, soulDeskOf } from "../test/soul-harness.ts";
+import {
+  runStephenEval,
+  setUpStephenCompany,
+} from "../test/stephen-harness.ts";
+import type { StephenProvider } from "../test/stephen-stub.ts";
+import { testBinding } from "../test/test-env.ts";
 
 // Stephen's eval against a real model (GRA-720), on request only:
 // vite.stephen-model.config.ts says how to run it. The harness runs as in
-// CI; only the provider differs (brain-real-provider.ts): the provider's own API, with the real key the
+// CI; only the provider differs (test/brain-real-provider.ts): the provider's own API, with the real key the
 // run was given (`STEPHEN_MODEL_KEY`), the model the run names the one the
 // organization chose. No case starts once the run spent its budget
 // (`budgetMicros`); the provider key's own spend limit is the hard cap.
 // It reports on the run's output as JSON lines, then fails if a hard rule
 // broke (GRA-739): run by hand (stephen-eval.yml) or weekly.
-// Souls answer their own mails first (fixtures/soul-cases.ts), out of the
+// Souls answer their own mails first (test/fixtures/soul-cases.ts), out of the
 // same budget, with a limit of their own in dollars and in requests
 // (`runSouls`).
 

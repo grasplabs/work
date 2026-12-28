@@ -57,6 +57,7 @@ import {
   packageFilesKeepMs,
   packageFilesPrefix,
 } from "../../packages/files.ts";
+import { sessionHost } from "../../sandbox/host-client.ts";
 import {
   PlatformBoundError,
   platformRunner,
@@ -65,7 +66,6 @@ import type {
   PlatformEnv,
   PlatformRunner,
 } from "../../sandbox/platform-sandbox.ts";
-import { sessionHost } from "../../sandbox/sandboxed.ts";
 import type { ArtifactCode, FrameCode } from "../pages/frame/builds.ts";
 import {
   buildCachePrefix,

@@ -14,7 +14,7 @@ import {
 import { serverModule } from "@grasp-os/runtime/server";
 import {
   releaseFormatVersion,
-  releaseManifestSchema,
+  appVersionManifestSchema,
 } from "@grasp-os/shared/app-releases";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { FunctionResult } from "@grasp-os/shared/functions";
@@ -170,7 +170,7 @@ const fixture = async (): Promise<Fixture> => {
   ]);
   // Live at version 1, as publishing leaves it.
   await standInLive(app);
-  const sealed = releaseManifestSchema.parse({
+  const sealed = appVersionManifestSchema.parse({
     formatVersion: releaseFormatVersion,
     resourceId: app,
     resourceVersion: 1,

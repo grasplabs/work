@@ -15,7 +15,6 @@ import { bundlesRevoked } from "../../versions/release-in-force.ts";
 import type { SealedPages, ReleasedGeneration } from "./builds.ts";
 import { archiveKitFiles } from "./kit-files.ts";
 import {
-  encoder,
   releasedModulePurpose,
   releasedModuleSubject,
   signMac,
@@ -134,6 +133,8 @@ import type { FrameManifest } from "./staged.ts";
 // frame otherwise (page-host.ts). Only the first message from the page
 // that names this load and this build counts, so nothing can restart it
 // later; the page in turn talks to the first frame document only.
+
+const encoder = new TextEncoder();
 
 // The script that starts the page, before any code of the page's runs:
 // apps/core/frame/bootstrap.ts, which core's build bundles into one function
@@ -566,7 +567,7 @@ export const pageFrameResponse = async (
 export interface PublishedPages {
   /** The build's artifact, which its frame's scope is. */
   artifact: string;
-  /** The addresses of the pages in this release (`ReleaseManifest.pages`). */
+  /** The addresses of the pages in this release (`AppVersionManifest.pages`). */
   pages: readonly string[];
   /** Its sealed pages, read and checked against the release. */
   read: () => Promise<SealedPages>;

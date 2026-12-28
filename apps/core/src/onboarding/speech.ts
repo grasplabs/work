@@ -9,7 +9,7 @@ import { boundedText, jsonOf } from "@grasp-os/shared/request-body";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import {
   speechErrors,
-  speechRequestMaxBytes,
+  maxSpeechRequestBytes,
   speechRequestSchema,
   speechStreamMime,
 } from "@grasp-os/shared/voice";
@@ -127,9 +127,9 @@ const failed = (error: unknown, requestId: string): Response => {
 const requestOf = async (request: Request) => {
   const length = Number(request.headers.get("content-length") ?? 0);
   const raw =
-    length > speechRequestMaxBytes
+    length > maxSpeechRequestBytes
       ? undefined
-      : await boundedText(request.body, speechRequestMaxBytes);
+      : await boundedText(request.body, maxSpeechRequestBytes);
   const parsed = speechRequestSchema.safeParse(
     raw === undefined ? undefined : jsonOf(raw)
   );

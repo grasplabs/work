@@ -8,7 +8,7 @@ import {
 } from "@grasp-os/shared/connect";
 import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { replyRecipientsMax } from "@grasp-os/shared/home-preferences";
+import { maxReplyRecipients } from "@grasp-os/shared/home-preferences";
 import type { HomeRecipients } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { ConnectionId } from "@grasp-os/shared/ids";
@@ -695,7 +695,7 @@ export const recipientsOf = (
         : [latest.from].filter((one) => one !== null)
     ),
   ];
-  if (senders.length === 0 || senders.length > replyRecipientsMax) {
+  if (senders.length === 0 || senders.length > maxReplyRecipients) {
     return null;
   }
   const plain = { to: senders, cc: [], bcc: [] };
@@ -709,8 +709,8 @@ export const recipientsOf = (
   const others = rest(latest.to, senders);
   const copied = rest(latest.cc, [...senders, ...others]);
   if (
-    senders.length + others.length > replyRecipientsMax ||
-    copied.length > replyRecipientsMax
+    senders.length + others.length > maxReplyRecipients ||
+    copied.length > maxReplyRecipients
   ) {
     return plain;
   }

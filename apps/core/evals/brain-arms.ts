@@ -1,5 +1,5 @@
 import { models } from "../src/models/models.ts";
-import type { BrainEvalQuestion } from "./fixtures/brain-eval/company.ts";
+import type { BrainEvalQuestion } from "../test/fixtures/brain-eval/company.ts";
 import {
   answerInput,
   answerSystem,
@@ -9,15 +9,15 @@ import {
   judgedCorrect,
   outputTokensMax,
   saidNotFound,
-} from "./fixtures/brain-eval/everything.ts";
-import { askerOf } from "./fixtures/brain-eval/set.ts";
+} from "../test/fixtures/brain-eval/everything.ts";
+import { askerOf } from "../test/fixtures/brain-eval/set.ts";
 
 // One question's two arms in the Brain evaluation against a model
-// (GRA-1813, brain-eval-model.test.ts): each answered through core's model
+// (GRA-1813, brain-model.eval.ts): each answered through core's model
 // gateway, as any of core's calls, and judged; and both settled before a
 // failure of either is thrown, so a run never ends while a call it started
 // still spends. Apart from the opt-in run so it is tested with a scripted
-// provider (brain-eval-arms.test.ts).
+// provider (brain-arms.test.ts).
 
 /** Which arm a call is for. */
 export type Arm = "pack" | "everything";

@@ -207,7 +207,7 @@ const foundWhileErasing = async (
 };
 
 describe(
-  "the new Brain leaks nothing to a reader without access",
+  "the Brain leaks nothing to a reader without access",
   { timeout: 120_000 },
   () => {
     it("gives no surface anything erased, once the store is restored from a copy taken before the erasure", async () => {

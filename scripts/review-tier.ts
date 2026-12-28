@@ -37,7 +37,9 @@ export interface Assessment {
 const generated =
   /(?:^|\/)(?:pnpm-lock\.yaml|worker-configuration\.d\.ts|routeTree\.gen\.ts|messages\.po|catalog\.d\.ts)$|\/migrations\/meta\/|^scripts\/test-runs\/(?:test|e2e)-durations\.json$/u;
 
-const testFile = /\.(?:test|e2e)\.tsx?$|(?:^|\/)(?:test|e2e)\//u;
+/** The tests, and core's measurements (apps/core/evals), which ship nothing. */
+const testFile =
+  /\.(?:test|e2e)\.tsx?$|(?:^|\/)(?:test|e2e)\/|^apps\/core\/evals\//u;
 
 /**
  * Where a change is a security change whatever it does: sign-in, and what

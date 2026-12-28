@@ -1,12 +1,8 @@
-import {
-  fromBase64Url,
-  sha256HexOfBytes,
-  toBase64Url,
-} from "@grasp-os/shared/encoding";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
-import { derivedHmacKey } from "../../../platform/derived-keys.ts";
+import { macHolds, macOf } from "../../../platform/derived-keys.ts";
 
 // What core signs of what a frame runs, and checks as it serves it.
 //
@@ -48,8 +44,6 @@ import { derivedHmacKey } from "../../../platform/derived-keys.ts";
 // itself and imported from a `blob:` address can't import another so, as no
 // two modules that import each other can name each other's `blob:` address,
 // and would need a loader of our own.
-
-export const encoder = new TextEncoder();
 
 /** A MAC of core's, as `signMac` writes it: an HMAC-SHA-256, base64url. */
 export const macPattern = /^[\w-]{43}$/u;
@@ -105,52 +99,20 @@ export const signMac = async (
   env: Env,
   purpose: string,
   subject: Json
-): Promise<string> => {
-  const key = await derivedHmacKey(env, purpose, ["sign", "verify"]);
-  return toBase64Url(
-    new Uint8Array(
-      await crypto.subtle.sign(
-        "HMAC",
-        key,
-        encoder.encode(canonicalJson(subject))
-      )
-    )
-  );
-};
+): Promise<string> => await macOf(env, purpose, canonicalJson(subject));
 
 /**
  * Whether `mac` is core's under `purpose` over `subject`, spelled as
- * `signMac` spells it. The last of a MAC's 43 characters carries 2 bits
- * no byte holds, so 4 spellings decode to the same 32 bytes; only the one
- * `signMac` writes passes, so a file has one name, the one its import map
- * and integrity table name.
+ * `signMac` spells it (`macHolds`), so a file has one name, the one its
+ * import map and integrity table name.
  */
 export const isValidMac = async (
   env: Env,
   purpose: string,
   subject: Json,
   mac: string | undefined
-): Promise<boolean> => {
-  if (mac?.length !== 43) {
-    return false;
-  }
-  let bytes: Uint8Array<ArrayBuffer>;
-  try {
-    bytes = fromBase64Url(mac);
-  } catch {
-    return false;
-  }
-  if (bytes.length !== 32 || toBase64Url(bytes) !== mac) {
-    return false;
-  }
-  const key = await derivedHmacKey(env, purpose, ["sign", "verify"]);
-  return await crypto.subtle.verify(
-    "HMAC",
-    key,
-    bytes,
-    encoder.encode(canonicalJson(subject))
-  );
-};
+): Promise<boolean> =>
+  await macHolds(env, purpose, canonicalJson(subject), mac);
 
 /** Whose a frame's file is: an App's, at its draft's address or its published one. */
 export interface ModuleOwner {

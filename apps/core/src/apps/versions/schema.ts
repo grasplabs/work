@@ -22,10 +22,11 @@ import type { AppliedSchema, SchemaApply } from "../../data-stores/host.ts";
 import { requireStillAdmin } from "../../organization/admin.ts";
 import { changeEntry, editableApp, findApp, releaseIdsOf } from "../apps.ts";
 import { runMigrations } from "./migration-run.ts";
+import { readBackRelease } from "./releases.ts";
 import type { Release } from "./releases.ts";
 
 // A version's schema applied to its App's store as the version is made
-// current by a publish (apps/apps.ts, `activateVersion`): the
+// current by a publish (apps/versions/activation.ts, `activateVersion`): the
 // one step that changes what the store holds. Its migrations, those from
 // the schema the store holds, run first, once, their output staged in the
 // store (migration-run.ts); then the store diffs the version's schema
@@ -262,8 +263,6 @@ export const unfinishedPublish = async (
       await clearFirstSchema(env, by, app, version, appliedAt);
       return;
     }
-    // Imported here, not at the top: releases reach back into apps/apps.ts.
-    const { readBackRelease } = await import("./releases.ts");
     await applyVersionSchema(
       env,
       by,
@@ -325,8 +324,6 @@ const resetWith = async (env: Env, by: Identity, found: App): Promise<void> => {
   ) {
     throw migrationErrors.create("migration.busy");
   }
-  // Imported here, not at the top: releases reach back into apps/apps.ts.
-  const { readBackRelease } = await import("./releases.ts");
   // A version with no tables applies its schema (none) all the same,
   // so the reset goes only over the version current as it was read.
   const apply =

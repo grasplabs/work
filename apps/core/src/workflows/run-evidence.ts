@@ -20,7 +20,7 @@ import { value } from "../db/insert-where.ts";
 import { unended } from "./runs.ts";
 
 // What a workflow run recalled stays pinned to the run (GRA-299, kept on
-// the new Brain by GRA-1731): every version its recalls handed it, and
+// the Brain by GRA-1731): every version its recalls handed it, and
 // every skill version it selected or read (GRA-1830), is kept with the
 // run, by its source and number, only ever added to, with the permission
 // to read the Brain it came through. Before the run lets
