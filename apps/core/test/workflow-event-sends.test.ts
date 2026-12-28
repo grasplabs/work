@@ -727,7 +727,7 @@ const drainWith = async (
   }: { at?: number } & Pick<DrainOptions, "maxAttempts" | "timeoutMs"> = {}
 ): Promise<void> => {
   await runInDurableObject(objectOf(store), async (_instance, state) => {
-    await new StoreHost(state, env).drainOutbox(
+    await new StoreHost(state, env).outbox.drain(
       { "workflow.send_event": consumer },
       { now: new Date(at), ...options }
     );
@@ -1170,7 +1170,7 @@ describe(
         await runInDurableObject(
           objectOf(fx.store),
           async (_instance, state) => {
-            await new StoreHost(state, env).drainOutbox(
+            await new StoreHost(state, env).outbox.drain(
               storeOutboxConsumers(runEnv),
               { now }
             );

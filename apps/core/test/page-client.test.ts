@@ -247,7 +247,7 @@ describe("the session client", { timeout: 120_000 }, () => {
       async (_instance, state) => {
         // The store's sweep, as at 31 days from now: past the receipt's
         // retention, within its tombstone's.
-        await new StoreHost(state, env).sweepReceipts(
+        await new StoreHost(state, env).receipts.sweep(
           new Date(Date.now() + 31 * 24 * 3_600_000)
         );
       }

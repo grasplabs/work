@@ -327,7 +327,7 @@ describe("a search index's text", () => {
     const { schemaHash } = await store.applySchema(applied(v1));
     await insert(store, schemaHash, "secret plans");
     await inHost(store, async (host) => {
-      await host.sweepReceipts(new Date(Date.now() + 31 * dayMs));
+      await host.receipts.sweep(new Date(Date.now() + 31 * dayMs));
     });
     await deleteStore(env, builder, store.id);
     await inHost(store, async (host) => {
