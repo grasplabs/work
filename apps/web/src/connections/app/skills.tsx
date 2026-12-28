@@ -38,7 +38,7 @@ import {
   skillTitleOf,
 } from "../../brain/skill-card/parse-skill-doc.ts";
 import { useNewChat } from "../../chat/use-new-chat.ts";
-import { ErrorText } from "../../error-text.tsx";
+import { ErrorText } from "../../errors/error-text.tsx";
 import { formatList } from "../../format.ts";
 import type { Integration } from "../integrations.ts";
 import { ProviderMark } from "../provider-mark.tsx";

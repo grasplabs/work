@@ -33,7 +33,7 @@ import { loadRelease } from "../versions/releases.ts";
 //   another origin, and asks the page over its bridge.
 // - Another person signed in, in another tab, while the frame stayed: the
 //   tab's connection stays the person it was opened for, and ends once
-//   their session does (core-connection.ts in the page), so a link is
+//   their session does (core/core-connection.ts in the page), so a link is
 //   never checked, opened or recorded as anyone else.
 // - Someone without a role in the App, a version whose release was
 //   revoked, an App archived (nobody uses one): the session, the role and

@@ -16,7 +16,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { press } from "../test-dom.ts";
+import { press } from "../testing/test-dom.ts";
 import { buildBrain } from "./brain.ts";
 import { GapActions } from "./gap-actions.tsx";
 import { testWorkspace } from "./test-workspace.ts";

@@ -14,7 +14,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { withSessionOn } from "../test-core.ts";
+import { withSessionOn } from "../testing/test-core.ts";
 import { ChatLookSettings } from "./chat-look-settings.tsx";
 
 // Settings › Appearance's Chat: one picture of the box at work on the

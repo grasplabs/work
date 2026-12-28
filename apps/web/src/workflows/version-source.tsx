@@ -30,9 +30,9 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { downloadText } from "../download.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 
 // Any published version of an independent workflow, for its builders
 // (GRA-1329): its definition, as published (`versions.definition`), and

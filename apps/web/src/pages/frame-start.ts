@@ -41,8 +41,8 @@ export type FrameStarted =
 /**
  * Starts `frame` on `build`, at its App's own address: `mounted` once its
  * page has rendered, `unsupported` where its browser can't run a page
- * (core's apps/pages/frame.ts), `no-cookie` where it keeps no cookie of the
- * App's address (@grasp-os/runtime's page-runtime.ts), `not-entered`
+ * (core's apps/pages/frame/document.ts), `no-cookie` where it keeps no cookie
+ * of the App's address (@grasp-os/runtime's page-runtime.ts), `not-entered`
  * where the address didn't let it in (core's apps/pages/address-route.ts),
  * `stopped` once `signal` stopped it on the way. A stage past its time
  * rejects with `StageTimeoutError`. The address is remembered for sign-out
@@ -61,7 +61,7 @@ export const startFrame = async (
   const { address, code, key } = build.frame;
   const frameWindow = (): unknown => frame.contentWindow;
   // Whether the frame's browser enforces what keeps a page from making a
-  // document of its own (core's apps/pages/frame.ts).
+  // document of its own (core's apps/pages/frame/document.ts).
   let supported = true;
   const listening = stage(
     "ready",

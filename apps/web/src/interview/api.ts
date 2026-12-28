@@ -27,9 +27,9 @@ import type { InterviewCall } from "@grasp-os/shared/voice";
 import { t } from "@lingui/core/macro";
 import type { RpcStub } from "capnweb";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { withTimeout } from "../core.ts";
-import { failureText } from "../error-words.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { withTimeout } from "../core/core.ts";
+import { failureText } from "../errors/error-words.ts";
 import { noMetrics, noRecorder } from "./recorder.ts";
 import type { Metrics, Recorder } from "./recorder.ts";
 

@@ -8,9 +8,9 @@ import { pageFrameForgotten, pageSignedOutPath } from "@grasp-os/shared/pages";
 // apps/pages/address-route.ts), which clears what the address kept and its
 // cookie, and says so. An App's address also forgets before its next open by
 // a session that isn't the one it kept things for (core's
-// apps/pages/frame.ts): that covers a session that merely lapsed, and what a
-// browser didn't clear on the answer (WebKit's `localStorage`), so nothing an
-// App kept reaches whoever uses the browser next.
+// apps/pages/frame/document.ts): that covers a session that merely lapsed,
+// and what a browser didn't clear on the answer (WebKit's `localStorage`), so
+// nothing an App kept reaches whoever uses the browser next.
 
 /** Where this browser keeps them, on Grasp's own origin. */
 const storageKey = "grasp.app-addresses";

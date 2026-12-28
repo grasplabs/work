@@ -54,9 +54,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 import type { Ref } from "react";
 
+import type { Loaded } from "../core/load-from-core.tsx";
 import { formatList } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { DirectoryPlacementSections } from "./directory-placement.tsx";
 import { RowNote, SettingsGroup } from "./section.tsx";
 import { createTeam, deleteTeam } from "./team-changes.ts";

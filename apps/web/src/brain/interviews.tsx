@@ -34,10 +34,10 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
+import type { Loaded } from "../core/load-from-core.tsx";
 import { formatDay, formatDayMonth, formatNumber } from "../format.ts";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { SettingsGroup } from "../settings/section.tsx";
 import { InterviewLinks } from "./interview-links.tsx";
 import type { LinksFilter } from "./interview-links.tsx";

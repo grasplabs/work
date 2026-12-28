@@ -13,7 +13,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import type { Loaded } from "../load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { integrationsOf } from "./integrations.ts";
 import { RequestAppDialog } from "./request-app-dialog.tsx";
 import { RequestedApps } from "./requested-apps.tsx";

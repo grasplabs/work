@@ -34,16 +34,18 @@ import { keepsReceipt } from "../src/apps/functions/action-invocation.ts";
 import { invocationFor } from "../src/apps/functions/functions.ts";
 import { hostFunctionCall } from "../src/apps/functions/host.ts";
 import type {
-  BoundResource,
   ProgressSink,
-  ResourceBindings,
-  ResourceContext,
   Runner,
   UseRefusal,
-} from "../src/apps/functions/host.ts";
+} from "../src/apps/functions/invocation.ts";
 import { hostedRelease } from "../src/apps/functions/release-runner.ts";
 import { loadRelease } from "../src/apps/versions/releases.ts";
 import type { Acting } from "../src/auth/identity.ts";
+import type {
+  BoundResource,
+  ResourceBindings,
+  ResourceContext,
+} from "../src/bindings/resource-adapter.ts";
 import { openStore } from "../src/data-stores/data-stores.ts";
 import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import { appMembers } from "../src/db/core/schema.ts";

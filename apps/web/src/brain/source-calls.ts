@@ -2,10 +2,10 @@ import { brainUploadErrors } from "@grasp-os/shared/brain-sources";
 import type { BrainSourceRef } from "@grasp-os/shared/brain-sources";
 import { i18n } from "@lingui/core";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
-import type { Session } from "../core.ts";
-import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import type { Session } from "../core/core.ts";
+import { loadFromCore, notLoadedText } from "../core/load-from-core.tsx";
 
 // How the Sources page's parts ask core for the person's sources: a read or
 // a change, its refusal said in the person's language.

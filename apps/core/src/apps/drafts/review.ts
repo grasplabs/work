@@ -11,15 +11,9 @@ import type {
   WorkflowBindingExtras,
 } from "@grasp-os/runtime/host";
 import type { AppReview } from "@grasp-os/shared/app-review";
-import { appErrors, fileChangesSchema } from "@grasp-os/shared/apps";
+import { appErrors } from "@grasp-os/shared/apps";
 import type { App, ReviewChange, TableRowRules } from "@grasp-os/shared/apps";
-import type {
-  DataModelChange,
-  DraftDataModel,
-  IndexUse,
-} from "@grasp-os/shared/data-model";
-import { draftErrors } from "@grasp-os/shared/drafts";
-import type { Draft } from "@grasp-os/shared/drafts";
+import type { DraftDataModel, IndexUse } from "@grasp-os/shared/data-model";
 import { canonicalText } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { jsonOf } from "@grasp-os/shared/request-body";
@@ -43,39 +37,24 @@ import {
   diffFiles,
   draftDefinition,
   draftOwnDefinition,
-  editableApp,
   versionFiles,
 } from "../apps.ts";
-import {
-  dataModelOf,
-  definitionPlan,
-  operationDetail,
-  refuseGeneratedFiles,
-  usesOf,
-} from "../definition.ts";
+import { dataModelOf, definitionPlan, usesOf } from "../definition.ts";
 import { inspectAppCode, buildPages } from "../versions/builds.ts";
 import { symbolicCode } from "../versions/inspection.ts";
 import { fixturesFailedMessage } from "../versions/migration-run.ts";
 import { versionManifest } from "../versions/releases.ts";
 import type { Release } from "../versions/releases.ts";
-import {
-  defineInDraft,
-  draftDefinitions,
-  planBasisOf,
-  saveDraftChanges,
-} from "./changes.ts";
+import { draftDefinitions, planBasisOf } from "./changes.ts";
 import { draftOf } from "./drafted.ts";
 import { filesOf, nextLabel } from "./drafts.ts";
 import { draftRelease } from "./runs.ts";
 import type { DraftState } from "./store.ts";
 
 // What is App-only about an App's draft, for its builders (`apps.review`,
-// `apps.dataModel`, `apps.define`, apps/rpc.ts): what publishing it would
-// change, worked out by core from the draft as it is now, never taken
-// from whoever wrote it; its data model; and a change of its definition
-// by the person themselves, as a chat's agent's definition tools make
-// one. Each checks the person builds the App. Whether the draft passes
-// its checks is every kind's (versions/publish.ts, `check`).
+// `apps.dataModel`, apps/rpc.ts): what publishing it would change, and its
+// data model. Each checks the person builds the App. Whether the draft
+// passes its checks is every kind's (versions/publish.ts, `check`).
 //
 // What publishing an App's draft changes (`reviewDraft`) is worked out
 // from the draft and the App as they are now, never taken from whoever
@@ -576,88 +555,4 @@ export const draftDataModel = async (
     plan: definitionPlan(held.basis, held.own),
     uses: await indexUses(env, found.id, held.files),
   };
-};
-
-/**
- * Writes `changes` (new content by path, or null to delete a file) into
- * App `app`'s draft for `by`, one of its builders, over `revision`, the
- * one they read (`draft.conflict` otherwise), as their own checkpoint,
- * refused as a chat's agent's write is (changes.ts,
- * `saveDraftChanges`): TypeScript fixed and formatted as the lint does
- * safely (`drafts.write`). Its definition changes only through
- * `defineDraft`: a write of a file generated from it is refused
- * (`app.generated_file`). Answers the draft as saved.
- */
-export const writeAppDraft = async (
-  env: Env,
-  by: Identity,
-  app: unknown,
-  revision: number,
-  input: unknown
-): Promise<Draft> => {
-  const found = await editableApp(env, by, app);
-  const changes = appErrors.parse("app.invalid", fileChangesSchema, input);
-  refuseGeneratedFiles(Object.keys(changes));
-  const draft = await draftOf(env, found.id);
-  if (draft.revision !== revision) {
-    throw draftErrors.create("draft.conflict");
-  }
-  // It waits for its gate as any write does (drafted.ts `saveDraft`);
-  // the editor shows what the preview then shows, not what the gate found.
-  const { gate: _gate, ...saved } = await saveDraftChanges(
-    env,
-    { by, detail: { files: Object.keys(changes).length } },
-    found,
-    { draft, files: await filesOf(env, appKind, found.id, draft), changes }
-  );
-  return saved;
-};
-
-/**
- * Changes the definition in App `app`'s draft by `operation`, by `by`
- * themselves, as a chat's agent's definition tools do (changes.ts,
- * `defineInDraft`), or writes it whole (`setDefinition`), audited as
- * theirs: only while they build the App and it isn't archived, and over
- * `revision`, the one they read (`draft.conflict` otherwise), as
- * `writeAppDraft`. With `preview`, saves nothing: what it would make of
- * the model, and the plan, to show before it is made.
- */
-export const defineDraft = async (
-  env: Env,
-  by: Identity,
-  app: unknown,
-  revision: unknown,
-  operation: unknown,
-  preview = false
-): Promise<DataModelChange> => {
-  const found = await editableApp(env, by, app);
-  const read = draftErrors.parse("draft.invalid", z.int().min(0), revision);
-  const defined = await defineInDraft(
-    env,
-    by,
-    found,
-    operation,
-    async (draft, files, changes, definition) => {
-      if (preview) {
-        return draft.revision;
-      }
-      const { revision: left } = await saveDraftChanges(
-        env,
-        { by, detail: operationDetail(operation) },
-        found,
-        { draft, files, changes, definition }
-      );
-      return left;
-    },
-    { revision: read, whole: true }
-  );
-  return defined.ok
-    ? {
-        ok: true,
-        model: dataModelOf(defined.definition),
-        plan: defined.plan,
-        change: defined.change,
-        revision: defined.saved,
-      }
-    : defined;
 };

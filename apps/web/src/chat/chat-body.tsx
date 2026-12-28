@@ -41,11 +41,11 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { appIdeaOf, appIdeas } from "../apps/app-ideas.ts";
 import type { AppIdea } from "../apps/app-ideas.ts";
-import { failureText } from "../error-words.ts";
+import { notLoadedText } from "../core/load-from-core.tsx";
+import { failureText } from "../errors/error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
-import { notLoadedText } from "../load-from-core.tsx";
+import { useMediaQuery } from "../hooks/use-media-query.ts";
 import { isOwnJob, useJobs } from "../teammates/jobs.ts";
-import { useMediaQuery } from "../use-media-query.ts";
 import { setActiveChat, showPageChat } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import { useWaitingForYou } from "./approvals/waiting-for-you.tsx";

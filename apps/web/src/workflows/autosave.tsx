@@ -23,7 +23,7 @@ import {
 } from "react";
 import type { ReactNode, Ref } from "react";
 
-import { ErrorText } from "../error-text.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
 import { stepTitle } from "./canvas/step-words.ts";
 import { firstPathOf } from "./choice-paths.ts";

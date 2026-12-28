@@ -418,7 +418,7 @@ const skipped = async (
  *    that stopped before moving on, or another turn at once): it moves on,
  *    and nothing else is asked. Its run's start, admitted under the
  *    authority it had then, is sent to the engine by the start repair
- *    (resource-runs.ts) if it wasn't; no grant, capacity or permission
+ *    (resource-run-starts.ts) if it wasn't; no grant, capacity or permission
  *    read now holds a started occurrence back.
  * 2. Not started: while the trigger's `start` waits for an admin, read
  *    again as it moves on, it is skipped, untried (`skipped`). Otherwise a start is tried, admitted

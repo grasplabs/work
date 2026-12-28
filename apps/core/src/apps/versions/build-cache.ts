@@ -46,9 +46,9 @@ export const buildCachePrefix = "build-cache/";
 /**
  * A kept object's `held` metadata for one a build of an App's preview
  * names (apps/drafts/preview.ts): its frame's manifest and modules
- * (apps/pages/frame.ts) and its sealed server code (apps/drafts/seals.ts
- * `holdSeal`). The App's object deletes it once no build it keeps names it,
- * never a sweep, and no age makes it stale.
+ * (apps/pages/frame/staging.ts) and its sealed server code
+ * (apps/drafts/seals.ts `holdSeal`). The App's object deletes it once no
+ * build it keeps names it, never a sweep, and no age makes it stale.
  */
 export const heldMark = "preview";
 

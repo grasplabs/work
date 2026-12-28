@@ -39,7 +39,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { placeMarks } from "../frame/brands.ts";
-import { useSavedSwitch } from "../use-saved-switch.ts";
+import { useSavedSwitch } from "../hooks/use-saved-switch.ts";
 import { AgentFailure } from "./agent-failure.tsx";
 import { SettingRow, SettingsGroup } from "./section.tsx";
 import {

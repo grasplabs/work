@@ -29,14 +29,14 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent } from "react";
 import type { ReactNode } from "react";
 
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { DraftHistory } from "../drafts/draft-history.tsx";
 import { Sharing } from "../drafts/sharing.tsx";
 import { formatList } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { SavedField } from "../frame/saved-field.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { FactRow, SettingRow, SettingsGroup } from "../settings/section.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import type { Names } from "./activity-words.ts";
 import { AskStephen } from "./ask-stephen.tsx";
 import {

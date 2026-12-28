@@ -10,13 +10,13 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { copyText } from "../copy.ts";
-import { codeText } from "../error-words.ts";
+import { useCore } from "../core/use-core.ts";
+import { codeText } from "../errors/error-words.ts";
 import { CompletionCheckmark } from "../home/completion-checkmark.tsx";
-import { layout, prose, surface } from "../home/home-mail-styles.ts";
-import { mailTime } from "../home/home-mail-words.ts";
+import { mailTime } from "../home/mail/mail-words.ts";
+import { layout, prose, surface } from "../home/tray-styles.ts";
 import { useTakesFocus } from "../home/use-takes-focus.ts";
-import { useCore } from "../use-core.ts";
-import { useMinute } from "../use-minute.ts";
+import { useMinute } from "../hooks/use-minute.ts";
 import { Checking } from "./checking.tsx";
 import type { Checked } from "./checking.tsx";
 import { useCopied, useNoText } from "./draft-words.ts";

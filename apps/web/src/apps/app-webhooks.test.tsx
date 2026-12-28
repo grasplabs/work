@@ -19,8 +19,8 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { press, typeInto } from "../test-dom.ts";
-import { wordsOf } from "../test-words.ts";
+import { press, typeInto } from "../testing/test-dom.ts";
+import { wordsOf } from "../testing/test-words.ts";
 import { AppWebhooks, WebhookList } from "./app-webhooks.tsx";
 
 // An App's Webhooks tab (app-webhooks.tsx), against core's

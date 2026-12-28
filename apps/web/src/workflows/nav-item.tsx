@@ -7,7 +7,7 @@ import type { WaitingItem } from "@grasp-os/shared/waiting";
 // a change waiting for its test and approval, and a workflow in testing,
 // join it with the workflow lifecycle (GRA-512). Counted from the open
 // items of the read of what waits the sidebar's Home row counts
-// (inbox/sidebar-inbox.tsx), so the two never disagree and it costs no
+// (home/waiting-feed.tsx), so the two never disagree and it costs no
 // read of its own.
 
 /**

@@ -12,7 +12,7 @@ import { useState } from "react";
 import { useCoreRead } from "../apps/use-core-read.ts";
 import { useGoToChat } from "../chat/chat-link.ts";
 import { useChatRemovalRevision } from "../chat/list/chat-list.ts";
-import { ErrorText } from "../error-text.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { useAsk } from "./memories-asks.ts";
 import { sayChanged } from "./memory-share.tsx";
 

@@ -51,8 +51,8 @@ import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useId, useState } from "react";
 
+import { useCoreAction } from "../core/use-core-action.ts";
 import { formatUtcDay, valueText } from "../format.ts";
-import { useCoreAction } from "../use-core-action.ts";
 import { typedNumber } from "../workflows/typed-number.ts";
 
 // A change of an App's data model from its Data view: what publishing it

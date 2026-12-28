@@ -4,8 +4,8 @@ import { useSyncExternalStore } from "react";
 // kept in this browser (local storage), as the chat's layout is
 // (chat-layout.ts), so a closed banner stays closed across pages and
 // reloads while its cause lasts, or until they sign out
-// (core-connection.ts `forgetSignedOut`). Once a page sees the cause gone, the mark
-// goes too, so the cause's next occurrence shows again.
+// (core/core-connection.ts `forgetSignedOut`). Once a page sees the cause gone,
+// the mark goes too, so the cause's next occurrence shows again.
 
 const storageKey = "grasp.banners.closed";
 

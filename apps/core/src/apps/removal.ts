@@ -33,7 +33,7 @@ import { appObject } from "../platform/durable-objects.ts";
 import {
   stopsUnsettled,
   stopsUnsettledSql,
-} from "../workflows/resource-runs.ts";
+} from "../workflows/resource-run-stops.ts";
 import { stillBuiltBy } from "./access.ts";
 import { appFor } from "./apps.ts";
 import { eraseDraft } from "./drafts/erasures.ts";

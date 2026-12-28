@@ -20,8 +20,8 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { tabOn } from "../test-core.ts";
-import { useCore } from "../use-core.ts";
+import { useCore } from "../core/use-core.ts";
+import { tabOn } from "../testing/test-core.ts";
 import { setVoiceOn } from "../voice/voice.ts";
 import { CalmFrame } from "./calm-frame.tsx";
 import { NotKept, useFinish } from "./last-screen.tsx";

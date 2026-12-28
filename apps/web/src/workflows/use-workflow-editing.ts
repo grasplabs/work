@@ -1,7 +1,10 @@
 import type { WorkflowDraft } from "@grasp-os/shared/workflow-resources";
 import { useRef, useState } from "react";
 
-import { CoreDroppedError, changeFailureText } from "../core-dropped-error.ts";
+import {
+  CoreDroppedError,
+  changeFailureText,
+} from "../core/core-dropped-error.ts";
 import { isConflict } from "../drafts/publish-errors.ts";
 import type { Settled } from "../drafts/publish-errors.ts";
 

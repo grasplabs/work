@@ -7,12 +7,14 @@ import type { Acting } from "../src/auth/identity.ts";
 import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { repairResourceStarts } from "../src/workflows/resource-run-starts.ts";
 import {
-  listResourceRuns,
-  repairResourceStarts,
-  resourceRunFor,
   stopRunsFor,
   terminateResourceRun,
+} from "../src/workflows/resource-run-stops.ts";
+import {
+  listResourceRuns,
+  resourceRunFor,
 } from "../src/workflows/resource-runs.ts";
 import { startWorkflow } from "../src/workflows/starts.ts";
 import { allEvents } from "./audit-events.ts";

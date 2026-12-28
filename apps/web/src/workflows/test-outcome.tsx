@@ -9,7 +9,7 @@ import { colors, radius } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { codeText } from "../error-words.ts";
+import { codeText } from "../errors/error-words.ts";
 import type { PeopleAndTeams } from "../people/people-teams-picker.tsx";
 import { stepName } from "./canvas/step-words.ts";
 import { stepRecordAt } from "./draft-document.ts";

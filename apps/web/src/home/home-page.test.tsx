@@ -12,7 +12,7 @@ import { setActiveChat } from "../chat/active-chat.ts";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { frameChanged } from "../frame/frame-read.ts";
 import { tellDesks } from "../teammates/sync.ts";
-import { untilGone, untilShown } from "../test-dom.ts";
+import { untilGone, untilShown } from "../testing/test-dom.ts";
 import {
   DEPART_BEAT_MS,
   DEPART_HOLD_MS,
@@ -32,7 +32,7 @@ import {
   preparedReply,
   replyOfAda,
   routineAnswered,
-} from "./home-fixtures.ts";
+} from "./test-fixtures.ts";
 import {
   buttonIn,
   closeHome,
@@ -45,10 +45,10 @@ import {
   rareAction,
   said,
   staged,
-} from "./home-harness.tsx";
+} from "./test-home.tsx";
 
 // Home for every person, against core's feed of what waits faked at its
-// RPC session (home-harness.tsx): each item on one of three generic
+// RPC session (test-home.tsx): each item on one of three generic
 // bodies, by its kind, never its vendor, with Mark done only on what
 // settles nothing, and its source's mark naming whose it is; a held
 // write's yes only for what the person was shown, through what it came

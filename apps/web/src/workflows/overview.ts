@@ -8,9 +8,9 @@ import type {
 } from "@grasp-os/shared/workflow-triggers";
 import type { WorkflowSummary } from "@grasp-os/shared/workflows";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { loadFromCore, orNull } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore, orNull } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { listWorkflows } from "./reads.ts";
 import { triggerLabel } from "./trigger-description.ts";
 import { blockOf, readinessOf } from "./trigger-readiness.ts";

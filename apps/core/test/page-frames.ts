@@ -31,8 +31,9 @@ import { moduleCheckMs, openFrame } from "../src/apps/pages/address-route.ts";
 import { appAddress } from "../src/apps/pages/addresses.ts";
 import type { FrameRun } from "../src/apps/pages/delivery.ts";
 import { PageFrameRpc } from "../src/apps/pages/frame-rpc.ts";
-import { frameKey, sealedPagesPath } from "../src/apps/pages/frame.ts";
-import type { FrameCode } from "../src/apps/pages/frame.ts";
+import { sealedPagesPath } from "../src/apps/pages/frame/builds.ts";
+import type { FrameCode } from "../src/apps/pages/frame/builds.ts";
+import { frameKey } from "../src/apps/pages/frame/staged.ts";
 import {
   pageReads,
   QuerySubscriptions,

@@ -3,12 +3,12 @@ import { homePreferencesSchema } from "@grasp-os/shared/home-preferences";
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { untilGone, untilShown } from "../test-dom.ts";
-import { appMessage } from "./home-fixtures.ts";
-import { buttonIn, closeHome, openHome, press, said } from "./home-harness.tsx";
+import { untilGone, untilShown } from "../testing/test-dom.ts";
+import { appMessage } from "./test-fixtures.ts";
+import { buttonIn, closeHome, openHome, press, said } from "./test-home.tsx";
 
 // Home's preferences, from Tune Home, against core's `home` faked at its
-// RPC session (home-harness.tsx): the topics to show first and to leave
+// RPC session (test-home.tsx): the topics to show first and to leave
 // out, added on Enter and removed by their pill's cross, the connections
 // Home reads switched on and off as core keeps them, a draft that Save
 // sends with the version it read and Cancel or Escape drop, a save

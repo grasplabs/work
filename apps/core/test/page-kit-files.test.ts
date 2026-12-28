@@ -12,11 +12,9 @@ import { pageKitPath } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  frameObjectMaxBytes,
-  kitFileResponse,
-  stageFrame,
-} from "../src/apps/pages/frame.ts";
+import { frameObjectMaxBytes } from "../src/apps/pages/frame/builds.ts";
+import { kitFileResponse } from "../src/apps/pages/frame/kit-files.ts";
+import { stageFrame } from "../src/apps/pages/frame/staging.ts";
 import { testApp } from "./app-definitions.ts";
 import { rewritePages, sealedPagesOf } from "./app-releases-harness.ts";
 import { release } from "./apps.ts";
@@ -34,7 +32,7 @@ import {
 } from "./page-frames.ts";
 import { signedInApi } from "./sign-in.ts";
 
-// The kit's files, as a page's frame loads them (apps/pages/frame.ts
+// The kit's files, as a page's frame loads them (apps/pages/frame/kit-files.ts
 // `kitFileResponse`): the platform's code, the same for every App and
 // organisation, so public, under the hash of their bytes, and kept by any
 // cache for a year. The ways it could fail, and what each test holds:

@@ -4,11 +4,11 @@ import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 
 import { useShown } from "../chat/approvals/held-writes.tsx";
-import { isUnresolvable, OutcomeDetails } from "../inbox/outcome-details.tsx";
 import { HomeAnswers } from "./home-answers.tsx";
 import type { CardAct } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
-import { layout } from "./home-mail-styles.ts";
+import { isUnresolvable, OutcomeDetails } from "./outcome-details.tsx";
+import { layout } from "./tray-styles.ts";
 
 // The body of a change whose answer was lost, for the person it was sent
 // for to say whether it happened. Saying a change didn't happen lets it go out again, so that waits while

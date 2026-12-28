@@ -5,7 +5,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
-import { useCoreAction } from "../../use-core-action.ts";
+import { useCoreAction } from "../../core/use-core-action.ts";
 import { CardDisc, CardFoot } from "../cards/chat-card.tsx";
 import { FailureLine } from "../failure-line.tsx";
 import { PauseNote } from "./answer-pause.tsx";

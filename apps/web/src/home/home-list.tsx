@@ -15,20 +15,20 @@ import { useLinkProps } from "@tanstack/react-router";
 import type { RefObject } from "react";
 
 import { formatMeetingTime } from "../format.ts";
+import { useMinute } from "../hooks/use-minute.ts";
 import { useStands } from "../teammates/draft-words.ts";
-import { useMinute } from "../use-minute.ts";
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
 import type { CardOutcome } from "./home-card.tsx";
 import type { DepartStage } from "./home-departed.ts";
 import type { HomeItem } from "./home-items.ts";
 import { listStyles } from "./home-list-styles.ts";
-import { OutcomeMark } from "./home-mail-parts.tsx";
-import { isMail } from "./home-mail-stack.ts";
-import { layout } from "./home-mail-styles.ts";
-import { markOf, receiptWords, whoOf } from "./home-mail-words.ts";
-import type { MailMark } from "./home-mail-words.ts";
 import { ItemBadge } from "./home-source-badge.tsx";
+import { OutcomeMark } from "./mail/mail-parts.tsx";
+import { isMail } from "./mail/mail-stack.ts";
+import { markOf, receiptWords, whoOf } from "./mail/mail-words.ts";
+import type { MailMark } from "./mail/mail-words.ts";
+import { layout } from "./tray-styles.ts";
 
 // Home's list of what waits on the person: a row each, in the cards'
 // order and with their titles: its source's mark on a tile (a done/left

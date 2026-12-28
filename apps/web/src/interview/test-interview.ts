@@ -11,7 +11,7 @@ import type {
 } from "@grasp-os/shared/interview-links";
 import { vi } from "vite-plus/test";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { reachInterview } from "./api.ts";
 
 // One fake of core's interview (`InterviewApi`, core's

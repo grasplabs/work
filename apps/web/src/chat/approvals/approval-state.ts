@@ -11,7 +11,7 @@ import { editedInput } from "@grasp-os/shared/held-edits";
 import type { HeldStart } from "@grasp-os/shared/held-starts";
 import { isRecord } from "@grasp-os/shared/json";
 
-import { codeText } from "../../error-words.ts";
+import { codeText } from "../../errors/error-words.ts";
 import type { SourceName } from "../thread/sources.tsx";
 import {
   connectCall,

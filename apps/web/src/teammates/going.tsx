@@ -6,8 +6,8 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { OutcomeMark } from "../home/home-mail-parts.tsx";
-import { layout } from "../home/home-mail-styles.ts";
+import { OutcomeMark } from "../home/mail/mail-parts.tsx";
+import { layout } from "../home/tray-styles.ts";
 import { useTakesFocus } from "../home/use-takes-focus.ts";
 import { look } from "./look-styles.ts";
 import { Failed } from "./parts.tsx";

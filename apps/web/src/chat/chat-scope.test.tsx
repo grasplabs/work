@@ -41,12 +41,12 @@ import {
 
 import { AppStart } from "../apps/app-start.tsx";
 import { validateWorkspaceSearch } from "../apps/workspace-search.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
 import { keepRead } from "../frame/frame-read.ts";
-import { waitingFor } from "../inbox/sidebar-inbox.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
+import { waitingFor } from "../home/waiting-feed.tsx";
 import { writingMs, tellDesks } from "../teammates/sync.ts";
-import { withSessionOn } from "../test-core.ts";
-import { wordsOf } from "../test-words.ts";
+import { withSessionOn } from "../testing/test-core.ts";
+import { wordsOf } from "../testing/test-words.ts";
 import { workflowSearchOf } from "../workflows/page-search.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import { openChat, resetChatLayout } from "./chat-layout.ts";

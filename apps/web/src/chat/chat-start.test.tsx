@@ -37,11 +37,15 @@ import {
   vi,
 } from "vite-plus/test";
 
-import type { Repeat } from "../core-connection.ts";
-import { CoreTimeoutError, timeoutMs } from "../core.ts";
-import { liveBuild, loadAnewOnNavigation, runsEntry } from "../newer-build.ts";
+import type { Repeat } from "../core/core-connection.ts";
+import { CoreTimeoutError, timeoutMs } from "../core/core.ts";
+import {
+  liveBuild,
+  loadAnewOnNavigation,
+  runsEntry,
+} from "../core/newer-build.ts";
 import { Route as startRoute } from "../routes/_shell.index.tsx";
-import { droppedUnder, withSessionOn } from "../test-core.ts";
+import { droppedUnder, withSessionOn } from "../testing/test-core.ts";
 import { activeChat, forgetActiveChats } from "./active-chat.ts";
 import { preloadThread } from "./chat-body.tsx";
 import { ChatPage } from "./chat-page.tsx";
@@ -123,7 +127,7 @@ const shown = async ({
   taking?: Promise<boolean>;
   /**
    * Whether core said another build of Grasp than the page's is live,
-   * which the page's next navigation loads anew for (newer-build.ts).
+   * which the page's next navigation loads anew for (core/newer-build.ts).
    */
   otherBuildLive?: boolean;
   /** The background the person's account holds. */

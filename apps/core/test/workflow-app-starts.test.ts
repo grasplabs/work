@@ -49,7 +49,7 @@ import {
 import { appFor } from "../src/apps/apps.ts";
 import { invocationFor } from "../src/apps/functions/functions.ts";
 import { hostFunctionCall } from "../src/apps/functions/host.ts";
-import type { HostedApp, Runner } from "../src/apps/functions/host.ts";
+import type { HostedApp, Runner } from "../src/apps/functions/invocation.ts";
 import { cancelArchivedRuns, setArchived } from "../src/apps/status.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
 import { appRead } from "../src/chat/assistant/history-access.ts";
@@ -76,11 +76,9 @@ import type {
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import { setWorkflowParams } from "../src/workflows/params.ts";
-import {
-  repairResourceStarts,
-  resourceRunFor,
-  stopRetryMs,
-} from "../src/workflows/resource-runs.ts";
+import { repairResourceStarts } from "../src/workflows/resource-run-starts.ts";
+import { stopRetryMs } from "../src/workflows/resource-run-stops.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   appWorkflowStarts,

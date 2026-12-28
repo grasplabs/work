@@ -1,7 +1,7 @@
 import type { ListedConnection } from "@grasp-os/shared/connections";
 import type { Permission } from "@grasp-os/shared/permissions";
 
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
 import { readTeams } from "../directory.ts";
 import { catalogOrNone } from "./binding-connect.ts";
 import type { CatalogEntry } from "./binding-connect.ts";

@@ -1,11 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
+import { useReread } from "../core/use-reread.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
 import { readTeams } from "../settings/teams-read.ts";
 import { TeamsPanel } from "../settings/teams.tsx";
-import { useReread } from "../use-reread.ts";
 
 // Settings › Teams, for the organization's admins: their teams, and
 // whom the directory leaves to place (settings/teams.tsx). Core refuses the

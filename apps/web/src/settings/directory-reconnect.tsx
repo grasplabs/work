@@ -12,8 +12,8 @@ import { useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
 
-import { failureText } from "../error-words.ts";
-import { useCore } from "../use-core.ts";
+import { useCore } from "../core/use-core.ts";
+import { failureText } from "../errors/error-words.ts";
 
 // Connecting the directory again after the onboarding (GRA-2171), under
 // its read's status in Settings › Members: the flow the company step

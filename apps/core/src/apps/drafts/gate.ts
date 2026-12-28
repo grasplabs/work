@@ -555,7 +555,7 @@ const draftLint = async (
  */
 export interface GateFrame {
   page: BuiltPage;
-  /** Its frame's artifact (apps/pages/frame.ts `previewFrame`). */
+  /** Its frame's artifact (apps/pages/frame/staged.ts `previewFrame`). */
   artifact: string;
   /** Staged now, as no build before had staged it (`stageFrame`). */
   staged: boolean;

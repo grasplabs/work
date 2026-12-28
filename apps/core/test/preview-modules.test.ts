@@ -17,16 +17,15 @@ import { z } from "zod";
 import { refreshOf, stagedPreview } from "../src/apps/drafts/preview-build.ts";
 import { PreviewResults } from "../src/apps/drafts/preview-results.ts";
 import { moduleCheckMs } from "../src/apps/pages/address-route.ts";
+import { pageModuleResponse } from "../src/apps/pages/frame/modules.ts";
+import type { ModuleGate } from "../src/apps/pages/frame/modules.ts";
+import { frameKey, previewScope } from "../src/apps/pages/frame/staged.ts";
 import {
   deletePreviewBuilds,
-  frameKey,
   isFrameStaged,
   packageAssetNames,
-  pageModuleResponse,
-  previewFrame,
   stageFrame,
-} from "../src/apps/pages/frame.ts";
-import type { ModuleGate } from "../src/apps/pages/frame.ts";
+} from "../src/apps/pages/frame/staging.ts";
 import {
   fileStatusOf,
   fileStatusRead,
@@ -69,10 +68,11 @@ import {
   staffPerson,
 } from "./sign-in.ts";
 
-// A page's modules on content-hashed addresses (core's apps/pages/frame.ts), at
-// the App's own address (apps/pages/address-route.ts), from its threat model.
-// A frame asks with the cookie its document set, which holds while its
-// person's session does. The ways it can fail:
+// A page's modules on content-hashed addresses (core's
+// apps/pages/frame/modules.ts), at the App's own address
+// (apps/pages/address-route.ts), from its threat model. A frame asks with the
+// cookie its document set, which holds while its person's session does. The
+// ways it can fail:
 //
 // - A frame reads another App's module, or another chat's draft's, by its
 //   hash.
@@ -1108,7 +1108,7 @@ describe(
       if (due !== undefined) {
         await deletePreviewBuilds(env, app, due);
       }
-      const { scope } = await previewFrame(app, "", { updates: true });
+      const scope = await previewScope(app);
       const staged = async (name: string): Promise<boolean> =>
         (await env.FILES.head(`page-modules/${scope}/${name}`)) !== null;
 

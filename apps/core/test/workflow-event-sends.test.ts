@@ -39,7 +39,7 @@ import { z } from "zod";
 import { appFor } from "../src/apps/apps.ts";
 import { invocationFor } from "../src/apps/functions/functions.ts";
 import { hostFunctionCall } from "../src/apps/functions/host.ts";
-import type { HostedApp, Runner } from "../src/apps/functions/host.ts";
+import type { HostedApp, Runner } from "../src/apps/functions/invocation.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
 import { approveBinding } from "../src/bindings/approvals.ts";
 import { addSource, changeSourceReaders } from "../src/brain/index.ts";
@@ -69,10 +69,8 @@ import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import { dispatchSendEventIntent } from "../src/workflows/event-sends.ts";
-import {
-  resourceRunFor,
-  terminateResourceRun,
-} from "../src/workflows/resource-runs.ts";
+import { terminateResourceRun } from "../src/workflows/resource-run-stops.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { appWorkflowStarts } from "../src/workflows/start-intents.ts";

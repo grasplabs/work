@@ -909,8 +909,8 @@ export const storesWithoutTables: Readonly<Record<string, ErasureClass>> = {
   "FILES/artifacts/": { company: "what a release or a draft was built to" },
   "FILES/blueprints/": noPerson,
   // Builds, by hashes: swept 30 days after they were last used
-  // (apps/versions/builds.ts, apps/pages/frame.ts), or gone with the preview
-  // that holds them.
+  // (apps/versions/builds.ts, apps/pages/frame/staging.ts), or gone with the
+  // preview that holds them.
   "FILES/build-cache/": { company: "what a build made of an App's code" },
   "FILES/page-frames/": { company: "what a build made of an App's pages" },
   "FILES/page-modules/": { company: "what a build made of an App's pages" },

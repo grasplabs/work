@@ -4,9 +4,9 @@ import type {
   OrganizationTeam,
 } from "@grasp-os/shared/members";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 
 // Settings › Teams' reads, for its route's loader: a module of its own,
 // which imports nothing of the page, so the loader comes with the app and

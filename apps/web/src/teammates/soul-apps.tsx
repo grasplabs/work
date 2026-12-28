@@ -9,7 +9,7 @@ import { chatNames } from "../chat/chat-details.ts";
 import type { ChatApp } from "../chat/chat-details.ts";
 import { canBeAsked } from "../chat/chat-soul.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
-import { codeText } from "../error-words.ts";
+import { codeText } from "../errors/error-words.ts";
 import { useFrameRead } from "../frame/frame-read.ts";
 import { useMailboxes } from "./mailboxes.ts";
 import type { Line } from "./plain-parts.tsx";

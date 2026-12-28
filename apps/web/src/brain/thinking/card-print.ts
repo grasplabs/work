@@ -1,4 +1,3 @@
-import { seeded } from "../../seeded.ts";
 import type { ThinkingMap, ThinkingNeuron } from "./layout.ts";
 import {
   curveDots,
@@ -11,6 +10,7 @@ import {
   somaCount,
   somaDots,
 } from "./neurons.ts";
+import { seeded } from "./seeded-random.ts";
 
 // Grasp's thinking as a small picture in an answer (grasplabs/prototype
 // `components/chat/thinking-card.tsx`), as pure numbers: the shape laid out

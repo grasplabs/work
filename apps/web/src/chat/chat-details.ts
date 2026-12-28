@@ -6,13 +6,13 @@ import {
   connectionNames,
   integrationsOf,
 } from "../connections/integrations.ts";
-import type { CoreConnection } from "../core-connection.ts";
-import { withTimeout } from "../core.ts";
-import type { Session } from "../core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { withTimeout } from "../core/core.ts";
+import type { Session } from "../core/core.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import type { FrameRead } from "../frame/frame-read.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
 import { useChatRemovalRevision, useListedChat } from "./list/chat-list.ts";
 import type { SourceName } from "./thread/sources.tsx";
 

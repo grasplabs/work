@@ -23,7 +23,7 @@ import { generatedModule } from "../src/workflows/builds.ts";
 import { runObjectOf } from "../src/workflows/engine.ts";
 import { cpuLimitKill } from "../src/workflows/host.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
-import { runActivation } from "../src/workflows/resource-runs.ts";
+import { runActivation } from "../src/workflows/resource-run-activation.ts";
 import { modelSendsIn } from "../src/workflows/run-object.ts";
 import {
   sealedRunModules,
@@ -225,7 +225,7 @@ const activationEngine = (
 
 /**
  * Runs one activation of run `runId` of its sealed build as its object
- * runs it (resource-runs.ts, `runActivation`): inside that object,
+ * runs it (resource-run-activation.ts, `runActivation`): inside that object,
  * keeping its sent calls and model calls in the object's own storage, on
  * `engine`, with the test's module `source` in place of the build's
  * generated one. What it answered, or the code it failed with.
@@ -1049,13 +1049,13 @@ return { before, after: await late };
   });
 });
 
-// A sealed run's activations as its object runs them (resource-runs.ts,
-// `runActivation`), from the threat model's "an effect repeated" and
-// "a run past what it may spend": what the run's object keeps of its
-// calls outlives the activation that made them, so an activation evicted
-// mid-step, or a later one replaying its steps, neither sends a call tried
-// once again nor spends past its ceiling. And a run whose code ends well
-// past a failure no catch took ends failed with that failure.
+// A sealed run's activations as its object runs them
+// (resource-run-activation.ts, `runActivation`), from the threat model's "an
+// effect repeated" and "a run past what it may spend": what the run's object
+// keeps of its calls outlives the activation that made them, so an activation
+// evicted mid-step, or a later one replaying its steps, neither sends a call
+// tried once again nor spends past its ceiling. And a run whose code ends
+// well past a failure no catch took ends failed with that failure.
 describe("a sealed run's activations", () => {
   let sealed: Sealed;
 

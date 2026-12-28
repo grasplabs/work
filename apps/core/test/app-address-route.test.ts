@@ -8,7 +8,7 @@ import bootstrap from "#frame-bootstrap";
 
 import { appAddress } from "../src/apps/pages/addresses.ts";
 import { frameCodesSweptPerOpen } from "../src/apps/pages/frame-codes.ts";
-import { frameKey } from "../src/apps/pages/frame.ts";
+import { frameKey } from "../src/apps/pages/frame/staged.ts";
 import { testApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";

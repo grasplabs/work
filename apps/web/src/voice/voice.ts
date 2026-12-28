@@ -5,7 +5,7 @@ import type { SpeechRequestBody } from "@grasp-os/shared/voice";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 
-import { wait } from "../core.ts";
+import { wait } from "../core/core.ts";
 import {
   allowSoon,
   clipKeyOf,

@@ -6,11 +6,11 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useMatch } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { useCore } from "../core/use-core.ts";
 import { readNow, useFrameRead } from "../frame/frame-read.ts";
-import { waitingFor } from "../inbox/sidebar-inbox.tsx";
+import { waitingFor } from "../home/waiting-feed.tsx";
 import { isReady } from "../teammates/message.ts";
 import { useReadAgain, writingPace } from "../teammates/sync.ts";
-import { useCore } from "../use-core.ts";
 
 // Over the box of a chat with a Soul: that something it wrote waits to be
 // checked, and the way there. A Soul writes from its chat too, so what waits

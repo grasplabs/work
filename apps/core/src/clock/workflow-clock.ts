@@ -3,10 +3,8 @@ import type { ClockRegistration, ClockTask } from "@grasp-os/workerflow/clock";
 
 import { inJurisdiction, objectEnv } from "../platform/durable-objects.ts";
 import { pumpConnectorEvents } from "../workflows/connector-events.ts";
-import {
-  repairResourceStarts,
-  repairResourceTerminations,
-} from "../workflows/resource-runs.ts";
+import { repairResourceStarts } from "../workflows/resource-run-starts.ts";
+import { repairResourceTerminations } from "../workflows/resource-run-stops.ts";
 import { startDueScheduleTriggers } from "../workflows/schedule-triggers.ts";
 import { repairWakes } from "../workflows/wakes.ts";
 import { report } from "./start.ts";

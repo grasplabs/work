@@ -20,9 +20,9 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { CoreConnection } from "../core-connection.ts";
+import { CoreConnection } from "../core/core-connection.ts";
 import { Route } from "../routes/onboarding.interviews.tsx";
-import { coreStandIn, tabOn } from "../test-core.ts";
+import { coreStandIn, tabOn } from "../testing/test-core.ts";
 import { setVoiceOn } from "../voice/voice.ts";
 
 // The interviews' page alone (routes/onboarding.interviews.tsx), for an

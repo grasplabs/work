@@ -4,10 +4,10 @@ import type { Subject } from "@grasp-os/shared/subject";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { follow } from "../chat/follow-chat.ts";
-import type { CoreConnection } from "../core-connection.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 
 // The draft of an App or a workflow, shared by everyone who builds it
 // (core's apps/drafts/drafts.ts), as its page reads it: again whenever core
