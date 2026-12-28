@@ -29341,7 +29341,7 @@ msgstr "Je kunt dit interview niet hervatten. Je kunt het nog wel verwijderen."
 msgid "This interview can’t resume"
 msgstr "Dit interview kan niet worden hervat"
 
-#: src/error-words.ts
+#: src/errors/error-words.ts
 msgid "This interview has reached its limit, so it can't go on. What you said is kept."
 msgstr "Dit interview heeft zijn limiet bereikt en kan niet verder. Wat je hebt gezegd is bewaard."
 
