@@ -23,9 +23,9 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { useNarrow } from "../hooks/use-narrow.ts";
 import { SoulFigure } from "../souls/soul-figure.tsx";
 import { SoulRing } from "../souls/soul-ring.tsx";
-import { useNarrow } from "../use-narrow.ts";
 import { look } from "./look-styles.ts";
 import { pressed } from "./quiet-rows.tsx";
 import type { Leads } from "./quiet-rows.tsx";

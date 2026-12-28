@@ -25,7 +25,7 @@ import {
   sidebarTriggerFade,
   sidebarTriggerPlace,
 } from "../frame/sidebar-trigger-place.ts";
-import { useMinute } from "../use-minute.ts";
+import { useMinute } from "../hooks/use-minute.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
 import { Composer } from "./composer/composer.tsx";
 import { unavailableText } from "./composer/models-unavailable.tsx";

@@ -13,11 +13,11 @@ import { useLingui } from "@lingui/react/macro";
 import { defaultCodec } from "@ui-sdk/react/token-input";
 import { useState } from "react";
 
-import type { CoreConnection } from "../../core-connection.ts";
-import type { Session } from "../../core.ts";
+import type { CoreConnection } from "../../core/core-connection.ts";
+import type { Session } from "../../core/core.ts";
+import { loadFromCore } from "../../core/load-from-core.tsx";
+import { useCore } from "../../core/use-core.ts";
 import { roleLabel } from "../../labels.ts";
-import { loadFromCore } from "../../load-from-core.tsx";
-import { useCore } from "../../use-core.ts";
 import { marks, partsOf, tokenMark, triggerOf } from "./mention-pills.tsx";
 import type { PendingFile } from "./pending-question.ts";
 

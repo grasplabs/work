@@ -15,8 +15,8 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
-import type { Session } from "../../core.ts";
-import { useCoreAction } from "../../use-core-action.ts";
+import type { Session } from "../../core/core.ts";
+import { useCoreAction } from "../../core/use-core-action.ts";
 import { FailureLine } from "../failure-line.tsx";
 import { PauseNote, useAnswersPause } from "./answer-pause.tsx";
 

@@ -27,7 +27,7 @@ import {
 import { cpuLimitKill } from "./host.ts";
 
 // A workflow run's isolate: a sealed build's generated module (sealed-run.ts,
-// resource-runs.ts), with the SDK's
+// resource-run-activation.ts), with the SDK's
 // modules it was built against, run in a Worker Loader isolate with no
 // network and an empty env, or on-prem in a sandbox session of its own.
 // Every binding is a call to core's host (host.ts, sealed-run.ts) over
@@ -567,7 +567,7 @@ export interface SealedLoadOptions {
 
 /**
  * What a run's isolate is loaded with: a sealed build's (sealed-run.ts,
- * resource-runs.ts). Its main module's
+ * resource-run-activation.ts). Its main module's
  * `Run` entrypoint takes the host's calls and the run's start.
  */
 export interface SealedIsolate {

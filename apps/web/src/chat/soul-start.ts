@@ -5,12 +5,12 @@ import {
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { useLingui } from "@lingui/react/macro";
 
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { useFrameRead } from "../frame/frame-read.ts";
 import type { FrameRead } from "../frame/frame-read.ts";
 import { isLocale } from "../i18n.ts";
 import type { Locale } from "../i18n.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { openingOf } from "../teammates/soul-does.ts";
 import { productOf } from "./approvals/call-products.ts";
 

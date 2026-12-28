@@ -1,7 +1,7 @@
 import type { PreviewCapture } from "@grasp-os/shared/app-review";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { unlessAborted } from "../core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { unlessAborted } from "../core/core.ts";
 import type { WriteSamples } from "./page-picture.ts";
 
 // When a builder has the App's workspace open, asks core for its card

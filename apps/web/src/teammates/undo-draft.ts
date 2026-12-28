@@ -1,7 +1,7 @@
 import type { Card } from "@grasp-os/shared/teammates";
 
-import type { CoreConnection } from "../core-connection.ts";
-import type { Session } from "../core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import type { Session } from "../core/core.ts";
 import { keep, keptAs, ofTeammate } from "./kept.ts";
 import { messageIn } from "./message.ts";
 import { tellDesks } from "./sync.ts";

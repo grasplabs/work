@@ -12,7 +12,7 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
-import { withSessionOn } from "../../test-core.ts";
+import { withSessionOn } from "../../testing/test-core.ts";
 import { typeInPrompt } from "../test-typing.ts";
 import { Composer } from "./composer.tsx";
 import type { BoxMention } from "./mentions.tsx";

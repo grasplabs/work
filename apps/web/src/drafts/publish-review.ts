@@ -7,8 +7,8 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { publishFixQuestion } from "../apps/fix-with-grasp.ts";
 import { useGlobalChat } from "../chat/global-chat.tsx";
-import type { Session } from "../core.ts";
-import { useCore } from "../use-core.ts";
+import type { Session } from "../core/core.ts";
+import { useCore } from "../core/use-core.ts";
 import { askCore, publishFailureText } from "./publish-errors.ts";
 import type { Unsaved } from "./unsaved-note.tsx";
 import { hasChanges } from "./use-draft.ts";

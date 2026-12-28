@@ -22,7 +22,7 @@ import { look } from "./look-styles.ts";
 // Over the words of a reply that can be sent from here: which mailbox it
 // goes out from, to choose where the person has more than one, and its
 // subject to write in, and whom it goes to where its request didn't say.
-// Lines as Home's envelope has them (home-mail-envelope.tsx).
+// Lines as Home's envelope has them (home/mail/mail-envelope.tsx).
 
 const lineHeight = {
   default: size.controlSm,

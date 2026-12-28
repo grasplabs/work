@@ -5,12 +5,12 @@ import { z } from "zod";
 import {
   connectionErrorMessage,
   isKnownConnectionCode,
-} from "../connection-errors.ts";
+} from "../errors/connection-errors.ts";
 
 // A sign-in a setup step started that didn't finish comes back to that
 // step with `connectionError=<code>` (core's connection callback): the step
-// says so as the Connectors page does (connection-errors.ts), with what to
-// do, and the code leaves the address so a reload or a later visit doesn't
+// says so as the Connectors page does (errors/connection-errors.ts), with what
+// to do, and the code leaves the address so a reload or a later visit doesn't
 // say it again. Where trying the same sign-in again may not help, the step
 // is told so (`otherWay`), to offer what else it has. Anyone can put anything in a link, so only a known code
 // picks the words, and the value itself is never shown.

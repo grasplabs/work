@@ -24,7 +24,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { press, settled } from "../../test-dom.ts";
+import { press, settled } from "../../testing/test-dom.ts";
 import { useAnswersPause } from "./answer-pause.tsx";
 import { PackageRequests } from "./package-requests.tsx";
 

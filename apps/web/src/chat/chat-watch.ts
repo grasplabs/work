@@ -2,8 +2,8 @@ import type { ChatMessage, ChatRating } from "@grasp-os/shared/chat";
 import { useRouteContext } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { useCore } from "../use-core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { useCore } from "../core/use-core.ts";
 import { chatMade, startOf, whenTried } from "./chat-starts.ts";
 import { forgetStart } from "./composer/pending-question.ts";
 import {

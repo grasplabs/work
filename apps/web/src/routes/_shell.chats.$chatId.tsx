@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { LoadedChatPage } from "../chat/chat-page.tsx";
 import { chatPresence } from "../chat/chat-presence.ts";
 import { startOf } from "../chat/chat-starts.ts";
-import { loadFromCore } from "../load-from-core.tsx";
+import { loadFromCore } from "../core/load-from-core.tsx";
 
 // A chat's own page (chat/chat-page.tsx), at its own address, as #2503 has
 // it: linked, reloaded, reached with Back. The page shows at once, as the

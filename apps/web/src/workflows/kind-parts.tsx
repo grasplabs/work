@@ -5,7 +5,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 
 import { formatList } from "../format.ts";
-import { isAddress } from "../home/home-recipients.ts";
+import { isAddress } from "../home/mail/recipients.ts";
 import { humanized } from "./canvas/step-words.ts";
 import { expressionOf } from "./draft-document.ts";
 import { awaitedOf } from "./event-field.tsx";

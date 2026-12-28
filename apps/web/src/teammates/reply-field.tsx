@@ -2,8 +2,8 @@ import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { prose } from "../home/home-mail-styles.ts";
-import { ReplyTextarea } from "../home/reply-textarea.tsx";
+import { ReplyTextarea } from "../home/mail/reply-textarea.tsx";
+import { prose } from "../home/tray-styles.ts";
 
 const styles = stylex.create({
   // What goes with the words and is not written in: prices, times.

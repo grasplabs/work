@@ -308,7 +308,7 @@ export default defineConfig(({ command, isSsrBuild }) => {
         : {},
     },
     test: {
-      setupFiles: ["./src/test-setup.ts"],
+      setupFiles: ["./src/testing/test-setup.ts"],
       // Tests draw whole pages, beside core's on the same CI runner, where
       // some took longer than Vitest's 5 s default. Such a test goes on
       // beside the tests after it, and they fail with it (December 2026).

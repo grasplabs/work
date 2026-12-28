@@ -23,11 +23,11 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { ShareWithTeam } from "../drafts/share-with-team.tsx";
 import { noChatWork, useDraft } from "../drafts/use-draft.ts";
-import type { Loaded } from "../load-from-core.tsx";
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
-import { useCore } from "../use-core.ts";
 import { documentOf, stepRecordAt } from "./draft-document.ts";
 import { loadExpressionParser } from "./expression-reads.ts";
 import { useLeaveUnsaved } from "./use-leave-unsaved.ts";

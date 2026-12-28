@@ -76,11 +76,9 @@ import type {
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import { setWorkflowParams } from "../src/workflows/params.ts";
-import {
-  repairResourceStarts,
-  resourceRunFor,
-  stopRetryMs,
-} from "../src/workflows/resource-runs.ts";
+import { repairResourceStarts } from "../src/workflows/resource-run-starts.ts";
+import { stopRetryMs } from "../src/workflows/resource-run-stops.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   appWorkflowStarts,

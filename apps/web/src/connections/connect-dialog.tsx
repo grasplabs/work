@@ -40,9 +40,9 @@ import { useRouter } from "@tanstack/react-router";
 import { createContext, use, useEffect, useId, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
-import type { Session } from "../core.ts";
-import { failureText } from "../error-words.ts";
-import { useCore } from "../use-core.ts";
+import type { Session } from "../core/core.ts";
+import { useCore } from "../core/use-core.ts";
+import { failureText } from "../errors/error-words.ts";
 import type { Integration } from "./integrations.ts";
 import { TrustLine } from "./permissions/parts.tsx";
 import { ProviderMark } from "./provider-mark.tsx";

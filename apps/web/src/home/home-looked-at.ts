@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import type { HomeItem } from "./home-items.ts";
-import { slotOf } from "./home-mail-stack.ts";
-import { mailToggle } from "./home-mail-tray.tsx";
+import { slotOf } from "./mail/mail-stack.ts";
+import { mailToggle } from "./mail/mail-tray.tsx";
 import { useAddressChange } from "./use-address-change.ts";
 import { paneOf, useSettledScroll } from "./use-settled-scroll.ts";
 

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vite-plus/test";
 
-import { tabOn } from "../test-core.ts";
+import { tabOn } from "../testing/test-core.ts";
 import { forget, keep, keptAs, ofTeammate } from "./kept.ts";
 
 // What is half written goes with the customer it was for, whose address the

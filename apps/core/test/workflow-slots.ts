@@ -9,7 +9,7 @@ import type {
   AttemptAdmission,
   AttemptOwner,
 } from "../src/workflows/quotas.ts";
-import { workflowOwnerOf } from "../src/workflows/resource-runs.ts";
+import { workflowOwnerOf } from "../src/workflows/resource-run-rows.ts";
 import { startWorkflow } from "../src/workflows/starts.ts";
 import { definitionOf } from "./json-workflow-apps.ts";
 import { configuredLimits } from "./quota-limits.ts";

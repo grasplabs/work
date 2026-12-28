@@ -9,8 +9,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 
 import { useHeldCoreRead } from "../../apps/use-core-read.ts";
-import { notLoadedText } from "../../load-from-core.tsx";
-import { useCoreAction } from "../../use-core-action.ts";
+import { notLoadedText } from "../../core/load-from-core.tsx";
+import { useCoreAction } from "../../core/use-core-action.ts";
 import { FailureLine } from "../failure-line.tsx";
 import { ChatNote } from "../note.tsx";
 import { CardFoot, ChatCard } from "./chat-card.tsx";

@@ -92,8 +92,8 @@ import {
   useWorkspaceSearch,
   versionSearch,
 } from "../apps/workspace-search.ts";
+import { notLoadedText } from "../core/load-from-core.tsx";
 import { formatList } from "../format.ts";
-import { notLoadedText } from "../load-from-core.tsx";
 import {
   PublishAnswers,
   PublishFacts,

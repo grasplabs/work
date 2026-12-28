@@ -6,7 +6,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { ErrorText } from "../error-text.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { sums } from "./calculations.ts";
 import type { Amount, Calculation, Digits, Sum } from "./calculations.ts";
 import { AddButton, RemoveButton } from "./field-parts.tsx";

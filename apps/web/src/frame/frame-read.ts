@@ -1,11 +1,11 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useSyncExternalStore } from "react";
 
-import { frameReadMs } from "../core-connection.ts";
-import type { CoreConnection } from "../core-connection.ts";
+import { frameReadMs } from "../core/core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { hasNotLoaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { tellEach } from "../listeners.ts";
-import { hasNotLoaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
 
 // What the frame shows of core's (the sidebar's counts, the organization's
 // name, the AI providers' banner, the chat dock's models): one answer per

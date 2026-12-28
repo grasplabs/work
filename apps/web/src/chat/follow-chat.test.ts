@@ -11,7 +11,7 @@ import { internalErrors } from "@grasp-os/shared/errors";
 import { newMessagePortRpcSession, RpcTarget } from "capnweb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { deadline, unlessAborted } from "../core.ts";
+import { deadline, unlessAborted } from "../core/core.ts";
 import { applyUpdate, emptyView, followChat } from "./follow-chat.ts";
 import type { ChatView } from "./follow-chat.ts";
 

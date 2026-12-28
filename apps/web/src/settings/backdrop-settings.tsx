@@ -16,9 +16,9 @@ import { useId } from "react";
 
 import { BackdropWash } from "../chat/backdrop/backdrop.tsx";
 import { showBackdrop } from "../chat/own-backdrop.ts";
-import type { CoreConnection } from "../core-connection.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
-import { useCore } from "../use-core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import { useCore } from "../core/use-core.ts";
 
 // Settings › Appearance: what stands behind Chat's start, chosen by sight:
 // every background as a small thumbnail, in one row of radios (one tab

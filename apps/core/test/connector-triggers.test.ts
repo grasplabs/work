@@ -48,10 +48,8 @@ import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import { stampedMail } from "../src/workflows/mail-stamps.ts";
 import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { pauseWorkflow, resumeWorkflow } from "../src/workflows/pause.ts";
-import {
-  resourceRunFor,
-  terminateResourceRun,
-} from "../src/workflows/resource-runs.ts";
+import { terminateResourceRun } from "../src/workflows/resource-run-stops.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
 import {

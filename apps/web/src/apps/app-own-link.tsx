@@ -24,9 +24,9 @@ import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import { unaccented } from "../folded.ts";
-import { useCoreAction } from "../use-core-action.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { unaccented } from "../plain-letters.ts";
 
 // An App's own link, as the prototype's publish dialog gives one
 // (`components/apps/publish-dialog.tsx`): the last part of an address under

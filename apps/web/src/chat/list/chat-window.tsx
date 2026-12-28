@@ -44,8 +44,8 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { useCoreAction } from "../../use-core-action.ts";
-import { useMinute } from "../../use-minute.ts";
+import { useCoreAction } from "../../core/use-core-action.ts";
+import { useMinute } from "../../hooks/use-minute.ts";
 import { useActiveChat } from "../active-chat.ts";
 import { useGoToChat } from "../chat-link.ts";
 import { FailureLine } from "../failure-line.tsx";

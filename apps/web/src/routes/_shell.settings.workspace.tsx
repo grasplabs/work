@@ -6,10 +6,11 @@ import { Switch } from "@grasp-os/ui/components/switch";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import { useSavedSwitch } from "../hooks/use-saved-switch.ts";
 import { AppsAddressRow } from "../settings/apps-address.tsx";
 import { OrgCard, OrgCardLoading } from "../settings/org-card.tsx";
 import {
@@ -25,7 +26,6 @@ import { SignInRow } from "../settings/sign-in-settings.tsx";
 import { StaffAccessSection } from "../settings/staff-access.tsx";
 import { TimeZoneField } from "../settings/time-zone-field.tsx";
 import { useAgentChange } from "../settings/use-agent-change.ts";
-import { useSavedSwitch } from "../use-saved-switch.ts";
 
 // Settings → Company: the organization's card at its head (its logo,
 // its name, and what the deployment decides: settings/org-card.tsx), then

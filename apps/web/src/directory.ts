@@ -1,7 +1,7 @@
 import type { App } from "@grasp-os/shared/apps";
 
-import { timeoutMs, withTimeout } from "./core.ts";
-import type { Session } from "./core.ts";
+import { timeoutMs, withTimeout } from "./core/core.ts";
+import type { Session } from "./core/core.ts";
 
 // Who and what a page names by ID: people, teams and Apps, read beside
 // the page's own data, only for their names. Either list may be refused or

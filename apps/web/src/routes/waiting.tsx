@@ -2,13 +2,16 @@ import { useLingui } from "@lingui/react/macro";
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import { shellStatus } from "../core-connection.ts";
-import { heldWhileOnboarding, onboardingIsBehind } from "../landing.ts";
+import { shellStatus } from "../core/core-connection.ts";
+import {
+  heldWhileOnboarding,
+  onboardingIsBehind,
+} from "../onboarding-redirect.ts";
 import { CalmFrame, CalmStep } from "../onboarding/calm-frame.tsx";
 
 // Where a member waits while their company's admins set Grasp up
-// (landing.ts), in the setup's calm frame: nothing of the platform opens
-// until the onboarding is behind the company, and nothing here is theirs
+// (onboarding-redirect.ts), in the setup's calm frame: nothing of the platform
+// opens until the onboarding is behind the company, and nothing here is theirs
 // to do. The page looks again by itself, and takes them in once it is
 // ready; the frame's way out signs them out. Stephen is the field behind
 // it, as on every setup page, never a figure.

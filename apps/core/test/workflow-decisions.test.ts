@@ -36,10 +36,8 @@ import {
   askDeciders,
   prepareRunDecision,
 } from "../src/workflows/resource-decisions.ts";
-import {
-  resourceRunFor,
-  terminateResourceRun,
-} from "../src/workflows/resource-runs.ts";
+import { terminateResourceRun } from "../src/workflows/resource-run-stops.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { removedText } from "../src/workflows/retention.ts";
 import { withRespond } from "../src/workflows/run-waits.ts";

@@ -10,10 +10,10 @@ import { useLocation } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ComponentPropsWithRef, ReactNode } from "react";
 
+import { useCore } from "../../core/use-core.ts";
 import { useOpenedAt } from "../../current-page.ts";
 import { SoulHead } from "../../souls/soul-head.tsx";
 import { useReadAgain } from "../../teammates/sync.ts";
-import { useCore } from "../../use-core.ts";
 import { soulNow, useChatWith, useSentTo, useSoulIn } from "../chat-soul.ts";
 import { useFollowedBinding } from "../chat-watch.ts";
 import { usePins } from "./pins.ts";

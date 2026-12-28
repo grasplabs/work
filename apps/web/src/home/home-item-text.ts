@@ -25,7 +25,7 @@ import {
 import { toolWords } from "../connections/tool-choices.ts";
 import type { Directory } from "../directory.ts";
 import { formatList } from "../format.ts";
-import type { Target } from "../inbox/target-link.tsx";
+import type { Target } from "./target-link.tsx";
 
 // What an item on Home is called: its title, a verb first where there is
 // something to do; what it is about, in a few words; and where it can be

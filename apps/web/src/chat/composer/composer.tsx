@@ -54,8 +54,8 @@ import type { TriggerMenuController } from "@ui-sdk/react/trigger-menu";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { useAdmin } from "../../use-admin.ts";
-import { useNarrow } from "../../use-narrow.ts";
+import { useAdmin } from "../../hooks/use-admin.ts";
+import { useNarrow } from "../../hooks/use-narrow.ts";
 import { loadVoiceHill } from "../../voice/voice-hill-load.ts";
 import { askedWords, fileMediaType, TrayFiles } from "../chat-files.tsx";
 import type { CardFile } from "../chat-files.tsx";

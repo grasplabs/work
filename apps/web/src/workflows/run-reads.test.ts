@@ -2,8 +2,8 @@ import { roleErrors } from "@grasp-os/shared/roles";
 import type { WorkflowRunTold } from "@grasp-os/shared/workflow-resources";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { CoreTimeoutError, timeoutMs } from "../core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { CoreTimeoutError, timeoutMs } from "../core/core.ts";
 import { followRunReads } from "./run-reads.ts";
 import type { RunWatch } from "./run-reads.ts";
 

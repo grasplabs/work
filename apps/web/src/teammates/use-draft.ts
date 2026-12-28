@@ -4,10 +4,10 @@ import { nothing } from "@grasp-os/ui/lib/utils";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-import { readWithin } from "../core-connection.ts";
-import type { Session } from "../core.ts";
-import { failureText } from "../error-words.ts";
-import { useCore } from "../use-core.ts";
+import { readWithin } from "../core/core-connection.ts";
+import type { Session } from "../core/core.ts";
+import { useCore } from "../core/use-core.ts";
+import { failureText } from "../errors/error-words.ts";
 import { isGoing } from "./message.ts";
 import { useReadAgain, waitingMs, writingMs } from "./sync.ts";
 import { forgetHeld } from "./undo-draft.ts";

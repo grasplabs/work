@@ -8,8 +8,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
-import { isConnectionFailure } from "../core.ts";
-import { useCoreAction } from "../use-core-action.ts";
+import { isConnectionFailure } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { look } from "./look-styles.ts";
 import { Failed } from "./parts.tsx";
 import { tellDesks } from "./sync.ts";
