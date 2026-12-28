@@ -61,14 +61,14 @@ import { Link as RouterLink, useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import type { ReactElement } from "react";
 
-import { PendingBindingList } from "../binding-approvals.tsx";
-import type { PendingBinding } from "../binding-approvals.tsx";
-import { changeThenRefresh } from "../change-then-refresh.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
-import type { Session } from "../core.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { PendingBindingList } from "../decisions/binding-approvals.tsx";
+import type { PendingBinding } from "../decisions/binding-approvals.tsx";
 import { formatList } from "../format.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import {
   connectorDisplay,
   eligibleConnections,
@@ -84,14 +84,14 @@ import { useResourceAccess } from "./resource-access.ts";
 import type { ShownResource } from "./resource-access.ts";
 
 // What an App's actions reach through its declared resources (core's
-// bindings/resource-bindings.ts): the models, integrations and the Brain
+// bindings/resource-bindings.ts): the models, connectors and the Brain
 // its current version declares, whether an approval serves each now and,
 // when it doesn't, why. An admin approves what serves each one that
-// waits, as the inbox and a workflow's page do (binding-approvals.tsx),
-// grants and binds an unbound connector or Brain in one click, and
-// revokes an approval. Non-admin builders can request access in one click
-// with the exact tools declared. Core decides who may and checks every
-// approval again.
+// waits, as the inbox and a workflow's page do
+// (decisions/binding-approvals.tsx), grants and binds an unbound connector or
+// Brain in one click, and revokes an approval. Non-admin builders can request
+// access in one click with the exact tools declared. Core decides who may and
+// checks every approval again.
 
 /** An App's resources, what of them waits, and the teams to name them by. */
 export interface ResourcesPage {
@@ -190,8 +190,8 @@ const styles = stylex.create({
 type Decide = (change: (session: Session) => Promise<unknown>) => Promise<void>;
 
 /**
- * A connection as an admin binds it: "<account> on <integration>" (its
- * integration's name for an account it has none of), with the one
+ * A connection as an admin binds it: "<account> on <connector>" (its
+ * connector's name for an account it has none of), with the one
  * resource a permission is limited to, where it is.
  */
 const useConnectorName = () => {
@@ -403,8 +403,8 @@ const ConnectorQuickResolve = ({
       <div {...stylex.props(styles.actionRow)}>
         <Button size="sm" variant="outline" asChild>
           <RouterLink
-            params={{ integration: parsed.integrationKey }}
-            to="/connectors/$integration"
+            params={{ connector: parsed.connectorKey }}
+            to="/connectors/$connector"
           >
             {t`Connect ${providerLabel}`}
           </RouterLink>

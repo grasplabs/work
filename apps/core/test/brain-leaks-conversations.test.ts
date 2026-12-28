@@ -84,7 +84,7 @@ const companyMemory = async (depot: string) => {
 };
 
 describe(
-  "the new Brain leaks nothing to a reader without access",
+  "the Brain leaks nothing to a reader without access",
   { timeout: 120_000 },
   () => {
     it("never wakes or addresses one person's own store for another's activity, their store's own work or staff's report", async () => {

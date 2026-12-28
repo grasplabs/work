@@ -27,7 +27,7 @@ import type { MapInput, PlacedText } from "./opportunity-map-checks.ts";
 import {
   hoursRangeOf,
   languageNames,
-  mapInputOf,
+  readMapInput,
   writeOpportunityMap,
 } from "./opportunity-map.ts";
 import { onboardingStore } from "./store-stub.ts";
@@ -559,7 +559,7 @@ export type DeckOutcome =
 
 /**
  * Everything a deck is put together from, read once: what the map is
- * written from (`mapInputOf`, the names and small teams its checks use
+ * written from (`readMapInput`, the names and small teams its checks use
  * among it), every opportunity and standing drawing, and the company's
  * name; or why there is nothing to make one from. `sources` is all of it
  * as one fingerprint: a deck is shown only while the fingerprint it was
@@ -598,7 +598,7 @@ const deckSourcesOf = async (
   staff: Identity,
   company: string
 ): Promise<DeckSources> => {
-  const input = await mapInputOf(env, staff);
+  const input = await readMapInput(env, staff);
   if (typeof input === "string") {
     return { read: input, sources: input };
   }

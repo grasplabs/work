@@ -41,7 +41,7 @@ import {
   stoppedConnections,
 } from "../db/core/schema.ts";
 import {
-  holds,
+  conditionHolds,
   inList,
   queriesPerInvocationMax,
   statementsWithin,
@@ -982,12 +982,12 @@ const keyedIn = async (
 ): Promise<string[] | undefined> => {
   const erased = sql`EXISTS (SELECT 1 FROM ${personErasures}
     WHERE ${personErasures.userId} = ${owner})`;
-  if (await holds(env, erased)) {
+  if (await conditionHolds(env, erased)) {
     return undefined;
   }
   const theirs = workspace(env, personalWorkspaceId(owner));
   const keyed = await theirs.keyedHashes(values);
-  if (await holds(env, erased)) {
+  if (await conditionHolds(env, erased)) {
     // Their erasure began as the key was asked for: it may have made one
     // in their emptied object, which goes again.
     await theirs.forgetEventKey();
@@ -1028,7 +1028,7 @@ const keptPayloadIn = async (
 ): Promise<void> => {
   const theirs = workspace(env, personalWorkspaceId(owner));
   await theirs.keepEventPayload(id, data, expiresAt.getTime());
-  const stands = await holds(
+  const stands = await conditionHolds(
     env,
     sql`EXISTS (SELECT 1 FROM ${keptEvents} WHERE ${keptEvents.id} = ${id})
       AND ${used}
@@ -1267,7 +1267,7 @@ const handedLive = async (
   }
   const requires = takingSql(parts);
   if (
-    !(await holds(
+    !(await conditionHolds(
       env,
       also === undefined ? requires : sql`${also} AND ${requires}`
     ))
@@ -1551,12 +1551,15 @@ const keep = async (
   event: Outside,
   also: SQL | undefined
 ): Promise<Keeping> => {
-  if (also !== undefined && !(await holds(env, also))) {
+  if (also !== undefined && !(await conditionHolds(env, also))) {
     return "stale";
   }
   if (
     event.connection !== undefined &&
-    !(await holds(env, connectionUsedSql(event.connection, event.type)))
+    !(await conditionHolds(
+      env,
+      connectionUsedSql(event.connection, event.type)
+    ))
   ) {
     // No wait may take it: most of a connection's events, which triggers
     // hear, cost one read here, and a personal connection's owner's key

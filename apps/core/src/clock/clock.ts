@@ -12,11 +12,11 @@ import type {
 import { sql } from "drizzle-orm";
 
 import { eraseOwedDrafts } from "../apps/drafts/erasures.ts";
-import { sweepPageFrames } from "../apps/pages/frame.ts";
+import { sweepPageFrames } from "../apps/pages/frame/staging.ts";
 import { cancelArchivedRuns } from "../apps/status.ts";
 import { sweepBuilds } from "../apps/versions/builds.ts";
 import { sweepReleases } from "../apps/versions/release-retention.ts";
-import { sweepTestFixtures } from "../apps/versions/tests.ts";
+import { sweepTestFixtures } from "../apps/versions/test-fixtures.ts";
 import { drainWebhookDeliveries } from "../apps/webhooks.ts";
 import { sweepForgottenBrainStatements } from "../brain/forget.ts";
 import { expireEvents, workBrain } from "../brain/index.ts";
@@ -36,7 +36,7 @@ import { sweepHeldStartInputs } from "../chat/held/starts.ts";
 import { completeOwedForgets } from "../connections/captures/forgetting.ts";
 import { completeOwedErasures } from "../connections/captures/shared-reads.ts";
 import { workflowResources } from "../db/core/schema.ts";
-import { holds } from "../db/d1.ts";
+import { conditionHolds } from "../db/d1.ts";
 import { readDirectories } from "../directory/people.ts";
 import { readReaderGroups } from "../directory/reader-groups.ts";
 import { pausedUserIds } from "../directory/suspensions.ts";
@@ -83,7 +83,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   // stopped hearing, and of the sources whose records it began leaving
   // out (src/workflows/connector-source-notices.ts).
   { name: "audit.drain", period: "minute", run: drainAuditOutboxes },
-  // The new Brain's work queue: what is due, a few at a time
+  // The Brain's work queue: what is due, a few at a time
   // (src/brain/index.ts, @grasp-os/brain's work.ts), its hand-overs
   // read from core's producers (src/brain/source-producers.ts).
   {
@@ -95,10 +95,10 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   },
   // Expire old events first, then replay one page of retired teams.
   { name: "brain.events", period: "minute", run: expireEvents },
-  // What core noted to hand over to the new Brain, put on its work queue
+  // What core noted to hand over to the Brain, put on its work queue
   // (src/brain/handovers.ts, src/brain/source-producers.ts).
   { name: "brain.hand_overs", period: "minute", run: relayHandOvers },
-  // What the onboarding still owes the new Brain: interviews and team
+  // What the onboarding still owes the Brain: interviews and team
   // claims that no longer stand, each erased until it is, then each
   // interview to add, added until it is (src/onboarding/brain-bridge.ts).
   // A team claim is added by the hand-over.
@@ -110,7 +110,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     },
   },
   // Run results of people who lost their workflow, taken out of use in the
-  // new Brain (src/brain/run-sources.ts).
+  // Brain (src/brain/run-sources.ts).
   {
     name: "brain.run_sources",
     period: "minute",
@@ -363,7 +363,7 @@ export class Clock extends ClockObject<Env> {
       if (recent) {
         // Even deleted workflows keep their row. A positive result is
         // permanent. On a failed read keep repairing and check again later.
-        const active = await holds(
+        const active = await conditionHolds(
           this.env,
           sql`EXISTS (SELECT 1 FROM ${workflowResources})`
         ).catch(() => null);

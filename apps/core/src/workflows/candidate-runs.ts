@@ -59,13 +59,13 @@ import { modelCallLimitOf } from "./host.ts";
 import { workflowManifestFormat } from "./manifests.ts";
 import { candidateParams } from "./params.ts";
 import { endedRunResultWithheld } from "./resource-reads.ts";
+import { runActivation } from "./resource-run-activation.ts";
+import type {
+  HostedActivation,
+  ResourceRunMemory,
+} from "./resource-run-activation.ts";
 import { tracedSteps } from "./resource-run-trace.ts";
-import {
-  engineResultOf,
-  keptFailureOf,
-  runActivation,
-} from "./resource-runs.ts";
-import type { HostedActivation, ResourceRunMemory } from "./resource-runs.ts";
+import { engineResultOf, keptFailureOf } from "./resource-runs.ts";
 import { liveWorkflow, requireWorkflowRole } from "./resources.ts";
 import type { RunStep } from "./run-kind.ts";
 import type { EngineStatus } from "./runs.ts";

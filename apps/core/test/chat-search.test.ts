@@ -257,7 +257,7 @@ describe("chats.search", () => {
       admin: [],
     });
 
-    await ann.chats.remove(chat.id);
+    await ann.chats.delete(chat.id);
     await expect(found(ann, "hoogvliet")).resolves.toStrictEqual([]);
   });
 

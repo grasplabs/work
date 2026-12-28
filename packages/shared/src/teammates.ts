@@ -94,31 +94,43 @@ const reply = teammateText(replyTextMax, true);
 // An ordinary long mail, whole.
 const task = teammateText(16_000, true);
 const email = z.email().max(254).toLowerCase();
-const hue = z.enum([
-  "espresso",
-  "coral",
-  "tangerine",
-  "amber",
-  "leaf",
-  "mint",
-  "cobalt",
-  "violet",
-  "rose",
-  "slate",
-]);
-const shape = z.enum([
-  "orb",
-  "oval",
-  "squircle",
-  "pill",
-  "triangle",
-  "hex",
-  "cloud",
-  "drop",
-  "mountain",
-  "egg",
-  "square",
-]);
+// A look's names in storage and files, some of which say something else than
+// what Grasp shows (web's teammates/look-picker.tsx): the format tells whoever
+// writes a Soul by hand. They stay as they are, for they are part of what a
+// published Soul's hash covers.
+const hue = z
+  .enum([
+    "espresso",
+    "coral",
+    "tangerine",
+    "amber",
+    "leaf",
+    "mint",
+    "cobalt",
+    "violet",
+    "rose",
+    "slate",
+  ])
+  .describe(
+    "The colour. Grasp shows espresso as Indigo and slate as Aqua, and each other one by its own name."
+  );
+const shape = z
+  .enum([
+    "orb",
+    "oval",
+    "squircle",
+    "pill",
+    "triangle",
+    "hex",
+    "cloud",
+    "drop",
+    "mountain",
+    "egg",
+    "square",
+  ])
+  .describe(
+    "The figure. Grasp shows orb as Curl, oval as Tuft, squircle as Block, pill as Bean, triangle as Flame, hex as Pebble, cloud as Cloud and drop as Sprout. It draws mountain as cloud, egg as orb and square as squircle."
+  );
 /**
  * Which figure of its shape a Soul is drawn as: null for the one drawn by
  * hand, a number for the one made from it. What a number makes never
@@ -305,7 +317,7 @@ export const teammateInputs = {
     key.extend({ ownerId: person }),
     key.extend({ state: z.enum(["active", "paused"]) }),
   ]),
-  erase: key,
+  delete: key,
   calendarOptions: key.extend(page.shape),
   calendar: z.union([
     key.extend({ share: connectionIdSchema }),
@@ -695,7 +707,7 @@ export interface TeammatesApi {
    */
   trial: (input: Input<"trial">) => Promise<TrialMail[]>;
   update: (input: Input<"update">) => Promise<Profile>;
-  erase: (input: Key) => Promise<Receipt>;
+  delete: (input: Key) => Promise<Receipt>;
   eraseContact: (input: Input<"eraseContact">) => Promise<Receipt>;
   playbook: (
     input: Input<"playbook">

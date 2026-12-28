@@ -62,23 +62,23 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 
 import { grantReviewed, workflowNamed } from "../activity/pending.tsx";
-import { changeThenRefresh } from "../change-then-refresh.ts";
 import { connectionName } from "../connections/connection-name.ts";
-import { integrationsOf } from "../connections/integrations.ts";
-import type { Integration } from "../connections/integrations.ts";
+import { connectorsOf } from "../connections/connectors.ts";
+import type { Connector } from "../connections/connectors.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
 import { formatDateTime, formatList } from "../format.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import type { AccessNames, AppAccess } from "./app-access.ts";
 import { buildsApp } from "./app-role.ts";
 import { nextBindingName } from "./binding-connect.ts";
 import { brainGrantName } from "./brain-grant-name.ts";
 
 // Asking for a permission for an App's App outside chat, on its
-// Integrations tab (`permissions.request`), and the App's requests still
+// Connectors tab (`permissions.request`), and the App's requests still
 // waiting for an admin. Core takes a request only from the App's builders,
 // and only for what the App may hold: a connection, by the tools it may
 // call, under a name that tells it apart from the App's other access. A request
@@ -90,25 +90,25 @@ import { brainGrantName } from "./brain-grant-name.ts";
 /** What a request names, as a client sends it. */
 type AskedObject = PermissionRequest["object"];
 
-/** A connection the person sees, with the name of its integration. */
+/** A connection the person sees, with the name of its connector. */
 interface Connectable {
   id: string;
   label: string;
-  source: Integration["source"];
+  source: Connector["source"];
   provider: string;
 }
 
-/** The connections the App may ask for, each by its integration and account. */
+/** The connections the App may ask for, each by its connector and account. */
 const connectablesOf = (
   { connections }: AppAccess,
   { catalog }: AccessNames
 ): Connectable[] =>
-  integrationsOf(catalog ?? [], connections).flatMap((integration) =>
-    integration.connections
+  connectorsOf(catalog ?? [], connections).flatMap((connector) =>
+    connector.connections
       .filter(({ status }) => status !== "disconnected")
       .map((connection) => ({
         id: connection.id,
-        label: connectionName(integration.name, connection.accountName),
+        label: connectionName(connector.name, connection.accountName),
         source: connection.source,
         provider: connection.provider,
       }))

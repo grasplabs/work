@@ -2,10 +2,10 @@ import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { describe, expect, it } from "vite-plus/test";
 
-import { CoreConnection } from "../core-connection.ts";
-import { hasNotLoaded } from "../load-from-core.tsx";
+import { CoreConnection } from "../core/core-connection.ts";
+import { hasNotLoaded } from "../core/load-from-core.tsx";
 import { Route } from "../routes/_shell.workflows.$workflow.tsx";
-import { coreStandIn } from "../test-core.ts";
+import { coreStandIn } from "../testing/test-core.ts";
 
 // A workflow's page, its route's loader read through the tab's real
 // connection: every read leaves at once, those of its builders and admins

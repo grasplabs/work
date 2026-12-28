@@ -13,8 +13,8 @@ import {
   uuidFromHash,
 } from "../audit/outbox.ts";
 import { appDefaultStores, apps } from "../db/core/schema.ts";
-import { appHost } from "../platform/durable-objects.ts";
-import { landed } from "./audited.ts";
+import { appObject } from "../platform/durable-objects.ts";
+import { retryLostReply } from "./audited.ts";
 import { eraseWriter } from "./index.ts";
 
 // What an App's code remembered goes with its data (GRA-1883, threat
@@ -69,7 +69,7 @@ const eraseAppMemories = async (
     cause,
   }: { app: AppId; change: string; actor: AuditActor; cause: Cause }
 ): Promise<void> => {
-  const { erasedAt, memories } = await landed(
+  const { erasedAt, memories } = await retryLostReply(
     async () =>
       await eraseWriter(env, {
         writer: `app:${appIdSchema.parse(app)}`,
@@ -133,7 +133,7 @@ export const eraseDeletedStoresMemories = async (
     return;
   }
   const app = appIdSchema.parse(row.app);
-  await appHost(env, app).beginStoreErasure(store, row.removedAt !== null);
+  await appObject(env, app).beginStoreErasure(store, row.removedAt !== null);
   await eraseAppMemories(env, {
     app,
     change: `app-store-deleted:${store}`,

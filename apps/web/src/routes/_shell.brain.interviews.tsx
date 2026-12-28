@@ -7,7 +7,7 @@ import {
 } from "../brain/interviews-loading.tsx";
 import { readInterviews } from "../brain/interviews-read.ts";
 import { InterviewsPanel } from "../brain/interviews.tsx";
-import { useReread } from "../use-reread.ts";
+import { useReread } from "../core/use-reread.ts";
 
 // Brain › Interviews, for the organization's admins: where the
 // onboarding's interviews stand, team by team, and what of them needs the

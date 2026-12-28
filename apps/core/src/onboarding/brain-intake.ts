@@ -27,8 +27,8 @@ import { inUnitOf, lowerMedianOf } from "./work-drawing.ts";
 // runs, as its people told it in the lines they shared as how their team works
 // (GRA-1987), put together as its claims (GRA-1084, team-claims.ts), and a
 // drawing of each piece of its work. The onboarding keeps both itself and
-// hands each to the new Brain as a source of its own; none is a record of
-// the brain's (`brain_records`). Both show from the first person who told
+// hands each to the Brain as a source of its own; none is one of core's
+// brain records (`brain_records`). Both show from the first person who told
 // them, so both are held to saying only how the work runs, never who said
 // it or how many did:
 //
@@ -139,8 +139,8 @@ export interface Rest {
 
 /**
  * A claim of the team, as the onboarding keeps it (`brain_claims`) and
- * every member reads it, on the Brain page and in the new Brain
- * (GRA-1748): never a record of the brain's own.
+ * every member reads it, on the Brain page and in the Brain
+ * (GRA-1748): never one of core's brain records (`brain_records`).
  */
 export interface IntakeClaim {
   /** Its id, from its team, kind and words: whom it rests on is noted under it. */
@@ -154,9 +154,9 @@ export interface IntakeClaim {
 /**
  * A drawing of one of the team's pieces of work, as the onboarding keeps
  * it (`brain_drawings`) and every member reads it, on the Brain page and
- * in the new Brain (GRA-1748): only the parts its people are checked to
- * have told, never who told what or how many. Never a record of the
- * brain's own.
+ * in the Brain (GRA-1748): only the parts its people are checked to
+ * have told, never who told what or how many. Never one of core's
+ * brain records (`brain_records`).
  */
 export interface IntakeDrawing {
   /** Its id, from what it holds: whom it rests on is noted under it. */
@@ -700,7 +700,7 @@ export const recordOf = (record: BrainRecordInput): BrainRecord[] => {
  * or drawing is the same id, so noting it again keeps nothing twice; a
  * drawing drawn anew is a new one.
  */
-export const intakeOf = async (
+export const buildIntake = async (
   intake: TeamIntake,
   claims: readonly TeamClaim[],
   supports: ReadonlyMap<string, Support>

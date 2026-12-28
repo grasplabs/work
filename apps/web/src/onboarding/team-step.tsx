@@ -9,9 +9,9 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { useCoreAction } from "../core/use-core-action.ts";
 import { formatList } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { CalmStep } from "./calm-frame.tsx";
 import { MessageCompose } from "./message-compose.tsx";
 import { roundsOf } from "./plan.ts";
@@ -24,11 +24,11 @@ import {
   unchangedFrom,
 } from "./send-plan.ts";
 import type { SendChoice } from "./send-plan.ts";
+import { planDraft } from "./setup-drafts.ts";
 import { refreshWhileBusy, useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer } from "./step-voice.tsx";
 import { firstDayFixed } from "./unsaved.ts";
-import { planDraft } from "./visit.ts";
 
 // Tell the team, and plan the interviews: the message the admin sends
 // themselves, as a new email Stephen writes for them the first time

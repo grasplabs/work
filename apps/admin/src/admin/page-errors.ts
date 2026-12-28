@@ -1,7 +1,7 @@
 /**
  * Reports what the admin's pages hit in the browser to its Worker
  * (src/admin/page-error-functions.ts), as web reports to core
- * (apps/web/src/error-reports.ts): a route that failed (the router's
+ * (apps/web/src/errors/error-reports.ts): a route that failed (the router's
  * `defaultOnCatch`, src/router.tsx), what is thrown and never caught, and
  * promises that reject with nobody to handle them. Each error once per
  * page load, by message and stack, while a report of it is on its way or

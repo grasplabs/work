@@ -30,7 +30,7 @@ import type { Swept } from "../clock/cleanup.ts";
 import { personOf } from "../connections/person.ts";
 import { channelAccounts, channelLinks } from "../db/core/schema.ts";
 import { value } from "../db/insert-where.ts";
-import { derivedHmacKey } from "../platform/derived-keys.ts";
+import { macBytesOf } from "../platform/derived-keys.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
 import { CoreRpcTarget } from "../rpc/target.ts";
@@ -86,15 +86,8 @@ const linkEmailPurpose = "channel-link.email.v1";
  * rotation of the auth secret changes the key, and the links still open
  * then link nobody: the chat sends a new one.
  */
-const linkEmailHashOf = async (env: Env, email: string): Promise<string> => {
-  const key = await derivedHmacKey(env, linkEmailPurpose, ["sign"]);
-  const signed = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(normalizedEmail(email))
-  );
-  return toHex(new Uint8Array(signed));
-};
+const linkEmailHashOf = async (env: Env, email: string): Promise<string> =>
+  toHex(await macBytesOf(env, linkEmailPurpose, normalizedEmail(email)));
 
 /** The chat account a link is sent to, as the door read it from the platform. */
 export interface ChannelSender {
@@ -264,7 +257,7 @@ export class ChannelAccountsRpc
     });
   }
 
-  async forgetConversations(): Promise<number> {
+  async deleteConversations(): Promise<number> {
     return await withPerson(
       this.#check,
       async (person) =>

@@ -34,6 +34,9 @@ import type { ReactNode } from "react";
 
 import { canBeAsked, useChatWith } from "../chat/chat-soul.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { formatNumber } from "../format.ts";
 import { BackPill } from "../frame/back-pill.tsx";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
@@ -41,10 +44,7 @@ import { BackRow } from "../frame/calm-page.tsx";
 import { readUnlessFresh, useKept } from "../frame/frame-read.ts";
 import type { FrameRead } from "../frame/frame-read.ts";
 import { usePagePanelShown } from "../frame/page-panel.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
-import { useMinute } from "../use-minute.ts";
+import { useMinute } from "../hooks/use-minute.ts";
 import { useRequestStands, useStands } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
 import { GetSoul, WhiteButton } from "./get-soul.tsx";
@@ -53,11 +53,11 @@ import { isGoing } from "./message.ts";
 import { Unread } from "./pages.tsx";
 import type { Listed } from "./pages.tsx";
 import { Failed } from "./parts.tsx";
+import { Running } from "./pause-toggle.tsx";
 import { Fact, Facts, OwnWords, Part, wordsButton } from "./plain-parts.tsx";
 import type { Line } from "./plain-parts.tsx";
 import { nextText, whenText } from "./routine-when.ts";
 import { RoutineSwitch, useRoutines } from "./routines.tsx";
-import { Running } from "./running.tsx";
 import { either, useApps } from "./soul-apps.tsx";
 import type { AppLine } from "./soul-apps.tsx";
 import { useDoes, useJobOf } from "./soul-does.ts";
@@ -465,8 +465,8 @@ const Marks = ({ apps }: { apps: readonly AppLine[] }) => {
               {...(leads === undefined
                 ? { to: "/connectors" }
                 : {
-                    to: "/connectors/$integration",
-                    params: { integration: leads },
+                    to: "/connectors/$connector",
+                    params: { connector: leads },
                   })}
               {...stylex.props(styles.app, focusRing)}
             >

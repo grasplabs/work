@@ -21,7 +21,7 @@ import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import type { HomeCard, KeptPrepared } from "./brief-cache.ts";
 import {
   homeCall,
-  homeReachOf,
+  readHomeReach,
   latestOf,
   mailboxSignature,
   offerStands,
@@ -285,7 +285,7 @@ export const sendReply = async (
   if (hasUnresolvedPlaceholders(body)) {
     throw homePreferencesErrors.create("home.placeholder_left");
   }
-  const reach = await homeReachOf(env, person);
+  const reach = await readHomeReach(env, person);
   const { suite, recipients: shown } = deliveryOf(reach, entry, prepared);
   if (!declines && !anyway && prepared.slots.length > 0) {
     if (!keepsTimes(prepared, body)) {
@@ -360,7 +360,7 @@ export const runFollowUp = async (
   }
   // As it is now, not as it was when the draft was made: an app switched
   // off since, or a tool turned off, does nothing more.
-  const { connections, tools } = await homeReachOf(env, person);
+  const { connections, tools } = await readHomeReach(env, person);
   if (
     !connections.has(action.connectionId) ||
     !connections.has(entry.cites[0]?.connectionId ?? "") ||

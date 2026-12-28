@@ -1157,7 +1157,7 @@ const liveOf = async (table: string, gone: string): Promise<number> => {
 
 /** A subject's bindings and their approvals, each looked up, never scanned. */
 const keyed = [
-  "SEARCH sdk_resource_bindings resource_version=?",
+  "SEARCH resource_bindings resource_version=?",
   "SEARCH binding_approvals declaration_hash=?",
 ];
 
@@ -1846,11 +1846,11 @@ describe("bindings waiting on an admin", () => {
     // wrong end reads every binding of every subject.
     const plans = await Promise.all(
       sent
-        .filter(({ query }) => query.includes("sdk_resource_bindings"))
+        .filter(({ query }) => query.includes("resource_bindings"))
         .map(async (recorded) => {
           const plan = await planOf(recorded);
           const reads = plan.filter((step) =>
-            / (?:workflow_resources|apps|sdk_resource_bindings|binding_approvals)\b/u.test(
+            / (?:workflow_resources|apps|resource_bindings|binding_approvals)\b/u.test(
               step
             )
           );

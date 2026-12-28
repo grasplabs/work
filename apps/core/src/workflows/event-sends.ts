@@ -19,7 +19,7 @@ import { z } from "zod";
 import type { Release } from "../apps/versions/releases.ts";
 import { bindingNamesSql } from "../apps/workflow-bindings.ts";
 import { readableSources } from "../chat/assistant/history-access.ts";
-import { holds } from "../db/d1.ts";
+import { conditionHolds } from "../db/d1.ts";
 import {
   attemptsExhausted,
   defaultMaxAttempts,
@@ -244,7 +244,7 @@ export const appWorkflowEventSends = (
     const run = await runOf(env, runId);
     if (
       run === null ||
-      !(await holds(
+      !(await conditionHolds(
         env,
         maySendSql(env, app, appVersion, onBehalfOf, workflow, bound, runId)
       ))
@@ -280,7 +280,7 @@ const checkedEventPins = async (
     intent;
   await requireWorkflowIntentAccess(env, app, principal, agent);
   if (
-    !(await holds(
+    !(await conditionHolds(
       env,
       sql`(${appSendHoldsSql(env, app, appVersion, principal, workflowId)} AND ${bindingNamesSql(app, workflow, workflowId)})`
     ))

@@ -7,13 +7,13 @@ import { useRouteContext } from "@tanstack/react-router";
 import { createContext, use, useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
+import { loadFromCore, notLoadedText } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { readUnlessFresh, useFrameRead, useKept } from "../frame/frame-read.ts";
 import type { FrameRead } from "../frame/frame-read.ts";
-import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import { useMediaQuery } from "../hooks/use-media-query.ts";
 import { isShortcut } from "../shortcuts.ts";
-import { useCore } from "../use-core.ts";
-import { useMediaQuery } from "../use-media-query.ts";
 import {
   setActiveChat,
   showPage,
@@ -27,15 +27,13 @@ import {
   useTellsViewing,
 } from "./active-chat.ts";
 import type { ChatSlot, PageStance, ShownPage } from "./active-chat.ts";
+import { useChatBuilds } from "./builds.tsx";
 import {
   choosePlanMode,
   closePlan,
   planComment,
   usePlanChoice,
-} from "./app-plan.ts";
-import type { AskOffer } from "./ask-offer.tsx";
-import { pendingAsk } from "./asked-questions-data.ts";
-import { useChatBuilds } from "./builds.tsx";
+} from "./cards/app-plan.ts";
 import { chatNames, useChatSummary } from "./chat-details.ts";
 import {
   closeChat,
@@ -68,17 +66,24 @@ import {
   workedOn,
 } from "./chat-subject.ts";
 import { isLive, useFollowedChat } from "./chat-watch.ts";
-import { boxOff } from "./composer.tsx";
-import type { BoxPlan, FindingChat } from "./composer.tsx";
-import { draftAt, giveNewDraft, isEmptyAt, useIsEmptied } from "./drafts.ts";
+import type { AskOffer } from "./composer/ask-offer.tsx";
+import { pendingAsk } from "./composer/asked-questions-data.ts";
+import { boxOff } from "./composer/composer.tsx";
+import type { BoxPlan, FindingChat } from "./composer/composer.tsx";
+import {
+  draftAt,
+  giveNewDraft,
+  isEmptyAt,
+  useIsEmptied,
+} from "./composer/drafts.ts";
+import type { BoxMention } from "./composer/mentions.tsx";
+import { useNotSent, usePending } from "./composer/pending-question.ts";
+import { quoteOf, withQuote } from "./composer/quote.ts";
+import { useAsk } from "./composer/use-ask.ts";
+import type { AskOptions } from "./composer/use-ask.ts";
 import { emptyView } from "./follow-chat.ts";
 import type { ChatView } from "./follow-chat.ts";
-import type { BoxMention } from "./mentions.tsx";
-import { useNotSent, usePending } from "./pending-question.ts";
-import { quoteOf, withQuote } from "./quote.ts";
-import type { SourceName } from "./sources.tsx";
-import { useAsk } from "./use-ask.ts";
-import type { AskOptions } from "./use-ask.ts";
+import type { SourceName } from "./thread/sources.tsx";
 
 /** Narrower than this, a phone or a narrow window: the chat stands docked, never floating. */
 const narrowQuery = "(max-width: 767px)";
@@ -92,8 +97,9 @@ const narrowQuery = "(max-width: 767px)";
 // shown as chat-stage.ts says). The chat is held here, once, for the whole
 // shell, so it stays as the chat opens, closes or moves, and as the person
 // moves between pages. What is typed in its box stays too, in its draft
-// (drafts.ts), which only the box reads (use-ask.ts `useBoxDraft`): the whole
-// page is under this value, so nothing in it may change with a key.
+// (chat/composer/drafts.ts), which only the box reads (chat/composer/use-ask.ts
+// `useBoxDraft`): the whole page is under this value, so nothing in it may
+// change with a key.
 //
 // Where it may show is each page's to say (chat-presence.ts): not at all
 // on Chat's start or a chat's own page (chat-page.tsx), which are where to
@@ -576,7 +582,7 @@ const useGlobalChatValue = () => {
   const start = useStart(chatId);
   const soulId = useSoulIn(chatId, view);
   const soul = useChatSoul(chatId, view, soulId);
-  // Plan mode, in an App's chat alone (app-plan.ts).
+  // Plan mode, in an App's chat alone (chat/cards/app-plan.ts).
   const planNow = usePlanNow(slot, about, chatId, view);
   const viewing = viewingOf(slot, page, useTellsViewing(), view, soulId);
   const asking = useAsk(chatId, offered?.models, offered?.efforts, slot, {

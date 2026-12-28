@@ -12,7 +12,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { sdkResourceBindings } from "../db/core/schema.ts";
+import { resourceBindings } from "../db/core/schema.ts";
 import type { StoredContract } from "../versions/versions.ts";
 import { resolveCatalogKeys } from "../workflows/catalog.ts";
 import type { ResolvedCatalogContract } from "../workflows/catalog.ts";
@@ -203,7 +203,7 @@ export interface PinnedContract {
  * naming them. Either makes it not `complete`. `version` is the version's
  * number for the logs, while it has one: a build not yet stored has none.
  */
-export const eventContractOf = async (
+export const readEventContract = async (
   env: Env,
   workflow: string,
   version: number | undefined,
@@ -282,7 +282,7 @@ export const eventContractOf = async (
 };
 
 /**
- * What version `version` of workflow `workflow` has (`eventContractOf`),
+ * What version `version` of workflow `workflow` has (`readEventContract`),
  * of the bindings it stored and the listen tasks its stored contract
  * records.
  */
@@ -293,20 +293,20 @@ export const versionEventContract = async (
 ): Promise<VersionEventContract> => {
   const pinned = await drizzle(env.DB)
     .select({
-      alias: sdkResourceBindings.alias,
-      kind: sdkResourceBindings.kind,
-      contractId: sdkResourceBindings.contractId,
-      fingerprint: sdkResourceBindings.schemaHash,
+      alias: resourceBindings.alias,
+      kind: resourceBindings.kind,
+      contractId: resourceBindings.contractId,
+      fingerprint: resourceBindings.schemaHash,
     })
-    .from(sdkResourceBindings)
+    .from(resourceBindings)
     .where(
       and(
-        eq(sdkResourceBindings.resourceId, workflow),
-        eq(sdkResourceBindings.resourceVersion, version)
+        eq(resourceBindings.resourceId, workflow),
+        eq(resourceBindings.resourceVersion, version)
       )
     )
-    .orderBy(asc(sdkResourceBindings.alias));
-  return await eventContractOf(
+    .orderBy(asc(resourceBindings.alias));
+  return await readEventContract(
     env,
     workflow,
     version,

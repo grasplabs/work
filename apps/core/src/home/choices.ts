@@ -22,7 +22,7 @@ import type { KeptPrepared } from "./brief-cache.ts";
 // Which connections a person's Home may use: their own, still active and
 // offered, that they left on in Home preferences. One rule for all of Home:
 // what the brief reads, what preparing a card looks up, what a reply or a
-// follow-up goes through (calls.ts `homeReachOf`) and what the feed
+// follow-up goes through (calls.ts `readHomeReach`) and what the feed
 // shows. One switched off is never read, not even for a card already made.
 
 /** A connection of a person's own, with what its catalog calls it. */

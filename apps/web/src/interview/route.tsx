@@ -9,20 +9,27 @@ import { createRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import { forgetTyped, loadCoreStatus, signOut } from "../core-connection.ts";
-import type { CoreConnection } from "../core-connection.ts";
+import {
+  forgetTyped,
+  loadCoreStatus,
+  signOut,
+} from "../core/core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { fromTheTop, gathering } from "../onboarding/field/poses.ts";
 import { Route as rootRoute } from "../routes/__root.tsx";
-import { signInErrorMessage, signInErrorSearch } from "../sign-in-errors.ts";
-import { SignInOptions } from "../sign-in-options.tsx";
+import {
+  signInErrorMessage,
+  signInErrorSearch,
+} from "../sign-in/sign-in-errors.ts";
+import { SignInOptions } from "../sign-in/sign-in-options.tsx";
 import {
   isRefused,
   leaveInterview,
   openInterview,
   reachInterview,
 } from "./api.ts";
-import { Actions, Page as Calm, Words } from "./calm.tsx";
+import { Actions, Page as Calm, Words } from "./calm-screen.tsx";
 import { jumpOnOpen } from "./dev-jump.tsx";
 import { Frame } from "./frame.tsx";
 import { holdSession, releaseInterview } from "./kept.ts";
@@ -180,7 +187,7 @@ const Loading = () => {
 
 /**
  * Signs this browser out, and the page loads again, asking who signs in
- * (core-connection.ts `signOut`). A sign-out core didn't carry out leaves
+ * (core/core-connection.ts `signOut`). A sign-out core didn't carry out leaves
  * the page as it is.
  */
 const SignOut = ({ core }: { core: CoreConnection }) => {

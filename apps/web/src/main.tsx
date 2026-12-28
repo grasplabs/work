@@ -4,11 +4,11 @@ import { I18nProvider } from "@lingui/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
-import { reportError, reportUncaughtErrors } from "./error-reports.ts";
+import { runsEntry } from "./core/newer-build.ts";
+import { reportError, reportUncaughtErrors } from "./errors/error-reports.ts";
+import { NoWords } from "./errors/load-failed.tsx";
 import { startI18n } from "./i18n.ts";
 import { partAt, routesAt } from "./lean-pages.ts";
-import { runsEntry } from "./newer-build.ts";
-import { NoWords } from "./no-words.tsx";
 import { loadStartStyles } from "./page-parts.ts";
 
 // The one file every page loads: it asks for the page's routes at once,
@@ -26,7 +26,7 @@ import { loadStartStyles } from "./page-parts.ts";
 // What the page throws and never catches, reported with the route's
 // pattern once the routes are in, never its URL, and the build: this
 // module's file, the frontend's entry, not the chunk of routes it loads.
-// The same build is what a newer one live is told from (newer-build.ts).
+// The same build is what a newer one live is told from (core/newer-build.ts).
 let routePattern: (() => string | undefined) | undefined;
 reportUncaughtErrors(() => routePattern?.(), import.meta.url);
 runsEntry(import.meta.url);

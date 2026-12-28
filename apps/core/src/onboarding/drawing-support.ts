@@ -16,13 +16,13 @@ import type { CheckItem, Checks } from "./team-claims.ts";
 // GRA-1987). The drawing's model says who told what (`told`, `heard`), and
 // a fact someone approved may steer it into naming everyone. So the host
 // never takes its word. One call for the whole piece of work
-// (`backingOf`) shows the model, at low effort, each part, the numbers people
-// are said to have given, and the lines the people named for each shared as how
-// their team works, each line by a neutral label and never by whose it is, and
-// asks which lines say each part. A part rests on the people whose lines the
-// answer cites, among those named for it (at most `checkedEnough`); a label it
-// wasn't shown counts for nothing. A part nobody is cited for, or that the
-// answer leaves out, rests on nobody, and the brain doesn't show it
+// (`findBackingLines`) shows the model, at low effort, each part, the numbers
+// people are said to have given, and the lines the people named for each shared
+// as how their team works, each line by a neutral label and never by whose it
+// is, and asks which lines say each part. A part rests on the people whose
+// lines the answer cites, among those named for it (at most `checkedEnough`); a
+// label it wasn't shown counts for nothing. A part nobody is cited for, or that
+// the answer leaves out, rests on nobody, and the brain doesn't show it
 // (brain-intake.ts `versionOf`). A second call (`howItRunsOf`) holds only the
 // backed parts' own words, never a line, and keeps each only when it says
 // nothing but how the work runs: no line can steer that verdict. Two calls a
@@ -288,7 +288,7 @@ interface Question {
 
 /**
  * Who each part of `work`'s drawing rests on, and whose numbers are their
- * own, checked in two calls (`backingOf`, `howItRunsOf`), its words as
+ * own, checked in two calls (`findBackingLines`, `howItRunsOf`), its words as
  * `clean` leaves them. `factsOf` is what each person who told their own
  * work shared as how their team works, as `clean` leaves it, with when
  * each was approved (`at`): the lead is not among them, so never counted.
@@ -430,7 +430,7 @@ export const checkedSupport = async (
     lines,
     { among: all.map(({ among }) => among), agreed: work.agreed, at: drawn.at }
   );
-  /** The lines the answer cites for `label`: only ever those it was shown with (`backingOf`). */
+  /** The lines the answer cites for `label`: only ever those it was shown with (`findBackingLines`). */
   const citedFor = (label: string | null): typeof lines => {
     const cited = new Set(label === null ? [] : (backing.get(label) ?? []));
     return lines.filter((line) => cited.has(line.label));

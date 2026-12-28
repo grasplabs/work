@@ -10,18 +10,17 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { copyText } from "../copy.ts";
-import { codeText } from "../error-words.ts";
+import { useCore } from "../core/use-core.ts";
+import { codeText } from "../errors/error-words.ts";
 import { CompletionCheckmark } from "../home/completion-checkmark.tsx";
-import { layout, prose, surface } from "../home/home-mail-styles.ts";
-import { mailTime } from "../home/home-mail-words.ts";
+import { mailTime } from "../home/mail/mail-words.ts";
+import { layout, prose, surface } from "../home/tray-styles.ts";
 import { useTakesFocus } from "../home/use-takes-focus.ts";
-import { useCore } from "../use-core.ts";
-import { useMinute } from "../use-minute.ts";
-import { Checking } from "./checking.tsx";
-import type { Checked } from "./checking.tsx";
+import { useMinute } from "../hooks/use-minute.ts";
+import { Folded } from "./collapsible-text.tsx";
+import { Checking } from "./draft-review.tsx";
+import type { Checked } from "./draft-review.tsx";
 import { useCopied, useNoText } from "./draft-words.ts";
-import { Folded } from "./folded.tsx";
-import { useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { isLocked, messageIn, wholeOf } from "./message.ts";
 import { Failed } from "./parts.tsx";
@@ -34,6 +33,7 @@ import {
   wordsSettled,
 } from "./undo-draft.ts";
 import type { Words } from "./undo-draft.ts";
+import { useKept } from "./unsent-drafts.ts";
 import { useAsk } from "./use-ask.ts";
 import type { DraftRead } from "./use-draft.ts";
 

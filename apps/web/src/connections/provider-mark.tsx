@@ -7,7 +7,7 @@ import { brands, isBrand } from "./brands.ts";
 import { logoGround } from "./logo-ground.ts";
 import { logoOf } from "./saved-logos.ts";
 
-// A provider's mark wherever a connector is named (Integrations, App
+// A provider's mark wherever a connector is named (Connectors, App
 // settings, and binding reviews), on Damsko's BrandIcon tile: the logo
 // saved-logos.ts chooses by exact ID, the product's own mark or BrandIcon's
 // neutral first letter, as for a logo that doesn't load. Never by its name:

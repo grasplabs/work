@@ -14,11 +14,9 @@ import { normalizedEmail } from "../auth/erased-people.ts";
 import { memberOf } from "../auth/identity.ts";
 import type { Acting } from "../auth/identity.ts";
 import { allInOrder } from "../platform/in-order.ts";
-import {
-  resourceRunFor,
-  runOf,
-  stopResourceRun,
-} from "../workflows/resource-runs.ts";
+import { runOf } from "../workflows/resource-run-rows.ts";
+import { stopResourceRun } from "../workflows/resource-run-stops.ts";
+import { resourceRunFor } from "../workflows/resource-runs.ts";
 import { requireWorkflowRole } from "../workflows/resources.ts";
 import { startWorkflow } from "../workflows/starts.ts";
 import { onlyLooksUp } from "../workflows/versions.ts";

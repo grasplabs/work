@@ -101,7 +101,7 @@ jobs:
             fi
             echo "STEPHEN_EVAL_BUDGET_USD=$BUDGET_USD" >> "$GITHUB_ENV"
           fi
-      # Fails on a broken hard rule (test/stephen-real-model.test.ts).
+      # Fails on a broken hard rule (evals/stephen-model.eval.ts).
       - name: Run Stephen's eval with the real model
         run: |
           set -o pipefail

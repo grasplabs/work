@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { createApp } from "../src/apps/apps.ts";
 import { markBlueprint, unmarkBlueprint } from "../src/apps/blueprints.ts";
-import { addIntegration, removeIntegration } from "../src/apps/integrations.ts";
+import { addConnector, removeConnector } from "../src/apps/connectors.ts";
 import { addMember, removeMember } from "../src/apps/members.ts";
 import { removeApp } from "../src/apps/removal.ts";
 import { updateApp } from "../src/apps/settings.ts";
@@ -22,7 +22,7 @@ import { auditedDuring } from "./sign-in.ts";
 // copy from a blueprint (app-blueprints.test.ts).
 
 const url = "https://hooks.acme.test/grasp";
-const integration = { source: "native", id: "slack" };
+const connector = { source: "native", id: "slack" };
 
 /** An App with one of everything its builders change, and whom to share it with. */
 const appWithEverything = async () => {
@@ -30,7 +30,7 @@ const appWithEverything = async () => {
   const [shared, other] = await Promise.all([person("user"), person("user")]);
   const member = { type: "person" as const, id: shared.userId };
   await addMember(env, owner, app, { ...member, role: "user" });
-  await addIntegration(env, owner, app, integration);
+  await addConnector(env, owner, app, connector);
   const { webhook } = await addWebhook(env, owner, app, {
     url,
     events: ["changed"],
@@ -52,7 +52,7 @@ const storedOf = async (app: string): Promise<unknown> => {
   return {
     app: await read("apps", "id"),
     members: await read("app_members", "app_id"),
-    integrations: await read("app_integrations", "app_id"),
+    connectors: await read("app_connectors", "app_id"),
     webhooks: await read("app_webhooks", "app_id"),
     blueprints: await read("blueprints", "app_id"),
   };
@@ -77,11 +77,11 @@ const changes: Record<
   unshare: async (by, { app, member }) => {
     await removeMember(env, by, app, member);
   },
-  addIntegration: async (by, { app }) => {
-    await addIntegration(env, by, app, { source: "native", id: "notion" });
+  addConnector: async (by, { app }) => {
+    await addConnector(env, by, app, { source: "native", id: "notion" });
   },
-  removeIntegration: async (by, { app }) => {
-    await removeIntegration(env, by, app, integration);
+  removeConnector: async (by, { app }) => {
+    await removeConnector(env, by, app, connector);
   },
   addWebhook: async (by, { app }) =>
     await addWebhook(env, by, app, { url: `${url}/2`, events: ["changed"] }),

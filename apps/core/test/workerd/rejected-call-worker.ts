@@ -1,5 +1,5 @@
-import { callSandboxed } from "../../src/sandbox/sandboxed.ts";
-import type { SandboxedEnv } from "../../src/sandbox/sandboxed.ts";
+import { callSandboxed } from "../../src/sandbox/host-client.ts";
+import type { SandboxedEnv } from "../../src/sandbox/host-client.ts";
 
 // App code that throws, in a Loader isolate of core's own
 // (`SANDBOX_IN_PROCESS=unbounded`), on plain workerd

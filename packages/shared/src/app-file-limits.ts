@@ -42,9 +42,9 @@ export const fileLimits = {
   uploadMs: platformLimits.appFileUploadMs,
   orphanMs: platformLimits.appFileOrphanMs,
   /**
-   * How long the address a file is saved from holds (core's apps/pages/hosts.ts
-   * `saveAddressOf`): Grasp's page follows it at once, and once more,
-   * within it, after the frame renewed its cookie.
+   * How long the address a file is saved from holds (core's
+   * apps/pages/address-route.ts `saveAddressOf`): Grasp's page follows it at
+   * once, and once more, within it, after the frame renewed its cookie.
    */
   saveAddressMs: 30_000,
   /** Longest file name, in characters. */

@@ -10,7 +10,7 @@
  * What can go wrong, and what this does about it:
  * - Bytes other than core's, or modules of another preview: the frame
  *   imports only from its own module address, which core serves only
- *   with its MAC over the preview's scope (core's apps/pages/frame.ts).
+ *   with its MAC over the preview's scope (core's apps/pages/frame/modules.ts).
  * - An update that doesn't evaluate: what it registered is discarded, so
  *   the page runs on as it was; the error goes to the page, which tells
  *   the chat's agent.

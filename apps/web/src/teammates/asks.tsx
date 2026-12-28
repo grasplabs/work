@@ -15,8 +15,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import type { Session } from "../core.ts";
-import { useCoreAction } from "../use-core-action.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { Failed } from "./parts.tsx";
 
 const styles = stylex.create({

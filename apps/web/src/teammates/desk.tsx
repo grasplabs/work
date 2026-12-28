@@ -18,18 +18,18 @@ import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
 import { canBeAsked } from "../chat/chat-soul.ts";
-import type { Writer } from "./checking.tsx";
+import type { Writer } from "./draft-review.tsx";
 import { useStands } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
-import { Foot, NothingYet } from "./foot.tsx";
 import { useLesson } from "./lesson.tsx";
 import type { Asked } from "./lesson.tsx";
 import { look } from "./look-styles.ts";
-import { OnItsWay, useUnder } from "./on-its-way.tsx";
 import { Unread, usePages } from "./pages.tsx";
 import type { Listed } from "./pages.tsx";
 import { useSending } from "./sending.ts";
 import type { Sending } from "./sending.ts";
+import { OnItsWay, useUnder } from "./sent-request.tsx";
+import { Foot, NothingYet } from "./work-foot.tsx";
 import { WorkTop } from "./work-top.tsx";
 import { ClosedWork, LinkedWork, ListedWork } from "./work.tsx";
 

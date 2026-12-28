@@ -12,7 +12,7 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { resourceDecisionPending } from "../decisions/decisions.ts";
-import type { RunRow } from "./resource-runs.ts";
+import type { RunRow } from "./resource-run-rows.ts";
 import { listWorkflowResources } from "./resources.ts";
 
 // The one view of runs the Workflows page, its Runs tab, its activity and
@@ -146,7 +146,7 @@ const columnsOf: RunColumns = {
  * by the index named: without statistics, SQLite would as soon read every
  * open decision there is for each run.
  */
-export const waits = (
+export const waitsForDecision = (
   now: Date,
   run: SQLWrapper = workflowResourceRuns.id
 ): SQL => sql`EXISTS (

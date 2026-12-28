@@ -3,16 +3,16 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { describe, expect, it } from "vite-plus/test";
 
 import { signInAgainTarget } from "./connect-dialog.tsx";
-import type { Integration } from "./integrations.ts";
+import type { Connector } from "./connectors.ts";
 
-// Which of an integration's connections its page asks the person to sign in
+// Which of a connector's connections its page asks the person to sign in
 // to again: never one they can't.
 
-const integration = (
-  source: Integration["source"],
+const connector = (
+  source: Connector["source"],
   id: string,
-  auth?: Integration["auth"]
-): Integration => ({
+  auth?: Connector["auth"]
+): Connector => ({
   key: `${source}:${id}`,
   source,
   id,
@@ -58,12 +58,12 @@ const connection = (
   createdAt: "2026-10-01T00:00:00.000Z",
 });
 
-const withConnections = (...connections: ListedConnection[]): Integration => ({
-  ...integration("native", "microsoft", "managed"),
+const withConnections = (...connections: ListedConnection[]): Connector => ({
+  ...connector("native", "microsoft", "managed"),
   connections,
 });
 
-describe("signing in again from an integration's page", () => {
+describe("signing in again from a connector's page", () => {
   it("skips an expired shared connection a member can't sign in to again, for their own expired one", () => {
     const page = withConnections(
       connection("shared", "shared", "needs_reauth"),

@@ -211,7 +211,7 @@ export const links = sqliteTable("links", {
    * claims for them. None before it was opened, and again after a new
    * start or their erasure.
    */
-  account: text("user_id").unique(),
+  userId: text("user_id").unique(),
   /**
    * The address, folded to lower case, the link (or a reminder carrying
    * it) was last sent to while it belonged to no account, or the one it
@@ -219,7 +219,7 @@ export const links = sqliteTable("links", {
    * a link no mail carried (the list's address counts then), and after
    * their erasure.
    */
-  sentTo: text("sent_to_email"),
+  sentToEmail: text("sent_to_email"),
   /**
    * When what the Brain holds of their interview was last decided
    * (`interviewDueSql`, store.ts): it is decided again while this differs.
@@ -787,7 +787,7 @@ export const brainInterviews = sqliteTable(
     source: text().primaryKey(),
     person: text().notNull(),
     /** The account that reads it. */
-    account: text("user_id").notNull(),
+    userId: text("user_id").notNull(),
     /**
      * What it stands for (`#interviewWanted`, store.ts): the account and
      * each approved fact at its revision, so a mark that moved makes a new
@@ -797,7 +797,7 @@ export const brainInterviews = sqliteTable(
     /** Whether it is to be erased: set once, never cleared. */
     erase: integer({ mode: "boolean" }).notNull().default(false),
     /**
-     * Whether core added it to the new Brain (onboarding/brain-bridge.ts):
+     * Whether core added it to the Brain (onboarding/brain-bridge.ts):
      * until then core adds it, right after the person's request and on its
      * clock. Core adds it itself, not through the hand-over, whose audit
      * events the company reads.
@@ -839,7 +839,7 @@ export const brainClaims = sqliteTable(
     text: text().notNull(),
     /**
      * The ISO week (`2026-W42`) of the newest approval of the facts it was
-     * checked to rest on, as noted (brain-intake.ts `intakeOf`): how old it
+     * checked to rest on, as noted (brain-intake.ts `buildIntake`): how old it
      * is, never a day or whose. None where that is not known.
      */
     heard: text(),

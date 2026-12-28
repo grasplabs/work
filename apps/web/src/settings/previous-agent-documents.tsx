@@ -13,9 +13,9 @@ import { FieldGroup } from "@grasp-os/ui/components/field";
 import { Icon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { useHeldDialog } from "../workflows/held-dialog.ts";
 import { SettingsGroup, SettingRow } from "./section.tsx";
 import { useAgentChange } from "./use-agent-change.ts";
@@ -83,7 +83,7 @@ const DocumentRow = ({
               onClick={async () => {
                 await dialog.hold(async () => {
                   const removed = await change(async (session) => {
-                    await session.connections.removeAgentDocument(agentId, id);
+                    await session.connections.deleteAgentDocument(agentId, id);
                   });
                   if (!removed) {
                     throw new Error("Document deletion failed.");

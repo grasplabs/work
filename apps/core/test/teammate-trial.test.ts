@@ -10,7 +10,7 @@ import {
   dayInWords,
   organizationTimeZone,
 } from "../src/organization/company-day.ts";
-import { trialMailsOf } from "../src/teammates/trial.ts";
+import { readTrialMails } from "../src/teammates/trial.ts";
 import { says, steeredObjects } from "./agent-chat.ts";
 import { storeCallHeld } from "./brain-erasures-failing.ts";
 import { newSource } from "./brain-leaks-harness.ts";
@@ -308,7 +308,7 @@ describe("a new teammate's trial", slow, () => {
           },
       }) as Env["BRAIN_STORE"],
     };
-    await expect(trialMailsOf(endless, by, setup)).resolves.toHaveLength(1);
+    await expect(readTrialMails(endless, by, setup)).resolves.toHaveLength(1);
     const ofGmail = pages.filter((page) => page.includes(gmail.connectionId));
     expect([pages.length, ofGmail.length]).toStrictEqual([40, 40]);
   });
@@ -371,7 +371,7 @@ describe("a new teammate's trial", slow, () => {
     const by = await person.api.whoami();
     const provider = await fakeProvider(picks(0));
     const held = storeCallHeld("readVersion");
-    const trying = outcome(trialMailsOf(held.env, by, setup));
+    const trying = outcome(readTrialMails(held.env, by, setup));
     await held.reached;
     await switchedOff(person);
     held.release();

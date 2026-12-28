@@ -1,6 +1,6 @@
 import {
   fetchPlatform,
-  fetchAlertChannelsFn,
+  fetchAlertChannels,
   fetchClientGrid,
   fetchReadiness,
 } from "../src/admin/deployer-reads.ts";
@@ -41,7 +41,7 @@ export const maintenancePage = async (
   const rows = await callServerFn(fetchClientGrid, undefined, caller);
   const platform = await callServerFn(fetchPlatform, undefined, caller);
   const alertChannels = await callServerFn(
-    fetchAlertChannelsFn,
+    fetchAlertChannels,
     undefined,
     caller
   );

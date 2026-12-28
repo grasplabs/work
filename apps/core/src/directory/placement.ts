@@ -57,7 +57,7 @@ const byName = (one: PlacedMember, other: PlacedMember): number =>
   one.name.localeCompare(other.name) || one.userId.localeCompare(other.userId);
 
 /** Who the directory leaves for an admin to place, and the hand pins. */
-export const directoryPlacementOf = async (
+export const readDirectoryPlacement = async (
   env: Pick<Env, "DB">
 ): Promise<DirectoryPlacement> => {
   const db = drizzle(env.DB);

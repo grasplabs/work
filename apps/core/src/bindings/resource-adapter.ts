@@ -1,4 +1,4 @@
-import type { AnyBinding } from "@grasp-os/runtime/app";
+import type { ActionBindingKind, AnyBinding } from "@grasp-os/runtime/app";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import type {
   BindingTarget,
@@ -11,8 +11,6 @@ import type { AppId, ConnectionId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 
-import type { ResourceContext } from "../apps/functions/host.ts";
-
 // How a resource binding reaches its provider (resource-bindings.ts): one
 // adapter per kind of target a permission binds to. An adapter runs in
 // core, never in App code, and reaches its provider only through the
@@ -20,6 +18,49 @@ import type { ResourceContext } from "../apps/functions/host.ts";
 // reads, the platform's own reads. Whatever it answers is checked again
 // by the function host against the declaration's contract before App
 // code sees it.
+
+/** What a resource's adapter is told of the request it serves. */
+export interface ResourceContext {
+  readonly requestId: string;
+  /** When the call must end, in milliseconds since the epoch. */
+  readonly deadline: number;
+  /**
+   * The request's own key, derived from the action's call key and its
+   * place among the action's requests: the same each time the same call
+   * is made again, so an idempotent provider contract never repeats an
+   * effect, and never one App code chose.
+   */
+  readonly idempotencyKey: string;
+}
+
+/**
+ * A resource as core bound it for an invocation: an approved resource of
+ * the kind declared, the contract it serves, and its adapter, which
+ * reaches the provider (connect, the model gateway, knowledge) and never
+ * hands App code a key, token or unrestricted fetch.
+ */
+export interface BoundResource {
+  readonly kind: ActionBindingKind;
+  /** The contract a connection's binding serves; null otherwise. */
+  readonly contract: string | null;
+  readonly call: (
+    method: string,
+    args: readonly Json[],
+    context: ResourceContext
+  ) => Promise<unknown>;
+}
+
+/**
+ * How core binds a declared resource for an invocation, under the App's
+ * grants: the bound resource, or undefined when there is no approved
+ * binding. A declaration alone grants nothing. `byDefault`: the Brain's
+ * reads an App that declares no `brain` permission reaches with no
+ * binding (`defaultBinding`, GRA-2218), never anything it declares.
+ */
+export type ResourceBindings = (
+  declaration: AnyBinding,
+  byDefault: boolean
+) => Promise<BoundResource | undefined>;
 
 /**
  * Where what an invocation read through its resources comes from: each

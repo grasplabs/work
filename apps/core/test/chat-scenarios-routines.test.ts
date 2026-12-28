@@ -1676,7 +1676,7 @@ describe("a routine", slow, () => {
     {
       how: "its Soul is gone",
       leaves: async (ben, key) => {
-        await ben.api.teammates.erase(key);
+        await ben.api.teammates.delete(key);
       },
     },
     { how: "its Soul's owner is suspended", leaves: suspend },
@@ -1765,7 +1765,7 @@ describe("a routine", slow, () => {
     const tried = {
       list: await bens.list({ teammateId }),
       switched: await outcome(bens.switch({ id, on: false })),
-      removed: await outcome(bens.remove({ id })),
+      removed: await outcome(bens.delete({ id })),
       // The same ID in his own object is a routine of his.
       saved: await outcome(bens.save({ ...said, id, teammateId, name: "Ben" })),
       asAnn: await outcome(own(ben).routines(ann.userId, teammateId)),
@@ -1778,7 +1778,7 @@ describe("a routine", slow, () => {
       ),
     };
     const kept = await list();
-    await ann.api.teammates.routines.remove({ id });
+    await ann.api.teammates.routines.delete({ id });
 
     expect(tried).toStrictEqual({
       list: [],
@@ -2125,7 +2125,7 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
       await mine.save({ ...changed, name: "Two pages" });
       held.push(await heldOn(Date.now() + 3 * day));
       // One she made in the form is all hers, changed there too.
-      await mine.remove({ id: routine.id });
+      await mine.delete({ id: routine.id });
       const byHand = { ...said, id: crypto.randomUUID(), teammateId };
       await mine.save(byHand);
       await mine.save({ ...byHand, task: `Read ${added}.` });
@@ -2540,7 +2540,7 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
     expect(left).toMatchObject([{ task, time: "08:00" }]);
     await expect(list()).resolves.toMatchObject([{ task, time: "09:30" }]);
     // The yes that found it done says nothing more in the audit log.
-    await mine.remove({ id: kept.id });
+    await mine.delete({ id: kept.id });
     await vi.waitFor(async () => {
       const events = await allEvents();
       expect(
@@ -2754,7 +2754,7 @@ describe("a routine asked for in a chat with its Soul", slow, () => {
     const { id, routine } = await chat.proposal();
     const full = await outcome(chat.answers(id, true));
     const [first] = await list();
-    await mine.remove({ id: first?.id ?? "" });
+    await mine.delete({ id: first?.id ?? "" });
     await chat.answers(id, true);
     await chat.said("Done.");
     const kept = await list();
@@ -3011,7 +3011,7 @@ describe("a routine asked for in any other chat", slow, () => {
     });
     const chat = await asks("Do this every day at eight.");
     const { id } = await chat.proposal();
-    await ann.api.teammates.erase({ teammateId, generation });
+    await ann.api.teammates.delete({ teammateId, generation });
     const late = await outcome(chat.answers(id, true));
     // The card stays, and goes on a no.
     await chat.answers(id, false);

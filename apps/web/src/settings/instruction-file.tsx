@@ -15,10 +15,10 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import type { Session } from "../core.ts";
-import { ErrorText } from "../error-text.tsx";
-import { useCoreAction } from "../use-core-action.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 
 // An instruction file, as someone who may change it edits it: what every
 // chat it applies to starts with (core's skills/instruction-files.ts). Saved

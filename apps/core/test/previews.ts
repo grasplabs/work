@@ -17,7 +17,7 @@ import { appKind, draftDefinition } from "../src/apps/apps.ts";
 import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
 import { filesOf } from "../src/apps/drafts/drafts.ts";
 import type { DraftState } from "../src/apps/drafts/store.ts";
-import { sealDraftRelease } from "../src/apps/versions/releases.ts";
+import { sealDraftRelease } from "../src/apps/versions/sealing.ts";
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import {
   appPreview,

@@ -78,7 +78,7 @@ const manyTables = manifestText(
   )
 );
 
-// The live queries a business store's object tells of its writes
+// The live queries a data store's object tells of its writes
 // (data-stores/watches.ts), each a socket as core's Worker opens one: told of
 // every write that moves a table its query read, a schema change's as much
 // as a commit's, through hibernation; and its bounds, which pages gone

@@ -51,25 +51,22 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../../db/core/schema.ts";
-import { holds, isUniqueViolation } from "../../db/d1.ts";
+import { conditionHolds, isUniqueViolation } from "../../db/d1.ts";
 import {
   answerableByNow,
   resourceDecisionPending,
 } from "../../decisions/decisions.ts";
 import { aiWaitsOf } from "../../workflows/ai-waits.ts";
 import { runEngine } from "../../workflows/engine.ts";
+import { applyResourceControl } from "../../workflows/resource-run-controls.ts";
+import type { ResourceControlRow } from "../../workflows/resource-run-controls.ts";
+import { runEntry, runOf } from "../../workflows/resource-run-rows.ts";
+import type { RunRow } from "../../workflows/resource-run-rows.ts";
 import {
   applyCancel,
-  applyResourceControl,
   cancelRepairAfterMs,
-  resultOf,
-  runEntry,
-  runOf,
-} from "../../workflows/resource-runs.ts";
-import type {
-  ResourceControlRow,
-  RunRow,
-} from "../../workflows/resource-runs.ts";
+} from "../../workflows/resource-run-stops.ts";
+import { resultOf } from "../../workflows/resource-runs.ts";
 import { tellQueryFollowers } from "../../workflows/run-changes.ts";
 import { admitRunEvent, unlessAccepted } from "../../workflows/run-events.ts";
 import type { AdmittedEvent } from "../../workflows/run-events.ts";
@@ -196,7 +193,7 @@ import { bindingNamesSql, startAppBinding } from "../workflow-bindings.ts";
 //   writes its receipt, and goes to the engine with it, which ignores one
 //   older than the newest it took (engine.ts); a receipt settles from the
 //   generation the engine says it took, never from a status alone
-//   (resource-runs.ts, `settleResourceControls`). One pause or resume is
+//   (resource-run-controls.ts, `settleResourceControls`). One pause or resume is
 //   unresolved at a time: the same kind asked again, under any key, joins
 //   it, its key kept with the receipt it joined, so a retry under it is
 //   answered that receipt again, never decided anew to undo a control
@@ -715,7 +712,7 @@ const snapshotWaits = async (
   const own = row.principalId === userId;
   const canSend =
     own &&
-    (await holds(
+    (await conditionHolds(
       env,
       maySendSql(env, requester, resolved.alias, boundWorkflowOf(resolved))
     ));
@@ -838,7 +835,7 @@ const runSnapshot = async (
   if (row.principalId !== requester.by.userId) {
     return watchedSnapshot(row, waits, pending);
   }
-  const mayStart = await holds(
+  const mayStart = await conditionHolds(
     env,
     mayStartSql(env, requester, resolved.alias, workflowId)
   );
@@ -1061,10 +1058,10 @@ const requestedAction = {
  * generation, the run's pages read again (`tellQueryFollowers`); or, for a request the run is
  * already past (`done`), applied at once under the current one. A cancel
  * takes the next generation too, so a pause or resume admitted before it
- * is superseded unsent (resource-runs.ts, `applyResourceControl`), or by
- * the run's end at the latest. A pause or resume is audited as asked, under the App's page, naming the
- * person (a cancel's stop is, as it is first asked: `applyCancel`).
- * Whether it was written.
+ * is superseded unsent (resource-run-controls.ts, `applyResourceControl`), or
+ * by the run's end at the latest. A pause or resume is audited as asked,
+ * under the App's page, naming the person (a cancel's stop is, as it is first
+ * asked: `applyCancel`). Whether it was written.
  */
 const writeReceipt = async (
   env: Env,
@@ -1282,7 +1279,7 @@ const decide = async (
   }
   if (receipt === undefined) {
     // Another control admitted meanwhile, or the person may no longer.
-    const stillMay = await holds(env, may);
+    const stillMay = await conditionHolds(env, may);
     return {
       type: "refused",
       code: stillMay ? "workflow.control_conflict" : "workflow.start_denied",
@@ -1369,7 +1366,8 @@ const controlRun = async (
       receipt = settled.find(({ id }) => id === receiptId) ?? receipt;
     } catch (error) {
       // Admitted all the same, which is what the page is answered: the
-      // repair applies it again (resource-runs.ts, `repairAdmittedControls`).
+      // repair applies it again (resource-run-stops.ts,
+      // `repairAdmittedControls`).
       log.error("workflow.resource_run_control_failed", {
         runId: row.id,
         kind: receipt.kind,
@@ -1458,7 +1456,7 @@ const sendEvent = async (
   };
   let admitted: AdmittedEvent;
   try {
-    admitted = (await holds(
+    admitted = (await conditionHolds(
       env,
       maySendSql(env, requester, resolved.alias, workflowId)
     ))
@@ -1708,7 +1706,7 @@ export const mayStartNow = async (
   const { workflowId } = await resolveWorkflow(release, alias);
   return (
     workflowId !== undefined &&
-    (await holds(
+    (await conditionHolds(
       env,
       mayStartSql(env, requesterFor(caller, release), alias, workflowId)
     ))

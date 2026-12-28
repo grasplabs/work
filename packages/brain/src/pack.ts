@@ -70,7 +70,7 @@ const wholePassages = 8;
  * compare), so vectors are one more list, given last: a chunk found by
  * meaning alone says so. Passages and memories are fused alike.
  */
-export const fuse = (
+export const fuseRanks = (
   lists: readonly (readonly Entry[])[],
   automatic = false,
   dates: ReadonlySet<number> = new Set()

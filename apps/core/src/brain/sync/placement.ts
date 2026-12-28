@@ -8,7 +8,7 @@ import { and, eq, gt, sql } from "drizzle-orm";
 
 import { providerIds, signInConfig } from "../../auth/config.ts";
 import { erasureBegan, memberMayAct } from "../../auth/membership-sql.ts";
-import { nativeBrainSyncs } from "../../connections/native-tool-classes.gen.ts";
+import { nativeBrainSyncs } from "../../connections/native-connectors.gen.ts";
 import { accounts, users } from "../../db/core/schema.ts";
 import { principalMaxLength } from "../index.ts";
 import type { SourceReaders } from "../index.ts";
@@ -209,7 +209,7 @@ export interface VerifiedOwner {
 // A last editor may only have uploaded someone else's document. Outlook
 // allows moved mail and delegated organizers. Only personal Google mail
 // and events carry evidence of the owner's own words.
-export const verifiedOwnerOf = async (
+export const verifyOwner = async (
   env: Env,
   db: Reads,
   budget: Budget,

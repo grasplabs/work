@@ -32,7 +32,7 @@ import {
 //
 // - A list that tells more than it must: by the connection's ID, its
 //   provider, when, and how many tries; a shared connection's account by
-//   the name the provider gave it, as admins see it on Integrations; a
+//   the name the provider gave it, as admins see it on Connectors; a
 //   personal one by its owner only, never the account's address or name,
 //   and never a token or anything a connection read.
 // - Someone else reading it: the company's admins only, each read by

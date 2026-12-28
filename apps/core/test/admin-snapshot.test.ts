@@ -2,7 +2,7 @@ import {
   adminSnapshotPath,
   adminSnapshotSchema,
 } from "@grasp-os/shared/admin-snapshot";
-import { appRequestsListed } from "@grasp-os/shared/connections";
+import { requestedConnectorsListed } from "@grasp-os/shared/connections";
 import { participationNotice } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
@@ -674,7 +674,11 @@ describe("what the snapshot says the company asked Grasp to add", () => {
     const name = `Exact Online ${unique()}`;
     const why = `${sentinel}: book the invoices the mailbox gets`;
     const link = `https://exact.example/${unique()}`;
-    const request = await api.connections.requestApp({ name, why, url: link });
+    const request = await api.connections.requestConnector({
+      name,
+      why,
+      url: link,
+    });
 
     const { text, snapshot } = await snapshotNow();
 
@@ -692,17 +696,20 @@ describe("what the snapshot says the company asked Grasp to add", () => {
     const { api } = await signedInApi(idp, "user");
     // As many as are listed, all asked for before the one that follows.
     await env.DB.prepare(
-      `INSERT INTO app_requests (id, name, name_key, requested_by, requested_at)
+      `INSERT INTO connector_requests (id, name, name_key, requested_by, requested_at)
        SELECT 'old-' || value, 'Old ' || value, 'old ' || value, 'someone', value
        FROM json_each(?)`
     )
       .bind(
         JSON.stringify(
-          Array.from({ length: appRequestsListed }, (_, index) => index + 1)
+          Array.from(
+            { length: requestedConnectorsListed },
+            (_, index) => index + 1
+          )
         )
       )
       .run();
-    const request = await api.connections.requestApp({
+    const request = await api.connections.requestConnector({
       name: `Latest ${unique()}`,
       why: "Asked last",
     });
@@ -713,9 +720,9 @@ describe("what the snapshot says the company asked Grasp to add", () => {
     expect({
       listed: snapshot.asked.length,
       last: snapshot.asked.at(-1)?.id,
-      all: (summary.asked ?? 0) > appRequestsListed,
+      all: (summary.asked ?? 0) > requestedConnectorsListed,
     }).toStrictEqual({
-      listed: appRequestsListed,
+      listed: requestedConnectorsListed,
       last: request.id,
       all: true,
     });

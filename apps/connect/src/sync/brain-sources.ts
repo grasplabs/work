@@ -68,7 +68,7 @@ import {
   sourceAtSql,
 } from "../events/event-sources.ts";
 import {
-  brainListedOf,
+  readBrainListings,
   brainListedSourcesOf,
   listBrainPlaces,
 } from "./brain-listings.ts";
@@ -385,11 +385,12 @@ const brainPicksOf = async (
  * at no place core names as dropped, picked again or not. Every other
  * Brain source in the range is stopped, its index erased and its waiting pages
  * with it, before this call returns. Then what core's copy follows is
- * read (`brainPicksOf`, brain-listings.ts `brainListedOf`), and which dropped places a stop that failed left
- * read (`heldOf`). The last range polls every range's due sources
- * (`pollDue`) with the time and requests left after all listings. It
- * fills only the Brain's lane of the outbox (`laneOf`), so a big listing
- * for the Brain never holds a workflow's events back, nor the reverse.
+ * read (`brainPicksOf`, brain-listings.ts `readBrainListings`), and which
+ * dropped places a stop that failed left read (`heldOf`). The last range polls
+ * every range's due sources (`pollDue`) with the time and requests left after
+ * all listings. It fills only the Brain's lane of the outbox (`laneOf`), so a
+ * big listing for the Brain never holds a workflow's events back, nor the
+ * reverse.
  */
 export const syncBrainSources = async (
   env: Env,
@@ -449,7 +450,7 @@ export const syncBrainSources = async (
   const [held, picks, listed] = await Promise.all([
     heldOf(env, named.dropped),
     brainPicksOf(env, named),
-    brainListedOf(env, named),
+    readBrainListings(env, named),
   ]);
   if (through !== start) {
     return {

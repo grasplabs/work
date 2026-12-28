@@ -70,7 +70,7 @@ import type { CallMailbox } from "./mailboxes.ts";
 import {
   declinedAs,
   heldFilesOf,
-  hold,
+  holdAction,
   keyMadeFor,
   waitingUnder,
 } from "./pending.ts";
@@ -1253,7 +1253,7 @@ const carryOutCall = async (
     });
   }
   if (sideEffect && mustHold(claims, held)) {
-    const pending = await hold(env, claims, connection, {
+    const pending = await holdAction(env, claims, connection, {
       input,
       inputHash,
       idempotencyKey,

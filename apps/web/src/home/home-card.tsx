@@ -9,11 +9,11 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import type { z } from "zod";
 
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
+import { useCore } from "../core/use-core.ts";
 import type { Directory } from "../directory.ts";
 import { undoDraft } from "../teammates/undo-draft.ts";
-import { useCore } from "../use-core.ts";
-import { give } from "./give-core.ts";
+import { giveToCore } from "./give-core.ts";
 import { HomeActionBody } from "./home-action-body.tsx";
 import { CardSlot } from "./home-card-slot.tsx";
 import { cardStyles } from "./home-card-styles.ts";
@@ -23,18 +23,18 @@ import type { DepartStage } from "./home-departed.ts";
 import { HomeDraftBody } from "./home-draft-body.tsx";
 import { HomeHandoverBody } from "./home-handover-body.tsx";
 import type { HomeItem } from "./home-items.ts";
-import { HomeMailBody } from "./home-mail-body.tsx";
-import { CardTray, MailRow } from "./home-mail-card.tsx";
-import type { Disclosure } from "./home-mail-card.tsx";
-import { isMail, pickedOf } from "./home-mail-stack.ts";
-import type { MailReply } from "./home-mail-stack.ts";
 import { HomeMeetingBody } from "./home-meeting-body.tsx";
 import { HomeNoticeBody } from "./home-notice-body.tsx";
-import type { SentReply } from "./home-send-grace.ts";
 import { isToCheck } from "./home-writer.tsx";
+import { HomeMailBody } from "./mail/mail-body.tsx";
+import { CardTray, MailRow } from "./mail/mail-card.tsx";
+import type { Disclosure } from "./mail/mail-card.tsx";
+import { isMail, pickedOf } from "./mail/mail-stack.ts";
+import type { MailReply } from "./mail/mail-stack.ts";
+import type { SentReply } from "./mail/send-grace.ts";
 import { hasLiveFocus, useRestsIn } from "./use-rests-in.ts";
 
-// A card on Home, in the contrast tray (home-mail-card.tsx): its head, its
+// A card on Home, in the contrast tray (home/mail/mail-card.tsx): its head, its
 // body by its kind, and at its foot its answers and its own tools (ask in
 // chat, remind me later, mark done), with why core refused what was asked
 // under them; pressed again, it tries again. Settled, it is the one line it
@@ -384,7 +384,7 @@ export const HomeCard = ({
   ): Promise<string | undefined> => {
     const { focusFrom: from } = focusNow();
     update({ busy: true, undoing });
-    const given = await give(core, work);
+    const given = await giveToCore(core, work);
     if (!given.went) {
       update({
         busy: false,

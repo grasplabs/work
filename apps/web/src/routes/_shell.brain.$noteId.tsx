@@ -72,13 +72,13 @@ import {
 } from "../brain/note-page.tsx";
 import { AskButton } from "../brain/page-properties.tsx";
 import type { PageFact, PageOpenQuestion } from "../brain/page-properties.tsx";
+import { labelOf } from "../brain/speaker-label.ts";
 import { placeOf } from "../brain/transcript.ts";
-import { labelOf } from "../brain/witness.ts";
 import { WorkKnowledgeTab } from "../brain/work-knowledge.tsx";
-import { AppLogo } from "../connections/app-logo.tsx";
+import { ConnectorLogo } from "../connections/connector-logo.tsx";
+import { useCore } from "../core/use-core.ts";
 import { formatDay, formatList, formatMonth } from "../format.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
-import { useCore } from "../use-core.ts";
 
 // One note, as the prototype has it (`routes/brain/$noteId.tsx`). Where the
 // prototype links out of the brain, to a workflow on its Workflows page, a
@@ -802,7 +802,7 @@ const StillOpen = ({
 /** What a tool is, before its title: its logo. None for any other note. */
 const logoOf = (note: Note): ReactNode =>
   note.kind === "tool" ? (
-    <AppLogo logo={note.logoSrc} name={note.title} />
+    <ConnectorLogo logo={note.logoSrc} name={note.title} />
   ) : undefined;
 
 /** The statements that name the note without being linked to it, each opening where it was said. */

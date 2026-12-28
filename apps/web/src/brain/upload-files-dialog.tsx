@@ -60,9 +60,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 import type { DragEvent, ReactNode } from "react";
 
-import { ErrorText } from "../error-text.tsx";
+import { Why } from "../components/why-tooltip.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatBytes } from "../format.ts";
-import { Why } from "../why-tooltip.tsx";
 import { SourceMark, sourceFormat } from "./source-card/source-mark.tsx";
 
 // The Sources page's Import files (sources-page.tsx), also opened by files

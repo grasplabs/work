@@ -63,7 +63,7 @@ import {
 } from "./releases/queries.ts";
 import { previewChange } from "./rollout/change-preview.ts";
 import { channelsOfReleases, promotionHistory } from "./rollout/channels.ts";
-import { driftOf } from "./rollout/drift.ts";
+import { readClientDrift } from "./rollout/drift.ts";
 import { RolloutError } from "./rollout/errors.ts";
 import { platformData } from "./rollout/platform-reads.ts";
 import { channelsProgress, moveEstimate } from "./rollout/progress.ts";
@@ -162,7 +162,7 @@ const readers: {
   drift: async (env, { clientId }) => {
     const db = adminDatabase(env.DB);
     const store = await ifStored(async () => await deploySecrets(env));
-    const drift = await driftOf(
+    const drift = await readClientDrift(
       db,
       clientId,
       store === null

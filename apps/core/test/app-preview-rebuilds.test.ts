@@ -17,7 +17,7 @@ import { GateStore } from "../src/apps/drafts/gate.ts";
 import { PreviewResults } from "../src/apps/drafts/preview-results.ts";
 import { callDraftOn } from "../src/apps/drafts/runs.ts";
 import type { DraftState } from "../src/apps/drafts/store.ts";
-import { frameKey } from "../src/apps/pages/frame.ts";
+import { frameKey } from "../src/apps/pages/frame/staged.ts";
 import { packageTypesKept } from "../src/packages/build.ts";
 import { builderBackoffMs } from "../src/packages/builder-backoff.ts";
 import {
@@ -2126,7 +2126,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{size}</p> });
           await apps.archive(app);
           // Answers while the build is held: past a while, the rest is the
           // clock's.
-          await apps.remove(app);
+          await apps.delete(app);
           sandbox.release();
           await writing;
         });

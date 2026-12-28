@@ -35,10 +35,10 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { buildBrain } from "../brain/brain.ts";
 import { testWorkspace } from "../brain/test-workspace.ts";
 import { ChatMoreMenu } from "../chat/chat-more.tsx";
-import { CoreConnection } from "../core-connection.ts";
+import { CoreConnection } from "../core/core-connection.ts";
 import { tellDesks } from "../teammates/sync.ts";
-import { coreStandIn } from "../test-core.ts";
-import { untilGone, untilShown } from "../test-dom.ts";
+import { coreStandIn } from "../testing/test-core.ts";
+import { untilGone, untilShown } from "../testing/test-dom.ts";
 import { AppSidebar } from "./app-sidebar.tsx";
 
 // The sidebar's rows mark the page being opened, from the click on

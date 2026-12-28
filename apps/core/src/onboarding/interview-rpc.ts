@@ -146,7 +146,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
   }
 
   /**
-   * Who calls, read again for each call: `interview.limited` past the
+   * Who calls, read again for each call: `interview.rate_limited` past the
    * connection's calls (`connectionCallsPerMinute`), before anything is
    * looked up; `interview.sign_in` for nobody who may.
    */
@@ -158,7 +158,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
     }
     this.#calls.made += 1;
     if (this.#calls.made > connectionCallsPerMinute) {
-      throw interviewErrors.create("interview.limited");
+      throw interviewErrors.create("interview.rate_limited");
     }
     const caller = await sessionCaller(this.#env, this.#headers);
     if (caller === undefined) {
@@ -168,7 +168,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
   }
 
   /**
-   * What a call of their own took out of their interview leaves the new
+   * What a call of their own took out of their interview leaves the
    * Brain in the same call, and what it added goes in: the store says
    * whose interview it is, and the teams whose claims they backed before
    * it (`LinkWork`), only to whoever holds it, so anyone else's call does

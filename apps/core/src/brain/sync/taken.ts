@@ -1,6 +1,6 @@
 import { syncFeedSchema } from "@grasp-os/shared/sync";
 
-import { nativeBrainSyncs } from "../../connections/native-tool-classes.gen.ts";
+import { nativeBrainSyncs } from "../../connections/native-connectors.gen.ts";
 import type { Routes } from "./placement.ts";
 import type { Kind } from "./rows.ts";
 

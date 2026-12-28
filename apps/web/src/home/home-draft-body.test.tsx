@@ -16,9 +16,9 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { tabOn } from "../test-core.ts";
+import { tabOn } from "../testing/test-core.ts";
 import { HomeDraftBody } from "./home-draft-body.tsx";
-import { cardOf } from "./home-fixtures.ts";
+import { cardOf } from "./test-fixtures.ts";
 
 // Teammates' drafts on Home, which may be many: core is asked for each
 // only once its card is near the view, and each leads to itself on its

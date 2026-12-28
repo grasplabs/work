@@ -9,9 +9,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createApp, findApp } from "../src/apps/apps.ts";
 import { callAppFunction } from "../src/apps/functions/functions.ts";
-import { loadRelease, sealRelease } from "../src/apps/versions/releases.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
-import { sweepTestFixtures } from "../src/apps/versions/tests.ts";
+import { sealRelease } from "../src/apps/versions/sealing.ts";
+import { sweepTestFixtures } from "../src/apps/versions/test-fixtures.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import {
   discardFixtureStore,
@@ -855,7 +856,7 @@ describe("fixture stores", () => {
     await expect(alarmOf(id)).resolves.toBeNull();
   });
 
-  it("are never opened as business stores", async () => {
+  it("are never opened as data stores", async () => {
     const id = await fixtureStore(await sealed());
     await expect(openStore(env, id)).rejects.toMatchObject({
       code: "data.store_unavailable",

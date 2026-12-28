@@ -130,7 +130,7 @@ describe("an App's link", () => {
     await builder.api.apps.archive(other);
     const ofArchived = await outcome(builder.api.apps.setLink(other, null));
     // Removed, an App no longer holds its link.
-    await builder.api.apps.remove(other);
+    await builder.api.apps.delete(other);
     await builder.api.apps.setLink(app, link);
     const freed = await opening(user, link);
 

@@ -8,12 +8,12 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 
-import { CoreTimeoutError } from "../core.ts";
+import { CoreTimeoutError } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useHoldAlive, useHoldHeartbeat } from "../core/use-core-reach.ts";
+import { useCore } from "../core/use-core.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { isLocale } from "../i18n.ts";
-import { useCoreAction } from "../use-core-action.ts";
-import { useHoldAlive, useHoldHeartbeat } from "../use-core-reach.ts";
-import { useCore } from "../use-core.ts";
 import { CalmStep } from "./calm-frame.tsx";
 import { readable } from "./document-files.ts";
 import { DocumentPages } from "./document-pages.tsx";

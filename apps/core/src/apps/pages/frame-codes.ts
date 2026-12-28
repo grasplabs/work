@@ -5,16 +5,15 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appFrameCodes } from "../../db/core/schema.ts";
+import type { FrameGrant } from "./address-route.ts";
 import type { FrameRun } from "./delivery.ts";
-import type { FrameGrant } from "./hosts.ts";
 
 // The one-time codes, keys and seals a frame opens, enters and renews an
-// App's address with (hosts.ts), kept in core's database by their hash:
-// one row each, taken at most once (`DELETE … RETURNING`, one statement,
-// so two takers can't both have it), useless a minute after it was made,
-// and swept as new ones are kept. Nothing of them lives in an object
-// that a deploy updates late, so every release reads and takes them
-// alike.
+// App's address with (address-route.ts), kept in core's database by their
+// hash: one row each, taken at most once (`DELETE … RETURNING`, one
+// statement, so two takers can't both have it), useless a minute after it was
+// made, and swept as new ones are kept. Nothing of them lives in an object
+// that a deploy updates late, so every release reads and takes them alike.
 //
 // A key enters only for the document its own open served: that open
 // binds it to a value the document's start-up script alone holds

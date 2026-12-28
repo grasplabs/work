@@ -3,8 +3,8 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { useCoreAction } from "../core/use-core-action.ts";
 import { SettingRow } from "../settings/section.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 
 // Whether people may ask Stephen to start a workflow in their chat app
 // (core's channels/workflow-offers.ts): for its owner only, off until

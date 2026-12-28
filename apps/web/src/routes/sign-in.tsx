@@ -17,18 +17,18 @@ import {
   GraspLogo,
   MicrosoftLogo,
 } from "../connections/brand-logos.ts";
-import { forgetTyped, loadCoreStatus } from "../core-connection.ts";
-import { deadline } from "../core.ts";
+import { forgetTyped, loadCoreStatus } from "../core/core-connection.ts";
+import { deadline } from "../core/core.ts";
 import { LanguageButton } from "../frame/language-button.tsx";
 import { OnboardingFrame } from "../frame/onboarding-frame.tsx";
+import { GuestCodeSignIn } from "../sign-in/guest-sign-in.tsx";
 import {
-  SignIn as SignInPage,
-  staffProviderId,
-} from "../frame/sign-in/sign-in.tsx";
-import type { SignInNotice } from "../frame/sign-in/sign-in.tsx";
-import { useLeave } from "../frame/sign-in/use-leave.ts";
-import { GuestCodeSignIn } from "../guest-sign-in.tsx";
-import { signInErrorMessage, signInErrorSearch } from "../sign-in-errors.ts";
+  signInErrorMessage,
+  signInErrorSearch,
+} from "../sign-in/sign-in-errors.ts";
+import { SignIn as SignInPage, staffProviderId } from "../sign-in/sign-in.tsx";
+import type { SignInNotice } from "../sign-in/sign-in.tsx";
+import { useLeave } from "../sign-in/use-leave.ts";
 
 // Where the product sends whoever isn't signed in (routes/_shell.tsx),
 // with the page to go back to. Someone already signed in goes straight
@@ -106,7 +106,7 @@ interface WaysInProps {
 }
 
 /**
- * The log-in (frame/sign-in): a button for each way this deployment
+ * The log-in (sign-in/): a button for each way this deployment
  * offers, a guest's way in by code where Grasp sends email, why the last sign-in was refused across the top, and
  * the language in the corner. A chosen way asks core where to go at the
  * press and leaves for its identity provider as soon as core answers,
@@ -200,7 +200,7 @@ const WaysIn = ({
 
 /**
  * Signing in: the ways in (`WaysIn`), or, for a guest from outside the
- * company, an emailed code (guest-sign-in.tsx).
+ * company, an emailed code (sign-in/guest-sign-in.tsx).
  */
 const SignIn = () => {
   const { connected, signInOptions, guestSignIn } = Route.useLoaderData();
@@ -258,7 +258,7 @@ export const Route = createFileRoute("/sign-in")({
     }
     if (status.connected && (await isInterviewOnly())) {
       // Someone the connection answers as nobody, whose typed text this
-      // browser never keeps, so nobody else's stays (core-connection.ts
+      // browser never keeps, so nobody else's stays (core/core-connection.ts
       // `forgetTyped`, as an interview's own sign-in does).
       forgetTyped();
       // Their interview is all they may open: the page loads anew there,

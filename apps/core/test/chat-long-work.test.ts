@@ -695,7 +695,7 @@ describe("many files judged by the same questions", slow, () => {
     {
       how: "the Soul it is with is removed",
       end: async (ann: Person, _chatId: string, soul: Key) => {
-        await ann.api.teammates.erase(soul);
+        await ann.api.teammates.delete(soul);
       },
     },
   ])("asks about no further file once $how", async ({ end }) => {

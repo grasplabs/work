@@ -11,7 +11,7 @@ import {
   lookupInputOf,
   recipientsOf,
 } from "../src/home/calls.ts";
-import { carries } from "../src/home/drafts.ts";
+import { carriesFromTheirs } from "../src/home/drafts.ts";
 import { workingDayAfter } from "../src/organization/company-day.ts";
 import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
@@ -243,11 +243,15 @@ describe("what isn't a card's to say", () => {
     const theirs =
       "Our price is 48.250 euro. Mail lena@partner.test. We plan to close the Berlin site next spring.";
     expect([
-      carries("It is 48,250 euro.", its, theirs),
-      carries("Ask lena@partner.test.", its, theirs),
-      carries("They plan to close the Berlin site next spring.", its, theirs),
-      carries("12,000 euro is fine, thanks.", its, theirs),
-      carries("Happy to help with the office.", its, theirs),
+      carriesFromTheirs("It is 48,250 euro.", its, theirs),
+      carriesFromTheirs("Ask lena@partner.test.", its, theirs),
+      carriesFromTheirs(
+        "They plan to close the Berlin site next spring.",
+        its,
+        theirs
+      ),
+      carriesFromTheirs("12,000 euro is fine, thanks.", its, theirs),
+      carriesFromTheirs("Happy to help with the office.", its, theirs),
     ]).toStrictEqual([true, true, true, false, false]);
   });
 });

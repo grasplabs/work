@@ -182,7 +182,7 @@ const opened = async (
       await rename();
       writes.push(`rename ${id} ${name}`);
     },
-    remove: async (id: string) => {
+    delete: async (id: string) => {
       await Promise.resolve();
       writes.push(`remove ${id}`);
     },

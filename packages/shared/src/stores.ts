@@ -17,7 +17,7 @@ import {
 } from "./store-limits.ts";
 import { valueDepth } from "./value-depth.ts";
 
-// Business stores: a deployment's structured records, each store one
+// Data stores: a deployment's structured records, each store one
 // Durable Object with its own SQLite database
 // (apps/core/src/data-stores/data-store.ts), independent of the Apps and
 // workflows that use it. A store holds logical tables; a table holds records,
@@ -319,10 +319,11 @@ export const writerRolesSchema = z.strictObject({
   appBuilder: z.boolean(),
   teams: callerTeamsSchema,
   /**
-   * Set only for a test's own transaction (`t.run`, apps/versions/tests.ts):
-   * the App's access modes and row rules don't hold it back. Core sets it on
-   * no other call, and the store takes it only on a store core recorded
-   * as a test's fixture and no inventory lists (data-stores/data-store.ts).
+   * Set only for a test's own transaction (`t.run`,
+   * apps/versions/test-host.ts): the App's access modes and row rules don't
+   * hold it back. Core sets it on no other call, and the store takes it only
+   * on a store core recorded as a test's fixture and no inventory lists
+   * (data-stores/data-store.ts).
    */
   unrestricted: z.literal(true).optional(),
 });

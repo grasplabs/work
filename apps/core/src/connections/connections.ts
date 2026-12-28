@@ -22,8 +22,8 @@ import type {
 import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { connectionScopeSchema } from "@grasp-os/shared/connections";
 import type {
-  AppRequest,
-  AppRequestInput,
+  RequestedConnector,
+  RequestedConnectorInput,
   ListedConnection,
   RevocationToDo,
 } from "@grasp-os/shared/connections";
@@ -77,7 +77,7 @@ import {
 } from "../agents/builder.ts";
 import {
   listAgentDocuments,
-  removeAgentDocument,
+  deleteAgentDocument,
 } from "../agents/documents.ts";
 import {
   auditedBatch,
@@ -107,12 +107,15 @@ import { memberNamesOf } from "../organization/member-names.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
 import { CoreRpcTarget } from "../rpc/target.ts";
+import { SandboxUnavailableError } from "../sandbox/host-client.ts";
 import {
   PlatformBoundError,
   platformRunner,
 } from "../sandbox/platform-sandbox.ts";
-import { SandboxUnavailableError } from "../sandbox/sandboxed.ts";
-import { listAppRequests, requestApp } from "../staff/catalog-requests.ts";
+import {
+  listRequestedConnectors,
+  requestConnector,
+} from "../staff/connector-requests.ts";
 import {
   readConnectionAudiences,
   recheckConnectionSources,
@@ -1155,26 +1158,28 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     );
   }
 
-  async removeAgentDocument(
+  async deleteAgentDocument(
     agentId: unknown,
     documentId: unknown
   ): Promise<void> {
     await withPerson(this.#check, async (identity) => {
-      await removeAgentDocument(this.#env, identity, agentId, documentId);
+      await deleteAgentDocument(this.#env, identity, agentId, documentId);
     });
   }
 
-  async requestApp(request: AppRequestInput): Promise<AppRequest> {
+  async requestConnector(
+    request: RequestedConnectorInput
+  ): Promise<RequestedConnector> {
     return await withPerson(
       this.#check,
-      async (identity) => await requestApp(this.#env, identity, request)
+      async (identity) => await requestConnector(this.#env, identity, request)
     );
   }
 
-  async appRequests(): Promise<AppRequest[]> {
+  async requestedConnectors(): Promise<RequestedConnector[]> {
     return await withPerson(
       this.#check,
-      async () => await listAppRequests(this.#env)
+      async () => await listRequestedConnectors(this.#env)
     );
   }
 

@@ -315,7 +315,7 @@ The deck is in ${language}; write your notes in English.`;
  * admin of the company's, reads the opportunities as admins do). Null
  * while there is nothing to write from yet, with why.
  */
-export const mapInputOf = async (
+export const readMapInput = async (
   env: Env,
   staff: Identity
 ): Promise<MapInput | "no_kickoff" | "no_opportunities"> => {

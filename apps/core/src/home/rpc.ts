@@ -44,7 +44,7 @@ import type { z } from "zod";
 
 import {
   activeMember as activeMemberCondition,
-  standing,
+  mayActNow,
 } from "../auth/membership-sql.ts";
 import { syncPersonalHomeDelta } from "../brain/sync/home-delta.ts";
 import { homeItemState } from "../db/core/schema.ts";
@@ -525,7 +525,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
 
   /** Refuses someone removed or erased since the session was read. */
   async #requireStanding({ userId }: Identity): Promise<void> {
-    if (!(await standing(this.#env, userId))) {
+    if (!(await mayActNow(this.#env, userId))) {
       throw authErrors.create("auth.unauthenticated");
     }
   }

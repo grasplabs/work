@@ -194,7 +194,7 @@ export interface SignInAgainItem extends ItemBase {
   verdicts: never[];
   connection: ListedConnection;
   /** Its catalog entry, by the name the catalog gives it (its provider's ID when it lists none). */
-  integration: { source: CatalogSource; id: string; name: string };
+  connector: { source: CatalogSource; id: string; name: string };
 }
 
 /** A decision a workflow's run waits for the person to answer: reviewed and confirmed on its page. */

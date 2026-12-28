@@ -14,7 +14,15 @@ import type {
 } from "@grasp-os/shared/chat";
 import { isChatPictureType } from "@grasp-os/shared/chat-files";
 import type { ChatFile, ChatPictureType } from "@grasp-os/shared/chat-files";
-import type { ChatPlan, ChatPlanApproval } from "@grasp-os/shared/chat-plans";
+import {
+  chatPlanNeedsSchema,
+  planNeedsApps,
+} from "@grasp-os/shared/chat-plans";
+import type {
+  ChatPlan,
+  ChatPlanApproval,
+  ChatPlanNeed,
+} from "@grasp-os/shared/chat-plans";
 import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import type { SealedChatSecret } from "@grasp-os/shared/connections";
 import { withinTime } from "@grasp-os/shared/deadline";
@@ -885,17 +893,18 @@ export class ChatSession extends ConversationObject {
 
   /**
    * The plan the call `callId` proposed (`proposePlan`), for Build it, with
-   * the parts it makes, each with the ID it is made with and whether it was
+   * the apps it needs connected, as kept with the call's result, and the
+   * parts it makes, each with the ID it is made with and whether it was
    * before: the same ones however often it is asked, so one that stopped
    * partway goes on with what it made, and two at once make the same.
    * `agent.plan_not_found` for a call the chat doesn't hold, one the tool
-   * refused, or a plan built already (`planBuilt`); `agent.busy` while the
-   * chat's agent works.
+   * refused or kept no needs with though it names some, or a plan built
+   * already (`planBuilt`); `agent.busy` while the chat's agent works.
    */
   async takePlan(
     personId: string,
     callId: string
-  ): Promise<{ plan: ChatPlan; parts: MadePart[] }> {
+  ): Promise<{ plan: ChatPlan; needs: ChatPlanNeed[]; parts: MadePart[] }> {
     await this.conversation.ownChat(personId);
     const call = await this.conversation.transcript.call("proposePlan", callId);
     const active = await this.conversation.activeTurn();
@@ -910,8 +919,15 @@ export class ChatSession extends ConversationObject {
     }
     this.conversation.stillHere();
     const plan = takenSchemas.proposePlan.parse(args);
+    const needs = planNeedsApps(plan)
+      ? chatPlanNeedsSchema.min(1).safeParse(call?.details).data
+      : [];
+    if (needs === undefined) {
+      throw agentErrors.create("agent.plan_not_found");
+    }
     return {
       plan,
+      needs,
       parts: this.conversation.binding.parts(
         callId,
         plan.parts.map(({ kind }) => kind)
@@ -962,7 +978,7 @@ export class ChatSession extends ConversationObject {
       {
         ...soul.data,
         ...look,
-        // Of the shapes drawn by hand (soul-card.tsx `lookFrom`).
+        // Of the shapes drawn by hand (chat/cards/soul-card.tsx `lookFrom`).
         variant: null,
         outsideMail: "review",
         key: `chat:${this.ctx.id.toString()}:${messageId}`,

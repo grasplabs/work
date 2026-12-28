@@ -25,17 +25,16 @@
     },
   ],
   // No platform line per invocation, and query strings stay out of logs and
-  // traces: the router sees every client's full URLs, OAuth callbacks'
-  // code and state included (threat model R17, RT2), an App frame's
-  // one-time code (core's apps/pages/hosts.ts) and the tokens of package
-  // artifacts, which ride in the query so that this redacts them: these
-  // traces sit in Grasp's account.
-  // Which stage this Worker serves (@grasp-os/shared/names): production
-  // here, staging in `env.staging`, which repeats every binding under its
-  // staging name, as wrangler inherits none of them.
+  // traces: the router sees every client's full URLs, OAuth callbacks' code
+  // and state included (threat model R17, RT2), and an App frame's one-time
+  // code (core's apps/pages/address-route.ts): these traces sit in Grasp's
+  // account.
+  // Which stage this Worker serves (@grasp-os/shared/names): production here,
+  // staging in `env.staging`, which repeats every binding under its staging
+  // name, as wrangler inherits none of them.
   // GOOGLE_CLIENT_ID and ENTRA_CLIENT_ID are Grasp's Google and Entra apps,
-  // which the sign-in broker (src/sign-in-broker.ts) alone signs in with
-  // for every deployment of the stage, as the admin names them too.
+  // which the sign-in broker (src/sign-in-broker.ts) alone signs in with for
+  // every deployment of the stage, as the admin names them too.
   // MICROSOFT_365_CLIENT_ID, MICROSOFT_DIRECTORY_CLIENT_ID and
   // MICROSOFT_DOCUMENTS_CLIENT_ID are the ids of Grasp's other three apps at
   // Microsoft, which the approval link (src/microsoft-approval.ts) asks a

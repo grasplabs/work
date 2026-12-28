@@ -3,7 +3,7 @@ import * as stylex from "@stylexjs/stylex";
 
 // The Connectors page's column and its head's places, for the read page
 // (routes/_shell.connectors.index.tsx) and the waiting one
-// (integrations-skeleton.tsx).
+// (connectors-skeleton.tsx).
 
 const PHONE = "@container page-header (width < 40rem)";
 

@@ -32,7 +32,7 @@ import {
   acceptedInput,
   decidedAgain,
   isStaleRefusal,
-  liveVersionOf,
+  readLiveWorkflow,
   refusalWriter,
   refusedForNow,
   startWorkflow,
@@ -174,7 +174,7 @@ export const offerStart = async (
   if (open?.askable !== true || workflow.currentVersion === null) {
     throw workflowResourceErrors.create("workflow.start_denied");
   }
-  const { inputDescriptor } = await liveVersionOf(
+  const { inputDescriptor } = await readLiveWorkflow(
     env,
     workflow.id,
     workflow.currentVersion

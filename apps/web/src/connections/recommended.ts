@@ -1,17 +1,19 @@
+import { isAppNamed } from "@grasp-os/shared/app-names";
 import type { Team, Tool } from "@grasp-os/shared/brain";
-import type { AppRequest } from "@grasp-os/shared/connections";
+import type { RequestedConnector } from "@grasp-os/shared/connections";
 
-import { beyond, plain } from "./integrations.ts";
-import type { Integration } from "./integrations.ts";
+import { notYetConnected } from "./connectors.ts";
+import type { Connector } from "./connectors.ts";
 
-// Recommended, on the Integrations overview: the apps to connect first,
+// Recommended, on the Connectors overview: the apps to connect first,
 // each with the one reason it is there, only from what Grasp already
 // knows. The suite the kickoff says the company works in, the tools the
 // company's documents name (with the teams they are about), and the apps
 // people asked for. Interviews and what a connected suite sees give no
 // reason yet: core links neither to an app. Only an app
 // the company could connect and has no connection to is recommended
-// (`beyond`), and a name matches an app's only letter for letter.
+// (`notYetConnected`), and a name is an app by its name or a product it reaches
+// (`isAppNamed`): a document naming Gmail recommends Google Workspace.
 
 /** Why an app is recommended. */
 export type Reason =
@@ -20,7 +22,7 @@ export type Reason =
   | { kind: "asked"; people: number };
 
 export interface Recommendation {
-  integration: Integration;
+  connector: Connector;
   reason: Reason;
 }
 
@@ -29,7 +31,7 @@ export interface Known {
   suites: readonly string[];
   tools: readonly Pick<Tool, "name" | "teamIds">[];
   teams: readonly Pick<Team, "id" | "name">[];
-  requests: readonly Pick<AppRequest, "name" | "askers">[];
+  requests: readonly Pick<RequestedConnector, "name" | "askers">[];
 }
 
 export const nothingKnown: Known = {
@@ -48,23 +50,22 @@ const recommendedAtMost = 6;
  * for its first reason.
  */
 export const recommendedOf = (
-  integrations: readonly Integration[],
+  connectors: readonly Connector[],
   { suites, tools, teams, requests }: Known
 ): Recommendation[] => {
-  const open = beyond(integrations);
-  const named = (name: string): Integration | undefined =>
-    open.find((integration) => plain(integration.name) === plain(name));
+  const open = notYetConnected(connectors);
+  const named = (name: string): Connector | undefined =>
+    open.find((connector) => isAppNamed(connector, name));
   const found = new Map<string, Recommendation>();
-  const add = (integration: Integration | undefined, reason: Reason) => {
-    if (integration !== undefined && !found.has(integration.key)) {
-      found.set(integration.key, { integration, reason });
+  const add = (connector: Connector | undefined, reason: Reason) => {
+    if (connector !== undefined && !found.has(connector.key)) {
+      found.set(connector.key, { connector, reason });
     }
   };
   for (const suite of suites) {
     add(
       open.find(
-        (integration) =>
-          integration.source === "native" && integration.id === suite
+        (connector) => connector.source === "native" && connector.id === suite
       ),
       { kind: "suite", suite }
     );
@@ -72,38 +73,38 @@ export const recommendedOf = (
   const teamNames = new Map(teams.map(({ id, name }) => [id, name]));
   const inDocuments = tools
     .map(({ name, teamIds }) => ({
-      integration: named(name),
+      connector: named(name),
       teams: [
         ...new Set(teamIds.flatMap((id) => teamNames.get(id) ?? [])),
       ].toSorted((one, other) => one.localeCompare(other)),
     }))
     .toSorted((one, other) => other.teams.length - one.teams.length);
-  for (const { integration, teams: about } of inDocuments) {
-    add(integration, { kind: "documents", teams: about });
+  for (const { connector, teams: about } of inDocuments) {
+    add(connector, { kind: "documents", teams: about });
   }
   const askers = new Map<
     string,
-    { integration: Integration; people: Set<string> }
+    { connector: Connector; people: Set<string> }
   >();
   // Everyone who asked, once each: a request keeps every asker (`askers`).
   for (const { name, askers: asking } of requests) {
-    const integration = named(name);
-    if (integration === undefined) {
+    const connector = named(name);
+    if (connector === undefined) {
       continue;
     }
-    const asked = askers.get(integration.key) ?? {
-      integration,
+    const asked = askers.get(connector.key) ?? {
+      connector,
       people: new Set<string>(),
     };
     for (const { userId } of asking) {
       asked.people.add(userId);
     }
-    askers.set(integration.key, asked);
+    askers.set(connector.key, asked);
   }
-  for (const { integration, people } of [...askers.values()].toSorted(
+  for (const { connector, people } of [...askers.values()].toSorted(
     (one, other) => other.people.size - one.people.size
   )) {
-    add(integration, { kind: "asked", people: people.size });
+    add(connector, { kind: "asked", people: people.size });
   }
   return [...found.values()].slice(0, recommendedAtMost);
 };

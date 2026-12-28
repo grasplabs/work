@@ -11,14 +11,14 @@ import type {
 } from "@grasp-os/shared/interview-links";
 import { vi } from "vite-plus/test";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { reachInterview } from "./api.ts";
 
 // One fake of core's interview (`InterviewApi`, core's
 // onboarding/interview-rpc.ts) as the page reaches it over the tab's
 // connection (api.ts), for every interview test: what each call answers is
 // the test's, and every call is noted, in order, with what it was given.
-// The page's farewell (api.ts `farewell`) reaches it as core's endpoint
+// The page's farewell (api.ts `sendLeave`) reaches it as core's endpoint
 // takes it: as the same calls.
 
 /** Every call of core's interview, each noted under its name. */
@@ -72,7 +72,7 @@ export const fakeInterview = (
   return { api: api as unknown as InterviewApi, asked, released };
 };
 
-/** A farewell the page sent (api.ts `farewell`): what it held, and whether it was kept alive. */
+/** A farewell the page sent (api.ts `sendLeave`): what it held, and whether it was kept alive. */
 export interface Farewell {
   leave: InterviewLeave;
   keepalive: boolean;

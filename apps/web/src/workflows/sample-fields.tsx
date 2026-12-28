@@ -17,8 +17,8 @@ import * as stylex from "@stylexjs/stylex";
 import { createContext, use } from "react";
 import type { ReactElement, ReactNode } from "react";
 
-import { ErrorText } from "../error-text.tsx";
-import { fieldLabel } from "../inbox/json-fields.tsx";
+import { fieldLabel } from "../components/json-fields.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { FieldParts } from "./field-parts.tsx";
 import { partsOf, withPart } from "./param-values.ts";
 import { PersonPicker } from "./person-field.tsx";

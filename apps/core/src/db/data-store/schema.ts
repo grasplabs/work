@@ -1,5 +1,5 @@
 /**
- * A business store's Durable Object SQLite (data-stores/data-store.ts): the
+ * A data store's Durable Object SQLite (data-stores/data-store.ts): the
  * host's own fixed layout, the same in every store, whatever the store's
  * schema. A store's logical tables are rows of `sdk_tables`, and its records
  * rows of `sdk_records`, each record's fields one JSON document: a field or a
@@ -217,8 +217,8 @@ export const recordRefs = sqliteTable(
       ],
     }),
     // The references to a record, with what a cascade reads of each, so
-    // the cascade's lookup (data-stores/host.ts, `#cascade`) reads the index
-    // alone.
+    // the cascade's lookup (data-stores/cascades.ts, `cascade`) reads the
+    // index alone.
     index("sdk_record_refs_target_cascade").on(
       table.toTableId,
       table.toRecordId,
@@ -479,7 +479,7 @@ export const fileRefs = sqliteTable(
 );
 
 /**
- * A cascade past one commit's bound (data-stores/host.ts, `#planCascadeJob`):
+ * A cascade past one commit's bound (data-stores/cascades.ts):
  * the records a commit's deletions reach by `onDelete: "cascade"`, planned in
  * that commit and deleted by the store's alarm in batches, leaves first.
  * Written in the commit that planned it, with its members; finished once
@@ -521,8 +521,8 @@ export const cascadeJobs = sqliteTable(
     createdAt: integer("created_at").notNull(),
     /**
      * When the job ended: with its last member, or set aside for good
-     * (its commit's actor in a format no longer read, data-stores/host.ts), its
-     * members left, still deleting.
+     * (its commit's actor in a format no longer read,
+     * data-stores/cascades.ts), its members left, still deleting.
      */
     finishedAt: integer("finished_at"),
     failedAt: integer("failed_at"),

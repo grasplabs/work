@@ -169,7 +169,7 @@ const finnOf = async (
       now.version = version;
     },
     erase: async () => {
-      await teammates.erase(key());
+      await teammates.delete(key());
     },
     eraseContact: async (address: string) => {
       await teammates.eraseContact({ ...key(), address });
@@ -3110,7 +3110,7 @@ describe("a chat with a teammate", slow, () => {
       expect(gone).toContain(byFile);
     });
     const left = [...gone];
-    await chats.remove(chatId);
+    await chats.delete(chatId);
     await vi.waitFor(() => {
       expect(gone).toContain(chatId);
     });

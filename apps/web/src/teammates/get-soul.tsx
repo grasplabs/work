@@ -15,7 +15,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { useCoreAction } from "../use-core-action.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { look } from "./look-styles.ts";
 import { tellDesks } from "./sync.ts";
 

@@ -561,7 +561,7 @@ describe("a draft preview's throwaway store", { timeout: 180_000 }, () => {
   it("is emptied for good when its App is removed", async () => {
     const { builder, app, storeId } = await withNote();
     await builder.api.apps.archive(app);
-    await builder.api.apps.remove(app);
+    await builder.api.apps.delete(app);
     await expect(storeEmptied(storeId)).resolves.toBeTruthy();
   });
 
@@ -1111,7 +1111,7 @@ describe(
       // The call moves the store to the new schema; the App goes meanwhile.
       const moving = titlesOf(builder, app).catch(() => null);
       await builder.api.apps.archive(app);
-      await builder.api.apps.remove(app);
+      await builder.api.apps.delete(app);
       await moving;
       await vi.waitFor(
         async () => {

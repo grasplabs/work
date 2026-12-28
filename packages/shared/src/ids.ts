@@ -32,7 +32,7 @@ export const memoryIdSchema = idSchema<"MemoryId">();
 export type MemoryId = z.infer<typeof memoryIdSchema>;
 
 /**
- * A business store: its logical tables and records, independent of any
+ * A data store: its logical tables and records, independent of any
  * App, workflow or run that uses it.
  */
 export const storeIdSchema = idSchema<"StoreId">();

@@ -23,8 +23,8 @@ export const agentErrors = defineErrorFamily({
   // A new message while a change of a run that ended waits: its card first.
   "agent.change_waiting":
     "A change is waiting for your OK. Decide on it first, then send your message again.",
-  "agent.unknown": "This agent no longer exists.",
-  "agent.document_unknown":
+  "agent.not_found": "This agent no longer exists.",
+  "agent.document_not_found":
     "This document is no longer there. Reload the page.",
   "agent.busy":
     "Grasp is still answering in this chat. Wait for it to finish, or stop it.",

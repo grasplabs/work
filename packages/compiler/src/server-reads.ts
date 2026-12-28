@@ -120,8 +120,8 @@ export const indexReadsOf = (
  * pages call them (`deals.list` for `server/deals.ts`'s `list`), as the
  * host reads them for the App's references (the runtime's
  * `declaredFunctionsIn`); none of a file that doesn't parse. What a
- * commit gives a stable ID a workflow calls it by (core's apps/apps.ts); a
- * seal keeps only those the code registers.
+ * commit gives a stable ID a workflow calls it by (core's
+ * apps/versions/commit.ts); a seal keeps only those the code registers.
  */
 export const exportedFunctionsOf = (
   path: string,

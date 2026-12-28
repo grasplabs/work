@@ -1,7 +1,7 @@
 import {
   heldNothing,
   homeSkillMetaOf,
-  meets,
+  meetsSkillNeeds,
   needsAnything,
   skillNeedsOf,
 } from "@grasp-os/brain/skill-needs";
@@ -355,7 +355,7 @@ const usableSkills = async (
   const holds = listed.some(({ needs }) => needsAnything(needs))
     ? await held()
     : heldNothing;
-  const usable = listed.filter(({ needs }) => meets(holds, needs));
+  const usable = listed.filter(({ needs }) => meetsSkillNeeds(holds, needs));
   return highestByName(usable);
 };
 
@@ -496,7 +496,10 @@ const readUsableSkill = async (
     throw skillErrors.create("skills.not_found");
   }
   const needs = skillNeedsOf(read.text);
-  if (needs === null || (needsAnything(needs) && !meets(await held(), needs))) {
+  if (
+    needs === null ||
+    (needsAnything(needs) && !meetsSkillNeeds(await held(), needs))
+  ) {
     throw skillErrors.create("skills.not_found");
   }
   return read;

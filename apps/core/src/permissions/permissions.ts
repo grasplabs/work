@@ -42,6 +42,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { requireAppFunction } from "../apps/function-bindings.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -64,7 +65,7 @@ import { isUniqueViolation } from "../db/d1.ts";
 import { insertWhere, value } from "../db/insert-where.ts";
 import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
 import {
-  appHost,
+  appObject,
   callObject,
   chatSession,
   workspace,
@@ -392,7 +393,7 @@ const parseId = (id: unknown): PermissionId => {
  * Tells App `subject`'s pages that what it may start changed, after a
  * grant or revoke of one of its permissions, so their live workflow
  * queries read again (apps/pages/workflows.ts). Best effort: the change
- * stands if the App's host can't be reached.
+ * stands if the App's object can't be reached.
  */
 const tellPolicyChanged = async (
   env: Env,
@@ -402,7 +403,7 @@ const tellPolicyChanged = async (
     return;
   }
   try {
-    await appHost(env, subject.appId).workflowPolicyChanged();
+    await appObject(env, subject.appId).workflowPolicyChanged();
   } catch (error) {
     log.error("app.workflow_policy_tell_failed", {
       appId: subject.appId,
@@ -926,9 +927,6 @@ export const requestPermission = async (
   }
   await requireApps(env, subject, object);
   if (object.type === "app" && object.function !== undefined) {
-    // Imported here, not at the top: the App registry reaches back into
-    // this module.
-    const { requireAppFunction } = await import("../apps/function-bindings.ts");
     await requireAppFunction(env, object.appId, object.function);
   }
   const row: Row = {
@@ -1234,9 +1232,6 @@ const requireServedFunction = async (env: Env, row: Row): Promise<void> => {
   if (object.type !== "app" || object.function === undefined) {
     return;
   }
-  // Imported here, not at the top: the App registry reaches back into
-  // this module.
-  const { requireAppFunction } = await import("../apps/function-bindings.ts");
   await requireAppFunction(env, object.appId, object.function);
 };
 

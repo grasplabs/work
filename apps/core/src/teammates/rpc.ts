@@ -318,8 +318,8 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       input,
       async (by, { setup }) => {
         await requireCreator(this.#env, by.userId);
-        const { trialMailsOf } = await import("./trial.ts");
-        const mails = await trialMailsOf(this.#env, by, setup);
+        const { readTrialMails } = await import("./trial.ts");
+        const mails = await readTrialMails(this.#env, by, setup);
         await requireCreator(this.#env, by.userId);
         return mails;
       }
@@ -393,9 +393,9 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       async (teammate, by, key) => await teammate.update(by, key)
     );
   }
-  async erase(input: Input<"erase">): ReturnType<TeammatesApi["erase"]> {
+  async delete(input: Input<"delete">): ReturnType<TeammatesApi["delete"]> {
     return await this.#ask(
-      teammateInputs.erase,
+      teammateInputs.delete,
       input,
       async (teammate, by, key) => await teammate.erase(by, key)
     );

@@ -66,7 +66,8 @@ import { isPaused } from "./pause.ts";
 import { triggeredAccountClaimed } from "./quotas.ts";
 import type { LineagePlace } from "./quotas.ts";
 import { frozenBindingsOf } from "./resource-authority.ts";
-import { runAdmitted, startResourceRun } from "./resource-runs.ts";
+import { runAdmitted } from "./resource-run-rows.ts";
+import { startResourceRun } from "./resource-run-starts.ts";
 import { requireWorkflowRole } from "./resources.ts";
 import { workflowRoleSql } from "./roles.ts";
 import { tellQueryFollowers } from "./run-changes.ts";
@@ -310,7 +311,7 @@ export interface StartAuthorization {
   actor: AuditActor;
   /**
    * For a run an event's trigger starts, where it sits in that event's
-   * run's lineage, pinned with its row (resource-runs.ts,
+   * run's lineage, pinned with its row (resource-run-rows.ts,
    * `RunAdmission.lineage`).
    */
   lineage?: { rootRunId: string; depth: number };
@@ -478,7 +479,7 @@ const appGrantHoldsSql = (
 ): SQL => sql`(${appRoleSql(env, person, app)}
   AND EXISTS (SELECT 1 FROM app_versions AS code
     WHERE code.app_id = ${app} AND code.version = ${appVersion})
-  AND NOT EXISTS (SELECT 1 FROM sdk_release_manifests AS sealed
+  AND NOT EXISTS (SELECT 1 FROM release_manifests AS sealed
     WHERE sealed.app_id = ${app} AND sealed.version = ${appVersion}
       AND ${releaseRevocationSql(sql.raw("sealed"))} IS NOT NULL)
   AND ${grantSql(
@@ -526,7 +527,7 @@ export const appSendHoldsSql = (
  * isn't live is `workflow.resource_unavailable`; a version it never
  * published `workflow.version_not_found`.
  */
-export const liveVersionOf = async (
+export const readLiveWorkflow = async (
   env: Env,
   id: string,
   /** The version; without one, the one live now. */
@@ -595,8 +596,8 @@ export const liveVersionOf = async (
  * again under its key: its manifest's hash, its input descriptor and the
  * workflow's policy generation, whatever format its build is of and
  * whether the workflow was deleted since. Only a new start needs its build
- * readable and its workflow live (`liveVersionOf`). `workflow.version_not_found`
- * if it never published it.
+ * readable and its workflow live (`readLiveWorkflow`).
+ * `workflow.version_not_found` if it never published it.
  */
 const startedVersion = async (
   env: Env,
@@ -992,9 +993,9 @@ const deniedAt = async (
   decided: { generation: number; configRevision: number }
 ): Promise<Error> => {
   const refused = denied();
-  let now: Awaited<ReturnType<typeof liveVersionOf>> | undefined;
+  let now: Awaited<ReturnType<typeof readLiveWorkflow>> | undefined;
   try {
-    now = await liveVersionOf(env, id, version);
+    now = await readLiveWorkflow(env, id, version);
   } catch (error) {
     // Gone or never published: no fresh decision would start it. Anything
     // else (D1 failing for a moment) isn't a decision, and is retried.
@@ -1332,7 +1333,7 @@ export const decideWorkflowStart = async (
         async () =>
           await (existing.workflowResourceId === id
             ? startedVersion(env, id, existing.workflowResourceVersion)
-            : liveVersionOf(env, id))
+            : readLiveWorkflow(env, id))
       )
     );
     try {
@@ -1348,7 +1349,7 @@ export const decideWorkflowStart = async (
   // admitted before, retried under its key, answers what it admitted,
   // whatever was revoked since (its run, if it hasn't ended, stops at its
   // next call).
-  const found = await readFor(async () => await liveVersionOf(env, id));
+  const found = await readFor(async () => await readLiveWorkflow(env, id));
   const {
     version,
     generation,
@@ -1652,7 +1653,7 @@ export const admitWorkflowStart = async (
       // Its workflow's account in the lineage a trigger started it in.
       ...account.claim,
       // Its run, pinned to the version's build, with the receipt or not at
-      // all (resource-runs.ts): the engine is sent it once this commits.
+      // all (resource-run-rows.ts): the engine is sent it once this commits.
       runAdmitted(db, {
         receipt: id,
         workflowId: authorization.workflowId,
@@ -1757,6 +1758,6 @@ export const startWorkflow = async (
     }
   }
   // Its run, sent to the engine while it is still starting: a start sent
-  // again finishes one core stopped in the middle of (resource-runs.ts).
+  // again finishes one core stopped in the middle of (resource-run-starts.ts).
   return { ...start, runId: await startResourceRun(env, start.id) };
 };

@@ -5,7 +5,7 @@ import type { SQLWrapper } from "drizzle-orm";
 import { brainSyncItems } from "../../db/core/schema.ts";
 import { inList } from "../../db/d1.ts";
 import { changeSourceReaders } from "../index.ts";
-import { add, textOf } from "./adding.ts";
+import { add, readItemText } from "./adding.ts";
 import {
   changeOf,
   changedOf,
@@ -275,7 +275,7 @@ const applyAdds = async (
     const row = rows.get(item.id);
     const plan = planOf(source, applying.routes, item);
     // oxlint-disable-next-line no-await-in-loop -- in order, within the budget
-    const text = await textOf(applying, plan, item);
+    const text = await readItemText(applying, plan, item);
     if (text === undefined) {
       if (row?.store === null || row === undefined) {
         // Counted by the read that commits the page, which meets every

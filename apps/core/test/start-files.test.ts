@@ -23,7 +23,8 @@ import {
   requestPermission,
 } from "../src/permissions/permissions.ts";
 import { requireResourceRole } from "../src/permissions/resources.ts";
-import { resultOf, runOf } from "../src/workflows/resource-runs.ts";
+import { runOf } from "../src/workflows/resource-run-rows.ts";
+import { resultOf } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepRunFiles } from "../src/workflows/run-files.ts";
 import { copyIntoRun, handFiles } from "../src/workflows/start-files.ts";
@@ -361,7 +362,7 @@ const dispatched = async (
   return await runInDurableObject(
     env.DATA_STORES.getByName(storeId),
     async (_instance, state) => {
-      await new StoreHost(state, env).drainOutbox(
+      await new StoreHost(state, env).outbox.drain(
         storeOutboxConsumers(runEnv),
         { now }
       );

@@ -565,8 +565,8 @@ describe("writing and sharing skills", setUpTime, () => {
     await author.api.skills.share(name, saved.version, { team });
     const head = await logHead();
 
-    await author.api.skills.remove(name);
-    await author.api.skills.remove(name);
+    await author.api.skills.delete(name);
+    await author.api.skills.delete(name);
     const page = await overviewOf(author.api);
     const { events } = await eventsAfterWithHead(head);
 
@@ -875,7 +875,7 @@ describe("writing and sharing skills", setUpTime, () => {
     );
     await chat.ask("Read my instructions.");
     const before = JSON.stringify(chat.provider.requests.at(-1)?.body);
-    await author.api.skills.remove(name);
+    await author.api.skills.delete(name);
     await chat.ask("And now?");
     const after = JSON.stringify(chat.provider.requests.at(-1)?.body);
     expect({
@@ -1409,7 +1409,7 @@ describe("sharing a skill with a team", setUpTime, () => {
     const share = await author.api.skills.share(name, saved.version, { team });
     await admin.api.skills.approve(share.id);
     // Their own copy goes, so what is listed is the team's.
-    await author.api.skills.remove(name);
+    await author.api.skills.delete(name);
     /** The chat's code: the skills of this name the `skills` API selects for quoting a tender. */
     const selectsThis = codeStep(
       `const { skills } = await tools.skillsSelect({ task: "quote a tender" }); return skills.filter(({ name }) => name === ${JSON.stringify(name)}).map(({ scope, name }) => scope + ":" + name).join(",") || "none";`

@@ -152,7 +152,7 @@ const fakeApps = ({
       await Promise.resolve();
       return app;
     },
-    remove: async (id: string): Promise<void> => {
+    delete: async (id: string): Promise<void> => {
       await Promise.resolve();
       asked.push(["remove", id]);
       removed = true;

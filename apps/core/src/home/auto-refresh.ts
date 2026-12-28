@@ -4,7 +4,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, exists, gt, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { standing } from "../auth/membership-sql.ts";
+import { mayActNow } from "../auth/membership-sql.ts";
 import { memberOf } from "../connections/person.ts";
 import { accounts, homeBriefDue } from "../db/core/schema.ts";
 import { daysAround } from "../organization/company-day.ts";
@@ -110,7 +110,7 @@ export const autoRefreshHomeBrief = async (
     if (modelId === undefined) {
       return { status: "ineligible" };
     }
-    if (!(await standing(env, personId))) {
+    if (!(await mayActNow(env, personId))) {
       return { status: "ineligible" };
     }
     const resolved = await memberOf(env, personId);

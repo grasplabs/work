@@ -288,7 +288,7 @@ describe("a person's conversation in Teams", slow, () => {
     );
     const [before] = await threadsOf(person.userId);
 
-    await person.api.channelAccounts.forgetConversations();
+    await person.api.channelAccounts.deleteConversations();
     await post(messageFrom(person.teams, { text: "What is my codeword?" }));
 
     const [after] = await threadsOf(person.userId);

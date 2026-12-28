@@ -18,10 +18,10 @@ import {
 import type { AudienceRow } from "../connections/audiences.ts";
 import {
   directoryGroupsRead,
-  heldPrincipalsOf,
+  claimHeldPrincipals,
   personalAccountsRead,
   plainPrincipalOf,
-  readerPrincipalsOf,
+  ensureReaderPrincipals,
   signInAccountsRead,
 } from "./source-readers.ts";
 import { checked, idSchema, teamGroup, teamPrefix } from "./validation.ts";
@@ -137,7 +137,7 @@ const placeGroupOf = async (
 /**
  * The Brain's access for `readers`: for a list copied from where a source
  * lives (`readers`), its groups as `principals` names them
- * (source-readers.ts `readerPrincipalsOf`, `accessFor`).
+ * (source-readers.ts `ensureReaderPrincipals`, `accessFor`).
  */
 export const accessOf = (
   readers: SourceReaders,
@@ -189,7 +189,10 @@ export const accessFor = async (
   readers: SourceReaders
 ): Promise<Access> => {
   if (readers.kind === "readers") {
-    return accessOf(readers, await readerPrincipalsOf(env, readers.readers));
+    return accessOf(
+      readers,
+      await ensureReaderPrincipals(env, readers.readers)
+    );
   }
   if (readers.kind === "place") {
     return {
@@ -252,13 +255,13 @@ const withPlaces = async (
  * keeps them now. Refused once they have no current membership.
  *
  * For a `reader` who is the person, also the groups of the accounts they
- * proved are theirs (`heldPrincipalsOf`, source-readers.ts): those they
+ * proved are theirs (`claimHeldPrincipals`, source-readers.ts): those they
  * sign in with, read in the same batch, and the suite accounts they
  * connected as their own, as connect has them now. Never for code acting
  * for them: an account is the person, and such code reads no more of what
  * an item's own list gives them than their own store.
  */
-export const memberGroupsOf = async (
+export const readMemberGroups = async (
   env: ReaderEnv,
   personId: string,
   reader: Reach | "sdk"
@@ -310,7 +313,7 @@ export const memberGroupsOf = async (
   const connected = proofs.filter((account) => ids.has(account.connectionId));
   const held =
     reader === "person"
-      ? await heldPrincipalsOf(env, member.userId, {
+      ? await claimHeldPrincipals(env, member.userId, {
           signIns,
           connected,
           directory,
@@ -370,7 +373,7 @@ const withConnections = (
  * A person's groups as their reader holds them: their own (`own`: teams,
  * the company, connections, the accounts they proved and their tenants),
  * each once, then the groups of theirs at a provider that sources name
- * (`sourceGroups`, sorted: source-readers.ts `heldPrincipalsOf`), as many
+ * (`sourceGroups`, sorted: source-readers.ts `claimHeldPrincipals`), as many
  * as there is room for beside them (`readerGroupsMax`). Past it, only the
  * last of those provider groups are left out: what is shared with them
  * alone isn't read, and everything else is, so a person in more groups
@@ -432,7 +435,7 @@ const personReaderFor = ({
   audiences,
   accountGroups,
   sourceGroups,
-}: Awaited<ReturnType<typeof memberGroupsOf>>): PersonReader => ({
+}: Awaited<ReturnType<typeof readMemberGroups>>): PersonReader => ({
   person,
   groups: readerGroupsOf(groups, audiences, accountGroups, sourceGroups),
 });
@@ -447,7 +450,7 @@ export const personReaderOf = async (
   env: ReaderEnv,
   personId: string
 ): Promise<PersonReader> =>
-  personReaderFor(await memberGroupsOf(env, personId, "person"));
+  personReaderFor(await readMemberGroups(env, personId, "person"));
 
 /**
  * The member `personId` as the Brain's reader, as far as `reach` goes
@@ -455,7 +458,7 @@ export const personReaderOf = async (
  * Refused once they have no current membership, whatever the reach.
  */
 export const readerFor = (
-  member: Awaited<ReturnType<typeof memberGroupsOf>>,
+  member: Awaited<ReturnType<typeof readMemberGroups>>,
   reach: Reach,
   teams: readonly string[] = []
 ): Reader => {
@@ -499,7 +502,7 @@ export const readerOf = async (
   sources: "all" | "sdk" = "all"
 ): Promise<Reader> =>
   readerFor(
-    await memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach),
+    await readMemberGroups(env, personId, sources === "sdk" ? "sdk" : reach),
     reach,
     teams
   );

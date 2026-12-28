@@ -8,9 +8,9 @@ import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { changeFailureText } from "../core-dropped-error.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import { useCore } from "../core/use-core.ts";
 import { formatBytes } from "../format.ts";
-import { useCore } from "../use-core.ts";
 
 /** The logo's limits, in words, for the well's tooltip. */
 const useLogoHint = (): string => {

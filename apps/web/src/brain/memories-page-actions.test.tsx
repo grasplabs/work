@@ -8,7 +8,7 @@ import type {
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import type { Held } from "./memories-page-harness.tsx";
+import type { Held } from "./test-memories-page.tsx";
 import {
   backButton,
   buttons,
@@ -27,7 +27,7 @@ import {
   settle,
   sharedEntity,
   showPage,
-} from "./memories-page-harness.tsx";
+} from "./test-memories-page.tsx";
 
 // What the Memories page does with what its actions answer, against core's
 // `brainMemories` faked, answers held back where order matters: a

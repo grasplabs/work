@@ -222,7 +222,7 @@ describe("a chat's tool lines", () => {
       { timeout: 10_000 }
     );
     restarted.subscription[Symbol.dispose]();
-    await ann.chats.remove(chat.id);
+    await ann.chats.delete(chat.id);
 
     expect({
       methods: streamed.map(({ method, callId }) => [method, callId]),

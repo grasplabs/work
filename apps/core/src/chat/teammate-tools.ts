@@ -33,7 +33,7 @@ import { z } from "zod";
 
 import type { Member } from "../auth/identity.ts";
 import { recordBrainReads } from "../brain/search.ts";
-import { homeReachOf } from "../home/calls.ts";
+import { readHomeReach } from "../home/calls.ts";
 import { chatSession, teammateObject } from "../platform/durable-objects.ts";
 import { requireTeammate, reviewsTeammate } from "../teammates/access.ts";
 import { messageOf } from "../teammates/delivery.ts";
@@ -460,7 +460,7 @@ const addressesOf = async (env: Env, person: Member): Promise<string[]> => {
     return [];
   }
   try {
-    const { own } = await homeReachOf(env, { ...person, ...known });
+    const { own } = await readHomeReach(env, { ...person, ...known });
     return [...own];
   } catch (error) {
     // Which mailboxes they have can't be told now: the one they sign in with is known.

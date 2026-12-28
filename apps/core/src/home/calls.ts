@@ -8,7 +8,7 @@ import {
 } from "@grasp-os/shared/connect";
 import type { ConnectionOwner } from "@grasp-os/shared/connections";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { replyRecipientsMax } from "@grasp-os/shared/home-preferences";
+import { maxReplyRecipients } from "@grasp-os/shared/home-preferences";
 import type { HomeRecipients } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { ConnectionId } from "@grasp-os/shared/ids";
@@ -208,7 +208,7 @@ const toolsOf = (owner: ConnectionOwner) =>
  * read them already), each with the tools the gate lets it call
  * (connections/tool-classes.ts). A listing only: every call is checked again.
  */
-export const homeReachOf = async (
+export const readHomeReach = async (
   env: Env,
   person: Omit<Identity, "expiresAt">,
   connections?: HomeConnections
@@ -695,7 +695,7 @@ export const recipientsOf = (
         : [latest.from].filter((one) => one !== null)
     ),
   ];
-  if (senders.length === 0 || senders.length > replyRecipientsMax) {
+  if (senders.length === 0 || senders.length > maxReplyRecipients) {
     return null;
   }
   const plain = { to: senders, cc: [], bcc: [] };
@@ -709,8 +709,8 @@ export const recipientsOf = (
   const others = rest(latest.to, senders);
   const copied = rest(latest.cc, [...senders, ...others]);
   if (
-    senders.length + others.length > replyRecipientsMax ||
-    copied.length > replyRecipientsMax
+    senders.length + others.length > maxReplyRecipients ||
+    copied.length > maxReplyRecipients
   ) {
     return plain;
   }
@@ -851,7 +851,7 @@ export const busySpans = (
  * can't be read whole, so no time is ever taken for free because a read
  * failed.
  */
-export const busyPagesOf = async (
+export const readBusyTimes = async (
   provider: HomeSuite["provider"],
   { from, until }: { from: Date; until: Date },
   timeZone: string,
@@ -891,7 +891,7 @@ export const busyPagesOf = async (
   throw connectErrors.create("connect.answer_too_large");
 };
 
-/** When the own calendars of `suites` are taken in `window` (`busyPagesOf`). */
+/** When the own calendars of `suites` are taken in `window` (`readBusyTimes`). */
 export const busyTimesOf = async (
   env: Env,
   personId: string,
@@ -902,7 +902,7 @@ export const busyTimesOf = async (
   const read = await Promise.all(
     suites.map(
       async ({ provider, connectionId }) =>
-        await busyPagesOf(provider, window, timeZone, async (action, input) =>
+        await readBusyTimes(provider, window, timeZone, async (action, input) =>
           busyOn(
             provider,
             await homeCall(env, {

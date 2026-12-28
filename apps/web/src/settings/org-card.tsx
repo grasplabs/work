@@ -22,12 +22,12 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
 import { formatList } from "../format.ts";
 import { useSkeletonReveal } from "../frame/delayed-skeleton.ts";
 import { organizationRenamed } from "../frame/organization-name.tsx";
 import { initials } from "../frame/person-menu.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import { IdentityCard } from "./identity-card.tsx";
 import type { IdentityCardFact } from "./identity-card.tsx";
 import { useOrganizationLogo } from "./organization-logo.ts";

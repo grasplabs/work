@@ -246,8 +246,8 @@ export const Part = ({
                       line.name
                     ) : (
                       <Link
-                        params={{ integration: line.leads }}
-                        to="/connectors/$integration"
+                        params={{ connector: line.leads }}
+                        to="/connectors/$connector"
                         {...stylex.props(styles.link, focusRingText)}
                       >
                         {line.name}

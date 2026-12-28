@@ -16,7 +16,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { ConnectorForm, useConnectorForm } from "./connector-form.tsx";
 import type { TypedConnector } from "./connector-form.tsx";
-import { integrationKey } from "./integrations.ts";
+import { connectorKey } from "./connectors.ts";
 
 // Adding a connector by its MCP server's URL (GRA-1375), for an admin: they
 // enter the server's address, core asks the server how it signs in and what
@@ -107,8 +107,8 @@ export const AddConnector = ({
   const openConnector = (connectorId: string): void => {
     onOpenChange(false);
     void navigate({
-      to: "/connectors/$integration",
-      params: { integration: integrationKey("connector", connectorId) },
+      to: "/connectors/$connector",
+      params: { connector: connectorKey("connector", connectorId) },
     });
   };
   return (

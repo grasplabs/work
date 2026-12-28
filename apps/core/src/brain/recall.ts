@@ -13,7 +13,7 @@ import { log } from "@grasp-os/shared/log";
 
 import { questionVectorOf } from "../models/embedder.ts";
 import { memoryPin, withheldSources } from "./access.ts";
-import { memberGroupsOf, readerFor } from "./readers.ts";
+import { readMemberGroups, readerFor } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
 import { questionSchema, saidOf } from "./recall-contract.ts";
 import type {
@@ -115,7 +115,7 @@ const recallRequestAs = async (
   const question = checked(questionSchema, asked);
   const reach = reachOf(recall);
   const [member, meaning] = await Promise.all([
-    memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach),
+    readMemberGroups(env, personId, sources === "sdk" ? "sdk" : reach),
     asOf === undefined ? (recall.meaning ?? meaningOf(env, question)) : {},
   ]);
   const reader = readerFor(member, reach, teams);
@@ -190,7 +190,7 @@ const turnScope = async (
   personal: boolean
 ) => {
   const reach = personal ? "person" : "company";
-  const current = await memberGroupsOf(env, personId, reach);
+  const current = await readMemberGroups(env, personId, reach);
   return {
     reader: readerFor(current, reach),
     company: personal ? readerFor(current, "company") : undefined,

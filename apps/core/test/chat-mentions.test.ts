@@ -238,8 +238,8 @@ describe("a question's mentions", () => {
     await shared(both, "company");
     await shared(both, { team });
     await shared(teams, { team });
-    await builder.api.skills.remove(both);
-    await builder.api.skills.remove(teams);
+    await builder.api.skills.delete(both);
+    await builder.api.skills.delete(teams);
     const app = await builder.api.apps.create({ name: `Depots ${unique()}` });
     const [aboutApp, makesWorkflow, ordinary] = await Promise.all([
       startedChat(builder, "Depots"),

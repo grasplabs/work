@@ -25,12 +25,12 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { Route as SetupRoute } from "../routes/setup.tsx";
-import { tabOn } from "../test-core.ts";
+import { tabOn } from "../testing/test-core.ts";
 import { setVoiceOn } from "../voice/voice.ts";
 import { firstChoice } from "./send-plan.ts";
-import { aiDraft, orgConfirmed, orgDraft, planDraft } from "./visit.ts";
+import { aiDraft, orgConfirmed, orgDraft, planDraft } from "./setup-drafts.ts";
 
 // The setup's way straight to its end, once every screen is finished
 // (routes/setup.tsx), on the page itself over a fake core: a change made
@@ -324,7 +324,7 @@ const opened = async (
 /**
  * Leaves nothing of a test for the next, before it and after it alike: its
  * page, what the setup keeps in this browser (how far they went), and every
- * draft of the visit (visit.ts), each made against what no core has.
+ * draft of the visit (setup-drafts.ts), each made against what no core has.
  */
 const forgetAll = (): void => {
   act(() => {

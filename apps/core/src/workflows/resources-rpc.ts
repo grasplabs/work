@@ -65,12 +65,12 @@ import { WorkflowMembersRpc } from "./members.ts";
 import { workflowActivity, workflowFiles } from "./own.ts";
 import { setWorkflowParams, workflowParams } from "./params.ts";
 import { pauseWorkflow, resumeWorkflow } from "./pause.ts";
+import { terminateResourceRun } from "./resource-run-stops.ts";
 import { resourceRunTrace } from "./resource-run-trace.ts";
 import {
   listResourceRuns,
   readableRun,
   resourceRunFor,
-  terminateResourceRun,
 } from "./resource-runs.ts";
 import {
   createWorkflowResource,

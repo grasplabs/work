@@ -11,7 +11,7 @@ import {
 import {
   SandboxUnavailableError,
   storedOnHost,
-} from "../src/sandbox/sandboxed.ts";
+} from "../src/sandbox/host-client.ts";
 import { sandboxStopping } from "./sandbox-stopping.ts";
 import { unique } from "./sign-in.ts";
 

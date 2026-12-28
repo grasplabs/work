@@ -31,7 +31,7 @@ import {
 } from "@grasp-os/shared/admin-summary";
 import type { AdminSummary } from "@grasp-os/shared/admin-summary";
 import { failureCode } from "@grasp-os/shared/deployer/failure-code";
-import { within } from "@grasp-os/shared/deployer/live-reads";
+import { answerWithin } from "@grasp-os/shared/deployer/live-reads";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { log } from "@grasp-os/shared/log";
 import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
@@ -199,7 +199,7 @@ const askedSummary = async (
   row: GridRow,
   timeoutMs: number
 ): Promise<AdminSummary | "older" | null> =>
-  await within(
+  await answerWithin(
     timeoutMs,
     async (signal) => {
       const call = coreOf === null ? null : await coreOf(row.id);

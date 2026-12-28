@@ -43,28 +43,28 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import { IntegrationRow } from "../connections/integration-row.tsx";
-import { integrationsOf } from "../connections/integrations.ts";
-import type { Integration } from "../connections/integrations.ts";
-import { timeoutMs, withTimeout } from "../core.ts";
-import type { Session } from "../core.ts";
+import { ConnectorListItem } from "../connections/connector-list-item.tsx";
+import { connectorsOf } from "../connections/connectors.ts";
+import type { Connector } from "../connections/connectors.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import { timeoutMs, withTimeout } from "../core/core.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { decidesRequests } from "../decisions/decides-requests.ts";
 import { readPeople } from "../directory.ts";
 import { DraftHistory } from "../drafts/draft-history.tsx";
 import { Sharing } from "../drafts/sharing.tsx";
 import { StatusBadge } from "../drafts/status-badge.tsx";
 import { formatDateTime, formatList } from "../format.ts";
 import { SavedField } from "../frame/saved-field.tsx";
-import { decidesRequests } from "../inbox/waiting.ts";
 import { InstructionFileEditor } from "../settings/instruction-file.tsx";
 import { RowAlert, SettingRow, SettingsGroup } from "../settings/section.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { AppAccessRequests } from "./app-access-requests.tsx";
 import { readAccessNames, readAppAccess } from "./app-access.ts";
 import type { AccessNames, AppAccess } from "./app-access.ts";
+import { AppConnectors } from "./app-connectors.tsx";
 import { AppDataConfirmation } from "./app-data-confirmation.tsx";
 import { ExportDefinition } from "./app-export.tsx";
-import { AppIntegrations } from "./app-integrations.tsx";
 import { AppLinkDialog, linkAddress } from "./app-own-link.tsx";
 import { AppOwner } from "./app-owner.tsx";
 import { Read, RefreshFailed } from "./app-read.tsx";
@@ -99,7 +99,7 @@ import { useAppRead } from "./use-app-read.ts";
 // How wide the open section grows in its pane: Damsko has no token for a
 // settings page's measure.
 const SETTINGS_MEASURE = "48rem";
-const INTEGRATION_MIN = "20rem";
+const CONNECTOR_MIN = "20rem";
 
 const styles = stylex.create({
   // The container the list of sections asks whether it has room beside
@@ -163,9 +163,9 @@ const styles = stylex.create({
   sections: { display: "flex", flexDirection: "column", gap: space[8] },
   // Two columns once there is room for both: Damsko has no token for a
   // list item's measure.
-  integrations: {
+  connectors: {
     display: "grid",
-    gridTemplateColumns: `repeat(auto-fill, minmax(min(${INTEGRATION_MIN}, 100%), 1fr))`,
+    gridTemplateColumns: `repeat(auto-fill, minmax(min(${CONNECTOR_MIN}, 100%), 1fr))`,
     columnGap: space[10],
     margin: 0,
     padding: 0,
@@ -821,7 +821,7 @@ export const AppManagement = ({
 // --- Connections ---------------------------------------------------------
 
 /**
- * The integrations the App uses: those of the connections it asked to use
+ * The connectors the App uses: those of the connections it asked to use
  * or may use now (its permissions), each with only those connections, so
  * its state is the App's, not the viewer's. A connection the App holds
  * that the viewer can't see (someone else's personal one, or one since
@@ -830,7 +830,7 @@ export const AppManagement = ({
 const usedBy = (
   { permissions, connections }: AppAccess,
   { catalog }: AccessNames
-): Integration[] => {
+): Connector[] => {
   const used = new Set<string>(
     permissions.flatMap(({ object, status }) =>
       object.type === "connection" && status !== "revoked"
@@ -838,16 +838,16 @@ const usedBy = (
         : []
     )
   );
-  return integrationsOf(catalog ?? [], connections)
-    .map((integration) => ({
-      ...integration,
-      connections: integration.connections.filter(({ id }) => used.has(id)),
+  return connectorsOf(catalog ?? [], connections)
+    .map((connector) => ({
+      ...connector,
+      connections: connector.connections.filter(({ id }) => used.has(id)),
     }))
     .filter(({ connections: held }) => held.length > 0);
 };
 
 const readDeclared = async (session: Session, app: string) =>
-  await session.apps.integrations.list(app);
+  await session.apps.connectors.list(app);
 
 /** The App's declared resources and their approvals, and for an admin what waits. */
 const readResources =
@@ -905,12 +905,12 @@ const Connections = ({
         reads={[declared, access, resources, workflows, named]}
       />
       <Read notedAbove part="connections" read={withNames(declared)}>
-        {(integrations) => (
-          <AppIntegrations
+        {(connectors) => (
+          <AppConnectors
             app={app}
             builds={builds}
             catalog={names.catalog}
-            integrations={integrations}
+            connectors={connectors}
           />
         )}
       </Read>
@@ -925,19 +925,19 @@ const Connections = ({
           <CardContent>
             <Read notedAbove part="connections" read={withNames(access)}>
               {(held) => {
-                const integrations = usedBy(held, names);
-                return integrations.length === 0 ? (
+                const connectors = usedBy(held, names);
+                return connectors.length === 0 ? (
                   <Text size="sm" color="muted">
                     <Trans>This App doesn&apos;t use a connection yet.</Trans>
                   </Text>
                 ) : (
                   <div>
-                    <ul {...stylex.props(styles.integrations)}>
-                      {integrations.map((integration) => (
-                        <IntegrationRow
+                    <ul {...stylex.props(styles.connectors)}>
+                      {connectors.map((connector) => (
+                        <ConnectorListItem
                           identity={identity}
-                          integration={integration}
-                          key={integration.key}
+                          connector={connector}
+                          key={connector.key}
                         />
                       ))}
                     </ul>

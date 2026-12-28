@@ -38,7 +38,7 @@ import type { Took } from "./usage.ts";
 // - `candidatesOf` keeps the facts cited that exist and are of the
 //   claim's kind, and a claim only when it cites one;
 // - `supported` then asks the same model at low effort, in one call for all the
-//   claims (`backingOf`), which of the facts each cites say it, each
+//   claims (`findBackingLines`), which of the facts each cites say it, each
 //   claim shown beside its own cited facts alone, and keeps a claim only
 //   when a fact does; a claim rests on the people whose facts do (at most
 //   `checkedEnough`, those with the newest such fact first: `newestFirst`),
@@ -102,7 +102,7 @@ const descriptiveKinds: ReadonlySet<StatementKind> = new Set([
  */
 export const checkedEnough = minTeamShown;
 
-/** A team claim's source in the new Brain, by the onboarding's id for it (`claim:<id>`). */
+/** A team claim's source in the Brain, by the onboarding's id for it (`claim:<id>`). */
 export const claimSource = (id: string): { producer: "claim"; id: string } => ({
   producer: "claim",
   id,
@@ -538,7 +538,7 @@ const ask = async <Output>(
  * tried again. Used for a team's claims, the parts of a drawing
  * (drawing-support.ts), and anything else checked against what people said.
  */
-export const backingOf = async (
+export const findBackingLines = async (
   checks: Checks,
   about: string,
   items: readonly CheckItem[],
@@ -636,7 +636,7 @@ export const backingOf = async (
  * so no line can steer the verdict on what was made from it. One call for
  * all of them, split only where they don't fit the model's window. True
  * per item whose answer is yes; an item the answer doesn't
- * name, or names with a no, is false: withheld. Throws as `backingOf`
+ * name, or names with a no, is false: withheld. Throws as `findBackingLines`
  * does. A team's descriptions ask whether each says only how the work
  * runs (`howItRunsOf`); the company's opinions whether each points at
  * nobody (company-opinions.ts).
@@ -752,7 +752,7 @@ export const verifySupport = async (
       checks.count(took);
     },
   };
-  const backing = await backingOf(batch, about, items, lines, drawn);
+  const backing = await findBackingLines(batch, about, items, lines, drawn);
   // Numbers have no kind and need only backing. Judge the remaining
   // backed descriptions on their own words, with no evidence in the call.
   const judged = items.filter(
@@ -778,7 +778,7 @@ export const claimsAbout = "the team's claims of how it works";
 
 /**
  * The claims as the brain may take them: each resting on the people whose
- * cited facts say it (`backingOf`), at most `checkedEnough` of them, and
+ * cited facts say it (`findBackingLines`), at most `checkedEnough` of them, and
  * only when it says nothing but how the work runs (`howItRunsOf`): two
  * calls for all of a team's claims, whatever the number of its people.
  */

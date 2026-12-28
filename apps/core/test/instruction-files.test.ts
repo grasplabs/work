@@ -365,7 +365,7 @@ describe("instruction files", setUpTime, () => {
       channel: [],
       forSomeoneElse: [],
       shared: [],
-      adminReads: "agent.unknown",
+      adminReads: "agent.not_found",
       ownerReads: { version: 1, text: markers.theirs },
     });
   });
@@ -1256,7 +1256,10 @@ describe("instruction files, edited from a page", setUpTime, () => {
     expect({
       save: await saved(admin.api, nobody, "Planted"),
       read: await read(admin.api, nobody),
-    }).toStrictEqual({ save: "agent.invalid_request", read: "agent.unknown" });
+    }).toStrictEqual({
+      save: "agent.invalid_request",
+      read: "agent.not_found",
+    });
   });
 
   it("saves only from a version the client names: refused without one, refused from a stale one, and a first save from none", async () => {

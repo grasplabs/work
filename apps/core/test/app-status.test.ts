@@ -4,10 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { addMember } from "../src/apps/members.ts";
 import { setArchived } from "../src/apps/status.ts";
 import { deleteStore } from "../src/data-stores/data-stores.ts";
-import {
-  repairResourceStarts,
-  stopRunsStartedBy,
-} from "../src/workflows/resource-runs.ts";
+import { repairResourceStarts } from "../src/workflows/resource-run-starts.ts";
+import { stopRunsStartedBy } from "../src/workflows/resource-run-stops.ts";
 import { publishApp, withFiles, writeApp } from "./app-definitions.ts";
 import { commitApp, publishDefined, racingDb, settlingStop } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";

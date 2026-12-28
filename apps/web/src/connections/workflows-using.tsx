@@ -22,10 +22,10 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Await, Link } from "@tanstack/react-router";
 
+import type { Loaded } from "../core/load-from-core.tsx";
 import { formatNumber } from "../format.ts";
-import type { Loaded } from "../load-from-core.tsx";
-import type { Integration } from "./integrations.ts";
-import { workflowsOf } from "./integrations.ts";
+import type { Connector } from "./connectors.ts";
+import { workflowsOf } from "./connectors.ts";
 
 // Which workflows use an app, as the prototype shows them: "Used by N
 // workflows" on its row (`components/integration-row.tsx`), opening the
@@ -35,12 +35,12 @@ import { workflowsOf } from "./integrations.ts";
 /** Which workflows use each connection, as the page reads it. */
 export type ConnectionUses = Promise<Loaded<ConnectionWorkflows[]>>;
 
-/** The workflows that use `integration`, of what was read: none if nothing was. */
+/** The workflows that use `connector`, of what was read: none if nothing was. */
 const usingOf = (
-  integration: Integration,
+  connector: Connector,
   loaded: Loaded<ConnectionWorkflows[]>
 ): ConnectionWorkflow[] =>
-  workflowsOf(integration, loaded.state === "ready" ? loaded.data : []);
+  workflowsOf(connector, loaded.state === "ready" ? loaded.data : []);
 
 /** A workflow as a row that opens its page. */
 const WorkflowItem = ({ workflow }: { workflow: ConnectionWorkflow }) => (
@@ -97,13 +97,13 @@ const UsedByCount = ({
 
 /** `UsedByCount` once the workflows are read: nothing before, or if they can't be. */
 export const UsedBy = ({
-  integration,
+  connector,
   uses,
 }: {
-  integration: Integration;
+  connector: Connector;
   uses: ConnectionUses;
 }) => (
   <Await fallback={null} promise={uses}>
-    {(loaded) => <UsedByCount workflows={usingOf(integration, loaded)} />}
+    {(loaded) => <UsedByCount workflows={usingOf(connector, loaded)} />}
   </Await>
 );

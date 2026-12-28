@@ -16,7 +16,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { AppLogo } from "../connections/app-logo.tsx";
+import { ConnectorLogo } from "../connections/connector-logo.tsx";
 import { groupOf, kindLabel } from "./brain.ts";
 import type { Note, NoteKind } from "./brain.ts";
 import { graph } from "./graph.stylex.ts";
@@ -147,7 +147,7 @@ export const Capped = ({ children }: { children: ReactNode[] }) => {
 /** What marks a note in a chip: the logo of a tool, else the colour dot of its kind. */
 const NoteMark = ({ note }: { note: Note }) => {
   if (note.kind === "tool") {
-    return <AppLogo name={note.title} size="xs" />;
+    return <ConnectorLogo name={note.title} size="xs" />;
   }
   return <KindDot kind={note.kind} />;
 };

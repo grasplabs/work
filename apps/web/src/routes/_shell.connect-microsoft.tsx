@@ -5,10 +5,10 @@ import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute } from "@tanstack/react-router";
 
-import { deadline, unlessAborted } from "../core.ts";
+import { deadline, unlessAborted } from "../core/core.ts";
+import { notLoaded } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import { notLoaded } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 
 // Where Stephen's card in a chat app sends someone to connect their own
 // Microsoft 365 (core's channels/connect-own.ts). The link carries nothing
@@ -16,7 +16,7 @@ import type { Loaded } from "../load-from-core.tsx";
 // back first), the page starts connect's sign-in for that person, asking
 // what the company's classes need, and connect finishes it only for them.
 // Once it finishes, core tells them in the chat app and carries on there;
-// the browser lands on Integrations.
+// the browser lands on Connectors.
 
 const styles = stylex.create({
   // A short column in the middle of the card, while the browser leaves.

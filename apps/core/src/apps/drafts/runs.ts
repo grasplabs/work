@@ -42,7 +42,11 @@ import type {
   FunctionRequest,
 } from "../functions/functions.ts";
 import { hostFunctionCall } from "../functions/host.ts";
-import type { Invocation, ProgressSink, RunOrigin } from "../functions/host.ts";
+import type {
+  Invocation,
+  ProgressSink,
+  RunOrigin,
+} from "../functions/invocation.ts";
 import { hostedRelease, noStore } from "../functions/release-runner.ts";
 import { checkedValue, isWorkflowMutationPath } from "../pages/workflows.ts";
 import {
@@ -71,9 +75,9 @@ import type { DraftState } from "./store.ts";
 // is (apps/functions/host.ts), and reached through pages' one call path
 // (apps/pages/calls.ts for calls and actions, apps/pages/frame-rpc.ts for live
 // queries) at the draft's own address, by a frame whose build core marked
-// as the draft's (apps/pages/hosts.ts, apps/pages/delivery.ts). Every builder
-// of the App previews the same draft, each as themselves, on one store of test
-// data they share (the App's preview, preview.ts, names it).
+// as the draft's (apps/pages/address-route.ts, apps/pages/delivery.ts). Every
+// builder of the App previews the same draft, each as themselves, on one
+// store of test data they share (the App's preview, preview.ts, names it).
 // A draft is code nobody reviewed, written by an agent from what it was
 // told. Threat model, and how each is closed:
 //

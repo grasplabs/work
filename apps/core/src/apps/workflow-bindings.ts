@@ -34,7 +34,7 @@ import {
 import type { VersionEventContract } from "../bindings/bound-workflows.ts";
 import { apps, appWorkflowBindings } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import { appHost } from "../platform/durable-objects.ts";
+import { appObject } from "../platform/durable-objects.ts";
 import { liveWorkflow, requireWorkflowRole } from "../workflows/resources.ts";
 import { startWorkflow } from "../workflows/starts.ts";
 import type { StartingAgent, StartOptions } from "../workflows/starts.ts";
@@ -51,9 +51,9 @@ import type { Release } from "./versions/releases.ts";
 // records the workflow in its binding in the draft's definition
 // (`bindings.workflows.<alias>.workflow`),
 // and publishing the draft binds it, in the batch that makes the version
-// current (apps.ts, `activateVersion`); a version that binds nothing
-// under an alias leaves nothing bound there. Threat model, and how each
-// is closed:
+// current (apps/versions/activation.ts, `activateVersion`); a version that
+// binds nothing under an alias leaves nothing bound there. Threat model, and
+// how each is closed:
 //
 // - Grouping or binding as a grant: a binding names a workflow and
 //   nothing more. Starting through it still takes the App's own `start`
@@ -216,7 +216,7 @@ const declaredContract = (declared: DeclaredWorkflow): string | null => {
 
 /**
  * That every binding of workflow `workflow` keeps nothing the version
- * `provides` reads (`versionEventContract`, or `eventContractOf` of a
+ * `provides` reads (`versionEventContract`, or `readEventContract` of a
  * build not yet stored) doesn't give (`contractGaps`), an archived App's
  * aside: what it has besides is no App's concern. A binding follows its workflow's
  * live version, so a version that drops what an App's pages name never
@@ -298,7 +298,7 @@ export const tellBindingChanged = async (
   app: string
 ): Promise<void> => {
   try {
-    await appHost(env, appIdSchema.parse(app)).workflowPolicyChanged();
+    await appObject(env, appIdSchema.parse(app)).workflowPolicyChanged();
   } catch (error) {
     log.error("app.workflow_policy_tell_failed", {
       appId: app,

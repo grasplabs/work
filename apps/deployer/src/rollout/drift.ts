@@ -201,7 +201,7 @@ const healthDrift = async (
  * record of (an operation that stopped part way) is never in sync. A
  * Worker that can't be read is `unknown`, and logged.
  */
-export const driftOf = async (
+export const readClientDrift = async (
   db: AdminDatabase,
   clientId: string,
   health?: HealthReads

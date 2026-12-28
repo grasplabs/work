@@ -108,7 +108,7 @@ interface __BaseEnv_Env {
   /**
    * On-prem only: the sandbox supervisor (packages/sandbox), as an
    * external service, where untrusted isolates run in workerd processes of
-   * their own with a deadline (src/sandbox/sandboxed.ts). Plain workerd
+   * their own with a deadline (src/sandbox/host-client.ts). Plain workerd
    * enforces no CPU limit. Unbound, core loads them itself only on Cloudflare,
    * or where `SANDBOX_IN_PROCESS` says so; anywhere else it refuses.
    */
@@ -123,7 +123,7 @@ interface __BaseEnv_Env {
   MODEL_SOURCE?: Fetcher;
   /**
    * Tests only: a shorter deadline for a sandboxed call
-   * (src/sandbox/sandboxed.ts), and for an extraction, a page build and a
+   * (src/sandbox/host-client.ts), and for an extraction, a page build and a
    * package build on the sandbox host (src/files/extract.ts,
    * src/sandbox/platform-sandbox.ts).
    */
@@ -131,14 +131,15 @@ interface __BaseEnv_Env {
   /**
    * `unbounded` where core may run untrusted isolates itself without
    * `SANDBOX_HOST` off Cloudflare, accepting that nothing bounds their CPU:
-   * tests and local development only, never on-prem (src/sandbox/sandboxed.ts).
-   * No isolate core loads prints anything (@grasp-os/shared/quiet-loader):
-   * what a draft's preview writes is recorded in the isolate and handed
-   * back with each call's answer rather than printed (GRA-919). That holds as long as the
-   * process isn't served `--verbose`, which core can't detect: served so,
-   * a timer imported by name from `node:timers` in core's own Node code
-   * (the compiler, extraction) still has its throw reported. An operator
-   * who sets this doesn't serve core so (GRA-939).
+   * tests and local development only, never on-prem
+   * (src/sandbox/host-client.ts). No isolate core loads prints anything
+   * (@grasp-os/shared/quiet-loader): what a draft's preview writes is recorded
+   * in the isolate and handed back with each call's answer rather than printed
+   * (GRA-919). That holds as long as the process isn't served `--verbose`,
+   * which core can't detect: served so, a timer imported by name from
+   * `node:timers` in core's own Node code (the compiler, extraction) still has
+   * its throw reported. An operator who sets this doesn't serve core so
+   * (GRA-939).
    */
   SANDBOX_IN_PROCESS?: string;
   /**
@@ -207,8 +208,8 @@ interface __BaseEnv_Env {
   APP_CALL_TIMEOUT_MS?: string;
   /**
    * Tests only: shorter limits on an App's tests, in milliseconds,
-   * `test/suite/run/cleanup/cpu` (src/apps/versions/tests.ts): never longer
-   * than the defaults; a part left empty keeps its default.
+   * `test/suite/run/cleanup/cpu` (src/apps/versions/test-limits.ts): never
+   * longer than the defaults; a part left empty keeps its default.
    */
   APP_TEST_LIMITS_MS?: string;
   /**

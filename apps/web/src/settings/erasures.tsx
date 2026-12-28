@@ -52,9 +52,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 
-import { failureText } from "../error-words.ts";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
+import { failureText } from "../errors/error-words.ts";
 
 // Erasing someone an admin removed (GRA-903, GRA-1195): their email,
 // sign-ins and personal content go; their name and ID stay on the

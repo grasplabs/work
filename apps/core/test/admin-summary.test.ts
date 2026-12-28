@@ -442,7 +442,7 @@ describe("what runs in the company", () => {
     await published(removed);
     await ada.api.apps.archive(archived);
     await ada.api.apps.archive(removed);
-    await ada.api.apps.remove(removed);
+    await ada.api.apps.delete(removed);
     // Each person's own workflow: neither sees the other's runs, the summary counts both.
     // One more of Ada's never published: it has no current version.
     const [adas, bens, paused, deleted] = await Promise.all([

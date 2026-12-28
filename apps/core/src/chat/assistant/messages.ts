@@ -19,6 +19,12 @@ export const showThinkingName = "show_thinking";
 export const rememberName = "remember" satisfies DedicatedToolName;
 
 /**
+ * The tool that proposes what to make (agent.ts), whose result holds the
+ * apps the plan needs connected (plan-needs.ts).
+ */
+export const proposePlanName = "proposePlan";
+
+/**
  * The admin-only tool that proposes adding a custom MCP server by URL
  * (propose-connector.ts), showing an inline confirmation card.
  */

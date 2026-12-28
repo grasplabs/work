@@ -26,7 +26,7 @@ export const defaultLiveReadLimits: LiveReadLimits = {
  * it throws. The signal it's given aborts then, stopping the requests it
  * has under way, so none outlives the deadline.
  */
-export const within = async <T>(
+export const answerWithin = async <T>(
   ms: number,
   task: (signal: AbortSignal) => Promise<T>,
   fallback: T

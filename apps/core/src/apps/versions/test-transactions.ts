@@ -9,9 +9,9 @@ import {
 
 import { refusalOf } from "../functions/functions.ts";
 import { hostFunctionCall } from "../functions/host.ts";
-import type { Invocation, Runner } from "../functions/host.ts";
+import type { Invocation, Runner } from "../functions/invocation.ts";
 
-// A test's own transaction (`t.run`, tests.ts): the test reads and
+// A test's own transaction (`t.run`, test-host.ts): the test reads and
 // writes the App's tables directly, as convex-test's `t.run` does, for
 // what to seed and what to inspect. It runs as a mutation does, through
 // the function host (apps/functions/host.ts), so its reads see its own writes
@@ -22,9 +22,9 @@ import type { Invocation, Runner } from "../functions/host.ts";
 //
 // - Reaching past the App's access rules anywhere but a test's store: the
 //   transaction is `unrestricted` (apps/functions/host.ts), which only this
-//   module sets, for the test session's own invocation (tests.ts), and the
+//   module sets, for the test session's own invocation (test-host.ts), and the
 //   store takes it only on a fixture store core recorded and no inventory
-//   lists (data-stores/data-store.ts, `#admitScope`), so a business store
+//   lists (data-stores/data-store.ts, `#admitScope`), so a data store
 //   refuses it whoever asks (app-tests.test.ts tries it).
 // - Running App code: none runs. The mutation it is has no handler of the
 //   App's; it is a path no App function can have (`testRunPath`: App

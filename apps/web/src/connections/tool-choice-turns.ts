@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { reportError } from "../error-reports.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { reportError } from "../errors/error-reports.ts";
 
 // Each connection's changes of its tools' choices, and the reads of them,
 // in turn, for the whole tab rather than one open page (GRA-2383): a page

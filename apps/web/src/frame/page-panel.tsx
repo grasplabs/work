@@ -37,7 +37,7 @@ import { createPortal } from "react-dom";
 import { usePageAway } from "./header-presence.tsx";
 
 // A page's own side panel (the Inbox's inspector, a note's details in the
-// Brain, an integration's facts), which the frame seats as the reference's
+// Brain, a connector's facts), which the frame seats as the reference's
 // App shell does (#2503's grasp/app-shell `pagePanel`): beside the page in
 // the same card, 420px wide, flush with the card's end and foot from the
 // top of the page's bar, a hairline at its start, on the card's ground,

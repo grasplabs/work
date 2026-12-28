@@ -1,8 +1,8 @@
 import type { WorkflowResourceVersion } from "@grasp-os/shared/workflow-resources";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
-import type { Session } from "../core.ts";
-import type { Loaded } from "../load-from-core.tsx";
+import type { Session } from "../core/core.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
 
 // A workflow's live version, for what it uses. The page's versions are a
 // listing read beside the workflow: it can fail, come from just before the

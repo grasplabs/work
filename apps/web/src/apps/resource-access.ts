@@ -9,7 +9,7 @@ import {
 } from "./binding-connect.ts";
 import type { BindingConnectSession } from "./binding-connect.ts";
 
-/** The connection a declared connector is to be served by, and its integration's name. */
+/** The connection a declared connector is to be served by, and its connector's name. */
 export interface ConnectorTarget {
   contract: string;
   connectionId: string;

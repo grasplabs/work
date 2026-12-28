@@ -59,7 +59,7 @@ import { connectionAccessOf } from "../connections/owners.ts";
 import {
   bindingApprovals,
   connectorTriggerHolds,
-  sdkResourceBindings,
+  resourceBindings,
   eventSources,
   permissions,
   triggerResources,
@@ -80,7 +80,7 @@ import {
 } from "./resources.ts";
 import { stillBuildsWorkflow } from "./roles.ts";
 import { draftInput } from "./start-form.ts";
-import { acceptedInput, liveVersionOf } from "./starts.ts";
+import { acceptedInput, readLiveWorkflow } from "./starts.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
 
 // Independent triggers (platform specification 15, 24): each a resource of
@@ -257,7 +257,11 @@ const inputDescriptorOf = async (
   workflow: TriggerWorkflow
 ): Promise<string> => {
   if (workflow.currentVersion !== null) {
-    const live = await liveVersionOf(env, workflow.id, workflow.currentVersion);
+    const live = await readLiveWorkflow(
+      env,
+      workflow.id,
+      workflow.currentVersion
+    );
     return live.inputDescriptor;
   }
   const drafted = await draftInput(env, workflow);
@@ -1278,11 +1282,11 @@ export const startsPublished = (): SQL => sql`EXISTS (
 // A publish can change where data goes. Keep a schedule due and stop
 // listening for events while a fixed connector awaits its version review.
 export const connectorApprovalsReady = (): SQL => sql`NOT EXISTS (
-  SELECT 1 FROM workflow_resources AS wf JOIN ${sdkResourceBindings}
-    ON ${sdkResourceBindings.resourceId} = wf.id AND ${sdkResourceBindings.resourceVersion} = wf.current_version
+  SELECT 1 FROM workflow_resources AS wf JOIN ${resourceBindings}
+    ON ${resourceBindings.resourceId} = wf.id AND ${resourceBindings.resourceVersion} = wf.current_version
   LEFT JOIN ${bindingApprovals} ON ${servesRecordedBinding("workflow")}
   WHERE wf.id = ${triggerResources.workflowResourceId}
-    AND ${sdkResourceBindings.kind} = 'connector' AND ${bindingApprovals.id} IS NULL
+    AND ${resourceBindings.kind} = 'connector' AND ${bindingApprovals.id} IS NULL
 )`;
 
 /** Where a trigger's `start` on the workflow it starts stands (`heldStatusSql`). */

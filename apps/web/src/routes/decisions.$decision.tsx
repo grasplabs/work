@@ -17,10 +17,13 @@ import {
 import type { ParsedLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { loadCoreStatus, readWithin } from "../core-connection.ts";
-import type { CoreConnection } from "../core-connection.ts";
-import { CoreTimeoutError } from "../core.ts";
-import { failureText } from "../error-words.ts";
+import { loadCoreStatus, readWithin } from "../core/core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { CoreTimeoutError } from "../core/core.ts";
+import { notLoadedText } from "../core/load-from-core.tsx";
+import { DecisionCard } from "../decisions/decision-card.tsx";
+import { decisionSource } from "../decisions/decision-source.ts";
+import { failureText } from "../errors/error-words.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import type { Crumb } from "../frame/crumb.tsx";
@@ -28,10 +31,10 @@ import { frameReadsIn } from "../frame/frame-entered.ts";
 import { GraspMark } from "../frame/grasp-mark.ts";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { NotFound } from "../frame/page-states.tsx";
-import { DecisionCard } from "../inbox/decision-card.tsx";
-import { decisionSource } from "../inbox/decision-source.ts";
-import { notLoadedText } from "../load-from-core.tsx";
-import { returnPathFrom, signInErrorSearch } from "../sign-in-errors.ts";
+import {
+  returnPathFrom,
+  signInErrorSearch,
+} from "../sign-in/sign-in-errors.ts";
 
 // Where a decision link leads (`/decisions/<id>`), from notifications, the
 // runs log or mail. Opening it answers nothing (threat model R8): the
@@ -39,7 +42,7 @@ import { returnPathFrom, signInErrorSearch } from "../sign-in-errors.ts";
 // checks on every call that they may answer; this page only shows what
 // core says. Someone signed in sees it in the app's frame; anyone else
 // signs in first and comes back here. The card is
-// inbox/decision-card.tsx.
+// decisions/decision-card.tsx.
 
 const styles = stylex.create({
   // A page of its own: the mark and what it says, in the middle.

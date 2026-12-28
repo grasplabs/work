@@ -8,11 +8,11 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { appHost } from "../platform/durable-objects.ts";
+import { appObject } from "../platform/durable-objects.ts";
 
 // Run status, live, on an App's pages: each time a run an App started
 // starts, waits for a decision, has it answered or closed, or ends, core
-// tells the App's host, whose live queries of that workflow read again
+// tells the App's object, whose live queries of that workflow read again
 // (`tellQueryFollowers`). A push says only that something changed: the
 // page's query reads it again, as its person, with what they may see of
 // it. Reading again, rather than taking a status from the push, also means
@@ -60,10 +60,10 @@ export const tellQueryFollowers = async (
     if (run?.invokerType !== "app") {
       return;
     }
-    const host = appHost(env, appIdSchema.parse(run.invokerId));
-    await host.workflowRunsChanged(run.principal);
+    const object = appObject(env, appIdSchema.parse(run.invokerId));
+    await object.workflowRunsChanged(run.principal);
     if (run.asking === 1) {
-      await host.workflowDecisionsChanged();
+      await object.workflowDecisionsChanged();
     }
   } catch (error) {
     log.warn("workflow.query_followers_not_told", {
@@ -99,7 +99,7 @@ export const tellDecisionFollowers = async (
     if (receipt?.invokerType !== "app") {
       return;
     }
-    await appHost(
+    await appObject(
       env,
       appIdSchema.parse(receipt.invokerId)
     ).workflowDecisionsChanged();

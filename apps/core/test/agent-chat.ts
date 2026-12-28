@@ -639,6 +639,22 @@ const kindOf: Record<string, string> = {
   toolResult: "pi.tool-result",
 };
 
+/** What an answer kept without a model call keeps of one (scripts/seed/chats.ts). */
+export const noModel = {
+  api: "grasp",
+  provider: "grasp",
+  model: "grasp",
+  usage: {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  },
+  stopReason: "stop",
+} as const;
+
 /** A stored message (`StoredMessage`) as pi takes it: checked as far as its role. */
 const messageOf = (message: StoredMessage): Message =>
   z

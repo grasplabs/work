@@ -9,7 +9,7 @@ import {
 
 // The references an App's pages import as `@server/_generated/api`, for
 // tests that build pages themselves: what a seal generates them from
-// (apps/versions/releases.ts) and a draft's gate (apps/drafts/gate.ts), from
+// (apps/versions/sealing.ts) and a draft's gate (apps/drafts/gate.ts), from
 // the manifest its server code registers.
 
 /**

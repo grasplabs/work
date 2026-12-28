@@ -35,9 +35,11 @@ import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import type { Session } from "../core.ts";
-import { codeText } from "../error-words.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import type { Session } from "../core/core.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { codeText } from "../errors/error-words.ts";
 import {
   BrandDiscord,
   BrandGitHub,
@@ -46,8 +48,6 @@ import {
   BrandTeams,
 } from "../frame/brands.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { useHeldDialog } from "../workflows/held-dialog.ts";
 import { forgetChatLink } from "./chat-link.ts";
 import { NamedRows, RowNote, SettingRow, SettingsGroup } from "./section.tsx";
@@ -273,7 +273,7 @@ const forgotten = async (
   session: Session
 ): Promise<number | "answering" | "under_way"> => {
   try {
-    return await session.channelAccounts.forgetConversations();
+    return await session.channelAccounts.deleteConversations();
   } catch (error) {
     const code = agentErrors.codeOf(error);
     if (code === "agent.conversation_answering") {
@@ -288,7 +288,7 @@ const forgotten = async (
 
 /**
  * Deleting what Grasp keeps of every conversation the person had with
- * Stephen in a chat app (`channelAccounts.forgetConversations`), and how
+ * Stephen in a chat app (`channelAccounts.deleteConversations`), and how
  * many it deleted, said under the row once it went.
  */
 const ForgetConversations = () => {

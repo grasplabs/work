@@ -42,7 +42,7 @@ import {
   statusLabel,
 } from "./brain.ts";
 import type { Note } from "./brain.ts";
-import { restsOnKind } from "./rests-on.ts";
+import { restsOnKind } from "./evidence-kind.ts";
 
 // The Brain's five lists, each as its own rows, columns and filter, drawn
 // alike by BrainList. What a list counts is counted elsewhere, once: a

@@ -465,7 +465,7 @@ export const brainListedSourcesOf = async (
  * (brain-sources.ts `brainPicksOf`). None of a listing never yet whole: an
  * empty list is one that was.
  */
-export const brainListedOf = async (
+export const readBrainListings = async (
   env: Env,
   { connections: ids, syncs: types }: BrainSources
 ): Promise<BrainSourcesHeld["listed"]> => {

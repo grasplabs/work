@@ -5,7 +5,7 @@ import { routineInputs } from "@grasp-os/shared/routines";
 import type { RoutineInput, RoutinesApi } from "@grasp-os/shared/routines";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { holds } from "../db/d1.ts";
+import { conditionHolds } from "../db/d1.ts";
 import { workspace } from "../platform/durable-objects.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { CoreRpcTarget } from "../rpc/target.ts";
@@ -45,7 +45,7 @@ export const saveRoutine = async (
   // Then, or if that can't be read, it goes again.
   let stays = false;
   try {
-    stays = await holds(env, mayActSql(by.userId));
+    stays = await conditionHolds(env, mayActSql(by.userId));
   } finally {
     if (!stays) {
       await ownOf(env, by).removeRoutine(by.userId, said.id, actorOf(by));
@@ -135,8 +135,8 @@ export class RoutinesRpc extends CoreRpcTarget implements RoutinesApi {
     );
   }
 
-  async remove(input: Parameters<RoutinesApi["remove"]>[0]) {
-    await this.#run(routineInputs.remove, input, async (by, said) => {
+  async delete(input: Parameters<RoutinesApi["delete"]>[0]) {
+    await this.#run(routineInputs.delete, input, async (by, said) => {
       await removeRoutine(this.#env, by, said);
     });
   }

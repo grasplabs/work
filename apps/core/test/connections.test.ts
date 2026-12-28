@@ -290,7 +290,7 @@ describe("connecting an account", () => {
     );
   });
 
-  it("returns a failed sign-in started elsewhere to the Integrations page", async () => {
+  it("returns a failed sign-in started elsewhere to the Connectors page", async () => {
     const anna = await person();
     const { url } = await anna.connections.start({
       provider: "microsoft",
@@ -716,6 +716,11 @@ describe("the catalog", () => {
         auth: "managed",
       },
       {
+        entry: "native:e-boekhouden",
+        group: "Finance and accounting",
+        auth: "key",
+      },
+      {
         entry: "native:sample-login",
         group: "Other",
         auth: "key",
@@ -923,6 +928,7 @@ describe("offering catalog entries", () => {
         "bouwmakers:true",
         "microsoft:true",
         "google:false",
+        "e-boekhouden:true",
         "sample-login:true",
         "sample-deals:true",
         "sample-key:true",
@@ -937,6 +943,7 @@ describe("offering catalog entries", () => {
         "native:sample-pipedrive",
         "native:bouwmakers",
         "native:microsoft",
+        "native:e-boekhouden",
         "native:sample-login",
         "native:sample-deals",
         "native:sample-key",
@@ -1044,6 +1051,7 @@ describe("offering catalog entries", () => {
       "native:bouwmakers",
       "native:microsoft",
       "native:google",
+      "native:e-boekhouden",
       "native:sample-login",
       "native:sample-deals",
       "native:sample-key",

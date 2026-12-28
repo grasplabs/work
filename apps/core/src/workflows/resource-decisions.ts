@@ -15,7 +15,7 @@ import { z } from "zod";
 
 import { readableWorkflows } from "../apps/provenance.ts";
 import { membersAmong, nameableRoleOf } from "../auth/identity.ts";
-import { holds } from "../db/d1.ts";
+import { conditionHolds } from "../db/d1.ts";
 import {
   askDecision,
   decisionAsks,
@@ -368,7 +368,7 @@ export const askDeciders = async (
       // at this read. A later binding change cannot alter the chosen reason.
       // Publication itself always checks the binding in the write.
       const code =
-        !readable && (await holds(env, allowed))
+        !readable && (await conditionHolds(env, allowed))
           ? "brain.revoked"
           : "workflow.call_denied";
       return {

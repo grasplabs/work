@@ -11,9 +11,9 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { layout } from "../home/home-mail-styles.ts";
-import { ofTeammate, useKept } from "./kept.ts";
+import { layout } from "../home/tray-styles.ts";
 import { look } from "./look-styles.ts";
+import { ofTeammate, useKept } from "./unsent-drafts.ts";
 
 // What a Soul couldn't know as it wrote, above what it wrote: each question
 // with its own place to answer. The answers go back with the reply, which it

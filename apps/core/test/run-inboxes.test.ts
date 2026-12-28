@@ -21,7 +21,8 @@ import {
 } from "../src/workflows/catalog.ts";
 import { RunHost } from "../src/workflows/host.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
-import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
+import { loadedActivation } from "../src/workflows/resource-run-activation.ts";
+import { runOf } from "../src/workflows/resource-run-rows.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { inboxAt } from "../src/workflows/run-inboxes.ts";

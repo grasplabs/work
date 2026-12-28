@@ -39,8 +39,8 @@ import {
   personalWorkspaceId,
 } from "../platform/personal-workspace.ts";
 import { proposeAfterRuns } from "../skills/proposals.ts";
-import { resultsOf } from "../workflows/resource-runs.ts";
-import type { RunRow } from "../workflows/resource-runs.ts";
+import type { RunRow } from "../workflows/resource-run-rows.ts";
+import { readRunResults } from "../workflows/resource-runs.ts";
 import { detailsRemoved } from "../workflows/retention.ts";
 import { readAnythingOf } from "../workflows/run-evidence.ts";
 import { erasuresBegun } from "./erasure-begun.ts";
@@ -59,7 +59,7 @@ import { chatSource, runSource } from "./origins.ts";
 import { holdsRunSql } from "./run-access.ts";
 import { runSourceInUse } from "./run-sources.ts";
 
-// What core hands over to the new Brain (GRA-1727), each source with who
+// What core hands over to the Brain (GRA-1727), each source with who
 // may read it, read from core's own records when the Brain's work queue
 // runs its hand-over (brain/work.ts `workBrain`), never from what a caller
 // said or what waited in a queue. Each producer registers its source's
@@ -163,7 +163,7 @@ const resultsForBrain = async (env: Env, rows: readonly RunRow[]) => {
     rows.map(({ workflowResourceId }) => workflowResourceId)
   );
   const eligible: RunRow[] = [];
-  const results: Awaited<ReturnType<typeof resultsOf>> = new Map();
+  const results: Awaited<ReturnType<typeof readRunResults>> = new Map();
   for (const row of rows) {
     if (withoutSources.has(row.workflowResourceId)) {
       eligible.push(row);
@@ -172,7 +172,7 @@ const resultsForBrain = async (env: Env, rows: readonly RunRow[]) => {
     }
   }
   if (eligible.length > 0) {
-    for (const [id, result] of await resultsOf(env, eligible)) {
+    for (const [id, result] of await readRunResults(env, eligible)) {
       results.set(id, result);
     }
   }
@@ -211,7 +211,7 @@ const runEnd = "end";
  * with; in their order. Read together: their rows, receipts, whether the
  * person still holds the workflow or its originating App's binding in
  * one statement, their persons' erasures in one, and what they returned
- * (`resultsOf`) and whether they read anything (`readAnythingOf`) a few
+ * (`readRunResults`) and whether they read anything (`readAnythingOf`) a few
  * statements for all.
  */
 const runsOfIds = async (

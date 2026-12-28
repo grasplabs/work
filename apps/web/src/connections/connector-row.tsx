@@ -32,20 +32,16 @@ import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatList, formatNumber } from "../format.ts";
-import { useAppOf } from "./app-of.tsx";
-import type { AppState } from "./app/model.ts";
-import { needingLine } from "./app/parts.tsx";
-import { useAppIntegrationWords } from "./app/words.ts";
 import { ConnectDialog, waitsForAdmin } from "./connect-dialog.tsx";
+import { useConnectorDetails } from "./connector-details.tsx";
+import { aboutOf, isNotOffered, useNotOfferedTip } from "./connector-facts.ts";
+import type { ConnectorState } from "./connector-page/model.ts";
+import { needingLine } from "./connector-page/parts.tsx";
+import { useConnectorWords } from "./connector-page/words.ts";
 import { runStyles } from "./connector-row-styles.ts";
-import { fixOf } from "./fix.ts";
-import {
-  aboutOf,
-  isNotOffered,
-  useNotOfferedTip,
-} from "./integration-facts.ts";
-import type { Integration } from "./integrations.ts";
+import type { Connector } from "./connectors.ts";
 import { ProviderMark } from "./provider-mark.tsx";
+import { fixOf } from "./reconnect-options.ts";
 
 // A connector on the Connectors page as one calm row:
 // its mark, its name and one line of what it is for (or why it is recommended, or which of its
@@ -261,10 +257,10 @@ const styles = stylex.create({
 /** The word beside a row's name, where something needs someone. */
 const useNoteOf = (identity: Pick<Identity, "role" | "userId">) => {
   const { t } = useLingui();
-  const words = useAppIntegrationWords();
+  const words = useConnectorWords();
   return (
-    integration: Integration,
-    state: AppState | undefined
+    connector: Connector,
+    state: ConnectorState | undefined
   ): { text: string } | undefined => {
     if (state === "needs-you") {
       return { text: words.needsYou };
@@ -276,7 +272,7 @@ const useNoteOf = (identity: Pick<Identity, "role" | "userId">) => {
       // One an admin connects again, which this person can't, waits for them.
       return {
         text:
-          fixOf(integration, identity) === "none"
+          fixOf(connector, identity) === "none"
             ? t`Waiting for an admin`
             : words.needsConnect,
       };
@@ -287,19 +283,19 @@ const useNoteOf = (identity: Pick<Identity, "role" | "userId">) => {
 
 /** What stands at an unconnected row's end: + to connect, or a lock where an admin does. */
 const RowEnd = ({
-  integration,
+  connector,
   identity,
 }: {
-  integration: Integration;
+  connector: Connector;
   identity: Identity;
 }) => {
   const { t } = useLingui();
   const [connecting, setConnecting] = useState(false);
-  const app = integration.name;
-  if (integration.connections.length > 0) {
+  const app = connector.name;
+  if (connector.connections.length > 0) {
     return null;
   }
-  if (canConnect(integration, identity)) {
+  if (canConnect(connector, identity)) {
     return (
       <>
         <button
@@ -314,14 +310,14 @@ const RowEnd = ({
         </button>
         <ConnectDialog
           identity={identity}
-          integration={integration}
+          connector={connector}
           onOpenChange={setConnecting}
           open={connecting}
         />
       </>
     );
   }
-  if (waitsForAdmin(integration, identity)) {
+  if (waitsForAdmin(connector, identity)) {
     const why = t`An admin connects this for the company.`;
     return (
       // An icon button as the info mark (`frame/info-tip.tsx`): the keyboard
@@ -345,42 +341,42 @@ const RowEnd = ({
 
 /** One connector as a row: its mark, its name and one line, and its connect control where unconnected. */
 export const ConnectorRow = ({
-  integration,
+  connector,
   identity,
   uses,
   fact,
 }: {
-  integration: Integration;
+  connector: Connector;
   identity: Identity;
   /** Which workflows use each connection, once read. */
   uses?: readonly ConnectionWorkflows[] | undefined;
   /** The line under its name in place of what it is for: why it is recommended. */
   fact?: ReactNode;
 }) => {
-  const appOf = useAppOf(identity);
+  const detailsOf = useConnectorDetails(identity);
   const noteOf = useNoteOf(identity);
-  const words = useAppIntegrationWords();
+  const words = useConnectorWords();
   const notOfferedTip = useNotOfferedTip(identity);
-  const app = appOf(integration, { size: "default", uses });
-  const state = app.connection?.state;
-  const note = noteOf(integration, state);
-  const notOffered = isNotOffered(integration);
+  const details = detailsOf(connector, { size: "default", uses });
+  const state = details.connection?.state;
+  const note = noteOf(connector, state);
+  const notOffered = isNotOffered(connector);
   const works = state === "works";
   const hasControl =
     !notOffered &&
-    integration.connections.length === 0 &&
-    (canConnect(integration, identity) || waitsForAdmin(integration, identity));
+    connector.connections.length === 0 &&
+    (canConnect(connector, identity) || waitsForAdmin(connector, identity));
   const line =
     fact ??
-    needingLine(app, words) ??
-    aboutOf(integration) ??
-    (integration.products === undefined
+    needingLine(details, words) ??
+    aboutOf(connector) ??
+    (connector.products === undefined
       ? undefined
-      : formatList(integration.products));
+      : formatList(connector.products));
   const open = (
     <Link
-      params={{ integration: integration.key }}
-      to="/connectors/$integration"
+      params={{ connector: connector.key }}
+      to="/connectors/$connector"
       {...stylex.props(
         runStyles.open,
         styles.open,
@@ -389,15 +385,15 @@ export const ConnectorRow = ({
     >
       <span {...stylex.props(styles.mark, notOffered && styles.markMuted)}>
         <ProviderMark
-          id={integration.id}
-          logo={integration.logo}
-          name={integration.name}
+          id={connector.id}
+          logo={connector.logo}
+          name={connector.name}
           size="default"
         />
       </span>
       <span {...stylex.props(runStyles.words, notOffered && styles.wordsMuted)}>
         <span {...stylex.props(styles.titleLine)}>
-          <span {...stylex.props(styles.title)}>{integration.name}</span>
+          <span {...stylex.props(styles.title)}>{connector.name}</span>
           {note === undefined ? null : (
             <span {...stylex.props(styles.note)}>
               <span aria-hidden="true" {...stylex.props(styles.dot)} />
@@ -432,7 +428,7 @@ export const ConnectorRow = ({
           {open}
           {hasControl ? (
             <span {...stylex.props(styles.end)}>
-              <RowEnd identity={identity} integration={integration} />
+              <RowEnd identity={identity} connector={connector} />
             </span>
           ) : null}
         </>

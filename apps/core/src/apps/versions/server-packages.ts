@@ -18,7 +18,7 @@ import {
   packageRoomWaitMs,
 } from "../../platform/load-slots.ts";
 import type { Slot } from "../../platform/load-slots.ts";
-import { SandboxUnavailableError } from "../../sandbox/sandboxed.ts";
+import { SandboxUnavailableError } from "../../sandbox/host-client.ts";
 import { verifiedArtifactBytes } from "./sealed-artifacts.ts";
 
 // The files of an App's approved packages its server code loads: never
@@ -29,7 +29,7 @@ import { verifiedArtifactBytes } from "./sealed-artifacts.ts";
 // Worker Loader asks for the isolate's modules, which it then keeps under
 // the isolate's name, so a warm isolate's calls read nothing. On-prem the
 // sandbox keeps them as files and core sends only those it lacks
-// (sandbox/sandboxed.ts `storedOnHost`).
+// (sandbox/host-client.ts `storedOnHost`).
 // Nothing is kept here after: a load runs in one of the isolate's few
 // slots (`packageLoadSlots`), taken once one is free, until the
 // caller's deadline, and held until the isolate started: whichever call
@@ -114,7 +114,7 @@ export const packageLoadSlots = new LoadSlots(packageLoadsAtOnce);
  * No slot to load package files in before the deadline of the wait for
  * one, or the load's own slot ran out before it was handed over: the
  * App's code never started; its caller, and whoever reads why, is told
- * the App is busy (apps/functions/host.ts).
+ * the App is busy (apps/functions/failures.ts).
  */
 export class PackageTextsBusyError extends SandboxUnavailableError {
   override name = "PackageTextsBusyError";
@@ -302,7 +302,7 @@ export const packageFilesOf = (
 /**
  * What reading a release's package files threw before a call
  * (`failure`): core's own failure, never the App code's, which a call's
- * caller is told as it is (apps/functions/host.ts).
+ * caller is told as it is (apps/functions/failures.ts).
  */
 export class PackageFilesUnreadError extends Error {
   readonly failure: Error;

@@ -73,13 +73,16 @@ import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
 import { formatDate } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PersonCell } from "../frame/person-cell.tsx";
+import { useNarrow } from "../hooks/use-narrow.ts";
 import { roleLabel } from "../labels.ts";
-import { loadFromCore } from "../load-from-core.tsx";
 import { DirectoryReads } from "../settings/directory-reads.tsx";
 import { RemovedActions, useRemovedPeople } from "../settings/erasures.tsx";
 import { GuestActions } from "../settings/guests.tsx";
@@ -92,10 +95,7 @@ import { InviteTrigger } from "../settings/invite-trigger.tsx";
 import { MemberSuspension } from "../settings/member-suspension.tsx";
 import { roleItems, roleLines } from "../settings/roles.ts";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
-import { LeftBehind } from "../teammates/left-behind.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
-import { useNarrow } from "../use-narrow.ts";
+import { LeftBehind } from "../teammates/orphaned-teammates-note.tsx";
 
 // Settings → Members and roles, on one page as the library's Settings
 // pattern has it: one compact card of people, each with their face, their

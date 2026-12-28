@@ -27,9 +27,9 @@ import type { InterviewCall } from "@grasp-os/shared/voice";
 import { t } from "@lingui/core/macro";
 import type { RpcStub } from "capnweb";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { withTimeout } from "../core.ts";
-import { failureText } from "../error-words.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { withTimeout } from "../core/core.ts";
+import { failureText } from "../errors/error-words.ts";
 import { noMetrics, noRecorder } from "./recorder.ts";
 import type { Metrics, Recorder } from "./recorder.ts";
 
@@ -37,7 +37,7 @@ import type { Metrics, Recorder } from "./recorder.ts";
 // page does: core's `interview()` (core's onboarding/interview-rpc.ts),
 // which reads the session in the connection's cookie on each call and
 // opens only the interview sent to that account (GRA-1790). As the page
-// goes, its farewell goes kept alive by the browser instead (`farewell`),
+// goes, its farewell goes kept alive by the browser instead (`sendLeave`),
 // as the connection is not.
 
 /** What a call that didn't work tells: why, core's code, and words for people. */
@@ -173,7 +173,7 @@ const busyCodes: ReadonlySet<string> = new Set([
   "internal.unexpected",
   "request.rate_limited",
   "request.timeout",
-  "interview.limited",
+  "interview.rate_limited",
   "interview.voice_busy",
   "interview.voice_closing",
   "interview.voice_not_started",
@@ -345,7 +345,7 @@ export const discardVoice = (pass: string): void => {
  * `interviewLeaveMaxBytes`) goes over the connection instead, as far as
  * it gets.
  */
-export const farewell = (leaving: InterviewLeave): void => {
+export const sendLeave = (leaving: InterviewLeave): void => {
   if (reach === null) {
     return;
   }

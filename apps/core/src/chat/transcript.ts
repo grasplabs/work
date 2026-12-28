@@ -884,7 +884,7 @@ export class ChatTranscript {
    * (channels/stephen-rules.ts). Of a question a routine asked, the words
    * they typed alone (`ShownMessage.typed`). Left out: the message after the
    * agent asked its questions (`askQuestions`), which the page writes from
-   * the model's own questions and options (asked-questions.tsx
+   * the model's own questions and options (chat/composer/asked-questions.tsx
    * `answersText`), or the person typed while they waited; holding it out
    * only asks more.
    */
@@ -938,15 +938,17 @@ export class ChatTranscript {
   }
 
   /**
-   * The arguments of the model's call `callId` to tool `name`, and when it
-   * made it; `undefined` for a call the chat doesn't show, or one the tool
-   * refused (its result an error). Read back from the newest: a result
-   * comes after its call.
+   * The arguments of the model's call `callId` to tool `name`, when it made
+   * it, and what the tool kept with its result (`details`); `undefined` for
+   * a call the chat doesn't show, or one the tool refused (its result an
+   * error). Read back from the newest: a result comes after its call.
    */
   async call(
     name: string,
     callId: string
-  ): Promise<{ args: unknown; at: number; id: number } | undefined> {
+  ): Promise<
+    { args: unknown; at: number; id: number; details?: unknown } | undefined
+  > {
     if (name === "requestSecret") {
       const id = this.secretMessageId(callId);
       if (id === undefined) {
@@ -968,10 +970,17 @@ export class ChatTranscript {
         ? { id, args: part.arguments, at: message.timestamp }
         : undefined;
     }
-    let found: { args: unknown; at: number; id: number } | undefined;
+    let found:
+      | { args: unknown; at: number; id: number; details: unknown }
+      | undefined;
+    let details: unknown;
     await this.#each("descending", {}, ({ id, shown: { message } }) => {
       if (message.role === "toolResult") {
-        return !(message.toolCallId === callId && message.isError);
+        if (message.toolCallId !== callId) {
+          return true;
+        }
+        ({ details } = message);
+        return !message.isError;
       }
       if (message.role !== "assistant") {
         return true;
@@ -983,7 +992,7 @@ export class ChatTranscript {
       if (part?.type !== "toolCall") {
         return true;
       }
-      found = { id, args: part.arguments, at: message.timestamp };
+      found = { id, args: part.arguments, at: message.timestamp, details };
       return false;
     });
     return found;

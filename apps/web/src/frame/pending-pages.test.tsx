@@ -17,7 +17,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { BrainPending } from "../brain/brain-pending.tsx";
-import { IntegrationsSkeleton } from "../connections/integrations-skeleton.tsx";
+import { ConnectorsSkeleton } from "../connections/connectors-skeleton.tsx";
 import { HomePending } from "../home/home-pending.tsx";
 import { PageSkeletonSettings } from "./skeletons/settings.tsx";
 
@@ -103,7 +103,7 @@ describe("a page that waits for its reads", () => {
   });
 
   it("titles Connectors with its pills, and offers a person what they may do there", async () => {
-    await open("/connectors/", <IntegrationsSkeleton />, {
+    await open("/connectors/", <ConnectorsSkeleton />, {
       ...me,
       role: "user",
     });

@@ -35,12 +35,12 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { createContext, use, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
-import { failureText } from "../error-words.ts";
-import { onItsWay } from "../newer-build.ts";
-import { useCore } from "../use-core.ts";
-import { useGrace } from "../use-grace.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import { onItsWay } from "../core/newer-build.ts";
+import { useCore } from "../core/use-core.ts";
+import { failureText } from "../errors/error-words.ts";
+import { useGrace } from "../hooks/use-grace.ts";
 
 // Taking something out of the brain, the same way wherever it is offered
 // (the prototype's `components/brain-forget.tsx`): it asks first and says
@@ -216,7 +216,7 @@ export const ForgetProvider = ({ children }: { children: ReactNode }) => {
   });
 
   // Counting down to a removal: no navigation loads the page anew
-  // meanwhile (newer-build.ts), which would only ask them to stay.
+  // meanwhile (core/newer-build.ts), which would only ask them to stay.
   const counting = held !== null;
   useEffect(() => (counting ? onItsWay() : undefined), [counting]);
 

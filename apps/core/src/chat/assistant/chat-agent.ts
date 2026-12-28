@@ -66,7 +66,7 @@ import {
   filesNoteText,
   offersPlans,
   pictureLine,
-  proposePlan,
+  proposePlanTool,
   questionsLeft,
   resultRunId,
   sectionsOf,
@@ -1608,7 +1608,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       ? [askQuestions(questionsLeft(agent.history, agent.context.make))]
       : []),
     ...(planning ? [writeAppPlan(agent.planWritten)] : []),
-    ...(plans && !planning ? [proposePlan] : []),
+    ...(plans && !planning ? [proposePlanTool(env, scope)] : []),
     ...(agent.context.souls === true ? [proposeSoulTool(env, scope)] : []),
     ...(agent.context.channel === undefined && !planning
       ? [
