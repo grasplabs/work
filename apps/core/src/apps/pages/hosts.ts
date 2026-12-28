@@ -79,12 +79,13 @@ import {
 } from "./frame-codes.ts";
 import {
   forgetDocument,
-  kitFileResponse,
   pageFrameResponse,
   publishedFrameResponse,
-  pageModuleResponse,
-} from "./frame.ts";
-import type { FrameDocument, ModuleGate } from "./frame.ts";
+} from "./frame/document.ts";
+import type { FrameDocument } from "./frame/document.ts";
+import { kitFileResponse } from "./frame/kit-files.ts";
+import { pageModuleResponse } from "./frame/modules.ts";
+import type { ModuleGate } from "./frame/modules.ts";
 
 // What core answers on an App's own address (addresses.ts): the
 // document a frame of the App runs in, its modules and the kit's files,
@@ -205,7 +206,7 @@ import type { FrameDocument, ModuleGate } from "./frame.ts";
 // - A worker that would keep serving its own code after the App changed:
 //   no script is answered to a service worker's request.
 // - Script setting a cookie for the whole domain the Apps share: the
-//   frame's bootstrap locks `document.cookie` (frame/bootstrap.ts), and core
+//   frame's bootstrap locks `document.cookie` (apps/core/frame/bootstrap.ts), and core
 //   writes only this host's.
 
 /** What a frame's one-time code opens, kept in core's database (frame-codes.ts). */
@@ -214,7 +215,7 @@ export interface FrameGrant {
   sessionId: string;
   /** The App's host it opens on. */
   host: string;
-  /** What the build is staged under (frame.ts). */
+  /** What the build is staged under (frame/staged.ts). */
   frame: string;
   /** What the page knows the build by. */
   artifact: string;
@@ -263,7 +264,7 @@ const signMac = async (
 /**
  * The mark of `session` at the App's address `host`: what a frame's
  * start-up script keeps in its tab's `sessionStorage` once that tab forgot
- * what it kept there for anyone else (frame.ts). A MAC of core's
+ * what it kept there for anyone else (frame/document.ts). A MAC of core's
  * over the host, the person and the session: the same for each open of
  * theirs there, another for anyone else's, and nothing any code at the
  * address can make, or learn anything of the session from.
@@ -343,7 +344,7 @@ const markParts = (host: string, run: FrameRun): Json[] =>
  * Core's mark of `run` at the App's address `host`: the build a frame's
  * document runs and what its calls run on, named to core with each of
  * them (`frameRunOf`). Handed only to the document core serves that build
- * in (frame.ts), whose start-up script hands it to the runtime alone
+ * in (frame/document.ts), whose start-up script hands it to the runtime alone
  * before any of the App's code runs. It names nobody: who calls is the
  * cookie's to say. Code that learns it learns only what it runs itself,
  * so a document of an older build of the App, or another document of the
@@ -1040,13 +1041,13 @@ const enteredResponse = async (
  * of this browser's, it held nothing of a session (its next open forgets
  * whatever is there before it enters): the page only says so. Otherwise
  * the frame's own start-up script forgets what the address kept, every
- * lock of it in place first (frame.ts `forgetDocument`: no other
- * script of the address's origin, which a frame beside it could reach
- * into), with the browser's own `Clear-Site-Data: "storage"`, of this
- * origin alone, as Firefox and WebKit honour it here in part at most;
- * and the address's cookie alone is expired: never the header's
- * `"cookies"`, which clears every cookie of the whole registrable domain,
- * every other App's, and on an install sharing Grasp's, Grasp's.
+ * lock of it in place first (apps/pages/frame/document.ts `forgetDocument`:
+ * no other script of the address's origin, which a frame beside it could
+ * reach into), with the browser's own `Clear-Site-Data: "storage"`, of this
+ * origin alone, as Firefox and WebKit honour it here in part at most; and the
+ * address's cookie alone is expired: never the header's `"cookies"`, which
+ * clears every cookie of the whole registrable domain, every other App's, and
+ * on an install sharing Grasp's, Grasp's.
  */
 const forgetResponse = async (
   env: Env,

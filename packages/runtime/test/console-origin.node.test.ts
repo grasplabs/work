@@ -11,7 +11,7 @@ import { calledByApp } from "../src/app/page/console-origin.ts";
 // or a stack the runtime can't read taken for the kit's.
 
 // The App's own address, where its frame loads the kit's files and its
-// own modules (core's apps/pages/frame.ts).
+// own modules (core's apps/pages/frame/document.ts).
 const origin = "https://k3j9x2mq7avn4qz8-acme.graspusercontent.com";
 const kit = `${origin}/_kit`;
 const appDirectory = `${origin}/_app/${"d".repeat(64)}/`;

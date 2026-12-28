@@ -1,4 +1,4 @@
-import { nativeToolClasses } from "../../src/connections/native-tool-classes.gen.ts";
+import { nativeToolClasses } from "../../src/connections/native-connectors.gen.ts";
 
 // The tool names a connector serves, for release-skills.test.ts. A native
 // connector's are its own, as this release generates them. An MCP-served
@@ -113,7 +113,7 @@ export const servedTools: Readonly<Record<string, ServedTools>> = {
       "spreadsheets.",
       "upload.",
     ],
-    source: "apps/core/src/connections/native-tool-classes.gen.ts",
+    source: "apps/core/src/connections/native-connectors.gen.ts",
     tools: Object.keys(nativeToolClasses.google ?? {}),
   },
   notion: {

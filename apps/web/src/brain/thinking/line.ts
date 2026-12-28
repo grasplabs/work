@@ -2,8 +2,8 @@ import type { ThinkingStep } from "@grasp-os/shared/thinking";
 import { useEffect, useState } from "react";
 
 import { readFor } from "./beats.ts";
-import { later } from "./later.ts";
 import { thinkingSchedule } from "./play.ts";
+import { later } from "./run-at.ts";
 
 // The line over an answer while Grasp shows its thinking in its card: it
 // says each step as it comes, and each stays up as long as it takes to

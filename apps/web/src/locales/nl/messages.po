@@ -91,7 +91,7 @@ msgid "{account} · Only you"
 msgstr "{account} · Alleen jij"
 
 #. {account} is one account of an app (an email address) whose sign-in ran out. “Signed out” is the word its row in the app's settings shows.
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "{account} is signed out."
 msgstr "{account} is uitgelogd."
 
@@ -104,7 +104,7 @@ msgid "{account} on {name}, {resource}"
 msgstr "{account} bij {name}, {resource}"
 
 #. {account} is one account of an app (an email address) that has to be connected anew. “Stopped working” is the word its row in the app's settings shows.
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "{account} stopped working."
 msgstr "{account} werkt niet meer."
 
@@ -185,7 +185,7 @@ msgstr "{app} is gekoppeld"
 msgid "{app} is connected again"
 msgstr "{app} is weer gekoppeld"
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "{app} is now in Grasp's catalog."
 msgstr "{app} staat nu in de catalogus van Grasp."
 
@@ -205,7 +205,7 @@ msgstr "{app}, eigen account van {whose}"
 msgid "{app}, shared: {whose}"
 msgstr "{app}, gedeeld: {whose}"
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "{app}'s tools"
 msgstr "De tools van {app}"
 
@@ -221,7 +221,7 @@ msgstr "{approvals, plural, one {Er is nog # goedkeuring nodig, die je zelf kunt
 msgid "{archivedCount, plural, one {# chat} other {# chats}}"
 msgstr "{archivedCount, plural, one {# chat} other {# chats}}"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "{asker} already asked for it on {askedOn}."
 msgstr "{asker} heeft er op {askedOn} al om gevraagd."
 
@@ -581,7 +581,7 @@ msgstr "{count, plural, one {# opmerking over tools} other {# opmerkingen over t
 msgid "{count, plural, one {# reply is ready for you to check} other {# replies are ready for you to check}}"
 msgstr "{count, plural, one {# antwoord staat klaar om na te kijken} other {# antwoorden staan klaar om na te kijken}}"
 
-#: src/connections/requested-apps.tsx
+#: src/connections/requested-connectors.tsx
 msgid "{count, plural, one {# requested app} other {# requested apps}}"
 msgstr "{count, plural, one {# aangevraagde app} other {# aangevraagde apps}}"
 
@@ -638,7 +638,7 @@ msgstr "{count, plural, one {# na te kijken} other {# na te kijken}}"
 msgid "{count, plural, one {# to place} other {# to place}}"
 msgstr "{count, plural, one {# in te delen} other {# in te delen}}"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "{count, plural, one {# tool} other {# tools}}"
 msgstr "{count, plural, one {# tool} other {# tools}}"
 
@@ -686,7 +686,7 @@ msgstr "{count, plural, one {Terug naar de vraag} other {Terug naar de # vragen}
 msgid "{count, plural, one {Company Brain, read only. This App can recall what everyone in the company may read and what the team {teamNames} may read, as far as the person it works for is in that team, and look up the entities and memories everyone in the company may read. Only people in that team can use it, its owner and admins too. It can never write to the Brain. Every read is recorded} other {Company Brain, read only. This App can recall what everyone in the company may read and what the teams {teamNames} may read, as far as the person it works for is in them, and look up the entities and memories everyone in the company may read. Only people in all of them can use it, its owner and admins too. It can never write to the Brain. Every read is recorded}}"
 msgstr "{count, plural, one {Het Brein van het bedrijf, alleen lezen. Deze App kan oproepen wat iedereen in het bedrijf mag lezen en wat het team {teamNames} mag lezen, voor zover de persoon voor wie hij werkt in dat team zit, en de entiteiten en herinneringen opzoeken die iedereen in het bedrijf mag lezen. Alleen mensen in dat team kunnen hem gebruiken, ook de eigenaar en admins. Hij kan nooit naar het Brein schrijven. Elke leesactie wordt vastgelegd} other {Het Brein van het bedrijf, alleen lezen. Deze App kan oproepen wat iedereen in het bedrijf mag lezen en wat de teams {teamNames} mogen lezen, voor zover de persoon voor wie hij werkt erin zit, en de entiteiten en herinneringen opzoeken die iedereen in het bedrijf mag lezen. Alleen mensen in al die teams kunnen hem gebruiken, ook de eigenaar en admins. Hij kan nooit naar het Brein schrijven. Elke leesactie wordt vastgelegd}}"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "{count, plural, one {Connected account} other {Connected accounts}}"
 msgstr "{count, plural, one {Gekoppeld account} other {Gekoppelde accounts}}"
 
@@ -787,7 +787,7 @@ msgstr "{count, plural, one {# bestand schrijven} other {# bestanden schrijven}}
 msgid "{count, plural, one {Wrote # file} other {Wrote # files}}"
 msgstr "{count, plural, one {# bestand geschreven} other {# bestanden geschreven}}"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "{count, plural, one {You added a number {name} didn’t have: {numbers}} other {You added numbers {name} didn’t have: {numbers}}}"
 msgstr "{count, plural, one {Je hebt een getal toegevoegd dat {name} niet had: {numbers}} other {Je hebt getallen toegevoegd die {name} niet had: {numbers}}}"
 
@@ -1386,11 +1386,11 @@ msgstr "{name} (Grasp-medewerker)"
 msgid "{name} {value}"
 msgstr "{name} {value}"
 
-#: src/teammates/on-its-way.tsx
+#: src/teammates/sent-request.tsx
 msgid "{name} already has this request."
 msgstr "{name} heeft dit verzoek al."
 
-#: src/teammates/going.tsx
+#: src/teammates/reply-delivery.tsx
 msgid "{name} approved it. Ask them to look in their sent mail."
 msgstr "{name} heeft het goedgekeurd. Vraag {name} in de verzonden mail te kijken."
 
@@ -1406,7 +1406,7 @@ msgstr "{name} kwam op tijd binnen"
 msgid "{name} can look things up here in a chat with you."
 msgstr "{name} kan hier dingen opzoeken in een chat met jou."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "{name} can suggest times up to {date}."
 msgstr "{name} kan tijden voorstellen tot en met {date}."
 
@@ -1434,11 +1434,11 @@ msgstr "{name} kan geen veldnaam zijn: kies een andere van hoogstens 64 tekens."
 msgid "{name} can’t rewrite this any more. You can still change it yourself."
 msgstr "{name} kan dit niet meer herschrijven. Je kunt het zelf nog wel aanpassen."
 
-#: src/teammates/foot.tsx
+#: src/teammates/work-foot.tsx
 msgid "{name} can’t take work now."
 msgstr "{name} kan nu geen werk aannemen."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "{name} can’t tell what to quote and how many. Put the number right before each product, such as “12 oak desks”."
 msgstr "{name} kan niet zien wat er in de offerte moet en hoeveel. Zet het aantal direct voor elk product, zoals “12 eiken bureaus”."
 
@@ -1450,11 +1450,11 @@ msgstr "{name} bevat {against}"
 msgid "{name} copied an edited version, {when}"
 msgstr "{name} heeft een aangepaste versie gekopieerd, {when}"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "{name} copied this already. If you both send it, the customer gets two answers."
 msgstr "{name} heeft dit al gekopieerd. Als jullie het allebei versturen, krijgt de klant twee antwoorden."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "{name} copied this just before you. Who sends it? If you both do, the customer gets two answers."
 msgstr "{name} heeft dit net vóór jou gekopieerd. Wie verstuurt het? Als jullie het allebei doen, krijgt de klant twee antwoorden."
 
@@ -1474,7 +1474,7 @@ msgstr "Dit kon {name} nergens vinden: {items}. Klopt het?"
 msgid "{name} couldn’t find this. Do you know?"
 msgstr "{name} kon dit niet vinden. Weet jij het?"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "{name} couldn’t write this one."
 msgstr "{name} kon deze niet schrijven."
 
@@ -1498,7 +1498,7 @@ msgstr "{name} doet dit vanaf nu."
 msgid "{name} doesn't contain {against}"
 msgstr "{name} bevat geen {against}"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "{name} doesn’t know this yet: {missing}"
 msgstr "Dit weet {name} nog niet: {missing}"
 
@@ -1506,11 +1506,11 @@ msgstr "Dit weet {name} nog niet: {missing}"
 msgid "{name} edited it"
 msgstr "{name} heeft het bewerkt"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "{name} found nothing about this in your company. Are the facts right?"
 msgstr "{name} kon hier niets over vinden in je bedrijf. Kloppen de feiten?"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 #: src/teammates/open-questions.tsx
 msgid "{name} found this about it: “{words}”"
 msgstr "Dit vond {name} erover: “{words}”"
@@ -1523,8 +1523,8 @@ msgstr "{name} kreeg geen herinnering. {why}"
 msgid "{name} has no owner"
 msgstr "{name} heeft geen eigenaar"
 
-#: src/teammates/foot.tsx
 #: src/teammates/soul-page.tsx
+#: src/teammates/work-foot.tsx
 msgid "{name} has no owner. Nothing runs."
 msgstr "{name} heeft geen eigenaar. Er gebeurt niets."
 
@@ -1626,12 +1626,12 @@ msgid "{name} is paused."
 msgstr "{name} is gepauzeerd."
 
 #: src/teammates/details/runs.tsx
-#: src/teammates/foot.tsx
 #: src/teammates/soul-page.tsx
+#: src/teammates/work-foot.tsx
 msgid "{name} is paused. Nothing runs."
 msgstr "{name} staat op pauze. Er gebeurt niets."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "{name} is paused. Wake {name} up first."
 msgstr "{name} staat op pauze. Maak {name} eerst wakker."
 
@@ -1705,7 +1705,7 @@ msgstr "{name} kent het werk al. Een momentje."
 msgid "{name} leads the team"
 msgstr "{name} leidt het team"
 
-#: src/connections/app-logo.tsx
+#: src/connections/connector-logo.tsx
 msgid "{name} logo"
 msgstr "Logo van {name}"
 
@@ -1713,7 +1713,7 @@ msgstr "Logo van {name}"
 msgid "{name} looks in your calendar for free times. It isn’t connected yet."
 msgstr "{name} zoekt vrije tijden in je agenda. Die is nog niet gekoppeld."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "{name} may not write to people outside the company. Its owner can change that."
 msgstr "{name} mag niet schrijven aan mensen buiten het bedrijf. De eigenaar kan dat veranderen."
 
@@ -1733,7 +1733,7 @@ msgstr "{name} verwijderd"
 msgid "{name} restored an earlier state"
 msgstr "{name} heeft een eerdere stand hersteld"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "{name} sends it"
 msgstr "{name} verstuurt het"
 
@@ -1967,7 +1967,7 @@ msgstr "{people, plural, one {# persoon vroeg dit} other {# mensen vroegen dit}}
 msgid "{people, plural, one {# person} other {# people}}"
 msgstr "{people, plural, one {# persoon} other {# mensen}}"
 
-#: src/connections/recommended-apps.tsx
+#: src/connections/recommended-connectors.tsx
 msgid "{people, plural, one {Asked for by # person} other {Asked for by # people}}"
 msgstr "{people, plural, one {Aangevraagd door # persoon} other {Aangevraagd door # mensen}}"
 
@@ -2068,7 +2068,7 @@ msgid "{removed} removed"
 msgstr "{removed} verwijderd"
 
 #: src/apps/app-settings.tsx
-#: src/connections/app/skills.tsx
+#: src/connections/connector-page/skills.tsx
 #: src/connections/connector-row.tsx
 msgid "{rest, plural, one {# more} other {# more}}"
 msgstr "{rest, plural, one {# meer} other {# meer}}"
@@ -2121,7 +2121,7 @@ msgstr "{runs, plural, one {# klaar} other {# klaar}}"
 msgid "{runs, plural, one {# of yours done} other {# of yours done}}"
 msgstr "{runs, plural, one {# van jou klaar} other {# van jou klaar}}"
 
-#: src/teammates/going.tsx
+#: src/teammates/reply-delivery.tsx
 msgid "{seconds, plural, one {It goes out in # second. You can undo it.} other {It goes out in # seconds. You can undo it.}}"
 msgstr "{seconds, plural, one {Het gaat over # seconde weg. Je kunt het ongedaan maken.} other {Het gaat over # seconden weg. Je kunt het ongedaan maken.}}"
 
@@ -2214,7 +2214,7 @@ msgid "{started, plural, one {Started # workflow} other {Started # workflows}}"
 msgstr "{started, plural, one {Heeft # workflow gestart} other {Heeft # workflows gestart}}"
 
 #. Accessible name of the Connected button that disconnects on press: its current state and its action.
-#: src/connections/app-page.tsx
+#: src/connections/connector-page.tsx
 msgid "{state}. {action}"
 msgstr "{state}. {action}"
 
@@ -2576,7 +2576,7 @@ msgstr "**Jij:**"
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0>: {held}"
 
-#: src/teammates/mailing.tsx
+#: src/teammates/send-reply.tsx
 msgid "<0><1>Connect your mailbox</1></0> to send this."
 msgstr "<0><1>Koppel je mailbox</1></0> om dit te versturen."
 
@@ -2741,7 +2741,7 @@ msgctxt "a webhook event: someone sent a form on one of the App's pages"
 msgid "A form is sent"
 msgstr "Er een formulier wordt verstuurd"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "A former member"
 msgstr "Een voormalig lid"
 
@@ -3379,7 +3379,7 @@ msgstr "Voeg een opmerking toe…"
 msgid "Add a connection"
 msgstr "Koppeling toevoegen"
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "Add a connector"
 msgstr "Een connector toevoegen"
 
@@ -3424,8 +3424,8 @@ msgstr "Een pad toevoegen aan ‘{name}’"
 msgid "Add a picture"
 msgstr "Afbeelding toevoegen"
 
-#: src/teammates/checking.tsx
 #: src/teammates/composer.tsx
+#: src/teammates/draft-review.tsx
 msgid "Add a price list"
 msgstr "Prijslijst toevoegen"
 
@@ -3472,7 +3472,7 @@ msgstr "Voeg bij ‘{way}’ van ‘{name}’ ({id}) een stap toe die "
 msgid "Add a step to {way}"
 msgstr "Stap toevoegen aan {way}"
 
-#: src/teammates/mailing.tsx
+#: src/teammates/send-reply.tsx
 msgid "Add a subject first."
 msgstr "Vul eerst een onderwerp in."
 
@@ -3516,7 +3516,7 @@ msgstr "Nog een Google-account toevoegen"
 msgid "Add another Microsoft account"
 msgstr "Nog een Microsoft-account toevoegen"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Add another price list"
 msgstr "Andere prijslijst toevoegen"
 
@@ -3644,7 +3644,7 @@ msgid "Add someone"
 msgstr "Iemand toevoegen"
 
 #: src/home/mail/mail-body.tsx
-#: src/teammates/mailing.tsx
+#: src/teammates/send-reply.tsx
 msgid "Add someone to send it to first."
 msgstr "Voeg eerst iemand toe om het naar te versturen."
 
@@ -3793,13 +3793,17 @@ msgstr "Toegevoegd"
 msgid "Added {name}"
 msgstr "{name} toegevoegd"
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "Added {name} to the list"
 msgstr "{name} toegevoegd aan de lijst"
 
 #: src/activity/audit-words.ts
 msgid "Added a connector by its server's address"
 msgstr "Een connector toegevoegd via het adres van zijn server"
+
+#: src/activity/audit-words.ts
+msgid "Added a connector to an App"
+msgstr "Een connector aan een app toegevoegd"
 
 #: src/activity/audit-words.ts
 msgid "Added a document to an agent"
@@ -3825,11 +3829,7 @@ msgstr "Heeft een webhook aan een app toegevoegd"
 msgid "Added an AI provider's key"
 msgstr "De sleutel van een AI-aanbieder toegevoegd"
 
-#: src/activity/audit-words.ts
-msgid "Added a connector to an App"
-msgstr "Een connector aan een app toegevoegd"
-
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgctxt "why a connector is one of an App's"
 msgid "Added by hand"
 msgstr "Met de hand toegevoegd"
@@ -4160,7 +4160,7 @@ msgid "Allow {app} in this chat"
 msgstr "{app} toestaan in deze chat"
 
 #: src/chat/approvals/connection-requests.tsx
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Allow {name}"
 msgstr "{name} toestaan"
 
@@ -4206,7 +4206,7 @@ msgstr "Toegestane tools"
 msgid "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
 msgstr "Al gedekt door <0><1>{app}</1></0>: een wijziging daarvan, niets nieuws."
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "Already here, in case you mean one of these"
 msgstr "Staat er al, voor het geval je een van deze bedoelt"
 
@@ -4304,12 +4304,12 @@ msgstr "Een account dat een workflow kan starten, vraagt je opnieuw aan te melde
 msgid "An admin can still delete a specific document."
 msgstr "Een admin kan een specifiek document nog steeds verwijderen."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "An admin connects this"
 msgstr "Een beheerder koppelt dit"
 
-#: src/connections/app-page.tsx
 #: src/connections/connect-dialog.tsx
+#: src/connections/connector-page.tsx
 msgid "An admin connects this for everyone."
 msgstr "Een beheerder koppelt dit voor iedereen."
 
@@ -4393,8 +4393,8 @@ msgstr "Een eerdere publicatie is niet afgerond. Publiceer je wijzigingen opnieu
 msgid "An earlier state, read-only"
 msgstr "Een eerdere stand, alleen-lezen"
 
-#: src/teammates/checking.tsx
 #: src/teammates/draft-body.tsx
+#: src/teammates/draft-review.tsx
 msgid "An edited version was copied. Its wording isn’t kept."
 msgstr "Er is een aangepaste versie gekopieerd. De tekst daarvan wordt niet bewaard."
 
@@ -4747,7 +4747,7 @@ msgstr "Iedereen die het adres heeft, kan ernaartoe mailen. Automatische bericht
 msgid "Anything new it uses needs admin approval before it can run."
 msgstr "Voor nieuwe toegangsrechten is vóór de uitvoering goedkeuring van een beheerder nodig."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Apart from what {name} was told, nothing about this was found in your company. Are the facts right?"
 msgstr "Behalve wat {name} te horen kreeg, is hierover niets in je bedrijf gevonden. Kloppen de feiten?"
 
@@ -4758,7 +4758,7 @@ msgstr "API-sleutel (HTTP-header)"
 
 #: src/activity/audit-event.tsx
 #: src/chat/chat-scope.ts
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 #: src/home/home-item-details.ts
 #: src/pages/page-frame.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
@@ -4782,7 +4782,7 @@ msgstr "App heeft een probleem · Oplossen"
 
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.apps.$app.tsx
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "App not found"
 msgstr "App niet gevonden"
 
@@ -4931,7 +4931,7 @@ msgstr "AI-toegang goedgekeurd"
 msgid "Approved by {approver} on {at}"
 msgstr "Goedgekeurd door {approver} op {at}"
 
-#: src/teammates/going.tsx
+#: src/teammates/reply-delivery.tsx
 msgid "Approved by {name}"
 msgstr "Goedgekeurd door {name}"
 
@@ -5324,7 +5324,7 @@ msgstr "Vragen aan {role}: {question}"
 msgid "Ask the {role}: {wording}"
 msgstr "Vraag het de {role}: {wording}"
 
-#: src/teammates/going.tsx
+#: src/teammates/reply-delivery.tsx
 msgid "Ask the person it went to whether it arrived."
 msgstr "Vraag de ontvanger of het is aangekomen."
 
@@ -5364,7 +5364,7 @@ msgstr "Een server gevraagd wat er nodig is om hem als connector toe te voegen"
 msgid "Asked a Soul for a new draft"
 msgstr "Nieuw concept van een Soul aangevraagd"
 
-#: src/connections/requested-apps.tsx
+#: src/connections/requested-connectors.tsx
 msgid "Asked by {asker}"
 msgstr "Aangevraagd door {asker}"
 
@@ -5380,7 +5380,7 @@ msgstr "Gevraagd door {name}"
 msgid "Asked by {requester} on {date}"
 msgstr "Gevraagd door {requester} op {date}"
 
-#: src/connections/requested-apps.tsx
+#: src/connections/requested-connectors.tsx
 msgid "Asked by a former member"
 msgstr "Aangevraagd door een voormalig lid"
 
@@ -5689,7 +5689,7 @@ msgstr "Wacht op goedkeuring"
 #: src/brain/back-button.tsx
 #: src/brain/brain-section.tsx
 #: src/chat/cards/plan-card.tsx
-#: src/connections/integrations-sidebar.tsx
+#: src/connections/connectors-sidebar.tsx
 #: src/frame/app-sidebar.tsx
 #: src/frame/ui-words.tsx
 #: src/interview/start.tsx
@@ -5723,7 +5723,7 @@ msgstr "Terug op {date}"
 msgid "Back on Home: {title}"
 msgstr "Weer op Home: {title}"
 
-#: src/connections/app-page.tsx
+#: src/connections/connector-page.tsx
 #: src/frame/back-pill.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/teammates/work-top.tsx
@@ -5883,7 +5883,7 @@ msgstr "Blok"
 msgid "Block tools"
 msgstr "Tools blokkeren"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Blocked for your company"
 msgstr "Geblokkeerd voor je bedrijf"
 
@@ -6219,7 +6219,7 @@ msgstr "Berekening"
 msgid "Calendar"
 msgstr "Agenda"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Calendar"
 msgstr "Agenda"
@@ -6308,7 +6308,7 @@ msgstr "Kan pas draaien als een beheerder goedkeurt wat hij gebruikt"
 #: src/chat/list/delete-chat-dialog.tsx
 #: src/chat/thread/answer-words.tsx
 #: src/connections/add-connector.tsx
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 #: src/decisions/decision-confirmation.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-preferences-dialog.tsx
@@ -6325,12 +6325,12 @@ msgstr "Kan pas draaien als een beheerder goedkeurt wat hij gebruikt"
 #: src/settings/org-card.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
-#: src/teammates/anew.tsx
 #: src/teammates/asks.tsx
-#: src/teammates/checking.tsx
 #: src/teammates/details/checks.tsx
 #: src/teammates/details/looks.tsx
 #: src/teammates/details/playbook.tsx
+#: src/teammates/draft-review.tsx
+#: src/teammates/rewrite-request.tsx
 #: src/teammates/routines.tsx
 #: src/teammates/share.tsx
 #: src/workflows/files-and-apps.tsx
@@ -6485,7 +6485,7 @@ msgstr "Wijzig hoe {name} werkt"
 msgid "Change in the draft"
 msgstr "Wijzigen in het concept"
 
-#: src/teammates/on-its-way.tsx
+#: src/teammates/sent-request.tsx
 msgid "Change it"
 msgstr "Wijzigen"
 
@@ -6530,7 +6530,7 @@ msgstr "De link /{link} wijzigen"
 msgid "Change the logo"
 msgstr "Logo wijzigen"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Change the request"
 msgstr "Pas het verzoek aan"
 
@@ -6809,16 +6809,16 @@ msgctxt "a list of changes"
 msgid "Changes"
 msgstr "Wijzigingen"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a service's tools that change something"
 msgid "Changes"
 msgstr "Wijzigingen"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Changes always ask in chat first."
 msgstr "Wijzigingen vragen altijd eerst in de chat."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Changes and anything that costs money always ask in chat first."
 msgstr "Wijzigingen en alles wat geld kost, vragen altijd eerst in de chat."
 
@@ -6902,8 +6902,8 @@ msgstr "chat chatten grasp"
 msgid "Chat name"
 msgstr "Naam van de chat"
 
-#: src/teammates/foot.tsx
 #: src/teammates/soul-page.tsx
+#: src/teammates/work-foot.tsx
 msgid "Chat with {name}"
 msgstr "Chat met {name}"
 
@@ -6912,7 +6912,7 @@ msgstr "Chat met {name}"
 msgid "Chats"
 msgstr "Chats"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Chats"
 msgstr "Chats"
@@ -7106,7 +7106,7 @@ msgstr "De sleutel wordt gecontroleerd…"
 msgid "Checking whether Grasp can be reached"
 msgstr "Controleren of Grasp bereikbaar is"
 
-#: src/home/home-corner.tsx
+#: src/home/home-toolbar.tsx
 #: src/settings/ai-provider-list.tsx
 msgid "Checking…"
 msgstr "Controleren…"
@@ -7181,7 +7181,7 @@ msgstr "Kies een lijst"
 msgid "Choose a mailbox"
 msgstr "Kies een mailbox"
 
-#: src/teammates/mailing.tsx
+#: src/teammates/send-reply.tsx
 msgid "Choose a mailbox first."
 msgstr "Kies eerst een mailbox."
 
@@ -7249,8 +7249,8 @@ msgstr "Kies een afbeelding van hooguit 512 KB."
 
 #: src/home/home-handover-body.tsx
 #: src/teammates/details/owner.tsx
-#: src/teammates/foot.tsx
 #: src/teammates/soul-page.tsx
+#: src/teammates/work-foot.tsx
 msgid "Choose an owner"
 msgstr "Kies een eigenaar"
 
@@ -7345,7 +7345,7 @@ msgstr "Kiezen wat hem start"
 msgid "Choose when it runs."
 msgstr "Kies wanneer hij draait."
 
-#: src/connections/app-page.tsx
+#: src/connections/connector-page.tsx
 msgid "Choose which account to disconnect."
 msgstr "Kies welk account je wilt ontkoppelen."
 
@@ -7385,7 +7385,7 @@ msgid "Chosen"
 msgstr "Gekozen"
 
 #. What Grasp may do with an app's tools is chosen on each of its connections, and isn't shown here.
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Chosen for each connection"
 msgstr "Per koppeling gekozen"
 
@@ -7455,12 +7455,12 @@ msgstr "Inklokken, verlof aanvragen en collega's opzoeken"
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/composer/mention-panel.tsx
 #: src/chat/picture-view.tsx
-#: src/connections/app/skills.tsx
-#: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
+#: src/connections/connector-page/skills.tsx
+#: src/connections/connector-page/words.ts
 #: src/connections/remove-connector.tsx
-#: src/connections/request-app-dialog.tsx
-#: src/connections/requested-apps.tsx
+#: src/connections/request-connector-dialog.tsx
+#: src/connections/requested-connectors.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-dialog.tsx
 #: src/frame/panels/head.tsx
@@ -7814,9 +7814,9 @@ msgstr "Bevestigd. Ga verder."
 #: src/apps/resource-bindings.tsx
 #: src/chat/cards/connector-proposal-card.tsx
 #: src/chat/cards/plan-card.tsx
-#: src/connections/app/words.ts
-#: src/connections/integration-item.tsx
-#: src/connections/request-app-dialog.tsx
+#: src/connections/connector-item.tsx
+#: src/connections/connector-page/words.ts
+#: src/connections/request-connector-dialog.tsx
 #: src/home/home-connect-suite.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-provider-list.tsx
@@ -7839,13 +7839,13 @@ msgid "Connect {account}"
 msgstr "{account} koppelen"
 
 #: src/connections/connect-dialog.tsx
+#: src/connections/connector-item.tsx
 #: src/connections/connector-row.tsx
-#: src/connections/integration-item.tsx
 #: src/home/home-connect-suite.tsx
 msgid "Connect {app}"
 msgstr "{app} koppelen"
 
-#: src/connections/app/stephen-perch.tsx
+#: src/connections/connector-page/stephen-perch.tsx
 msgid "Connect {connector} to use this skill."
 msgstr "Koppel {connector} om deze skill te gebruiken."
 
@@ -7879,11 +7879,11 @@ msgstr "{signIn} opnieuw koppelen"
 msgid "Connect {systems} first."
 msgstr "Koppel eerst {systems}."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Connect again"
 msgstr "Opnieuw koppelen"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Connect an account to choose what Grasp may do."
 msgstr "Koppel een account om te kiezen wat Grasp mag doen."
 
@@ -7891,7 +7891,7 @@ msgstr "Koppel een account om te kiezen wat Grasp mag doen."
 msgid "Connect an AI provider"
 msgstr "Koppel een AI-aanbieder"
 
-#: src/home/home-corner.tsx
+#: src/home/home-toolbar.tsx
 msgid "Connect an AI provider in Settings first."
 msgstr "Koppel eerst een AI-provider in Instellingen."
 
@@ -7907,7 +7907,7 @@ msgstr "Een app koppelen"
 msgid "Connect an app, and Grasp reads it for you."
 msgstr "Koppel een app, dan leest Grasp die voor je."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Connect another account"
 msgstr "Nog een account koppelen"
 
@@ -7923,11 +7923,11 @@ msgstr "Eerst koppelen"
 msgid "Connect first: {systems}."
 msgstr "Koppel eerst: {systems}."
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Connect it there from now on. Accounts connected here keep working."
 msgstr "Koppel het voortaan daar. Accounts die hier gekoppeld zijn, blijven werken."
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Connect it there, then remove this connector. Accounts connected here keep working until you remove it."
 msgstr "Koppel het daar en verwijder daarna deze connector. Accounts die hier gekoppeld zijn, blijven werken tot je hem verwijdert."
 
@@ -7935,7 +7935,7 @@ msgstr "Koppel het daar en verwijder daarna deze connector. Accounts die hier ge
 msgid "Connect it to use it here."
 msgstr "Koppel de app om hem hier te gebruiken."
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "Connect it under Resources below to grant access."
 msgstr "Koppel deze hieronder bij Resources om toegang te geven."
 
@@ -8000,7 +8000,7 @@ msgctxt "setup"
 msgid "Connected"
 msgstr "Gekoppeld"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 #: src/workflows/files-and-apps.tsx
 msgctxt "state of one app"
 msgid "Connected"
@@ -8023,11 +8023,11 @@ msgctxt "what a workflow uses"
 msgid "connected apps"
 msgstr "gekoppelde apps"
 
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
 msgid "Connected for the company"
 msgstr "Gekoppeld voor het bedrijf"
 
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
 msgid "Connected for you"
 msgstr "Gekoppeld voor jou"
 
@@ -8105,28 +8105,28 @@ msgstr "Verbindingsdienst"
 
 #: src/apps/binding-connect.ts
 #: src/apps/resource-bindings.tsx
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Connector"
 msgstr "Connector"
 
 #: src/chat/composer/mentions.tsx
-#: src/connections/integrations-sidebar.tsx
-#: src/connections/integrations-skeleton.tsx
+#: src/connections/connectors-sidebar.tsx
+#: src/connections/connectors-skeleton.tsx
 #: src/frame/app-sidebar.tsx
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Connectors"
 msgstr "Connectoren"
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "Connectors it needs"
 msgstr "Connectoren die hij nodig heeft"
 
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
 msgid "Connects with a key"
 msgstr "Koppelt met een sleutel"
 
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
 msgid "Connects with sign-in details"
 msgstr "Koppelt met inloggegevens"
 
@@ -8144,7 +8144,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Contact"
 msgstr "Contactpersoon"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Contacts"
 msgstr "Contactpersonen"
@@ -8269,11 +8269,11 @@ msgstr "Gekopieerd"
 msgid "Copied a Soul’s draft"
 msgstr "Concept van een Soul gekopieerd"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Copied for {to}, without prices."
 msgstr "Gekopieerd voor {to}, zonder prijzen."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Copied for {to}."
 msgstr "Gekopieerd voor {to}."
 
@@ -8286,7 +8286,7 @@ msgstr "Gekopieerd uit een gekoppeld systeem"
 msgid "Copied from a connected system, version {version}"
 msgstr "Gekopieerd uit een gekoppeld systeem, versie {version}"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Copied without prices."
 msgstr "Gekopieerd zonder prijzen."
 
@@ -8294,7 +8294,7 @@ msgstr "Gekopieerd zonder prijzen."
 msgid "Copied without your signature. It couldn't be read."
 msgstr "Gekopieerd zonder je handtekening. Die kon niet worden gelezen."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Copied."
 msgstr "Gekopieerd."
 
@@ -8308,7 +8308,7 @@ msgstr "Kopieën"
 
 #: src/chat/thread/talk-bubble.tsx
 #: src/frame/ui-words.tsx
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 #: src/workflows/autosave.tsx
 msgid "Copy"
 msgstr "Kopiëren"
@@ -8321,11 +8321,11 @@ msgstr "{label} kopiëren"
 msgid "Copy address"
 msgstr "Adres kopiëren"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Copy again"
 msgstr "Opnieuw kopiëren"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Copy anyway"
 msgstr "Toch kopiëren"
 
@@ -8373,7 +8373,7 @@ msgstr "Mijn tekst kopiëren"
 msgid "Copy table"
 msgstr "Tabel kopiëren"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Copy text only"
 msgstr "Alleen tekst kopiëren"
 
@@ -8437,7 +8437,7 @@ msgstr "Kopiëren: {name}"
 msgid "Copying didn't work"
 msgstr "Kopiëren is niet gelukt"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Copying didn’t work. Select the text and copy it yourself."
 msgstr "Kopiëren lukte niet. Selecteer de tekst en kopieer die zelf."
 
@@ -8477,7 +8477,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Cost"
 msgstr "Kosten"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a service's tools whose every use costs the company money"
 msgid "Costs money"
 msgstr "Kost geld"
@@ -9650,7 +9650,7 @@ msgid "Disagreement"
 msgstr "Tegenstrijdig"
 
 #: src/settings/instruction-file.tsx
-#: src/teammates/on-its-way.tsx
+#: src/teammates/sent-request.tsx
 #: src/workflows/autosave.tsx
 msgid "Discard"
 msgstr "Weggooien"
@@ -9671,14 +9671,14 @@ msgstr "Wijzigingen verwijderen"
 msgid "Discarded a draft"
 msgstr "Een concept weggegooid"
 
-#: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
+#: src/connections/connector-page/words.ts
 #: src/onboarding/ai-choice.tsx
 msgid "Disconnect"
 msgstr "Ontkoppelen"
 
-#: src/connections/app-page.tsx
 #: src/connections/connection-list.tsx
+#: src/connections/connector-page.tsx
 msgid "Disconnect {label}"
 msgstr "{label} ontkoppelen"
 
@@ -9717,8 +9717,8 @@ msgstr "De verbinding wordt verbroken… Je microfoon staat mogelijk nog aan. Wa
 msgid "Dismiss"
 msgstr "Sluiten"
 
-#: src/teammates/checking.tsx
 #: src/teammates/draft-body.tsx
+#: src/teammates/draft-review.tsx
 msgctxt "a draft nobody will use"
 msgid "Dismiss"
 msgstr "Niet gebruiken"
@@ -9889,8 +9889,8 @@ msgstr "klaar"
 #: src/home/mail/mail-words.ts
 #: src/settings/add-connection/words.ts
 #: src/settings/event-sources.tsx
-#: src/teammates/checking.tsx
 #: src/teammates/draft-body.tsx
+#: src/teammates/draft-review.tsx
 #: src/teammates/draft-words.ts
 #: src/workflows/canvas/step-card.tsx
 msgid "Done"
@@ -9931,7 +9931,7 @@ msgctxt "stop dictating"
 msgid "Done"
 msgstr "Klaar"
 
-#: src/brain/rests-on.ts
+#: src/brain/evidence-kind.ts
 msgctxt "what something known rests on: it happened in a run"
 msgid "Done"
 msgstr "Gedaan"
@@ -10330,7 +10330,7 @@ msgstr "Elk gebruik van deze actie kost je bedrijf geld, en ze vraagt niet eerst
 msgid "Each use of this tool costs your company money, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never."
 msgstr "Elk gebruik van deze tool kost je bedrijf geld, dus hij kan niet op Lezen worden gezet. Zet hem op Schrijven, waarbij wie in de chat zit elk gebruik bevestigt, of op Nooit."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Each use of this tool now costs money. Turn it on to be asked each time."
 msgstr "Elk gebruik van deze tool kost nu geld. Zet de tool aan om elke keer een vraag te krijgen."
 
@@ -10689,7 +10689,7 @@ msgstr "Voer een naam in van hooguit 100 tekens op één regel, met minstens é�
 
 #: src/chat/approvals/draft-people.tsx
 #: src/errors/error-words.ts
-#: src/teammates/mailing.tsx
+#: src/teammates/send-reply.tsx
 msgid "Enter a valid email address."
 msgstr "Voer een geldig e-mailadres in."
 
@@ -10721,8 +10721,8 @@ msgstr "Vul een type gebeurtenis in."
 msgid "Enter the address to let in again."
 msgstr "Vul het adres in dat weer binnen mag."
 
-#: src/connections/app/words.ts
 #: src/connections/connect-dialog.tsx
+#: src/connections/connector-page/words.ts
 msgid "Enter the client again"
 msgstr "Client opnieuw invullen"
 
@@ -11602,7 +11602,7 @@ msgstr "bestanden"
 msgid "Files"
 msgstr "Bestanden"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Files"
 msgstr "Bestanden"
@@ -12062,11 +12062,11 @@ msgstr "Voor iedereen in het bedrijf"
 msgid "For example Customer service"
 msgstr "Bijvoorbeeld Klantenservice"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "For example Personio or Twinfield"
 msgstr "Bijvoorbeeld Personio of Twinfield"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "For example: read new hires and prepare their first day"
 msgstr "Bijvoorbeeld: nieuwe medewerkers lezen en hun eerste dag voorbereiden"
 
@@ -12083,8 +12083,8 @@ msgstr "Bij de meeste fictieve rollen schat een AI-beoordeling in hoe goed de an
 msgid "For schedules and the times Grasp shows"
 msgstr "Voor planningen en de tijden die Grasp toont"
 
-#: src/connections/app-page.tsx
-#: src/connections/app/words.ts
+#: src/connections/connector-page.tsx
+#: src/connections/connector-page/words.ts
 #: src/connections/scope-cards.tsx
 msgid "For the company"
 msgstr "Voor het bedrijf"
@@ -12160,7 +12160,7 @@ msgstr "Formule"
 msgid "Forward 10 seconds"
 msgstr "10 seconden vooruit"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "Forwarded to our team"
 msgstr "Doorgestuurd naar ons team"
 
@@ -12284,11 +12284,11 @@ msgstr "Uit wat mensen in het hele bedrijf zeggen, versie {version}"
 msgid "From what your team said, version {version}"
 msgstr "Uit wat je team zei, versie {version}"
 
-#: src/connections/recommended-apps.tsx
+#: src/connections/recommended-connectors.tsx
 msgid "From your {suite}, your documents and what people asked for."
 msgstr "Uit jullie {suite}, jullie documenten en wat mensen aanvroegen."
 
-#: src/connections/recommended-apps.tsx
+#: src/connections/recommended-connectors.tsx
 msgid "From your documents and what people asked for."
 msgstr "Uit jullie documenten en wat mensen aanvroegen."
 
@@ -12624,7 +12624,7 @@ msgstr "Goed"
 msgid "Good afternoon"
 msgstr "Goedemiddag"
 
-#: src/home/home-hello.tsx
+#: src/home/home-title.tsx
 msgctxt "the day's greeting, before the name"
 msgid "Good afternoon"
 msgstr "Goedemiddag"
@@ -12637,7 +12637,7 @@ msgstr "Goedemiddag, {name}"
 msgid "Good evening"
 msgstr "Goedenavond"
 
-#: src/home/home-hello.tsx
+#: src/home/home-title.tsx
 msgctxt "the day's greeting, before the name"
 msgid "Good evening"
 msgstr "Goedenavond"
@@ -12650,7 +12650,7 @@ msgstr "Goedenavond, {name}"
 msgid "Good morning"
 msgstr "Goedemorgen"
 
-#: src/home/home-hello.tsx
+#: src/home/home-title.tsx
 msgctxt "the day's greeting, before the name"
 msgid "Good morning"
 msgstr "Goedemorgen"
@@ -12768,11 +12768,11 @@ msgstr "Grasp kan de directory van je bedrijf niet meer lezen. Een beheerder moe
 msgid "Grasp can reach it"
 msgstr "Grasp kan erbij"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Grasp can search and read, never send, create, or edit anything, or spend money."
 msgstr "Grasp kan zoeken en lezen, maar nooit iets versturen, aanmaken of bewerken, of geld uitgeven."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Grasp can search and read, never send, create, or edit anything."
 msgstr "Grasp kan zoeken en lezen, maar nooit iets versturen, aanmaken of bewerken."
 
@@ -12861,7 +12861,7 @@ msgstr "Grasp kan niet lezen welk AI-model {app} gebruikt, dus de AI-verzoeken k
 msgid "Grasp can’t read your company directory with its current connection. Connect it again with an admin account of your directory."
 msgstr "Grasp kan de directory van je bedrijf met de huidige koppeling niet lezen. Koppel die opnieuw met een beheerdersaccount van je directory."
 
-#: src/teammates/going.tsx
+#: src/teammates/reply-delivery.tsx
 msgid "Grasp can’t rule out that it was sent, so it won’t send it again. If it isn’t in your sent mail, send it from there."
 msgstr "Grasp kan niet uitsluiten dat het verstuurd is en verstuurt het daarom niet opnieuw. Staat het niet bij je verzonden mail, verstuur het dan van daaruit."
 
@@ -12910,11 +12910,11 @@ msgstr "Grasp kan je toegang tot de gegevens van deze app niet bevestigen. Probe
 msgid "Grasp chat"
 msgstr "Chat in Grasp"
 
-#: src/connections/requested-apps.tsx
+#: src/connections/requested-connectors.tsx
 msgid "Grasp checks what it takes to connect each app."
 msgstr "Grasp zoekt uit wat er nodig is om elke app te koppelen."
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgctxt "“Requested apps” is the icon button beside the search on the Connectors page."
 msgid "Grasp checks what it takes to connect it. You find it under Requested apps."
 msgstr "Grasp zoekt uit wat er nodig is om hem te koppelen. Je vindt hem onder Aangevraagde apps."
@@ -13287,11 +13287,11 @@ msgstr "Grasp zet het op de personeelslijst. Grasp verstuurt hier geen e-mail, d
 msgid "Grasp reaches it through your company network at {address}. It is connected once, for everyone: your company uses it through the permissions you grant."
 msgstr "Grasp bereikt het via het netwerk van je bedrijf op {address}. Het wordt één keer gekoppeld, voor iedereen: je bedrijf gebruikt het via de toestemmingen die je geeft."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Grasp reads on its own and asks in chat before sending or editing."
 msgstr "Grasp leest zelfstandig en vraagt in de chat voordat het iets verstuurt of bewerkt."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Grasp reads on its own and asks in chat before sending, editing, or spending money."
 msgstr "Grasp leest zelfstandig en vraagt in de chat voordat het iets verstuurt, bewerkt of geld uitgeeft."
 
@@ -13644,7 +13644,7 @@ msgstr "Hey {name}, goed dat je er bent. Ik ben Stephen, een AI-interviewer die 
 msgid "Hey, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at {at}, together with you."
 msgstr "Hey, goed dat je er bent. Ik ben Stephen, een AI-interviewer die voor Grasp werkt. Ik ben hier om samen met jou te kijken hoe het werk bij {at} verloopt."
 
-#: src/connections/app/stephen-perch.tsx
+#: src/connections/connector-page/stephen-perch.tsx
 msgid "Hey! Want to try {command}? Click me."
 msgstr "Hé! Wil je {command} proberen? Klik op me."
 
@@ -13822,7 +13822,7 @@ msgstr "Hoe {about} wordt vergeleken"
 msgid "How {name} works"
 msgstr "Hoe {name} werkt"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "How {name} works changed since this was written. Redraft it first."
 msgstr "Hoe {name} werkt is veranderd sinds dit is geschreven. Laat het eerst opnieuw schrijven."
 
@@ -14123,7 +14123,7 @@ msgstr "Ik maak een weekoverzicht uit je apps."
 msgid "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
 msgstr "Ik verwijder het gesprek en alles wat ik eruit heb gehaald, inclusief wat je Brein heeft opgeslagen. Ik weet dan minder over jullie bedrijf, waardoor Grasp mogelijk later klaarstaat. Dit kan niet ongedaan worden gemaakt."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "I’ll send it"
 msgstr "Ik verstuur het"
 
@@ -14221,7 +14221,7 @@ msgstr "Als je hebt ingestemd met een interview zonder opname, heb je een nieuwe
 msgid "If you allow recording below, Grasp stores it in the EU. We keep your interview until {date} (up to 5 years), with only anonymous statistics kept afterward, and never train AI on it."
 msgstr "Als je hieronder opnemen toestaat, slaat Grasp de opname op in de EU. We bewaren je interview tot {date} (maximaal 5 jaar) en trainen er nooit AI mee. Daarna blijven alleen anonieme statistieken over."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "If you copy it now, there are no prices in it."
 msgstr "Als je het nu kopieert, staan er geen prijzen in."
 
@@ -14296,7 +14296,7 @@ msgstr "over {minutes} min"
 msgid "In {team} from the directory."
 msgstr "In {team} via de directory."
 
-#: src/connections/recommended-apps.tsx
+#: src/connections/recommended-connectors.tsx
 msgid "In {teams} documents"
 msgstr "In documenten van {teams}"
 
@@ -14331,7 +14331,7 @@ msgstr "In het archief"
 msgid "In the brain"
 msgstr "In het Brein"
 
-#: src/connections/recommended-apps.tsx
+#: src/connections/recommended-connectors.tsx
 msgid "In the company's documents"
 msgstr "In de documenten van het bedrijf"
 
@@ -14726,7 +14726,7 @@ msgstr "Hij heeft nog niets om te lezen. Voeg informatie toe aan de trigger, of 
 msgid "It hasn’t started yet. It keeps trying, and the answer shows on Home."
 msgstr "Het is nog niet begonnen. Het blijft proberen en het antwoord verschijnt op Home."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "It is copied, but others who check this can’t see that yet. Copy it again in a moment."
 msgstr "Het is gekopieerd, maar anderen die dit controleren zien dat nog niet. Kopieer het zo nog eens."
 
@@ -14746,7 +14746,7 @@ msgstr "Hij is definitief weg: zijn pagina’s, versies en leden, en wat hij moc
 msgid "It is kept as it was, and nobody works on it, until a builder restores it."
 msgstr "Ze blijft zoals ze was, en niemand werkt eraan, tot een bouwer haar herstelt."
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "It is not one of these"
 msgstr "Het is geen van deze"
 
@@ -14755,7 +14755,7 @@ msgctxt "a webhook event: the App was published"
 msgid "It is published"
 msgstr "De app wordt gepubliceerd"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "It isn’t clear how many to quote: {items}. Name each product once, with the number right before it."
 msgstr "Het is niet duidelijk hoeveel er in de offerte moet: {items}. Noem elk product één keer, met het aantal er direct voor."
 
@@ -14763,15 +14763,15 @@ msgstr "Het is niet duidelijk hoeveel er in de offerte moet: {items}. Noem elk p
 msgid "It isn’t clear whether this reply was sent. Check your sent mail first."
 msgstr "Het is niet duidelijk of dit antwoord is verstuurd. Kijk eerst in je verzonden e-mails."
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "It isn't offered to your company yet: offer it before connecting it."
 msgstr "Het wordt nog niet aangeboden aan je bedrijf: bied het aan voordat je het koppelt."
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "It isn't offered to your company."
 msgstr "Het wordt niet aangeboden aan je bedrijf."
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "It isn't offered to your company. Accounts connected here keep working."
 msgstr "Het wordt niet aangeboden aan je bedrijf. Accounts die hier gekoppeld zijn, blijven werken."
 
@@ -14941,7 +14941,7 @@ msgstr "Het wacht sinds {since} op je team, {team}."
 msgid "It was a former member's account: remove Grasp's access in {app}'s admin settings."
 msgstr "Het was het account van een oud-lid: verwijder de toegang van Grasp in de beheerinstellingen van {app}."
 
-#: src/teammates/going.tsx
+#: src/teammates/reply-delivery.tsx
 msgid "It was sent"
 msgstr "Het is verstuurd"
 
@@ -14949,7 +14949,7 @@ msgstr "Het is verstuurd"
 msgid "It was too busy and asked to wait."
 msgstr "Hij had het te druk en vroeg om te wachten."
 
-#: src/teammates/going.tsx
+#: src/teammates/reply-delivery.tsx
 msgid "It wasn’t"
 msgstr "Het is niet verstuurd"
 
@@ -14965,7 +14965,7 @@ msgstr "Hij werkt in geen enkele app."
 msgid "It would visit {hosts}."
 msgstr "Het zou {hosts} bezoeken."
 
-#: src/teammates/going.tsx
+#: src/teammates/reply-delivery.tsx
 msgid "It’s too late to undo this."
 msgstr "Dit kan niet meer ongedaan worden gemaakt."
 
@@ -15029,7 +15029,7 @@ msgstr "Zijn koppelingen"
 msgid "Its code can't be read"
 msgstr "De code kan niet worden gelezen"
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgctxt "why a connector is one of an App's"
 msgid "Its code uses it"
 msgstr "Zijn code gebruikt hem"
@@ -15070,7 +15070,7 @@ msgstr "De host en poort zijn het ene adres dat Grasp binnen je netwerk bereikt,
 msgid "Its key was accepted and saved."
 msgstr "De sleutel is geaccepteerd en opgeslagen."
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "Its link"
 msgstr "De link"
 
@@ -15369,7 +15369,7 @@ msgstr "Soort stap"
 msgid "Kind of this field"
 msgstr "Soort van dit veld"
 
-#: src/connections/integrations-sidebar.tsx
+#: src/connections/connectors-sidebar.tsx
 msgid "Kinds of app"
 msgstr "Soorten apps"
 
@@ -15663,11 +15663,11 @@ msgstr "Heeft webhookgebeurtenissen laten verlopen waarop geen run wachtte"
 msgid "Let whoever builds this workflow know: they can see where it stopped and change it."
 msgstr "Laat degene die deze workflow bouwt het weten: die ziet waar hij stopte en kan hem aanpassen."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Let your team use {app} with their own accounts. When this is off, no one can use it in chats, Apps or workflows."
 msgstr "Laat je team {app} gebruiken met hun eigen accounts. Staat dit uit, dan kan niemand het gebruiken in chats, Apps of workflows."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Let your team use {app}. When this is off, no one can use it in chats, Apps or workflows."
 msgstr "Laat je team {app} gebruiken. Staat dit uit, dan kan niemand het gebruiken in chats, Apps of workflows."
 
@@ -15874,7 +15874,7 @@ msgstr "Luistert"
 msgid "Listening is busy right now. Type your answer, or try again in a moment."
 msgstr "Luisteren is nu bezet. Typ je antwoord, of probeer het zo meteen opnieuw."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Lists"
 msgstr "Lijsten"
@@ -15941,7 +15941,7 @@ msgstr "Laden"
 msgid "Loading {many}"
 msgstr "{many} laden"
 
-#: src/connections/integrations-skeleton.tsx
+#: src/connections/connectors-skeleton.tsx
 msgid "Loading connectors"
 msgstr "Connectoren laden"
 
@@ -15961,7 +15961,7 @@ msgstr "Meer {many} laden"
 msgid "Loading more chats"
 msgstr "Meer chats laden"
 
-#: src/connections/integrations-skeleton.tsx
+#: src/connections/connectors-skeleton.tsx
 #: src/pages/page-frame.tsx
 msgid "Loading the app"
 msgstr "De app laden"
@@ -16063,7 +16063,7 @@ msgctxt "open a finished piece of work"
 msgid "Look"
 msgstr "Bekijken"
 
-#: src/home/home-corner.tsx
+#: src/home/home-toolbar.tsx
 msgctxt "Grasp checks the connected apps again"
 msgid "Look again"
 msgstr "Opnieuw kijken"
@@ -16080,7 +16080,7 @@ msgstr "Bekijk mijn agenda voor morgen en plan een realistische dag, met focusbl
 msgid "Look for it"
 msgstr "Zoeken"
 
-#: src/teammates/going.tsx
+#: src/teammates/reply-delivery.tsx
 msgid "Look for it in your sent mail."
 msgstr "Kijk in je verzonden mail."
 
@@ -16347,7 +16347,7 @@ msgstr "Madrid"
 msgid "Mail"
 msgstr "E-mail"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Mail"
 msgstr "E-mail"
@@ -16423,8 +16423,8 @@ msgid "Makes a file later steps can send."
 msgstr "Maakt een bestand dat latere stappen kunnen versturen."
 
 #: src/apps/app-settings.tsx
-#: src/connections/app/words.ts
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
+#: src/connections/connector-page/words.ts
 #: src/settings/ai-provider-list.tsx
 #: src/settings/chat-apps-settings.tsx
 msgid "Manage"
@@ -16435,7 +16435,7 @@ msgctxt "a tool's connection, on the Brain's list of tools"
 msgid "Manage"
 msgstr "Beheren"
 
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
 msgid "Manage {app}"
 msgstr "{app} beheren"
 
@@ -16536,7 +16536,7 @@ msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Koppeling met {tool} beheren"
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Manage the connector added by address"
 msgstr "De via een adres toegevoegde connector beheren"
 
@@ -16630,7 +16630,7 @@ msgstr "Gemiddeld"
 msgid "Meeting preparation"
 msgstr "Afspraken voorbereiden"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Meetings"
 msgstr "Vergaderingen"
@@ -16976,7 +16976,7 @@ msgstr "Meer Souls gaven minder uit."
 msgid "More sources say something else."
 msgstr "Meer bronnen zeggen iets anders."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "More than one row fits “{asked}”: {items}. Name the product as the price list does."
 msgstr "Meer dan één regel past bij “{asked}”: {items}. Noem het product zoals in de prijslijst."
 
@@ -17339,7 +17339,7 @@ msgstr "Vraagt aandacht"
 msgid "Needs sign-in"
 msgstr "Inloggen nodig"
 
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
 msgid "Needs signing in again"
 msgstr "Opnieuw inloggen nodig"
 
@@ -17347,7 +17347,7 @@ msgstr "Opnieuw inloggen nodig"
 msgid "Needs someone to sign in again"
 msgstr "Iemand moet opnieuw inloggen"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "state of one app"
 msgid "Needs you"
 msgstr "Actie nodig"
@@ -17373,7 +17373,7 @@ msgctxt "an entity the Brain first saw in this version"
 msgid "New"
 msgstr "Nieuw"
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "New accounts are connected there from now on. Accounts connected here keep working."
 msgstr "Nieuwe accounts worden voortaan daar gekoppeld. Accounts die hier gekoppeld zijn, blijven werken."
 
@@ -17713,11 +17713,11 @@ msgstr "Geen verbinding. Wat je hebt gezegd is bewaard, en het gesprek gaat vanz
 msgid "No connector yet"
 msgstr "Nog geen connector"
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "No connectors match your search."
 msgstr "Geen connectoren komen overeen met je zoekopdracht."
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "No connectors yet."
 msgstr "Nog geen connectoren."
 
@@ -17950,7 +17950,7 @@ msgstr "Geen pagina's komen overeen met “{query}”"
 msgid "No pages yet"
 msgstr "Nog geen pagina's"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "No price found for: {items}"
 msgstr "Geen prijs gevonden voor: {items}"
 
@@ -17958,7 +17958,7 @@ msgstr "Geen prijs gevonden voor: {items}"
 msgid "No price list says this: {items}. Is it the price for this customer?"
 msgstr "Dit staat in geen prijslijst: {items}. Is het de prijs voor deze klant?"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "No prices could be read from {files}."
 msgstr "Uit {files} konden geen prijzen worden gelezen."
 
@@ -18000,7 +18000,7 @@ msgstr "Er kan nog geen antwoord bij deze stap komen"
 msgid "No reply in time?"
 msgstr "Geen antwoord op tijd?"
 
-#: src/connections/requested-apps.tsx
+#: src/connections/requested-connectors.tsx
 msgid "No requested apps right now."
 msgstr "Er zijn nu geen aangevraagde apps."
 
@@ -18017,7 +18017,7 @@ msgstr "Geen resultaten"
 msgid "No room left"
 msgstr "Geen ruimte meer"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "No row in the price list fits: {items}"
 msgstr "Geen regel in de prijslijst past bij: {items}"
 
@@ -18435,7 +18435,7 @@ msgstr "Niet gevraagd"
 msgid "Not assessed"
 msgstr "Niet beoordeeld"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Not available yet"
 msgstr "Nog niet beschikbaar"
 
@@ -18455,7 +18455,7 @@ msgstr "Niet gecontroleerd"
 msgid "Not checked yet"
 msgstr "Nog niet gecontroleerd"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 #: src/settings/ai-provider-list.tsx
 #: src/workflows/files-and-apps.tsx
 msgid "Not connected"
@@ -18498,7 +18498,7 @@ msgid "Not drawn yet"
 msgstr "Nog niet uitgetekend"
 
 #: src/frame/page-states.tsx
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 #: src/routes/_shell.teammates.tsx
 #: src/routes/decisions.$decision.tsx
 msgid "Not found"
@@ -18559,11 +18559,11 @@ msgstr "Niet geladen"
 msgid "Not mine"
 msgstr "Niet van mij"
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "Not offered in your company yet. Open to enable it."
 msgstr "Nog niet aangeboden in je bedrijf. Open om het in te schakelen."
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "Not offered in your company. Ask an admin to enable it."
 msgstr "Niet aangeboden in je bedrijf. Vraag een beheerder om het in te schakelen."
 
@@ -19121,7 +19121,7 @@ msgctxt "a trigger that is off"
 msgid "Off"
 msgstr "Uit"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "what Grasp may do"
 msgid "Off"
 msgstr "Uit"
@@ -19364,7 +19364,7 @@ msgstr "Een van deze codepakketten staat bekend als schadelijk, dus Grasp blokke
 msgid "One recent input"
 msgstr "Startgegevens van één recente run"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "One rule for {app}, applied across every connection in your company."
 msgstr "Eén regel voor {app}, die geldt voor elke koppeling in je bedrijf."
 
@@ -19376,7 +19376,7 @@ msgstr "Alleen"
 msgid "Only “{said}”"
 msgstr "Alleen ‘{said}’"
 
-#: src/teammates/going.tsx
+#: src/teammates/reply-delivery.tsx
 msgid "Only {soul}’s owner can say whether it was."
 msgstr "Alleen de eigenaar van {soul} kan zeggen of dat zo is."
 
@@ -19526,7 +19526,7 @@ msgstr "Alleen als een app het te druk heeft"
 msgid "Only work accounts at {domain}"
 msgstr "Alleen werkaccounts bij {domain}"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Only you"
 msgstr "Alleen jij"
 
@@ -19576,7 +19576,7 @@ msgstr "Hier zie je alleen je eigen runs."
 
 #: src/chat/cards/connector-proposal-card.tsx
 #: src/chat/list/sidebar-chats.tsx
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 #: src/home/home-notice-body.tsx
 #: src/teammates/soul-page.tsx
 msgid "Open"
@@ -19613,7 +19613,7 @@ msgctxt "opens the App that already covers an opportunity"
 msgid "Open"
 msgstr "Openen"
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Open {app}"
 msgstr "{app} openen"
 
@@ -20007,7 +20007,7 @@ msgstr "Oslo"
 
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 #: src/settings/ai-spend.tsx
 msgid "Other"
 msgstr "Overig"
@@ -20337,7 +20337,7 @@ msgstr "De paden worden van boven naar beneden gecontroleerd. De workflow volgt 
 #: src/interview/conversation.tsx
 #: src/interview/guide.tsx
 #: src/settings/stephen-card.tsx
-#: src/teammates/running.tsx
+#: src/teammates/pause-toggle.tsx
 #: src/workflows/workflow-status.tsx
 msgid "Pause"
 msgstr "Pauzeren"
@@ -20460,7 +20460,7 @@ msgctxt "memories of a kind"
 msgid "People"
 msgstr "Mensen"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "Microsoft 365's contacts and directory, a group of tools"
 msgid "People"
 msgstr "Personen"
@@ -20530,7 +20530,7 @@ msgid "Permissions"
 msgstr "Rechten"
 
 #: src/connections/suite-access.tsx
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Permissions Grasp asks for"
 msgstr "Rechten die Grasp vraagt"
 
@@ -21004,8 +21004,8 @@ msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Prijs"
 
-#: src/teammates/checking.tsx
 #: src/teammates/composer.tsx
+#: src/teammates/draft-review.tsx
 msgid "Price list"
 msgstr "Prijslijst"
 
@@ -21224,7 +21224,7 @@ msgstr "Publiceren duurde te lang en is niet afgerond. Publiceer zo opnieuw."
 msgid "Publishing took too long and didn't finish. Publish again."
 msgstr "Publiceren duurde te lang en is niet afgerond. Publiceer opnieuw."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a group of an app's tools"
 msgid "Pull requests"
 msgstr "Pull requests"
@@ -21260,7 +21260,7 @@ msgstr "{name} neergezet op positie {position} van {total}."
 msgid "Put my changes aside"
 msgstr "Mijn wijzigingen opzijzetten"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Put my text back"
 msgstr "Mijn tekst terugzetten"
 
@@ -21381,7 +21381,7 @@ msgstr "Liever typen? Klik hier."
 msgid "Raw score"
 msgstr "Ruwe score"
 
-#: src/connections/app-page.tsx
+#: src/connections/connector-page.tsx
 msgid "Reached through your company network at {address}."
 msgstr "Bereikt via het netwerk van je bedrijf op {address}."
 
@@ -21398,7 +21398,7 @@ msgstr "Op een antwoord gereageerd"
 msgid "Read"
 msgstr "Lezen"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Read “{asked}” as {item} {times}"
 msgstr "“{asked}” gelezen als {item} {times}"
 
@@ -21410,13 +21410,13 @@ msgstr "{path} gelezen"
 msgid "Read {path} in the docs"
 msgstr "{path} in de docs gelezen"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "what Grasp may do"
 msgid "Read & ask"
 msgstr "Lezen & vragen"
 
 #. A service whose reads and changes are allowed, but for {count} of its tools turned off.
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Read & ask · {count} off"
 msgstr "Lezen & vragen · {count} uit"
 
@@ -21535,13 +21535,13 @@ msgstr "Lees verder"
 msgid "Read only"
 msgstr "Alleen lezen"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "what Grasp may do"
 msgid "Read only"
 msgstr "Alleen lezen"
 
 #. A service whose reads alone are allowed, but for {count} of them turned off.
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Read only · {count} off"
 msgstr "Alleen lezen · {count} uit"
 
@@ -21715,7 +21715,7 @@ msgstr "De plekken die {label} kan openen worden gelezen…"
 msgid "Reading what changed at a connection failed"
 msgstr "Lezen wat er bij een verbinding veranderd is, is mislukt"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "a service's tools that only read"
 msgid "Reads"
 msgstr "Lezen"
@@ -21732,23 +21732,23 @@ msgstr "Lezen gaat vanzelf · wijzigingen en alles wat geld kost, vragen eerst"
 msgid "Reads run on their own · changes ask first"
 msgstr "Lezen gaat vanzelf · wijzigingen vragen eerst"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Reads run on their own; changes always ask in chat first."
 msgstr "Lezen gaat vanzelf; wijzigingen vragen altijd eerst in de chat."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Reads run on their own; changes and anything that costs money always ask in chat first."
 msgstr "Lezen gaat vanzelf; wijzigingen en alles wat geld kost, vragen altijd eerst in de chat."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Reads run on their own; changes and anything that costs money are off."
 msgstr "Lezen gaat vanzelf; wijzigingen en alles wat geld kost, staan uit."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Reads run on their own; changes are off."
 msgstr "Lezen gaat vanzelf; wijzigingen staan uit."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Reads run on their own."
 msgstr "Lezen gaat vanzelf."
 
@@ -21823,14 +21823,14 @@ msgstr "Recente runs"
 msgid "Recent runs tested"
 msgstr "Geteste recente runs"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 #: src/frame/ui-words.tsx
 #: src/settings/ai-provider-fields.tsx
 #: src/settings/ai-providers.tsx
 msgid "Recommended"
 msgstr "Aanbevolen"
 
-#: src/connections/recommended-apps.tsx
+#: src/connections/recommended-connectors.tsx
 msgctxt "apps to connect first"
 msgid "Recommended"
 msgstr "Aanbevolen"
@@ -21955,7 +21955,7 @@ msgstr "Opnieuw"
 msgid "Redone"
 msgstr "Opnieuw gedaan"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Redraft"
 msgstr "Opnieuw schrijven"
 
@@ -22167,7 +22167,7 @@ msgstr "Verwijder er eerst een."
 msgid "Remove amount {number}"
 msgstr "Bedrag {number} verwijderen"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 #: src/connections/remove-connector.tsx
 msgid "Remove connector"
 msgstr "Connector verwijderen"
@@ -22296,13 +22296,17 @@ msgctxt "a changed line"
 msgid "Removed"
 msgstr "Verwijderd"
 
+#: src/apps/app-connectors.tsx
+msgid "Removed {connectorName} from the list"
+msgstr "{connectorName} van de lijst verwijderd"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "Removed {date}"
 msgstr "Verwijderd op {date}"
 
-#: src/apps/app-integrations.tsx
-msgid "Removed {connectorName} from the list"
-msgstr "{connectorName} van de lijst verwijderd"
+#: src/activity/audit-words.ts
+msgid "Removed a connector from an App"
+msgstr "Een connector uit een app verwijderd"
 
 #: src/activity/audit-words.ts
 msgid "Removed a connector, with every account connected to it"
@@ -22335,10 +22339,6 @@ msgstr "Na een week verwijderd"
 #: src/activity/audit-words.ts
 msgid "Removed an App"
 msgstr "Een app verwijderd"
-
-#: src/activity/audit-words.ts
-msgid "Removed a connector from an App"
-msgstr "Een connector uit een app verwijderd"
 
 #: src/brain/shared-uploads.tsx
 msgid "Removed by its uploader, {removed}"
@@ -22481,7 +22481,7 @@ msgid "Reply received"
 msgstr "Antwoord ontvangen"
 
 #: src/chat/cards/reply-draft.tsx
-#: src/teammates/on-its-way.tsx
+#: src/teammates/sent-request.tsx
 #: src/teammates/work.tsx
 msgid "Reply to {whom}"
 msgstr "Antwoord aan {whom}"
@@ -22504,7 +22504,7 @@ msgstr "Toegang aanvragen"
 msgid "Request again"
 msgstr "Opnieuw aanvragen"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Request an app"
 msgstr "Een app aanvragen"
@@ -22528,7 +22528,7 @@ msgstr "Verzoek-ID"
 msgid "requested"
 msgstr "aangevraagd"
 
-#: src/connections/requested-apps.tsx
+#: src/connections/requested-connectors.tsx
 msgid "Requested {date}"
 msgstr "Aangevraagd op {date}"
 
@@ -22540,7 +22540,7 @@ msgstr "Toegang aangevraagd tot {providerLabel}"
 msgid "Requested access to the Brain"
 msgstr "Toegang aangevraagd tot het Brein"
 
-#: src/connections/requested-apps.tsx
+#: src/connections/requested-connectors.tsx
 msgid "Requested apps"
 msgstr "Aangevraagde apps"
 
@@ -23344,7 +23344,7 @@ msgstr "Voert versie {version} echt uit, namens jou, met wat je hier invult."
 msgid "Safe to try: nothing is sent, and sample answers stand in for AI, Apps and people."
 msgstr "Je kunt dit veilig testen. Er wordt niets verzonden en je krijgt voorbeeldantwoorden in plaats van reacties van AI, Apps en mensen."
 
-#: src/brain/rests-on.ts
+#: src/brain/evidence-kind.ts
 msgctxt "what something known rests on: people said it"
 msgid "Said"
 msgstr "Gezegd"
@@ -23788,8 +23788,8 @@ msgstr "Gesprekken, samenvattingen en vervolgtaken doorzoeken"
 msgid "Search chats"
 msgstr "Chats doorzoeken"
 
-#: src/apps/app-integrations.tsx
-#: src/connections/integrations-skeleton.tsx
+#: src/apps/app-connectors.tsx
+#: src/connections/connectors-skeleton.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Search connectors"
 msgstr "Connectoren doorzoeken"
@@ -24113,7 +24113,7 @@ msgctxt "connectors not shown yet"
 msgid "See {list}"
 msgstr "Bekijk {list}"
 
-#: src/connections/app/skills.tsx
+#: src/connections/connector-page/skills.tsx
 msgid "See {names}"
 msgstr "Bekijk {names}"
 
@@ -24205,7 +24205,7 @@ msgstr "Bekijk wat er wacht"
 msgid "See which companies visit your website"
 msgstr "Zien welke bedrijven je website bezoeken"
 
-#: src/brain/rests-on.ts
+#: src/brain/evidence-kind.ts
 msgctxt "what something known rests on: Grasp saw it in use"
 msgid "Seen"
 msgstr "Gezien"
@@ -24267,7 +24267,7 @@ msgid "Send"
 msgstr "Verzenden"
 
 #: src/home/mail/mail-body.tsx
-#: src/teammates/mailing.tsx
+#: src/teammates/send-reply.tsx
 msgctxt "sends a mail reply"
 msgid "Send"
 msgstr "Versturen"
@@ -24298,7 +24298,7 @@ msgid "Send answer"
 msgstr "Antwoord versturen"
 
 #: src/home/mail/mail-body.tsx
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Send anyway"
 msgstr "Toch versturen"
 
@@ -24351,7 +24351,7 @@ msgctxt "words an action is searched by, apart by spaces"
 msgid "send reply notify"
 msgstr "versturen sturen verzenden antwoorden beantwoorden melden"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "Send request"
 msgstr "Aanvraag versturen"
 
@@ -24395,7 +24395,7 @@ msgid "Sending a message…"
 msgstr "Bericht wordt verzonden…"
 
 #: src/home/mail/mail-words.ts
-#: src/teammates/going.tsx
+#: src/teammates/reply-delivery.tsx
 msgid "Sending to {to}"
 msgstr "Wordt verstuurd naar {to}"
 
@@ -24412,8 +24412,8 @@ msgid "Sending. When something is missing or unclear, it asks instead of guessin
 msgstr "Het versturen. Als er iets ontbreekt of onduidelijk is, komt er een vraag in plaats van een gok."
 
 #: src/teammates/draft-words.ts
-#: src/teammates/going.tsx
 #: src/teammates/overview.tsx
+#: src/teammates/reply-delivery.tsx
 msgid "Sending…"
 msgstr "Wordt verstuurd…"
 
@@ -24605,7 +24605,7 @@ msgstr "{name} wordt opgezet…"
 
 #: src/apps/app-page.tsx
 #: src/apps/app-tiles.tsx
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 #: src/frame/app-sidebar.tsx
 #: src/frame/person-menu.tsx
 #: src/routes/_shell.settings.tsx
@@ -24808,7 +24808,7 @@ msgctxt "an app's settings section"
 msgid "Sharing"
 msgstr "Delen"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "Google's spreadsheets, a group of tools"
 msgid "Sheets"
 msgstr "Spreadsheets"
@@ -24849,7 +24849,7 @@ msgstr "Weer tonen: “{title}”"
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
 #: src/routes/_shell.brain.$noteId.tsx
-#: src/teammates/folded.tsx
+#: src/teammates/collapsible-text.tsx
 msgid "Show all"
 msgstr "Alles tonen"
 
@@ -24929,7 +24929,7 @@ msgstr "Sleutel tonen"
 #: src/home/home-list-foot.tsx
 #: src/home/home-meeting-body.tsx
 #: src/routes/_shell.brain.$noteId.tsx
-#: src/teammates/folded.tsx
+#: src/teammates/collapsible-text.tsx
 msgid "Show less"
 msgstr "Minder tonen"
 
@@ -25080,9 +25080,9 @@ msgstr "Zijbalk"
 msgid "Sign in"
 msgstr "Aanmelden"
 
-#: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
+#: src/connections/connector-page/words.ts
 #: src/home/home-decision-body.tsx
 msgid "Sign in again"
 msgstr "Opnieuw inloggen"
@@ -25104,7 +25104,7 @@ msgid "Sign in to {app}"
 msgstr "Inloggen bij {app}"
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/integration-item.tsx
+#: src/connections/connector-item.tsx
 #: src/home/home-item-text.ts
 msgid "Sign in to {app} again"
 msgstr "Opnieuw inloggen bij {app}"
@@ -25218,7 +25218,7 @@ msgstr "Voor het eerst ingelogd, na lid te zijn geworden via de directory"
 msgid "Signed in to a connection again"
 msgstr "Opnieuw aangemeld bij een verbinding"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "state of one app"
 msgid "Signed out"
 msgstr "Uitgelogd"
@@ -25274,7 +25274,7 @@ msgstr "Omvang gewijzigd naar {people}"
 msgid "Size changed to unknown"
 msgstr "Omvang gewijzigd naar onbekend"
 
-#: src/connections/app/skills.tsx
+#: src/connections/connector-page/skills.tsx
 msgid "Skill"
 msgstr "Skill"
 
@@ -25294,8 +25294,8 @@ msgstr "Skill: {name}"
 
 #: src/brain/skills-page.tsx
 #: src/chat/composer/mentions.tsx
-#: src/connections/app-page.tsx
-#: src/connections/app/skills.tsx
+#: src/connections/connector-page.tsx
+#: src/connections/connector-page/skills.tsx
 msgid "Skills"
 msgstr "Skills"
 
@@ -25520,8 +25520,8 @@ msgstr "Iemand in je bedrijf"
 msgid "Someone it is no longer shared with"
 msgstr "Iemand met wie hij niet meer gedeeld is"
 
-#: src/connections/app-of.tsx
-#: src/connections/app-page.tsx
+#: src/connections/connector-details.tsx
+#: src/connections/connector-page.tsx
 msgid "Someone no longer here"
 msgstr "Iemand die er niet meer is"
 
@@ -25560,7 +25560,7 @@ msgid "Someone's word"
 msgstr "Iemands woord"
 
 #: src/errors/error-words.ts
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Something changed since this was written. Redraft it first."
 msgstr "Er is iets veranderd sinds dit is geschreven. Laat het eerst opnieuw schrijven."
 
@@ -26254,7 +26254,7 @@ msgstr "Gestopt een app als blueprint aan te bieden"
 msgid "Stopped the Brain using someone's workflow results, as they lost the workflow"
 msgstr "Gestopt met het gebruik van iemands workflowresultaten in het Brein, omdat diegene de workflow kwijt is"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "state of one app"
 msgid "Stopped working"
 msgstr "Werkt niet meer"
@@ -26557,7 +26557,7 @@ msgstr "Tabellen"
 msgid "Tablet"
 msgstr "Tablet"
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "Take {connectorName} off {appName}"
 msgstr "{connectorName} van {appName} afhalen"
 
@@ -26726,7 +26726,7 @@ msgstr "Team {team} kan deze upload lezen."
 msgid "Team {teamName}"
 msgstr "Team {teamName}"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Team access"
 msgstr "Teamtoegang"
 
@@ -26803,7 +26803,7 @@ msgstr "Teams, Slack en andere chat-apps. De chat in Grasp blijft aan."
 msgid "Technical details"
 msgstr "Technische details"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Tell {name}"
 msgstr "Zeg het tegen {name}"
 
@@ -27480,19 +27480,19 @@ msgstr "De pagina's van het Brein"
 msgid "The business process {name} serves"
 msgstr "Het bedrijfsproces dat {name} dient"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "The calendar couldn’t be checked, so there are no times in it."
 msgstr "De agenda kon niet worden bekeken, dus er staan geen tijden in."
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "The catalog can’t be read right now, so nothing can be added. Try again in a moment."
 msgstr "De catalogus kan nu niet worden gelezen, dus er kan niets worden toegevoegd. Probeer het zo meteen opnieuw."
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "The catalog doesn't list {app}, so its tools can't be shown."
 msgstr "De catalogus vermeldt {app} niet, dus de tools kunnen niet worden getoond."
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "The catalog of connectors couldn't be read, so this page shows only what your accounts say about it."
 msgstr "De catalogus van connectoren kon niet worden gelezen, dus deze pagina toont alleen wat je accounts erover zeggen."
 
@@ -27986,7 +27986,7 @@ msgstr "Het voorbeeld is niet gestart"
 msgid "The preview started again to stay fast after many changes."
 msgstr "De preview is opnieuw gestart om na veel wijzigingen snel te blijven."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "The prices in {files} aren’t clear. Check each line, and write an amount such as 1,234 as 1234 or 1,234.00."
 msgstr "De prijzen in {files} zijn niet duidelijk. Controleer elke regel en schrijf een bedrag als 1.234 als 1234 of 1.234,00."
 
@@ -28006,8 +28006,8 @@ msgstr "De provider heeft de toegang geweigerd, dus je triggers daar starten nie
 msgid "The record as JSON"
 msgstr "Het record als JSON"
 
-#: src/teammates/checking.tsx
 #: src/teammates/draft-body.tsx
+#: src/teammates/draft-review.tsx
 msgid "The reply"
 msgstr "Het antwoord"
 
@@ -28079,7 +28079,7 @@ msgstr "Voor elke run hetzelfde"
 msgid "The same pain in other teams"
 msgstr "Dezelfde pijn in andere teams"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "The same product is in your prices more than once: {items}. Use a list that has it once."
 msgstr "Hetzelfde product staat meer dan één keer in je prijzen: {items}. Gebruik een lijst waarin het één keer staat."
 
@@ -28361,7 +28361,7 @@ msgstr "Het eigen werk van die persoon"
 msgid "Their personal data goes for good. Their name stays on the company’s records, so what they did stays traceable."
 msgstr "Hun persoonlijke gegevens verdwijnen voorgoed. Hun naam blijft in de administratie van het bedrijf, zodat herleidbaar blijft wat ze deden."
 
-#: src/teammates/left-behind.tsx
+#: src/teammates/orphaned-teammates-note.tsx
 msgid "Their Souls couldn’t be read. Any they look after pause until you choose a new owner."
 msgstr "De Souls van deze persoon konden niet worden gelezen. Ze pauzeren tot je een nieuwe eigenaar kiest."
 
@@ -28419,11 +28419,11 @@ msgstr "Er is al een team met deze naam."
 msgid "There is no list yet. Add one to the trigger, or a step before this one that gives a list."
 msgstr "Er is nog geen lijst. Voeg er een toe aan de trigger, of een stap hiervoor die een lijst geeft."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "There is no price list to quote from yet."
 msgstr "Er is nog geen prijslijst voor deze offerte."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "There is no text to copy."
 msgstr "Er is geen tekst om te kopiëren."
 
@@ -28436,7 +28436,7 @@ msgstr "Er staat niemand in deze lijst."
 msgid "There is nothing to ask about yet. Add information to the trigger, or a step before this one."
 msgstr "Er is nog niets om een regel over te maken. Voeg informatie toe aan de trigger, of een stap vóór deze."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "There is nothing to copy: nobody is waiting for an answer."
 msgstr "Er is niets te kopiëren: niemand wacht op een antwoord."
 
@@ -28484,7 +28484,7 @@ msgstr "Deze bestanden zijn samen te lang. Gebruik er minder of kortere."
 msgid "These instructions are too long. Shorten them."
 msgstr "Deze instructies zijn te lang. Maak ze korter."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "These prices don’t go together: {items}. Keep one price for each product, all in one currency."
 msgstr "Deze prijzen gaan niet samen: {items}. Houd één prijs per product aan, allemaal in dezelfde valuta."
 
@@ -28508,7 +28508,7 @@ msgstr "Is een run voor deze persoon zelf, dan kan die niet antwoorden."
 msgid "They go, for everyone who builds it. Its history in Settings keeps them, so you can bring them back."
 msgstr "Ze verdwijnen, voor iedereen die eraan bouwt. De geschiedenis in Instellingen bewaart ze, zodat je ze terug kunt halen."
 
-#: src/teammates/left-behind.tsx
+#: src/teammates/orphaned-teammates-note.tsx
 msgid "They look after {all}. Without them that work pauses until you choose a new owner in Souls."
 msgstr "Deze persoon is eigenaar van {all}. Dat werk pauzeert tot je bij Souls een nieuwe eigenaar kiest."
 
@@ -28925,7 +28925,7 @@ msgstr "Deze browser is te oud voor app-pagina’s. Werk hem bij of open deze pa
 msgid "This can no longer be saved again here. Add it again from what you know."
 msgstr "Dit kan hier niet meer opnieuw worden opgeslagen. Voeg het opnieuw toe vanuit wat je weet."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "This can’t be copied now. Redraft it first."
 msgstr "Dit kan nu niet worden gekopieerd. Laat het eerst opnieuw schrijven."
 
@@ -28973,7 +28973,7 @@ msgstr "Dit is intussen veranderd. Controleer het en probeer het opnieuw."
 msgid "This changed in the meantime. Load the page again."
 msgstr "Dit is intussen veranderd. Laad de pagina opnieuw."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "This changed just now. Read it again before you send it."
 msgstr "Dit is net veranderd. Lees het nog eens voordat je het verstuurt."
 
@@ -29074,11 +29074,11 @@ msgstr "Deze koppeling gebruikt nu een ander account dan toen dit werd gevraagd,
 msgid "This connection stopped working and needs to be connected again."
 msgstr "Deze koppeling werkt niet meer en moet opnieuw worden gekoppeld."
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "This connector is turned off for your company, so no one can use it. An admin can turn it on again."
 msgstr "Deze connector staat uit voor je bedrijf, dus niemand kan hem gebruiken. Een beheerder kan hem weer aanzetten."
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "This connector is turned off for your company, so no one can use it. Turn on Team access in its settings to use it again."
 msgstr "Deze connector staat uit voor je bedrijf, dus niemand kan hem gebruiken. Zet Teamtoegang aan in de instellingen ervan om hem weer te gebruiken."
 
@@ -29508,11 +29508,11 @@ msgstr "Deze lus"
 msgid "This mail can't be answered from Home. Answer it in your mailbox."
 msgstr "Deze mail kan niet vanuit Home worden beantwoord. Antwoord in je mailbox."
 
-#: src/teammates/going.tsx
+#: src/teammates/reply-delivery.tsx
 msgid "This may have been sent."
 msgstr "Dit is misschien verstuurd."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "This may not need an answer. {noReplyReason}"
 msgstr "Hier hoef je misschien niet op te antwoorden. {noReplyReason}"
 
@@ -29914,7 +29914,7 @@ msgid "This skill can't look things up with this workflow. It has to be live in 
 msgstr "Deze skill kan met deze workflow niets opzoeken. De workflow moet live zijn in de versie die de skill noemt, alleen lezen uit je apps, een adres krijgen en records teruggeven."
 
 #: src/brain/skill-doc-dialog.tsx
-#: src/connections/app/skills.tsx
+#: src/connections/connector-page/skills.tsx
 msgid "This skill has no instructions yet."
 msgstr "Deze skill heeft nog geen instructies."
 
@@ -30071,11 +30071,11 @@ msgstr "Dit deed er te lang over om Grasp te bereiken. Controleer je internetver
 msgid "This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never."
 msgstr "Deze tool kan iets wijzigen, dus hij kan niet op Lezen worden gezet. Zet hem op Schrijven, waarbij wie in de chat zit elk gebruik bevestigt, of op Nooit."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "This tool no longer needs to ask first. Turn it on to let it run on its own."
 msgstr "Deze tool hoeft niet meer eerst te vragen. Zet de tool aan om hem zelfstandig te laten werken."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "This tool now makes changes. Turn it on to allow changes after confirmation."
 msgstr "Deze tool brengt nu wijzigingen aan. Zet de tool aan om wijzigingen na bevestiging toe te staan."
 
@@ -30181,11 +30181,11 @@ msgstr "Dit is uit het Brein verwijderd, dus het kan niet opnieuw worden toegevo
 msgid "This was settled or changed elsewhere."
 msgstr "Dit is elders al beslist of gewijzigd."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "This wasn’t sent."
 msgstr "Dit is niet verstuurd."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "This wasn’t sent. {why}"
 msgstr "Dit is niet verstuurd. {why}"
 
@@ -30811,10 +30811,10 @@ msgstr "Probeer een kleinere pdf met selecteerbare tekst, of gebruik een tekst-,
 #: src/pages/call-failed.tsx
 #: src/pages/frame-failure.tsx
 #: src/settings/sign-in-settings.tsx
-#: src/teammates/checking.tsx
 #: src/teammates/creator.tsx
-#: src/teammates/on-its-way.tsx
+#: src/teammates/draft-review.tsx
 #: src/teammates/pages.tsx
+#: src/teammates/sent-request.tsx
 #: src/workflows/autosave.tsx
 #: src/workflows/canvas/action-picker.tsx
 #: src/workflows/publish-facts.tsx
@@ -30849,7 +30849,7 @@ msgid "try catch fail error retry"
 msgstr "proberen opvangen mislukken fout opnieuw try catch"
 
 #: src/brain/skill-doc-dialog.tsx
-#: src/connections/app/stephen-perch.tsx
+#: src/connections/connector-page/stephen-perch.tsx
 msgid "Try in chat"
 msgstr "Probeer in chat"
 
@@ -30896,7 +30896,7 @@ msgctxt "a teammate's shape"
 msgid "Tuft"
 msgstr "Kuif"
 
-#: src/home/home-corner.tsx
+#: src/home/home-toolbar.tsx
 msgctxt "opens Home's preferences"
 msgid "Tune Home"
 msgstr "Home afstemmen"
@@ -30957,7 +30957,7 @@ msgstr "Een recht dat Grasp vraagt aan- of uitgezet"
 msgid "Turned an agent on or off, or changed who may reach it"
 msgstr "Een agent aan- of uitgezet, of gewijzigd wie hem mag bereiken"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgctxt "state of one app"
 msgid "Turned off"
 msgstr "Uitgeschakeld"
@@ -31084,8 +31084,8 @@ msgstr "Volgens je eerdere afspraak kun je ook alleen de audio verwijderen. Je i
 #: src/frame/ui-words.tsx
 #: src/settings/organization-logo.ts
 #: src/teammates/draft-body.tsx
-#: src/teammates/going.tsx
 #: src/teammates/lesson.tsx
+#: src/teammates/reply-delivery.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Undo"
 msgstr "Ongedaan maken"
@@ -31371,11 +31371,11 @@ msgstr "Alleen accounts in de VS"
 msgid "Use {app}"
 msgstr "{app} gebruiken"
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "Use {app} in Grasp through its connected tools. Grasp reads on its own and asks before making changes."
 msgstr "Gebruik {app} in Grasp via de gekoppelde tools. Grasp leest zelfstandig en vraagt het eerst voordat het iets wijzigt."
 
-#: src/connections/integration-facts.ts
+#: src/connections/connector-facts.ts
 msgid "Use {app} in Grasp to read data and take approved actions directly from chat."
 msgstr "Gebruik {app} in Grasp om gegevens te lezen en goedgekeurde acties uit te voeren, rechtstreeks vanuit de chat."
 
@@ -31387,7 +31387,7 @@ msgstr "Een gekoppelde app gebruiken"
 msgid "Use AI"
 msgstr "AI gebruiken"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "Use an address that starts with http:// or https://."
 msgstr "Gebruik een adres dat begint met http:// of https://."
 
@@ -31407,7 +31407,7 @@ msgstr "Een OpenAI-compatibel endpoint gebruiken"
 msgid "Use another mailbox or drive"
 msgstr "Een ander postvak of andere schijf gebruiken"
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Use another price list"
 msgstr "Gebruik een andere prijslijst"
 
@@ -31439,7 +31439,7 @@ msgstr "Recente startgegevens gebruiken"
 msgid "Use skill"
 msgstr "Skill gebruiken"
 
-#: src/connections/app/skills.tsx
+#: src/connections/connector-page/skills.tsx
 msgid "Use the {command} skill."
 msgstr "Gebruik de skill {command}."
 
@@ -31504,7 +31504,7 @@ msgstr "Een workflow gebruikt"
 msgid "Used an app"
 msgstr "Een app gebruikt"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Used by"
 msgstr "Gebruikt door"
 
@@ -31869,8 +31869,8 @@ msgstr "Op e-mailantwoorden wachten"
 msgid "Wait for something to happen"
 msgstr "Wachten tot er iets gebeurt"
 
-#: src/teammates/checking.tsx
-#: src/teammates/mailing.tsx
+#: src/teammates/draft-review.tsx
+#: src/teammates/send-reply.tsx
 msgid "Wait for the answer to your last message. It may change this reply."
 msgstr "Wacht even op het antwoord op je laatste bericht. Dit concept kan nog veranderen."
 
@@ -32059,7 +32059,7 @@ msgstr "wacht op je team, {team}"
 msgid "Waits up to {time}"
 msgstr "Wacht maximaal {time}"
 
-#: src/teammates/running.tsx
+#: src/teammates/pause-toggle.tsx
 msgid "Wake {name} up"
 msgstr "{name} wakker maken"
 
@@ -32447,11 +32447,11 @@ msgstr "Wat Grasp over het bedrijf weet, ruimte voor ruimte."
 msgid "What Grasp knows about us"
 msgstr "Wat Grasp over ons weet"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "What Grasp may do"
 msgstr "Wat Grasp mag doen"
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "What Grasp may do: {name}"
 msgstr "Wat Grasp mag doen: {name}"
 
@@ -32666,11 +32666,11 @@ msgstr "Wat moet {name} doen?"
 msgid "What should {name} write? Paste the message, or say it in a few words."
 msgstr "Wat moet {name} schrijven? Plak het bericht of zeg het in een paar woorden."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "What should change?"
 msgstr "Wat moet er anders?"
 
-#: src/connections/request-app-dialog.tsx
+#: src/connections/request-connector-dialog.tsx
 msgid "What should Grasp do there?"
 msgstr "Wat moet Grasp daar doen?"
 
@@ -33089,7 +33089,7 @@ msgstr "Waar het deze maand naartoe ging"
 msgid "Where people can reach Stephen"
 msgstr "Waar mensen Stephen kunnen bereiken"
 
-#: src/apps/app-integrations.tsx
+#: src/apps/app-connectors.tsx
 msgid "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
 msgstr "Waar de gegevens van de app vandaan komen. Die waar zijn code om vraagt, staan hier vanzelf; voeg elke andere toe die hij nodig heeft. Toevoegen verbindt niets."
 
@@ -33142,11 +33142,11 @@ msgstr "Welke AI je gebruikt"
 msgid "Which apps"
 msgstr "Welke apps"
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Which Apps and agents hold permissions"
 msgstr "Welke Apps en agents rechten hebben"
 
-#: src/connections/integrations-skeleton.tsx
+#: src/connections/connectors-skeleton.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Which connectors"
 msgstr "Welke connectoren"
@@ -33215,7 +33215,7 @@ msgstr "Welke teams je ziet"
 msgid "Which tickets have waited longest for an answer, and why?"
 msgstr "Welke tickets wachten het langst op een antwoord, en waarom?"
 
-#: src/routes/_shell.connectors.$integration.tsx
+#: src/routes/_shell.connectors.$connector.tsx
 msgid "Which tools are blocked"
 msgstr "Welke tools geblokkeerd zijn"
 
@@ -33620,7 +33620,7 @@ msgstr "Bepaald door een formule"
 
 #: src/apps/app-workflows.tsx
 #: src/chat/chat-scope.ts
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 #: src/routes/_shell.workflows.$workflow.tsx
 #: src/routes/_shell.workflows.runs.tsx
 msgid "Workflow"
@@ -33805,7 +33805,7 @@ msgstr "Schrijf op hoe iets hier gaat, en Grasp volgt het."
 msgid "Write in a friendly, businesslike tone. Sign off client emails with “Kind regards” and the company name. Never promise a delivery date."
 msgstr "Schrijf vriendelijk en zakelijk. Sluit e-mails aan klanten af met “Met vriendelijke groet” en de bedrijfsnaam. Beloof nooit een leverdatum."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Write it again"
 msgstr "Opnieuw laten schrijven"
 
@@ -33843,7 +33843,7 @@ msgstr "Schrijf je bericht"
 
 #: src/home/mail/mail-body.tsx
 #: src/home/mail/rewrite-strip.tsx
-#: src/teammates/mailing.tsx
+#: src/teammates/send-reply.tsx
 msgid "Write your message first."
 msgstr "Schrijf eerst je bericht."
 
@@ -33903,7 +33903,7 @@ msgstr "Aan het schrijven…"
 msgid "Written"
 msgstr "Geschreven"
 
-#: src/brain/rests-on.ts
+#: src/brain/evidence-kind.ts
 msgctxt "what something known rests on: a document says it"
 msgid "Written"
 msgstr "Geschreven"
@@ -34021,8 +34021,8 @@ msgstr "Gisteren"
 msgid "Yesterday {time}"
 msgstr "Gisteren {time}"
 
-#: src/connections/app-of.tsx
-#: src/connections/app-page.tsx
+#: src/connections/connector-details.tsx
+#: src/connections/connector-page.tsx
 #: src/drafts/draft-history.tsx
 #: src/teammates/creator.tsx
 #: src/workflows/runs.tsx
@@ -34080,7 +34080,7 @@ msgid "You aren't one of the people asked to answer this."
 msgstr "Je bent niet een van de mensen die dit moeten beantwoorden."
 
 #: src/teammates/draft-words.ts
-#: src/teammates/on-its-way.tsx
+#: src/teammates/sent-request.tsx
 msgid "You asked"
 msgstr "Jij vroeg"
 
@@ -34224,7 +34224,7 @@ msgstr "Je hebt een aangepaste versie gekopieerd, {when}"
 msgid "You copied an edited version. The final wording isn’t saved."
 msgstr "Je hebt een aangepaste versie gekopieerd. De uiteindelijke tekst is niet bewaard."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "You copied this earlier."
 msgstr "Je hebt dit eerder gekopieerd."
 
@@ -34374,7 +34374,7 @@ msgstr "Je hebt je teruggetrokken. Niets van wat je zei wordt nog gebruikt."
 msgid "You withdrew. What the Brain kept of it is being removed."
 msgstr "Je hebt je teruggetrokken. Wat het Brein ervan bewaarde, wordt nu verwijderd."
 
-#: src/connections/recommended-apps.tsx
+#: src/connections/recommended-connectors.tsx
 msgid "You work in {name}"
 msgstr "Jullie werken in {name}"
 
@@ -34562,7 +34562,7 @@ msgstr "Je wijzigingen gaan terug naar hoe ze toen waren, voor iedereen die eraa
 msgid "Your changes go live for everyone it is shared with."
 msgstr "Je wijzigingen gaan live voor iedereen met wie hij gedeeld is."
 
-#: src/teammates/checking.tsx
+#: src/teammates/draft-review.tsx
 msgid "Your changes haven’t been copied."
 msgstr "Je wijzigingen zijn nog niet gekopieerd."
 
@@ -34617,7 +34617,7 @@ msgstr "Je bedrijf"
 msgid "Your company added this server itself, and Grasp hasn't reviewed it."
 msgstr "Je bedrijf heeft deze server zelf toegevoegd, en Grasp heeft hem niet beoordeeld."
 
-#: src/connections/app/words.ts
+#: src/connections/connector-page/words.ts
 msgid "Your company decides what Grasp may do with its account."
 msgstr "Je bedrijf bepaalt wat Grasp met het bedrijfsaccount mag doen."
 
@@ -34846,7 +34846,7 @@ msgstr "Je vorige gesprek wordt nog afgesloten. Probeer het over een minuut opni
 msgid "Your link expires and the lab deletes your interview on {date}."
 msgstr "Op {date} verloopt je link en verwijdert het lab je interview."
 
-#: src/teammates/mailing.tsx
+#: src/teammates/send-reply.tsx
 msgid "Your mailbox couldn’t be read just now."
 msgstr "Je mailbox kon nu niet worden gelezen."
 

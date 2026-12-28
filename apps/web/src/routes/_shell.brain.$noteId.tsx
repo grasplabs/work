@@ -72,8 +72,8 @@ import {
 } from "../brain/note-page.tsx";
 import { AskButton } from "../brain/page-properties.tsx";
 import type { PageFact, PageOpenQuestion } from "../brain/page-properties.tsx";
+import { labelOf } from "../brain/speaker-label.ts";
 import { placeOf } from "../brain/transcript.ts";
-import { labelOf } from "../brain/witness.ts";
 import { WorkKnowledgeTab } from "../brain/work-knowledge.tsx";
 import { ConnectorLogo } from "../connections/connector-logo.tsx";
 import { useCore } from "../core/use-core.ts";

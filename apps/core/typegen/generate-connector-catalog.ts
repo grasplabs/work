@@ -14,10 +14,11 @@
  * action core can't read can't be bound, so it isn't in the catalog
  * either; nor is a contract left with no action.
  *
- * It also writes core's table of each native tool's class
- * (src/connections/native-tool-classes.gen.ts), from the same manifests, which
- * core checks the chat's agent's calls against
- * (src/connections/tool-classes.ts).
+ * It also writes what core knows of the native connectors
+ * (src/connections/native-connectors.gen.ts), from the same manifests: each
+ * tool's class, which core checks the chat's agent's calls against
+ * (src/connections/tool-classes.ts), the tools that read an item, the mail
+ * tools, the Brain's syncs and the sign-ins that name a company's tenant.
  */
 import { writeFileSync } from "node:fs";
 import path from "node:path";
@@ -39,14 +40,10 @@ const catalogFile = path.join(
   "../../../packages/runtime/src/app/connector-catalog.gen.ts"
 );
 
-/**
- * Core's table of each native tool's class
- * (src/connections/native-tool-classes.gen.ts), which the chat's agent's calls
- * are checked against (connections/tool-classes.ts).
- */
-const classesFile = path.join(
+/** What core knows of the native connectors (see the top of this file). */
+const nativeConnectorsFile = path.join(
   import.meta.dirname,
-  "../src/connections/native-tool-classes.gen.ts"
+  "../src/connections/native-connectors.gen.ts"
 );
 
 /**
@@ -249,10 +246,10 @@ const listSource = (table: ReadonlyMap<string, ReadonlySet<string>>): string =>
     .join("\n");
 
 /**
- * The source of src/connections/native-tool-classes.gen.ts for `classes`,
+ * The source of src/connections/native-connectors.gen.ts for `classes`,
  * `itemReads`, `mailTools`, `brainSyncs` and `tenants`.
  */
-const toolClassesSource = (
+const nativeConnectorsSource = (
   classes: ReadonlyMap<string, ReadonlyMap<string, ToolClass>>,
   itemReads: ReadonlyMap<string, ReadonlyMap<string, ItemRead>>,
   mailTools: ReadonlyMap<string, ReadonlyMap<string, MailTool>>,
@@ -349,8 +346,8 @@ if (import.meta.main) {
   const manifests = await connectorManifests(connectorEntries());
   writeFileSync(catalogFile, connectorCatalogSource(catalogOf(manifests)));
   writeFileSync(
-    classesFile,
-    toolClassesSource(
+    nativeConnectorsFile,
+    nativeConnectorsSource(
       toolClassesOf(manifests),
       itemReadsOf(manifests),
       mailToolsOf(manifests),

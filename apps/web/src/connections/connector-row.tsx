@@ -40,8 +40,8 @@ import { needingLine } from "./connector-page/parts.tsx";
 import { useConnectorWords } from "./connector-page/words.ts";
 import { runStyles } from "./connector-row-styles.ts";
 import type { Connector } from "./connectors.ts";
-import { fixOf } from "./fix.ts";
 import { ProviderMark } from "./provider-mark.tsx";
+import { fixOf } from "./reconnect-options.ts";
 
 // A connector on the Connectors page as one calm row:
 // its mark, its name and one line of what it is for (or why it is recommended, or which of its

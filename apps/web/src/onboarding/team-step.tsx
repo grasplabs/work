@@ -24,11 +24,11 @@ import {
   unchangedFrom,
 } from "./send-plan.ts";
 import type { SendChoice } from "./send-plan.ts";
+import { planDraft } from "./setup-drafts.ts";
 import { refreshWhileBusy, useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer } from "./step-voice.tsx";
 import { firstDayFixed } from "./unsaved.ts";
-import { planDraft } from "./visit.ts";
 
 // Tell the team, and plan the interviews: the message the admin sends
 // themselves, as a new email Stephen writes for them the first time

@@ -15,7 +15,7 @@ import { chatAuthority } from "../../chat/assistant/scope.ts";
 import type { AgentScope } from "../../chat/assistant/scope.ts";
 import type { CallingRun } from "../../workflows/resource-authority.ts";
 import { markCaptured } from "../../workflows/run-evidence.ts";
-import { nativeItemReads } from "../native-tool-classes.gen.ts";
+import { nativeItemReads } from "../native-connectors.gen.ts";
 import { connectionOwnersOf } from "../owners.ts";
 import { classOf } from "../tool-classes.ts";
 import { captureIdOf, sharedReadHashOf } from "./key.ts";

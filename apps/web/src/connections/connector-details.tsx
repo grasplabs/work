@@ -9,15 +9,15 @@ import { useLingui } from "@lingui/react/macro";
 import { formatDate } from "../format.ts";
 import { sentenceOf } from "./connector-facts.ts";
 import type {
-  ConnectorDetails,
   ConnectorAccount,
+  ConnectorDetails,
 } from "./connector-page/model.ts";
 import { rollUp } from "./connector-page/state.ts";
 import type { Connector } from "./connectors.ts";
 import { reliedOnLapsed, workflowsOf } from "./connectors.ts";
-import { fixOf } from "./fix.ts";
 import { ProviderMark } from "./provider-mark.tsx";
 import type { MarkSize } from "./provider-mark.tsx";
+import { fixOf } from "./reconnect-options.ts";
 import { connectorToolsOf } from "./tool-choices.ts";
 
 // A connector as its parts draw it (connector-page/, #2503's library

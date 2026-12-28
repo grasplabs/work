@@ -7,7 +7,7 @@ import { CoreConnection } from "./core/core-connection.ts";
 import { useRouteErrorReason } from "./errors/route-error-reason.ts";
 import { TopError } from "./frame/top-error.tsx";
 import { UiWords } from "./frame/ui-words.tsx";
-import { Actions, Page as Calm, Words } from "./interview/calm.tsx";
+import { Actions, Page as Calm, Words } from "./interview/calm-screen.tsx";
 import { Frame } from "./interview/frame.tsx";
 import { interviewsRoute } from "./interview/route.tsx";
 import { fromTheTop } from "./onboarding/field/poses.ts";

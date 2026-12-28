@@ -95,7 +95,7 @@ import { InviteTrigger } from "../settings/invite-trigger.tsx";
 import { MemberSuspension } from "../settings/member-suspension.tsx";
 import { roleItems, roleLines } from "../settings/roles.ts";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
-import { LeftBehind } from "../teammates/left-behind.tsx";
+import { LeftBehind } from "../teammates/orphaned-teammates-note.tsx";
 
 // Settings → Members and roles, on one page as the library's Settings
 // pattern has it: one compact card of people, each with their face, their
