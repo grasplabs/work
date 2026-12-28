@@ -167,7 +167,7 @@ export const planNeedsOf = async (
   }
   if (refused.size > 0) {
     throw new Error(
-      `proposePlan refused: ${[...refused].join(" ")}\nIn a part's \`needs\`, name each app by its own name or a product's ("Outlook"), or as \`tools.connectionsAvailable\` gives its \`label\` or \`provider\`. Leave out what is no app to connect, and don't promise what only that could do. Then propose the plan again, whole.`
+      `proposePlan refused: ${[...refused].join(" ")}\nIn a part's \`needs\`, name each app by its own name or a product's ("Outlook"), or as \`tools.connectionsAvailable\` gives its \`label\` or \`provider\`, unless it is \`closed\` there. Leave out what is no app to connect, and don't promise what only that could do. Then propose the plan again, whole.`
     );
   }
   return [...found.values()];

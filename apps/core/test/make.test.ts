@@ -1049,7 +1049,7 @@ describe("Make something", { timeout: 120_000 }, () => {
         madeWhileHidden,
         offeredAgain: await build(),
       }).toStrictEqual({
-        hidden: "agent.plan_needs_connection",
+        hidden: "connect.not_offered",
         madeWhileHidden: before,
         offeredAgain: "ok",
       });

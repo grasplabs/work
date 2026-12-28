@@ -41,7 +41,7 @@ import type {
   ChatPlanApproval,
   ChatPlanNeed,
 } from "@grasp-os/shared/chat-plans";
-import { wasTaken } from "@grasp-os/shared/connect";
+import { connectErrors, wasTaken } from "@grasp-os/shared/connect";
 import { sealChatSecretSchema } from "@grasp-os/shared/connections";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -67,7 +67,7 @@ import {
   confirmPendingAction,
   declinePendingAction,
 } from "../connections/held-actions/pending-actions.ts";
-import { offeredConnections } from "../connections/offered.ts";
+import { entryKey, hiddenEntries } from "../connections/hidden-connectors.ts";
 import { personOf } from "../connections/person.ts";
 import {
   chatModelSettings,
@@ -1055,19 +1055,25 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   }
 
   /**
-   * Refuses a plan while an app it `needs` has none of the person's
-   * `offeredConnections`: active, shared or their own, and of an app no
-   * admin hid.
+   * Refuses a plan while an app it `needs` is one an admin hid since
+   * (`connect.not_offered`: connecting it wouldn't help), or has none of
+   * the person's active connections, shared or their own.
    */
   async #requireNeeds(
     person: Identity,
     needs: readonly ChatPlanNeed[]
   ): Promise<void> {
-    const usable = await offeredConnections(
-      this.#env,
-      await personOf(this.#env, person)
-    );
-    if (unmetNeeds(needs, usable).length > 0) {
+    const asked = await personOf(this.#env, person);
+    const [hidden, listed] = await Promise.all([
+      hiddenEntries(this.#env),
+      this.#env.CONNECT.listConnections(asked),
+    ]);
+    if (
+      needs.some((need) => hidden.has(entryKey(need.source, need.provider)))
+    ) {
+      throw connectErrors.create("connect.not_offered");
+    }
+    if (unmetNeeds(needs, listed).length > 0) {
       throw agentErrors.create("agent.plan_needs_connection");
     }
   }
