@@ -81,7 +81,7 @@ import { markOutsideData, outsideMarked } from "./run-evidence.ts";
 //   which no grant names: each query and mutation gets its ID as a
 //   commit brings it; one gone loses its ID, which comes back only to
 //   its own path, from the current version, never to another's
-//   (apps/apps.ts, `storedVersion`). A commit refuses an ID put on another
+//   (apps/versions/commit.ts, `storedVersion`). A commit refuses an ID put on another
 //   function's path, and a publish an ID moved there, or one that no
 //   longer fits its callers (apps/function-bindings.ts).
 // - `__proto__` and its kin. A function ID is a stable ID (letters,

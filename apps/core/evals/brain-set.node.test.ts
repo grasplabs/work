@@ -5,12 +5,12 @@ import {
   answer,
   brainEvalLanguages,
   hidden,
-} from "./fixtures/brain-eval/company.ts";
+} from "../test/fixtures/brain-eval/company.ts";
 import type {
   BrainEvalPerson,
   BrainEvalQuestion,
   BrainEvalSource,
-} from "./fixtures/brain-eval/company.ts";
+} from "../test/fixtures/brain-eval/company.ts";
 import {
   brainEvalSet,
   grepRecall,
@@ -23,14 +23,17 @@ import {
   setDigestOf,
   setProblems,
   sourceRankOf,
-} from "./fixtures/brain-eval/set.ts";
-import type { BrainEvalSet, Returned } from "./fixtures/brain-eval/set.ts";
+} from "../test/fixtures/brain-eval/set.ts";
+import type {
+  BrainEvalSet,
+  Returned,
+} from "../test/fixtures/brain-eval/set.ts";
 
-// The Brain evaluation's own checks (fixtures/brain-eval/set.ts): what
+// The Brain evaluation's own checks (test/fixtures/brain-eval/set.ts): what
 // counts as a leak, the one hard gate, where the passage that answers a
 // question ranks, how the grep baseline ranks passages, and what makes a
 // set broken. Pure functions over constructed results and sets; the
-// evaluation itself runs on request only (brain-eval.test.ts).
+// evaluation itself runs on request only (brain-recall.eval.ts).
 
 const { sources } = brainEvalSet;
 

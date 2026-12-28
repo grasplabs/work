@@ -86,7 +86,7 @@ export const fetchMonitoring = createServerFn({ method: "GET" })
   );
 
 /** Client `clientId`'s Teams app package, to download. */
-export const fetchTeamsPackageFn = createServerFn({ method: "GET" })
+export const fetchTeamsPackage = createServerFn({ method: "GET" })
   .validator(organizationSchema)
   .handler(
     async ({ data, context }) =>
@@ -182,7 +182,7 @@ export const checkRevocationFn = createServerFn({ method: "GET" }).handler(
 );
 
 /** Where the admin alerts staff, and whether each is on. */
-export const fetchAlertChannelsFn = createServerFn({ method: "GET" }).handler(
+export const fetchAlertChannels = createServerFn({ method: "GET" }).handler(
   async ({ context }) =>
     await pipelineRead(env, context.accessToken, { kind: "alertChannels" })
 );

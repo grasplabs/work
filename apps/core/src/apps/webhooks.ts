@@ -13,7 +13,7 @@ import type {
   WebhookOutcome,
 } from "@grasp-os/shared/app-webhooks";
 import { actorOf } from "@grasp-os/shared/audit";
-import { toBase64Url, toHex } from "@grasp-os/shared/encoding";
+import { toHex } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { requireAdmin } from "@grasp-os/shared/roles";
@@ -47,7 +47,7 @@ import {
 import { queriesPerInvocationMax } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
-import { derivedHmacKey } from "../platform/derived-keys.ts";
+import { hmacOf, macOf } from "../platform/derived-keys.ts";
 import {
   backoffMs,
   defaultBudgetMs,
@@ -151,15 +151,7 @@ const secretPrefix = "gwhsec_";
 export const webhookSecretOf = async (
   env: Pick<Env, "BETTER_AUTH_SECRET">,
   id: string
-): Promise<string> => {
-  const key = await derivedHmacKey(env, secretPurpose, ["sign"]);
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(id)
-  );
-  return `${secretPrefix}${toBase64Url(new Uint8Array(mac))}`;
-};
+): Promise<string> => `${secretPrefix}${await macOf(env, secretPurpose, id)}`;
 
 /** The signature of a delivery: `v1=`, HMAC-SHA256 with `secret`, in hex. */
 export const webhookSignatureOf = async (
@@ -167,20 +159,14 @@ export const webhookSignatureOf = async (
   timestamp: number,
   body: string
 ): Promise<string> => {
-  const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
     "raw",
-    encoder.encode(secret),
+    new TextEncoder().encode(secret),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"]
   );
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    encoder.encode(signedTextOf(timestamp, body))
-  );
-  return `v1=${toHex(new Uint8Array(mac))}`;
+  return `v1=${toHex(await hmacOf(key, signedTextOf(timestamp, body)))}`;
 };
 
 type WebhookRow = typeof appWebhooks.$inferSelect;

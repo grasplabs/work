@@ -102,7 +102,7 @@ const descriptiveKinds: ReadonlySet<StatementKind> = new Set([
  */
 export const checkedEnough = minTeamShown;
 
-/** A team claim's source in the new Brain, by the onboarding's id for it (`claim:<id>`). */
+/** A team claim's source in the Brain, by the onboarding's id for it (`claim:<id>`). */
 export const claimSource = (id: string): { producer: "claim"; id: string } => ({
   producer: "claim",
   id,

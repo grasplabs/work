@@ -123,9 +123,9 @@ export class OnboardingErasure {
         .from(people)
         .all();
       const [ownedLink] = this.#db
-        .select({ sentTo: links.sentTo })
+        .select({ sentToEmail: links.sentToEmail })
         .from(links)
-        .where(eq(links.account, account))
+        .where(eq(links.userId, account))
         .all();
       // With those of entries that left the list after its link was
       // opened (`keepLeftAddresses`): moved into the ones kept out, and
@@ -140,7 +140,7 @@ export class OnboardingErasure {
         [
           hash ?? undefined,
           hashOf(listed.find(({ id }) => id === owned)?.email),
-          hashOf(ownedLink?.sentTo),
+          hashOf(ownedLink?.sentToEmail),
           ...left,
         ].filter((each) => each !== undefined),
         account
@@ -222,11 +222,7 @@ export class OnboardingErasure {
       .run();
     // A link someone else's account opened is theirs (GRA-1790), and so is
     // its interview: only the address that was the erased person's goes.
-    if (
-      link !== undefined &&
-      link.account !== null &&
-      link.account !== account
-    ) {
+    if (link !== undefined && link.userId !== null && link.userId !== account) {
       return { erased: "address", forgetting: [] };
     }
     let erased: "address" | "closed" = "address";
@@ -241,7 +237,7 @@ export class OnboardingErasure {
     } else if (link.erasedAt === null) {
       this.#db
         .update(links)
-        .set({ account: null, sentTo: null, erasedAt: now })
+        .set({ userId: null, sentToEmail: null, erasedAt: now })
         .where(eq(links.person, person))
         .run();
       forgetting = this.#host.deleteInterview(person, now);
@@ -265,15 +261,15 @@ export class OnboardingErasure {
         this.#db.delete(mailOutbox).where(eq(mailOutbox.key, key)).run();
       }
     }
-    for (const { person, sentTo } of this.#db
-      .select({ person: links.person, sentTo: links.sentTo })
+    for (const { person, sentToEmail } of this.#db
+      .select({ person: links.person, sentToEmail: links.sentToEmail })
       .from(links)
-      .where(isNotNull(links.sentTo))
+      .where(isNotNull(links.sentToEmail))
       .all()) {
-      if (sentTo !== null && theirs(sentTo)) {
+      if (sentToEmail !== null && theirs(sentToEmail)) {
         this.#db
           .update(links)
-          .set({ sentTo: null })
+          .set({ sentToEmail: null })
           .where(eq(links.person, person))
           .run();
       }
@@ -295,14 +291,14 @@ export class OnboardingErasure {
     hashes: ReadonlyMap<string, string>
   ): void {
     const [link] = this.#db
-      .select({ account: links.account, sentTo: links.sentTo })
+      .select({ userId: links.userId, sentToEmail: links.sentToEmail })
       .from(links)
       .where(eq(links.person, person))
       .all();
-    if (link === undefined || link.account === null) {
+    if (link === undefined || link.userId === null) {
       return;
     }
-    for (const address of [email, link.sentTo]) {
+    for (const address of [email, link.sentToEmail]) {
       const folded = normalizedEmail(address ?? "");
       if (folded === "") {
         continue;
@@ -315,7 +311,7 @@ export class OnboardingErasure {
       }
       this.#db
         .insert(leftAddresses)
-        .values({ userId: link.account, hash })
+        .values({ userId: link.userId, hash })
         .onConflictDoNothing()
         .run();
     }
@@ -479,11 +475,13 @@ export class OnboardingErasure {
         .all()
         .map(({ email }) => email),
       ...this.#db
-        .select({ sentTo: links.sentTo })
+        .select({ sentToEmail: links.sentToEmail })
         .from(links)
-        .where(isNotNull(links.sentTo))
+        .where(isNotNull(links.sentToEmail))
         .all()
-        .flatMap(({ sentTo }) => (sentTo === null ? [] : [sentTo])),
+        .flatMap(({ sentToEmail }) =>
+          sentToEmail === null ? [] : [sentToEmail]
+        ),
       ...this.#db
         .selectDistinct({ to: mailOutbox.to })
         .from(mailOutbox)

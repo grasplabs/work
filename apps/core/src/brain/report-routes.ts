@@ -183,9 +183,9 @@ export const brainActionResponse = async (
 /**
  * Where the erasure of `userId` from the Brain stands, as core records it,
  * across its Brain areas: `brain` (what core holds of them for the Brain:
- * skill shares, gap answers), `brain_sources` (the new Brain: pending until
- * its call returned, which is only once their own store was erased whole,
- * files included) and `brain_shared` (what the new Brain derived about them
+ * skill shares, gap answers), `brain_sources` (their own store in the
+ * Brain: pending until its call returned, which is only once that store was
+ * erased whole, files included) and `brain_shared` (what the Brain derived about them
  * where others may read it). In the areas' own states: `pending` while any
  * is, else `complete` (none of the three is ever recorded `skipped`,
  * organization/erasure/person-erasure.ts); null when no erasure of them was

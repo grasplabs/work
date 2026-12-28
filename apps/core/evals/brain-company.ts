@@ -9,19 +9,19 @@ import {
   brainEvalPeople,
   brainEvalTeamNames,
   brainEvalTeams,
-} from "./fixtures/brain-eval/company.ts";
+} from "../test/fixtures/brain-eval/company.ts";
 import type {
   BrainEvalPerson,
   BrainEvalReaders,
   BrainEvalSource,
   BrainEvalTeam,
-} from "./fixtures/brain-eval/company.ts";
-import type { Idp } from "./idp.ts";
-import { signedInWithRole } from "./sign-in.ts";
+} from "../test/fixtures/brain-eval/company.ts";
+import type { Idp } from "../test/idp.ts";
+import { signedInWithRole } from "../test/sign-in.ts";
 
-// The Brain evaluation's company (fixtures/brain-eval/) put into a fresh
-// core, for the evaluation (brain-eval.test.ts) and its run against a
-// model (brain-eval-model.test.ts): its people as members, its teams with
+// The Brain evaluation's company (test/fixtures/brain-eval/) put into a fresh
+// core, for the evaluation (brain-recall.eval.ts) and its run against a
+// model (brain-model.eval.ts): its people as members, its teams with
 // their members, and each source through core's own `addSource` with who
 // may read it.
 

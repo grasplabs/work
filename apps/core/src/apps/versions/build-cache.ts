@@ -1,14 +1,10 @@
 import { compilerVersion } from "@grasp-os/compiler";
-import {
-  fromBase64Url,
-  sha256Hex,
-  toBase64Url,
-} from "@grasp-os/shared/encoding";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { waitUntil } from "cloudflare:workers";
 
-import { derivedHmacKey } from "../../platform/derived-keys.ts";
+import { macHolds, macOf } from "../../platform/derived-keys.ts";
 
 // What the toolchain makes of App code, kept in R2 (in the EU) under the
 // hash of what it was made from and the toolchain's version: a whole
@@ -88,44 +84,9 @@ export const inOrder = (
 ): [string, string][] =>
   Object.entries(files).toSorted(([a], [b]) => (a < b ? -1 : 1));
 
-const encoder = new TextEncoder();
-
 /** What an entry's MAC covers: its text under its key, never one alone. */
-const signed = (key: string, text: string) =>
-  encoder.encode(JSON.stringify([key, text]));
-
-const macOf = async (env: CacheEnv, covered: Uint8Array): Promise<string> =>
-  toBase64Url(
-    new Uint8Array(
-      await crypto.subtle.sign(
-        "HMAC",
-        await derivedHmacKey(env, macPurpose, ["sign", "verify"]),
-        covered
-      )
-    )
-  );
-
-const macHolds = async (
-  env: CacheEnv,
-  covered: Uint8Array,
-  stated: string | undefined
-): Promise<boolean> => {
-  if (stated === undefined) {
-    return false;
-  }
-  let mac: Uint8Array<ArrayBuffer>;
-  try {
-    mac = fromBase64Url(stated);
-  } catch {
-    return false;
-  }
-  return await crypto.subtle.verify(
-    "HMAC",
-    await derivedHmacKey(env, macPurpose, ["sign", "verify"]),
-    mac,
-    covered
-  );
-};
+const signed = (key: string, text: string): string =>
+  JSON.stringify([key, text]);
 
 /**
  * Keeps `text` under `key`, with its MAC, and `held` marked so
@@ -141,7 +102,7 @@ export const writeCache = async (
   { held = false }: { held?: boolean } = {}
 ): Promise<void> => {
   try {
-    const mac = await macOf(env, signed(key, text));
+    const mac = await macOf(env, macPurpose, signed(key, text));
     await env.FILES.put(key, text, {
       customMetadata: held ? { mac, held: heldMark } : { mac },
     });
@@ -252,7 +213,14 @@ export const readCache = async (
     }
     return undefined;
   }
-  if (!(await macHolds(env, signed(key, text), object.customMetadata?.mac))) {
+  if (
+    !(await macHolds(
+      env,
+      macPurpose,
+      signed(key, text),
+      object.customMetadata?.mac
+    ))
+  ) {
     // The alert: nothing but core writes there.
     log.error("build.cache_untrusted", { key });
     return undefined;

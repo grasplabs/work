@@ -81,7 +81,7 @@ const styles = stylex.create({
   plain: { whiteSpace: "pre-wrap" },
 });
 
-/** The library's kind for what added a source to the new Brain. */
+/** The library's kind for what added a source to the Brain. */
 const producerKind: Record<BrainSourceProducer, SourceKind> = {
   upload: "file",
   chat: "message",

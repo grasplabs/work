@@ -1612,7 +1612,7 @@ describe("Platform's channels and Maintenance, as staff find their way", () => {
         ],
         importFailures: [],
       },
-      fetchAlertChannelsFn: [],
+      fetchAlertChannels: [],
     });
 
     expect({
