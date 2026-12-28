@@ -1,4 +1,4 @@
-import { toHex } from "./encoding.ts";
+import { toHex } from "@grasp-os/shared/encoding";
 
 // Record IDs (spec 32.1): UUIDv7 in lower case, the format `v.id` accepts.
 // Core mints one when a mutation stages an insert, so the mutation can
