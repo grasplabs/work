@@ -50,9 +50,9 @@ import type {
   FunctionRequest,
 } from "../functions/functions.ts";
 import { requireInForce } from "../versions/release-in-force.ts";
+import type { FrameCaller } from "./address-route.ts";
 import { requireDelivery, withDelivery } from "./delivery.ts";
 import type { DeliveryState, FrameRun } from "./delivery.ts";
-import type { FrameCaller } from "./hosts.ts";
 
 // How a page calls its App's functions (spec 32.6). A running App's page
 // and a builder's preview of their draft both call over the frame's own
@@ -61,7 +61,7 @@ import type { FrameCaller } from "./hosts.ts";
 // already running, as the frame's session already read, and its answer
 // comes back the way its refreshed results do; each call is decided here
 // (`pageCall`). What a call runs on is what core marked the frame's build
-// with (delivery.ts, hosts.ts `frameMarkOf`): the App's current
+// with (delivery.ts, address-route.ts `frameMarkOf`): the App's current
 // release on the App's store, at its published address, or the builder's
 // draft on a throwaway store with no resources, at its draft's
 // (apps/drafts/runs.ts). Threat model, and how each is closed:
@@ -78,7 +78,7 @@ import type { FrameCaller } from "./hosts.ts";
 // - A page of one App calling another. Each App's address is an origin
 //   of its own, answering only its own App, and its socket and requests
 //   are taken only from its own documents (`Origin`, `Sec-Fetch-Site`),
-//   with its own cookie (hosts.ts); a mark is core's for one address
+//   with its own cookie (address-route.ts); a mark is core's for one address
 //   alone, so another App's is no mark here.
 // - Forged release, draft or store. Each is in the mark, under a MAC
 //   only core can make, over the address, the build and the target;
@@ -141,7 +141,7 @@ import type { FrameCaller } from "./hosts.ts";
 // - Another person reaches the stream: the invocation is named by the
 //   person the cookie names, never by anything in the request.
 // - Another site or App starts one: only the App's own address's
-//   documents (hosts.ts), only with a JSON body.
+//   documents (address-route.ts), only with a JSON body.
 //
 // A plain action sent under a key runs in the same object, without
 // progress (`streaming: false`), so a lost answer is recovered by its key:
@@ -243,7 +243,7 @@ interface MemberCall extends PageCall {
  * What every streaming action's request passes (see the header), for
  * `caller`, whom the App's address read from its cookie and counted
  * against the person's requests of the App before reading anything
- * (hosts.ts `frameCaller`): the body bounded, then, from one snapshot
+ * (address-route.ts `frameCaller`): the body bounded, then, from one snapshot
  * read after the body (apps/functions/call-admission.ts), who its person is and
  * their role in the App, refused in that order, before a body that couldn't be
  * read is. Read after the body, so a client that sends its body slowly
@@ -874,7 +874,7 @@ const streamRequestOf = (
 /**
  * `POST <appFunctionPath>/<stream | attach | cancel>` at the App's own
  * address: one of the App's streaming actions (spec 10.7.6), for
- * `caller`, whom the address's cookie names (hosts.ts), as their
+ * `caller`, whom the address's cookie names (address-route.ts), as their
  * frame running what its mark names, each admitted as a start is,
  * against the person's role now. `stream` starts the invocation its key
  * names (or joins it, with the same input) and `attach` reads it again

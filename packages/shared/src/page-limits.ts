@@ -10,7 +10,8 @@ import { valueDepth } from "./value-depth.ts";
 
 /**
  * Where the frontend frames an App's pages from, on the App's own address
- * (core's apps/pages/hosts.ts): `?code=` its one-time code, `load` and `lang`.
+ * (core's apps/pages/address-route.ts): `?code=` its one-time code, `load`
+ * and `lang`.
  */
 export const pageOpenPath = "/_grasp/open";
 
@@ -32,7 +33,8 @@ export const pageSandbox =
 
 /**
  * Where an App's address forgets what it kept in this browser, its cookie
- * and storage, as the page signs the person out (core's apps/pages/hosts.ts).
+ * and storage, as the page signs the person out (core's
+ * apps/pages/address-route.ts).
  */
 export const pageSignedOutPath = "/_grasp/signed-out";
 
@@ -53,8 +55,9 @@ export const pageLanguageOf = (value: unknown): PageLanguage =>
 /**
  * Where a frame's document, once a data request of its found the frame's
  * cookie gone with the session it named, takes a new one for the person's
- * session now, with a key Grasp's page hands it (core's apps/pages/hosts.ts):
- * for the same person only, so nothing the address kept is forgotten.
+ * session now, with a key Grasp's page hands it (core's
+ * apps/pages/address-route.ts): for the same person only, so nothing the
+ * address kept is forgotten.
  */
 export const pageRenewPath = "/_grasp/renew";
 
@@ -94,8 +97,8 @@ export const pageProblemsPath = "/_grasp/problems";
 
 /**
  * The header that names, on a frame's request of its App's address, the
- * build its document runs: core's mark of it (apps/pages/hosts.ts), which only
- * core makes and which names nobody.
+ * build its document runs: core's mark of it (apps/pages/address-route.ts),
+ * which only core makes and which names nobody.
  */
 export const pageBuildHeader = "x-grasp-build";
 
@@ -105,7 +108,7 @@ export const pageBuildHeader = "x-grasp-build";
  * the frame's runtime offers core's mark of its build as a second
  * subprotocol (@grasp-os/runtime's frame-link.ts), which core reads and
  * never answers with. The mark is no secret: it names a build, and
- * nobody (core's apps/pages/hosts.ts).
+ * nobody (core's apps/pages/address-route.ts).
  */
 export const pageLiveProtocol = "grasp-frame";
 
@@ -132,8 +135,8 @@ export const frameSocketCloseCodes = {
 /**
  * The refusal each close of a frame's socket for a refusal stands for
  * (`frameSocketCloseCodes`), by its code: what the same refusal of one of the
- * frame's requests answers (core's apps/pages/hosts.ts). Its message is the
- * close's reason.
+ * frame's requests answers (core's apps/pages/address-route.ts). Its message
+ * is the close's reason.
  */
 export const frameSocketErrorCodes: Readonly<Record<number, string>> = {
   [frameSocketCloseCodes.refused]: "request.forbidden",

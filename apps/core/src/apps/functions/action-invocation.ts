@@ -24,7 +24,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { actionInvocations } from "../../db/core/schema.ts";
 import {
-  appHost,
+  appObject,
   CoreObject,
   inJurisdiction,
 } from "../../platform/durable-objects.ts";
@@ -672,8 +672,8 @@ export class ActionInvocation extends CoreObject {
       return resultOf(refused(error));
     }
     const version = "version" in runsOn ? runsOn.version : null;
-    const host = appHost(this.env, spec.app);
-    const held = await host.holdInvocation(
+    const object = appObject(this.env, spec.app);
+    const held = await object.holdInvocation(
       spec.by.userId,
       spec.name,
       deadline + settleMarginMs,
@@ -708,7 +708,11 @@ export class ActionInvocation extends CoreObject {
         .onConflictDoNothing();
     } catch (error) {
       try {
-        await host.releaseInvocation(spec.by.userId, spec.name, spec.streaming);
+        await object.releaseInvocation(
+          spec.by.userId,
+          spec.name,
+          spec.streaming
+        );
       } catch {
         // Its hold runs out by itself, by the run's deadline.
       }
@@ -776,7 +780,11 @@ export class ActionInvocation extends CoreObject {
         outcome = { result: refused(error), reached: false, effects: 0 };
       }
       try {
-        await host.releaseInvocation(spec.by.userId, spec.name, spec.streaming);
+        await object.releaseInvocation(
+          spec.by.userId,
+          spec.name,
+          spec.streaming
+        );
       } catch {
         // Its hold runs out by itself, by the run's deadline.
       }

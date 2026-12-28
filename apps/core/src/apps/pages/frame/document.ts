@@ -34,7 +34,7 @@ import type { FrameManifest } from "./staged.ts";
 //
 // The frontend frames it from the App's own address (addresses.ts),
 // an origin of its own apart from Grasp's, at `/_grasp/open?code=…`
-// (hosts.ts), with a one-time code core handed it with the build
+// (address-route.ts), with a one-time code core handed it with the build
 // (rpc.ts, apps/drafts/preview-rpc.ts): the only way to a document. It is
 // served with a policy of its own (`pageFramePolicy`), because a `srcdoc`
 // or `data:` frame inherits the policy of the page around it; only a
@@ -246,7 +246,7 @@ const kitOf = (
   };
 };
 
-/** Which build a frame's document runs, for whom, and where (hosts.ts). */
+/** Which build a frame's document runs, for whom, and where (address-route.ts). */
 export interface FrameDocument {
   /** Whose build it is. */
   app: string;
@@ -264,23 +264,23 @@ export interface FrameDocument {
   draft: boolean;
   /**
    * Whether the open carried the cookie of the session its code is for:
-   * the frame runs at once, without entering (hosts.ts).
+   * the frame runs at once, without entering (address-route.ts).
    */
   entered: boolean;
   /**
-   * What its open handed it to show as it enters (hosts.ts): its
+   * What its open handed it to show as it enters (address-route.ts): its
    * start-up script's alone. None for an entered open.
    */
   binding?: string;
   /**
-   * This person's session's mark at this address (hosts.ts
+   * This person's session's mark at this address (address-route.ts
    * `tabMarkOf`): what the start-up script keeps in its tab's
    * `sessionStorage` once it forgot what the tab kept there for anyone
    * else, so an entered open forgets it again in a tab the mark isn't in.
    */
   mark: string;
   /**
-   * Core's mark of the build and what its calls run on (hosts.ts
+   * Core's mark of the build and what its calls run on (address-route.ts
    * `frameMarkOf`), which the runtime names with each of them: none for
    * a build that calls nothing.
    */
@@ -290,7 +290,7 @@ export interface FrameDocument {
 }
 
 /**
- * The document of an App's address's page that forgets (hosts.ts):
+ * The document of an App's address's page that forgets (address-route.ts):
  * the frame's own start-up script, every lock of it in place before
  * anything else runs, told to forget what the address kept and say so to
  * Grasp's page (`host`), and nothing else: no build, no App code, no

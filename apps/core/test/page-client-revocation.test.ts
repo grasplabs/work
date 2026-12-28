@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appHost } from "../src/platform/durable-objects.ts";
+import { appObject } from "../src/platform/durable-objects.ts";
 import { reopenJitter } from "../src/rpc/upstream.ts";
 import { newTeam } from "./admin-teams.ts";
 import { requestGranted } from "./apps.ts";
@@ -69,7 +69,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const follower = await followedList(opened, frame);
 
     // Hibernated, as an idle host is: its memory gone, the sockets kept.
-    await evictDurableObject(appHost(env, opened.app));
+    await evictDurableObject(appObject(env, opened.app));
     await opened.builder.api.apps.members.remove(opened.app, them);
 
     await expect(whenLetGo(follower)).resolves.toStrictEqual(refusedAndLetGo);
@@ -208,8 +208,8 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const { frame, member, client } = await memberOf(opened);
     const follower = await followedList(opened, frame);
 
-    await appHost(env, opened.app).accessRevoked([member.userId]);
-    await appHost(env, opened.app).accessRevoked(null);
+    await appObject(env, opened.app).accessRevoked([member.userId]);
+    await appObject(env, opened.app).accessRevoked(null);
     await scheduler.wait(1500);
     await client.mutation(apiOf(opened.release).create, { title: "Mine" });
 
@@ -316,7 +316,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       await demoted.api.pages.open(opened.app)
     );
     const follower = await followedList(opened, demotedFrame);
-    await runInDurableObject(appHost(env, opened.app), (_app, state) => {
+    await runInDurableObject(appObject(env, opened.app), (_app, state) => {
       state.abort("Restarted by the test");
     }).catch(() => {
       // Aborting fails the call that aborted: that is the restart.
@@ -326,7 +326,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     await vi.waitFor(
       async () => {
         await expect(
-          appHost(env, opened.app).accessRevoked([demoted.userId])
+          appObject(env, opened.app).accessRevoked([demoted.userId])
         ).resolves.toBeGreaterThan(0);
       },
       { timeout: 10_000, interval: 100 }
@@ -350,7 +350,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     }, deliveryWait);
 
     // A look told after: it comes after anything the first open set off.
-    await appHost(env, opened.app).accessRevoked([opened.userId]);
+    await appObject(env, opened.app).accessRevoked([opened.userId]);
     await vi.waitFor(() => {
       expect(pushes.length).toBeGreaterThanOrEqual(3);
     }, deliveryWait);

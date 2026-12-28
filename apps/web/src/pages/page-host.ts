@@ -35,16 +35,16 @@ import type { FrameLink } from "./tab-link.ts";
 
 // The page's side of an App's page. The page runs in a sandboxed frame
 // at its App's own address (core's apps/pages/frame/document.ts and
-// apps/pages/hosts.ts), whose document core serves for the one build it handed
-// the page, and which runs that build's modules and nothing else. The frame
-// reaches its App itself, at that address, as the person its cookie names: its
-// calls, live queries, streams, files and problems never pass through the page
-// (runtime/src/app/page/frame-link.ts). The page hands it a Cap'n Web bridge
-// over a `MessagePort` for what is the page's alone (page-bridge.ts): a
-// decision the person confirms in the page's own dialog, a link the page
-// opens, a key that renews the frame's cookie once the session it named
-// ended, core's refusals in the person's words, and where the page's
-// address is.
+// apps/pages/address-route.ts), whose document core serves for the one build
+// it handed the page, and which runs that build's modules and nothing else.
+// The frame reaches its App itself, at that address, as the person its cookie
+// names: its calls, live queries, streams, files and problems never pass
+// through the page (runtime/src/app/page/frame-link.ts). The page hands it a
+// Cap'n Web bridge over a `MessagePort` for what is the page's alone
+// (page-bridge.ts): a decision the person confirms in the page's own dialog,
+// a link the page opens, a key that renews the frame's cookie once the
+// session it named ended, core's refusals in the person's words, and where
+// the page's address is.
 //
 // Nothing the frame sends or its App answers is ever read as the platform
 // speaking: the page shows a session as ended only when its own

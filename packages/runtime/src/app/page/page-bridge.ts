@@ -68,7 +68,7 @@ export interface PageBridge {
   renewal: (renew: () => Promise<void>) => void;
   /**
    * A key that renews the frame's cookie at its App's address for the
-   * person signed in on the page now (core's apps/pages/hosts.ts
+   * person signed in on the page now (core's apps/pages/address-route.ts
    * `renewResponse`), which the frame posts there: good only with the
    * frame's own cookie of the same person.
    */

@@ -28,16 +28,15 @@ import type { CoreFetch } from "./file-requests.ts";
 import type { FrameCall, PageBridge } from "./page-bridge.ts";
 
 // A frame's own link to its App, at the App's own address (core's
-// apps/pages/hosts.ts and apps/pages/frame-rpc.ts): its calls and live queries
-// over one socket, its streams, files and problems as requests of its own, each
-// with core's mark of the build the frame's document was handed, for the
-// person the address's cookie names. The mark names a build, nothing
-// else: it holds no person and no session, and the App's code may read
-// it. Grasp's page around the frame is asked only for what is the page's
-// alone (page-bridge.ts): a decision confirmed, a link opened, a file
-// saved, a key that renews the cookie, core's refusals in the person's
-// words, and hearing from core while a call waits
-// (`PageBridge.keepAlive`).
+// apps/pages/address-route.ts and apps/pages/frame-rpc.ts): its calls and
+// live queries over one socket, its streams, files and problems as requests
+// of its own, each with core's mark of the build the frame's document was
+// handed, for the person the address's cookie names. The mark names a build,
+// nothing else: it holds no person and no session, and the App's code may
+// read it. Grasp's page around the frame is asked only for what is the page's
+// alone (page-bridge.ts): a decision confirmed, a link opened, a file saved,
+// a key that renews the cookie, core's refusals in the person's words, and
+// hearing from core while a call waits (`PageBridge.keepAlive`).
 
 /** Where the frame's socket to its App opens, on its own address. */
 const liveAddress = (): string =>
@@ -131,8 +130,8 @@ export const frameLink = (
   /**
    * A new cookie for the person signed in on the page now: a key the
    * page asks core for, posted to the address's renewal (core's
-   * apps/pages/hosts.ts `renewResponse`); none once `signal` gave up on it, so
-   * an older key never takes the place of a newer cookie.
+   * apps/pages/address-route.ts `renewResponse`); none once `signal` gave up
+   * on it, so an older key never takes the place of a newer cookie.
    */
   const renewOnce = async (signal: AbortSignal): Promise<void> => {
     const key = await page().renew();
