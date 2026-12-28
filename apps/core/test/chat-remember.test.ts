@@ -41,7 +41,7 @@ import type { FakeProvider } from "./model-provider.ts";
 import { analyse } from "./recall-analysis.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 
 // The agent remembers on its own (GRA-1814): in a person's own chat in
 // Grasp's app it keeps what they said that will matter later, as their

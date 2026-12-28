@@ -27,7 +27,7 @@ import {
   whoami,
   withSignIn,
 } from "./sign-in.ts";
-import { messageFrom, post, teamsPerson, watched } from "./teams-door.ts";
+import { messageFrom, post, teamsPerson, watched } from "./teams-webhook.ts";
 import { connectDb } from "./test-env.ts";
 
 // The directory read once a day (GRA-2056, slice 1): everyone Entra lists,

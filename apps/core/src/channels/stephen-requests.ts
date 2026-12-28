@@ -33,7 +33,7 @@ import type { Sorted } from "./request-sorting.ts";
 // One record for each message Stephen takes on outside Grasp (GRA-1265):
 // the unit his use there is counted and priced by. Written as the message
 // is taken in (answer.ts), settled once he answered, and touched again by
-// a press on one of his cards (press.ts) or on Start (workflow-offers.ts),
+// a press on one of his cards (card-press.ts) or on Start (workflow-offers.ts),
 // or by a thumb on his answer: each of those is the same request. Only
 // `done` is billed.
 //

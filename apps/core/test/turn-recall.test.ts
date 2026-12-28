@@ -45,7 +45,7 @@ import type {
 } from "../src/brain/index.ts";
 import { captureGroupOf } from "../src/brain/origins.ts";
 import { forModel, turnRecallMethod } from "../src/brain/search.ts";
-import type { ChannelPlace } from "../src/channels/door-steps.ts";
+import type { ChannelPlace } from "../src/channels/webhook-steps.ts";
 import { withheldResult } from "../src/chat/assistant/agent.ts";
 import { encodeBrainPin } from "../src/chat/assistant/history-access.ts";
 import { chatAgentId, recordRunReads } from "../src/chat/assistant/scope.ts";
@@ -111,7 +111,7 @@ import { turnRecordsOf } from "./model-usage.ts";
 import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
 import { withRecallClock } from "./recall-clock.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
-import { conversationTurn, newGroup } from "./teams-door.ts";
+import { conversationTurn, newGroup } from "./teams-webhook.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 // The recall before a chat's question, from the Brain, with its analysis

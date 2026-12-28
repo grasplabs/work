@@ -130,7 +130,7 @@ const limitFor = (pathname: string): LimitBinding | undefined => {
   if (isAuth && pathname !== signOutPath) {
     return "AUTH_RATE_LIMIT";
   }
-  // A chat platform's webhook (core's src/channels/door.ts), which anyone
+  // A chat platform's webhook (core's src/channels/webhook.ts), which anyone
   // can post to; core checks each request is the platform's own.
   if (pathname.startsWith(`${channelsApiPath}/`)) {
     return "CHANNELS_RATE_LIMIT";

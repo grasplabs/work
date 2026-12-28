@@ -5,7 +5,7 @@
 // never what the person said now. In their direct message, where the
 // agent may keep what they say as their own word (chat/assistant/remember.ts,
 // the check that a memory quotes their words), it is taken out before
-// anything reads the message (door.ts): the message it answers is in
+// anything reads the message (webhook.ts): the message it answers is in
 // that conversation already. Anywhere else it stays, as the only copy of
 // what the reply answers. Read with workerd's own HTML parser
 // (`HTMLRewriter`), by the element Teams marks, never by text.

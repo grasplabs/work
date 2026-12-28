@@ -13,6 +13,12 @@ import type { Audience } from "../chat/audiences.ts";
 import { inJurisdiction } from "../platform/durable-objects.ts";
 import { answerInChat } from "./answer.ts";
 import { helpfulAction, notHelpfulAction, signInCard } from "./cards.tsx";
+import { markedQuotes, teamsWords } from "./quoted-reply.ts";
+import { countSignal } from "./signals.ts";
+import { stephenFor } from "./stephen-reach.ts";
+import { rateRequest } from "./stephen-requests.ts";
+import type { ConnectedTeamsAdapter } from "./teams-adapter.ts";
+import { teamsAdapter, verifiedTeamsRequest } from "./teams.ts";
 import {
   direct,
   keepConversation,
@@ -23,18 +29,12 @@ import {
   onPresses,
   takenOnce,
   told,
-} from "./door-steps.ts";
-import type { ChannelPlace, DoorLine, DoorOptions } from "./door-steps.ts";
-import { markedQuotes, teamsWords } from "./quoted-reply.ts";
-import { countSignal } from "./signals.ts";
-import { stephenFor } from "./stephen-reach.ts";
-import { rateRequest } from "./stephen-requests.ts";
-import type { ConnectedTeamsAdapter } from "./teams-adapter.ts";
-import { teamsAdapter, verifiedTeamsRequest } from "./teams.ts";
-import { inDirectory, teamsMembers, writerOf } from "./who.ts";
+} from "./webhook-steps.ts";
+import type { ChannelPlace, DoorLine, DoorOptions } from "./webhook-steps.ts";
 import { channelLocaleOf, say } from "./words.ts";
+import { inDirectory, teamsMembers, writerOf } from "./writer.ts";
 
-// Teams' side of the door (door.ts, which says what comes in through it
+// Teams' side of the door (webhook.ts, which says what comes in through it
 // and what stops each): who a message is from, where it was written, and
 // what is handed on or said instead.
 

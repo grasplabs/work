@@ -76,7 +76,7 @@ import { keptOnceHandedOver } from "./run-hand-overs.ts";
 import { leave } from "./runs.ts";
 import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 import { leaveTeam } from "./teams.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";

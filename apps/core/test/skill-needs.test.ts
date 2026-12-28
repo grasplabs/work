@@ -34,7 +34,7 @@ import {
 } from "./mail-connection.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { holding, holdsNothing, storeSkill } from "./stored-skills.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 import { leaveTeam, newTeam } from "./teams.ts";
 import { connectDb } from "./test-env.ts";
 

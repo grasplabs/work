@@ -20,7 +20,7 @@ import type {
   ProvisioningProgress,
 } from "@grasp-os/shared/deployer/hosting";
 import { clientSignInSchema } from "@grasp-os/shared/deployer/sign-in";
-import { operationErrorWords } from "@grasp-os/shared/deployer/stop-words";
+import { operationErrorWords } from "@grasp-os/shared/deployer/stop-reasons";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 

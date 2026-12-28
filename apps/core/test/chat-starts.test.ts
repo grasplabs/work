@@ -18,7 +18,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { openRpc, outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
-import { teamsConversationOf } from "./teams-door.ts";
+import { teamsConversationOf } from "./teams-webhook.ts";
 
 // A chat the page names itself, which the question that starts it makes
 // (`ChatQuestion.start`), as T3 Code and the AI SDK's chat template name

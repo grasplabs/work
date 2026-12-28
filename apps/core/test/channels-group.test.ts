@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
-import type { ChannelHandoff } from "../src/channels/door-steps.ts";
+import type { ChannelHandoff } from "../src/channels/webhook-steps.ts";
 import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
@@ -31,9 +31,9 @@ import {
   reached,
   teamsPerson,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
-// Stephen asked in a Teams group chat or channel (src/channels/door.ts):
+// Stephen asked in a Teams group chat or channel (src/channels/webhook.ts):
 // only a message that @mentions him is taken, and its answer reads only
 // what everyone in the conversation may read, as Teams' roster names them
 // (chat/assistant/turn-recall.ts). The turn runs in the asker's own Workspace

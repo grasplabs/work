@@ -24,9 +24,9 @@ import {
   teamsPerson,
   toMicrosoft,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
-// Who gets in through the door (src/channels/door.ts), as Teams posts to
+// Who gets in through the door (src/channels/webhook.ts), as Teams posts to
 // it through the Worker: a known person's private message is taken, once,
 // and its conversation kept; everyone else gets one line, sent through
 // connect to the fake Bot Connector behind it (test/bot-connector-fake.ts),

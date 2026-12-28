@@ -10,7 +10,7 @@ import type {
 } from "@grasp-os/shared/deployer/hosting";
 import type { StaffEvent } from "@grasp-os/shared/deployer/platform";
 import type { ClientProgress } from "@grasp-os/shared/deployer/rollout";
-import { targetRefusalWords } from "@grasp-os/shared/deployer/stop-words";
+import { targetRefusalWords } from "@grasp-os/shared/deployer/stop-reasons";
 import { Badge } from "@grasp-os/ui/components/badge";
 
 import type { PlatformNeed, PlatformStanding } from "./platform.ts";

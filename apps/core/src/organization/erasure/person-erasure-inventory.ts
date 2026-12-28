@@ -899,7 +899,8 @@ export const storesWithoutTables: Readonly<Record<string, ErasureClass>> = {
   // days, never an address (channels/slack.ts). Core's keep a question
   // that waits for an account and what the directory says of its asker for
   // an hour, and that something was seen, offered, told or pressed for 30
-  // days at most (channels/door.ts, connect-own.ts, reach.ts, press.ts).
+  // days at most (channels/webhook.ts, connect-own.ts, reach.ts,
+  // card-press.ts).
   // Every key core or an adapter sets has a lifetime: one without would
   // stay for good, so it must not hold a person. Core follows no thread
   // (`subscribe`), which has none.

@@ -38,7 +38,7 @@ import {
   startWorkflow,
 } from "../workflows/starts.ts";
 import { startOfferCard } from "./cards.tsx";
-import { inertOn } from "./inert.ts";
+import { inertOn } from "./inert-text.ts";
 import type { Conversation } from "./poster.ts";
 import { actsAsItRuns, requireActs } from "./stephen-reach.ts";
 import { keepCardsOf, pressedStart } from "./stephen-requests.ts";
@@ -68,7 +68,7 @@ import type { ChannelLocale, LineName } from "./words.ts";
 // - Someone else pressing the card (it was forwarded, or a group saw it):
 //   the press is the offer's person's only; anyone else gets a line and
 //   starts nothing. The door names who pressed by the platform's verified
-//   id, never by a name (who.ts).
+//   id, never by a name (writer.ts).
 // - A press twice, or a resend: the offer is claimed once, and the start's
 //   key is the offer's, so a second start of it is the same start.
 // - Values changed between card and press: the press names only the

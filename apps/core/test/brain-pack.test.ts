@@ -1,4 +1,3 @@
-import { packAcross } from "@grasp-os/brain/across";
 import {
   brainOf,
   exactCandidatesMax,
@@ -9,6 +8,7 @@ import {
   recallLimit,
 } from "@grasp-os/brain/contract";
 import type { Access, Brain, NewMemory, Pack } from "@grasp-os/brain/contract";
+import { packAcross } from "@grasp-os/brain/recall-across-stores";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 

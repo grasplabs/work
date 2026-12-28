@@ -2,7 +2,7 @@
  * The codes a deploy, a client's inventory and a provisioning operation
  * stop with, as runs and the audit log record them: what the pipeline
  * records, and what the admin's screens and the alerts put in words
- * (stop-words.ts).
+ * (stop-reasons.ts).
  */
 
 /**
@@ -85,7 +85,7 @@ export type DeployErrorCode = (typeof deployErrorCodes)[number];
  * Why a release's manifest wasn't read where staff act on it (placing or
  * retrying a client, its settings, a channel or a pin): it changed since
  * its import, or is of a retired format. Answered as a refusal, with its
- * words (stop-words.ts `manifestWords`), never as a failed request.
+ * words (stop-reasons.ts `manifestWords`), never as a failed request.
  */
 export const manifestRefusalCodes = [
   "release_blob_mismatch",

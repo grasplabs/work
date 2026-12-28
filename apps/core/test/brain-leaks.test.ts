@@ -64,7 +64,7 @@ import { between, putVector, questionVectorIn } from "./meaning-vectors.ts";
 import { carrying } from "./platform-providers.ts";
 import { acmeTenant, otherTenant } from "./sign-in-config.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
-import { watched as teamsWatched } from "./teams-door.ts";
+import { watched as teamsWatched } from "./teams-webhook.ts";
 import { connectDb } from "./test-env.ts";
 
 // The marker test (GRA-1722): the gate every later Brain issue keeps

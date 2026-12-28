@@ -10,8 +10,8 @@ import type {
   PackMemory,
 } from "./contract.ts";
 import { datesIn, sameDay } from "./dates.ts";
-import { foundIn } from "./exact.ts";
-import type { Exact } from "./exact.ts";
+import { foundIn } from "./exact-match.ts";
+import type { Exact } from "./exact-match.ts";
 import { holdsTerm, placedOf, wordsOf } from "./words.ts";
 import type { Word, WordMemo } from "./words.ts";
 

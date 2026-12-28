@@ -3,13 +3,13 @@ import { reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { packAcross } from "../src/across.ts";
 import {
   exactCandidatesMax,
   packItemTokens,
   recallBudgetMax,
   recallLimit,
 } from "../src/contract.ts";
+import { packAcross } from "../src/recall-across-stores.ts";
 import { recallFrom } from "./recalls.ts";
 import { countRowsRead } from "./rows-read.ts";
 

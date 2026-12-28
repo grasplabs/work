@@ -80,7 +80,7 @@ import {
   post,
   reached,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 import { newTeam } from "./teams.ts";
 import { connectionOwnerOutage } from "./test-env.ts";
 

@@ -9,10 +9,10 @@ import type { Idp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import type { MailAnswer } from "./mail-server.ts";
 import { signedInApi, unique } from "./sign-in.ts";
-import { member, messageFrom, post, reached } from "./teams-door.ts";
+import { member, messageFrom, post, reached } from "./teams-webhook.ts";
 
 // A Teams turn that held writes, its card, and presses on it, as Teams
-// sends them, for the press's tests (channels-press.test.ts).
+// sends them, for the press's tests (channels-card-press.test.ts).
 
 /**
  * What the model answers once a card's writes are decided: the turn goes

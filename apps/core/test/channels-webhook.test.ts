@@ -15,8 +15,8 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { channelAdapters } from "../src/channels/door.ts";
 import { teamsKeys } from "../src/channels/teams.ts";
+import { channelAdapters } from "../src/channels/webhook.ts";
 import {
   botFrameworkAskedUrl,
   botFrameworkFailUrl,

@@ -30,8 +30,8 @@ import {
   post,
   reached,
   watched,
-} from "./teams-door.ts";
-import type { TeamsPerson } from "./teams-door.ts";
+} from "./teams-webhook.ts";
+import type { TeamsPerson } from "./teams-webhook.ts";
 import { leaveTeam } from "./teams.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -187,8 +187,8 @@ describe("a workflow its owner lets people ask for", setUpTime, () => {
 
   it("is offered without Start where the card can't show a field in full once it is made inert, and with it where it can", async () => {
     // Keys of `](` pairs: 80 characters as written, 120 on the card once
-    // each `](` is broken (inert.ts), past the 100 a label takes; and 60,
-    // 90 on the card, which fit.
+    // each `](` is broken (channels/inert-text.ts), past the 100 a label takes;
+    // and 60, 90 on the card, which fit.
     const cut = "](".repeat(40);
     const fits = "](".repeat(30);
     const ann = await member(

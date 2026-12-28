@@ -15,7 +15,7 @@ import {
   inventoryWords,
   manifestWords,
   operationWords,
-} from "@grasp-os/shared/deployer/stop-words";
+} from "@grasp-os/shared/deployer/stop-reasons";
 
 /** What staff read when placing and provisioning is refused, by its code. */
 export const placeRefusals: Readonly<Record<PlaceRefusal, string>> = {

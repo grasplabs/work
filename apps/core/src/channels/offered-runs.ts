@@ -4,7 +4,7 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { chatWorkflowOffers } from "../db/core/schema.ts";
-import { inertInMessage } from "./inert.ts";
+import { inertInMessage } from "./inert-text.ts";
 import { channelLocaleOf, say } from "./words.ts";
 
 // A run a press on one of Stephen's cards started (workflow-offers.ts),
@@ -74,7 +74,7 @@ export const tellOfferedRunEnd = async (
       const platform = chatChannelSchema.parse(offer.platform);
       // oxlint-disable-next-line no-await-in-loop -- at most one per run
       const poster = await channelPoster(env, platform, offer.threadId);
-      // The workflow's name as the line shows it, inert (inert.ts).
+      // The workflow's name as the line shows it, inert (inert-text.ts).
       const workflow = inertInMessage(platform)(offer.workflowName);
       const said = say(line, channelLocaleOf(offer.locale), { workflow });
       // oxlint-disable-next-line no-await-in-loop -- as above

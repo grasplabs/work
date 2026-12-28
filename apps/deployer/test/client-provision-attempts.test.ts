@@ -1,5 +1,5 @@
 import { MissingStoreSecretError } from "@grasp-os/shared/deployer/secrets-store";
-import { operationErrorWords } from "@grasp-os/shared/deployer/stop-words";
+import { operationErrorWords } from "@grasp-os/shared/deployer/stop-reasons";
 import { NonRetryableError } from "@grasp-os/workerflow/errors";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";

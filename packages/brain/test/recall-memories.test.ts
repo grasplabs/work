@@ -1,8 +1,8 @@
-// Recall through memories (recall-memories.ts, pack.ts, across.ts),
-// through the store's own methods: memories found by their words and
-// along the relations of the entities a question names, packed as the
-// plan's "Recall" says. Threat model on GRA-1740 (5, 6). Every test has its
-// own people, groups and words.
+// Recall through memories (recall-memories.ts, pack.ts,
+// recall-across-stores.ts), through the store's own methods: memories found by
+// their words and along the relations of the entities a question names, packed
+// as the plan's "Recall" says. Threat model on GRA-1740 (5, 6). Every test has
+// its own people, groups and words.
 //
 // "Hidden versus absent": a reader's pack is taken, rows the reader may
 // not read are added (memories, names, relations, contested values), and
@@ -18,7 +18,7 @@ import type {
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { packAcross } from "../src/across.ts";
+import { packAcross } from "../src/recall-across-stores.ts";
 import { hubRelationsMax, stepsMax } from "../src/recall-memories.ts";
 import { foldName, hasTellingWord } from "../src/words.ts";
 import {

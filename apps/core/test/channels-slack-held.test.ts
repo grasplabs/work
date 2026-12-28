@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { confirmAction, pressOf } from "../src/channels/cards.tsx";
-import { inertOn } from "../src/channels/inert.ts";
+import { inertOn } from "../src/channels/inert-text.ts";
 import { say } from "../src/channels/words.ts";
 import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { codeStep, says } from "./agent-chat.ts";
@@ -30,8 +30,8 @@ import {
   pressFrom,
   linkedPerson,
   marker,
-} from "./slack-door.ts";
-import { watched } from "./teams-door.ts";
+} from "./slack-webhook.ts";
+import { watched } from "./teams-webhook.ts";
 
 const idp = mockIdp();
 

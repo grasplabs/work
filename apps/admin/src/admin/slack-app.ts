@@ -2,7 +2,7 @@
  * A client's own Slack app, as staff create it in the client's Slack from
  * a manifest (api.slack.com/apps, "From a manifest"): Stephen as a bot
  * that answers direct messages, sending everything Slack posts to the
- * client's core (core's src/channels/door.ts, `/api/channels/slack`).
+ * client's core (core's src/channels/webhook.ts, `/api/channels/slack`).
  *
  * It asks for no more than connect lets core send (connect's
  * src/network/channels.ts, `slackMethods`) and the door reads: writing its own

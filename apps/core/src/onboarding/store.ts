@@ -234,6 +234,7 @@ import {
   storedAnswersSchema,
   storedReadingSchema,
 } from "./kickoff.ts";
+import { tellsHowItGoes, toldAbout, toldByEnough } from "./known-work.ts";
 import { OnboardingMail } from "./mail-queue.ts";
 import type { MailContext } from "./mail-queue.ts";
 import { updateMail } from "./mail-text.ts";
@@ -273,7 +274,6 @@ import { interviewBrief, setupView } from "./stephen-setup.ts";
 import { onboardingStoreName } from "./store-stub.ts";
 import { checksFor, teamClaims } from "./team-claims.ts";
 import { assignWork, drawTeamMap } from "./team-map.ts";
-import { tellsHowItGoes, toldAbout, toldByEnough } from "./told-work.ts";
 import { checkCloseMs, counted, OnboardingUsage, settleBy } from "./usage.ts";
 import type { ListeningRefusal, UsageRow } from "./usage.ts";
 import { drawWork, heldFor, knownOf } from "./work-drawing.ts";
@@ -910,7 +910,7 @@ const drawingOf = (stored: string | null): DrawnWork | null =>
  * about these when they come up. Never the drawing's own open questions,
  * which its model writes from what as few as one colleague said. Beside it
  * the interviewer is told what the team already said of the work
- * (told-work.ts `toldAbout`): the Brain's standing drawing, which the team
+ * (known-work.ts `toldAbout`): the Brain's standing drawing, which the team
  * reads already, once two people besides the listener told how it goes.
  * He started every interview blind and asked each person the same things
  * again. The interviewer knows what was said, never who said it: no line
@@ -1078,7 +1078,7 @@ export interface TurnContext {
    */
   members: { name: string; title: string }[];
   /**
-   * What the team already told of how `work` goes (told-work.ts), never who
+   * What the team already told of how `work` goes (known-work.ts), never who
    * told it: none until two people besides them did.
    */
   told: string[];
@@ -3221,7 +3221,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * What the team already told about the work `listener` is asked about,
-   * for their interviewer (told-work.ts). Only of work that is named to
+   * for their interviewer (known-work.ts). Only of work that is named to
    * them (`#workOf`), and only once two people besides them told how it
    * goes: with one, every line would be that one colleague's, and their
    * teammate would know whose. What is told is the Brain's standing

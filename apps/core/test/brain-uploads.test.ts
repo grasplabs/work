@@ -49,7 +49,7 @@ import { noProducers } from "./no-producers.ts";
 import { loggedNowAndLater } from "./owed-erasures.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { callAuth, routed, signedInApi } from "./sign-in.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 
 // Files uploaded straight into the Brain on Brain › Sources (GRA-1824),
 // through core's RPC (`session.brainSources`), from the threat model on

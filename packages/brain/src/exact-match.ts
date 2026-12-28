@@ -41,7 +41,7 @@ import { allOf, sequenceOf } from "./words.ts";
 //    an ID does, but only once it is found: its words are still the
 //    words way's, so a passage writing the day in a form dates.ts doesn't
 //    read, or added before days were kept, is found by them as before,
-//    and the date is never said not found as a whole (across.ts).
+//    and the date is never said not found as a whole (recall-across-stores.ts).
 //
 // Names are left to the words way, since no rule tells a name from a
 // sentence's first word or a run of German nouns.

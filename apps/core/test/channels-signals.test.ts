@@ -15,7 +15,7 @@ import {
   linkedTo,
   messageFrom as slackMessageFrom,
   post as postToSlack,
-} from "./slack-door.ts";
+} from "./slack-webhook.ts";
 import {
   member,
   messageFrom,
@@ -23,7 +23,7 @@ import {
   reached,
   uninstalledFor,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
 // How Stephen fares in the chat apps, as Grasp's admin reads it in the
 // admin snapshot (src/channels/signals.ts, src/staff/snapshot.ts): each

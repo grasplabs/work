@@ -20,13 +20,13 @@ import {
 import { z } from "zod";
 
 import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
+import { teamsAdapter } from "../src/channels/teams.ts";
+import { channelThreadOf } from "../src/channels/threads.ts";
 import type {
   ChannelHandoff,
   ChannelPlace,
-} from "../src/channels/door-steps.ts";
-import { channelResponse } from "../src/channels/door.ts";
-import { teamsAdapter } from "../src/channels/teams.ts";
-import { channelThreadOf } from "../src/channels/threads.ts";
+} from "../src/channels/webhook-steps.ts";
+import { channelResponse } from "../src/channels/webhook.ts";
 import { channelLocales, say } from "../src/channels/words.ts";
 import { keepAudience } from "../src/chat/audiences.ts";
 import worker from "../src/index.ts";
@@ -50,7 +50,7 @@ import { signedInApi, unique } from "./sign-in.ts";
 import { stopIfEnded } from "./test-attempts.ts";
 import { testBinding } from "./test-env.ts";
 
-// Teams posting to core's door (src/channels/door.ts) in the tests: a
+// Teams posting to core's door (src/channels/webhook.ts) in the tests: a
 // signing key Microsoft publishes, messages as Teams sends them, signed,
 // posted through the Worker, and what reached the fake Bot Connector
 // behind the real connect (test/bot-connector-fake.ts). Each file that
@@ -614,7 +614,7 @@ export const teamsConversationOf = async (
  * it (`receive`, its public RPC), in their direct message or, at `place`,
  * a chat others share: for tests that need only what a turn does, whose
  * people have no Teams account (the door's own checks are
- * channels-door.test.ts's). Its ref, its thread, and how it went, as Teams
+ * channels-webhook.test.ts's). Its ref, its thread, and how it went, as Teams
  * was sent it (`turnIn`).
  */
 export const conversationTurn = async (

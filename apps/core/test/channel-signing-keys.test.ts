@@ -7,7 +7,7 @@ import { channelKeys, keyFor } from "../src/channels/signing-keys.ts";
 // (src/channels/signing-keys.ts, threat model GRA-1078): fetches shared
 // while under way, one stuck past its time replaced, a late one never
 // kept over a newer set, and a failed one keeping the set held before.
-// The door's own tests (channels-door.test.ts) cover rotation and the
+// The door's own tests (channels-webhook.test.ts) cover rotation and the
 // once-a-minute limit through connect.
 
 /** A key with id `kid`, as connect answers it. */

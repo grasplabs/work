@@ -6,7 +6,7 @@ import { z } from "zod";
 import { memberOf } from "../src/auth/identity.ts";
 import { addSource, rememberAs } from "../src/brain/index.ts";
 import { startAction, undoAction } from "../src/channels/cards.tsx";
-import { inertOn } from "../src/channels/inert.ts";
+import { inertOn } from "../src/channels/inert-text.ts";
 import { say } from "../src/channels/words.ts";
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
@@ -31,7 +31,7 @@ import {
   pressFrom,
   linkedPerson,
   marker,
-} from "./slack-door.ts";
+} from "./slack-webhook.ts";
 import { startedThrough } from "./started-chats.ts";
 import {
   memberAnsweredBy,
@@ -39,7 +39,7 @@ import {
   post as postToTeams,
   reached,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 const idp = mockIdp();
@@ -321,7 +321,8 @@ describe("a linked person's answer in Slack", () => {
       // display, so none of the bracketed links, mentions or broadcasts
       // the model wrote stands; a bare `@U…` stays text, as the adapter
       // makes a mention of one only in a text post, never in a card's
-      // blocks. A plain `@here` Slack itself would still parse (inert.ts).
+      // blocks. A plain `@here` Slack itself would still parse
+      // (channels/inert-text.ts).
       answer,
       unescaped: [answer, String(posts[0]?.fields.text)].filter((text) =>
         unescapedInSlack.test(text)
@@ -444,8 +445,8 @@ describe("a workflow started from Slack", () => {
 describe("a workflow offered in Slack", () => {
   it("is offered without Start where the card can't show a field in full, its name once it is escaped or its value past what Slack shows, and with it where it can", async () => {
     // Keys of `<&>`: 30 characters as written, 130 on the card as
-    // `&lt;&amp;&gt;` (inert.ts), past the 100 a label takes; and 21, 91
-    // on the card, which fit.
+    // `&lt;&amp;&gt;` (channels/inert-text.ts), past the 100 a label takes; and
+    // 21, 91 on the card, which fit.
     const cut = "<&>".repeat(10);
     const fits = "<&>".repeat(7);
     // Slack cuts a field at 2,000 characters.

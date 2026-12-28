@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ChannelMessage } from "../src/channels/door-steps.ts";
-import { teamsMembers } from "../src/channels/who.ts";
+import type { ChannelMessage } from "../src/channels/webhook-steps.ts";
+import { teamsMembers } from "../src/channels/writer.ts";
 import { says } from "./agent-chat.ts";
 import {
   connectedDirectory,
@@ -33,7 +33,7 @@ import {
   reached,
   teamsPerson,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
 // The client's people known from the organization's directory, without a
 // first sign-in (GRA-748, src/auth/directory-members.ts): someone writing

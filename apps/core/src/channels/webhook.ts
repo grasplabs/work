@@ -22,7 +22,7 @@
  *   the platform verified, before anything is looked up; past the limit
  *   they are dropped, with one line a minute to say so.
  * - Someone writing who isn't one of the client's people: who writes is
- *   only ever the platform's verified id (who.ts), never a name, an email
+ *   only ever the platform's verified id (writer.ts), never a name, an email
  *   or a phone number. Other companies, guests, removed people and people
  *   Grasp doesn't know each get one line, in the language their app is set
  *   to, and nothing they wrote is read. The lines go out through connect
@@ -55,7 +55,7 @@
  * own private chat with the bot, whose conversation is kept
  * (`channel_conversations`) so a later message, and the answer, find it;
  * or one that @mentions the bot in a group chat or channel, with who is
- * in it, read from the platform's roster then (teams-door.ts
+ * in it, read from the platform's roster then (teams-webhook.ts
  * `audienceIn`). It is answered in the person's own chat for the platform,
  * or their one chat for that group or channel thread, whose agent reads
  * only what everyone in it may (answer.ts, chat/audiences.ts).
@@ -65,19 +65,19 @@
  * someone who hasn't linked one gets the link, their first question kept
  * for the hour and answered once they have, as a Teams newcomer's is. A
  * press on a card's button comes the same way too, form-encoded, and is
- * handled as a press in Teams is (slack-door.ts `slackPressResponse`).
+ * handled as a press in Teams is (slack-webhook.ts `slackPressResponse`).
  */
 import { requestErrors } from "@grasp-os/shared/errors";
 import { boundedText } from "@grasp-os/shared/request-body";
 
 import { errorResponse } from "../http/errors.ts";
-import type { DoorOptions } from "./door-steps.ts";
 import { isSetUp } from "./set-up.ts";
-import { slackResponse } from "./slack-door.ts";
+import { slackResponse } from "./slack-webhook.ts";
 import { slackAdapter } from "./slack.ts";
-import { teamsResponse } from "./teams-door.ts";
+import { teamsResponse } from "./teams-webhook.ts";
 import type { TeamsKeys } from "./teams.ts";
 import { teamsAdapter } from "./teams.ts";
+import type { DoorOptions } from "./webhook-steps.ts";
 
 /**
  * Every platform's adapter, keyed by the platform's name, checking

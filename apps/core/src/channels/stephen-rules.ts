@@ -23,7 +23,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 //
 // And in Stephen's own words there are no links: a link he writes could
 // lead anywhere. He names the source he answers from in words; what he
-// writes all the same shows as written and leads nowhere (inert.ts).
+// writes all the same shows as written and leads nowhere (inert-text.ts).
 
 /** Why a held write was refused before it was held, as `agentErrors` names it. */
 export type HeldWriteRefusal =

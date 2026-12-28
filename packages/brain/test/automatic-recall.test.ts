@@ -6,7 +6,6 @@ import { reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { packAcross } from "../src/across.ts";
 import type { FindRequest } from "../src/contract.ts";
 import {
   exactCandidatesMax,
@@ -14,6 +13,7 @@ import {
   recallLimit,
   vectorModelNameOf,
 } from "../src/contract.ts";
+import { packAcross } from "../src/recall-across-stores.ts";
 import { hubRelationsMax } from "../src/recall-memories.ts";
 import {
   audience,

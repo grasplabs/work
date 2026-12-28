@@ -24,7 +24,7 @@ import type {
   RetiredMemory,
   SourceVersionRef,
 } from "./contract.ts";
-import { exactsOf, foundIn, referenceWords } from "./exact.ts";
+import { exactsOf, foundIn, referenceWords } from "./exact-match.ts";
 import type { ProjectionScope } from "./identity.ts";
 import {
   identityOfMemories,

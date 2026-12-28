@@ -791,7 +791,7 @@ export const lookUpInDirectory = async (
     throw readFailure(error, provider);
   }
   // Someone else answered for the ID asked: nobody is taken for them; nor
-  // is an account with no name made anyone (channels/door.ts makes a
+  // is an account with no name made anyone (channels/webhook.ts makes a
   // member of whom this answers).
   const asked = provider === "microsoft-directory" ? id.toLowerCase() : id;
   return {

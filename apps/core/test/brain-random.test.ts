@@ -1,4 +1,3 @@
-import { packAcross } from "@grasp-os/brain/across";
 import {
   brainOf,
   personalBrainOf,
@@ -6,6 +5,7 @@ import {
   recallLimit,
 } from "@grasp-os/brain/contract";
 import type { ChunkRef, FoundChunk } from "@grasp-os/brain/contract";
+import { packAcross } from "@grasp-os/brain/recall-across-stores";
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { env } from "cloudflare:workers";
 import { and, eq, inArray } from "drizzle-orm";

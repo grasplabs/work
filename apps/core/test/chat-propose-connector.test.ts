@@ -14,7 +14,7 @@ import { followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import type { Answer } from "./model-provider.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 
 // Proposing a custom MCP server or an app connection from Grasp's web chat
 // (chat/assistant/propose-connector.ts). Threat model tested first:

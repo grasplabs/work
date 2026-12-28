@@ -17,7 +17,7 @@ import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import {
   notStartedWords,
   operationErrorWords,
-} from "@grasp-os/shared/deployer/stop-words";
+} from "@grasp-os/shared/deployer/stop-reasons";
 
 import { importRefusalWords } from "../releases/import-refusals.ts";
 import { isPlatformFault } from "../rollout/plan.ts";

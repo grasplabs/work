@@ -39,7 +39,7 @@ import {
   linkedPerson,
   messageFrom as slackMessageFrom,
   post as postToSlack,
-} from "./slack-door.ts";
+} from "./slack-webhook.ts";
 import {
   failsOnce,
   handOver,
@@ -59,8 +59,8 @@ import {
   turnOverIn,
   uninstalledFor,
   watched,
-} from "./teams-door.ts";
-import type { TeamsPerson } from "./teams-door.ts";
+} from "./teams-webhook.ts";
+import type { TeamsPerson } from "./teams-webhook.ts";
 
 // The agent remembers in a person's Teams direct message as in their own
 // chat in Grasp (GRA-1920, threat model on the issue): what they said is

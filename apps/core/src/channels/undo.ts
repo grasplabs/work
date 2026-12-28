@@ -5,9 +5,9 @@ import { z } from "zod";
 import { forgetFor } from "../brain/memory-actions.ts";
 import type { MemoryCaller } from "../brain/memory-actions.ts";
 import { appLocale } from "./answer.ts";
+import { pressedKey, pressedTtlMs, sayThere } from "./card-press.ts";
+import type { CardPress } from "./card-press.ts";
 import { lineCard } from "./cards.tsx";
-import { pressedKey, pressedTtlMs, sayThere } from "./press.ts";
-import type { CardPress } from "./press.ts";
 import { say } from "./words.ts";
 
 // What the agent remembers in a person's direct message on a chat app
@@ -30,7 +30,7 @@ import { say } from "./words.ts";
 //   erasure clears.
 // - An Undo by someone else, or forged. A press comes through the door as
 //   a message does, signed by the platform, from a verified member
-//   (door.ts), who is the only one it acts for: `forgetFor` retires only
+//   (webhook.ts), who is the only one it acts for: `forgetFor` retires only
 //   the presser's own memory, and another's answers `nothing`, exactly as
 //   one that doesn't exist. Only a press in a direct message is taken.
 // - Undo pressed twice, or the platform sending it again. The door takes

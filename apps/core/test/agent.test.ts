@@ -53,7 +53,7 @@ import {
   conversationTurn,
   reached,
   teamsConversationOf,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
 // A chat's agent, through the Workspace object: the loop, the code it runs
 // in isolates of their own, and the model gateway, all real (agent-chat.ts).

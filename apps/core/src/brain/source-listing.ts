@@ -1,4 +1,4 @@
-import { sourcesAcross } from "@grasp-os/brain/across";
+import { sourcesAcross } from "@grasp-os/brain/recall-across-stores";
 import { oversizedChatQuestion } from "@grasp-os/brain/skills";
 import { firstLineOf } from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";

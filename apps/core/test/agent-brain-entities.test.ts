@@ -30,7 +30,7 @@ import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 
 // The Brain's entities for a chat's code (GRA-1894; the threat model is on
 // the issue): `tools.brainFindEntities` and `.getEntity`, the operations an

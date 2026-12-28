@@ -55,7 +55,7 @@ import type { ChannelLocale } from "./words.ts";
 // id once it has one (GRA-700: `[GRA-700 P?]` until then).
 //
 // - [GRA-700 P?] A press anyone could forge or send for someone else. A
-//   press comes through the door like a message (door.ts): signed by the
+//   press comes through the door like a message (webhook.ts): signed by the
 //   platform for the client's bot, from the client's tenant, in the
 //   sender's own private chat, from a member known by the id the platform
 //   verified. `userId` is that member; nothing in the press names who
@@ -179,7 +179,7 @@ type StillHeld = { view: HeldWriteView; at: number } & (
  * The conversation of `userId`'s a press on `platform` in thread `threadId`
  * was made in, as the door keeps it (threads.ts): that thread's;
  * on Slack, where a card's press names the card's own thread, else the
- * direct message's, which is its channel (slack-door.ts `slackThreadOf`).
+ * direct message's, which is its channel (slack-webhook.ts `slackThreadOf`).
  */
 const pressedIn = async (
   env: Env,

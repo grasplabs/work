@@ -13,14 +13,14 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { routed, signedInApi, unique } from "./sign-in.ts";
+import { carriedOn } from "./teams-press.ts";
 import {
   messageFrom,
   post,
   reached,
   teamsPerson,
   watched,
-} from "./teams-door.ts";
-import { carriedOn } from "./teams-press.ts";
+} from "./teams-webhook.ts";
 import { testBinding } from "./test-env.ts";
 
 // Reach others in a Teams chat (GRA-726): off by default, turned on per

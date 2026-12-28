@@ -7,9 +7,9 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./across": "./src/across.ts",
     "./contract": "./src/contract.ts",
-    "./exact": "./src/exact.ts",
+    "./exact-match": "./src/exact-match.ts",
+    "./recall-across-stores": "./src/recall-across-stores.ts",
     "./schema": "./src/db/schema.ts",
     "./skill-needs": "./src/skill-needs.ts",
     "./skills": "./src/skills.ts",

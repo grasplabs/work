@@ -54,7 +54,7 @@ import {
   reached as teamsReached,
   teamsPerson,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 import { connectDb } from "./test-env.ts";
 
 // A member suspended once the directory lists their account as turned off,

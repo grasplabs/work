@@ -28,7 +28,7 @@ import type { ClientDriftState } from "@grasp-os/shared/deployer/rollout";
 import {
   notStartedWords,
   operationErrorWords,
-} from "@grasp-os/shared/deployer/stop-words";
+} from "@grasp-os/shared/deployer/stop-reasons";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
@@ -300,7 +300,7 @@ type StopWords = (code: string) => string;
  * What a stop's code means, as its steps' notice says it (`progress`)
  * when they stopped with that code: the notice keeps the stop's own words,
  * which name the database, bucket or service that didn't answer
- * (stop-words.ts `operationErrorWords`), and the code alone can't. The
+ * (stop-reasons.ts `operationErrorWords`), and the code alone can't. The
  * code's own words otherwise, its steps unread too.
  */
 const stopWordsOf =

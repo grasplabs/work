@@ -21,7 +21,6 @@ import { DurableObject, env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { packAcross } from "../src/across.ts";
 import { chunkTarget } from "../src/chunks.ts";
 import {
   brainOf,
@@ -33,6 +32,7 @@ import {
   vectorModelNameOf,
 } from "../src/contract.ts";
 import { eraseChunksPerBatch } from "../src/erasure.ts";
+import { packAcross } from "../src/recall-across-stores.ts";
 import { BrainStore } from "../src/store.ts";
 import { called, readableIds, shared } from "./entity-helpers.ts";
 import type { Store } from "./entity-helpers.ts";
@@ -1845,7 +1845,7 @@ const leavingNone = [
   "restoreStatus",
   "retireMemory",
   // A writer's own word, listed and retired in one statement each
-  // (written.ts).
+  // (written-memories.ts).
   "listWritten",
   "retireWritten",
   // A person's skill proposals, listed and settled in one statement each

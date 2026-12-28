@@ -31,10 +31,10 @@ import {
   messageFrom,
   pressFrom,
   linkedPerson,
-} from "./slack-door.ts";
-import { watched } from "./teams-door.ts";
+} from "./slack-webhook.ts";
+import { watched } from "./teams-webhook.ts";
 
-// Slack as a door into core (src/channels/slack.ts, src/channels/door.ts),
+// Slack as a door into core (src/channels/slack.ts, src/channels/webhook.ts),
 // from its threat model first: a request Slack didn't sign for this
 // client's app, one signed for a moment long gone, and one changed after
 // signing are each refused with a 401 before anything is read; a resent

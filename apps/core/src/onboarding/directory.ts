@@ -60,7 +60,7 @@ export const connectionOf = async (
 /**
  * The Microsoft directory of the deployment's own Entra tenant, while it
  * can be read: what knows the people writing on Teams by their object id
- * (channels/who.ts). None while it needs reconnecting.
+ * (channels/writer.ts). None while it needs reconnecting.
  */
 export const entraDirectoryOf = async (
   env: Env

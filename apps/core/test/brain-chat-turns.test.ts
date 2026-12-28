@@ -78,7 +78,7 @@ import { refusingNotes } from "./refused-notes.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 import { setup } from "./teammate-review.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 
 // A person's chat turns in the Brain (GRA-1805), through the real
 // path: a turn answered in their Workspace, noted from its audit event as

@@ -328,7 +328,7 @@ export const coreProject = (
             ERASURE_KEY: "test-erasure-key-of-32-chars-or-more",
             ...testSignIn,
             // The client's Teams bot, so its door is open
-            // (src/channels/door.ts).
+            // (src/channels/webhook.ts).
             TEAMS_BOT_ID: teamsBot.id,
             // The client's Slack app, so its door is open too.
             SLACK_SIGNING_SECRET: slackApp.signingSecret,

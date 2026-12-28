@@ -9,7 +9,7 @@ import type {
   Pack,
   SourceList,
 } from "./contract.ts";
-import { exactsOf, foundIn } from "./exact.ts";
+import { exactsOf, foundIn } from "./exact-match.ts";
 import {
   byBytes,
   byFreshness,
@@ -202,7 +202,7 @@ const byWords = (
  * The exact way's lists, one per part, the parts it found and those it
  * capped, its lists in the words way's order (`byWordsRank`). A date's
  * list holds only the passages mentioning its day that the words way's
- * list doesn't (exact.ts rule 3): what the date finds that the words
+ * list doesn't (exact-match.ts rule 3): what the date finds that the words
  * missed. A passage the words list holds counts once, by its words, so a
  * day many passages mention never lifts them twice above an ID's or a
  * phrase's passage; the date's own words are the words way's.
@@ -676,7 +676,7 @@ interface Original {
  * by words or exact and no packed memory holds: its phrases and IDs, but
  * those capped, then its telling words, but those of its IDs and of its
  * dates found (a date stands for its words once a passage or packed
- * memory mentions its day, or more do than were checked, exact.ts rule
+ * memory mentions its day, or more do than were checked, exact-match.ts rule
  * 3). The same pack, for one finding, as one store makes.
  */
 export const packAcross = (
