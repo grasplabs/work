@@ -275,7 +275,6 @@ export default defineConnector({
       "Google Drive",
       "Google Docs",
       "Google Sheets",
-      "Google Meet",
     ],
   },
   auth: googleAuth,

@@ -45,7 +45,10 @@ const integrations = integrationsOf(
     entry("hubspot", "HubSpot"),
     entry("personio_hr", "Personio HR"),
     // Known also by the products it reaches, as connect sends them.
-    { ...entry("acme_suite", "Acme Suite"), products: ["Inkwell", "Ledgerly"] },
+    {
+      ...entry("acme_suite", "Acme Suite"),
+      products: ["Inkwell", "Acme Ledger"],
+    },
   ],
   []
 );
@@ -260,6 +263,14 @@ describe("requesting an app", () => {
     expect(document.body.textContent).toContain("Acme Suite");
     expect(button("It is not one of these")).toBeUndefined();
     expect(document.querySelector("#request-url")).toBeNull();
+  });
+
+  it("offers the app whose product holds the name typed, and still lets it be asked for", async () => {
+    await opened();
+    // "Ledger" is a word of the product Acme Ledger, not its name.
+    await type(field("request-name"), "ledger");
+    expect(document.body.textContent).toContain("Acme Suite");
+    expect(button("It is not one of these")).toBeDefined();
   });
 
   it("draws one separator between two matching apps", async () => {

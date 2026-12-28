@@ -413,8 +413,9 @@ const shortestSought = 3;
 /**
  * The apps nearest to a name, to offer instead of a request: the one it
  * names, by its name or a product it reaches (`isAppNamed`: "Outlook" is
- * Microsoft 365), first, then those whose name holds it or is held by it,
- * the shortest first. Too little typed finds nothing.
+ * Microsoft 365), first, then those whose name or a product holds it or is
+ * held by it ("Teams" is in Microsoft Teams), the shortest name first. Too
+ * little typed finds nothing.
  */
 export const nearestApps = (
   integrations: readonly Integration[],
@@ -428,14 +429,15 @@ export const nearestApps = (
   const exactly = (integration: Integration): number =>
     Number(isAppNamed(integration, named));
   return integrations
-    .filter((integration) => {
-      const name = plainName(integration.name);
-      return (
-        exactly(integration) === 1 ||
-        name.includes(wanted) ||
-        (name.length >= shortestHeld && wanted.includes(name))
-      );
-    })
+    .filter(({ name, products = [] }) =>
+      [name, ...products].some((each) => {
+        const plain = plainName(each);
+        return (
+          plain.includes(wanted) ||
+          (plain.length >= shortestHeld && wanted.includes(plain))
+        );
+      })
+    )
     .toSorted(
       (one, other) =>
         exactly(other) - exactly(one) || one.name.length - other.name.length

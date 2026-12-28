@@ -651,8 +651,10 @@ const seenRoutineOf = (
 /**
  * How `described` and `seen` compare, by system, the one comparison
  * pairing and the page both read: a system seen is described when the
- * text names it whole (by its catalog name or its connector), or a system
- * the proposal found in the text is the catalog's. Those seen and not
+ * text names it whole (by its catalog name or a product it reaches, never
+ * by its connector's id: "microsoft" alone is not Microsoft 365), or a
+ * system the proposal found in the text is the catalog's, by the same
+ * names. Those seen and not
  * described; those described and not seen, null until a proposal says
  * which systems the text names (nothing else can tell Excel from a word);
  * and how many seen are described, which pairing ranks by.
@@ -668,7 +670,6 @@ const comparisonOf = (
   const { text, told } = described;
   const isDescribed = (system: SeenSystem): boolean =>
     isAppNamedIn(system, text) ||
-    isAppNamedIn({ name: system.id }, text) ||
     (told ?? []).some((each) => isAppNamed(system, each));
   const describedSystems = seen.systems.filter(isDescribed);
   return {

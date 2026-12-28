@@ -452,7 +452,7 @@ describe("beyond and nearestApps", () => {
     ).toStrictEqual(["Salesforce"]);
   });
 
-  it("finds a suite by a product it reaches, before an app whose name holds it", () => {
+  it("finds a suite by a product it reaches, before an app whose name holds it, and by a part of a product", () => {
     const offered = integrationsOf(
       [
         entry("outlook_sync", [], {
@@ -461,7 +461,7 @@ describe("beyond and nearestApps", () => {
         }),
         {
           ...entry("microsoft", [], { name: "Microsoft 365" }),
-          products: ["Outlook", "OneDrive", "SharePoint", "Teams"],
+          products: ["Outlook", "OneDrive", "SharePoint", "Microsoft Teams"],
         },
       ],
       []

@@ -452,6 +452,32 @@ const recordEvents: typeof recordBrainEvents = async (...events) => {
   await routinesReadAnew();
 };
 
+/**
+ * How a routine sending the answer as `last` says differs from what its
+ * team was seen doing: read in Zendesk, then mailed from Microsoft 365.
+ */
+const differsOf = async (last: string) => {
+  const { ids } = await drawnTeam(last);
+  const admin = await signedInApi(idp, "admin");
+  const ops = await membersOf(5);
+  await teamAs(ids.team, "Ops", ...ops);
+  await recordEvents(
+    env,
+    eachTook(
+      ops,
+      { step: "tickets.read", system: "zendesk", writes: false },
+      { step: "mail.send", system: "microsoft", writes: true }
+    )
+  );
+  const { tickets } = await ticketsOf(admin.api, ids);
+  // What was seen goes with its people, so no later routine meets it.
+  for (const person of ops) {
+    // oxlint-disable-next-line no-await-in-loop -- one person at a time
+    await erasedBy(admin, person);
+  }
+  return { basis: tickets?.basis, differs: tickets?.differs };
+};
+
 const observedMail = async () => {
   const admin = await signedInApi(idp, "admin");
   const people = await membersOf(5);
@@ -3111,30 +3137,24 @@ describe("opportunities", { timeout: 120_000 }, () => {
     });
   });
 
-  it("count a system seen as described where the text names a product it reaches, before any proposal", async () => {
-    const { ids } = await drawnTeam("Send the answer by Outlook.");
-    const admin = await signedInApi(idp, "admin");
-    const ops = await membersOf(5);
-    await teamAs(ids.team, "Ops", ...ops);
-    // Read in Zendesk, then mailed from Microsoft 365, which reaches Outlook.
-    await recordEvents(
-      env,
-      eachTook(
-        ops,
-        { step: "tickets.read", system: "zendesk", writes: false },
-        { step: "mail.send", system: "microsoft", writes: true }
-      )
-    );
-    const { tickets } = await ticketsOf(admin.api, ids);
-    // What was seen goes with its people, so no later test meets it.
-    for (const person of ops) {
-      // oxlint-disable-next-line no-await-in-loop -- one person at a time
-      await erasedBy(admin, person);
-    }
-
-    expect({ basis: tickets?.basis, differs: tickets?.differs }).toStrictEqual({
+  it("count a system seen as described where the text names it or a product it reaches whole, before any proposal", async () => {
+    const named = { basis: "both", differs: { seenOnly: [], toldOnly: null } };
+    const unnamed = {
       basis: "both",
-      differs: { seenOnly: [], toldOnly: null },
+      differs: { seenOnly: ["Microsoft 365"], toldOnly: null },
+    };
+
+    expect({
+      outlook: await differsOf("Send the answer by Outlook."),
+      microsoftTeams: await differsOf("Send the answer in Microsoft Teams."),
+      // A word of a product's name, or the connector's id alone, is not it.
+      teams: await differsOf("Send the answer across the teams."),
+      microsoft: await differsOf("Send the answer by Microsoft."),
+    }).toStrictEqual({
+      outlook: named,
+      microsoftTeams: named,
+      teams: unnamed,
+      microsoft: unnamed,
     });
   });
 

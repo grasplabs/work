@@ -44,17 +44,28 @@ const escaped = (text: string): string =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 
 /**
+ * Prose as it is read for names: one form of each character, as
+ * `plainName` takes them, and any run of white space one space, so a name
+ * wrapped over a line still stands in it.
+ */
+const spaced = (text: string): string =>
+  text.normalize("NFKC").replaceAll(/\s+/gu, " ").trim();
+
+/**
  * Whether `text`, prose, names `app`: its name or one of its products
  * stands in it whole, case aside, never inside a longer word or number. A
  * part of a name is not the app: "google" alone is not Google Workspace,
- * and "ticket" in "tickets" is no system.
+ * and "ticket" in "tickets" is no system. A name of no letters or digits
+ * names nothing.
  */
-export const isAppNamedIn = (app: NamedApp, text: string): boolean =>
-  namesOf(app).some(
+export const isAppNamedIn = (app: NamedApp, text: string): boolean => {
+  const read = spaced(text);
+  return namesOf(app).some(
     (name) =>
-      name.trim() !== "" &&
+      plainName(name) !== "" &&
       new RegExp(
-        `(?<![\\p{L}\\p{N}])${escaped(name.trim())}(?![\\p{L}\\p{N}])`,
+        `(?<![\\p{L}\\p{N}])${escaped(spaced(name))}(?![\\p{L}\\p{N}])`,
         "iu"
-      ).test(text)
+      ).test(read)
   );
+};
