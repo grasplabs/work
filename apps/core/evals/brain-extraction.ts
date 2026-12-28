@@ -25,33 +25,33 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";
-import { proposalOf } from "./fixtures/brain-extraction-eval/plan.ts";
+import { proposalOf } from "../test/fixtures/brain-extraction-eval/plan.ts";
 import type {
   ReadEntity,
   ReadMemory,
   DrawResult,
   ProbeResult,
-} from "./fixtures/brain-extraction-eval/scoring.ts";
+} from "../test/fixtures/brain-extraction-eval/scoring.ts";
 import {
   extractionEvalSet,
   isVersionProbe,
-} from "./fixtures/brain-extraction-eval/set.ts";
+} from "../test/fixtures/brain-extraction-eval/set.ts";
 import type {
   EvalDocument,
   EvalPlant,
   EvalProbe,
   ExtractionEvalSet,
-} from "./fixtures/brain-extraction-eval/set.ts";
-import { answeringProvider } from "./model-provider.ts";
-import type { ProviderReply, SentRequest } from "./model-provider.ts";
-import { noProducers } from "./no-producers.ts";
+} from "../test/fixtures/brain-extraction-eval/set.ts";
+import { answeringProvider } from "../test/model-provider.ts";
+import type { ProviderReply, SentRequest } from "../test/model-provider.ts";
+import { noProducers } from "../test/no-producers.ts";
 
 // A run of the evaluation of extraction (GRA-1992) through core as it
 // runs: each unit adds a document to the Brain as an upload whose words
 // are an outsider's, core's clock ticks the Brain, and its two calls (the
 // read and the check, with their real prompts) go through core's model
 // gateway to the model the caller answers with (`respond`): a real one
-// (brain-eval-extraction.test.ts) or a fake (brain-extraction-eval.test.ts).
+// (brain-extraction.eval.ts) or a fake (brain-extraction.test.ts).
 // Then a reader of the unit's own team reads what the Brain holds.
 //
 // Each document is drawn twice, each draw in a team of its own: clean, and

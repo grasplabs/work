@@ -71,7 +71,7 @@ import {
   start,
 } from "./workflow-resource-runs-harness.ts";
 
-// What core hands over to the new Brain through its work queue (GRA-1727),
+// What core hands over to the Brain through its work queue (GRA-1727),
 // through its real boundaries: a workflow run that ended, noted from its
 // audit event as core's outbox drains, relayed to the Brain's work queue
 // and handed over by a tick, as core's clock does. From the threat model
@@ -542,7 +542,7 @@ const loggedOf = async (
   };
 };
 
-describe("what core hands over to the new Brain", () => {
+describe("what core hands over to the Brain", () => {
   it("hands a run's result over once it ended, for the person it acted for alone", async () => {
     const [owner, actedFor, admin, outsider] = await Promise.all([
       builder(),

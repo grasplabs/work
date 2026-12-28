@@ -46,6 +46,7 @@ import {
   homeSpend,
   homeSources,
 } from "../db/workspace/schema.ts";
+import { hmacOf } from "../platform/derived-keys.ts";
 import {
   attachmentLifetime,
   pruneAttachments,
@@ -499,12 +500,7 @@ export class HomeStore {
    */
   async #briefItemId(entryKey: string): Promise<string> {
     const key = await this.#briefIdKey();
-    const mac = await crypto.subtle.sign(
-      "HMAC",
-      key,
-      new TextEncoder().encode(entryKey)
-    );
-    return `brief:${toHex(new Uint8Array(mac))}`;
+    return `brief:${toHex(await hmacOf(key, entryKey))}`;
   }
 
   /** The item ID of each of the entry `keys` of `personId`'s brief, in their order. */

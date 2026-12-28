@@ -479,7 +479,7 @@ export const onboardingTeams = (facts: OnboardingFacts | null): Team[] => {
 /**
  * The vision page: the kickoff's vision, as every member reads it
  * (onboarding/kickoff-company.ts); empty, but for its teams, until the
- * kickoff is in. Its history is the new Brain's, as versions of the
+ * kickoff is in. Its history is the Brain's, as versions of the
  * kickoff's source.
  */
 export const visionOf = (

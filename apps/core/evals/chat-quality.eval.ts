@@ -22,24 +22,27 @@ import { parseModelRef } from "../src/models/catalog.ts";
 import { models } from "../src/models/models.ts";
 import { workspace } from "../src/platform/durable-objects.ts";
 import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
-import { askIn, codeStep, says } from "./agent-chat.ts";
-import { requestGranted } from "./apps.ts";
-import { eventsAfter, logHead } from "./audit-events.ts";
-import { realProvider } from "./brain-real-provider.ts";
-import type { ModelExchange } from "./brain-real-provider.ts";
-import { chatIn } from "./contexts.ts";
-import { holdoutCases, qualityCases } from "./fixtures/chat-quality-cases.ts";
-import type { QualityCase } from "./fixtures/chat-quality-cases.ts";
-import { inboxHeld } from "./held-in-connect.ts";
-import { mockIdp } from "./idp.ts";
-import { appConnection } from "./mail-connection.ts";
-import { answeringProvider } from "./model-provider.ts";
-import type { ProviderReply, SentRequest } from "./model-provider.ts";
-import { charged } from "./model-usage.ts";
-import { realProviderTakes } from "./real-providers.ts";
-import { signedInApi } from "./sign-in.ts";
-import { callsOf, settled } from "./stephen-harness.ts";
-import { testBinding } from "./test-env.ts";
+import { askIn, codeStep, says } from "../test/agent-chat.ts";
+import { requestGranted } from "../test/apps.ts";
+import { eventsAfter, logHead } from "../test/audit-events.ts";
+import { realProvider } from "../test/brain-real-provider.ts";
+import type { ModelExchange } from "../test/brain-real-provider.ts";
+import { chatIn } from "../test/contexts.ts";
+import {
+  holdoutCases,
+  qualityCases,
+} from "../test/fixtures/chat-quality-cases.ts";
+import type { QualityCase } from "../test/fixtures/chat-quality-cases.ts";
+import { inboxHeld } from "../test/held-in-connect.ts";
+import { mockIdp } from "../test/idp.ts";
+import { appConnection } from "../test/mail-connection.ts";
+import { answeringProvider } from "../test/model-provider.ts";
+import type { ProviderReply, SentRequest } from "../test/model-provider.ts";
+import { charged } from "../test/model-usage.ts";
+import { realProviderTakes } from "../test/real-providers.ts";
+import { signedInApi } from "../test/sign-in.ts";
+import { callsOf, settled } from "../test/stephen-harness.ts";
+import { testBinding } from "../test/test-env.ts";
 
 const settings = z
   .object({

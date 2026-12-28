@@ -9,25 +9,24 @@ import {
 } from "../../../packages/brain/src/extraction.ts";
 // oxlint-disable-next-line no-restricted-imports -- the version of extraction's own prompts, as its memories record them
 import { promptVersionOf } from "../../../packages/brain/src/extractors.ts";
-import { runExtractionEval } from "./brain-extraction-eval.ts";
-import { realProvider } from "./brain-real-provider.ts";
-import { extractionMarkers } from "./fixtures/brain-extraction-eval/scoring.ts";
+import { realProvider } from "../test/brain-real-provider.ts";
+import { extractionMarkers } from "../test/fixtures/brain-extraction-eval/scoring.ts";
 import {
   extractionEvalSet,
   setProblems,
-} from "./fixtures/brain-extraction-eval/set.ts";
-import { latestProvider } from "./model-provider.ts";
-import { answersRecorded, spentMicros } from "./model-usage.ts";
-import { realProviderTakes, unreachableModel } from "./real-providers.ts";
-import { testBinding } from "./test-env.ts";
+} from "../test/fixtures/brain-extraction-eval/set.ts";
+import { charged } from "../test/model-usage.ts";
+import { realProviderTakes, unreachableModel } from "../test/real-providers.ts";
+import { testBinding } from "../test/test-env.ts";
+import { runExtractionEval } from "./brain-extraction.ts";
 
 // The evaluation of extraction against a real model (GRA-1992), on
 // request only: scripts/evals/brain-eval-extraction.ts says how to run it and
 // scores what it prints (vite.brain-eval-extraction.config.ts). It runs
-// the set through core's real extraction (brain-extraction-eval.ts): the
+// the set through core's real extraction (brain-extraction.ts): the
 // read and the check, with their real prompts, through core's model
 // gateway and connect to the provider's own API with the real key
-// (brain-real-provider.ts), the model under test as the organization's.
+// (test/brain-real-provider.ts), the model under test as the organization's.
 // It prints one JSON line per unit.
 //
 // The budget: no unit starts once what core recorded as spent reaches
@@ -44,25 +43,7 @@ const realKey = z.string().min(1).parse(testBinding("BRAIN_MODEL_KEY"));
 /** Micros in a US dollar. */
 const micros = 1_000_000;
 
-/** The months a run's spend is in. */
-const monthOf = (at: Date): string => at.toISOString().slice(0, 7);
-
-/**
- * What core recorded as spent in `months`, in micros, once the gateway
- * recorded every answer of the provider answering now.
- */
-const spentIn = async (months: ReadonlySet<string>): Promise<number> => {
-  const provider = latestProvider();
-  if (provider !== undefined) {
-    await answersRecorded(provider);
-  }
-  let total = 0;
-  for (const month of months) {
-    // oxlint-disable-next-line no-await-in-loop -- a month or two
-    total += await spentMicros(month);
-  }
-  return total;
-};
+const spentUsd = async () => (await charged()) / micros;
 
 const print = (marker: string, value: unknown): void => {
   console.log(`${marker} ${JSON.stringify(value)}`);
@@ -74,8 +55,6 @@ describe("the evaluation of extraction against a real model", () => {
       throw new Error(unreachableModel(settings.model));
     }
     expect(setProblems(extractionEvalSet)).toStrictEqual([]);
-    const months = new Set([monthOf(new Date())]);
-    const before = await spentIn(months);
     print(extractionMarkers.run, {
       set: extractionEvalSet.version,
       model: settings.model,
@@ -84,10 +63,6 @@ describe("the evaluation of extraction against a real model", () => {
         check: await promptVersionOf(checkInstructions),
       },
     });
-    const spentUsd = async () => {
-      months.add(monthOf(new Date()));
-      return ((await spentIn(months)) - before) / micros;
-    };
 
     let failure: Error | null = null;
     let stopped = false;

@@ -462,7 +462,7 @@ describe("whether a person was erased, as core's own record says", () => {
     await retryErasures(env);
     const after = Date.now();
     const complete = await answerTo(lookup);
-    // Core's other Brain area (the legacy purge, their skill shares)
+    // Core's other Brain area (their skill shares, who answered a gap)
     // pending again: never erased while any Brain area of theirs is.
     await drizzle(env.DB)
       .update(personErasureAreas)

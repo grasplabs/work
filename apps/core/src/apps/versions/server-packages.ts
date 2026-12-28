@@ -18,7 +18,7 @@ import {
   packageRoomWaitMs,
 } from "../../platform/load-slots.ts";
 import type { Slot } from "../../platform/load-slots.ts";
-import { SandboxUnavailableError } from "../../sandbox/sandboxed.ts";
+import { SandboxUnavailableError } from "../../sandbox/host-client.ts";
 import { verifiedArtifactBytes } from "./sealed-artifacts.ts";
 
 // The files of an App's approved packages its server code loads: never
@@ -29,7 +29,7 @@ import { verifiedArtifactBytes } from "./sealed-artifacts.ts";
 // Worker Loader asks for the isolate's modules, which it then keeps under
 // the isolate's name, so a warm isolate's calls read nothing. On-prem the
 // sandbox keeps them as files and core sends only those it lacks
-// (sandbox/sandboxed.ts `storedOnHost`).
+// (sandbox/host-client.ts `storedOnHost`).
 // Nothing is kept here after: a load runs in one of the isolate's few
 // slots (`packageLoadSlots`), taken once one is free, until the
 // caller's deadline, and held until the isolate started: whichever call

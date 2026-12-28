@@ -1913,11 +1913,12 @@ export const sealDraftRelease = async (
  * Refuses sealing a version whose definition gives no ID to a query or
  * mutation its code exports (`exported`), as the seal's inspection built
  * it with the symbolic references (`inspectForSeal`), as a commit's build
- * does (apps/apps.ts `exportedPaths`): one committed while its build
- * didn't finish in time gave none (apps/apps.ts, `storedVersion`), and the
- * next commit does. So every query and mutation the compiler finds in a
- * sealed version (`export const name = query(…)` or `mutation(…)`) has
- * one; one exported another way gets none, and can't be granted.
+ * does (apps/versions/commit.ts `exportedPaths`): one committed while its
+ * build didn't finish in time gave none (apps/versions/commit.ts,
+ * `storedVersion`), and the next commit does. So every query and mutation the
+ * compiler finds in a sealed version (`export const name = query(…)` or
+ * `mutation(…)`) has one; one exported another way gets none, and can't be
+ * granted.
  */
 const requireFunctionIds = (
   definition: AppDefinition,

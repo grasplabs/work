@@ -4,7 +4,6 @@ import type { FunctionManifest } from "@grasp-os/runtime/host";
 import { jsonOf, functionErrors } from "@grasp-os/shared/functions";
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
-import { mintRecordId } from "@grasp-os/shared/record-ids";
 import {
   readRequestSchema,
   writeRequestSchema,
@@ -18,6 +17,7 @@ import type { StagedWrites, StoreFields } from "@grasp-os/shared/stores";
 import type { SubmissionIntent } from "@grasp-os/shared/submissions";
 
 import type { StoreReader } from "../../data-stores/reader.ts";
+import { mintRecordId } from "../record-ids.ts";
 import { schemaOfDescriptor, objectOf, issuesOf } from "./contract-values.ts";
 import type { SensitiveTally, CheckedTable, Run } from "./invocation.ts";
 import { bytesOf, entriesOf } from "./json-values.ts";

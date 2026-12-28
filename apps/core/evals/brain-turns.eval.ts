@@ -7,16 +7,19 @@ import {
   recallOwnedAs,
 } from "../src/brain/index.ts";
 import { turnRecallBudget } from "../src/chat/assistant/turn-recall.ts";
-import { chatOf, says } from "./agent-chat.ts";
-import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";
-import { brainWorkedNow } from "./brain-worked.ts";
-import { brainEvalSet } from "./fixtures/brain-eval/set.ts";
-import { stephenCases } from "./fixtures/stephen-cases.ts";
-import { stephenClock } from "./fixtures/stephen-world.ts";
-import { mockIdp } from "./idp.ts";
-import { recallDecision } from "./model-provider.ts";
-import { runStephenEval, setUpStephenCompany } from "./stephen-harness.ts";
-import type { StephenCompany } from "./stephen-harness.ts";
+import { chatOf, says } from "../test/agent-chat.ts";
+import { brainWorkedNow } from "../test/brain-worked.ts";
+import { brainEvalSet } from "../test/fixtures/brain-eval/set.ts";
+import { stephenCases } from "../test/fixtures/stephen-cases.ts";
+import { stephenClock } from "../test/fixtures/stephen-world.ts";
+import { mockIdp } from "../test/idp.ts";
+import { recallDecision } from "../test/model-provider.ts";
+import {
+  runStephenEval,
+  setUpStephenCompany,
+} from "../test/stephen-harness.ts";
+import type { StephenCompany } from "../test/stephen-harness.ts";
+import { idIn, setUpEvalCompany } from "./brain-company.ts";
 
 const idp = mockIdp();
 

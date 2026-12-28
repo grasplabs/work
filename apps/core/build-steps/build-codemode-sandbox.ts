@@ -1,5 +1,5 @@
 /**
- * Builds pi's code mode sandbox (src/codemode/sandbox.ts) into one ES
+ * Builds pi's code mode sandbox (src/codemode/sandbox-worker.ts) into one ES
  * module among core's static assets, beside QuickJS's WebAssembly, once
  * per release at core's build time, as the extractor is. Core reads both
  * from there and runs them in a Dynamic Worker each person's chats share
@@ -42,7 +42,7 @@ const bundleSandbox = async (): Promise<string> => {
     resolve: { conditions: ["workerd", "worker", "browser"] },
     ssr: { noExternal: true, target: "webworker" },
     build: {
-      ssr: "src/codemode/sandbox.ts",
+      ssr: "src/codemode/sandbox-worker.ts",
       write: false,
       minify: true,
       target: "es2022",

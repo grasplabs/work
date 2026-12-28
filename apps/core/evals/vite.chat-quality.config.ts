@@ -15,7 +15,7 @@ const timeout = 2 * 60 * 60 * 1000;
 export default coreProject(
   {
     name: "@grasp-os/core:chat-quality",
-    include: ["test/chat-quality-real-model.test.ts"],
+    include: ["evals/chat-quality.eval.ts"],
     testTimeout: timeout,
     hookTimeout: timeout,
   },

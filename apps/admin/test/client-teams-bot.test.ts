@@ -28,7 +28,7 @@ import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
 import { setTeamsBotFn } from "../src/admin/deployer-acts.ts";
 import {
   fetchClientSetup,
-  fetchTeamsPackageFn,
+  fetchTeamsPackage,
 } from "../src/admin/deployer-reads.ts";
 import { mockCloudflare } from "./cloudflare.ts";
 import { liveClient } from "./live-client.ts";
@@ -123,7 +123,7 @@ const botEventsOf = async (clientId: string) =>
 /** Client `clientId`'s package, as staff download it, unzipped. */
 const downloaded = async (clientId: string) => {
   const download = await callServerFn(
-    fetchTeamsPackageFn,
+    fetchTeamsPackage,
     { clientId },
     { email: staff.email }
   );
@@ -305,12 +305,12 @@ describe("a client's Teams bot", () => {
     await setTeamsBot(env, staff, { clientId: acme.clientId, bot: newBot() });
 
     const first = await callServerFn(
-      fetchTeamsPackageFn,
+      fetchTeamsPackage,
       { clientId: acme.clientId },
       { email: staff.email }
     );
     const second = await callServerFn(
-      fetchTeamsPackageFn,
+      fetchTeamsPackage,
       { clientId: acme.clientId },
       { email: staff.email }
     );
@@ -362,7 +362,7 @@ describe("a client's Teams bot", () => {
     ).rejects.toThrow("The server function answered 403");
     await expect(
       callServerFn(
-        fetchTeamsPackageFn,
+        fetchTeamsPackage,
         { clientId: acme.clientId },
         {
           email: null,

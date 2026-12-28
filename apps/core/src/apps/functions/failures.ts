@@ -20,7 +20,7 @@ import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 
-import { SandboxUnavailableError } from "../../sandbox/sandboxed.ts";
+import { SandboxUnavailableError } from "../../sandbox/host-client.ts";
 import { sandboxVerdictOf } from "../../sandbox/session.ts";
 import {
   PackageFilesUnreadError,

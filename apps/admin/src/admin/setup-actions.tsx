@@ -64,7 +64,7 @@ import {
   pinClientFn,
   setChannelFn,
 } from "./deployer-acts.ts";
-import { fetchClientLive, fetchTeamsPackageFn } from "./deployer-reads.ts";
+import { fetchClientLive, fetchTeamsPackage } from "./deployer-reads.ts";
 import { Actions, Facts, Failure, FormStack, Group } from "./setup-parts.tsx";
 import type { Fact } from "./setup-parts.tsx";
 import { SignInFields, signInOf, textOf } from "./sign-in-fields.tsx";
@@ -576,7 +576,7 @@ const saveFile = (fileName: string, bytes: Uint8Array<ArrayBuffer>): void => {
 /** Downloads client `clientId`'s Teams app package; whether it could. */
 const downloadTeamsPackage = async (clientId: string): Promise<boolean> => {
   try {
-    const download = await fetchTeamsPackageFn({ data: { clientId } });
+    const download = await fetchTeamsPackage({ data: { clientId } });
     if (download === null) {
       return false;
     }

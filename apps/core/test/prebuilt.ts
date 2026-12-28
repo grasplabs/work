@@ -49,7 +49,7 @@ export const prebuiltInputs = [
   "apps/connect",
   "apps/core/src/files/extractor",
   "apps/core/build-steps/build-extractor.ts",
-  "apps/core/src/codemode/sandbox.ts",
+  "apps/core/src/codemode/sandbox-worker.ts",
   "apps/core/src/codemode/asset.ts",
   "apps/core/build-steps/build-codemode-sandbox.ts",
   "apps/core/typegen/generate-connector-catalog.ts",

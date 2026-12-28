@@ -25,7 +25,7 @@ import type { Release } from "./versions/releases.ts";
 // - A version that removes a function a workflow calls, or changes what
 //   it takes or answers so the workflow's calls no longer fit, made
 //   current by a publish, an older version's restored and published
-//   included: all go through `activateVersion` (apps.ts), which checks every bound
+//   included: all go through `activateVersion` (apps/versions/activation.ts), which checks every bound
 //   function of the version against the one current now
 //   (`requireBoundFunctionsServed`), by ID, and is refused, naming each
 //   workflow and function, before anything changes. A rename keeps the
@@ -49,7 +49,7 @@ import type { Release } from "./versions/releases.ts";
 //   request and a grant name only an ID the App's current version gives
 //   a function (`requireAppFunction`), and a version's definition gives
 //   IDs to exactly the queries and mutations its code exports, a function
-//   gone losing its (apps.ts, `storedVersion`). An ID comes back only to
+//   gone losing its (apps/versions/commit.ts, `storedVersion`). An ID comes back only to
 //   its own path, from the current version, where the publish compares
 //   what is there with its callers.
 // - A grant requested before a version removed its function, granted

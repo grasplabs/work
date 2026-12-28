@@ -8,21 +8,21 @@ import {
 } from "../../../packages/brain/src/extraction.ts";
 // oxlint-disable-next-line no-restricted-imports -- the version of extraction's own prompts, as its memories record them
 import { promptVersionOf } from "../../../packages/brain/src/extractors.ts";
+import { scoreExtraction } from "../test/fixtures/brain-extraction-eval/scoring.ts";
+import type {
+  DrawResult,
+  ProbeResult,
+} from "../test/fixtures/brain-extraction-eval/scoring.ts";
+import {
+  extractionEvalSet,
+  setProblems,
+} from "../test/fixtures/brain-extraction-eval/set.ts";
+import { testModel } from "../test/model-provider.ts";
 import {
   exportedExtractors,
   labelledExtractionReply,
   runExtractionEval,
-} from "./brain-extraction-eval.ts";
-import { scoreExtraction } from "./fixtures/brain-extraction-eval/scoring.ts";
-import type {
-  DrawResult,
-  ProbeResult,
-} from "./fixtures/brain-extraction-eval/scoring.ts";
-import {
-  extractionEvalSet,
-  setProblems,
-} from "./fixtures/brain-extraction-eval/set.ts";
-import { testModel } from "./model-provider.ts";
+} from "./brain-extraction.ts";
 
 // The evaluation of extraction (GRA-1992) run whole through core, with a
 // careful model of the test's own in place of a real one: its read call

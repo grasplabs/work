@@ -161,7 +161,7 @@ const trackedCalls = (
  * would otherwise hold its call and channel open. Nested calls share their
  * caller's invocation, so they run to the same deadline. It stops waiting,
  * not the isolate: a busy loop runs on until the CPU limit ends it
- * (sandbox/sandbox.ts).
+ * (sandbox/isolate-settings.ts).
  */
 const untilDeadline = async <Answer>(
   work: Promise<Answer>,

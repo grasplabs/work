@@ -5,7 +5,7 @@
  *
  * Core opens a WebSocket per call through the supervisor
  * (packages/sandbox) and speaks capnweb over it
- * (apps/core/src/sandbox/sandboxed.ts). workerd can't send a stub to another
+ * (apps/core/src/sandbox/host-client.ts). workerd can't send a stub to another
  * process, so the capabilities arrive here as capnweb stubs, and this
  * module hands the isolate a workerd RpcTarget for each, with only the
  * methods core named for it, every one forwarding to its stub. The isolate
