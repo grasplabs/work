@@ -14,7 +14,7 @@ import { isUnderGeneratedServerFolder } from "./generate/codegen-contracts.ts";
 // perhaps wrapped in parentheses or a type (`satisfies`, `as`, `!`). One
 // registered any other way (an alias of a builder, a wrapper, a
 // re-export) isn't read here, and a seal refuses it by name (core's
-// apps/versions/releases.ts).
+// apps/versions/sealing.ts).
 
 /** Where an App's schema is: generated from its definition, no module of functions. */
 const schemaPath = "server/schema.ts";

@@ -9,7 +9,7 @@ import type { Swept } from "../../clock/cleanup.ts";
 import { sealedArtifactRefs, sealedArtifacts } from "../../db/core/schema.ts";
 import { inList } from "../../db/d1.ts";
 
-// The artifacts seals name: an App release's (releases.ts) and a
+// The artifacts seals name: an App release's (sealing.ts) and a
 // JSON workflow build's (workflows/builds.ts), content-addressed and
 // shared, collected once nothing references them. The standard scheme, a
 // generation per artifact: each artifact is a row (`sealed_artifacts`), one
@@ -129,7 +129,7 @@ const referenced = async (
  * References each of `hashes` from seal `seal` (`referenced`), and
  * answers where each one's bytes go, by its SHA-256: for a caller that
  * uploads them itself, as they stream, to that key, with the SHA-256 for
- * storage to check (releases.ts, the files of an App's packages).
+ * storage to check (sealing.ts, the files of an App's packages).
  */
 export const referencedArtifactKeys = async (
   env: { DB: D1Database },

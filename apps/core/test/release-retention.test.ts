@@ -21,11 +21,7 @@ import {
   sealGraceMs,
   sweepReleases,
 } from "../src/apps/versions/release-retention.ts";
-import {
-  loadRelease,
-  readBackRelease,
-  sealRelease,
-} from "../src/apps/versions/releases.ts";
+import { loadRelease, readBackRelease } from "../src/apps/versions/releases.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
 import {
   collectArtifacts,
@@ -36,6 +32,7 @@ import {
   sweepStrayKeys,
   unnamedSealMs,
 } from "../src/apps/versions/sealed-artifacts.ts";
+import { sealRelease } from "../src/apps/versions/sealing.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined, lostAnswerDb } from "./apps.ts";

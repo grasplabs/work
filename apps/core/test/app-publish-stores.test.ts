@@ -15,17 +15,14 @@ import { discardInObject } from "../src/apps/drafts/object-drafts.ts";
 import { callAppFunction } from "../src/apps/functions/functions.ts";
 import { addMember, removeMember } from "../src/apps/members.ts";
 import { revokeRelease } from "../src/apps/versions/release-retention.ts";
-import {
-  loadRelease,
-  readBackRelease,
-  sealRelease,
-} from "../src/apps/versions/releases.ts";
+import { loadRelease, readBackRelease } from "../src/apps/versions/releases.ts";
 import type { Release } from "../src/apps/versions/releases.ts";
 import {
   applyVersionSchema,
   resetAppData,
   unfinishedPublish,
 } from "../src/apps/versions/schema.ts";
+import { sealRelease } from "../src/apps/versions/sealing.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { deleteStore } from "../src/data-stores/data-stores.ts";
 import { appDefaultStores } from "../src/db/core/schema.ts";

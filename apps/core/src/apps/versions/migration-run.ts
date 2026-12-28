@@ -829,7 +829,7 @@ const fixtureEvidence = async (
 /**
  * What running each of `release`'s explicit migrations on its fixtures
  * found, in the order the App declares them: what the seal records in
- * the release's manifest (releases.ts). One migration after the
+ * the release's manifest (sealing.ts). One migration after the
  * other, each in a fresh isolate.
  */
 export const migrationEvidence = async (

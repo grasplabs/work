@@ -25,14 +25,15 @@ import {
 } from "../versions/build-cache.ts";
 import { appCodeAndTestFiles } from "../versions/builds.ts";
 import { bundlesRevoked } from "../versions/release-in-force.ts";
-import { loadDraftRelease, sealDraftRelease } from "../versions/releases.ts";
+import { loadDraftRelease } from "../versions/releases.ts";
 import type { Release } from "../versions/releases.ts";
+import { sealDraftRelease } from "../versions/sealing.ts";
 import { packageFilesReader } from "../versions/server-packages.ts";
 import type { PackageReader } from "../versions/server-packages.ts";
 import { filesOf } from "./drafts.ts";
 import type { DraftState } from "./store.ts";
 
-// A draft App sealed (apps/versions/releases.ts `sealDraftRelease`): its code
+// A draft App sealed (apps/versions/sealing.ts `sealDraftRelease`): its code
 // and tests built, inspected and checked into the release the version it
 // would become seals to, which its preview runs (runs.ts). A seal
 // takes seconds when its builds are cached and minutes when they aren't,
@@ -235,7 +236,7 @@ const manifestPathsSchema = z.object({
 
 /**
  * Where a release names its server code's package files:
- * `packages/<graph>/<address>.js` (apps/versions/releases.ts).
+ * `packages/<graph>/<address>.js` (apps/versions/sealing.ts).
  */
 const packagePathGraph = /^packages\/(?<graph>[0-9a-f]{64})\//u;
 
@@ -275,7 +276,7 @@ const sealEntry = async (
     manifest: sealed.manifest,
     manifestHash: sealed.manifestHash,
     packagesManifest: sealed.packagesManifest,
-    // A release's artifacts are text (apps/versions/releases.ts `artifactOf`).
+    // A release's artifacts are text (apps/versions/sealing.ts `artifactOf`).
     artifacts: Object.fromEntries(
       sealed.artifacts.map(({ sha256, bytes }) => [
         sha256,

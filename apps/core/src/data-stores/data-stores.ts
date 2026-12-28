@@ -76,7 +76,7 @@ import type {
 //   behind: a store ID enters `app_default_stores` only in the batch that
 //   mints it (`appStoreFor`), and nothing else writes the column, so no
 //   store ever belongs to two Apps. A seal binds only its own App's store,
-//   read from that table (apps/versions/releases.ts); no request, manifest or
+//   read from that table (apps/versions/sealing.ts); no request, manifest or
 //   permission names a store, and the binding statement requires the
 //   table to agree.
 // - Another App or a workflow reaching the store: there is no grant, call
@@ -104,7 +104,7 @@ import type {
 //   keeps is bound to it (`app_release_stores`, whose rows retention
 //   deletes with their release), read in the statement that marks the
 //   store closing, before its object is touched; a seal's binding in turn
-//   requires the store live and not closing (apps/versions/releases.ts), so of
+//   requires the store live and not closing (apps/versions/sealing.ts), so of
 //   the two, one wins. Deleting an App never deletes its store; a deleted
 //   store is replaced by a new one for the versions sealed after it.
 // - A deletion stops half-way, or its records go unaudited: the object is
@@ -308,7 +308,7 @@ export const liveStoreOf = async (
  * The versions sealed on a deleted store stay bound to it and are refused
  * as they are made current (`activateVersion`): their data is gone, and a
  * fresh store isn't it. Its caller decides who may: only the App's
- * builders seal its versions (apps/versions/releases.ts).
+ * builders seal its versions (apps/versions/sealing.ts).
  */
 export const appStoreFor = async (
   env: Env,
@@ -503,7 +503,7 @@ const boundSql = (id: StoreId): SQL =>
  * Marks store `id` closing at `now` for the deletion `owner`, in one
  * statement that requires it live, bound to no sealed release, and not
  * closing for another deletion (unless that mark lapsed,
- * `storeClosingMs`): the mark a seal's binding (apps/versions/releases.ts) and
+ * `storeClosingMs`): the mark a seal's binding (apps/versions/sealing.ts) and
  * `activateVersion` honour, so of this deletion and a seal that binds
  * the store, exactly one wins. True when this call holds the mark: only
  * then may it close the store.

@@ -69,7 +69,7 @@ import type {
 // - A copy that is stale or forged in storage (a tree written another
 //   way, or by an earlier generator): nothing builds from it. A seal
 //   generates what is generated again from the version's files and
-//   definition and seals that (apps/versions/releases.ts, `sealedSource`);
+//   definition and seals that (apps/versions/sealing.ts, `sealedSource`);
 //   pages, previews and checks build with what they generate themselves
 //   (apps/drafts/references.ts). A stale copy is only ever an earlier
 //   generator's, which is no reason to refuse a version.
@@ -111,7 +111,7 @@ export const refuseGeneratedFiles = (paths: Iterable<string>): void => {
  * own server modules generate it (`generatedServerSources`), changed in
  * place, whatever they held: every write of an App's files comes through
  * here, the definition tools' and a commit's alike, and so does every
- * seal (apps/versions/releases.ts).
+ * seal (apps/versions/sealing.ts).
  */
 export const withGeneratedCode = (
   files: Map<string, string>,

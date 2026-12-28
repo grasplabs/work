@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { findApp } from "../../src/apps/apps.ts";
-import { sealRelease } from "../../src/apps/versions/releases.ts";
+import { sealRelease } from "../../src/apps/versions/sealing.ts";
 import { sandboxSubOwnerHeader } from "../../src/sandbox/headers.ts";
 import { SandboxUnavailableError } from "../../src/sandbox/host-client.ts";
 import { platformPlaceWaitMs } from "../../src/sandbox/platform-sandbox.ts";

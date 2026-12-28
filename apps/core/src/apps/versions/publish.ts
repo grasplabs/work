@@ -47,12 +47,13 @@ import { versionBindingChanges } from "../workflow-bindings.ts";
 import { activateVersion } from "./activation.ts";
 import { commitDraft, draftVersion } from "./commit.ts";
 import { requireMigrationEvidence } from "./migration-run.ts";
-import { sealedEvidence, sealedPages, sealRelease } from "./releases.ts";
+import { sealedEvidence, sealedPages } from "./releases.ts";
+import { sealRelease } from "./sealing.ts";
 import { requireAppTestsPass } from "./tests.ts";
 
 // Publishing an App (spec 8, 16, 22, GRA-1665): its steps of
 // versions/publish.ts's publish (`appSteps`). Building a version seals its
-// release, bound to the App's store (releases.ts), checks its
+// release, bound to the App's store (sealing.ts), checks its
 // migrations passed on their fixtures, runs its App tests on fixture
 // stores (tests.ts), and marks it published (`buildRelease`);
 // activating it makes it current (apps/versions/activation.ts,
