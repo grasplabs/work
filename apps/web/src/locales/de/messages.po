@@ -13839,6 +13839,10 @@ msgstr "Wie ein Team arbeitet"
 msgid "How do you do that today? Tell it as you would to a new colleague."
 msgstr "Wie machen Sie das heute? Erzählen Sie es wie einem neuen Kollegen."
 
+#: src/connections/connector-prompts.ts
+msgid "How does our revenue this quarter compare with the same quarter last year?"
+msgstr "Wie schneidet unser Umsatz in diesem Quartal im Vergleich zum selben Quartal im Vorjahr ab?"
+
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/profile-name.tsx
 msgid "How Grasp and your colleagues see you"
@@ -16167,6 +16171,10 @@ msgstr "Ziele, Beurteilungen, Feedback und Abwesenheiten nachschlagen"
 #: src/connections/descriptions.ts
 msgid "Look up incidents, on-call schedules, and services"
 msgstr "Vorfälle, Bereitschaftspläne und Dienste nachschlagen"
+
+#: src/connections/descriptions.ts
+msgid "Look up ledger balances, journal entries, and contacts"
+msgstr "Kontensalden, Buchungssätze und Kontakte nachschlagen"
 
 #: src/connections/descriptions.ts
 msgid "Look up market prices, indicators, and fundamentals"
@@ -26344,6 +26352,10 @@ msgid "Sum up how the pipeline moved this month: what was won, lost and moved fo
 msgstr "Fasse zusammen, wie sich die Pipeline diesen Monat bewegt hat: was gewonnen, verloren und vorangebracht wurde"
 
 #: src/connections/connector-prompts.ts
+msgid "Sum up last month's journal entries, grouped by ledger account"
+msgstr "Fasse die Buchungssätze des letzten Monats zusammen, nach Sachkonto gruppiert"
+
+#: src/connections/connector-prompts.ts
 msgid "Sum up the answers to our latest survey, with the three strongest themes"
 msgstr "Fasse die Antworten unserer letzten Umfrage zusammen, mit den drei stärksten Themen"
 
@@ -32873,6 +32885,10 @@ msgstr "Was gesendet wurde, wird nicht mehr aufbewahrt."
 #: src/workflows/test-outcome.tsx
 msgid "What was simulated"
 msgstr "Was simuliert wurde"
+
+#: src/connections/connector-prompts.ts
+msgid "What was the balance of each of our ledger accounts at the end of last month?"
+msgstr "Wie hoch war der Saldo jedes unserer Sachkonten am Ende des letzten Monats?"
 
 #: src/workflows/insert-data.tsx
 msgid "What went wrong"
