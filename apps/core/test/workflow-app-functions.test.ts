@@ -702,7 +702,7 @@ export const stamp = action({
     const create = await idOf(app, "notes.create");
     await requestGranted(idp, builder, callRequest(workflow.id, app, create));
     await builder.api.apps.archive(app);
-    await builder.api.apps.remove(app);
+    await builder.api.apps.delete(app);
     const run = runOf(workflow.id, builder.userId);
 
     const failed = await outcome(called(run, app, create, { title: "x" }));

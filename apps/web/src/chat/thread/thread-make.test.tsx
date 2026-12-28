@@ -46,7 +46,7 @@ const plan: ChatPlanned = {
       kind: "workflow",
       name: "Late reminder",
       does: "Mails whoever is late.",
-      needs: [{ source: "native", provider: "microsoft", name: "Outlook" }],
+      needs: ["Outlook"],
     },
     { kind: "app", name: "Month-end close", does: "Every close task." },
   ],
@@ -87,6 +87,28 @@ const result = (
   text: failed ? "It doesn't compile." : "Saved.",
   failed,
   at: at(minute),
+});
+
+/** The result of the call `callId` that proposed the plan, with the app core found it needs. */
+const proposed = (
+  id: number,
+  minute: number,
+  callId = plan.callId
+): ChatMessage => ({
+  id,
+  role: "result",
+  callId,
+  text: "Proposed.",
+  failed: false,
+  at: at(minute),
+  planNeeds: [
+    {
+      source: "native",
+      provider: "microsoft",
+      name: "Outlook",
+      parts: ["workflow"],
+    },
+  ],
 });
 
 /** The agent's write of the App's page, by its call. */
@@ -296,6 +318,7 @@ describe("making something in a chat's thread", () => {
       [
         said(1, 0, "Keep track of the month-end close."),
         reply(2, 1, { planned: plan }),
+        proposed(3, 1),
       ],
       { connected, make: { kind: "app" } }
     );
@@ -428,6 +451,7 @@ describe("making something in a chat's thread", () => {
     const messages = [
       said(1, 0, "Keep track of the month-end close."),
       reply(2, 1, { planned: plan }),
+      proposed(3, 1),
     ];
     const connected: Connected = { current: true };
     await thread(messages, { connected });
@@ -477,8 +501,10 @@ describe("making something in a chat's thread", () => {
       [
         said(1, 0, "Keep track of the month-end close."),
         reply(2, 1, { planned: { ...plan, callId: "call-first" } }),
-        said(3, 2, "Mail the team lead too."),
-        reply(4, 3, { planned: plan }),
+        proposed(3, 1, "call-first"),
+        said(4, 2, "Mail the team lead too."),
+        reply(5, 3, { planned: plan }),
+        proposed(6, 3),
       ],
       { connected }
     );

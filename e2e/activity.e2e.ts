@@ -178,7 +178,7 @@ test("an admin erases a removed App’s retained data from its audit event after
       name: `Accounts\r\n${crypto.randomUUID()}`,
     });
     await owner.api.apps.archive(id);
-    await owner.api.apps.remove(id);
+    await owner.api.apps.delete(id);
     const actions = async () => {
       const { records } = await reader.api.audit.search({ targetId: id });
       return records.map(({ event }) => event?.action);

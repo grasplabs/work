@@ -832,8 +832,8 @@ describe("someone's own interview", () => {
       other: await openOutcome(me),
     }).toStrictEqual({
       sixtieth: "interview.not_found",
-      sixtyFirst: "interview.limited",
-      past: "interview.limited",
+      sixtyFirst: "interview.rate_limited",
+      past: "interview.rate_limited",
       askedPast: 0,
       other: "ok",
     });
@@ -1083,7 +1083,7 @@ describe("when an interview opens", () => {
       other: other.ok,
     }).toStrictEqual({
       sixtieth: true,
-      sixtyFirst: "interview.limited",
+      sixtyFirst: "interview.rate_limited",
       other: true,
     });
   });
@@ -1102,7 +1102,7 @@ describe("when an interview opens", () => {
     }
     // Calls 2 to 60 are turns; the sixty-first call, the last turn, waits.
     expect({
-      limitedAt: codes.indexOf("interview.limited"),
+      limitedAt: codes.indexOf("interview.rate_limited"),
     }).toStrictEqual({ limitedAt: 59 });
   });
 

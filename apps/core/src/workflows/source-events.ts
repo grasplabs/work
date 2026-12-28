@@ -27,7 +27,7 @@ import type { Outcome, Taker } from "./connector-triggers.ts";
 import {
   liveSource,
   sourceSecretKeyOf,
-  sourceUnavailable,
+  sourceNotFound,
 } from "./event-sources.ts";
 import { handSourceEvent, keepSourceEvent } from "./event-waits.ts";
 import type { SourceEvent } from "./event-waits.ts";
@@ -267,7 +267,7 @@ const unsigned = (
   source?: string
 ): Response => {
   log.warn("workflow.webhook.unsigned", { reason });
-  return refusal(to, source, reason, 401, "webhook.signature_invalid");
+  return refusal(to, source, reason, 401, "event_source.signature_invalid");
 };
 
 /** The body as an event's type and data, if it is one. */
@@ -383,7 +383,13 @@ const answerOf = (
     return unsigned(to, "rotated", event.source);
   }
   if (outcomes.includes("retry")) {
-    const response = refusal(to, event.source, "busy", 503, "webhook.busy");
+    const response = refusal(
+      to,
+      event.source,
+      "busy",
+      503,
+      "event_source.busy"
+    );
     response.headers.set("retry-after", String(retryAfterSeconds));
     return response;
   }
@@ -446,7 +452,13 @@ export const sourceEventResponse = async (
       ? new Uint8Array()
       : await readAtMost(stream, eventSourceLimits.bodyBytes);
   if (body === undefined) {
-    return refusal(to, source.id, "too_large", 413, "webhook.body_invalid");
+    return refusal(
+      to,
+      source.id,
+      "too_large",
+      413,
+      "event_source.body_invalid"
+    );
   }
   const key = await sourceSecretKeyOf(env, source.id, source.generation);
   if (!(await signedWith(key, signed, body))) {
@@ -454,7 +466,7 @@ export const sourceEventResponse = async (
   }
   const event = eventOf(body);
   if (event === undefined) {
-    return refusal(to, source.id, "body", 400, "webhook.body_invalid");
+    return refusal(to, source.id, "body", 400, "event_source.body_invalid");
   }
   // The same `webhook-id`, however often sent and signed, is the same
   // event: a sender's retries start one run per trigger.
@@ -465,7 +477,13 @@ export const sourceEventResponse = async (
   // refused before any trigger starts.
   const keeping = await keepSourceEvent(env, taken, also);
   if (keeping === "conflict") {
-    return refusal(to, source.id, "conflict", 409, "webhook.delivery_conflict");
+    return refusal(
+      to,
+      source.id,
+      "conflict",
+      409,
+      "event_source.delivery_conflict"
+    );
   }
   if (keeping === "stale") {
     return answerOf(to, taken, ["stale"]);
@@ -499,16 +517,16 @@ export const sendTestEvent = async (
   requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   const event = eventSourceErrors.parse(
-    "webhook.test_invalid",
+    "event_source.test_invalid",
     eventSourceTestSchema,
     input
   );
   const body = new TextEncoder().encode(JSON.stringify(event));
   if (body.byteLength > eventSourceLimits.bodyBytes) {
-    throw eventSourceErrors.create("webhook.test_invalid");
+    throw eventSourceErrors.create("event_source.test_invalid");
   }
   const triggers = await triggersOnSource(env, source.id);
   const matched = triggers.filter(

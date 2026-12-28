@@ -29341,6 +29341,10 @@ msgstr "This interview can’t be resumed. You can still delete it."
 msgid "This interview can’t resume"
 msgstr "This interview can’t resume"
 
+#: src/errors/error-words.ts
+msgid "This interview has reached its limit, so it can't go on. What you said is kept."
+msgstr "This interview has reached its limit, so it can't go on. What you said is kept."
+
 #: src/interview/words.ts
 msgid "This interview is open in another tab. Go on there, or continue here."
 msgstr "This interview is open in another tab. Go on there, or continue here."

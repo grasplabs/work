@@ -551,7 +551,7 @@ describe("a chat with a Soul its person left", slow, () => {
       { timeout: 20_000, interval: 50 }
     );
     await ann.api.chats.archive(archived);
-    await ann.api.chats.remove(deleted);
+    await ann.api.chats.delete(deleted);
 
     expect(both.map(({ chatId }) => chatId)).toStrictEqual(
       expect.arrayContaining([archived, deleted])

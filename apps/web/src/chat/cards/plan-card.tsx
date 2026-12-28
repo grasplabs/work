@@ -81,7 +81,7 @@ const styles = stylex.create({
 });
 
 /** No connections needed, or none missing. */
-const noNeeds: readonly ChatPlanNeed[] = [];
+export const noNeeds: readonly ChatPlanNeed[] = [];
 
 /** Nothing made of it yet. */
 const nothingMade: readonly ChatSubject[] = [];
@@ -126,13 +126,6 @@ const inOrder = (parts: ChatPlanned["parts"]): ChatPlanned["parts"] =>
 /** What a plan is called: what it makes, by name. */
 export const planTitle = ({ parts }: ChatPlanned): string =>
   formatList(inOrder(parts).map(({ name }) => name));
-
-/** Whether `need` is among `unmet`. */
-const isUnmet = (need: ChatPlanNeed, unmet: readonly ChatPlanNeed[]): boolean =>
-  unmet.some(
-    ({ source, provider }) =>
-      source === need.source && provider === need.provider
-  );
 
 /** One part of the plan: what it is, its name, what it does and what it still needs. */
 const Part = ({
@@ -186,7 +179,7 @@ export const PlanParts = ({
         key={part.kind}
         kind={<KindWords kind={part.kind} />}
         name={part.name}
-        needs={(part.needs ?? []).filter((need) => isUnmet(need, unmet))}
+        needs={unmet.filter((need) => need.parts.includes(part.kind))}
       />
     ))}
     <Part

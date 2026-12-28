@@ -124,20 +124,20 @@ export const sourceEventSchema = z.looseObject({
 
 /** Why a source refused a delivery or a change, as whoever asked is told. */
 export const eventSourceErrors = defineErrorFamily({
-  "webhook.signature_invalid":
+  "event_source.signature_invalid":
     "This delivery isn't signed with the source's secret as Standard Webhooks signs one (webhook-id, webhook-timestamp, webhook-signature), or its timestamp is more than five minutes from now.",
-  "webhook.body_invalid":
+  "event_source.body_invalid":
     'A delivery\'s body is one JSON object of at most 64 KiB, with the event\'s "type" and its "data".',
-  "webhook.delivery_conflict":
+  "event_source.delivery_conflict":
     "This webhook-id was delivered before with another event. A retry sends the same event; a new event takes a new webhook-id.",
-  "webhook.busy":
+  "event_source.busy":
     "A workflow this event starts has started as many runs as it may this hour, or couldn't start one now. Try again later.",
-  "webhook.source_invalid":
+  "event_source.invalid":
     "This webhook can't be added. Check its name and try again.",
-  "webhook.source_unavailable": "This webhook no longer exists.",
-  "webhook.delivery_unavailable": "This delivery is no longer kept.",
-  "webhook.page_invalid": "That isn't a page of a source's deliveries.",
-  "webhook.test_invalid":
+  "event_source.not_found": "This webhook no longer exists.",
+  "event_source.delivery_not_found": "This delivery is no longer kept.",
+  "event_source.page_invalid": "That isn't a page of a source's deliveries.",
+  "event_source.test_invalid":
     'A test event has a "type" and "data", of at most 64 KiB together.',
 });
 

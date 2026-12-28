@@ -365,7 +365,7 @@ describe("Company Soul blueprints", () => {
       )
     ).resolves.toBe("teammate.not_found");
     const last = await receiver.blueprints.mark({ ...current, ...shared });
-    await receiver.erase(current);
+    await receiver.delete(current);
     const other = await maker.blueprints.mark({
       ...(await source(maker)),
       ...shared,

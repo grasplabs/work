@@ -173,7 +173,7 @@ const busyCodes: ReadonlySet<string> = new Set([
   "internal.unexpected",
   "request.rate_limited",
   "request.timeout",
-  "interview.limited",
+  "interview.rate_limited",
   "interview.voice_busy",
   "interview.voice_closing",
   "interview.voice_not_started",

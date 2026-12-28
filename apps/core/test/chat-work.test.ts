@@ -250,7 +250,7 @@ describe("what a chat worked on, in its own object", () => {
     };
     const before = await chat.worked();
 
-    await chat.person.api.chats.remove(chat.made.chat.id);
+    await chat.person.api.chats.delete(chat.made.chat.id);
 
     expect({
       refused,

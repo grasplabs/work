@@ -29341,6 +29341,10 @@ msgstr "Vous ne pouvez pas reprendre cet entretien. Vous pouvez toujours le supp
 msgid "This interview can’t resume"
 msgstr "Impossible de reprendre cet entretien"
 
+#: src/errors/error-words.ts
+msgid "This interview has reached its limit, so it can't go on. What you said is kept."
+msgstr "Cet entretien a atteint sa limite et ne peut plus continuer. Ce que vous avez dit est conservé."
+
 #: src/interview/words.ts
 msgid "This interview is open in another tab. Go on there, or continue here."
 msgstr "Cet entretien est ouvert dans un autre onglet. Poursuivez-le là-bas, ou continuez ici."

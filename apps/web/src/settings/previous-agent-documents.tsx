@@ -83,7 +83,7 @@ const DocumentRow = ({
               onClick={async () => {
                 await dialog.hold(async () => {
                   const removed = await change(async (session) => {
-                    await session.connections.removeAgentDocument(agentId, id);
+                    await session.connections.deleteAgentDocument(agentId, id);
                   });
                   if (!removed) {
                     throw new Error("Document deletion failed.");

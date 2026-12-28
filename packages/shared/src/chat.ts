@@ -20,6 +20,7 @@ import { chatMakeSchema } from "./chat-plans.ts";
 import type {
   KeptChatMake,
   ChatBuilt,
+  ChatPlanNeed,
   ChatPlanned,
   ChatAppPlanned,
   ChatSoul,
@@ -516,6 +517,12 @@ export type ChatMessage =
        * any other.
        */
       connectorProposal?: ChatConnectionProposal;
+      /**
+       * The apps the plan it proposed needs connected (`proposePlan`), as
+       * core found them in the catalog; none for any other call, nor for a
+       * plan that needs none.
+       */
+      planNeeds?: ChatPlanNeed[];
       /** What the person said to a routine a Soul proposed (`proposeRoutine`); none for any other. */
       routine?: RoutineAnswer;
       /** What a Soul proposed to keep for its replies (`proposeNote`); none for any other. */
@@ -1050,7 +1057,7 @@ export interface ChatsApi {
    * Deletes the chat and its messages, rejecting every write its agent
    * holds; refused while its agent works.
    */
-  remove: (chatId: string) => Promise<void>;
+  delete: (chatId: string) => Promise<void>;
   /**
    * Attaches a file to the chat, for its next question to carry: a file
    * of one of `chatFileTypes` of at most `chatFileMaxBytes`,
@@ -1242,10 +1249,10 @@ export interface ChatsApi {
    */
   grantConnection: (chatId: string, id: string) => Promise<void>;
   /**
-   * Denies (or, for a shared connection, withdraws) the chat's request
+   * Declines (or, for a shared connection, withdraws) the chat's request
    * `id`. Audited; the agent is told.
    */
-  denyConnection: (chatId: string, id: string) => Promise<void>;
+  declineConnection: (chatId: string, id: string) => Promise<void>;
   /**
    * Confirms the chat's held App call `id` for exactly the request whose
    * SHA-256 is `requestHash`, and runs it once, as the agent acting for

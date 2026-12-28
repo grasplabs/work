@@ -77,7 +77,7 @@ import {
 } from "../agents/builder.ts";
 import {
   listAgentDocuments,
-  removeAgentDocument,
+  deleteAgentDocument,
 } from "../agents/documents.ts";
 import {
   auditedBatch,
@@ -1158,12 +1158,12 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     );
   }
 
-  async removeAgentDocument(
+  async deleteAgentDocument(
     agentId: unknown,
     documentId: unknown
   ): Promise<void> {
     await withPerson(this.#check, async (identity) => {
-      await removeAgentDocument(this.#env, identity, agentId, documentId);
+      await deleteAgentDocument(this.#env, identity, agentId, documentId);
     });
   }
 

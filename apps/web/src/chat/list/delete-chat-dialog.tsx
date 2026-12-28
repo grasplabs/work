@@ -38,7 +38,7 @@ export const DeleteChatDialog = ({
   const { title } = chat;
   const remove = async (): Promise<void> => {
     const removed = await run(async (session) => {
-      await session.chats.remove(chat.id);
+      await session.chats.delete(chat.id);
       return true;
     });
     if (removed === true) {

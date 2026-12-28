@@ -435,7 +435,7 @@ describe("a part of the work another Soul does", slow, () => {
     };
     look();
     for (const [question, change] of [
-      ["One?", async () => await teammates.erase(ada)],
+      ["One?", async () => await teammates.delete(ada)],
       ["Two?", async () => await teammates.update({ ...bo, state: "paused" })],
       [
         "Three?",
@@ -444,7 +444,7 @@ describe("a part of the work another Soul does", slow, () => {
           await admin.api.members.erase(ben.userId, String(ben.person.name));
         },
       ],
-      ["Four?", async () => await teammates.erase(cy)],
+      ["Four?", async () => await teammates.delete(cy)],
     ] as const) {
       // oxlint-disable-next-line no-await-in-loop -- one after the other
       await change();
@@ -1120,7 +1120,7 @@ describe("a part of the work another Soul does", slow, () => {
     const chatId = await startChat(chats, "How many?");
     const tab = await openTab(chats, chatId);
     await slowly.reached;
-    await ann.api.teammates.erase({ teammateId, generation });
+    await ann.api.teammates.delete({ teammateId, generation });
     slowly.release();
     await answered(tab, "How many?");
 
@@ -1169,7 +1169,7 @@ describe("a part of the work another Soul does", slow, () => {
       expect(next?.waiting).toBeTruthy();
       return next?.id ?? "";
     }, soon);
-    await chats.remove(again);
+    await chats.delete(again);
     await answered(tab, "Again.");
     const results = await askedIn(ann, chatId);
 

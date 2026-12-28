@@ -672,14 +672,14 @@ export interface AppsApi {
    */
   update: (app: string, changes: AppChanges) => Promise<App>;
   /**
-   * Removes an archived App, for its owner or an admin of the organization;
+   * Deletes an archived App, for its owner or an admin of the organization;
    * audited as `app.removed`. Refused with
    * `app.remove_unarchived` until it is archived, and `app.stops_pending`
    * while runs it started are still being stopped. Its stores and their
    * records, and the workflows it doesn't own, stay; its grants, members
    * and bindings end. Afterwards it is answered as an App that isn't there.
    */
-  remove: (app: string) => Promise<void>;
+  delete: (app: string) => Promise<void>;
   /**
    * Permanently erases a removed App's retained store and what its code
    * remembered in the Brain, even without a store. Admins only, confirmed

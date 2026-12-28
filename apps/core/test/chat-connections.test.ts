@@ -522,7 +522,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     );
     const decide = async (
       together: boolean,
-      ...presses: ("grantConnection" | "denyConnection")[]
+      ...presses: ("grantConnection" | "declineConnection")[]
     ) => {
       const { chat, ask } = await chats.newChat();
       await ask("Find the invoice.");
@@ -530,7 +530,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       const before = chats.provider.requests.length;
       const counts: number[] = [];
       const press = async (at: number) => {
-        await person.api.chats[presses[at] ?? "denyConnection"](
+        await person.api.chats[presses[at] ?? "declineConnection"](
           chat.id,
           waiting[at]?.id ?? ""
         );
@@ -549,8 +549,8 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const atOnce = await decide(true, "grantConnection", "grantConnection");
     expect({
       atOnce: atOnce.at(-1),
-      thenNo: await decide(false, "grantConnection", "denyConnection"),
-      noOnly: await decide(false, "denyConnection", "denyConnection"),
+      thenNo: await decide(false, "grantConnection", "declineConnection"),
+      noOnly: await decide(false, "declineConnection", "declineConnection"),
     }).toStrictEqual({ atOnce: 1, thenNo: [0, 1], noOnly: [0, 0] });
   });
 
@@ -596,14 +596,14 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     },
     {
       name: "goes on where one was allowed and one turned down while it wrote its last words",
-      presses: ["grantConnection", "denyConnection"] as const,
+      presses: ["grantConnection", "declineConnection"] as const,
       meanwhile: "nothing" as const,
       wentOn: 1,
       last: "Went on.",
     },
     {
       name: "starts nothing where both were turned down while it wrote its last words",
-      presses: ["denyConnection", "denyConnection"] as const,
+      presses: ["declineConnection", "declineConnection"] as const,
       meanwhile: "nothing" as const,
       wentOn: 0,
       last: "Both wait for you.",
@@ -854,7 +854,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const waiting = await connectionRequestsOf(person.api.chats, chat.id);
     const idOf = (name: string) =>
       waiting.find(({ binding }) => binding === name)?.id ?? "";
-    await person.api.chats.denyConnection(chat.id, idOf("MAIL"));
+    await person.api.chats.declineConnection(chat.id, idOf("MAIL"));
     // Allowed something else, it asks for sending again by itself.
     await person.api.chats.grantConnection(chat.id, idOf("FIND"));
     await turnEnded({ ...chats, chat });
@@ -956,7 +956,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     await turnEnded({ ...chats, chat });
     const [second] = await connectionRequestsOf(person.api.chats, chat.id);
     const went = chats.provider.requests.length;
-    await person.api.chats.denyConnection(chat.id, second?.id ?? "");
+    await person.api.chats.declineConnection(chat.id, second?.id ?? "");
     await turnEnded({ ...chats, chat });
     expect({ went, after: chats.provider.requests.length }).toStrictEqual({
       went: 4,
@@ -989,7 +989,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const waiting = await connectionRequestsOf(person.api.chats, chat.id);
     const idOf = (name: string) =>
       waiting.find(({ binding }) => binding === name)?.id ?? "";
-    await person.api.chats.denyConnection(chat.id, idOf("MAIL"));
+    await person.api.chats.declineConnection(chat.id, idOf("MAIL"));
     await person.api.chats.grantConnection(chat.id, idOf("OTHER"));
     await turnEnded({ ...chats, chat });
     const denied = refusedWith(
@@ -1015,7 +1015,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const { chat, ask } = await chats.newChat();
     await ask("Find the invoice.");
     const [request] = await connectionRequestsOf(person.api.chats, chat.id);
-    await person.api.chats.denyConnection(chat.id, request?.id ?? "");
+    await person.api.chats.declineConnection(chat.id, request?.id ?? "");
     await ask("Not sending. Only searching is fine.");
     const waiting = await connectionRequestsOf(person.api.chats, chat.id);
     expect(waiting.map(({ actions }) => actions)).toStrictEqual([
@@ -1178,7 +1178,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
         person.api.chats.grantConnection(chat.id, idOf("MINE"))
       ),
       denied: await outcome(
-        person.api.chats.denyConnection(chat.id, idOf("MINE"))
+        person.api.chats.declineConnection(chat.id, idOf("MINE"))
       ),
     }).toStrictEqual({
       again: "permission.not_requested",
@@ -1362,7 +1362,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const id = request?.id ?? "";
 
     const before = chats.provider.requests.length;
-    await person.api.chats.denyConnection(chat.id, id);
+    await person.api.chats.declineConnection(chat.id, id);
     await turnEnded({ ...chats, chat });
     const after = chats.provider.requests.length;
     await ask("Look anyway.");
@@ -1425,7 +1425,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     await person.api.chats.grantConnection(chat.id, id);
     await turnEnded({ ...chats, chat });
 
-    await person.api.chats.remove(chat.id);
+    await person.api.chats.delete(chat.id);
 
     expect({
       granted: await statusOf(id),
@@ -1513,7 +1513,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     await question("Find the invoice.");
     const waiting = await connectionRequestsOf(person.api.chats, chat.id);
     const [first] = waiting;
-    await person.api.chats.denyConnection(chat.id, first?.id ?? "");
+    await person.api.chats.declineConnection(chat.id, first?.id ?? "");
     await question("Try again.");
 
     const [all, again] = await results(chats.stub, chat.id);

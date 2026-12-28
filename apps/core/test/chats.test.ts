@@ -291,7 +291,7 @@ describe("chats", () => {
       ])
     ).resolves.toStrictEqual(["agent.invalid_request", "agent.invalid_title"]);
 
-    await ann.chats.remove(first.id);
+    await ann.chats.delete(first.id);
     await expect(ann.chats.list()).resolves.toMatchObject([{ id: second.id }]);
     await expect(outcome(follow(ann.chats, first.id))).resolves.toBe(
       "agent.chat_not_found"
@@ -646,7 +646,7 @@ describe("chats", () => {
     // The chat's own two held just before it is deleted: listed first, as
     // no step of it waits on them, they would be declined then.
     held = [await holdMail(ann, chat), await holdMail(ann, chat), others];
-    await ann.chats.remove(chat);
+    await ann.chats.delete(chat);
     // Each object delivers its chats' events to the log a moment after.
     const recorded = await vi.waitFor(
       async () => {
@@ -770,7 +770,7 @@ describe("chats", () => {
     );
     await connectDb().batch([...old, ...newer].map(({ insert }) => insert));
 
-    await ann.chats.remove(chat.id);
+    await ann.chats.delete(chat.id);
 
     const left = await connectDb()
       .prepare("SELECT id FROM pending_actions WHERE on_behalf_of = ?")
@@ -1131,7 +1131,7 @@ describe("chats", () => {
     await expect(
       Promise.all([
         outcome(ben.chats.rename(chat.id, "Ben's now")),
-        outcome(ben.chats.remove(chat.id)),
+        outcome(ben.chats.delete(chat.id)),
         outcome(ben.chats.send(chat.id, { text: "Hi.", model })),
         outcome(ben.chats.cancel(chat.id)),
         outcome(follow(ben.chats, chat.id)),
@@ -1625,14 +1625,14 @@ describe("chats", () => {
     await expect(
       Promise.all([
         outcome(ann.chats.send(chat.id, { text: "Second.", model })),
-        outcome(ann.chats.remove(chat.id)),
+        outcome(ann.chats.delete(chat.id)),
       ])
     ).resolves.toStrictEqual(["ok", "agent.busy"]);
 
     await expect(ann.chats.cancel(chat.id)).resolves.toBeTruthy();
     await settled(follower);
     expect(follower.messages().at(-1)).toMatchObject({ end: "cancelled" });
-    await ann.chats.remove(chat.id);
+    await ann.chats.delete(chat.id);
     await expect(ann.chats.list()).resolves.toStrictEqual([]);
   });
 
@@ -1645,7 +1645,7 @@ describe("chats", () => {
     });
     const before = await ann.chats.summary(chat.id);
 
-    await ann.chats.remove(chat.id);
+    await ann.chats.delete(chat.id);
 
     expect({
       shown: before.running,
@@ -2147,7 +2147,7 @@ describe("chats", () => {
       });
       return was;
     });
-    await ann.chats.remove(chat.id);
+    await ann.chats.delete(chat.id);
     const hidden = await ann.chats.list();
     // Marked, not yet erased: the chat's own object is told, and refuses
     // its person, and has no sources to hold a start to.
@@ -2258,7 +2258,7 @@ describe("chats", () => {
         },
       });
     });
-    await ann.chats.remove(chat.id);
+    await ann.chats.delete(chat.id);
     const meanwhile = {
       declines,
       waiting: await deletesOf(kept),
@@ -2356,7 +2356,7 @@ describe("chats", () => {
       return was;
     });
     try {
-      const deleting = ann.chats.remove(chat.id);
+      const deleting = ann.chats.delete(chat.id);
       await vi.waitFor(
         () => {
           expect(at.connect).toBeTruthy();
@@ -2446,7 +2446,7 @@ describe("chats", () => {
     try {
       chat = await startedChat(ann, "While it's out");
       await ann.chats.rename(chat.id, "Still out");
-      await ann.chats.remove(chat.id);
+      await ann.chats.delete(chat.id);
       // The changes are made; their events wait in the object.
       await expect(ann.chats.list()).resolves.toStrictEqual([]);
       await vi.waitFor(

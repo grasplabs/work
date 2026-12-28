@@ -1217,7 +1217,7 @@ describe("a step that held calls", setUpTime, () => {
       held: [held],
     } = await waitingStep(person, chat.chat.id, 1);
 
-    const deleted = await settledOutcome(person.api.chats.remove(chat.chat.id));
+    const deleted = await settledOutcome(person.api.chats.delete(chat.chat.id));
 
     expect({
       outcome: waiting.outcome,
@@ -1250,7 +1250,7 @@ describe("a step that held calls", setUpTime, () => {
       person.api.chats.decide(chat.chat.id, [approve(held)])
     );
     await serverHolds(mail);
-    const deleted = await settledOutcome(person.api.chats.remove(chat.chat.id));
+    const deleted = await settledOutcome(person.api.chats.delete(chat.chat.id));
     await mail.release();
     await deciding;
 

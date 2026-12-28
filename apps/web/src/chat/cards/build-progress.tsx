@@ -22,7 +22,7 @@ import { formatList } from "../../format.ts";
 import { PartNotLoaded } from "../../frame/part-not-loaded.tsx";
 import { setActiveChat, useShownSlot } from "../active-chat.ts";
 import { slotOf } from "../chat-subject.ts";
-import { PlanCard } from "./plan-card.tsx";
+import { noNeeds, PlanCard } from "./plan-card.tsx";
 
 // Making something new in a chat (any chat): the plan Grasp's agent
 // proposes (plan-card.tsx), with Build it while it waits for the person,
@@ -81,23 +81,22 @@ const homeOf = (
 };
 
 /**
- * The connections `plan` needs and the person lacks, read again as the
- * window comes back; none known (`unmet`) until they are read. Nothing is
- * read for a plan that needs none, nor while nobody can act on it
+ * Those of a plan's `needs` the person has no connection for, read again as
+ * the window comes back; none known (`unmet`) until they are read. Nothing
+ * is read for a plan that needs none, nor while nobody can act on it
  * (`waits`). A read that fails leaves what the last one said: `failed`
  * says why while the plan still waits for an answer, and `again` reads
  * once more.
  */
 export const useUnmetNeeds = (
-  plan: ChatPlanned,
+  needs: readonly ChatPlanNeed[],
   waits: boolean
 ): {
   unmet: ChatPlanNeed[] | undefined;
   failed: Loaded<unknown> | undefined;
   again: () => void;
 } => {
-  const reads =
-    waits && plan.parts.some(({ needs: some = [] }) => some.length > 0);
+  const reads = waits && needs.length > 0;
   const returns = useReturns();
   const { loaded, again } = useHeldCoreRead(
     `${reads}/${returns}`,
@@ -111,7 +110,7 @@ export const useUnmetNeeds = (
   if (!reads) {
     return { unmet: [], failed: undefined, again };
   }
-  const unmet = known === undefined ? undefined : unmetNeeds(plan, known);
+  const unmet = known === undefined ? undefined : unmetNeeds(needs, known);
   const failed =
     loaded === undefined || loaded.state === "ready" || unmet?.length === 0
       ? undefined
@@ -182,7 +181,7 @@ const usePlanActions = ({
 };
 
 /**
- * A plan in the thread: its card, and while it waits for the person
+ * A plan in the thread: its card, with the apps it `needs`, and while it waits for the person
  * (`waiting`, and the thread can build: `build`), Build it, which waits
  * for every connection the plan needs; after, what it made (`built`), each
  * a press away, but for the one whose page the chat stands beside.
@@ -190,12 +189,14 @@ const usePlanActions = ({
 export const ThreadPlan = ({
   chatId,
   plan,
+  needs = noNeeds,
   waiting,
   build,
   built,
 }: {
   chatId: string;
   plan: ChatPlanned;
+  needs?: readonly ChatPlanNeed[] | undefined;
   waiting: boolean;
   build: ThreadBuild | undefined;
   built: ChatBuilt | undefined;
@@ -208,7 +209,7 @@ export const ThreadPlan = ({
       : [{ kind, id }];
   });
   const { unmet, failed, again } = useUnmetNeeds(
-    plan,
+    needs,
     waiting && build !== undefined
   );
   const actions = usePlanActions({

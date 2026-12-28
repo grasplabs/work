@@ -352,7 +352,7 @@ class Relay {
       return;
     }
     if (hearer.heard >= heardBudget) {
-      this.#refuse(transcriptionErrors.create("transcription.limited"));
+      this.#refuse(transcriptionErrors.create("transcription.allowance_used"));
       return;
     }
     await this.#open(start, hearer);
@@ -373,7 +373,7 @@ class Relay {
     }
     if (held.held <= 0) {
       // Spent meanwhile, by another socket.
-      this.#refuse(transcriptionErrors.create("transcription.limited"));
+      this.#refuse(transcriptionErrors.create("transcription.allowance_used"));
       return;
     }
     this.#hearer = hearer;
@@ -534,7 +534,9 @@ class Relay {
     }
     if (this.#bytes + size > this.#maxBytes) {
       if (this.#byBudget) {
-        this.#refuse(transcriptionErrors.create("transcription.limited"));
+        this.#refuse(
+          transcriptionErrors.create("transcription.allowance_used")
+        );
       } else {
         this.#end("ended", transcriptionErrors.create("transcription.expired"));
       }
