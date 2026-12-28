@@ -168,7 +168,7 @@ export interface PageAudiences {
  * least one), and `onChanged`, which reads the audiences again, once,
  * after a change or an erase was asked for: the cards show only what core
  * says, never a copy of their own. Read again too when the window comes
- * back to the page, as other lists are (chat/build-progress.tsx): so
+ * back to the page, as other lists are (chat/cards/build-progress.tsx): so
  * another admin's choice shows without a reload. While core says an
  * erasure is under way, they are read again a while after each read, as
  * long as the tab is shown and the last read wasn't refused, so the card

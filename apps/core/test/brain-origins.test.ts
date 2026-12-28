@@ -35,7 +35,7 @@ import { runMinuteTasks } from "./maintenance.ts";
 import { recallFrom } from "./recall-from.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
-// Erasure reaching the new Brain from what core deletes (GRA-1727), from
+// Erasure reaching the Brain from what core deletes (GRA-1727), from
 // its threat model on the issue: a run past its retention erases its
 // source, and a person's erasure erases what only they may read. Each Brain call is
 // owed until it returns: one that fails (the Brain's bucket out of reach)

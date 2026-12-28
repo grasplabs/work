@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { erasedSubjects, personErasures } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { hmacKeyFrom } from "../platform/derived-keys.ts";
+import { hmacKeyFrom, hmacOf } from "../platform/derived-keys.ts";
 
 // Who was erased (GRA-903, organization/erasure/person-erasure.ts), by the
 // email that was theirs: their address is gone from `users`, so this is what
@@ -88,12 +88,7 @@ export const emailHashOf = async (
   email: string
 ): Promise<string> => {
   const key = await erasureHmacKey(env, emailKeyPurpose);
-  const signed = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(normalizedEmail(email))
-  );
-  return toHex(new Uint8Array(signed));
+  return toHex(await hmacOf(key, normalizedEmail(email)));
 };
 
 /**
@@ -212,12 +207,7 @@ export const subjectHashOf = async (
   subject: string
 ): Promise<string> => {
   const key = await erasureHmacKey(env, subjectKeyPurpose);
-  const signed = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(subject)
-  );
-  return toHex(new Uint8Array(signed));
+  return toHex(await hmacOf(key, subject));
 };
 
 /** Whether any of `subjects` named someone who was erased. */

@@ -58,7 +58,7 @@ const builder: Acting = {
   staff: false,
 };
 
-// Business stores through core's own way in (data-stores/data-stores.ts) and
+// Data stores through core's own way in (data-stores/data-stores.ts) and
 // each store's Durable Object (data-stores/data-store.ts): what the functions
 // to come rely on when they read and commit records. Each test makes stores of
 // its own.
@@ -242,9 +242,7 @@ describe("stores", () => {
       code: "data.store_unavailable",
     });
     const store = await newStore();
-    await env.DB.prepare(
-      "UPDATE business_stores SET deleted_at = ? WHERE id = ?"
-    )
+    await env.DB.prepare("UPDATE data_stores SET deleted_at = ? WHERE id = ?")
       .bind(Date.now(), store.id)
       .run();
     await expect(openStore(env, store.id)).rejects.toMatchObject({

@@ -1,6 +1,6 @@
 import {
   transcriptionCloseCodes,
-  transcriptionFrameMaxBytes,
+  maxTranscriptionFrameBytes,
   transcriptionPath,
 } from "@grasp-os/shared/voice";
 
@@ -8,8 +8,8 @@ import type { Locale } from "../i18n.ts";
 import { pcmBytes, transcriptionRate } from "./pcm.ts";
 
 // The live line (prototype `data/scribe.ts`): what a member dictates
-// (chat/dictation.ts), sent as they say it over a WebSocket to core on the
-// page's own origin (`GET /api/transcription`), which relays it to the
+// (chat/composer/dictation.ts), sent as they say it over a WebSocket to core on
+// the page's own origin (`GET /api/transcription`), which relays it to the
 // transcription upstream; their words come back while they talk. Core
 // takes who they are from the session on the upgrade, and picks the words
 // to listen for itself. Only stretches of speech are sent, and a little
@@ -123,8 +123,8 @@ export const openLiveLine = (options: LiveLineOptions): LiveLine => {
     sent += sound.length;
     const bytes = pcmBytes(sound);
     try {
-      for (let at = 0; at < bytes.length; at += transcriptionFrameMaxBytes) {
-        socket.send(bytes.subarray(at, at + transcriptionFrameMaxBytes));
+      for (let at = 0; at < bytes.length; at += maxTranscriptionFrameBytes) {
+        socket.send(bytes.subarray(at, at + maxTranscriptionFrameBytes));
       }
     } catch {
       // Lost: the close says so.

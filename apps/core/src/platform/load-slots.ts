@@ -33,7 +33,7 @@ const baselineMiB = 43;
  * their text (16 MiB, two bytes a character where any is past U+00FF)
  * and the copy in flight as it is handed over (16 MiB: the Loader's
  * copy) — 40 MiB. On-prem nothing is loaded here: core sends the sandbox
- * only the files it lacks, as their bytes (sandbox/sandboxed.ts
+ * only the files it lacks, as their bytes (sandbox/host-client.ts
  * `storedOnHost`).
  */
 const loadMiB = 5 * (serverPackageBytes / (1024 * 1024));

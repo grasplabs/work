@@ -17,7 +17,6 @@ import { onTestFinished, vi } from "vite-plus/test";
 import {
   appKind,
   applyChanges,
-  commitDraft,
   draftDefinition,
   editableApp,
   findApp,
@@ -26,6 +25,7 @@ import {
 import { draftOf } from "../src/apps/drafts/drafted.ts";
 import { filesOf } from "../src/apps/drafts/drafts.ts";
 import { defineDraft, writeAppDraft } from "../src/apps/drafts/review.ts";
+import { commitDraft } from "../src/apps/versions/commit.ts";
 import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { appVersions } from "../src/db/core/schema.ts";
 import { appPreview } from "../src/platform/durable-objects.ts";
@@ -532,7 +532,7 @@ export const markPublished = async (
 ): Promise<void> => {
   await env.DB.prepare(
     `UPDATE app_versions SET published_manifest_hash =
-      (SELECT manifest_hash FROM sdk_release_manifests WHERE app_id = ?1 AND version = ?2)
+      (SELECT manifest_hash FROM release_manifests WHERE app_id = ?1 AND version = ?2)
     WHERE app_id = ?1 AND version = ?2`
   )
     .bind(app, version)

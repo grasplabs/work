@@ -19,7 +19,7 @@ import { platformAi } from "../models/platform-ai.ts";
 import { usualHostsOf } from "../models/platform-hosts.ts";
 import { voiceModels } from "../models/voice/gateway.ts";
 import { readOrganization } from "../organization/organization.ts";
-import { derivedHmacKey } from "../platform/derived-keys.ts";
+import { macHolds, macOf } from "../platform/derived-keys.ts";
 import { sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
 import type { LinkCaller } from "./store.ts";
@@ -144,18 +144,10 @@ const passClaimsSchema = z.strictObject({
 });
 type PassClaims = z.input<typeof passClaimsSchema>;
 
-const passKey = async (env: Env, usage: "sign" | "verify") =>
-  await derivedHmacKey(env, passPurpose, [usage]);
-
 /** The pass for `claims`: what it says, and core's mark on it. */
 const passOf = async (env: Env, claims: PassClaims): Promise<string> => {
   const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    await passKey(env, "sign"),
-    new TextEncoder().encode(payload)
-  );
-  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+  return `${payload}.${await macOf(env, passPurpose, payload)}`;
 };
 
 /**
@@ -168,17 +160,11 @@ const heldByPass = async (
   account: string
 ): Promise<{ person: string; hold: string } | null> => {
   const [payload, mac, ...rest] = pass.split(".");
-  if (payload === undefined || mac === undefined || rest.length > 0) {
+  if (payload === undefined || rest.length > 0) {
     return null;
   }
   try {
-    const signed = await crypto.subtle.verify(
-      "HMAC",
-      await passKey(env, "verify"),
-      fromBase64Url(mac),
-      new TextEncoder().encode(payload)
-    );
-    if (!signed) {
+    if (!(await macHolds(env, passPurpose, payload, mac))) {
       return null;
     }
     const claims = passClaimsSchema.safeParse(

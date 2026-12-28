@@ -541,7 +541,7 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
       first.app,
       async () =>
         await env.DB.prepare(
-          "UPDATE sdk_release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 2"
+          "UPDATE release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 2"
         )
           .bind(Date.now(), first.app)
           .run()
@@ -553,7 +553,7 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
 
     // A release revoked while current answers nothing.
     await env.DB.prepare(
-      "UPDATE sdk_release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 2"
+      "UPDATE release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 2"
     )
       .bind(Date.now(), first.app)
       .run();

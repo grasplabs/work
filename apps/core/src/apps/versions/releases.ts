@@ -33,13 +33,13 @@ import type {
 import {
   checkEvidencePath,
   releaseFormatVersion,
-  releaseManifestSchema,
+  appVersionManifestSchema,
   versionErrors,
 } from "@grasp-os/shared/app-releases";
 import type {
   DataStoreBinding,
   ReleaseArtifact,
-  ReleaseManifest,
+  AppVersionManifest,
 } from "@grasp-os/shared/app-releases";
 import { appErrors } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
@@ -80,8 +80,8 @@ import { appStoreFor, openStore } from "../../data-stores/data-stores.ts";
 import { liveStoreSql } from "../../data-stores/deletion.ts";
 import {
   appReleaseStores,
-  sdkReleaseManifests,
-  sdkResourceBindings,
+  releaseManifests,
+  resourceBindings,
 } from "../../db/core/schema.ts";
 import { isUniqueViolation, notNullFailed } from "../../db/d1.ts";
 import { forgetManifests } from "../../packages/build.ts";
@@ -174,7 +174,7 @@ import type { PackageReader, ServerPackage } from "./server-packages.ts";
 //   store ID enters that table only as it is minted, so a store serves
 //   one App for good.
 // - A release vouches for itself: its trust is never the manifest's;
-//   revocation is the host's record (`sdk_release_manifests`).
+//   revocation is the host's record (`release_manifests`).
 //
 // - Someone seals an App they don't build: `sealRelease` checks itself
 //   that `by` builds the App before anything else, its store's creation
@@ -228,7 +228,7 @@ interface SealRequest {
 
 /** A release as the host runs it: verified, every hash checked. */
 export interface Release {
-  readonly manifest: ReleaseManifest;
+  readonly manifest: AppVersionManifest;
   readonly manifestHash: string;
   /** The App's registration, read as the host reads it. */
   readonly app: AppManifest;
@@ -313,7 +313,7 @@ type ArtifactReader = (
 /** The live generation of each of `manifest`'s artifacts that has one, by its SHA-256: one read of D1 for all of them. */
 const artifactGenerations = async (
   env: Env,
-  manifest: ReleaseManifest
+  manifest: AppVersionManifest
 ): Promise<Map<string, string>> =>
   await generationsOf(
     env,
@@ -350,7 +350,7 @@ const artifactsAt =
  */
 const storedArtifacts = async (
   env: Env,
-  manifest: ReleaseManifest
+  manifest: AppVersionManifest
 ): Promise<ArtifactReader> =>
   artifactsAt(env, await artifactGenerations(env, manifest));
 
@@ -361,7 +361,7 @@ const storedArtifacts = async (
  */
 const storedDigests = async (
   env: Env,
-  manifest: ReleaseManifest
+  manifest: AppVersionManifest
 ): Promise<(sha256: string, bytes: number) => Promise<string>> => {
   const generations = await artifactGenerations(env, manifest);
   return async (sha256, bytes) => {
@@ -381,7 +381,10 @@ const storedDigests = async (
  * generations read only once a file is first read, before a call, and
  * read again by the next where they couldn't be.
  */
-const storedPackages = (env: Env, manifest: ReleaseManifest): PackageReader => {
+const storedPackages = (
+  env: Env,
+  manifest: AppVersionManifest
+): PackageReader => {
   const reader = lazyPromise(async () => await storedArtifacts(env, manifest));
   return async (sha256, bytes) => await (await reader())(sha256, bytes);
 };
@@ -415,7 +418,7 @@ const packageArtifactPath = (
  * pages' or the tests' where its server code has none).
  */
 const packagesOfManifest = (
-  manifest: ReleaseManifest
+  manifest: AppVersionManifest
 ): Pick<Release, "packages" | "packageGraph" | "testPackages"> => {
   const packages: ServerPackage[] = [];
   const testPackages: ServerPackage[] = [];
@@ -464,7 +467,7 @@ const releaseArtifactReadMs = 100;
  * How long a load of `manifest` may take before it is taken for
  * abandoned, or less where tests set `RELEASE_READ_MS`.
  */
-const releaseReadMs = (env: Env, manifest: ReleaseManifest): number => {
+const releaseReadMs = (env: Env, manifest: AppVersionManifest): number => {
   const bound =
     releaseReadBaseMs + manifest.artifacts.length * releaseArtifactReadMs;
   const set = Number(env.RELEASE_READ_MS);
@@ -602,7 +605,7 @@ type SealedTests = z.infer<typeof sealedTestsSchema>;
 /** A manifest's whole release, every artifact read back and checked. */
 const verifiedRelease = async (
   read: ArtifactReader,
-  manifest: ReleaseManifest,
+  manifest: AppVersionManifest,
   /**
    * Whether the sealed pages and tests are read too. A load to run the
    * App's code leaves them: they are read, and checked against their
@@ -710,7 +713,7 @@ const verifiedRelease = async (
 const manifestOf = (
   text: string,
   key: { app: AppId; version: number }
-): ReleaseManifest => {
+): AppVersionManifest => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -726,9 +729,9 @@ const manifestOf = (
   if (typeof format === "number" && format !== releaseFormatVersion) {
     throw versionErrors.create("version.outdated");
   }
-  let manifest: ReleaseManifest;
+  let manifest: AppVersionManifest;
   try {
-    manifest = releaseManifestSchema.parse(parsed);
+    manifest = appVersionManifestSchema.parse(parsed);
   } catch {
     throw versionErrors.create("version.manifest_corrupt");
   }
@@ -745,7 +748,7 @@ const manifestOf = (
 
 /** Whether the host's record of the store binding is the manifest's. */
 const bindingAgrees = (
-  manifest: ReleaseManifest,
+  manifest: AppVersionManifest,
   binding: { storeId: string; schemaHash: string } | undefined
 ): boolean => {
   const [store] = manifest.dataStoreBindings;
@@ -779,15 +782,15 @@ export const manifestReads = (
   [
     db
       .select({
-        manifest: sdkReleaseManifests.manifest,
-        hash: sdkReleaseManifests.manifestHash,
-        revocation: releaseRevocationSql(sql`${sdkReleaseManifests}`),
+        manifest: releaseManifests.manifest,
+        hash: releaseManifests.manifestHash,
+        revocation: releaseRevocationSql(sql`${releaseManifests}`),
       })
-      .from(sdkReleaseManifests)
+      .from(releaseManifests)
       .where(
         and(
-          eq(sdkReleaseManifests.appId, app),
-          eq(sdkReleaseManifests.version, version)
+          eq(releaseManifests.appId, app),
+          eq(releaseManifests.version, version)
         )
       )
       .limit(1),
@@ -828,7 +831,7 @@ const manifestFrom = async (
   key: { app: AppId; version: number },
   [rows, [binding]]: ManifestRows,
   pinned?: string
-): Promise<{ manifest: ReleaseManifest; hash: string }> => {
+): Promise<{ manifest: AppVersionManifest; hash: string }> => {
   const { app, version } = key;
   const [row] = rows;
   if (row === undefined) {
@@ -1267,7 +1270,7 @@ export const heldManifest = async (
 
 /**
  * What running `version`'s migrations on their fixtures found as it was
- * sealed (`ReleaseManifest.migrationEvidence`); undefined while it isn't
+ * sealed (`AppVersionManifest.migrationEvidence`); undefined while it isn't
  * sealed. Read from its manifest alone, checked against its hash: its
  * artifacts aren't loaded, so asking leaves no verified release cached
  * for its first run to take (`loadRelease` checks every byte then).
@@ -1276,7 +1279,7 @@ export const sealedEvidence = async (
   env: Env,
   app: AppId,
   version: number
-): Promise<ReleaseManifest["migrationEvidence"] | undefined> => {
+): Promise<AppVersionManifest["migrationEvidence"] | undefined> => {
   const rows = await sealedRowsOf(env, app, version);
   if (rows === undefined) {
     return undefined;
@@ -1335,7 +1338,7 @@ interface InspectedRelease {
     readonly modules: Record<string, string>;
   };
   readonly schema: string;
-  readonly evidence: ReleaseManifest["migrationEvidence"];
+  readonly evidence: AppVersionManifest["migrationEvidence"];
   /** What the inspection answered, recorded in the check's evidence. */
   readonly inspection: string;
 }
@@ -1657,7 +1660,7 @@ interface PackagedRelease {
   readonly artifacts: readonly Artifact[];
   /** The files of its approved packages, which it names but holds none of. */
   readonly copies: readonly PackageCopy[];
-  readonly releaseManifest: ReleaseManifest;
+  readonly releaseManifest: AppVersionManifest;
   /** The manifest's canonical text, as stored. */
   readonly text: string;
   /** The SHA-256 of `text`. */
@@ -1772,7 +1775,7 @@ const packageRelease = async (
     ({ entry }) => entry.path === checkEvidencePath
   );
 
-  const releaseManifest: ReleaseManifest = releaseManifestSchema.parse({
+  const releaseManifest: AppVersionManifest = appVersionManifestSchema.parse({
     ...identity,
     artifacts: named,
     pages: pages === null ? [] : [...pages.pages],
@@ -1913,11 +1916,12 @@ export const sealDraftRelease = async (
  * Refuses sealing a version whose definition gives no ID to a query or
  * mutation its code exports (`exported`), as the seal's inspection built
  * it with the symbolic references (`inspectForSeal`), as a commit's build
- * does (apps/apps.ts `exportedPaths`): one committed while its build
- * didn't finish in time gave none (apps/apps.ts, `storedVersion`), and the
- * next commit does. So every query and mutation the compiler finds in a
- * sealed version (`export const name = query(…)` or `mutation(…)`) has
- * one; one exported another way gets none, and can't be granted.
+ * does (apps/versions/commit.ts `exportedPaths`): one committed while its
+ * build didn't finish in time gave none (apps/versions/commit.ts,
+ * `storedVersion`), and the next commit does. So every query and mutation the
+ * compiler finds in a sealed version (`export const name = query(…)` or
+ * `mutation(…)`) has one; one exported another way gets none, and can't be
+ * granted.
  */
 const requireFunctionIds = (
   definition: AppDefinition,
@@ -2018,7 +2022,7 @@ export const sealRelease = async (
     );
     await copyPackages(env, sealId, copies);
     await auditedBatch(env, db, [
-      db.insert(sdkReleaseManifests).values({
+      db.insert(releaseManifests).values({
         appId: app,
         version,
         // Every approved graph it bundles, its pages' and its tests' too:
@@ -2058,7 +2062,7 @@ export const sealRelease = async (
             }),
           ]),
       ...declared.map(({ alias, kind, contractId, fingerprint }) =>
-        db.insert(sdkResourceBindings).values({
+        db.insert(resourceBindings).values({
           resourceId: app,
           resourceVersion: version,
           alias,
@@ -2094,7 +2098,7 @@ export const sealRelease = async (
       // Being deleted (or gone), or replaced, as the batch ran.
       throw dataErrors.create("data.store_unavailable");
     }
-    if (notNullFailed(error, "sdk_release_manifests.manifest_hash")) {
+    if (notNullFailed(error, "release_manifests.manifest_hash")) {
       throw versionErrors.create("version.seal_busy");
     }
     if (!isUniqueViolation(error)) {

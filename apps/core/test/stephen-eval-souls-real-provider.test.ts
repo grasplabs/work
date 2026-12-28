@@ -11,7 +11,7 @@ import { careful, runSouls, soulDeskOf } from "./soul-harness.ts";
 import type { SoulWriter } from "./soul-harness.ts";
 import { stephenEvalTimeout } from "./stephen-eval-parts.ts";
 
-// The road Souls' mails take to a real model (stephen-real-model.test.ts),
+// The road Souls' mails take to a real model (evals/stephen-model.eval.ts),
 // up to the provider's own API, which is scripted here: in each wire format
 // a run speaks, with the run's key, and never more requests than it may.
 

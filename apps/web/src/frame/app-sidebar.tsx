@@ -24,10 +24,10 @@ import { useEffect } from "react";
 
 import { useBrainSection } from "../brain/brain-section.tsx";
 import { leaveExpandedChat } from "../chat/chat-layout.ts";
-import { useChatsSearch } from "../chat/chat-switcher.tsx";
 import { offeredModels } from "../chat/global-chat.tsx";
-import { usePinnedSouls } from "../chat/pinned-souls.tsx";
-import { useRecentChats } from "../chat/sidebar-chats.tsx";
+import { useChatsSearch } from "../chat/list/chat-switcher.tsx";
+import { usePinnedSouls } from "../chat/list/pinned-souls.tsx";
+import { useRecentChats } from "../chat/list/sidebar-chats.tsx";
 import { useIntegrationsSection } from "../connections/integrations-sidebar.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { useOpenedAt } from "../current-page.ts";
@@ -285,7 +285,7 @@ export const AppSidebar = ({
       <AppShellSidebar
         mark={<HomeMark />}
         // The chats window: the search and its keys open it, and the keys
-        // close it again (chat/chat-switcher.tsx).
+        // close it again (chat/list/chat-switcher.tsx).
         {...chatsSearch}
       >
         <FrameLevels section={section}>

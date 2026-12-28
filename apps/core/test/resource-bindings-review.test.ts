@@ -391,18 +391,18 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
     const damaged = await deskApp();
     const healthy = await deskApp();
     await env.DB.prepare(
-      "UPDATE sdk_release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 1"
+      "UPDATE release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 1"
     )
       .bind(Date.now(), revoked.sealed.app)
       .run();
     // Built on a package graph no approval keeps in force any more.
     await env.DB.prepare(
-      "UPDATE sdk_release_manifests SET package_graphs = ? WHERE app_id = ? AND version = 1"
+      "UPDATE release_manifests SET package_graphs = ? WHERE app_id = ? AND version = 1"
     )
       .bind(JSON.stringify(["f".repeat(64)]), malicious.sealed.app)
       .run();
     await env.DB.prepare(
-      "UPDATE sdk_release_manifests SET manifest = '{}' WHERE app_id = ? AND version = 1"
+      "UPDATE release_manifests SET manifest = '{}' WHERE app_id = ? AND version = 1"
     )
       .bind(damaged.sealed.app)
       .run();

@@ -168,7 +168,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
   }
 
   /**
-   * What a call of their own took out of their interview leaves the new
+   * What a call of their own took out of their interview leaves the
    * Brain in the same call, and what it added goes in: the store says
    * whose interview it is, and the teams whose claims they backed before
    * it (`LinkWork`), only to whoever holds it, so anyone else's call does

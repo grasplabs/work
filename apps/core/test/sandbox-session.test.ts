@@ -5,7 +5,7 @@ import { RpcSession, RpcTarget, WebSocketTransport } from "capnweb";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { sandboxCpuHeader } from "../src/sandbox/headers.ts";
-import { SandboxUnavailableError } from "../src/sandbox/sandboxed.ts";
+import { SandboxUnavailableError } from "../src/sandbox/host-client.ts";
 import {
   capability,
   runInSession,

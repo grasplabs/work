@@ -16,8 +16,8 @@ import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { chatLink } from "./chat-link.ts";
 import { startedWith, starting, useStart } from "./chat-starts.ts";
+import { usePending } from "./composer/pending-question.ts";
 import type { ChatView } from "./follow-chat.ts";
-import { usePending } from "./pending-question.ts";
 
 // The Soul a chat is with, for good (`ChatBinding.about`), and the way into
 // a chat with one: the last the person had with it, or a new one, which its

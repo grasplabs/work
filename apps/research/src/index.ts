@@ -9,7 +9,7 @@ import {
 import type { LabService, LabResult } from "@grasp-os/shared/interview-lab";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import { boundedText } from "@grasp-os/shared/request-body";
-import { speechPath, speechRequestMaxBytes } from "@grasp-os/shared/voice";
+import { speechPath, maxSpeechRequestBytes } from "@grasp-os/shared/voice";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { z } from "zod";
 
@@ -169,7 +169,7 @@ const audio = async ({ request, lab }: Call, who: Participant) => {
 // The interview's guide: the lab charges the participant's budget, then
 // the voice provider says the line, cancelled with the request.
 const speech = async ({ request, env, lab }: Call, who: Participant) => {
-  const body = await boundedText(request.body, speechRequestMaxBytes);
+  const body = await boundedText(request.body, maxSpeechRequestBytes);
   if (body === undefined) {
     return refusal(413, "interview.invalid");
   }

@@ -29,7 +29,7 @@ import {
 import { ChatConversation, ChatFooter } from "../chat/chat-body.tsx";
 import { newAppSlot } from "../chat/chat-subject.ts";
 import { ChatToggle } from "../chat/chat-toggle.tsx";
-import { draftFor } from "../chat/drafts.ts";
+import { draftFor } from "../chat/composer/drafts.ts";
 import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { Route as apps } from "../routes/_shell.apps.index.tsx";
@@ -42,7 +42,7 @@ await Promise.all([
   apps.options.component?.preload?.(),
   newApp.options.component?.preload?.(),
   // What the page and its chat load on their own, so no test waits on it.
-  import("../chat/thread.tsx"),
+  import("../chat/thread/thread.tsx"),
   import("./app-plan-view.tsx"),
 ]);
 

@@ -6,7 +6,7 @@ import * as stylex from "@stylexjs/stylex";
 import { BareLogo } from "../connections/bare-logo.tsx";
 import { brands, isBrand } from "../connections/brands.ts";
 import { logoOf } from "../connections/saved-logos.ts";
-import type { SourceName } from "./sources.tsx";
+import type { SourceName } from "./thread/sources.tsx";
 
 const styles = stylex.create({
   mark: {

@@ -7,12 +7,12 @@ import { useRouteContext } from "@tanstack/react-router";
 
 import { chatColumn, Foot, Hello, openers, Standing } from "./chat-body.tsx";
 import { tintOf } from "./chat-soul.ts";
-import { Composer } from "./composer.tsx";
+import { Composer } from "./composer/composer.tsx";
+import { unavailableText } from "./composer/models-unavailable.tsx";
+import { useBoxDraft } from "./composer/use-ask.ts";
 import { returningStarters } from "./home-starters.ts";
-import { unavailableText } from "./models-unavailable.tsx";
 import { readingStyles } from "./reading.stylex.ts";
 import { StephenBar } from "./stephen-bar.tsx";
-import { useBoxDraft } from "./use-ask.ts";
 import { useNewChat } from "./use-new-chat.ts";
 import { stephenThere } from "./with-stephen.ts";
 

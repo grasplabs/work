@@ -33,8 +33,8 @@ import {
   linkedOnHost,
   sandboxWaitMs,
   SandboxUnavailableError,
-} from "./sandboxed.ts";
-import type { PackageRef } from "./sandboxed.ts";
+} from "./host-client.ts";
+import type { PackageRef } from "./host-client.ts";
 
 // One call of an isolate that reaches back into core, on the on-prem
 // sandbox host (on-prem/sandbox-session.ts): an App function's
@@ -88,7 +88,7 @@ export interface SessionCall {
   /**
    * The package files the call's isolate takes with `modules`, by name and
    * SHA-256: stored on the sandbox host before the call is made
-   * (sandboxed.ts `storedOnHost`), and linked into its process's
+   * (host-client.ts `storedOnHost`), and linked into its process's
    * folder before the call is sent, where the sandbox host reads them.
    */
   readonly packages?: readonly PackageRef[];

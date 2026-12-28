@@ -41,7 +41,7 @@
 
 /*
  * An agent's mention, in the box (Damsko's token) and in what was sent
- * (chat/mention-pills.tsx): the pill takes the colour of the Orb in it
+ * (chat/composer/mention-pills.tsx): the pill takes the colour of the Orb in it
  * (agents/orb/palette.ts, the same nine), as the agent's card does: a soft
  * wash that starts at the Orb and fades out under the name, and a hairline
  * of the same hue. Here and not in StyleX, as Damsko draws the pill in the

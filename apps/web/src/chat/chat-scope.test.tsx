@@ -55,7 +55,19 @@ import { ChatPanel } from "./chat-panel.tsx";
 import { useChatWith } from "./chat-soul.ts";
 import { startOf } from "./chat-starts.ts";
 import { slotOf } from "./chat-subject.ts";
-import { draftFor, emptyDraft, forgetDrafts, keepDraft } from "./drafts.ts";
+import {
+  draftFor,
+  emptyDraft,
+  forgetDrafts,
+  keepDraft,
+} from "./composer/drafts.ts";
+import {
+  askQuestion,
+  forgetQuestions,
+  settleQuestion,
+} from "./composer/pending-question.ts";
+import type { PendingQuestion } from "./composer/pending-question.ts";
+import { useBoxDraft } from "./composer/use-ask.ts";
 import {
   GlobalChatProvider,
   useChatAbout,
@@ -63,14 +75,7 @@ import {
   useGlobalChat,
 } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
-import {
-  askQuestion,
-  forgetQuestions,
-  settleQuestion,
-} from "./pending-question.ts";
-import type { PendingQuestion } from "./pending-question.ts";
 import { typeInPrompt } from "./test-typing.ts";
-import { useBoxDraft } from "./use-ask.ts";
 
 // What Grasp's chat is about, and which chat shows beside an App, in the
 // person's own words and presses, against core's chats faked at the
@@ -87,7 +92,7 @@ import { useBoxDraft } from "./use-ask.ts";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 // Loads once a chat is shown: fetched before any test's time runs.
-await import("./thread.tsx");
+await import("./thread/thread.tsx");
 
 const identity: Identity = {
   userId: "user-1",

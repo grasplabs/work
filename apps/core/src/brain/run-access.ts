@@ -10,7 +10,7 @@ import {
   appVersions,
   appWorkflowBindings,
   apps,
-  sdkReleaseManifests,
+  releaseManifests,
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
@@ -85,7 +85,7 @@ type RunReaderEnv = Pick<Env, "DB" | "SIGN_IN" | "CONNECT">;
 const sealedBinding = (version: SQLiteColumn): SQL => sql`(
   SELECT binding.value
   FROM ${appVersions} AS definition
-  JOIN ${sdkReleaseManifests} AS seal
+  JOIN ${releaseManifests} AS seal
     ON seal.app_id = definition.app_id AND seal.version = definition.version
   JOIN json_each(definition.definition, '$.bindings.workflows') AS binding
     ON binding.key = ${appWorkflowBindings.alias}

@@ -13,7 +13,7 @@ import {
   watchersOf,
 } from "../rpc/socket-watchers.ts";
 
-// The live queries a business store's object tells of its writes
+// The live queries a data store's object tells of its writes
 // (data-store.ts): each one core is keeping fresh for a page
 // (apps/pages/query-subscriptions.ts) is a socket core's Worker opened to the
 // store (rpc/upstream.ts), which hibernates with it (rpc/socket-watchers.ts),
