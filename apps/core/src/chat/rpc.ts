@@ -67,6 +67,7 @@ import {
   confirmPendingAction,
   declinePendingAction,
 } from "../connections/held-actions/pending-actions.ts";
+import { offeredConnections } from "../connections/offered.ts";
 import { personOf } from "../connections/person.ts";
 import {
   chatModelSettings,
@@ -91,7 +92,6 @@ import {
   createWorkflowResource,
   requireWorkflowRole,
 } from "../workflows/resources.ts";
-import { connectionsOf } from "./assistant/plan-needs.ts";
 import type { MadePart } from "./binding.ts";
 import { decideInChat } from "./connections.ts";
 import { deleteChatFile, putChatFile } from "./file-store.ts";
@@ -1055,14 +1055,15 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   }
 
   /**
-   * Refuses a plan while an app it `needs` has no connection the person can
-   * use: active, and shared or their own, as connect lists them.
+   * Refuses a plan while an app it `needs` has none of the person's
+   * `offeredConnections`: active, shared or their own, and of an app no
+   * admin hid.
    */
   async #requireNeeds(
     person: Identity,
     needs: readonly ChatPlanNeed[]
   ): Promise<void> {
-    const usable = await connectionsOf(
+    const usable = await offeredConnections(
       this.#env,
       await personOf(this.#env, person)
     );

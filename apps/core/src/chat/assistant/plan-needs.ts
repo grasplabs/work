@@ -1,18 +1,17 @@
-import {
-  isAppNamed,
-  isAppNamedIn,
-  plainName,
-} from "@grasp-os/shared/app-names";
+import { isAppNamedIn, plainName } from "@grasp-os/shared/app-names";
 import type { NamedApp } from "@grasp-os/shared/app-names";
 import type { ChatPlan, ChatPlanNeed } from "@grasp-os/shared/chat-plans";
 import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
-import type { ConnectionSummary } from "@grasp-os/shared/connections";
 import type { CatalogEntry } from "@grasp-os/shared/connector-catalog";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 
-import { entryKey } from "../../connections/hidden-connectors.ts";
-import { catalogEntries, offeredAmong } from "../../connections/offered.ts";
+import { sharedFor } from "../../connections/audiences.ts";
+import {
+  entryKey,
+  hiddenEntries,
+} from "../../connections/hidden-connectors.ts";
 import { memberOf } from "../../connections/person.ts";
+import { readsWithoutGrant } from "../../permissions/ungranted-reads.ts";
 
 // Which apps a plan's parts need connected (`proposePlan`). The agent names
 // each as the person knows it ("Outlook"); which app that is, and whether
@@ -27,57 +26,71 @@ const closestShown = 3;
 /** An app a plan may name. */
 interface NameableApp extends NamedApp, Pick<CatalogEntry, "source" | "id"> {}
 
-/** The connections `person` can use: the shared ones and their own. */
-export const connectionsOf = async (
-  env: Env,
-  person: ConnectionPerson
-): Promise<ConnectionSummary[]> => {
-  const listed = await env.CONNECT.listConnections(person);
-  return listed.filter(
-    ({ scope, ownerUserId }) =>
-      scope === "shared" || ownerUserId === person.userId
-  );
-};
-
-/** The app among `apps` that `name` is: by its ID or its own name, else by a product it reaches. */
-const appNamed = (
-  apps: readonly NameableApp[],
-  name: string
-): NameableApp | undefined =>
-  apps.find(
-    (app) =>
-      plainName(app.id) === plainName(name) ||
-      isAppNamed({ name: app.name }, name)
-  ) ?? apps.find((app) => isAppNamed(app, name));
-
-/** What the person knows `app` by where the agent wrote `name`: the product it names, else the app. */
-const knownBy = ({ name: own, products = [] }: NameableApp, name: string) =>
-  products.find((product) => isAppNamed({ name: product }, name)) ?? own;
+/** An app a plan names, and what the person knows it by: the product named, else its own name. */
+interface NamedNeed {
+  app: NameableApp;
+  knownAs: string;
+}
 
 /**
- * The apps a plan may name for `person`, those that do its work first: the
- * ones they have connected, then those whose connection needs signing in to
- * again, then all the catalog offers. One an admin hid is none of them, as
+ * The app `name` is, in the first of `tiers` that has one: there, the one
+ * whose ID or own name it is, else the one with a product of that name.
+ */
+const appNamed = (
+  tiers: readonly (readonly NameableApp[])[],
+  name: string
+): NamedNeed | undefined => {
+  const wanted = plainName(name);
+  if (wanted === "") {
+    return undefined;
+  }
+  for (const apps of tiers) {
+    const own = apps.find(
+      (app) => plainName(app.id) === wanted || plainName(app.name) === wanted
+    );
+    if (own !== undefined) {
+      return { app: own, knownAs: own.name };
+    }
+    for (const app of apps) {
+      const product = app.products?.find((each) => plainName(each) === wanted);
+      if (product !== undefined) {
+        return { app, knownAs: product };
+      }
+    }
+  }
+  return undefined;
+};
+
+/**
+ * The apps a plan may name for `person`, in tiers, those that do its work
+ * first: the ones they have connected, then those whose connection needs
+ * signing in to again, then all the catalog offers. A connection is theirs
+ * as the chat's agent uses one with no grant (`readsWithoutGrant`): their
+ * own, or a shared one open to them. An app an admin hid is in no tier, as
  * nobody connects or uses it. A connected app the catalog doesn't list, or
- * lists another for now (`supersededBy`), still is one.
+ * lists another for now (`supersededBy`), still is one they have connected.
  */
 const nameableApps = async (
   env: Env,
   person: ConnectionPerson
-): Promise<NameableApp[]> => {
-  const [entries, connections] = await Promise.all([
-    catalogEntries(env),
-    connectionsOf(env, person).then(
-      async (listed) =>
-        await offeredAmong(env, listed, ["active", "needs_reauth"])
-    ),
+): Promise<NameableApp[][]> => {
+  const [catalog, hidden, listed, shared] = await Promise.all([
+    env.CONNECT.catalog(),
+    hiddenEntries(env),
+    env.CONNECT.listConnections(person),
+    sharedFor(env, person.userId),
   ]);
   const entryOf = new Map(
-    entries.map((entry) => [entryKey(entry.source, entry.id), entry])
+    catalog.entries.map((entry) => [entryKey(entry.source, entry.id), entry])
   );
-  const connected = (["active", "needs_reauth"] as const).flatMap((status) =>
-    connections
-      .filter((connection) => connection.status === status)
+  const connected = (["active", "needs_reauth"] as const).map((status) =>
+    listed
+      .filter(
+        (connection) =>
+          connection.status === status &&
+          !hidden.has(entryKey(connection.source, connection.provider)) &&
+          readsWithoutGrant(connection, person.userId, shared)
+      )
       .map(
         ({ source, provider, name }): NameableApp =>
           entryOf.get(entryKey(source, provider)) ?? {
@@ -89,8 +102,9 @@ const nameableApps = async (
   );
   return [
     ...connected,
-    ...entries.filter(
-      ({ hidden, supersededBy }) => !hidden && supersededBy === undefined
+    catalog.entries.filter(
+      ({ source, id, supersededBy }) =>
+        supersededBy === undefined && !hidden.has(entryKey(source, id))
     ),
   ];
 };
@@ -129,22 +143,24 @@ export const planNeedsOf = async (
   if (member === null) {
     throw permissionErrors.create("permission.person_inactive");
   }
-  const apps = await nameableApps(env, member.person);
+  const tiers = await nameableApps(env, member.person);
   const found = new Map<string, ChatPlanNeed>();
   const refused = new Set<string>();
   for (const { kind, needs = [] } of plan.parts) {
     for (const name of needs) {
-      const app = appNamed(apps, name);
-      if (app === undefined) {
-        refused.add(refusalOf(apps, name));
+      const named = appNamed(tiers, name);
+      if (named === undefined) {
+        refused.add(refusalOf(tiers.flat(), name));
         continue;
       }
+      const { app, knownAs } = named;
       const key = entryKey(app.source, app.id);
       const need = found.get(key);
       found.set(key, {
         source: app.source,
         provider: app.id,
-        name: need?.name ?? knownBy(app, name),
+        // Named by two of its products, it goes by its own name.
+        name: need === undefined || need.name === knownAs ? knownAs : app.name,
         parts: [...new Set([...(need?.parts ?? []), kind])],
       });
     }
