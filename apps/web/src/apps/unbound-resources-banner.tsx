@@ -209,10 +209,10 @@ const ConnectionsLink = ({
 /** What an action does, answering what to say once it went through. */
 type Act = (session: Session) => Promise<string>;
 
-/** An action the banner offers itself: one it does, or connecting an integration first. */
+/** An action the banner offers itself: one it does, or connecting a connector first. */
 type FirstAction =
   | { label: string; act: Act }
-  | { label: string; integration: string };
+  | { label: string; connector: string };
 
 /**
  * What gives App `appId` the one resource it misses in one click: for an
@@ -244,7 +244,7 @@ const useFirstAction = (
       return decides && eligible.length === 0
         ? {
             label: t`Connect ${providerLabel}`,
-            integration: parsed.integrationKey,
+            connector: parsed.connectorKey,
           }
         : undefined;
     }
@@ -373,11 +373,11 @@ const AccessActions = ({
           {first.label}
         </Button>
       ) : null}
-      {first !== undefined && "integration" in first ? (
+      {first !== undefined && "connector" in first ? (
         <Button size={size} variant={main} asChild>
           <Link
-            params={{ integration: first.integration }}
-            to="/connectors/$integration"
+            params={{ connector: first.connector }}
+            to="/connectors/$connector"
           >
             {first.label}
           </Link>

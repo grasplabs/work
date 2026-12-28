@@ -32,9 +32,9 @@ import type { RefObject } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import { ConnectDialog } from "../connections/connect-dialog.tsx";
-import { aboutOf } from "../connections/integration-facts.ts";
-import { integrationsOf } from "../connections/integrations.ts";
-import type { Integration } from "../connections/integrations.ts";
+import { aboutOf } from "../connections/connector-facts.ts";
+import { connectorsOf } from "../connections/connectors.ts";
+import type { Connector } from "../connections/connectors.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { keptWord } from "../stored-preference.ts";
 import { arrival } from "./collapsible-section.tsx";
@@ -71,8 +71,8 @@ const suitesOf = (
   entries: OfferedCatalog["entries"],
   connections: readonly ListedConnection[],
   identity: Identity
-): Integration[] => {
-  const suites = integrationsOf(entries, connections).filter(
+): Connector[] => {
+  const suites = connectorsOf(entries, connections).filter(
     ({ suite, offered }) => suite === true && offered
   );
   return suites.some(({ connections: theirs }) =>
@@ -84,17 +84,17 @@ const suitesOf = (
 
 /** A suite's row: its mark, its name, what it is for, and Connect. */
 const SuiteRow = ({
-  integration,
+  connector,
   onConnect,
 }: {
-  integration: Integration;
+  connector: Connector;
   /** With the button pressed, which focus goes back to. */
   onConnect: (button: HTMLElement) => void;
 }) => {
   const { t } = useLingui();
-  const { id, name, logo } = integration;
+  const { id, name, logo } = connector;
   const app = name;
-  const about = aboutOf(integration)?.trim() ?? "";
+  const about = aboutOf(connector)?.trim() ?? "";
   return (
     <Item size="xs">
       <ItemMedia align="center">
@@ -165,7 +165,7 @@ const ConnectSuite = ({
   );
   // The suite chosen last and its button, kept while its dialog closes.
   const [chosen, setChosen] = useState<{
-    integration: Integration;
+    connector: Connector;
     button: HTMLElement;
   } | null>(null);
   const [connecting, setConnecting] = useState(false);
@@ -176,7 +176,7 @@ const ConnectSuite = ({
   const left =
     chosen !== null &&
     !connecting &&
-    !suites.some(({ key }) => key === chosen.integration.key);
+    !suites.some(({ key }) => key === chosen.connector.key);
   useEffect(() => {
     if (left && document.activeElement === document.body) {
       column.current?.focus({ preventScroll: true });
@@ -197,12 +197,12 @@ const ConnectSuite = ({
             </CardHeader>
             <CardContent flush>
               <ItemGroup aria-label={title} separated>
-                {suites.map((integration) => (
+                {suites.map((connector) => (
                   <SuiteRow
-                    key={integration.key}
-                    integration={integration}
+                    key={connector.key}
+                    connector={connector}
                     onConnect={(button) => {
-                      setChosen({ integration, button });
+                      setChosen({ connector, button });
                       setConnecting(true);
                     }}
                   />
@@ -226,7 +226,7 @@ const ConnectSuite = ({
         <ConnectDialog
           open={connecting}
           identity={identity}
-          integration={chosen.integration}
+          connector={chosen.connector}
           finalFocus={() =>
             chosen.button.isConnected ? chosen.button : column.current
           }

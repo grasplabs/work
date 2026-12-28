@@ -5,7 +5,7 @@ import { chatLink } from "../chat/chat-link.ts";
 
 // A link to what an item on Home is about, as the prototype's
 // (`components/target-link.tsx`): here a workflow, an App (or a
-// section of its settings), an integration's account, a chat, the
+// section of its settings), a connector's account, a chat, the
 // brain, the skills, or a decision's own page.
 
 /** Where an item can be opened: the page of what it is about. */
@@ -16,7 +16,7 @@ export type Target =
    * item is about is decided.
    */
   | { kind: "app"; app: string; place?: "connections" }
-  | { kind: "integration"; integration: string }
+  | { kind: "connector"; connector: string }
   | { kind: "chat"; chat: string }
   | { kind: "teammate"; teammate: string }
   | { kind: "brain" }
@@ -55,12 +55,12 @@ export const TargetLink = ({
       />
     );
   }
-  if (destination.kind === "integration") {
+  if (destination.kind === "connector") {
     return (
       <Link
-        params={{ integration: destination.integration }}
+        params={{ connector: destination.connector }}
         search={{ tab: "settings" }}
-        to="/connectors/$integration"
+        to="/connectors/$connector"
         {...props}
       />
     );

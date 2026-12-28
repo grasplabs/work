@@ -360,7 +360,7 @@ const connectionItems = async (
               waitsOn: forMe,
               verdicts: [],
               connection,
-              integration: {
+              connector: {
                 source: connection.source,
                 id: connection.provider,
                 // The catalog alone has its name: its ID stands in.

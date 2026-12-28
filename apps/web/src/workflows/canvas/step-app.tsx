@@ -27,7 +27,7 @@ import type { Look } from "../../teammates/look.ts";
 // The app a step acts in, as its card and its panel show it: core says
 // which (`DiagramTask.app`, a connection's catalog entry or an App's
 // title, as far as the reader may know it); its name and logo are the
-// catalog's, as Integrations shows them. A Soul shows by its own name and
+// catalog's, as Connectors shows them. A Soul shows by its own name and
 // face. Without a logo the step's kind
 // shows, as it does while the image loads or
 // when it doesn't. Nothing is ever fetched from outside.

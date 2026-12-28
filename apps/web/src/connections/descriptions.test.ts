@@ -68,7 +68,7 @@ describe(descriptionOf, () => {
 });
 
 // A connector of the release may have no tagline: lists word it by its
-// category and its page by a general sentence (integration-facts.ts).
+// category and its page by a general sentence (connector-facts.ts).
 const worded = Object.entries(ownDescriptions).flatMap(([source, byId]) =>
   Object.keys(byId ?? {}).map((id) => ({ source, id }))
 );

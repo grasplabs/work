@@ -2,10 +2,7 @@ import type { ChatSummary } from "@grasp-os/shared/chat";
 import { urlConnectorIdSchema } from "@grasp-os/shared/connectors";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import {
-  connectionNames,
-  integrationsOf,
-} from "../connections/integrations.ts";
+import { connectionNames, connectorsOf } from "../connections/connectors.ts";
 import type { CoreConnection } from "../core/core-connection.ts";
 import { withTimeout } from "../core/core.ts";
 import type { Session } from "../core/core.ts";
@@ -77,24 +74,24 @@ const readSourceNames = async (session: Session): Promise<ChatNames> => {
         sourceNames.set(id, { name, provider, logo: logo ?? null });
       }
     }
-    for (const integration of integrationsOf(entries, listed)) {
+    for (const connector of connectorsOf(entries, listed)) {
       if (
-        !integration.offered ||
-        urlConnectorIdSchema.safeParse(integration.name).success
+        !connector.offered ||
+        urlConnectorIdSchema.safeParse(connector.name).success
       ) {
         continue;
       }
       if (
-        integration.connections.some(
+        connector.connections.some(
           ({ status, scope, inAudience }) =>
             status === "active" && (scope === "personal" || inAudience === true)
         )
       ) {
         chatApps.push({
-          name: integration.name,
-          provider: integration.id,
-          key: integration.key,
-          logo: integration.logo,
+          name: connector.name,
+          provider: connector.id,
+          key: connector.key,
+          logo: connector.logo,
         });
       }
     }

@@ -19,8 +19,8 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { ConnectDialog } from "../connections/connect-dialog.tsx";
-import { integrationsOf, stateOf } from "../connections/integrations.ts";
-import type { Integration } from "../connections/integrations.ts";
+import { connectorsOf, stateOf } from "../connections/connectors.ts";
+import type { Connector } from "../connections/connectors.ts";
 import { logoGround } from "../connections/logo-ground.ts";
 import type { CoreConnection } from "../core/core-connection.ts";
 import { loadFromCore, notLoadedText } from "../core/load-from-core.tsx";
@@ -41,9 +41,9 @@ import { SupportLink } from "./support-link.tsx";
 
 // Where the documents live: the places, those of the company's sign-in
 // and those the kickoff named first, each a tile pressed to note it; where
-// Grasp connects it through Integrations, its sign-in follows in the
+// Grasp connects it through Connectors, its sign-in follows in the
 // connect dialog. "Something else" opens a search over every app Grasp
-// connects through Integrations; one picked there is noted by name and,
+// connects through Connectors; one picked there is noted by name and,
 // where it can be, connected; a name the catalog lacks is asked for. Each
 // choice goes to core, which counts it in how much Grasp knows. The places
 // stand as tiles, three in a row, each with its own logo, whole, in its
@@ -68,7 +68,7 @@ export const Logo = ({ src }: { src: string }) => (
 );
 
 /**
- * An app's logo as it is served (`Integration.logo`), on the middle of
+ * An app's logo as it is served (`Connector.logo`), on the middle of
  * its tile: one it has none for, or that doesn't load, makes way for the
  * file icon.
  */
@@ -112,12 +112,12 @@ export const useSaveChoices = () => {
   return { save, busy, failure };
 };
 
-/** Reads the integrations Grasp offers here into `shown`, or why it can't into `failed`, unless `signal` stops it first. */
-const readIntegrations = async (
+/** Reads the connectors Grasp offers here into `shown`, or why it can't into `failed`, unless `signal` stops it first. */
+const readConnectors = async (
   core: CoreConnection,
   i18n: I18n,
   signal: AbortSignal,
-  shown: (integrations: Integration[]) => void,
+  shown: (connectors: Connector[]) => void,
   failed: (failure?: string) => void
 ): Promise<void> => {
   const loaded = await loadFromCore(
@@ -134,7 +134,7 @@ const readIntegrations = async (
   }
   if (loaded.state === "ready") {
     const [catalog, connections] = loaded.data;
-    shown(integrationsOf(catalog.entries, connections));
+    shown(connectorsOf(catalog.entries, connections));
     failed();
   } else {
     failed(notLoadedText(loaded, i18n));
@@ -142,17 +142,17 @@ const readIntegrations = async (
 };
 
 /**
- * The integrations Grasp offers here, with what is connected, as connect lists them: null until
+ * The connectors Grasp offers here, with what is connected, as connect lists them: null until
  * connect has answered, and while it can't (then `failure` says why, and `retry` reads them again).
  */
-export const useIntegrations = (): {
-  integrations: Integration[] | null;
+export const useConnectors = (): {
+  connectors: Connector[] | null;
   failure: string | undefined;
   retry: () => Promise<void>;
 } => {
   const core = useCore();
   const { i18n } = useLingui();
-  const [integrations, setIntegrations] = useState<Integration[] | null>(null);
+  const [connectors, setConnectors] = useState<Connector[] | null>(null);
   const [failure, setFailure] = useState<string>();
   // The read under way: a newer one, or the page leaving, stops it.
   const reading = useRef<AbortController | null>(null);
@@ -162,23 +162,17 @@ export const useIntegrations = (): {
     reading.current = left;
     // Said again should it fail again: the same words put anew, not kept closed as the press put them.
     setFailure(undefined);
-    await readIntegrations(
-      core,
-      i18n,
-      left.signal,
-      setIntegrations,
-      setFailure
-    );
+    await readConnectors(core, i18n, left.signal, setConnectors, setFailure);
   };
   useEffect(() => {
     const left = new AbortController();
     reading.current = left;
-    void readIntegrations(core, i18n, left.signal, setIntegrations, setFailure);
+    void readConnectors(core, i18n, left.signal, setConnectors, setFailure);
     return () => {
       reading.current?.abort();
     };
   }, [core, i18n]);
-  return { integrations, failure, retry: read };
+  return { connectors, failure, retry: read };
 };
 
 /** Where the setup goes back to once a connection's sign-in is done. */
@@ -219,10 +213,10 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
   // An app's sign-in that came back without connecting: said over the step, with the way on.
   const returned = useConnectionReturn();
   const [returnClosed, setReturnClosed] = useState(false);
-  const { integrations, failure: notRead, retry } = useIntegrations();
+  const { connectors, failure: notRead, retry } = useConnectors();
   // The app whose sign-in is open, and what is kept of the choice once that sign-in starts.
   const [connecting, setConnecting] = useState<{
-    integration: Integration;
+    connector: Connector;
     onLeaving: () => Promise<void>;
   } | null>(null);
   const [searching, setSearching] = useState(false);
@@ -230,36 +224,36 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
   const noted = choices.sources;
   const listed = sourcesFor(signIn, data.view.context, noted);
   const wanted = choices.sourcesWanted;
-  const integrationOf = (source: DocumentSource) =>
-    integrations?.find(
+  const connectorOf = (source: DocumentSource) =>
+    connectors?.find(
       ({ source: kind, id }) =>
-        kind === source.integration.source && id === source.integration.id
+        kind === source.connector.source && id === source.connector.id
     );
   const isConnected = (source: DocumentSource): boolean => {
-    const integration = integrationOf(source);
-    if (integration === undefined) {
+    const connector = connectorOf(source);
+    if (connector === undefined) {
       return false;
     }
-    const state = stateOf(integration);
+    const state = stateOf(connector);
     return state === "shared" || state === "personal";
   };
   // A suite's places connect only through the company's own sign-in.
-  const connectable = (source: DocumentSource): Integration | undefined => {
-    const integration = integrationOf(source);
+  const connectable = (source: DocumentSource): Connector | undefined => {
+    const connector = connectorOf(source);
     if (
-      integration === undefined ||
+      connector === undefined ||
       isConnected(source) ||
       (source.suite !== null && !signIn.includes(source.suite)) ||
-      !canConnect(integration, identity)
+      !canConnect(connector, identity)
     ) {
       return undefined;
     }
-    return integration;
+    return connector;
   };
   const answer = useAnswer([connectAnswer]);
   // Nothing is pressed before connect has said what connects here.
   const press = async (source: DocumentSource) => {
-    if (busy || integrations === null) {
+    if (busy || connectors === null) {
       return;
     }
     const toConnect = connectable(source);
@@ -268,7 +262,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
     if (toConnect !== undefined) {
       answer(connectAnswer);
       setConnecting({
-        integration: toConnect,
+        connector: toConnect,
         onLeaving: async () => {
           if (!noted.includes(source.id)) {
             await save({ ...choices, sources: [...noted, source.id] });
@@ -322,28 +316,27 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
       !namedPlaces.some(({ name }) => name.toLowerCase() === each.toLowerCase())
   );
   // An app asked for by name that the catalog holds: its logo, and its sign-in where it connects.
-  const integrationNamed = (name: string): Integration | undefined =>
-    integrations?.find(
+  const connectorNamed = (name: string): Connector | undefined =>
+    connectors?.find(
       (each) => each.name.toLocaleLowerCase() === name.toLocaleLowerCase()
     );
-  const connectableNamed = (name: string): Integration | undefined => {
-    const integration = integrationNamed(name);
-    return integration === undefined ||
-      stateOf(integration) === "shared" ||
-      stateOf(integration) === "personal" ||
-      !canConnect(integration, identity)
+  const connectableNamed = (name: string): Connector | undefined => {
+    const connector = connectorNamed(name);
+    return connector === undefined ||
+      stateOf(connector) === "shared" ||
+      stateOf(connector) === "personal" ||
+      !canConnect(connector, identity)
       ? undefined
-      : integration;
+      : connector;
   };
   // Pointed somewhere they shared from, pointed somewhere, or nowhere yet: said as the next step arrives.
   const sharedSomewhere =
     listed.some((source) => noted.includes(source.id) && isConnected(source)) ||
     wanted.some((name) => {
-      const integration = integrationNamed(name);
+      const connector = connectorNamed(name);
       return (
-        integration !== undefined &&
-        (stateOf(integration) === "shared" ||
-          stateOf(integration) === "personal")
+        connector !== undefined &&
+        (stateOf(connector) === "shared" || stateOf(connector) === "personal")
       );
     });
   let left: MessageDescriptor | null = sourcesLeft.none;
@@ -358,7 +351,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
   // sign-in may never have finished (the window closed, the way back taken), and it is pressed
   // again to try again. Nothing glows before connect said what it has.
   const stateOfRow = (source: DocumentSource): string | null => {
-    if (!noted.includes(source.id) || integrations === null) {
+    if (!noted.includes(source.id) || connectors === null) {
       return null;
     }
     if (isConnected(source)) {
@@ -443,18 +436,18 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
             );
           })}
           {typed.map((name) => {
-            const integration = integrationNamed(name);
+            const connector = connectorNamed(name);
             const toConnect = connectableNamed(name);
             // Connected already: nothing to press, as a place offered as a tile once it is.
             const connected =
-              integration !== undefined &&
-              (stateOf(integration) === "shared" ||
-                stateOf(integration) === "personal");
+              connector !== undefined &&
+              (stateOf(connector) === "shared" ||
+                stateOf(connector) === "personal");
             // Asked for, it glows as asked for; one that connects here, only once it is connected.
             let state: string | null = null;
             if (connected) {
               state = t({ context: "setup", message: "connected" });
-            } else if (integrations !== null && toConnect === undefined) {
+            } else if (connectors !== null && toConnect === undefined) {
               state = t`requested`;
             }
             return (
@@ -469,14 +462,14 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
                   ? {}
                   : {
                       onClick: () => {
-                        if (integrations !== null) {
+                        if (connectors !== null) {
                           void toggleAsked(name);
                         }
                       },
                     })}
                 variant="outline"
               >
-                <ServedLogo src={integration?.logo ?? null} />
+                <ServedLogo src={connector?.logo ?? null} />
                 <ItemContent>
                   <ItemTitle>{name}</ItemTitle>
                 </ItemContent>
@@ -487,7 +480,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
             size="sm"
             onClick={() => {
               // Nothing to search before connect has said what it offers.
-              if (integrations !== null) {
+              if (connectors !== null) {
                 setSearching(true);
               }
             }}
@@ -507,28 +500,28 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
         </TopError>
       </div>
       <ConnectorSearch
-        integrations={integrations ?? []}
+        connectors={connectors ?? []}
         onAsk={async (name) => {
           await ask(name);
         }}
         onOpenChange={setSearching}
-        onPick={async (integration) => {
+        onPick={async (connector) => {
           const toConnect =
-            stateOf(integration) !== "shared" &&
-            stateOf(integration) !== "personal" &&
-            canConnect(integration, identity);
+            stateOf(connector) !== "shared" &&
+            stateOf(connector) !== "personal" &&
+            canConnect(connector, identity);
           // One that connects is asked for only once its sign-in starts: closed unfinished, nothing
           // is left of it.
           if (toConnect) {
             answer(connectAnswer);
             setConnecting({
-              integration,
+              connector,
               onLeaving: async () => {
-                await ask(integration.name);
+                await ask(connector.name);
               },
             });
           } else {
-            await ask(integration.name);
+            await ask(connector.name);
           }
         }}
         open={searching}
@@ -536,7 +529,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
       />
       <TopError
         // Nothing to search before connect has said what it offers.
-        {...(integrations === null
+        {...(connectors === null
           ? {}
           : {
               action: {
@@ -556,7 +549,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
       {connecting === null ? null : (
         <ConnectDialog
           identity={identity}
-          integration={connecting.integration}
+          connector={connecting.connector}
           onLeaving={async () => {
             await connecting.onLeaving();
           }}

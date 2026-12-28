@@ -525,7 +525,7 @@ export interface ThinkingGround {
 
 /**
  * The brain's tools as `brain.read` gives them, and the brain's teams by
- * name (`brain.tools`): what Integrations' Recommended reads, without the
+ * name (`brain.tools`): what Connectors' Recommended reads, without the
  * rest of the workspace or its connections.
  */
 export interface BrainTools {

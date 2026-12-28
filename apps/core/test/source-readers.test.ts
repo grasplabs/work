@@ -125,7 +125,7 @@ const backFromProvider = async (
 };
 
 /**
- * `who` connects their own Google account, as the Integrations page and
+ * `who` connects their own Google account, as the Connectors page and
  * Google's consent do: Google's verified address for it is theirs. The
  * reader its file lists name it by, and its connection's ID.
  */
@@ -176,7 +176,7 @@ const disconnect = async (
   await core.authenticate().connections.disconnect(connectionId);
 };
 
-/** `who` connects their own Microsoft account, as the Integrations page and Entra's consent do. */
+/** `who` connects their own Microsoft account, as the Connectors page and Entra's consent do. */
 const connectedMicrosoft = async (
   who: { session: string; oid: string },
   coreEnv: Env = env

@@ -23,8 +23,8 @@ import {
   useConnectorForm,
 } from "../../connections/connector-form.tsx";
 import type { TypedConnector } from "../../connections/connector-form.tsx";
+import { connectorKey } from "../../connections/connectors.ts";
 import { descriptionOf } from "../../connections/descriptions.ts";
-import { integrationKey } from "../../connections/integrations.ts";
 import { ProviderMark } from "../../connections/provider-mark.tsx";
 import {
   CardDisc,
@@ -136,8 +136,8 @@ const ConnectionLink = ({
       <Button asChild size="sm" style={styles.action} variant="outline">
         <Link
           aria-label={actionLabel}
-          params={{ integration: integrationKey(source, id) }}
-          to="/connectors/$integration"
+          params={{ connector: connectorKey(source, id) }}
+          to="/connectors/$connector"
         >
           {action}
           <Icon icon={ChevronRightIcon} />
@@ -241,8 +241,8 @@ const AddMcpCard = ({ proposal }: { proposal: AddMcpProposal }) => {
             id={formId}
             onOpenExisting={(id) => {
               void navigate({
-                to: "/connectors/$integration",
-                params: { integration: integrationKey("connector", id) },
+                to: "/connectors/$connector",
+                params: { connector: connectorKey("connector", id) },
               });
             }}
           />

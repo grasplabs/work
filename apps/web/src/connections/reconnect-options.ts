@@ -2,7 +2,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 
 import { canReconnect } from "./connect-dialog.tsx";
 import { mayDisconnect } from "./connection-list.tsx";
-import type { Integration } from "./integrations.ts";
+import type { Connector } from "./connectors.ts";
 
 /**
  * What this person can do about an app whose connection ran out, as core
@@ -16,16 +16,16 @@ import type { Integration } from "./integrations.ts";
 type Fix = "sign-in" | "disconnect" | "none";
 
 export const fixOf = (
-  integration: Integration,
+  connector: Connector,
   identity: Pick<Identity, "role">
 ): Fix => {
-  const lapsed = integration.connections.find(
+  const lapsed = connector.connections.find(
     ({ status }) => status === "needs_reauth"
   );
   if (lapsed === undefined) {
     return "none";
   }
-  if (canReconnect(lapsed, integration, identity)) {
+  if (canReconnect(lapsed, connector, identity)) {
     return "sign-in";
   }
   return mayDisconnect(lapsed, identity) ? "disconnect" : "none";

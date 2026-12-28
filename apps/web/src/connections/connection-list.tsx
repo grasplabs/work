@@ -40,19 +40,19 @@ import { RowAlert } from "../settings/section.tsx";
 import { canReconnect, ConnectDialog } from "./connect-dialog.tsx";
 import { AudienceChoice } from "./connection-audience.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
-import { connectionLabel } from "./integrations.ts";
-import type { Integration } from "./integrations.ts";
+import { connectionLabel } from "./connectors.ts";
+import type { Connector } from "./connectors.ts";
 import { SectionCard } from "./section-card.tsx";
 import type { PageChoices } from "./tool-choice-reads.ts";
 import { useChange } from "./use-change.ts";
 
 // What an app's page says of each connection beyond its row (its app page,
-// app/page.tsx, lists the accounts): signing in again and disconnecting from the
-// row, and under the page's sections what each connection holds besides:
-// why one whose access ran out can't be signed in to again, who may use a
-// shared one (its audience), and which Apps and agents hold a permission for it.
-// Connect and core check every reconnect, disconnect and revoke; the page
-// leaves out only what the role can't do.
+// connections/connector-page/layout.tsx, lists the accounts): signing in again
+// and disconnecting from the row, and under the page's sections what each
+// connection holds besides: why one whose access ran out can't be signed in to
+// again, who may use a shared one (its audience), and which Apps and agents
+// hold a permission for it. Connect and core check every reconnect, disconnect
+// and revoke; the page leaves out only what the role can't do.
 
 const styles = stylex.create({
   // A group's name in the card's flush rows, on their inset.
@@ -210,12 +210,12 @@ const ranOutText = (
 /** Signing in again to a connection whose access ran out, in the connect dialog. */
 const SignInAgain = ({
   connection,
-  integration,
+  connector,
   identity,
   label,
 }: {
   connection: ListedConnection;
-  integration: Integration;
+  connector: Connector;
   identity: Identity;
   label: string;
 }) => {
@@ -236,7 +236,7 @@ const SignInAgain = ({
       <ConnectDialog
         again={connection}
         identity={identity}
-        integration={integration}
+        connector={connector}
         onOpenChange={setOpen}
         open={open}
       />
@@ -307,7 +307,7 @@ interface DisconnectProps {
   connection: ListedConnection;
   label: string;
   /**
-   * The integration's last connection, where the catalog doesn't list it:
+   * The connector's last connection, where the catalog doesn't list it:
    * its page goes with it, so the list shows next.
    */
   last: boolean;
@@ -421,12 +421,12 @@ export const takesPlaceOf = (
  */
 export const stoppedBesideWorking = (
   connection: ListedConnection,
-  integration: Integration,
+  connector: Connector,
   identity: Pick<Identity, "role">
 ): boolean =>
   mayDisconnect(connection, identity) &&
-  !canReconnect(connection, integration, identity) &&
-  integration.connections.some((other) => takesPlaceOf(other, connection));
+  !canReconnect(connection, connector, identity) &&
+  connector.connections.some((other) => takesPlaceOf(other, connection));
 
 /**
  * A stopped connection's line on its row, beside one that works: that it
@@ -435,10 +435,10 @@ export const stoppedBesideWorking = (
  */
 export const StoppedNotice = ({
   connection,
-  integration,
+  connector,
 }: {
   connection: ListedConnection;
-  integration: Integration;
+  connector: Connector;
 }) => {
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
@@ -456,8 +456,8 @@ export const StoppedNotice = ({
       </Button>
       <DisconnectDialog
         connection={connection}
-        label={connectionLabel(connection, integration)}
-        last={!integration.listed && integration.connections.length === 1}
+        label={connectionLabel(connection, connector)}
+        last={!connector.listed && connector.connections.length === 1}
         onOpenChange={setOpen}
         open={open}
       />
@@ -472,22 +472,22 @@ export const StoppedNotice = ({
  */
 export const AccountActions = ({
   connection,
-  integration,
+  connector,
   identity,
 }: {
   connection: ListedConnection;
-  integration: Integration;
+  connector: Connector;
   identity: Identity;
 }) => {
-  const label = connectionLabel(connection, integration);
+  const label = connectionLabel(connection, connector);
   return (
     <>
       {connection.status === "needs_reauth" &&
-      canReconnect(connection, integration, identity) ? (
+      canReconnect(connection, connector, identity) ? (
         <SignInAgain
           connection={connection}
           identity={identity}
-          integration={integration}
+          connector={connector}
           label={label}
         />
       ) : null}
@@ -495,7 +495,7 @@ export const AccountActions = ({
         <Disconnect
           connection={connection}
           label={label}
-          last={!integration.listed && integration.connections.length === 1}
+          last={!connector.listed && connector.connections.length === 1}
         />
       ) : null}
     </>
@@ -511,13 +511,13 @@ export const AccountActions = ({
  * by its account where there are several; nothing for the rest.
  */
 export const ConnectionsAccess = ({
-  integration,
+  connector,
   held,
   identity,
   audiences: audiencesRead,
   pageChoices,
 }: {
-  integration: Integration;
+  connector: Connector;
   /** Undefined for someone who can't list permissions. */
   held: Loaded<HeldPermissions> | undefined;
   identity: Identity;
@@ -529,12 +529,12 @@ export const ConnectionsAccess = ({
   const { t } = useLingui();
   const { read: audiences, onChanged } = audiencesRead;
   const holders = held?.state === "ready" ? held.data : undefined;
-  const several = integration.connections.length > 1;
-  return integration.connections.map((connection) => {
-    const label = connectionLabel(connection, integration);
+  const several = connector.connections.length > 1;
+  return connector.connections.map((connection) => {
+    const label = connectionLabel(connection, connector);
     const stuck =
       connection.status === "needs_reauth" &&
-      !canReconnect(connection, integration, identity);
+      !canReconnect(connection, connector, identity);
     const chooses = choosesAudience(connection, identity);
     const holding =
       holders === undefined ? [] : holdingOf(holders, connection.id);
@@ -550,10 +550,10 @@ export const ConnectionsAccess = ({
         {stuck ? (
           <RowAlert variant="warning">
             {ranOutText(
-              signsInAgainHere(connection, integration),
-              integration.offered,
+              signsInAgainHere(connection, connector),
+              connector.offered,
               mayDisconnect(connection, identity) &&
-                canConnect(integration, identity)
+                canConnect(connector, identity)
             )}
           </RowAlert>
         ) : null}

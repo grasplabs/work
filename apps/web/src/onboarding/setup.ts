@@ -31,13 +31,13 @@ export const isStep = (value: unknown): value is SetupStep =>
 export const stepIndex = (step: SetupStep, path: SetupPath = steps): number =>
   path.indexOf(step);
 
-/** A place where a company keeps its documents, and the integration Grasp connects it through. */
+/** A place where a company keeps its documents, and the connector Grasp connects it through. */
 export interface DocumentSource {
   id: DocumentSourceId;
   name: string;
   /** A suite's own places come with its sign-in, by its provider; the others connect on their own. */
   suite: string | null;
-  integration: { source: CatalogSource; id: string };
+  connector: { source: CatalogSource; id: string };
 }
 
 /** Where a company keeps its documents, as the onboarding names them. */
@@ -46,25 +46,25 @@ export const documentSources: readonly DocumentSource[] = [
     id: "sharepoint",
     name: "SharePoint",
     suite: "microsoft",
-    integration: { source: "native", id: "microsoft" },
+    connector: { source: "native", id: "microsoft" },
   },
   {
     id: "onedrive",
     name: "OneDrive",
     suite: "microsoft",
-    integration: { source: "native", id: "microsoft" },
+    connector: { source: "native", id: "microsoft" },
   },
   {
     id: "teams",
     name: "Microsoft Teams",
     suite: "microsoft",
-    integration: { source: "native", id: "microsoft" },
+    connector: { source: "native", id: "microsoft" },
   },
   {
     id: "drive",
     name: "Google Drive",
     suite: "google",
-    integration: { source: "native", id: "google" },
+    connector: { source: "native", id: "google" },
   },
   {
     id: "confluence",
@@ -72,13 +72,13 @@ export const documentSources: readonly DocumentSource[] = [
     suite: null,
     // A built-in by the name it would take: none of this release, so the
     // catalog lists none and Confluence is noted, never connected here.
-    integration: { source: "connector", id: "confluence" },
+    connector: { source: "connector", id: "confluence" },
   },
   {
     id: "notion",
     name: "Notion",
     suite: null,
-    integration: { source: "connector", id: "notion" },
+    connector: { source: "connector", id: "notion" },
   },
 ];
 

@@ -5,7 +5,7 @@ import type { Session } from "../core/core.ts";
 import { useCoreAction } from "../core/use-core-action.ts";
 
 /**
- * A change on an Integrations page (see changeThenRefresh), then the page
+ * A change on a Connectors page (see changeThenRefresh), then the page
  * read again, without the `connection` and `connectionError` a flow came
  * back with: their notice was about that flow, not about what the page
  * shows now. Other search (the list's filters) stays as it is when the

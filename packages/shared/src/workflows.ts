@@ -782,7 +782,7 @@ export interface RunActivity {
   runs: { total: number };
 }
 
-/** A workflow that uses a connection, as Integrations names and links it. */
+/** A workflow that uses a connection, as Connectors names and links it. */
 export interface ConnectionWorkflow {
   id: string;
   name: string;

@@ -2,7 +2,7 @@ import type { CatalogGroup } from "@grasp-os/shared/connect-names";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-import type { Integration } from "./integrations.ts";
+import type { Connector } from "./connectors.ts";
 
 // What a person might ask Grasp of a connector, three questions each, as its page's hero offers them
 // (connector-hero.tsx): each stands after the connector's name, which says where it is asked, and a
@@ -153,8 +153,8 @@ const ofKind: Readonly<Record<CatalogGroup, Prompts>> = {
  * The three questions a connector's page offers: its own, by its id, else its kind's.
  */
 export const promptsOf = (
-  integration: Pick<Integration, "id" | "group">
+  connector: Pick<Connector, "id" | "group">
 ): Prompts =>
-  Object.hasOwn(own, integration.id)
-    ? (own[integration.id] ?? ofKind[integration.group])
-    : ofKind[integration.group];
+  Object.hasOwn(own, connector.id)
+    ? (own[connector.id] ?? ofKind[connector.group])
+    : ofKind[connector.group];

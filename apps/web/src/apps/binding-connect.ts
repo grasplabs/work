@@ -24,7 +24,7 @@ import { msg } from "@lingui/core/macro";
 
 import { grantReviewed } from "../activity/pending.tsx";
 import { brands, isBrand, suiteByServer } from "../connections/brands.ts";
-import { integrationKey } from "../connections/integrations.ts";
+import { connectorKey } from "../connections/connectors.ts";
 import { timeoutMs, withTimeout } from "../core/core.ts";
 import type { Session } from "../core/core.ts";
 
@@ -64,8 +64,8 @@ export interface ParsedConnectorContract {
   iconId: string;
   /** Human-friendly fallback display label when no catalog entry or connection names it. */
   label: string;
-  /** Route key for `/connectors/$integration`. */
-  integrationKey: string;
+  /** Route key for `/connectors/$connector`. */
+  connectorKey: string;
 }
 
 /** Display details for a connector contract: label and optional served logo URL. */
@@ -129,7 +129,7 @@ export const parseConnectorContract = (
       family: null,
       iconId: rest,
       label: humanizeSlug(rest),
-      integrationKey: integrationKey("connector", rest),
+      connectorKey: connectorKey("connector", rest),
     };
   }
   const suite = suiteByServer.get(head);
@@ -142,7 +142,7 @@ export const parseConnectorContract = (
     family: rest,
     iconId: provider,
     label,
-    integrationKey: integrationKey("native", provider),
+    connectorKey: connectorKey("native", provider),
   };
 };
 

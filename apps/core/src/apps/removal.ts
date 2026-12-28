@@ -19,7 +19,7 @@ import {
   appAddresses,
   appDefaultStores,
   appFrameCodes,
-  appIntegrations,
+  appConnectors,
   appMembers,
   appWebhookDeliveries,
   appWorkflowBindings,
@@ -78,7 +78,7 @@ import { deletePictures } from "./pictures.ts";
 // - Grants outliving it: in the batch that removes it, the permissions it
 //   held, and other Apps' and agents' permissions on its exports, are
 //   revoked; its resource bindings revoked; its workflow bindings
-//   removed; its members and the integrations added to it by hand gone.
+//   removed; its members and the connectors added to it by hand gone.
 //   Every call path refuses an archived App anyway.
 // - Destroying what it doesn't own: no statement here touches a store, a
 //   store's owner claim, its default store's row, or a workflow resource.
@@ -110,7 +110,7 @@ const removedSql = (app: string): SQL =>
 
 /**
  * The statements that end App `appId`'s grants, bindings, members, addresses and
- * hand-added integrations, each only once the batch's first statement
+ * hand-added connectors, each only once the batch's first statement
  * removed it (`removedSql`), for the remover `revoker` names.
  */
 const endedWith = (
@@ -166,9 +166,7 @@ const endedWith = (
     db.delete(appAddresses).where(and(eq(appAddresses.appId, appId), gone)),
     // Nor do the codes handed out to open or enter them.
     db.delete(appFrameCodes).where(and(eq(appFrameCodes.appId, appId), gone)),
-    db
-      .delete(appIntegrations)
-      .where(and(eq(appIntegrations.appId, appId), gone)),
+    db.delete(appConnectors).where(and(eq(appConnectors.appId, appId), gone)),
     // Nothing more of it leaves for its webhooks.
     db
       .delete(appWebhookDeliveries)

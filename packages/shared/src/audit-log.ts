@@ -384,7 +384,7 @@ const typeRules: readonly {
   // The rest of what an App records, each a change to it: made, saved,
   // its settings, archived, removed or restored; its preview reset; a
   // version built or given its picture; marked a blueprint or not; its
-  // members, integrations and own links; its releases sealed, held,
+  // members, connectors and own links; its releases sealed, held,
   // revoked or deleted; its definition exported; a notification it sent,
   // was refused or gave up, or one it asked for that couldn't be read;
   // whether its data goes to code outside Grasp; its webhooks added or

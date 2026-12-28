@@ -32,7 +32,7 @@ import { useId, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { markMade } from "../../apps/made-tip.ts";
-import { integrationKey } from "../../connections/integrations.ts";
+import { connectorKey } from "../../connections/connectors.ts";
 import { formatList } from "../../format.ts";
 import { FailureLine } from "../failure-line.tsx";
 import { AnswerLinks } from "../thread/answer-words.tsx";
@@ -45,7 +45,7 @@ import { MakeCard } from "./make-card.tsx";
 // words, each part by what it is to the person, never by Grasp's own words
 // for it: a page the team opens (an App), and what runs on its own (a
 // workflow), then who gets it. A part that needs a connection the person
-// doesn't have yet says so, with the way to connect it (the integration's
+// doesn't have yet says so, with the way to connect it (the connector's
 // own page), so the plan never promises what can't be built. What it lists
 // is the model's plain text, shown as text. Build it and Change plan
 // are the thread's (`actions`), only while the plan waits for the person.
@@ -104,8 +104,8 @@ const Need = ({ need }: { need: ChatPlanNeed }) => {
       </Text>
       <Button asChild size="sm" variant="outline">
         <Link
-          params={{ integration: integrationKey(need.source, need.provider) }}
-          to="/connectors/$integration"
+          params={{ connector: connectorKey(need.source, need.provider) }}
+          to="/connectors/$connector"
         >
           <Trans>Connect</Trans>
         </Link>

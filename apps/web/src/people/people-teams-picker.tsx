@@ -30,7 +30,7 @@ import { usePeopleApart } from "./people-apart.ts";
 // out those picked already. Who may be picked is core's to decide; the
 // list is whoever the page offers. A workflow's start names the same
 // subjects (`subjectKey`) through its own Combobox (start-run.tsx). Drawn
-// as an App's "Add a connector" (apps/app-integrations.tsx), its faces as
+// as an App's "Add a connector" (apps/app-connectors.tsx), its faces as
 // Share access's (drafts/share-access.tsx).
 
 /** Who can be added: the organization's people and teams. */

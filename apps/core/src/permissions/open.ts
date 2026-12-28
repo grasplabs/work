@@ -85,7 +85,7 @@ const ownersOf = async (
  * a request `requestedBy` asked for (`ConnectionLabel`): by its provider
  * and its account as connect has them, the account null where it has
  * none, where connect lists it to them (`listConnections`: the shared
- * ones and their own), so the page names it by its integration and its
+ * ones and their own), so the page names it by its connector and its
  * account.
  * Another person's own is never named by its account, which is usually
  * that person's address and which no page shows `by`, admins included;

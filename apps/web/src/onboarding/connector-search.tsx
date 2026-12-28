@@ -10,12 +10,12 @@ import { PlusIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
-import { AppLogo } from "../connections/app-logo.tsx";
-import { find } from "../connections/integrations.ts";
-import type { Integration } from "../connections/integrations.ts";
+import { ConnectorLogo } from "../connections/connector-logo.tsx";
+import { find } from "../connections/connectors.ts";
+import type { Connector } from "../connections/connectors.ts";
 
 // "Something else" on the documents step, and "Another platform" on the HR
-// step: a search over the apps Grasp connects through Integrations, over
+// step: a search over the apps Grasp connects through Connectors, over
 // the page, instead of a field that opened in its tile and pushed the grid
 // about. A name the
 // catalog doesn't hold is still asked for, as the last row, as typed.
@@ -24,8 +24,8 @@ import type { Integration } from "../connections/integrations.ts";
  * One row an app: the catalog can hold one twice (a built-in and one made from a URL), and the
  * search shows it once, as the one with a logo where only one has, in the first one's place.
  */
-const oncePerName = (all: readonly Integration[]): Integration[] => {
-  const kept = new Map<string, Integration>();
+const oncePerName = (all: readonly Connector[]): Connector[] => {
+  const kept = new Map<string, Connector>();
   for (const each of all) {
     const name = each.name.toLocaleLowerCase();
     const first = kept.get(name);
@@ -42,7 +42,7 @@ const askValue = "ask";
 export const ConnectorSearch = ({
   open,
   onOpenChange,
-  integrations,
+  connectors,
   onPick,
   onAsk,
   placeholder,
@@ -51,32 +51,30 @@ export const ConnectorSearch = ({
   placeholder: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  integrations: readonly Integration[];
+  connectors: readonly Connector[];
   /** One of the catalog's apps was chosen. */
-  onPick: (integration: Integration) => Promise<void>;
+  onPick: (connector: Connector) => Promise<void>;
   /** A name the catalog doesn't hold, asked for as typed. */
   onAsk: (name: string) => Promise<void>;
 }) => {
   const { t } = useLingui();
   const [typed, setTyped] = useState("");
-  const offered = oncePerName(
-    find(integrations.filter((each) => each.offered))
-  );
+  const offered = oncePerName(find(connectors.filter((each) => each.offered)));
   const byKey = new Map(offered.map((each) => [each.key, each]));
   const name = typed.trim();
   // One the catalog holds, by its name or a product it reaches, is not asked for.
   const held = offered.some((each) => isAppNamed(each, name));
-  const items: CommandItemData[] = offered.map((integration) => ({
-    value: integration.key,
-    label: integration.name,
+  const items: CommandItemData[] = offered.map((connector) => ({
+    value: connector.key,
+    label: connector.name,
     // A product a suite reaches finds it: "Gmail" finds Google Workspace.
     keywords: [
-      integration.id,
-      ...(integration.products ?? []),
-      ...integration.categories,
+      connector.id,
+      ...(connector.products ?? []),
+      ...connector.categories,
     ],
     media: (
-      <AppLogo logo={integration.logo} name={integration.name} size="xs" />
+      <ConnectorLogo logo={connector.logo} name={connector.name} size="xs" />
     ),
   }));
   if (name !== "" && !held) {
@@ -97,9 +95,9 @@ export const ConnectorSearch = ({
         if (value === askValue) {
           await onAsk(name);
         } else {
-          const integration = byKey.get(value);
-          if (integration !== undefined) {
-            await onPick(integration);
+          const connector = byKey.get(value);
+          if (connector !== undefined) {
+            await onPick(connector);
           }
         }
         setTyped("");

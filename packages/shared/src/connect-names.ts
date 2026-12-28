@@ -2,7 +2,7 @@
 // before a page loads, without the catalog's schemas.
 
 /**
- * Grasp's kinds of app, in the order the Integrations page lists them. Each
+ * Grasp's kinds of app, in the order the Connectors page lists them. Each
  * id is the group's English name, which the web app translates; `Other` is
  * for an app none of the others fits.
  */
@@ -32,7 +32,7 @@ export const catalogRegions = ["EU", "US"] as const;
 export type CatalogRegion = (typeof catalogRegions)[number];
 
 /**
- * What an app is for, in the words the search of the Integrations page finds
+ * What an app is for, in the words the search of the Connectors page finds
  * it by. One word for one thing: a new app takes a tag from here, and a new
  * tag is one none of these says already.
  */

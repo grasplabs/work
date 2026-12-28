@@ -61,8 +61,8 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
-import { integrationsOf, stateOf } from "../connections/integrations.ts";
-import type { Integration } from "../connections/integrations.ts";
+import { connectorsOf, stateOf } from "../connections/connectors.ts";
+import type { Connector } from "../connections/connectors.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import type { Session } from "../core/core.ts";
 import { loadFromCore, orNull } from "../core/load-from-core.tsx";
@@ -152,9 +152,9 @@ const Section = ({
 );
 
 /** How a connected app stands, in words: a badge only when it needs someone. */
-const ConnectedState = ({ integration }: { integration: Integration }) => {
+const ConnectedState = ({ connector }: { connector: Connector }) => {
   const { t } = useLingui();
-  const state = stateOf(integration);
+  const state = stateOf(connector);
   if (state === "needs_reauth") {
     return (
       <Badge size="sm" variant="warning">
@@ -188,25 +188,25 @@ const Apps = ({ apps }: { apps: WorkflowApps }) => {
   }
   return (
     <ItemGroup separated>
-      {apps.connected.map((integration) => (
-        <Item asChild key={integration.key} size="xs">
+      {apps.connected.map((connector) => (
+        <Item asChild key={connector.key} size="xs">
           <Link
-            params={{ integration: integration.key }}
-            to="/connectors/$integration"
+            params={{ connector: connector.key }}
+            to="/connectors/$connector"
           >
             <ItemMedia>
-              {/* The app's own mark, as Integrations draws it. */}
+              {/* The app's own mark, as Connectors draws it. */}
               <ProviderMark
-                id={integration.id}
-                logo={integration.logo}
-                name={integration.name}
+                id={connector.id}
+                logo={connector.logo}
+                name={connector.name}
               />
             </ItemMedia>
             <ItemContent>
-              <ItemTitle>{integration.name}</ItemTitle>
+              <ItemTitle>{connector.name}</ItemTitle>
             </ItemContent>
             <ItemActions>
-              <ConnectedState integration={integration} />
+              <ConnectedState connector={connector} />
             </ItemActions>
           </Link>
         </Item>
@@ -807,7 +807,7 @@ const readApprovals = async (
 
 /**
  * The apps workflow `workflow` works in: the catalog and the connections
- * Integrations reads, which of them serve it, and the connector bindings
+ * Connectors reads, which of them serve it, and the connector bindings
  * of `current`, its live version, that nothing serves yet.
  */
 const readApps = async (
@@ -824,7 +824,7 @@ const readApps = async (
   ]);
   return workflowAppsOf({
     workflow,
-    integrations: integrationsOf(catalog.entries, connections),
+    connectors: connectorsOf(catalog.entries, connections),
     uses,
     currentVersion,
     bindings: current?.bindings ?? [],

@@ -16,7 +16,7 @@ import { NotLoadedState } from "../frame/page-states.tsx";
 // back first), the page starts connect's sign-in for that person, asking
 // what the company's classes need, and connect finishes it only for them.
 // Once it finishes, core tells them in the chat app and carries on there;
-// the browser lands on Integrations.
+// the browser lands on Connectors.
 
 const styles = stylex.create({
   // A short column in the middle of the card, while the browser leaves.

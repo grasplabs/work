@@ -2689,6 +2689,13 @@
       "when": 1798381868057,
       "tag": "0383_stored_names",
       "breakpoints": true
+    },
+    {
+      "idx": 384,
+      "version": "6",
+      "when": 1798466313229,
+      "tag": "0384_connector_names",
+      "breakpoints": true
     }
   ]
 }

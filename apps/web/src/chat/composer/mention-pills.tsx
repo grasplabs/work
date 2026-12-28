@@ -30,7 +30,7 @@ import { miniOrbIcon, orbIcon } from "../../agents/orb/orb-icon.ts";
 import { paletteFrom, stephensPalette } from "../../agents/orb/palette.ts";
 import { BareLogo } from "../../connections/bare-logo.tsx";
 import { brands, isBrand } from "../../connections/brands.ts";
-import { parseIntegrationKey } from "../../connections/integrations.ts";
+import { parseConnectorKey } from "../../connections/connectors.ts";
 import { ProviderMark } from "../../connections/provider-mark.tsx";
 import { logoOf } from "../../connections/saved-logos.ts";
 import { linkedText } from "../thread/link-mark.tsx";
@@ -164,7 +164,7 @@ const initial = (name: string): IconData =>
 
 /** Only ever load a logo from the deployment itself, including for a restored draft. */
 const providerOf = ({ kind, id, provider, hasLogo }: ShownMention) => {
-  const entry = kind === "connector" ? parseIntegrationKey(id) : undefined;
+  const entry = kind === "connector" ? parseConnectorKey(id) : undefined;
   const known = entry?.id ?? provider;
   return {
     id: known,

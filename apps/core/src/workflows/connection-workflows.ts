@@ -16,7 +16,7 @@ import {
 import { listWorkflowResources } from "./resources.ts";
 import { connectionsOfPermissions } from "./step-apps.ts";
 
-// Which independent workflows use each connection, for Integrations: each
+// Which independent workflows use each connection, for Connectors: each
 // whose current version declares a connector binding that an active
 // approval serves through the workflow's own active permission on it, as
 // Grasp's admin reads what workflows need (staff/integrations.ts). Only the

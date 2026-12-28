@@ -8,14 +8,14 @@ import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import { toastSaying } from "./said.ts";
 
-// The Integrations pages: a person finds each account they connected on
-// its integration's page, a row each with where it stands, signs in again
+// The Connectors pages: a person finds each account they connected on
+// its connector's page, a row each with where it stands, signs in again
 // to one whose access ran out and disconnects one from its own row; an
 // admin sees which Apps hold a permission for a shared connection and
 // revokes it there. The connections are what finished flows leave behind
 // (e2e/connections-seed.ts): the flows through Entra are core's tests.
 
-/** The row for `connection` among the accounts on its integration's page. */
+/** The row for `connection` among the accounts on its connector's page. */
 const rowOf = (page: Page, { account }: SeededConnection): Locator =>
   page
     .getByRole("list", { name: /^Connected accounts?$/u })
@@ -23,7 +23,7 @@ const rowOf = (page: Page, { account }: SeededConnection): Locator =>
     .filter({ hasText: account });
 
 /**
- * The card of what `connection` holds beyond its row, on its integration
+ * The card of what `connection` holds beyond its row, on its connector
  * `name`'s page: "Access" while it is the page's only account, else named
  * after its account (connection-list.tsx). A retry's page also lists the
  * accounts each earlier attempt seeded, and what that attempt left on them.
@@ -202,7 +202,7 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
   await page.goto(`/connectors?connection=${mine.id}`);
   await expect(toastSaying(page, "Microsoft 365 is connected")).toBeVisible();
 
-  // An integration there isn't is not found, in the frame.
+  // A connector there isn't is not found, in the frame.
   await page.goto("/connectors/native:no-such-app");
   await expect(
     page.getByRole("heading", { name: "App not found" })
@@ -230,7 +230,7 @@ test("a person reaches their account on a connector's page while the catalog or 
   ).toBeVisible();
   toolsGate.release();
 
-  // The catalog never comes: a connected integration still shows from its
+  // The catalog never comes: a connected connector still shows from its
   // connections, with its accounts, and says why its tools don't.
   const slowCatalog = await pageOf(user);
   const catalogGate = await callGate(slowCatalog, '["connections","catalog"]');
@@ -294,7 +294,7 @@ test("an admin sees which Apps can use a shared connection and revokes a permiss
   }
 
   const page = await pageOf(admin);
-  // The App's Connections list the integrations of the connections it
+  // The App's Connections list the connectors of the connections it
   // may use, in those connections' state.
   await page.goto(`/apps/${appId}/settings?section=connections`);
   const inUse = page.getByRole("region", { name: "Connected accounts in use" });

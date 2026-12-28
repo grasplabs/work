@@ -185,7 +185,7 @@ const lapse = async (person: Person, connectionId: string) => {
     ): item is Extract<WaitingFeed["items"][number], { kind: "signInAgain" }> =>
       item.kind === "signInAgain" && item.connection.id === connectionId
   );
-  return waiting.map(({ integration }) => integration);
+  return waiting.map(({ connector }) => connector);
 };
 
 /**
@@ -688,7 +688,7 @@ describe("a connector made from a URL", slow, () => {
     const shared = await connect(admin, id, "shared");
     await chooseAudience(admin.api, shared, { kind: "everyone" });
     const app = await admin.api.apps.create({ name: "Issue board" });
-    await admin.api.apps.integrations.add(app.id, { source: "connector", id });
+    await admin.api.apps.connectors.add(app.id, { source: "connector", id });
     await admin.api.connections.setOffered("connector", id, false);
 
     const refused = {
@@ -705,7 +705,7 @@ describe("a connector made from a URL", slow, () => {
     const coreRows = await env.DB.prepare(
       `SELECT
         (SELECT COUNT(*) FROM hidden_connectors WHERE connector_id = ?1) AS hidden,
-        (SELECT COUNT(*) FROM app_integrations WHERE connector_id = ?1) AS integrations`
+        (SELECT COUNT(*) FROM app_connectors WHERE connector_id = ?1) AS connectors`
     )
       .bind(id)
       .first();
@@ -744,7 +744,7 @@ describe("a connector made from a URL", slow, () => {
         { by: member.userId, outcome: "refused" },
         { by: admin.userId, outcome: "ok" },
       ],
-      coreRows: { hidden: 0, integrations: 0 },
+      coreRows: { hidden: 0, connectors: 0 },
       listed: false,
       mine: false,
       again: { another: true, connected: true },

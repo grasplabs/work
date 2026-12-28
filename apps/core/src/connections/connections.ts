@@ -22,8 +22,8 @@ import type {
 import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { connectionScopeSchema } from "@grasp-os/shared/connections";
 import type {
-  AppRequest,
-  AppRequestInput,
+  RequestedConnector,
+  RequestedConnectorInput,
   ListedConnection,
   RevocationToDo,
 } from "@grasp-os/shared/connections";
@@ -112,7 +112,10 @@ import {
   PlatformBoundError,
   platformRunner,
 } from "../sandbox/platform-sandbox.ts";
-import { listAppRequests, requestApp } from "../staff/catalog-requests.ts";
+import {
+  listRequestedConnectors,
+  requestConnector,
+} from "../staff/connector-requests.ts";
 import {
   readConnectionAudiences,
   recheckConnectionSources,
@@ -1164,17 +1167,19 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     });
   }
 
-  async requestApp(request: AppRequestInput): Promise<AppRequest> {
+  async requestConnector(
+    request: RequestedConnectorInput
+  ): Promise<RequestedConnector> {
     return await withPerson(
       this.#check,
-      async (identity) => await requestApp(this.#env, identity, request)
+      async (identity) => await requestConnector(this.#env, identity, request)
     );
   }
 
-  async appRequests(): Promise<AppRequest[]> {
+  async requestedConnectors(): Promise<RequestedConnector[]> {
     return await withPerson(
       this.#check,
-      async () => await listAppRequests(this.#env)
+      async () => await listRequestedConnectors(this.#env)
     );
   }
 

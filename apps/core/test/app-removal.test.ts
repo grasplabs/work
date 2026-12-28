@@ -7,8 +7,8 @@ import { z } from "zod";
 
 import { functionRoles } from "../src/apps/access.ts";
 import { appFor } from "../src/apps/apps.ts";
+import { addConnector } from "../src/apps/connectors.ts";
 import { eraseDraft, eraseOwedDrafts } from "../src/apps/drafts/erasures.ts";
-import { addIntegration } from "../src/apps/integrations.ts";
 import { eraseRemovedAppData, removeApp } from "../src/apps/removal.ts";
 import { updateApp } from "../src/apps/settings.ts";
 import type { Acting } from "../src/auth/identity.ts";
@@ -767,7 +767,7 @@ describe("removing an App", slow, () => {
     await admin.api.apps.eraseRemovedData(app, name);
   });
 
-  it("takes no change that read the App before it was removed: no new name, no integration", async () => {
+  it("takes no change that read the App before it was removed: no new name, no connector", async () => {
     const owner = await personApi("builder");
     const [renamed, integrated] = await Promise.all([
       archivedApp(owner),
@@ -800,7 +800,7 @@ describe("removing an App", slow, () => {
         )
       );
       await outcome(
-        addIntegration(
+        addConnector(
           removedMeanwhile(integrated),
           acting(owner, "builder"),
           integrated,
@@ -814,12 +814,12 @@ describe("removing an App", slow, () => {
         "SELECT count(*) AS n FROM apps WHERE id = ? AND name = 'Renamed after removal'",
         renamed
       ),
-      integrations: await rowCount(
-        "SELECT count(*) AS n FROM app_integrations WHERE app_id = ?",
+      connectors: await rowCount(
+        "SELECT count(*) AS n FROM app_connectors WHERE app_id = ?",
         integrated
       ),
       recorded: events.map(({ action }) => action),
-    }).toStrictEqual({ name: 0, integrations: 0, recorded: [] });
+    }).toStrictEqual({ name: 0, connectors: 0, recorded: [] });
   });
 
   it("takes no permission request that read the App before it was removed, and the database refuses any other write that would, but to what it is", async () => {

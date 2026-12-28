@@ -32,7 +32,7 @@ import type { AdminInterviewFacts } from "../onboarding/store.ts";
 import { membersOf } from "../organization/members.ts";
 import { readOrganization } from "../organization/organization.ts";
 import { soulSignalsOf } from "../teammates/signals.ts";
-import { appsAsked } from "./catalog-requests.ts";
+import { appsAsked } from "./connector-requests.ts";
 import { adminIntegrationsOf } from "./integrations.ts";
 
 // Grasp's admin's read of this client (GRA-638): everything its pages are

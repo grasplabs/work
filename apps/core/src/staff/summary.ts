@@ -33,7 +33,7 @@ import { adminAsked } from "../http/console-signed.ts";
 import { summaryOf } from "../onboarding/summary.ts";
 import { activityOf } from "../workflows/activity.ts";
 import { everyRun } from "../workflows/run-view.ts";
-import { appsAskedCount } from "./catalog-requests.ts";
+import { appsAskedCount } from "./connector-requests.ts";
 import { snapshotOf } from "./snapshot.ts";
 
 // Grasp's admin's summary of this client (@grasp-os/shared/admin-summary):

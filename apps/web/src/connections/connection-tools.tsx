@@ -32,34 +32,38 @@ import type { Session } from "../core/core.ts";
 import { notLoadedText } from "../core/load-from-core.tsx";
 import type { Loaded } from "../core/load-from-core.tsx";
 import { useCore } from "../core/use-core.ts";
-import type { AppTool, AppToolChoice } from "./app/model.ts";
-import { canSet } from "./app/permissions-model.ts";
-import { isAllowed } from "./app/tools.ts";
-import { useAppIntegrationWords } from "./app/words.ts";
 import { canReconnect } from "./connect-dialog.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
-import { isTurnedOff } from "./integration-facts.ts";
-import type { Integration } from "./integrations.ts";
+import { isTurnedOff } from "./connector-facts.ts";
+import type {
+  ConnectorTool,
+  ConnectorToolChoice,
+} from "./connector-page/model.ts";
+import { canSet } from "./connector-page/permissions-model.ts";
+import { isAllowed } from "./connector-page/tools.ts";
+import { useConnectorWords } from "./connector-page/words.ts";
+import type { Connector } from "./connectors.ts";
 import { loadBlocks, useChoicesOf } from "./tool-choice-reads.ts";
 import type { PageChoices } from "./tool-choice-reads.ts";
 import { changeInTurn, useChanging } from "./tool-choice-turns.ts";
 import { blockToolsOf, choosesTools, chosenToolsOf } from "./tool-choices.ts";
 import { useChange } from "./use-change.ts";
 
-// What "What Grasp may do" (app/page.tsx) shows of a connector's or a
-// suite's tools (GRA-2383): their choices on one connection, as core has
-// them now, Never, Read or Write, set by posture, by service and tool by
-// tool (app/permissions-posture.tsx). The section is the connector's, the choice each connection's: a person
-// who chooses for several of its connections (their own, and as an
-// admin the shared ones) picks which at its heading's end, and an admin
-// has one more entry there, set apart, for blocking a tool over every
-// connection. A member sees counts alone for a shared connection: connect
-// answers its choices to its admin only. Under its heading, flat on the
-// page, what to do before anything works: sign in again, allow the reads
-// in one press, open a shared connection to someone, or the kind of
-// access a tool needs that isn't on. Core and connect decide who may and check each choice;
-// every change goes to core and the choices are read again, each
-// connection's in turn for the whole tab (tool-choice-turns.ts).
+// What "What Grasp may do" (connections/connector-page/layout.tsx) shows of a
+// connector's or a suite's tools (GRA-2383): their choices on one connection,
+// as core has them now, Never, Read or Write, set by posture, by service and
+// tool by tool (connections/connector-page/permissions-posture.tsx). The
+// section is the connector's, the choice each connection's: a person who
+// chooses for several of its connections (their own, and as an admin the shared
+// ones) picks which at its heading's end, and an admin has one more entry
+// there, set apart, for blocking a tool over every connection. A member sees
+// counts alone for a shared connection: connect answers its choices to its
+// admin only. Under its heading, flat on the page, what to do before anything
+// works: sign in again, allow the reads in one press, open a shared connection
+// to someone, or the kind of access a tool needs that isn't on. Core and
+// connect decide who may and check each choice; every change goes to core and
+// the choices are read again, each connection's in turn for the whole tab
+// (tool-choice-turns.ts).
 
 const styles = stylex.create({
   // The picker at the heading's end: its chevron ends on the column's
@@ -79,7 +83,7 @@ const BLOCKS = ":blocks";
 /** What "What Grasp may do" draws for a connector's or a suite's page. */
 export interface ConnectionTools {
   /** The tools in place of the catalog's, with their choices; none where they aren't read. */
-  tools: AppTool[] | undefined;
+  tools: ConnectorTool[] | undefined;
   /**
    * The tools of the app's only connection with their choices, and how its
    * list stands, whichever the section shows, for what its overview says of
@@ -99,7 +103,7 @@ export interface ConnectionTools {
   /** Saves some choices: it ends once they are made and read again, or refused (said in a toast). */
   onToolsChange:
     | ((
-        changes: readonly { id: string; choice: AppToolChoice }[]
+        changes: readonly { id: string; choice: ConnectorToolChoice }[]
       ) => Promise<void>)
     | undefined;
   /** Saves some blocks in one change: it ends once they worked, and fails when they didn't. */
@@ -112,11 +116,11 @@ export interface ConnectionTools {
 
 /** How the section names a connection: whose account, and for whom. */
 const useConnectionLabel = (
-  integration: Integration
+  connector: Connector
 ): ((connection: ListedConnection) => string) => {
   const { t } = useLingui();
   return (connection) => {
-    const account = connection.accountName ?? integration.name;
+    const account = connection.accountName ?? connector.name;
     return connection.scope === "personal"
       ? t`${account} · Only you`
       : t`${account} · For the company`;
@@ -133,18 +137,18 @@ const ConnectionPicker = ({
   choosable,
   current,
   blockable,
-  integration,
+  connector,
   onPick,
 }: {
   choosable: readonly ListedConnection[];
   current: string | undefined;
   blockable: boolean;
-  integration: Integration;
+  connector: Connector;
   onPick: (picked: string) => void;
 }) => {
   const { t } = useLingui();
-  const words = useAppIntegrationWords();
-  const labelOf = useConnectionLabel(integration);
+  const words = useConnectorWords();
+  const labelOf = useConnectionLabel(connector);
   return (
     <Select
       value={current ?? null}
@@ -328,9 +332,9 @@ const BlockNotes = ({
 };
 
 /** While the app is turned off: that its choices stay, for once it is on again. */
-const KeptNote = ({ integration }: { integration: Integration }) => {
+const KeptNote = ({ connector }: { connector: Connector }) => {
   const { t } = useLingui();
-  return isTurnedOff(integration) ? (
+  return isTurnedOff(connector) ? (
     <ToolsNote>
       {t`The choices here are kept. They apply again once Team access is turned on.`}
     </ToolsNote>
@@ -386,7 +390,7 @@ const ChoiceNotes = ({
   /** The app's name, as the page heads it. */
   name: string;
   listed: ConnectionToolChoices;
-  tools: readonly AppTool[];
+  tools: readonly ConnectorTool[];
   /** A shared connection open to nobody, with something allowed. */
   closed: boolean;
   admin: boolean;
@@ -483,20 +487,20 @@ const openToNobody = (
  */
 const useHeldBlocks = (
   blockable: Loaded<ConnectorTools> | undefined,
-  integration: string
+  connector: string
 ): ConnectorTools | undefined => {
   const [held, setHeld] = useState<{
-    integration: string;
+    connector: string;
     tools: ConnectorTools;
   }>();
   const settled = blockable?.state === "ready" ? blockable.data : undefined;
   if (settled !== undefined && held?.tools !== settled) {
-    setHeld({ integration, tools: settled });
+    setHeld({ connector, tools: settled });
   }
   if (settled !== undefined || blockable !== undefined) {
     return settled;
   }
-  return held?.integration === integration ? held.tools : undefined;
+  return held?.connector === connector ? held.tools : undefined;
 };
 
 /**
@@ -645,7 +649,7 @@ const shownOf = (
 /** A connection's tools with their choices, and how the list holding them stands. */
 export interface ChosenTools {
   list: ToolListState;
-  tools: AppTool[];
+  tools: ConnectorTool[];
 }
 
 /**
@@ -653,7 +657,7 @@ export interface ChosenTools {
  * and null for no connection, or where the read failed.
  */
 const chosenOf = (
-  integration: Integration,
+  connector: Connector,
   connection: ListedConnection | undefined,
   choices: Loaded<ConnectionToolChoices> | undefined
 ): ChosenTools | null | undefined => {
@@ -668,7 +672,7 @@ const chosenOf = (
         list: choices.data.list,
         tools: chosenToolsOf(
           choices.data.tools,
-          integration.id,
+          connector.id,
           connection.scope === "personal"
         ),
       }
@@ -680,25 +684,25 @@ const chosenOf = (
  * it: its choices are the app's, whatever the section shows.
  */
 const onlyOf = (
-  integration: Integration,
+  connector: Connector,
   choosable: readonly ListedConnection[]
 ): ListedConnection | undefined =>
-  integration.connections.length === 1 && choosable[0]?.status === "active"
+  connector.connections.length === 1 && choosable[0]?.status === "active"
     ? choosable[0]
     : undefined;
 
 /**
- * The section's connection and block view for `integration`, a connector's
+ * The section's connection and block view for `connector`, a connector's
  * or a suite's.
  */
 export const useConnectionTools = ({
-  integration,
+  connector,
   identity,
   blockable,
   audiences,
   pageChoices,
 }: {
-  integration: Integration;
+  connector: Connector;
   identity: Identity;
   /** Its tools as its admin blocks them; none for anyone else. */
   blockable: Loaded<ConnectorTools> | undefined;
@@ -707,16 +711,16 @@ export const useConnectionTools = ({
 }): ConnectionTools => {
   const { t } = useLingui();
   const core = useCore();
-  const labelOf = useConnectionLabel(integration);
+  const labelOf = useConnectionLabel(connector);
   const { change } = useChange();
   const [picked, setPicked] = useState<string>();
   // Those working first: the one shown before anyone picks.
-  const choosable = integration.connections
+  const choosable = connector.connections
     .filter((connection) => choosesTools(connection, identity))
     .toSorted(
       (a, b) => Number(a.status !== "active") - Number(b.status !== "active")
     );
-  const held = useHeldBlocks(blockable, integration.key);
+  const held = useHeldBlocks(blockable, connector.key);
   const blocksRead = isAdmin(identity.role) ? held : undefined;
   const current = shownOf(picked, choosable, blocksRead !== undefined);
   // Whether a list is loading for this page.
@@ -728,14 +732,14 @@ export const useConnectionTools = ({
     listRead: Object.values(pageChoices.read).some(
       (each) => each.state === "ready" && each.data.list === "read"
     ),
-    connector: integration.id,
+    connector: connector.id,
     loads,
   });
   const saving = useSavedBlocks(blocks?.tools);
   const connection = choosable.find(({ id }) => id === current);
   // Only a connection that works is read: one signed out says so instead.
   const reading = connection?.status === "active" ? connection.id : undefined;
-  const only = onlyOf(integration, choosable);
+  const only = onlyOf(connector, choosable);
   // The connection shown, or the only one while the block view is: one
   // read for both, the section's and the overview's, whichever is picked.
   const choices = useChoicesOf(pageChoices, reading ?? only?.id);
@@ -763,7 +767,7 @@ export const useConnectionTools = ({
   // pressed too soon isn't made.
   const tryAgain = async (load: () => Promise<boolean>): Promise<void> => {
     if (!(await load())) {
-      const { name } = integration;
+      const { name } = connector;
       toast.error(
         t`Grasp still couldn't load the tools from ${name}. It asks ${name} for them once every few minutes at most, so try again later.`
       );
@@ -773,19 +777,19 @@ export const useConnectionTools = ({
   // Nothing to pick, but more than one account listed above (a member's
   // own beside the company's): say whose tools these are.
   const named =
-    integration.connections.length > 1 && connection !== undefined
+    connector.connections.length > 1 && connection !== undefined
       ? labelOf(connection)
       : undefined;
   const shown: ConnectionTools = {
     tools: undefined,
-    overview: chosenOf(integration, only, choices),
+    overview: chosenOf(connector, only, choices),
     editable: false,
     head: picking ? (
       <ConnectionPicker
         blockable={blocks !== undefined}
         choosable={choosable}
         current={current}
-        integration={integration}
+        connector={connector}
         onPick={setPicked}
       />
     ) : (
@@ -797,7 +801,7 @@ export const useConnectionTools = ({
     // disconnected is another's to choose for (`choosesTools`).
     companyDecides:
       current === undefined &&
-      integration.connections.some(
+      connector.connections.some(
         ({ scope, status }) => scope === "shared" && status !== "disconnected"
       ),
     onToolsChange: undefined,
@@ -810,14 +814,14 @@ export const useConnectionTools = ({
   ) {
     return {
       ...shown,
-      tools: blockToolsOf(saving.shown, integration.id, t`No longer offered`),
+      tools: blockToolsOf(saving.shown, connector.id, t`No longer offered`),
       editable: true,
       notes: (
         <>
-          <KeptNote integration={integration} />
+          <KeptNote connector={connector} />
           <BlockNotes
             listed={blocks}
-            name={integration.name}
+            name={connector.name}
             reload={{
               loading,
               onTryAgain: () => {
@@ -836,13 +840,13 @@ export const useConnectionTools = ({
         }));
         const done = await change(
           async (session) => {
-            await (integration.suite === true
+            await (connector.suite === true
               ? session.connections.blockSuiteTools({
-                  provider: integration.id,
+                  provider: connector.id,
                   changes: asked,
                 })
               : session.connections.blockConnectorTools({
-                  connector: integration.id,
+                  connector: connector.id,
                   changes: asked,
                 }));
           },
@@ -864,16 +868,16 @@ export const useConnectionTools = ({
   if (connection === undefined) {
     return shown;
   }
-  const account = connection.accountName ?? integration.name;
+  const account = connection.accountName ?? connector.name;
   if (connection.status !== "active") {
     return {
       ...shown,
       notes: (
         <>
-          <KeptNote integration={integration} />
+          <KeptNote connector={connector} />
           <UnreadNote
             account={account}
-            signsInAgain={canReconnect(connection, integration, identity)}
+            signsInAgain={canReconnect(connection, connector, identity)}
           />
         </>
       ),
@@ -887,7 +891,7 @@ export const useConnectionTools = ({
       ...shown,
       notes: (
         <>
-          <KeptNote integration={integration} />
+          <KeptNote connector={connector} />
           <UnreadNote account={account} failed={choices} />
         </>
       ),
@@ -896,7 +900,7 @@ export const useConnectionTools = ({
   const { id } = connection;
   const tools = chosenToolsOf(
     choices.data.tools,
-    integration.id,
+    connector.id,
     connection.scope === "personal"
   );
   return {
@@ -905,13 +909,13 @@ export const useConnectionTools = ({
     editable: true,
     notes: (
       <>
-        <KeptNote integration={integration} />
+        <KeptNote connector={connector} />
         <ChoiceNotes
           admin={isAdmin(identity.role)}
           busy={changing}
           closed={openToNobody(connection, audiences)}
           listed={choices.data}
-          name={integration.name}
+          name={connector.name}
           reload={{
             loading,
             onTryAgain: () => {

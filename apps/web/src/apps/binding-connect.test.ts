@@ -210,7 +210,7 @@ describe("parseConnectorContract and tool mapping", () => {
       family: "gmail.users.messages",
       iconId: "google",
       label: "Google Workspace",
-      integrationKey: "native:google",
+      connectorKey: "native:google",
     });
     expect(microsoft).toStrictEqual({
       contract: "microsoft-365.mail.messages@1",
@@ -219,7 +219,7 @@ describe("parseConnectorContract and tool mapping", () => {
       family: "mail.messages",
       iconId: "microsoft",
       label: "Microsoft 365",
-      integrationKey: "native:microsoft",
+      connectorKey: "native:microsoft",
     });
     expect(
       google === null
@@ -242,7 +242,7 @@ describe("parseConnectorContract and tool mapping", () => {
         family: mcp.family,
         iconId: mcp.iconId,
         label: mcp.label,
-        integrationKey: mcp.integrationKey,
+        connectorKey: mcp.connectorKey,
         tools: toolNamesForContract(mcp, ["list_issues"]),
       },
       urlMcp: urlMcp && {
@@ -264,7 +264,7 @@ describe("parseConnectorContract and tool mapping", () => {
         family: null,
         iconId: "linear",
         label: "Linear",
-        integrationKey: "connector:linear",
+        connectorKey: "connector:linear",
         tools: ["list_issues"],
       },
       urlMcp: {
