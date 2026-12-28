@@ -5,8 +5,8 @@ import {
 } from "@grasp-os/compiler";
 
 import { transformIsolate } from "../../src/apps/versions/migration-run.ts";
-import { callSandboxed } from "../../src/sandbox/sandboxed.ts";
-import type { SandboxedEnv } from "../../src/sandbox/sandboxed.ts";
+import { callSandboxed } from "../../src/sandbox/host-client.ts";
+import type { SandboxedEnv } from "../../src/sandbox/host-client.ts";
 
 // A migration's transform logging a record's values on the on-prem sandbox
 // (packages/sandbox/test/migration-console.test.ts): the isolate core

@@ -126,7 +126,7 @@ export const keptIn = async <T>(
   return added;
 };
 
-// How people's own stores of the new Brain are doing, for Grasp's staff
+// How people's own stores of the Brain are doing, for Grasp's staff
 // (brain/report.ts), without reading any of them: each store tells core
 // its own numbers as its alarm's tick ends (brain/work.ts `alarmHostOf`),
 // kept here as one row per store, and staff read only their sums. So a

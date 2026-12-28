@@ -1,6 +1,6 @@
 /**
  * How the Brain evaluation's model run (GRA-1813) scores: pure functions
- * over what apps/core/test/brain-eval-model.test.ts printed, one result
+ * over what apps/core/evals/brain-model.eval.ts printed, one result
  * per question asked. scripts/evals/brain-eval-model.ts runs it and prints what
  * these return, in the groups and the table shape of the evaluation's
  * own report (brain-eval-scoring.ts).

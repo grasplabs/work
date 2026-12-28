@@ -12,7 +12,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { sdkResourceBindings } from "../db/core/schema.ts";
+import { resourceBindings } from "../db/core/schema.ts";
 import type { StoredContract } from "../versions/versions.ts";
 import { resolveCatalogKeys } from "../workflows/catalog.ts";
 import type { ResolvedCatalogContract } from "../workflows/catalog.ts";
@@ -293,19 +293,19 @@ export const versionEventContract = async (
 ): Promise<VersionEventContract> => {
   const pinned = await drizzle(env.DB)
     .select({
-      alias: sdkResourceBindings.alias,
-      kind: sdkResourceBindings.kind,
-      contractId: sdkResourceBindings.contractId,
-      fingerprint: sdkResourceBindings.schemaHash,
+      alias: resourceBindings.alias,
+      kind: resourceBindings.kind,
+      contractId: resourceBindings.contractId,
+      fingerprint: resourceBindings.schemaHash,
     })
-    .from(sdkResourceBindings)
+    .from(resourceBindings)
     .where(
       and(
-        eq(sdkResourceBindings.resourceId, workflow),
-        eq(sdkResourceBindings.resourceVersion, version)
+        eq(resourceBindings.resourceId, workflow),
+        eq(resourceBindings.resourceVersion, version)
       )
     )
-    .orderBy(asc(sdkResourceBindings.alias));
+    .orderBy(asc(resourceBindings.alias));
   return await eventContractOf(
     env,
     workflow,

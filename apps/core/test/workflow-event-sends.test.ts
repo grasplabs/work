@@ -17,7 +17,7 @@ import type { FunctionChannel } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
 import {
   releaseFormatVersion,
-  releaseManifestSchema,
+  appVersionManifestSchema,
 } from "@grasp-os/shared/app-releases";
 import { whenAborted } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -344,7 +344,7 @@ const zeros = "0".repeat(64);
 
 /** The release manifest of version 1 of `app`, sealed. */
 const sealedManifest = async (app: string) => {
-  const parsed = releaseManifestSchema.parse({
+  const parsed = appVersionManifestSchema.parse({
     formatVersion: releaseFormatVersion,
     resourceId: app,
     resourceVersion: 1,
@@ -364,7 +364,7 @@ const sealedManifest = async (app: string) => {
   const text = canonicalText(parsed);
   const hash = await sha256Hex(text);
   await env.DB.prepare(
-    "INSERT INTO sdk_release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at) VALUES (?, 1, ?, ?, ?, NULL)"
+    "INSERT INTO release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at) VALUES (?, 1, ?, ?, ?, NULL)"
   )
     .bind(app, hash, text, Date.now())
     .run();
@@ -727,7 +727,7 @@ const drainWith = async (
   }: { at?: number } & Pick<DrainOptions, "maxAttempts" | "timeoutMs"> = {}
 ): Promise<void> => {
   await runInDurableObject(objectOf(store), async (_instance, state) => {
-    await new StoreHost(state, env).drainOutbox(
+    await new StoreHost(state, env).outbox.drain(
       { "workflow.send_event": consumer },
       { now: new Date(at), ...options }
     );
@@ -1170,7 +1170,7 @@ describe(
         await runInDurableObject(
           objectOf(fx.store),
           async (_instance, state) => {
-            await new StoreHost(state, env).drainOutbox(
+            await new StoreHost(state, env).outbox.drain(
               storeOutboxConsumers(runEnv),
               { now }
             );

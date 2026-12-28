@@ -19,7 +19,7 @@ import { holdsModelFiles } from "./models/embedder.ts";
 import { startsClosed } from "./onboarding/gate.ts";
 import { builderVersion } from "./packages/builder.ts";
 import { inJurisdiction } from "./platform/durable-objects.ts";
-import { callSandboxed } from "./sandbox/sandboxed.ts";
+import { callSandboxed } from "./sandbox/host-client.ts";
 
 // The admin's provisioning probe (spec 40.2 step 7,
 // @grasp-os/shared/provision-probe): before it publishes a client's
@@ -118,7 +118,7 @@ const registration = async (
 /**
  * The sandbox's no-op: a fresh isolate of a module that answers one
  * constant, on whichever sandbox this deployment runs App code in (the
- * Loader on Cloudflare, the sandbox host elsewhere: sandbox/sandboxed.ts). It
+ * Loader on Cloudflare, the sandbox host elsewhere: sandbox/host-client.ts). It
  * reaches nothing: no env, no network. Fresh on purpose, one billed
  * Dynamic Worker a probe: the admin probes only to let a deploy go live
  * (its provisioning step 7), and only a cold start proves the sandbox

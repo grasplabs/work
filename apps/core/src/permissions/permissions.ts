@@ -42,6 +42,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { requireAppFunction } from "../apps/function-bindings.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -926,9 +927,6 @@ export const requestPermission = async (
   }
   await requireApps(env, subject, object);
   if (object.type === "app" && object.function !== undefined) {
-    // Imported here, not at the top: the App registry reaches back into
-    // this module.
-    const { requireAppFunction } = await import("../apps/function-bindings.ts");
     await requireAppFunction(env, object.appId, object.function);
   }
   const row: Row = {
@@ -1234,9 +1232,6 @@ const requireServedFunction = async (env: Env, row: Row): Promise<void> => {
   if (object.type !== "app" || object.function === undefined) {
     return;
   }
-  // Imported here, not at the top: the App registry reaches back into
-  // this module.
-  const { requireAppFunction } = await import("../apps/function-bindings.ts");
   await requireAppFunction(env, object.appId, object.function);
 };
 

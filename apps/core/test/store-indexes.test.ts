@@ -10,6 +10,7 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
+import { cascadingInto } from "../src/data-stores/cascades.ts";
 import { openStore } from "../src/data-stores/data-stores.ts";
 import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import {
@@ -20,7 +21,6 @@ import {
   tableIdLiteral,
 } from "../src/data-stores/expressions.ts";
 import type { FieldTypes } from "../src/data-stores/expressions.ts";
-import { cascadingInto } from "../src/data-stores/host.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { appliedTables } from "./store-schemas.ts";
 

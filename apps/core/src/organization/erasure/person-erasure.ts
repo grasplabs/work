@@ -83,7 +83,7 @@ import {
   invitations,
   notifications,
   chatAudiences,
-  businessStores,
+  dataStores,
   personErasureAreas,
   personErasures,
   teammateErasures,
@@ -891,9 +891,7 @@ const apps: ErasureStep = {
   area: "apps",
   erase: async (env, userId) => {
     const db = drizzle(env.DB);
-    const stores = await db
-      .select({ id: businessStores.id })
-      .from(businessStores);
+    const stores = await db.select({ id: dataStores.id }).from(dataStores);
     for (const { id } of stores) {
       const storeId = storeIdSchema.parse(id);
       // oxlint-disable-next-line no-await-in-loop -- one store at a time

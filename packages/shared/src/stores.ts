@@ -17,7 +17,7 @@ import {
 } from "./store-limits.ts";
 import { valueDepth } from "./value-depth.ts";
 
-// Business stores: a deployment's structured records, each store one
+// Data stores: a deployment's structured records, each store one
 // Durable Object with its own SQLite database
 // (apps/core/src/data-stores/data-store.ts), independent of the Apps and
 // workflows that use it. A store holds logical tables; a table holds records,

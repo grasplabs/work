@@ -44,7 +44,7 @@ import { ruleSql } from "./rules.ts";
 import { matchedRecords, requireSearchable, searchMatch } from "./search.ts";
 import type { PhysicalSearch } from "./search.ts";
 
-// How a business store answers a read (host.ts): a record by ID, or
+// How a data store answers a read (host.ts): a record by ID, or
 // a query's descriptor (runtime/src/app/queries/database-reader.ts), executed
 // against the store's own SQLite through the index it names, under the access
 // the caller's pinned schema declares. Everything here runs synchronously

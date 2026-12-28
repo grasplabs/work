@@ -5,7 +5,7 @@ import type {
 } from "@grasp-os/shared/submissions";
 
 // Handing a committed submission's intents over to whoever takes them,
-// the same for every outbox that holds them: each business store's
+// the same for every outbox that holds them: each data store's
 // (data-stores/data-store.ts). Each outbox leases, settles and retries its own
 // entries; what an entry is, who takes it, how long a hand-over may take
 // and how failures back off is here, once.

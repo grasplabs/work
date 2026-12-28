@@ -100,7 +100,7 @@ const storeOf = async (by: Acting): Promise<OpenStore> => {
 /** Expires every receipt of store `id`, as the sweep does past retention. */
 const expireReceipts = async (id: string): Promise<void> => {
   await inHost(id, async (host) => {
-    await host.sweepReceipts(new Date(Date.now() + 31 * dayMs));
+    await host.receipts.sweep(new Date(Date.now() + 31 * dayMs));
   });
 };
 
@@ -117,7 +117,7 @@ const deletionOutcome = async (by: Acting, id: string): Promise<string> => {
 /** The deletion holding store `id`'s closing mark, if one does. */
 const closingOwner = async (id: string): Promise<string | null> => {
   const row = await env.DB.prepare(
-    "SELECT closing_owner AS owner FROM business_stores WHERE id = ?"
+    "SELECT closing_owner AS owner FROM data_stores WHERE id = ?"
   )
     .bind(id)
     .first<{ owner: string | null }>();
@@ -323,7 +323,7 @@ describe("deleting stores", () => {
                 closes += 1;
                 if (closes === 1) {
                   await env.DB.prepare(
-                    "UPDATE business_stores SET closing_at = ? WHERE id = ?"
+                    "UPDATE data_stores SET closing_at = ? WHERE id = ?"
                   )
                     .bind(Date.now() - 2 * storeClosingMs, store.id)
                     .run();
@@ -435,7 +435,7 @@ describe("deleting stores", () => {
       code: "data.store_unavailable",
     });
     await env.DB.prepare(
-      "UPDATE business_stores SET deleted_at = NULL WHERE id = ?"
+      "UPDATE data_stores SET deleted_at = NULL WHERE id = ?"
     )
       .bind(store.id)
       .run();
@@ -598,7 +598,7 @@ describe("deleting stores", () => {
     });
 
     const row = await env.DB.prepare(
-      "SELECT deleted_at FROM business_stores WHERE id = ?"
+      "SELECT deleted_at FROM data_stores WHERE id = ?"
     )
       .bind(store.id)
       .first<{ deleted_at: number | null }>();
@@ -695,7 +695,7 @@ describe("deleting stores", () => {
     await vi.waitFor(
       async () => {
         const row = await env.DB.prepare(
-          "SELECT deleted_at FROM business_stores WHERE id = ?"
+          "SELECT deleted_at FROM data_stores WHERE id = ?"
         )
           .bind(store.id)
           .first<{ deleted_at: number | null }>();

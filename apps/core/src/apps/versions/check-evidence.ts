@@ -5,7 +5,7 @@ import {
 } from "@grasp-os/shared/app-releases";
 import type {
   CheckEvidence,
-  ReleaseManifest,
+  AppVersionManifest,
 } from "@grasp-os/shared/app-releases";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson, canonicalText } from "@grasp-os/shared/json";
@@ -45,7 +45,7 @@ import { canonicalJson, canonicalText } from "@grasp-os/shared/json";
 
 /** The release identities a check is recorded against: the manifest's own. */
 export type CheckedRelease = Pick<
-  ReleaseManifest,
+  AppVersionManifest,
   | "resourceId"
   | "resourceVersion"
   | "sourceTreeHash"

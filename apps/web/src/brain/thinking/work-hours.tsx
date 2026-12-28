@@ -3,7 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 
 import { roundHours } from "./hours.ts";
 
-// A workflow's hours a week, as an answer's card (chat/thinking-card.tsx)
+// A workflow's hours a week, as an answer's card (chat/cards/thinking-card.tsx)
 // says them under its name: the words alone, for SVG text, which paints no
 // HTML element inside it.
 

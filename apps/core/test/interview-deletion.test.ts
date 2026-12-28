@@ -332,7 +332,7 @@ const ways: {
         { type: "system" }
       );
     },
-    // The confirmed teams' sizes changed: handed to the new Brain for the
+    // The confirmed teams' sizes changed: handed to the Brain for the
     // company's admins (GRA-1748).
     audited: ["onboarding.roster.brain_source", "onboarding.roster.saved"],
   },

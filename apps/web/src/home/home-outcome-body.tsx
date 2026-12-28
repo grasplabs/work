@@ -3,7 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 
-import { useShown } from "../chat/held-writes.tsx";
+import { useShown } from "../chat/approvals/held-writes.tsx";
 import { isUnresolvable, OutcomeDetails } from "../inbox/outcome-details.tsx";
 import { HomeAnswers } from "./home-answers.tsx";
 import type { CardAct } from "./home-card.tsx";

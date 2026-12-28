@@ -7,9 +7,9 @@ import { NonRetryableError } from "@grasp-os/workerflow/errors";
 import { tracing } from "cloudflare:workers";
 import type { RpcTarget } from "cloudflare:workers";
 
+import { sessionHost } from "../sandbox/host-client.ts";
 import { envelopeModule, envelopeSource } from "../sandbox/isolate-envelope.ts";
-import { sandbox } from "../sandbox/sandbox.ts";
-import { sessionHost } from "../sandbox/sandboxed.ts";
+import { sandbox } from "../sandbox/isolate-settings.ts";
 import {
   capability,
   noPlaceOf,

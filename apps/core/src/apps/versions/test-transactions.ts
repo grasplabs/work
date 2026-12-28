@@ -24,7 +24,7 @@ import type { Invocation, Runner } from "../functions/host.ts";
 //   transaction is `unrestricted` (apps/functions/host.ts), which only this
 //   module sets, for the test session's own invocation (test-host.ts), and the
 //   store takes it only on a fixture store core recorded and no inventory
-//   lists (data-stores/data-store.ts, `#admitScope`), so a business store
+//   lists (data-stores/data-store.ts, `#admitScope`), so a data store
 //   refuses it whoever asks (app-tests.test.ts tries it).
 // - Running App code: none runs. The mutation it is has no handler of the
 //   App's; it is a path no App function can have (`testRunPath`: App

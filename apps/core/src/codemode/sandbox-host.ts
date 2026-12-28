@@ -12,13 +12,13 @@ import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { tracing } from "cloudflare:workers";
 
 import { codeLimits, codeTimeoutMs } from "../chat/assistant/code-mode.ts";
-import { sandbox } from "../sandbox/sandbox.ts";
-import { sessionHost } from "../sandbox/sandboxed.ts";
+import { sessionHost } from "../sandbox/host-client.ts";
+import { sandbox } from "../sandbox/isolate-settings.ts";
 import { quickjsAsset, quickjsModule, sandboxAsset } from "./asset.ts";
 import { sessionRemote } from "./sandbox-session.ts";
 
 // Where a chat's scripts run (pi's code mode, chat/assistant/chat-agent.ts):
-// pi's own sandbox (sandbox.ts in this folder), built into core's static
+// pi's own sandbox (sandbox-worker.ts in this folder), built into core's static
 // assets. On Cloudflare, each person's in a Dynamic Worker the Loader keeps
 // under their name and the sandbox's build: their chats share it, nobody else's
 // do, and a new build starts a new one. It has no bindings, no network

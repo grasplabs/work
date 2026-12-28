@@ -16,8 +16,8 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 
+import { withQuote } from "../chat/composer/quote.ts";
 import { useAskInChat } from "../chat/global-chat.tsx";
-import { withQuote } from "../chat/quote.ts";
 import { useNarrow } from "../use-narrow.ts";
 import type { HomeItem } from "./home-items.ts";
 import { MoreMenu, SnoozeItems } from "./home-mail-actions.tsx";

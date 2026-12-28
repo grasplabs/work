@@ -855,7 +855,7 @@ describe("fixture stores", () => {
     await expect(alarmOf(id)).resolves.toBeNull();
   });
 
-  it("are never opened as business stores", async () => {
+  it("are never opened as data stores", async () => {
     const id = await fixtureStore(await sealed());
     await expect(openStore(env, id)).rejects.toMatchObject({
       code: "data.store_unavailable",

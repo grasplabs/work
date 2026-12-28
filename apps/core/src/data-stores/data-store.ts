@@ -44,7 +44,7 @@ import {
   tellStoreWatches,
 } from "./watches.ts";
 
-// A business store: one Durable Object per store, named by the store's ID
+// A data store: one Durable Object per store, named by the store's ID
 // (data-stores.ts), with a SQLite database of its own. What it does, and
 // its threat model, is in its host (host.ts); this is its RPC
 // surface, which only core reaches. It also takes the sockets of the live
@@ -56,7 +56,7 @@ import {
 const discardedKey = "grasp_fixture_discarded";
 
 /**
- * A business store's Durable Object: the store's host (`StoreHost`) with
+ * A data store's Durable Object: the store's host (`StoreHost`) with
  * the deployment's outbox consumers and the real clock. Its methods are
  * the store's RPC surface, and take nothing a caller could choose to bend
  * time or delivery with.
@@ -518,7 +518,7 @@ export class DataStore extends CoreObject {
    * alarm, and marks it discarded, so it refuses every call after (`#live`)
    * and wakes to nothing. Only for a store core recorded as a fixture
    * (`app_test_fixtures`) and its inventory doesn't list, whatever asks: a
-   * business store is only ever deleted through its deletion (deletion.ts),
+   * data store is only ever deleted through its deletion (deletion.ts),
    * audited and kept until nothing refers to it. Its live queries' watches go
    * with it. Both are read in one query, and nothing is awaited between it
    * and emptying the object.
@@ -528,7 +528,7 @@ export class DataStore extends CoreObject {
       throw new Error("That isn't this object's store.");
     }
     const found = await this.env.DB.prepare(
-      "SELECT EXISTS (SELECT 1 FROM business_stores WHERE id = ?1) AS listed, EXISTS (SELECT 1 FROM app_test_fixtures WHERE store_id = ?1) AS fixture"
+      "SELECT EXISTS (SELECT 1 FROM data_stores WHERE id = ?1) AS listed, EXISTS (SELECT 1 FROM app_test_fixtures WHERE store_id = ?1) AS fixture"
     )
       .bind(storeId)
       .first<{ listed: number; fixture: number }>();
@@ -558,7 +558,7 @@ export class DataStore extends CoreObject {
    * Refuses a read or commit `unrestricted` (a test's own transaction,
    * `t.run`) unless `storeId` is this object's, a fixture store core
    * recorded for an App's tests, and no store the inventory lists: no
-   * business store ever reads or writes past the App's access rules,
+   * data store ever reads or writes past the App's access rules,
    * whoever asks. A fixture store stays one for its life, so it is asked
    * once per object.
    */
@@ -576,7 +576,7 @@ export class DataStore extends CoreObject {
       throw dataErrors.create("data.access_denied");
     }
     const found = await this.env.DB.prepare(
-      "SELECT EXISTS (SELECT 1 FROM business_stores WHERE id = ?1) AS listed, EXISTS (SELECT 1 FROM app_test_fixtures WHERE store_id = ?1) AS fixture"
+      "SELECT EXISTS (SELECT 1 FROM data_stores WHERE id = ?1) AS listed, EXISTS (SELECT 1 FROM app_test_fixtures WHERE store_id = ?1) AS fixture"
     )
       .bind(storeId)
       .first<{ listed: number; fixture: number }>();
@@ -592,7 +592,7 @@ export class DataStore extends CoreObject {
       throw new Error("That isn't this object's store.");
     }
     const listed = await this.env.DB.prepare(
-      "SELECT 1 AS listed FROM business_stores WHERE id = ?1"
+      "SELECT 1 AS listed FROM data_stores WHERE id = ?1"
     )
       .bind(storeId)
       .first<{ listed: number }>();
@@ -604,7 +604,7 @@ export class DataStore extends CoreObject {
   /**
    * Admits this object as an App's preview's throwaway store
    * (apps/drafts/runs.ts), before its preview first touches it: only a store
-   * the inventory doesn't list, whatever asks, so a business store is never
+   * the inventory doesn't list, whatever asks, so a data store is never
    * one; never one emptied for good (`emptyThrowaway`), so a call that
    * read its name before then, still under way, can't bring it back. It
    * keeps what it holds until it is emptied so.

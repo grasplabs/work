@@ -19,7 +19,7 @@ import type { PanelPlacement } from "../frame/panels/float-window.tsx";
 import type { PanelPosition } from "../frame/panels/floating.ts";
 import { PanelBody, PanelHead, PanelTitle } from "../frame/panels/head.tsx";
 import { setActiveChat, startAfresh } from "./active-chat.ts";
-import { BrainQuestions } from "./brain-questions.tsx";
+import { BrainQuestions } from "./approvals/brain-questions.tsx";
 import {
   boxOf,
   ChatConversation,

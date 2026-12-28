@@ -2,7 +2,7 @@ import { appTestTimeoutMs } from "@grasp-os/runtime/testing";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
 import { loweredLimit } from "@grasp-os/shared/lowered-limit";
 
-import { sandbox } from "../../sandbox/sandbox.ts";
+import { sandbox } from "../../sandbox/isolate-settings.ts";
 
 // How long an App's tests may take and what they may use, for their runner
 // (tests.ts) and the host they call (test-host.ts).

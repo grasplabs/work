@@ -150,12 +150,12 @@ const referencesOf = async (
   since: number
 ): Promise<{ reserved: string[]; stray: number | undefined }> => {
   const named = await env.DB.prepare(
-    "SELECT DISTINCT refs.sha256 AS sha256 FROM sdk_artifact_refs AS refs JOIN workflow_resource_versions AS versions ON versions.seal_id = refs.seal WHERE versions.workflow_resource_id = ? ORDER BY refs.sha256"
+    "SELECT DISTINCT refs.sha256 AS sha256 FROM sealed_artifact_refs AS refs JOIN workflow_resource_versions AS versions ON versions.seal_id = refs.seal WHERE versions.workflow_resource_id = ? ORDER BY refs.sha256"
   )
     .bind(id)
     .all<{ sha256: string }>();
   const stray = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM sdk_artifact_refs AS refs WHERE refs.created_at >= ? AND NOT EXISTS (SELECT 1 FROM workflow_resource_versions AS versions WHERE versions.seal_id = refs.seal)"
+    "SELECT COUNT(*) AS n FROM sealed_artifact_refs AS refs WHERE refs.created_at >= ? AND NOT EXISTS (SELECT 1 FROM workflow_resource_versions AS versions WHERE versions.seal_id = refs.seal)"
   )
     .bind(since)
     .first<{ n: number }>();

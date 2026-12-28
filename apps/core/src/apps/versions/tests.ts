@@ -22,7 +22,7 @@ import {
   sandboxWaitMs,
   sessionHost,
   storedOnHost,
-} from "../../sandbox/sandboxed.ts";
+} from "../../sandbox/host-client.ts";
 import {
   noPlaceOf,
   runInSession,
@@ -666,7 +666,7 @@ export const appTestFailures = async (
   };
   // In hand for each suite only as its isolate starts, in a slot of the
   // App's, and let go of once handed over (server-packages.ts); on-prem
-  // stored on the sandbox host and named in its call (sandbox/sandboxed.ts
+  // stored on the sandbox host and named in its call (sandbox/host-client.ts
   // `storedOnHost`).
   const loaded = packageFilesOf(release.readPackages, packages, app);
   const failures: string[] = [];

@@ -8,11 +8,11 @@ import {
   newAppPlanIn,
   openPlan,
   usePlanOpen,
-} from "../chat/app-plan.ts";
+} from "../chat/cards/app-plan.ts";
+import { pendingCard } from "../chat/cards/make-card.tsx";
 import { openChat } from "../chat/chat-layout.ts";
 import { newAppSlot } from "../chat/chat-subject.ts";
 import { useGlobalChat } from "../chat/global-chat.tsx";
-import { pendingCard } from "../chat/make-card.tsx";
 import { useCreationChat } from "../chat/use-creation-chat.ts";
 import { CanvasBar } from "../frame/canvas-bar.tsx";
 import { ItemShell } from "../frame/item-shell.tsx";
@@ -20,9 +20,10 @@ import { LoadingLines } from "../frame/page-states.tsx";
 import { AppBlueprintCanvas } from "./app-blueprint-canvas.tsx";
 
 // The page is a canvas beside the chat that plans the App. The plan opens
-// by itself full size over it as it comes (chat/app-plan.ts), each revision
-// too; Back shows the canvas again, and Review on the plan's card the plan.
-// Build it hands this chat to the App it creates (chat/build-progress.tsx).
+// by itself full size over it as it comes (chat/cards/app-plan.ts), each
+// revision too; Back shows the canvas again, and Review on the plan's card the
+// plan. Build it hands this chat to the App it creates
+// (chat/cards/build-progress.tsx).
 
 // Its Markdown loads only with a plan.
 const NewAppPlanView = lazy(async () => {

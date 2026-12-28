@@ -61,7 +61,6 @@ import {
   editableApp,
   stillEditableSql,
   storeBlueprintTree,
-  storedVersion,
   storeTree,
   hasPages,
   toApp,
@@ -70,6 +69,7 @@ import {
 } from "./apps.ts";
 import { withGeneratedCode } from "./definition.ts";
 import { refuseAppWorkflows } from "./no-workflows.ts";
+import { storedVersion } from "./versions/commit.ts";
 
 // Blueprints: code to create Apps from, each its own record. A builder of
 // an App marks one of its versions as a blueprint, which whoever has a

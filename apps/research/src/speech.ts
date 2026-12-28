@@ -70,7 +70,7 @@ const failed = (reason: string, status?: number) => {
 /**
  * The line `body` asks for, if it is one of Stephen's lines for the guide
  * or the read-back: `body` is the page's JSON request, which the Worker
- * took no larger than `speechRequestMaxBytes`.
+ * took no larger than `maxSpeechRequestBytes`.
  */
 export const speechLineOf = (body: string) => {
   const line = speechRequestSchema.safeParse(jsonOf(body));
