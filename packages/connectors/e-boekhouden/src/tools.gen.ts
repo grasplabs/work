@@ -4,7 +4,7 @@
 
 import { countedPage, http, page, tool, v } from "@grasp-os/sdk/connector";
 
-export const openapi = { url: "https://api.e-boekhouden.nl/openapi/v1.json", sha256: "68797890da419914ac402a943a1500c775a99797805dcc7b4a6abbe11fe0769b", scheme: "bearer", list: {"items":"items","offset":"offset","limit":"limit","most":2000} } as const;
+export const openapi = { url: "https://api.e-boekhouden.nl/openapi/v1.json", sha256: "fa9dc8ec1bceb600d0bc1205aac0423fd19cecac0e3a8a02f3d6b7a2b3bfad27", scheme: "bearer", list: {"items":"items","offset":"offset","limit":"limit","most":2000} } as const;
 
 export const hosts = ["api.e-boekhouden.nl"];
 

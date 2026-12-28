@@ -1,9 +1,12 @@
 // e-Boekhouden.nl, bookkeeping for small Dutch companies, through its REST
 // API: its reads alone. The tools are generated (tools.gen.ts) from the
-// vendor's public spec beside this file, as it came. From the repo's root:
+// vendor's public spec beside this file, from a copy of it. The copy is
+// trimmed first of what the generator never reads and this public
+// repository keeps out: every `example` (the vendor's sample answers name
+// a company, and people with their mail addresses). From the repo's root:
 //
 //   node scripts/connectors/connector-openapi.ts packages/connectors/e-boekhouden/src \
-//     https://api.e-boekhouden.nl/openapi/v1.json \
+//     https://api.e-boekhouden.nl/openapi/v1.json --file <the copy> \
 //     --scheme bearer --reach company --methods GET \
 //     --list items --offset offset --limit limit --most 2000
 //

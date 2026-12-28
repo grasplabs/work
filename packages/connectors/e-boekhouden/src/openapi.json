@@ -118,20 +118,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LoginError"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -273,15 +259,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Items": [
-                    {
-                      "Guid": "00000000-0000-0000-0000-000000000000",
-                      "Company": "Company Name"
-                    }
-                  ],
-                  "Count": 1
                 }
               }
             }
@@ -292,20 +269,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -403,15 +366,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Items": [
-                    {
-                      "Guid": "00000000-0000-0000-0000-000000000000",
-                      "Company": "Company Name"
-                    }
-                  ],
-                  "Count": 1
                 }
               }
             }
@@ -422,20 +376,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -560,17 +500,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Items": [
-                    {
-                      "Id": 1,
-                      "Description": "Buy",
-                      "ParentId": 12,
-                      "Active": true
-                    }
-                  ],
-                  "Count": 1
                 }
               }
             }
@@ -581,20 +510,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -658,12 +573,6 @@
                     "default": "true"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "Description": "Buy",
-                "ParentId": 12,
-                "Active": true
               }
             },
             "application/json": {
@@ -686,12 +595,6 @@
                     "default": "true"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "Description": "Buy",
-                "ParentId": 12,
-                "Active": true
               }
             },
             "application/*+json": {
@@ -714,12 +617,6 @@
                     "default": "true"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "Description": "Buy",
-                "ParentId": 12,
-                "Active": true
               }
             }
           },
@@ -743,13 +640,6 @@
                       "description": "Whether the cost center is active."
                     }
                   }
-                },
-                "example": {
-                  "Id": 1,
-                  "Description": null,
-                  "ParentId": null,
-                  "Active": true,
-                  "FullPath": null
                 }
               }
             }
@@ -760,20 +650,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -873,13 +749,6 @@
                       "description": "The full path to the cost center, including parents."
                     }
                   }
-                },
-                "example": {
-                  "Id": 1,
-                  "Description": "Buy",
-                  "ParentId": 12,
-                  "Active": true,
-                  "FullPath": "Buy>Inventory"
                 }
               }
             }
@@ -965,12 +834,6 @@
                     "description": "Whether the cost center is active. Omit it or send null to leave the status unchanged.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#COST_013\">COST_013</a></td><td>Cost center cannot be activated while its parent is inactive.</td></table></div>"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "Description": "Buy",
-                "ParentId": null,
-                "Active": true
               }
             },
             "application/json": {
@@ -990,12 +853,6 @@
                     "description": "Whether the cost center is active. Omit it or send null to leave the status unchanged.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#COST_013\">COST_013</a></td><td>Cost center cannot be activated while its parent is inactive.</td></table></div>"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "Description": "Buy",
-                "ParentId": null,
-                "Active": true
               }
             },
             "application/*+json": {
@@ -1015,12 +872,6 @@
                     "description": "Whether the cost center is active. Omit it or send null to leave the status unchanged.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#COST_013\">COST_013</a></td><td>Cost center cannot be activated while its parent is inactive.</td></table></div>"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "Description": "Buy",
-                "ParentId": null,
-                "Active": true
               }
             }
           },
@@ -1039,20 +890,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -1132,20 +969,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -1265,18 +1088,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Items": [
-                    {
-                      "Id": 1,
-                      "Name": "EmailSjabloon",
-                      "UseInvoice": true,
-                      "UseQuote": false,
-                      "UseMailing": false
-                    }
-                  ],
-                  "Count": 1
                 }
               }
             }
@@ -1287,20 +1098,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -1362,14 +1159,12 @@
                       "null",
                       "string"
                     ],
-                    "description": "Invoice number. Must end with a number.<br/>If empty, we will create a new number.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_006\">FACT_006</a></td><td>Invoice number is missing.</td><tr><td><a href=\"#FACT_007\">FACT_007</a></td><td>Invoice number is too long.</td><tr><td><a href=\"#FACT_008\">FACT_008</a></td><td>Invoice number is invalid.</td><tr><td><a href=\"#FACT_009\">FACT_009</a></td><td>Invoice number does not end with a digit.</td><tr><td><a href=\"#FACT_101\">FACT_101</a></td><td>Invoice number is in use.</td></table></div>",
-                    "example": "F00001"
+                    "description": "Invoice number. Must end with a number.<br/>If empty, we will create a new number.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_006\">FACT_006</a></td><td>Invoice number is missing.</td><tr><td><a href=\"#FACT_007\">FACT_007</a></td><td>Invoice number is too long.</td><tr><td><a href=\"#FACT_008\">FACT_008</a></td><td>Invoice number is invalid.</td><tr><td><a href=\"#FACT_009\">FACT_009</a></td><td>Invoice number does not end with a digit.</td><tr><td><a href=\"#FACT_101\">FACT_101</a></td><td>Invoice number is in use.</td></table></div>"
                   },
                   "relationId": {
                     "type": "integer",
                     "description": "The ID of a relation.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_001\">FACT_001</a></td><td>Relation ID is missing.</td><tr><td><a href=\"#FACT_002\">FACT_002</a></td><td>Relation not found.</td><tr><td><a href=\"#FACT_003\">FACT_003</a></td><td>Relation is inactive.</td><tr><td><a href=\"#FACT_EMAIL_001\">FACT_EMAIL_001</a></td><td>Relation email is missing.</td><tr><td><a href=\"#FACT_EMAIL_002\">FACT_EMAIL_002</a></td><td>Relation email is invalid.</td><tr><td><a href=\"#FACT_EMAIL_003\">FACT_EMAIL_003</a></td><td>Relation email for invoices is invalid.</td><tr><td><a href=\"#FACT_EMAIL_004\">FACT_EMAIL_004</a></td><td>Relation email for reminders is invalid.</td><tr><td><a href=\"#FACT_EMAIL_007\">FACT_EMAIL_007</a></td><td>Relation email is missing.</td></table></div>",
-                    "format": "int32",
-                    "example": "12345"
+                    "format": "int32"
                   },
                   "date": {
                     "type": "string",
@@ -1381,8 +1176,7 @@
                     "type": "integer",
                     "description": "<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_015\">FACT_015</a></td><td>Term of payment is missing.</td><tr><td><a href=\"#FACT_016\">FACT_016</a></td><td>Term of payment out of range.</td></table></div>",
                     "format": "int32",
-                    "default": 0,
-                    "example": 7
+                    "default": 0
                   },
                   "inExVat": {
                     "enum": [
@@ -1395,26 +1189,22 @@
                   "templateId": {
                     "type": "integer",
                     "description": "<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_018\">FACT_018</a></td><td>Invoice template not found.</td><tr><td><a href=\"#FACT_026\">FACT_026</a></td><td>Invoice template is inactive.</td></table></div>",
-                    "format": "int32",
-                    "example": "12345"
+                    "format": "int32"
                   },
                   "emailTemplateId": {
                     "type": "integer",
                     "description": "The ID of an email template.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_020\">FACT_020</a></td><td>Email template not found or not intended for invoices.</td></table></div>",
-                    "format": "int32",
-                    "example": "12345"
+                    "format": "int32"
                   },
                   "reference": {
                     "maxLength": 50,
                     "type": "string",
-                    "description": "Reference of the invoice.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_014\">FACT_014</a></td><td>Payment reference is too long.</td></table></div>",
-                    "example": ""
+                    "description": "Reference of the invoice.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_014\">FACT_014</a></td><td>Payment reference is too long.</td></table></div>"
                   },
                   "text": {
                     "maxLength": 35000,
                     "type": "string",
-                    "description": "Text of the invoice.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_017\">FACT_017</a></td><td>Invoice text is too long.</td></table></div>",
-                    "example": ""
+                    "description": "Text of the invoice.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_017\">FACT_017</a></td><td>Invoice text is too long.</td></table></div>"
                   },
                   "print": {
                     "type": "boolean",
@@ -1592,8 +1382,7 @@
                         },
                         "vatAmount": {
                           "type": "number",
-                          "description": "The VAT amount of the invoice item. Only use in combination with vatCode: 'AFW_VERK'. Only applicable for NL.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_ITEM_015\">FACT_ITEM_015</a></td><td>VAT amount must be used with VAT code: 'AFW_VERK'</td></table></div>",
-                          "example": "20"
+                          "description": "The VAT amount of the invoice item. Only use in combination with vatCode: 'AFW_VERK'. Only applicable for NL.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_ITEM_015\">FACT_ITEM_015</a></td><td>VAT amount must be used with VAT code: 'AFW_VERK'</td></table></div>"
                         },
                         "ledgerId": {
                           "type": "integer",
@@ -1627,64 +1416,6 @@
                     "description": "At least one invoice item is required.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_004\">FACT_004</a></td><td>Total invoice amount too high.</td><tr><td><a href=\"#FACT_005\">FACT_005</a></td><td>Total invoice amount too low.</td><tr><td><a href=\"#FACT_019\">FACT_019</a></td><td>Invoice items are missing.</td><tr><td><a href=\"#FACT_025\">FACT_025</a></td><td>Too many items.</td></table></div>"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "InvoiceNumber": "F00001",
-                "Relation": null,
-                "RelationId": 1500,
-                "Date": "2026-12-22",
-                "TermOfPayment": 14,
-                "InExVat": "EX",
-                "TemplateId": 2100,
-                "EmailTemplateId": 1700,
-                "Reference": "Reference",
-                "Text": "Text",
-                "Print": false,
-                "Email": {
-                  "FromEmail": "",
-                  "FromName": "",
-                  "Subject": "",
-                  "Body": "",
-                  "AttachUbl": false,
-                  "InvoiceUbl": null
-                },
-                "DirectDebit": {
-                  "DirectDebit": null,
-                  "Iban": "",
-                  "MandateType": "",
-                  "MandateId": "",
-                  "MandateSignedDate": "2026-12-22",
-                  "Name": "",
-                  "City": "",
-                  "DescriptionLine1": "",
-                  "DescriptionLine2": "",
-                  "DescriptionLine3": ""
-                },
-                "Mutation": {
-                  "Description": "",
-                  "CheckPaymentReference": true,
-                  "PaymentReference": "REF00123",
-                  "LedgerId": 1100
-                },
-                "InvoiceEntry": null,
-                "Items": [
-                  {
-                    "Quantity": 0.0,
-                    "Amount": 0.0,
-                    "UnitId": 0,
-                    "Code": "",
-                    "ProductId": 0,
-                    "Description": "",
-                    "PricePerUnit": 0.0,
-                    "VatCode": "HOOG_VERK_21",
-                    "VatAmount": null,
-                    "LedgerId": 0,
-                    "CostCenterId": 0,
-                    "DiscountAmount": 0.0,
-                    "DiscountPercentage": 0.0
-                  }
-                ]
               }
             },
             "application/json": {
@@ -1703,14 +1434,12 @@
                       "null",
                       "string"
                     ],
-                    "description": "Invoice number. Must end with a number.<br/>If empty, we will create a new number.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_006\">FACT_006</a></td><td>Invoice number is missing.</td><tr><td><a href=\"#FACT_007\">FACT_007</a></td><td>Invoice number is too long.</td><tr><td><a href=\"#FACT_008\">FACT_008</a></td><td>Invoice number is invalid.</td><tr><td><a href=\"#FACT_009\">FACT_009</a></td><td>Invoice number does not end with a digit.</td><tr><td><a href=\"#FACT_101\">FACT_101</a></td><td>Invoice number is in use.</td></table></div>",
-                    "example": "F00001"
+                    "description": "Invoice number. Must end with a number.<br/>If empty, we will create a new number.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_006\">FACT_006</a></td><td>Invoice number is missing.</td><tr><td><a href=\"#FACT_007\">FACT_007</a></td><td>Invoice number is too long.</td><tr><td><a href=\"#FACT_008\">FACT_008</a></td><td>Invoice number is invalid.</td><tr><td><a href=\"#FACT_009\">FACT_009</a></td><td>Invoice number does not end with a digit.</td><tr><td><a href=\"#FACT_101\">FACT_101</a></td><td>Invoice number is in use.</td></table></div>"
                   },
                   "relationId": {
                     "type": "integer",
                     "description": "The ID of a relation.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_001\">FACT_001</a></td><td>Relation ID is missing.</td><tr><td><a href=\"#FACT_002\">FACT_002</a></td><td>Relation not found.</td><tr><td><a href=\"#FACT_003\">FACT_003</a></td><td>Relation is inactive.</td><tr><td><a href=\"#FACT_EMAIL_001\">FACT_EMAIL_001</a></td><td>Relation email is missing.</td><tr><td><a href=\"#FACT_EMAIL_002\">FACT_EMAIL_002</a></td><td>Relation email is invalid.</td><tr><td><a href=\"#FACT_EMAIL_003\">FACT_EMAIL_003</a></td><td>Relation email for invoices is invalid.</td><tr><td><a href=\"#FACT_EMAIL_004\">FACT_EMAIL_004</a></td><td>Relation email for reminders is invalid.</td><tr><td><a href=\"#FACT_EMAIL_007\">FACT_EMAIL_007</a></td><td>Relation email is missing.</td></table></div>",
-                    "format": "int32",
-                    "example": "12345"
+                    "format": "int32"
                   },
                   "date": {
                     "type": "string",
@@ -1722,8 +1451,7 @@
                     "type": "integer",
                     "description": "<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_015\">FACT_015</a></td><td>Term of payment is missing.</td><tr><td><a href=\"#FACT_016\">FACT_016</a></td><td>Term of payment out of range.</td></table></div>",
                     "format": "int32",
-                    "default": 0,
-                    "example": 7
+                    "default": 0
                   },
                   "inExVat": {
                     "enum": [
@@ -1736,26 +1464,22 @@
                   "templateId": {
                     "type": "integer",
                     "description": "<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_018\">FACT_018</a></td><td>Invoice template not found.</td><tr><td><a href=\"#FACT_026\">FACT_026</a></td><td>Invoice template is inactive.</td></table></div>",
-                    "format": "int32",
-                    "example": "12345"
+                    "format": "int32"
                   },
                   "emailTemplateId": {
                     "type": "integer",
                     "description": "The ID of an email template.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_020\">FACT_020</a></td><td>Email template not found or not intended for invoices.</td></table></div>",
-                    "format": "int32",
-                    "example": "12345"
+                    "format": "int32"
                   },
                   "reference": {
                     "maxLength": 50,
                     "type": "string",
-                    "description": "Reference of the invoice.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_014\">FACT_014</a></td><td>Payment reference is too long.</td></table></div>",
-                    "example": ""
+                    "description": "Reference of the invoice.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_014\">FACT_014</a></td><td>Payment reference is too long.</td></table></div>"
                   },
                   "text": {
                     "maxLength": 35000,
                     "type": "string",
-                    "description": "Text of the invoice.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_017\">FACT_017</a></td><td>Invoice text is too long.</td></table></div>",
-                    "example": ""
+                    "description": "Text of the invoice.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_017\">FACT_017</a></td><td>Invoice text is too long.</td></table></div>"
                   },
                   "print": {
                     "type": "boolean",
@@ -1933,8 +1657,7 @@
                         },
                         "vatAmount": {
                           "type": "number",
-                          "description": "The VAT amount of the invoice item. Only use in combination with vatCode: 'AFW_VERK'. Only applicable for NL.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_ITEM_015\">FACT_ITEM_015</a></td><td>VAT amount must be used with VAT code: 'AFW_VERK'</td></table></div>",
-                          "example": "20"
+                          "description": "The VAT amount of the invoice item. Only use in combination with vatCode: 'AFW_VERK'. Only applicable for NL.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_ITEM_015\">FACT_ITEM_015</a></td><td>VAT amount must be used with VAT code: 'AFW_VERK'</td></table></div>"
                         },
                         "ledgerId": {
                           "type": "integer",
@@ -1968,64 +1691,6 @@
                     "description": "At least one invoice item is required.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_004\">FACT_004</a></td><td>Total invoice amount too high.</td><tr><td><a href=\"#FACT_005\">FACT_005</a></td><td>Total invoice amount too low.</td><tr><td><a href=\"#FACT_019\">FACT_019</a></td><td>Invoice items are missing.</td><tr><td><a href=\"#FACT_025\">FACT_025</a></td><td>Too many items.</td></table></div>"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "InvoiceNumber": "F00001",
-                "Relation": null,
-                "RelationId": 1500,
-                "Date": "2026-12-22",
-                "TermOfPayment": 14,
-                "InExVat": "EX",
-                "TemplateId": 2100,
-                "EmailTemplateId": 1700,
-                "Reference": "Reference",
-                "Text": "Text",
-                "Print": false,
-                "Email": {
-                  "FromEmail": "",
-                  "FromName": "",
-                  "Subject": "",
-                  "Body": "",
-                  "AttachUbl": false,
-                  "InvoiceUbl": null
-                },
-                "DirectDebit": {
-                  "DirectDebit": null,
-                  "Iban": "",
-                  "MandateType": "",
-                  "MandateId": "",
-                  "MandateSignedDate": "2026-12-22",
-                  "Name": "",
-                  "City": "",
-                  "DescriptionLine1": "",
-                  "DescriptionLine2": "",
-                  "DescriptionLine3": ""
-                },
-                "Mutation": {
-                  "Description": "",
-                  "CheckPaymentReference": true,
-                  "PaymentReference": "REF00123",
-                  "LedgerId": 1100
-                },
-                "InvoiceEntry": null,
-                "Items": [
-                  {
-                    "Quantity": 0.0,
-                    "Amount": 0.0,
-                    "UnitId": 0,
-                    "Code": "",
-                    "ProductId": 0,
-                    "Description": "",
-                    "PricePerUnit": 0.0,
-                    "VatCode": "HOOG_VERK_21",
-                    "VatAmount": null,
-                    "LedgerId": 0,
-                    "CostCenterId": 0,
-                    "DiscountAmount": 0.0,
-                    "DiscountPercentage": 0.0
-                  }
-                ]
               }
             },
             "application/*+json": {
@@ -2044,14 +1709,12 @@
                       "null",
                       "string"
                     ],
-                    "description": "Invoice number. Must end with a number.<br/>If empty, we will create a new number.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_006\">FACT_006</a></td><td>Invoice number is missing.</td><tr><td><a href=\"#FACT_007\">FACT_007</a></td><td>Invoice number is too long.</td><tr><td><a href=\"#FACT_008\">FACT_008</a></td><td>Invoice number is invalid.</td><tr><td><a href=\"#FACT_009\">FACT_009</a></td><td>Invoice number does not end with a digit.</td><tr><td><a href=\"#FACT_101\">FACT_101</a></td><td>Invoice number is in use.</td></table></div>",
-                    "example": "F00001"
+                    "description": "Invoice number. Must end with a number.<br/>If empty, we will create a new number.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_006\">FACT_006</a></td><td>Invoice number is missing.</td><tr><td><a href=\"#FACT_007\">FACT_007</a></td><td>Invoice number is too long.</td><tr><td><a href=\"#FACT_008\">FACT_008</a></td><td>Invoice number is invalid.</td><tr><td><a href=\"#FACT_009\">FACT_009</a></td><td>Invoice number does not end with a digit.</td><tr><td><a href=\"#FACT_101\">FACT_101</a></td><td>Invoice number is in use.</td></table></div>"
                   },
                   "relationId": {
                     "type": "integer",
                     "description": "The ID of a relation.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_001\">FACT_001</a></td><td>Relation ID is missing.</td><tr><td><a href=\"#FACT_002\">FACT_002</a></td><td>Relation not found.</td><tr><td><a href=\"#FACT_003\">FACT_003</a></td><td>Relation is inactive.</td><tr><td><a href=\"#FACT_EMAIL_001\">FACT_EMAIL_001</a></td><td>Relation email is missing.</td><tr><td><a href=\"#FACT_EMAIL_002\">FACT_EMAIL_002</a></td><td>Relation email is invalid.</td><tr><td><a href=\"#FACT_EMAIL_003\">FACT_EMAIL_003</a></td><td>Relation email for invoices is invalid.</td><tr><td><a href=\"#FACT_EMAIL_004\">FACT_EMAIL_004</a></td><td>Relation email for reminders is invalid.</td><tr><td><a href=\"#FACT_EMAIL_007\">FACT_EMAIL_007</a></td><td>Relation email is missing.</td></table></div>",
-                    "format": "int32",
-                    "example": "12345"
+                    "format": "int32"
                   },
                   "date": {
                     "type": "string",
@@ -2063,8 +1726,7 @@
                     "type": "integer",
                     "description": "<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_015\">FACT_015</a></td><td>Term of payment is missing.</td><tr><td><a href=\"#FACT_016\">FACT_016</a></td><td>Term of payment out of range.</td></table></div>",
                     "format": "int32",
-                    "default": 0,
-                    "example": 7
+                    "default": 0
                   },
                   "inExVat": {
                     "enum": [
@@ -2077,26 +1739,22 @@
                   "templateId": {
                     "type": "integer",
                     "description": "<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_018\">FACT_018</a></td><td>Invoice template not found.</td><tr><td><a href=\"#FACT_026\">FACT_026</a></td><td>Invoice template is inactive.</td></table></div>",
-                    "format": "int32",
-                    "example": "12345"
+                    "format": "int32"
                   },
                   "emailTemplateId": {
                     "type": "integer",
                     "description": "The ID of an email template.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_020\">FACT_020</a></td><td>Email template not found or not intended for invoices.</td></table></div>",
-                    "format": "int32",
-                    "example": "12345"
+                    "format": "int32"
                   },
                   "reference": {
                     "maxLength": 50,
                     "type": "string",
-                    "description": "Reference of the invoice.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_014\">FACT_014</a></td><td>Payment reference is too long.</td></table></div>",
-                    "example": ""
+                    "description": "Reference of the invoice.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_014\">FACT_014</a></td><td>Payment reference is too long.</td></table></div>"
                   },
                   "text": {
                     "maxLength": 35000,
                     "type": "string",
-                    "description": "Text of the invoice.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_017\">FACT_017</a></td><td>Invoice text is too long.</td></table></div>",
-                    "example": ""
+                    "description": "Text of the invoice.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_017\">FACT_017</a></td><td>Invoice text is too long.</td></table></div>"
                   },
                   "print": {
                     "type": "boolean",
@@ -2274,8 +1932,7 @@
                         },
                         "vatAmount": {
                           "type": "number",
-                          "description": "The VAT amount of the invoice item. Only use in combination with vatCode: 'AFW_VERK'. Only applicable for NL.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_ITEM_015\">FACT_ITEM_015</a></td><td>VAT amount must be used with VAT code: 'AFW_VERK'</td></table></div>",
-                          "example": "20"
+                          "description": "The VAT amount of the invoice item. Only use in combination with vatCode: 'AFW_VERK'. Only applicable for NL.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_ITEM_015\">FACT_ITEM_015</a></td><td>VAT amount must be used with VAT code: 'AFW_VERK'</td></table></div>"
                         },
                         "ledgerId": {
                           "type": "integer",
@@ -2309,64 +1966,6 @@
                     "description": "At least one invoice item is required.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_004\">FACT_004</a></td><td>Total invoice amount too high.</td><tr><td><a href=\"#FACT_005\">FACT_005</a></td><td>Total invoice amount too low.</td><tr><td><a href=\"#FACT_019\">FACT_019</a></td><td>Invoice items are missing.</td><tr><td><a href=\"#FACT_025\">FACT_025</a></td><td>Too many items.</td></table></div>"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "InvoiceNumber": "F00001",
-                "Relation": null,
-                "RelationId": 1500,
-                "Date": "2026-12-22",
-                "TermOfPayment": 14,
-                "InExVat": "EX",
-                "TemplateId": 2100,
-                "EmailTemplateId": 1700,
-                "Reference": "Reference",
-                "Text": "Text",
-                "Print": false,
-                "Email": {
-                  "FromEmail": "",
-                  "FromName": "",
-                  "Subject": "",
-                  "Body": "",
-                  "AttachUbl": false,
-                  "InvoiceUbl": null
-                },
-                "DirectDebit": {
-                  "DirectDebit": null,
-                  "Iban": "",
-                  "MandateType": "",
-                  "MandateId": "",
-                  "MandateSignedDate": "2026-12-22",
-                  "Name": "",
-                  "City": "",
-                  "DescriptionLine1": "",
-                  "DescriptionLine2": "",
-                  "DescriptionLine3": ""
-                },
-                "Mutation": {
-                  "Description": "",
-                  "CheckPaymentReference": true,
-                  "PaymentReference": "REF00123",
-                  "LedgerId": 1100
-                },
-                "InvoiceEntry": null,
-                "Items": [
-                  {
-                    "Quantity": 0.0,
-                    "Amount": 0.0,
-                    "UnitId": 0,
-                    "Code": "",
-                    "ProductId": 0,
-                    "Description": "",
-                    "PricePerUnit": 0.0,
-                    "VatCode": "HOOG_VERK_21",
-                    "VatAmount": null,
-                    "LedgerId": 0,
-                    "CostCenterId": 0,
-                    "DiscountAmount": 0.0,
-                    "DiscountPercentage": 0.0
-                  }
-                ]
               }
             }
           },
@@ -2398,20 +1997,6 @@
                       "description": "Indicates if the price per unit of the sub items on the invoice is including (`IN`) or excluding (`EX`) VAT.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_010\">FACT_010</a></td><td>Invoice VAT must be IN or EX.</td></table></div>"
                     }
                   }
-                },
-                "example": {
-                  "Id": 1000,
-                  "InvoiceNumber": "F00001",
-                  "RelationId": null,
-                  "Date": null,
-                  "Reference": null,
-                  "Text": null,
-                  "TermOfPayment": null,
-                  "InExVat": null,
-                  "TotalExcl": null,
-                  "TotalAmount": null,
-                  "VatAmount": null,
-                  "UrlPdfFile": null
                 }
               }
             }
@@ -2422,20 +2007,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -2534,8 +2105,7 @@
             "schema": {
               "type": "string",
               "format": "filter-date"
-            },
-            "example": "2021-01-01"
+            }
           }
         ],
         "responses": {
@@ -2617,26 +2187,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Items": [
-                    {
-                      "Id": 1000,
-                      "InvoiceNumber": "F00001",
-                      "RelationId": 1500,
-                      "Date": "2026-12-22",
-                      "Reference": "Reference",
-                      "Text": "Text",
-                      "UrlPdfFile": "",
-                      "TotalExcl": 121.0,
-                      "TotalAmount": 131.89,
-                      "VatAmount": 10.89,
-                      "TermOfPayment": 14,
-                      "TemplateId": 2100,
-                      "Print": false
-                    }
-                  ],
-                  "Count": 1
                 }
               }
             }
@@ -2647,20 +2197,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -2847,8 +2383,7 @@
                           },
                           "vatAmount": {
                             "type": "number",
-                            "description": "The VAT amount of the invoice item. VAT amount is only shown when the setting 'btw-berekenig' has 'Btw per afzonderlijke factuurregel berekenen' enabled.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_ITEM_015\">FACT_ITEM_015</a></td><td>VAT amount must be used with VAT code: 'AFW_VERK'</td></table></div>",
-                            "example": "20"
+                            "description": "The VAT amount of the invoice item. VAT amount is only shown when the setting 'btw-berekenig' has 'Btw per afzonderlijke factuurregel berekenen' enabled.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#FACT_ITEM_015\">FACT_ITEM_015</a></td><td>VAT amount must be used with VAT code: 'AFW_VERK'</td></table></div>"
                           },
                           "ledgerId": {
                             "type": "integer",
@@ -2882,39 +2417,6 @@
                       "description": "At least one invoice item is required."
                     }
                   }
-                },
-                "example": {
-                  "Id": 1000,
-                  "InvoiceNumber": "F00001",
-                  "RelationId": 1500,
-                  "Date": "2026-12-22",
-                  "Reference": "Reference",
-                  "Text": "Text",
-                  "TermOfPayment": 14,
-                  "InExVat": "EX",
-                  "TemplateId": 2100,
-                  "EmailTemplateId": 1100,
-                  "TotalExcl": 121.0,
-                  "TotalAmount": 131.89,
-                  "VatAmount": 10.89,
-                  "UrlPdfFile": "",
-                  "Items": [
-                    {
-                      "Quantity": 2.0,
-                      "Amount": 2.0,
-                      "UnitId": 1,
-                      "Code": "PRD001",
-                      "ProductId": 101,
-                      "Description": "Product A",
-                      "PricePerUnit": 50.0,
-                      "VatCode": "HOOG_VERK_21",
-                      "VatAmount": 10.5,
-                      "LedgerId": 3001,
-                      "CostCenterId": 4001,
-                      "DiscountAmount": 5.0,
-                      "DiscountPercentage": null
-                    }
-                  ]
                 }
               }
             }
@@ -3055,17 +2557,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Items": [
-                    {
-                      "Id": 1,
-                      "Name": "Factuursjabloon",
-                      "Active": true,
-                      "Type": "E"
-                    }
-                  ],
-                  "Count": 1
                 }
               }
             }
@@ -3076,20 +2567,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -3221,18 +2698,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Items": [
-                    {
-                      "Id": 1,
-                      "Code": "7000",
-                      "Description": "Inkopen",
-                      "Category": "VW",
-                      "Group": null
-                    }
-                  ],
-                  "Count": 1
                 }
               }
             }
@@ -3243,20 +2708,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -3324,13 +2775,6 @@
                     "description": "The group of the ledger.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#LEDG_007\">LEDG_007</a></td><td>Group is missing.</td></table></div>"
                   }
                 }
-              },
-              "example": {
-                "Id": 123,
-                "Code": "E123",
-                "Description": "This serves as an example.",
-                "Category": "BAL",
-                "Group": "01234"
               }
             },
             "application/json": {
@@ -3357,13 +2801,6 @@
                     "description": "The group of the ledger.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#LEDG_007\">LEDG_007</a></td><td>Group is missing.</td></table></div>"
                   }
                 }
-              },
-              "example": {
-                "Id": 123,
-                "Code": "E123",
-                "Description": "This serves as an example.",
-                "Category": "BAL",
-                "Group": "01234"
               }
             },
             "application/*+json": {
@@ -3390,13 +2827,6 @@
                     "description": "The group of the ledger.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#LEDG_007\">LEDG_007</a></td><td>Group is missing.</td></table></div>"
                   }
                 }
-              },
-              "example": {
-                "Id": 123,
-                "Code": "E123",
-                "Description": "This serves as an example.",
-                "Category": "BAL",
-                "Group": "01234"
               }
             }
           },
@@ -3416,13 +2846,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Id": 123,
-                  "Code": null,
-                  "Description": null,
-                  "Category": null,
-                  "Group": null
                 }
               }
             }
@@ -3433,20 +2856,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -3535,13 +2944,6 @@
                       "description": "The group of the ledger."
                     }
                   }
-                },
-                "example": {
-                  "Id": 123,
-                  "Code": "E123",
-                  "Description": "This serves as an example.",
-                  "Category": "BAL",
-                  "Group": "01234"
                 }
               }
             }
@@ -3633,13 +3035,6 @@
                     "description": "The group of the ledger.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#LEDG_007\">LEDG_007</a></td><td>Group is missing.</td></table></div>"
                   }
                 }
-              },
-              "example": {
-                "Id": 123,
-                "Code": "E123",
-                "Description": "This serves as an example.",
-                "Category": "BAL",
-                "Group": "01234"
               }
             },
             "application/json": {
@@ -3665,13 +3060,6 @@
                     "description": "The group of the ledger.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#LEDG_007\">LEDG_007</a></td><td>Group is missing.</td></table></div>"
                   }
                 }
-              },
-              "example": {
-                "Id": 123,
-                "Code": "E123",
-                "Description": "This serves as an example.",
-                "Category": "BAL",
-                "Group": "01234"
               }
             },
             "application/*+json": {
@@ -3697,13 +3085,6 @@
                     "description": "The group of the ledger.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#LEDG_007\">LEDG_007</a></td><td>Group is missing.</td></table></div>"
                   }
                 }
-              },
-              "example": {
-                "Id": 123,
-                "Code": "E123",
-                "Description": "This serves as an example.",
-                "Category": "BAL",
-                "Group": "01234"
               }
             }
           },
@@ -3722,20 +3103,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -3852,11 +3219,6 @@
                       "description": "The balance based on the sum of all mutations on the ledger."
                     }
                   }
-                },
-                "example": {
-                  "Code": "1001",
-                  "Type": "DEB",
-                  "Balance": 500.0
                 }
               }
             }
@@ -3973,16 +3335,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Items": [
-                    {
-                      "Code": "1001",
-                      "Type": "DEB",
-                      "Balance": 500.0
-                    }
-                  ],
-                  "Count": 1
                 }
               }
             }
@@ -3993,20 +3345,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -4277,43 +3615,6 @@
                       "format": "date"
                     }
                   }
-                },
-                "example": {
-                  "Id": 27,
-                  "MemberNumber": "MEM001",
-                  "Name": "Jane Doe",
-                  "Salutation": "Ms.",
-                  "Gender": "v",
-                  "Address": "123 Main Street",
-                  "PostalCode": "12345",
-                  "City": "Example City",
-                  "Country": "Example Country",
-                  "PhoneNumber": "+123456789",
-                  "MobilePhoneNumber": "+987654321",
-                  "FaxNumber": "+1122334455",
-                  "EmailAddress": "example@example.com",
-                  "EmailAddressInvoice": "invoice@example.com",
-                  "EmailAddressReminder": "reminder@example.com",
-                  "Note": "This is a sample note.",
-                  "TermOfPayment": 30,
-                  "Iban": "NL91ABNA0417164300",
-                  "Bic": "ABNANL2A",
-                  "FreeText1": "",
-                  "FreeText2": "",
-                  "FreeText3": "",
-                  "FreeText4": "",
-                  "FreeText5": "",
-                  "FreeText6": "",
-                  "FreeText7": "",
-                  "FreeText8": "",
-                  "FreeText9": "",
-                  "FreeText10": "",
-                  "DoNotReceiveNewsletters": true,
-                  "LedgerId": 1001,
-                  "Mandate": true,
-                  "MandateType": "D",
-                  "MandateId": "MAND12345",
-                  "MandateSignedDate": "2023-10-01"
                 }
               }
             }
@@ -4324,20 +3625,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -4603,43 +3890,6 @@
                     "format": "date"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "MemberNumber": "MEM001",
-                "Name": "Jane Doe",
-                "Salutation": "Ms.",
-                "Gender": "v",
-                "Address": "123 Main Street",
-                "PostalCode": "12345",
-                "City": "Example City",
-                "Country": "Example Country",
-                "PhoneNumber": "+123456789",
-                "MobilePhoneNumber": "+987654321",
-                "FaxNumber": "+1122334455",
-                "EmailAddress": "example@example.com",
-                "EmailAddressInvoice": "invoice@example.com",
-                "EmailAddressReminder": "reminder@example.com",
-                "Note": "This is a sample note.",
-                "TermOfPayment": 30,
-                "Iban": "NL91ABNA0417164300",
-                "Bic": "ABNANL2A",
-                "FreeText1": "",
-                "FreeText2": "",
-                "FreeText3": "",
-                "FreeText4": "",
-                "FreeText5": "",
-                "FreeText6": "",
-                "FreeText7": "",
-                "FreeText8": "",
-                "FreeText9": "",
-                "FreeText10": "",
-                "DoNotReceiveNewsletters": true,
-                "LedgerId": 1001,
-                "Mandate": true,
-                "MandateType": "D",
-                "MandateId": "MAND12345",
-                "MandateSignedDate": "2023-10-01"
               }
             },
             "application/json": {
@@ -4839,43 +4089,6 @@
                     "format": "date"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "MemberNumber": "MEM001",
-                "Name": "Jane Doe",
-                "Salutation": "Ms.",
-                "Gender": "v",
-                "Address": "123 Main Street",
-                "PostalCode": "12345",
-                "City": "Example City",
-                "Country": "Example Country",
-                "PhoneNumber": "+123456789",
-                "MobilePhoneNumber": "+987654321",
-                "FaxNumber": "+1122334455",
-                "EmailAddress": "example@example.com",
-                "EmailAddressInvoice": "invoice@example.com",
-                "EmailAddressReminder": "reminder@example.com",
-                "Note": "This is a sample note.",
-                "TermOfPayment": 30,
-                "Iban": "NL91ABNA0417164300",
-                "Bic": "ABNANL2A",
-                "FreeText1": "",
-                "FreeText2": "",
-                "FreeText3": "",
-                "FreeText4": "",
-                "FreeText5": "",
-                "FreeText6": "",
-                "FreeText7": "",
-                "FreeText8": "",
-                "FreeText9": "",
-                "FreeText10": "",
-                "DoNotReceiveNewsletters": true,
-                "LedgerId": 1001,
-                "Mandate": true,
-                "MandateType": "D",
-                "MandateId": "MAND12345",
-                "MandateSignedDate": "2023-10-01"
               }
             },
             "application/*+json": {
@@ -5075,43 +4288,6 @@
                     "format": "date"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "MemberNumber": "MEM001",
-                "Name": "Jane Doe",
-                "Salutation": "Ms.",
-                "Gender": "v",
-                "Address": "123 Main Street",
-                "PostalCode": "12345",
-                "City": "Example City",
-                "Country": "Example Country",
-                "PhoneNumber": "+123456789",
-                "MobilePhoneNumber": "+987654321",
-                "FaxNumber": "+1122334455",
-                "EmailAddress": "example@example.com",
-                "EmailAddressInvoice": "invoice@example.com",
-                "EmailAddressReminder": "reminder@example.com",
-                "Note": "This is a sample note.",
-                "TermOfPayment": 30,
-                "Iban": "NL91ABNA0417164300",
-                "Bic": "ABNANL2A",
-                "FreeText1": "",
-                "FreeText2": "",
-                "FreeText3": "",
-                "FreeText4": "",
-                "FreeText5": "",
-                "FreeText6": "",
-                "FreeText7": "",
-                "FreeText8": "",
-                "FreeText9": "",
-                "FreeText10": "",
-                "DoNotReceiveNewsletters": true,
-                "LedgerId": 1001,
-                "Mandate": true,
-                "MandateType": "D",
-                "MandateId": "MAND12345",
-                "MandateSignedDate": "2023-10-01"
               }
             }
           },
@@ -5130,20 +4306,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -5293,48 +4455,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Items": [
-                    {
-                      "Id": 1,
-                      "MemberNumber": "MEM001",
-                      "Name": "Jane Doe",
-                      "Salutation": null,
-                      "Gender": null,
-                      "Address": null,
-                      "PostalCode": null,
-                      "City": null,
-                      "Country": null,
-                      "PhoneNumber": null,
-                      "MobilePhoneNumber": null,
-                      "FaxNumber": null,
-                      "EmailAddress": null,
-                      "EmailAddressInvoice": null,
-                      "EmailAddressReminder": null,
-                      "Note": null,
-                      "TermOfPayment": null,
-                      "Iban": null,
-                      "Bic": null,
-                      "FreeText1": null,
-                      "FreeText2": null,
-                      "FreeText3": null,
-                      "FreeText4": null,
-                      "FreeText5": null,
-                      "FreeText6": null,
-                      "FreeText7": null,
-                      "FreeText8": null,
-                      "FreeText9": null,
-                      "FreeText10": null,
-                      "DoNotReceiveNewsletters": null,
-                      "LedgerId": null,
-                      "Mandate": null,
-                      "MandateType": null,
-                      "MandateId": null,
-                      "MandateSignedDate": null
-                    }
-                  ],
-                  "Count": 1
                 }
               }
             }
@@ -5345,20 +4465,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -5599,43 +4705,6 @@
                     "format": "date"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "MemberNumber": "MEM12345",
-                "Name": "Jane Doe",
-                "Salutation": "Ms.",
-                "Gender": "v",
-                "Address": "123 Main Street",
-                "PostalCode": "12345",
-                "City": "Sample City",
-                "Country": "Sample Country",
-                "PhoneNumber": "123-456-7890",
-                "MobilePhoneNumber": "987-654-3210",
-                "FaxNumber": "123-456-7891",
-                "EmailAddress": "jane.doe@example.com",
-                "EmailAddressInvoice": "invoice.jane.doe@example.com",
-                "EmailAddressReminder": "reminder.jane.doe@example.com",
-                "Note": "This is a sample note.",
-                "TermOfPayment": 30,
-                "Iban": "NL91ABNA0417164300",
-                "Bic": "ABNANL2A",
-                "FreeText1": "",
-                "FreeText2": "",
-                "FreeText3": "",
-                "FreeText4": "",
-                "FreeText5": "",
-                "FreeText6": "",
-                "FreeText7": "",
-                "FreeText8": "",
-                "FreeText9": "",
-                "FreeText10": "",
-                "DoNotReceiveNewsletters": false,
-                "LedgerId": 1001,
-                "Mandate": true,
-                "MandateType": "D",
-                "MandateId": "MAND12345",
-                "MandateSignedDate": "2023-10-01"
               }
             },
             "application/json": {
@@ -5835,43 +4904,6 @@
                     "format": "date"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "MemberNumber": "MEM12345",
-                "Name": "Jane Doe",
-                "Salutation": "Ms.",
-                "Gender": "v",
-                "Address": "123 Main Street",
-                "PostalCode": "12345",
-                "City": "Sample City",
-                "Country": "Sample Country",
-                "PhoneNumber": "123-456-7890",
-                "MobilePhoneNumber": "987-654-3210",
-                "FaxNumber": "123-456-7891",
-                "EmailAddress": "jane.doe@example.com",
-                "EmailAddressInvoice": "invoice.jane.doe@example.com",
-                "EmailAddressReminder": "reminder.jane.doe@example.com",
-                "Note": "This is a sample note.",
-                "TermOfPayment": 30,
-                "Iban": "NL91ABNA0417164300",
-                "Bic": "ABNANL2A",
-                "FreeText1": "",
-                "FreeText2": "",
-                "FreeText3": "",
-                "FreeText4": "",
-                "FreeText5": "",
-                "FreeText6": "",
-                "FreeText7": "",
-                "FreeText8": "",
-                "FreeText9": "",
-                "FreeText10": "",
-                "DoNotReceiveNewsletters": false,
-                "LedgerId": 1001,
-                "Mandate": true,
-                "MandateType": "D",
-                "MandateId": "MAND12345",
-                "MandateSignedDate": "2023-10-01"
               }
             },
             "application/*+json": {
@@ -6071,43 +5103,6 @@
                     "format": "date"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "MemberNumber": "MEM12345",
-                "Name": "Jane Doe",
-                "Salutation": "Ms.",
-                "Gender": "v",
-                "Address": "123 Main Street",
-                "PostalCode": "12345",
-                "City": "Sample City",
-                "Country": "Sample Country",
-                "PhoneNumber": "123-456-7890",
-                "MobilePhoneNumber": "987-654-3210",
-                "FaxNumber": "123-456-7891",
-                "EmailAddress": "jane.doe@example.com",
-                "EmailAddressInvoice": "invoice.jane.doe@example.com",
-                "EmailAddressReminder": "reminder.jane.doe@example.com",
-                "Note": "This is a sample note.",
-                "TermOfPayment": 30,
-                "Iban": "NL91ABNA0417164300",
-                "Bic": "ABNANL2A",
-                "FreeText1": "",
-                "FreeText2": "",
-                "FreeText3": "",
-                "FreeText4": "",
-                "FreeText5": "",
-                "FreeText6": "",
-                "FreeText7": "",
-                "FreeText8": "",
-                "FreeText9": "",
-                "FreeText10": "",
-                "DoNotReceiveNewsletters": false,
-                "LedgerId": 1001,
-                "Mandate": true,
-                "MandateType": "D",
-                "MandateId": "MAND12345",
-                "MandateSignedDate": "2023-10-01"
               }
             }
           },
@@ -6132,43 +5127,6 @@
                       "description": "The number of the member"
                     }
                   }
-                },
-                "example": {
-                  "Id": 11,
-                  "MemberNumber": "MEM11",
-                  "Name": null,
-                  "Salutation": null,
-                  "Gender": null,
-                  "Address": null,
-                  "PostalCode": null,
-                  "City": null,
-                  "Country": null,
-                  "PhoneNumber": null,
-                  "MobilePhoneNumber": null,
-                  "FaxNumber": null,
-                  "EmailAddress": null,
-                  "EmailAddressInvoice": null,
-                  "EmailAddressReminder": null,
-                  "Note": null,
-                  "TermOfPayment": null,
-                  "Iban": null,
-                  "Bic": null,
-                  "FreeText1": null,
-                  "FreeText2": null,
-                  "FreeText3": null,
-                  "FreeText4": null,
-                  "FreeText5": null,
-                  "FreeText6": null,
-                  "FreeText7": null,
-                  "FreeText8": null,
-                  "FreeText9": null,
-                  "FreeText10": null,
-                  "DoNotReceiveNewsletters": null,
-                  "LedgerId": null,
-                  "Mandate": null,
-                  "MandateType": null,
-                  "MandateId": null,
-                  "MandateSignedDate": null
                 }
               }
             }
@@ -6179,20 +5137,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -6301,8 +5245,7 @@
             "schema": {
               "type": "string",
               "format": "filter-date"
-            },
-            "example": "2024-01-01"
+            }
           }
         ],
         "responses": {
@@ -6358,20 +5301,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Items": [
-                    {
-                      "Id": 12,
-                      "Type": 2,
-                      "Date": "2026-12-22",
-                      "InvoiceNumber": "F00001",
-                      "LedgerId": 40444521,
-                      "Amount": 12.0,
-                      "EntryNumber": "ENTR001"
-                    }
-                  ],
-                  "Count": 1
                 }
               }
             }
@@ -6382,20 +5311,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -6454,8 +5369,7 @@
                   "date": {
                     "type": "string",
                     "description": "The date of the mutation.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#MUT_003\">MUT_003</a></td><td>Date is missing.</td><tr><td><a href=\"#PAKKET_001\">PAKKET_001</a></td><td>Package limit reached for the year of the mutation.</td></table></div>",
-                    "format": "date",
-                    "example": "2025-01-01"
+                    "format": "date"
                   },
                   "ledgerId": {
                     "type": "integer",
@@ -6512,16 +5426,14 @@
                         "ledgerId": {
                           "type": "integer",
                           "description": "The ledger ID of the row. Required in combination with `type`: 1, 2, 5, 6, 7. </br> For `type` 1, 2, 5, 6 ledger must be in the category: `VW`, `BAL` or `BTWRC` (`VW` or `BAL` when the administration is not VAT liable). </br> For `type` 7 ledger can be any.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#MUTA_004\">MUTA_004</a></td><td>Ledger ID for row is missing.</td><tr><td><a href=\"#MUT_007\">MUT_007</a></td><td>Unknown ledger for mutation.</td><tr><td><a href=\"#MUT_104\">MUT_104</a></td><td>Unknown ledger for row.</td><tr><td><a href=\"#MUT_106\">MUT_106</a></td><td>Invalid ledger category for row.</td><tr><td><a href=\"#MUTA_011\">MUTA_011</a></td><td>Ledger of row is inactive.</td></table></div>",
-                          "format": "int32",
-                          "example": "2"
+                          "format": "int32"
                         },
                         "vatCode": {
                           "$ref": "#/components/schemas/VatCode"
                         },
                         "vatAmount": {
                           "type": "number",
-                          "description": "The VAT amount of the row. Only use in combination with vatCode: 'AFW_VERK' or 'AFW'. Only applicable for NL.",
-                          "example": "20"
+                          "description": "The VAT amount of the row. Only use in combination with vatCode: 'AFW_VERK' or 'AFW'. Only applicable for NL."
                         },
                         "costCenterId": {
                           "type": "integer",
@@ -6550,42 +5462,6 @@
                     "description": "The rows of the mutation.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#MUT_100\">MUT_100</a></td><td>Rows are missing.</td><tr><td><a href=\"#MUT_101\">MUT_101</a></td><td>Too many rows.</td></table></div>"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "Type": 2,
-                "Date": "2026-12-22",
-                "LedgerId": 10111230,
-                "InvoiceNumber": "INV-001",
-                "EntryNumber": "VOU-001",
-                "TermOfPayment": 14,
-                "CheckPaymentReference": null,
-                "PaymentReference": null,
-                "InExVat": "IN",
-                "Description": "Example description",
-                "RelationId": 1,
-                "Rows": [
-                  {
-                    "LedgerId": 2,
-                    "VatCode": "LAAG_VERK_9",
-                    "VatAmount": null,
-                    "CostCenterId": 12,
-                    "Amount": 12.2,
-                    "Description": "Description 1",
-                    "InvoiceNumber": null,
-                    "RelationId": null
-                  },
-                  {
-                    "LedgerId": 3,
-                    "VatCode": "LAAG_VERK_9",
-                    "VatAmount": null,
-                    "CostCenterId": 12,
-                    "Amount": 14.4,
-                    "Description": "Description 2",
-                    "InvoiceNumber": null,
-                    "RelationId": null
-                  }
-                ]
               }
             },
             "application/json": {
@@ -6603,8 +5479,7 @@
                   "date": {
                     "type": "string",
                     "description": "The date of the mutation.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#MUT_003\">MUT_003</a></td><td>Date is missing.</td><tr><td><a href=\"#PAKKET_001\">PAKKET_001</a></td><td>Package limit reached for the year of the mutation.</td></table></div>",
-                    "format": "date",
-                    "example": "2025-01-01"
+                    "format": "date"
                   },
                   "ledgerId": {
                     "type": "integer",
@@ -6661,16 +5536,14 @@
                         "ledgerId": {
                           "type": "integer",
                           "description": "The ledger ID of the row. Required in combination with `type`: 1, 2, 5, 6, 7. </br> For `type` 1, 2, 5, 6 ledger must be in the category: `VW`, `BAL` or `BTWRC` (`VW` or `BAL` when the administration is not VAT liable). </br> For `type` 7 ledger can be any.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#MUTA_004\">MUTA_004</a></td><td>Ledger ID for row is missing.</td><tr><td><a href=\"#MUT_007\">MUT_007</a></td><td>Unknown ledger for mutation.</td><tr><td><a href=\"#MUT_104\">MUT_104</a></td><td>Unknown ledger for row.</td><tr><td><a href=\"#MUT_106\">MUT_106</a></td><td>Invalid ledger category for row.</td><tr><td><a href=\"#MUTA_011\">MUTA_011</a></td><td>Ledger of row is inactive.</td></table></div>",
-                          "format": "int32",
-                          "example": "2"
+                          "format": "int32"
                         },
                         "vatCode": {
                           "$ref": "#/components/schemas/VatCode"
                         },
                         "vatAmount": {
                           "type": "number",
-                          "description": "The VAT amount of the row. Only use in combination with vatCode: 'AFW_VERK' or 'AFW'. Only applicable for NL.",
-                          "example": "20"
+                          "description": "The VAT amount of the row. Only use in combination with vatCode: 'AFW_VERK' or 'AFW'. Only applicable for NL."
                         },
                         "costCenterId": {
                           "type": "integer",
@@ -6699,42 +5572,6 @@
                     "description": "The rows of the mutation.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#MUT_100\">MUT_100</a></td><td>Rows are missing.</td><tr><td><a href=\"#MUT_101\">MUT_101</a></td><td>Too many rows.</td></table></div>"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "Type": 2,
-                "Date": "2026-12-22",
-                "LedgerId": 10111230,
-                "InvoiceNumber": "INV-001",
-                "EntryNumber": "VOU-001",
-                "TermOfPayment": 14,
-                "CheckPaymentReference": null,
-                "PaymentReference": null,
-                "InExVat": "IN",
-                "Description": "Example description",
-                "RelationId": 1,
-                "Rows": [
-                  {
-                    "LedgerId": 2,
-                    "VatCode": "LAAG_VERK_9",
-                    "VatAmount": null,
-                    "CostCenterId": 12,
-                    "Amount": 12.2,
-                    "Description": "Description 1",
-                    "InvoiceNumber": null,
-                    "RelationId": null
-                  },
-                  {
-                    "LedgerId": 3,
-                    "VatCode": "LAAG_VERK_9",
-                    "VatAmount": null,
-                    "CostCenterId": 12,
-                    "Amount": 14.4,
-                    "Description": "Description 2",
-                    "InvoiceNumber": null,
-                    "RelationId": null
-                  }
-                ]
               }
             },
             "application/*+json": {
@@ -6752,8 +5589,7 @@
                   "date": {
                     "type": "string",
                     "description": "The date of the mutation.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#MUT_003\">MUT_003</a></td><td>Date is missing.</td><tr><td><a href=\"#PAKKET_001\">PAKKET_001</a></td><td>Package limit reached for the year of the mutation.</td></table></div>",
-                    "format": "date",
-                    "example": "2025-01-01"
+                    "format": "date"
                   },
                   "ledgerId": {
                     "type": "integer",
@@ -6810,16 +5646,14 @@
                         "ledgerId": {
                           "type": "integer",
                           "description": "The ledger ID of the row. Required in combination with `type`: 1, 2, 5, 6, 7. </br> For `type` 1, 2, 5, 6 ledger must be in the category: `VW`, `BAL` or `BTWRC` (`VW` or `BAL` when the administration is not VAT liable). </br> For `type` 7 ledger can be any.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#MUTA_004\">MUTA_004</a></td><td>Ledger ID for row is missing.</td><tr><td><a href=\"#MUT_007\">MUT_007</a></td><td>Unknown ledger for mutation.</td><tr><td><a href=\"#MUT_104\">MUT_104</a></td><td>Unknown ledger for row.</td><tr><td><a href=\"#MUT_106\">MUT_106</a></td><td>Invalid ledger category for row.</td><tr><td><a href=\"#MUTA_011\">MUTA_011</a></td><td>Ledger of row is inactive.</td></table></div>",
-                          "format": "int32",
-                          "example": "2"
+                          "format": "int32"
                         },
                         "vatCode": {
                           "$ref": "#/components/schemas/VatCode"
                         },
                         "vatAmount": {
                           "type": "number",
-                          "description": "The VAT amount of the row. Only use in combination with vatCode: 'AFW_VERK' or 'AFW'. Only applicable for NL.",
-                          "example": "20"
+                          "description": "The VAT amount of the row. Only use in combination with vatCode: 'AFW_VERK' or 'AFW'. Only applicable for NL."
                         },
                         "costCenterId": {
                           "type": "integer",
@@ -6848,42 +5682,6 @@
                     "description": "The rows of the mutation.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#MUT_100\">MUT_100</a></td><td>Rows are missing.</td><tr><td><a href=\"#MUT_101\">MUT_101</a></td><td>Too many rows.</td></table></div>"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "Type": 2,
-                "Date": "2026-12-22",
-                "LedgerId": 10111230,
-                "InvoiceNumber": "INV-001",
-                "EntryNumber": "VOU-001",
-                "TermOfPayment": 14,
-                "CheckPaymentReference": null,
-                "PaymentReference": null,
-                "InExVat": "IN",
-                "Description": "Example description",
-                "RelationId": 1,
-                "Rows": [
-                  {
-                    "LedgerId": 2,
-                    "VatCode": "LAAG_VERK_9",
-                    "VatAmount": null,
-                    "CostCenterId": 12,
-                    "Amount": 12.2,
-                    "Description": "Description 1",
-                    "InvoiceNumber": null,
-                    "RelationId": null
-                  },
-                  {
-                    "LedgerId": 3,
-                    "VatCode": "LAAG_VERK_9",
-                    "VatAmount": null,
-                    "CostCenterId": 12,
-                    "Amount": 14.4,
-                    "Description": "Description 2",
-                    "InvoiceNumber": null,
-                    "RelationId": null
-                  }
-                ]
               }
             }
           },
@@ -6903,20 +5701,6 @@
                       "format": "int64"
                     }
                   }
-                },
-                "example": {
-                  "Id": 12,
-                  "Type": null,
-                  "Date": null,
-                  "Description": null,
-                  "TermOfPayment": null,
-                  "LedgerId": null,
-                  "RelationId": null,
-                  "InExVat": null,
-                  "InvoiceNumber": null,
-                  "EntryNumber": null,
-                  "Rows": null,
-                  "Vat": null
                 }
               }
             }
@@ -6927,20 +5711,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -7061,8 +5831,7 @@
                           "ledgerId": {
                             "type": "integer",
                             "description": "The ledger ID of the row. Required in combination with `type`: 1, 2, 5, 6, 7. </br> For `type` 1, 2, 5, 6 ledger must be in the category: `VW`, `BAL` or `BTWRC` (`VW` or `BAL` when the administration is not VAT liable). </br> For `type` 7 ledger can be any.<br><div><h3>Error codes</h3><table><tr><td><a href=\"#MUTA_004\">MUTA_004</a></td><td>Ledger ID for row is missing.</td><tr><td><a href=\"#MUT_007\">MUT_007</a></td><td>Unknown ledger for mutation.</td><tr><td><a href=\"#MUT_104\">MUT_104</a></td><td>Unknown ledger for row.</td><tr><td><a href=\"#MUT_106\">MUT_106</a></td><td>Invalid ledger category for row.</td><tr><td><a href=\"#MUTA_011\">MUTA_011</a></td><td>Ledger of row is inactive.</td></table></div>",
-                            "format": "int32",
-                            "example": "2"
+                            "format": "int32"
                           },
                           "vatCode": {
                             "maxLength": 50,
@@ -7071,8 +5840,7 @@
                           },
                           "vatAmount": {
                             "type": "number",
-                            "description": "The VAT amount of the row. Will only be returned when VAT is calculated per row for the given mutation.",
-                            "example": "20"
+                            "description": "The VAT amount of the row. Will only be returned when VAT is calculated per row for the given mutation."
                           },
                           "costCenterId": {
                             "type": "integer",
@@ -7116,36 +5884,6 @@
                       "description": "VAT totals for this mutation per VAT code"
                     }
                   }
-                },
-                "example": {
-                  "Id": 12,
-                  "Type": 2,
-                  "Date": "2026-12-22",
-                  "Description": "Description",
-                  "TermOfPayment": 12,
-                  "LedgerId": 40444521,
-                  "RelationId": 111,
-                  "InExVat": "EX",
-                  "InvoiceNumber": "F00001",
-                  "EntryNumber": "ENTR001",
-                  "Rows": [
-                    {
-                      "LedgerId": 2001,
-                      "VatCode": "NL21",
-                      "VatAmount": 2.10,
-                      "CostCenterId": 10,
-                      "Amount": 10.00,
-                      "Description": "Row 1 description",
-                      "InvoiceNumber": "F00001",
-                      "RelationId": 111
-                    }
-                  ],
-                  "Vat": [
-                    {
-                      "VatCode": "NL21",
-                      "Amount": 2.10
-                    }
-                  ]
                 }
               }
             }
@@ -7304,22 +6042,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Items": [
-                    {
-                      "Date": "0001-01-01",
-                      "MutationId": 1,
-                      "InvoiceNumber": null,
-                      "RelationId": 101,
-                      "RelationCode": null,
-                      "Company": "SkillSource",
-                      "TotalAmount": 100.0,
-                      "PaidAmount": 0.0,
-                      "OutstandingAmount": 0.0
-                    }
-                  ],
-                  "Count": 1
                 }
               }
             }
@@ -7330,20 +6052,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -7473,27 +6181,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Items": [
-                    {
-                      "Id": 1,
-                      "Code": "Fiets001",
-                      "Description": "Fiets001",
-                      "UnitId": 25,
-                      "Active": true,
-                      "GroupId": null,
-                      "PurchasePriceExcl": null,
-                      "PriceExcl": null,
-                      "PriceIncl": null,
-                      "Vat": null,
-                      "LedgerId": null,
-                      "CostCenterId": null,
-                      "InStockManagement": null,
-                      "UpdateSubscriptions": null
-                    }
-                  ],
-                  "Count": 1
                 }
               }
             }
@@ -7504,20 +6191,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -7628,22 +6301,6 @@
                   }
                 },
                 "description": "Good or service."
-              },
-              "example": {
-                "Id": null,
-                "Code": "Fiets001",
-                "Description": "Fiets",
-                "UnitId": 1,
-                "Active": true,
-                "GroupId": 1,
-                "PurchasePriceExcl": 100.0,
-                "PriceExcl": 150.0,
-                "PriceIncl": 150.0,
-                "Vat": "HOOG_VERK_21",
-                "LedgerId": 1,
-                "CostCenterId": 1,
-                "InStockManagement": false,
-                "UpdateSubscriptions": null
               }
             },
             "application/json": {
@@ -7713,22 +6370,6 @@
                   }
                 },
                 "description": "Good or service."
-              },
-              "example": {
-                "Id": null,
-                "Code": "Fiets001",
-                "Description": "Fiets",
-                "UnitId": 1,
-                "Active": true,
-                "GroupId": 1,
-                "PurchasePriceExcl": 100.0,
-                "PriceExcl": 150.0,
-                "PriceIncl": 150.0,
-                "Vat": "HOOG_VERK_21",
-                "LedgerId": 1,
-                "CostCenterId": 1,
-                "InStockManagement": false,
-                "UpdateSubscriptions": null
               }
             },
             "application/*+json": {
@@ -7798,22 +6439,6 @@
                   }
                 },
                 "description": "Good or service."
-              },
-              "example": {
-                "Id": null,
-                "Code": "Fiets001",
-                "Description": "Fiets",
-                "UnitId": 1,
-                "Active": true,
-                "GroupId": 1,
-                "PurchasePriceExcl": 100.0,
-                "PriceExcl": 150.0,
-                "PriceIncl": 150.0,
-                "Vat": "HOOG_VERK_21",
-                "LedgerId": 1,
-                "CostCenterId": 1,
-                "InStockManagement": false,
-                "UpdateSubscriptions": null
               }
             }
           },
@@ -7834,22 +6459,6 @@
                     }
                   },
                   "description": "Good or service."
-                },
-                "example": {
-                  "Id": 123,
-                  "Code": null,
-                  "Description": null,
-                  "UnitId": null,
-                  "Active": null,
-                  "GroupId": null,
-                  "PurchasePriceExcl": null,
-                  "PriceExcl": null,
-                  "PriceIncl": null,
-                  "Vat": null,
-                  "LedgerId": null,
-                  "CostCenterId": null,
-                  "InStockManagement": null,
-                  "UpdateSubscriptions": null
                 }
               }
             }
@@ -7860,20 +6469,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -7953,16 +6548,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Items": [
-                    {
-                      "Id": 1,
-                      "Code": "P001",
-                      "Description": "Product Group 1"
-                    }
-                  ],
-                  "Count": 1
                 }
               }
             }
@@ -8089,22 +6674,6 @@
                     }
                   },
                   "description": "Good or service."
-                },
-                "example": {
-                  "Id": 1,
-                  "Code": "Fiets001",
-                  "Description": "Fiets",
-                  "UnitId": 1,
-                  "Active": true,
-                  "GroupId": 1,
-                  "PurchasePriceExcl": 100.0,
-                  "PriceExcl": 150.0,
-                  "PriceIncl": 150.0,
-                  "Vat": "HOOG_VERK_21",
-                  "LedgerId": 1,
-                  "CostCenterId": 1,
-                  "InStockManagement": false,
-                  "UpdateSubscriptions": null
                 }
               }
             }
@@ -8235,22 +6804,6 @@
                   }
                 },
                 "description": "Good or service."
-              },
-              "example": {
-                "Id": null,
-                "Code": "Fiets001",
-                "Description": "Fiets",
-                "UnitId": 1,
-                "Active": true,
-                "GroupId": 1,
-                "PurchasePriceExcl": 100.0,
-                "PriceExcl": 150.0,
-                "PriceIncl": 150.0,
-                "Vat": "HOOG_VERK_21",
-                "LedgerId": 1,
-                "CostCenterId": 1,
-                "InStockManagement": false,
-                "UpdateSubscriptions": 1
               }
             },
             "application/json": {
@@ -8315,22 +6868,6 @@
                   }
                 },
                 "description": "Good or service."
-              },
-              "example": {
-                "Id": null,
-                "Code": "Fiets001",
-                "Description": "Fiets",
-                "UnitId": 1,
-                "Active": true,
-                "GroupId": 1,
-                "PurchasePriceExcl": 100.0,
-                "PriceExcl": 150.0,
-                "PriceIncl": 150.0,
-                "Vat": "HOOG_VERK_21",
-                "LedgerId": 1,
-                "CostCenterId": 1,
-                "InStockManagement": false,
-                "UpdateSubscriptions": 1
               }
             },
             "application/*+json": {
@@ -8395,22 +6932,6 @@
                   }
                 },
                 "description": "Good or service."
-              },
-              "example": {
-                "Id": null,
-                "Code": "Fiets001",
-                "Description": "Fiets",
-                "UnitId": 1,
-                "Active": true,
-                "GroupId": 1,
-                "PurchasePriceExcl": 100.0,
-                "PriceExcl": 150.0,
-                "PriceIncl": 150.0,
-                "Vat": "HOOG_VERK_21",
-                "LedgerId": 1,
-                "CostCenterId": 1,
-                "InStockManagement": false,
-                "UpdateSubscriptions": 1
               }
             }
           },
@@ -8429,20 +6950,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -8522,20 +7029,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -8883,55 +7376,6 @@
                       "format": "date"
                     }
                   }
-                },
-                "example": {
-                  "Id": 1,
-                  "Type": "B",
-                  "Code": "REL123",
-                  "Date": "2026-12-22T00:00:00+01:00",
-                  "Name": "Company",
-                  "Salutation": "Mr.",
-                  "Contact": "John Doe",
-                  "Gender": "m",
-                  "Address": "Company Street 2",
-                  "PostalCode": "1000 AB",
-                  "City": "Amsterdam",
-                  "Country": "Netherlands",
-                  "Address2": "Secondary Street 5",
-                  "PostalCode2": "2000 CD",
-                  "City2": "Rotterdam",
-                  "Country2": "Netherlands",
-                  "PhoneNumber": "+31612345678",
-                  "MobilePhoneNumber": "+31687654321",
-                  "FaxNumber": "+31201234567",
-                  "EmailAddress": "contact@company.com",
-                  "EmailAddressInvoice": "invoice@company.com",
-                  "EmailAddressReminder": "reminder@company.com",
-                  "Website": "https://www.e-boekhouden.nl/",
-                  "Note": "This is a test note.",
-                  "VatNumber": "NL123456789B01",
-                  "Inactive": false,
-                  "TermOfPayment": 30,
-                  "CompanyRegistrationNumber": "12345678",
-                  "Iban": "NL91ABNA0417164300",
-                  "Bic": "ABNANL2A",
-                  "FreeText1": "",
-                  "FreeText2": "",
-                  "FreeText3": "",
-                  "FreeText4": "",
-                  "FreeText5": "",
-                  "FreeText6": "",
-                  "FreeText7": "",
-                  "FreeText8": "",
-                  "FreeText9": "",
-                  "FreeText10": "",
-                  "IsClubOrAssociationMember": 0,
-                  "DoNotReceiveNewsletters": 0,
-                  "LedgerId": 101,
-                  "Mandate": true,
-                  "MandateType": "D",
-                  "MandateId": "MAND12345",
-                  "MandateSignedDate": "2023-10-01"
                 }
               }
             }
@@ -9253,53 +7697,6 @@
                     "format": "date"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "Type": "B",
-                "Code": "REL123",
-                "Name": "Company",
-                "Salutation": "Mr.",
-                "Contact": "John Doe",
-                "Gender": "m",
-                "Address": "Company Street 2",
-                "PostalCode": "1000 AB",
-                "City": "Amsterdam",
-                "Country": "Netherlands",
-                "Address2": "Secondary Street 5",
-                "PostalCode2": "2000 CD",
-                "City2": "Rotterdam",
-                "Country2": "Netherlands",
-                "PhoneNumber": "+31612345678",
-                "MobilePhoneNumber": "+31687654321",
-                "FaxNumber": "+31201234567",
-                "EmailAddress": "contact@company.com",
-                "EmailAddressInvoice": "invoice@company.com",
-                "EmailAddressReminder": "reminder@company.com",
-                "Website": "https://www.e-boekhouden.nl/",
-                "Note": "This is a test note.",
-                "VatNumber": "NL123456789B01",
-                "Inactive": false,
-                "TermOfPayment": 30,
-                "CompanyRegistrationNumber": "12345678",
-                "Iban": "NL91ABNA0417164300",
-                "Bic": "ABNANL2A",
-                "FreeText1": "",
-                "FreeText2": "",
-                "FreeText3": "",
-                "FreeText4": "",
-                "FreeText5": "",
-                "FreeText6": "",
-                "FreeText7": "",
-                "FreeText8": "",
-                "FreeText9": "",
-                "FreeText10": "",
-                "DoNotReceiveNewsletters": true,
-                "LedgerId": 101,
-                "Mandate": true,
-                "MandateType": "D",
-                "MandateId": "MAND12345",
-                "MandateSignedDate": "2023-10-01"
               }
             },
             "application/json": {
@@ -9555,53 +7952,6 @@
                     "format": "date"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "Type": "B",
-                "Code": "REL123",
-                "Name": "Company",
-                "Salutation": "Mr.",
-                "Contact": "John Doe",
-                "Gender": "m",
-                "Address": "Company Street 2",
-                "PostalCode": "1000 AB",
-                "City": "Amsterdam",
-                "Country": "Netherlands",
-                "Address2": "Secondary Street 5",
-                "PostalCode2": "2000 CD",
-                "City2": "Rotterdam",
-                "Country2": "Netherlands",
-                "PhoneNumber": "+31612345678",
-                "MobilePhoneNumber": "+31687654321",
-                "FaxNumber": "+31201234567",
-                "EmailAddress": "contact@company.com",
-                "EmailAddressInvoice": "invoice@company.com",
-                "EmailAddressReminder": "reminder@company.com",
-                "Website": "https://www.e-boekhouden.nl/",
-                "Note": "This is a test note.",
-                "VatNumber": "NL123456789B01",
-                "Inactive": false,
-                "TermOfPayment": 30,
-                "CompanyRegistrationNumber": "12345678",
-                "Iban": "NL91ABNA0417164300",
-                "Bic": "ABNANL2A",
-                "FreeText1": "",
-                "FreeText2": "",
-                "FreeText3": "",
-                "FreeText4": "",
-                "FreeText5": "",
-                "FreeText6": "",
-                "FreeText7": "",
-                "FreeText8": "",
-                "FreeText9": "",
-                "FreeText10": "",
-                "DoNotReceiveNewsletters": true,
-                "LedgerId": 101,
-                "Mandate": true,
-                "MandateType": "D",
-                "MandateId": "MAND12345",
-                "MandateSignedDate": "2023-10-01"
               }
             },
             "application/*+json": {
@@ -9857,53 +8207,6 @@
                     "format": "date"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "Type": "B",
-                "Code": "REL123",
-                "Name": "Company",
-                "Salutation": "Mr.",
-                "Contact": "John Doe",
-                "Gender": "m",
-                "Address": "Company Street 2",
-                "PostalCode": "1000 AB",
-                "City": "Amsterdam",
-                "Country": "Netherlands",
-                "Address2": "Secondary Street 5",
-                "PostalCode2": "2000 CD",
-                "City2": "Rotterdam",
-                "Country2": "Netherlands",
-                "PhoneNumber": "+31612345678",
-                "MobilePhoneNumber": "+31687654321",
-                "FaxNumber": "+31201234567",
-                "EmailAddress": "contact@company.com",
-                "EmailAddressInvoice": "invoice@company.com",
-                "EmailAddressReminder": "reminder@company.com",
-                "Website": "https://www.e-boekhouden.nl/",
-                "Note": "This is a test note.",
-                "VatNumber": "NL123456789B01",
-                "Inactive": false,
-                "TermOfPayment": 30,
-                "CompanyRegistrationNumber": "12345678",
-                "Iban": "NL91ABNA0417164300",
-                "Bic": "ABNANL2A",
-                "FreeText1": "",
-                "FreeText2": "",
-                "FreeText3": "",
-                "FreeText4": "",
-                "FreeText5": "",
-                "FreeText6": "",
-                "FreeText7": "",
-                "FreeText8": "",
-                "FreeText9": "",
-                "FreeText10": "",
-                "DoNotReceiveNewsletters": true,
-                "LedgerId": 101,
-                "Mandate": true,
-                "MandateType": "D",
-                "MandateId": "MAND12345",
-                "MandateSignedDate": "2023-10-01"
               }
             }
           },
@@ -9922,20 +8225,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -10027,8 +8316,7 @@
             "schema": {
               "type": "string",
               "format": "filter-string"
-            },
-            "example": "B"
+            }
           },
           {
             "name": "email",
@@ -10107,58 +8395,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Items": [
-                    {
-                      "Id": 1,
-                      "Type": "B",
-                      "Code": "R0001",
-                      "Name": null,
-                      "Salutation": null,
-                      "Contact": null,
-                      "Gender": null,
-                      "Address": null,
-                      "PostalCode": null,
-                      "City": null,
-                      "Country": null,
-                      "Address2": null,
-                      "PostalCode2": null,
-                      "City2": null,
-                      "Country2": null,
-                      "PhoneNumber": null,
-                      "MobilePhoneNumber": null,
-                      "FaxNumber": null,
-                      "EmailAddress": null,
-                      "EmailAddressInvoice": null,
-                      "EmailAddressReminder": null,
-                      "Website": null,
-                      "Note": null,
-                      "VatNumber": null,
-                      "Inactive": null,
-                      "TermOfPayment": null,
-                      "CompanyRegistrationNumber": null,
-                      "Iban": null,
-                      "Bic": null,
-                      "FreeText1": null,
-                      "FreeText2": null,
-                      "FreeText3": null,
-                      "FreeText4": null,
-                      "FreeText5": null,
-                      "FreeText6": null,
-                      "FreeText7": null,
-                      "FreeText8": null,
-                      "FreeText9": null,
-                      "FreeText10": null,
-                      "DoNotReceiveNewsletters": null,
-                      "LedgerId": null,
-                      "Mandate": null,
-                      "MandateType": null,
-                      "MandateId": null,
-                      "MandateSignedDate": null
-                    }
-                  ],
-                  "Count": 1
                 }
               }
             }
@@ -10169,20 +8405,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -10479,53 +8701,6 @@
                     "format": "date"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "Type": "B",
-                "Code": "REL123",
-                "Name": "Company",
-                "Salutation": "Mr.",
-                "Contact": "John Doe",
-                "Gender": "m",
-                "Address": "Company Street 2",
-                "PostalCode": "1000 AB",
-                "City": "Amsterdam",
-                "Country": "Netherlands",
-                "Address2": "Secondary Street 5",
-                "PostalCode2": "2000 CD",
-                "City2": "Rotterdam",
-                "Country2": "Netherlands",
-                "PhoneNumber": "+31612345678",
-                "MobilePhoneNumber": "+31687654321",
-                "FaxNumber": "+31201234567",
-                "EmailAddress": "contact@company.com",
-                "EmailAddressInvoice": "invoice@company.com",
-                "EmailAddressReminder": "reminder@company.com",
-                "Website": "https://www.e-boekhouden.nl/",
-                "Note": "This is a test note.",
-                "VatNumber": "NL123456789B01",
-                "Inactive": false,
-                "TermOfPayment": 30,
-                "CompanyRegistrationNumber": "12345678",
-                "Iban": "NL91ABNA0417164300",
-                "Bic": "ABNANL2A",
-                "FreeText1": "",
-                "FreeText2": "",
-                "FreeText3": "",
-                "FreeText4": "",
-                "FreeText5": "",
-                "FreeText6": "",
-                "FreeText7": "",
-                "FreeText8": "",
-                "FreeText9": "",
-                "FreeText10": "",
-                "DoNotReceiveNewsletters": true,
-                "LedgerId": 101,
-                "Mandate": true,
-                "MandateType": "D",
-                "MandateId": "MAND12345",
-                "MandateSignedDate": "2023-10-01"
               }
             },
             "application/json": {
@@ -10781,53 +8956,6 @@
                     "format": "date"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "Type": "B",
-                "Code": "REL123",
-                "Name": "Company",
-                "Salutation": "Mr.",
-                "Contact": "John Doe",
-                "Gender": "m",
-                "Address": "Company Street 2",
-                "PostalCode": "1000 AB",
-                "City": "Amsterdam",
-                "Country": "Netherlands",
-                "Address2": "Secondary Street 5",
-                "PostalCode2": "2000 CD",
-                "City2": "Rotterdam",
-                "Country2": "Netherlands",
-                "PhoneNumber": "+31612345678",
-                "MobilePhoneNumber": "+31687654321",
-                "FaxNumber": "+31201234567",
-                "EmailAddress": "contact@company.com",
-                "EmailAddressInvoice": "invoice@company.com",
-                "EmailAddressReminder": "reminder@company.com",
-                "Website": "https://www.e-boekhouden.nl/",
-                "Note": "This is a test note.",
-                "VatNumber": "NL123456789B01",
-                "Inactive": false,
-                "TermOfPayment": 30,
-                "CompanyRegistrationNumber": "12345678",
-                "Iban": "NL91ABNA0417164300",
-                "Bic": "ABNANL2A",
-                "FreeText1": "",
-                "FreeText2": "",
-                "FreeText3": "",
-                "FreeText4": "",
-                "FreeText5": "",
-                "FreeText6": "",
-                "FreeText7": "",
-                "FreeText8": "",
-                "FreeText9": "",
-                "FreeText10": "",
-                "DoNotReceiveNewsletters": true,
-                "LedgerId": 101,
-                "Mandate": true,
-                "MandateType": "D",
-                "MandateId": "MAND12345",
-                "MandateSignedDate": "2023-10-01"
               }
             },
             "application/*+json": {
@@ -11083,53 +9211,6 @@
                     "format": "date"
                   }
                 }
-              },
-              "example": {
-                "Id": null,
-                "Type": "B",
-                "Code": "REL123",
-                "Name": "Company",
-                "Salutation": "Mr.",
-                "Contact": "John Doe",
-                "Gender": "m",
-                "Address": "Company Street 2",
-                "PostalCode": "1000 AB",
-                "City": "Amsterdam",
-                "Country": "Netherlands",
-                "Address2": "Secondary Street 5",
-                "PostalCode2": "2000 CD",
-                "City2": "Rotterdam",
-                "Country2": "Netherlands",
-                "PhoneNumber": "+31612345678",
-                "MobilePhoneNumber": "+31687654321",
-                "FaxNumber": "+31201234567",
-                "EmailAddress": "contact@company.com",
-                "EmailAddressInvoice": "invoice@company.com",
-                "EmailAddressReminder": "reminder@company.com",
-                "Website": "https://www.e-boekhouden.nl/",
-                "Note": "This is a test note.",
-                "VatNumber": "NL123456789B01",
-                "Inactive": false,
-                "TermOfPayment": 30,
-                "CompanyRegistrationNumber": "12345678",
-                "Iban": "NL91ABNA0417164300",
-                "Bic": "ABNANL2A",
-                "FreeText1": "",
-                "FreeText2": "",
-                "FreeText3": "",
-                "FreeText4": "",
-                "FreeText5": "",
-                "FreeText6": "",
-                "FreeText7": "",
-                "FreeText8": "",
-                "FreeText9": "",
-                "FreeText10": "",
-                "DoNotReceiveNewsletters": true,
-                "LedgerId": 101,
-                "Mandate": true,
-                "MandateType": "D",
-                "MandateId": "MAND12345",
-                "MandateSignedDate": "2023-10-01"
               }
             }
           },
@@ -11153,55 +9234,6 @@
                       "description": "The code of the relation."
                     }
                   }
-                },
-                "example": {
-                  "Id": 1001,
-                  "Type": null,
-                  "Code": "REL000154",
-                  "Date": null,
-                  "Name": null,
-                  "Salutation": null,
-                  "Contact": null,
-                  "Gender": null,
-                  "Address": null,
-                  "PostalCode": null,
-                  "City": null,
-                  "Country": null,
-                  "Address2": null,
-                  "PostalCode2": null,
-                  "City2": null,
-                  "Country2": null,
-                  "PhoneNumber": null,
-                  "MobilePhoneNumber": null,
-                  "FaxNumber": null,
-                  "EmailAddress": null,
-                  "EmailAddressInvoice": null,
-                  "EmailAddressReminder": null,
-                  "Website": null,
-                  "Note": null,
-                  "VatNumber": null,
-                  "Inactive": null,
-                  "TermOfPayment": null,
-                  "CompanyRegistrationNumber": null,
-                  "Iban": null,
-                  "Bic": null,
-                  "FreeText1": null,
-                  "FreeText2": null,
-                  "FreeText3": null,
-                  "FreeText4": null,
-                  "FreeText5": null,
-                  "FreeText6": null,
-                  "FreeText7": null,
-                  "FreeText8": null,
-                  "FreeText9": null,
-                  "FreeText10": null,
-                  "IsClubOrAssociationMember": null,
-                  "DoNotReceiveNewsletters": null,
-                  "LedgerId": null,
-                  "Mandate": null,
-                  "MandateType": null,
-                  "MandateId": null,
-                  "MandateSignedDate": null
                 }
               }
             }
@@ -11212,20 +9244,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
@@ -11342,16 +9360,6 @@
                       "format": "int32"
                     }
                   }
-                },
-                "example": {
-                  "Items": [
-                    {
-                      "Id": 1,
-                      "Singular": "doos",
-                      "Plural": "dozen"
-                    }
-                  ],
-                  "Count": 1
                 }
               }
             }
@@ -11362,20 +9370,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "Errors": {
-                    "object.field": [
-                      "Field is missing."
-                    ]
-                  },
-                  "Type": "validation",
-                  "PropertyName": "object.field",
-                  "Code": "EXAMPLE_001",
-                  "Title": "Field is missing.",
-                  "Message": "Extended error information.",
-                  "Status": 400,
-                  "TraceId": "ABCDEF-123456."
                 }
               }
             }
