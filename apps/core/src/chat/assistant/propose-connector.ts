@@ -3,6 +3,7 @@ import { bool, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import type { Static } from "@earendil-works/pi-schema";
 import { urlConnectorFields } from "@grasp-os/compiler/connector-source";
 import { mcpManifestSchema } from "@grasp-os/runtime/connector";
+import { plainName } from "@grasp-os/shared/app-names";
 import { canConnect } from "@grasp-os/shared/connector-catalog";
 import type {
   CatalogEntry,
@@ -103,10 +104,6 @@ const connectAppParameters = obj({
   }),
 });
 
-/** A name as it is compared: letters and digits only, case-insensitive. */
-const plain = (name: string): string =>
-  name.toLocaleLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
-
 /** Source precedence when two entries tie: native before connector. */
 const sourceRank = (source: CatalogEntry["source"]): number =>
   source === "native" ? 0 : 1;
@@ -124,15 +121,15 @@ const matchCatalogEntry = (
   entries: readonly VisibleEntry[],
   query: string
 ): { match?: VisibleEntry; suggestions: VisibleEntry[] } => {
-  const wanted = plain(query);
+  const wanted = plainName(query);
   if (wanted === "") {
     return { suggestions: [] };
   }
   const scored: { entry: VisibleEntry; rank: number; starts: boolean }[] = [];
   for (const entry of entries) {
-    const id = plain(entry.id);
-    const name = plain(entry.name);
-    const products = (entry.products ?? []).map(plain);
+    const id = plainName(entry.id);
+    const name = plainName(entry.name);
+    const products = (entry.products ?? []).map(plainName);
     if (id === wanted || name === wanted) {
       scored.push({ entry, rank: 0, starts: true });
     } else if (products.includes(wanted)) {

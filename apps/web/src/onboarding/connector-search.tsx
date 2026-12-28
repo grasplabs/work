@@ -1,3 +1,4 @@
+import { isAppNamed } from "@grasp-os/shared/app-names";
 import {
   CommandDialog,
   CommandEmpty,
@@ -61,13 +62,17 @@ export const ConnectorSearch = ({
   const offered = oncePerName(find(connectors.filter((each) => each.offered)));
   const byKey = new Map(offered.map((each) => [each.key, each]));
   const name = typed.trim();
-  const held = offered.some(
-    (each) => each.name.toLocaleLowerCase() === name.toLocaleLowerCase()
-  );
+  // One the catalog holds, by its name or a product it reaches, is not asked for.
+  const held = offered.some((each) => isAppNamed(each, name));
   const items: CommandItemData[] = offered.map((connector) => ({
     value: connector.key,
     label: connector.name,
-    keywords: [connector.id, ...connector.categories],
+    // A product a suite reaches finds it: "Gmail" finds Google Workspace.
+    keywords: [
+      connector.id,
+      ...(connector.products ?? []),
+      ...connector.categories,
+    ],
     media: (
       <ConnectorLogo logo={connector.logo} name={connector.name} size="xs" />
     ),

@@ -1,3 +1,4 @@
+import { isAppNamed, plainName } from "@grasp-os/shared/app-names";
 import type {
   CatalogGroup,
   CatalogRegion,
@@ -315,7 +316,8 @@ const rankOf = ({ id }: Connector): number =>
 
 /**
  * The connectors a search finds, as the prototype's `findApps`: by name
- * first, one that starts with what was typed before one that only holds it,
+ * first, the one named exactly so (`isAppNamed`) before one that starts
+ * with what was typed, and that before one that only holds it,
  * then by what they are for. Nothing typed: the well-known apps first, then
  * the rest in the catalog's order.
  */
@@ -341,10 +343,15 @@ export const find = (
         text.toLocaleLowerCase().includes(needle)
       )
   );
+  // The app named exactly so, by its name or a product, comes first.
+  const exact = (connector: Connector): number =>
+    Number(isAppNamed(connector, needle));
   const starts = (connector: Connector): number =>
     Number(connector.name.toLocaleLowerCase().startsWith(needle));
   return [
-    ...byName.toSorted((one, other) => starts(other) - starts(one)),
+    ...byName.toSorted(
+      (one, other) => exact(other) - exact(one) || starts(other) - starts(one)
+    ),
     ...byUse,
   ];
 };
@@ -379,10 +386,6 @@ export const connectionNames = (
     )
   );
 
-/** A name as it is compared: letters and digits only, so "Google Sheets" is "google_sheets". */
-export const plain = (name: string): string =>
-  name.toLocaleLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
-
 /**
  * The catalog's apps that the company could connect and has no connection
  * to: offered to it, and not carrying the name of an app it is connected
@@ -392,13 +395,13 @@ export const beyond = (connectors: readonly Connector[]): Connector[] => {
   const own = new Set(
     connectors
       .filter((connector) => stateOf(connector) !== "not_connected")
-      .map(({ name }) => plain(name))
+      .map(({ name }) => plainName(name))
   );
   return connectors.filter(
     (connector) =>
       connector.offered &&
       stateOf(connector) === "not_connected" &&
-      !own.has(plain(connector.name))
+      !own.has(plainName(connector.name))
   );
 };
 
@@ -408,32 +411,36 @@ const shortestHeld = 4;
 const shortestSought = 3;
 
 /**
- * The apps nearest to a name, to offer instead of a request: those whose
- * name holds it or is held by it, the one named exactly so first, then the
- * shortest. Too little typed finds nothing.
+ * The apps nearest to a name, to offer instead of a request: the one it
+ * names, by its name or a product it reaches (`isAppNamed`: "Outlook" is
+ * Microsoft 365), first, then those whose name or a product holds it or is
+ * held by it ("Teams" is in Microsoft Teams), the shortest name first. Too
+ * little typed finds nothing.
  */
 export const nearestConnectors = (
   connectors: readonly Connector[],
   named: string,
   most = 3
 ): Connector[] => {
-  const wanted = plain(named);
+  const wanted = plainName(named);
   if (wanted.length < shortestSought) {
     return [];
   }
+  const exactly = (connector: Connector): number =>
+    Number(isAppNamed(connector, named));
   return connectors
-    .filter((connector) => {
-      const name = plain(connector.name);
-      return (
-        name.includes(wanted) ||
-        (name.length >= shortestHeld && wanted.includes(name))
-      );
-    })
+    .filter(({ name, products = [] }) =>
+      [name, ...products].some((each) => {
+        const plain = plainName(each);
+        return (
+          plain.includes(wanted) ||
+          (plain.length >= shortestHeld && wanted.includes(plain))
+        );
+      })
+    )
     .toSorted(
       (one, other) =>
-        Number(plain(other.name) === wanted) -
-          Number(plain(one.name) === wanted) ||
-        one.name.length - other.name.length
+        exactly(other) - exactly(one) || one.name.length - other.name.length
     )
     .slice(0, most);
 };

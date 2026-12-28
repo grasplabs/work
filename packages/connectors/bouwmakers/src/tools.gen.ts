@@ -351,7 +351,7 @@ export const tools = {
       returns: page(items["relations.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/relations", { query: { limit: args.limit, current_page: args.current_page, id: args.id, relation_type: args.relation_type, relation_number: args.relation_number, is_purchase: args.is_purchase, is_sales: args.is_sales, tax_rate_id: args.tax_rate_id, parent_id: args.parent_id, general_ledger_account: args.general_ledger_account, cost_category_id: args.cost_category_id, department_id: args.department_id, portal_active_until_from: args.portal_active_until_from, portal_active_until_to: args.portal_active_until_to, client_portal_active_until_from: args.client_portal_active_until_from, client_portal_active_until_to: args.client_portal_active_until_to, creation_date_from: args.creation_date_from, creation_date_to: args.creation_date_to, last_update_date_from: args.last_update_date_from, last_update_date_to: args.last_update_date_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -402,7 +402,7 @@ export const tools = {
       returns: page(items["projects.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/projects", { query: { limit: args.limit, current_page: args.current_page, id: args.id, type: args.type, external_code: args.external_code, relation_id: args.relation_id, status_id: args.status_id, date_completed_from: args.date_completed_from, date_completed_to: args.date_completed_to, department_id: args.department_id, parent_id: args.parent_id, start_date_from: args.start_date_from, start_date_to: args.start_date_to, end_date_from: args.end_date_from, end_date_to: args.end_date_to, general_ledger_account: args.general_ledger_account, creation_date_from: args.creation_date_from, creation_date_to: args.creation_date_to, last_update_date_from: args.last_update_date_from, last_update_date_to: args.last_update_date_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -451,7 +451,7 @@ export const tools = {
       returns: page(items["salesinvoices.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/salesinvoices", { query: { limit: args.limit, current_page: args.current_page, invoice_id: args.invoice_id, invoice_number: args.invoice_number, invoice_date_from: args.invoice_date_from, invoice_date_to: args.invoice_date_to, due_date_from: args.due_date_from, due_date_to: args.due_date_to, relation_id: args.relation_id, status: args.status, is_paid: args.is_paid, send_date_from: args.send_date_from, send_date_to: args.send_date_to, department_id: args.department_id, last_reminder_sent_from: args.last_reminder_sent_from, last_reminder_sent_to: args.last_reminder_sent_to, last_update_date_from: args.last_update_date_from, last_update_date_to: args.last_update_date_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -497,7 +497,7 @@ export const tools = {
       returns: page(items["quotations.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/quotations", { query: { limit: args.limit, current_page: args.current_page, document_number: args.document_number, relation_id: args.relation_id, project_id: args.project_id, quote_date_from: args.quote_date_from, quote_date_to: args.quote_date_to, status: args.status, additionalwork_id: args.additionalwork_id, creation_date_from: args.creation_date_from, creation_date_to: args.creation_date_to, last_update_date_from: args.last_update_date_from, last_update_date_to: args.last_update_date_to, quote_id: args.quote_id, id: args.id, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -539,7 +539,7 @@ export const tools = {
       returns: page(items["calculations.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/calculations", { query: { limit: args.limit, current_page: args.current_page, document_number: args.document_number, relation_id: args.relation_id, project_id: args.project_id, additionalwork_id: args.additionalwork_id, creation_date_from: args.creation_date_from, creation_date_to: args.creation_date_to, last_update_date_from: args.last_update_date_from, last_update_date_to: args.last_update_date_to, calculation_id: args.calculation_id, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -579,7 +579,7 @@ export const tools = {
       returns: page(items["calculationlines.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/calculationlines", { query: { limit: args.limit, current_page: args.current_page, calculation_line_id: args.calculation_line_id, document_number: args.document_number, project_id: args.project_id, cost_category_id: args.cost_category_id, relation_id: args.relation_id, purchaseorder_line_id: args.purchaseorder_line_id, tax_rate_id: args.tax_rate_id, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -610,7 +610,7 @@ export const tools = {
       returns: page(items["purchaseorders.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/purchaseorders", { query: { limit: args.limit, current_page: args.current_page, purchaseorder_id: args.purchaseorder_id, document_number: args.document_number, status: args.status, relation_id: args.relation_id, project_id: args.project_id, user_id: args.user_id, creation_date_from: args.creation_date_from, creation_date_to: args.creation_date_to, submit_date_from: args.submit_date_from, submit_date_to: args.submit_date_to, last_update_date_from: args.last_update_date_from, last_update_date_to: args.last_update_date_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -646,7 +646,7 @@ export const tools = {
       returns: page(items["purchaseorderlines.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/purchaseorderlines", { query: { limit: args.limit, current_page: args.current_page, purchaseorder_line_id: args.purchaseorder_line_id, document_number: args.document_number, user_id: args.user_id, project_id: args.project_id, additionalwork_id: args.additionalwork_id, work_order_id: args.work_order_id, relation_id: args.relation_id, cost_category_id: args.cost_category_id, delivery_date_from: args.delivery_date_from, delivery_date_to: args.delivery_date_to, delivery_date_confirmed_from: args.delivery_date_confirmed_from, delivery_date_confirmed_to: args.delivery_date_confirmed_to, creation_date_from: args.creation_date_from, creation_date_to: args.creation_date_to, status: args.status, submit_date_from: args.submit_date_from, submit_date_to: args.submit_date_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -675,7 +675,7 @@ export const tools = {
       returns: page(items["purchaseorderreceiptlines.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/purchaseorderreceiptlines", { query: { limit: args.limit, current_page: args.current_page, id_from: args.id_from, id_to: args.id_to, receipt_id: args.receipt_id, document_number: args.document_number, relation_id: args.relation_id, order_direction: args.order_direction, purchaseorder_line_id: args.purchaseorder_line_id, purchaseorder_id: args.purchaseorder_id, project_id: args.project_id, receipt_date_from: args.receipt_date_from, receipt_date_to: args.receipt_date_to }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -703,7 +703,7 @@ export const tools = {
       returns: page(items["purchaseorderinvoicematching.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/purchaseorderinvoicematching", { query: { limit: args.limit, current_page: args.current_page, id_from: args.id_from, id_to: args.id_to, document_number: args.document_number, relation_id: args.relation_id, invoice_number: args.invoice_number, order_direction: args.order_direction, purchaseorder_line_id: args.purchaseorder_line_id, purchaseorder_id: args.purchaseorder_id, invoice_id: args.invoice_id, project_id: args.project_id }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -738,7 +738,7 @@ export const tools = {
       returns: page(items["purchaseinvoices.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/purchaseinvoices", { query: { limit: args.limit, current_page: args.current_page, invoice_id: args.invoice_id, relation_id: args.relation_id, relation_type: args.relation_type, document_number: args.document_number, invoice_number: args.invoice_number, invoice_date_from: args.invoice_date_from, invoice_date_to: args.invoice_date_to, due_date_from: args.due_date_from, due_date_to: args.due_date_to, status: args.status, is_paid: args.is_paid, creation_date_from: args.creation_date_from, creation_date_to: args.creation_date_to, user_id: args.user_id, last_update_date_from: args.last_update_date_from, last_update_date_to: args.last_update_date_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -786,7 +786,7 @@ export const tools = {
       returns: page(items["purchaseinvoicelines.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/purchaseinvoicelines", { query: { limit: args.limit, current_page: args.current_page, invoice_line_id: args.invoice_line_id, document_number: args.document_number, invoice_number: args.invoice_number, invoice_date_from: args.invoice_date_from, invoice_date_to: args.invoice_date_to, relation_id: args.relation_id, status: args.status, project_id: args.project_id, additionalwork_id: args.additionalwork_id, work_order_id: args.work_order_id, general_ledger_account: args.general_ledger_account, tax_rate_id: args.tax_rate_id, cost_category_id: args.cost_category_id, execution_date_from: args.execution_date_from, execution_date_to: args.execution_date_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -821,7 +821,7 @@ export const tools = {
       returns: page(items["purchaseinvoiceapprovals.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/purchaseinvoiceapprovals", { query: { limit: args.limit, current_page: args.current_page, id: args.id, invoice_id: args.invoice_id, relation_id: args.relation_id, relation_number: args.relation_number, document_number: args.document_number, invoice_number: args.invoice_number, user_id: args.user_id, status: args.status, created_from: args.created_from, created_to: args.created_to, updated_from: args.updated_from, updated_to: args.updated_to, invoice_date_from: args.invoice_date_from, invoice_date_to: args.invoice_date_to, due_date_from: args.due_date_from, due_date_to: args.due_date_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -854,7 +854,7 @@ export const tools = {
       returns: page(items["timesheetlines.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/timesheetlines", { query: { limit: args.limit, current_page: args.current_page, sheet_line_id: args.sheet_line_id, approval_status: args.approval_status, status: args.status, employee_id: args.employee_id, year_from: args.year_from, year_to: args.year_to, week_from: args.week_from, week_to: args.week_to, document_number: args.document_number, project_id: args.project_id, cost_category_id: args.cost_category_id, additionalwork_id: args.additionalwork_id, work_order_id: args.work_order_id, relation_id: args.relation_id, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -889,7 +889,7 @@ export const tools = {
       returns: page(items["workorders.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/workorders", { query: { limit: args.limit, current_page: args.current_page, id: args.id, document_number: args.document_number, project_id: args.project_id, relation_id: args.relation_id, status: args.status, start_date_from: args.start_date_from, start_date_to: args.start_date_to, end_date_from: args.end_date_from, end_date_to: args.end_date_to, additionalwork_id: args.additionalwork_id, creation_date_from: args.creation_date_from, creation_date_to: args.creation_date_to, last_update_date_from: args.last_update_date_from, last_update_date_to: args.last_update_date_to, send_date_from: args.send_date_from, send_date_to: args.send_date_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -930,7 +930,7 @@ export const tools = {
       returns: page(items["schedules.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/schedules", { query: { limit: args.limit, current_page: args.current_page, department_id: args.department_id, project_id: args.project_id, version_date_from: args.version_date_from, version_date_to: args.version_date_to, start_date_from: args.start_date_from, start_date_to: args.start_date_to, end_date_from: args.end_date_from, end_date_to: args.end_date_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -977,7 +977,7 @@ export const tools = {
       returns: page(items["generalledgerentries.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/generalledgerentries", { query: { limit: args.limit, current_page: args.current_page, reference: args.reference, general_ledger_account: args.general_ledger_account, date_from: args.date_from, date_to: args.date_to, document_number: args.document_number, type: args.type, general_journal: args.general_journal, project_id: args.project_id, relation_id: args.relation_id, tax_rate_id: args.tax_rate_id, reconciliation_date_from: args.reconciliation_date_from, reconciliation_date_to: args.reconciliation_date_to, id_from: args.id_from, id_to: args.id_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1014,7 +1014,7 @@ export const tools = {
       returns: page(items["projectentries.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/projectentries", { query: { limit: args.limit, current_page: args.current_page, reference: args.reference, invoice_number: args.invoice_number, relation_id: args.relation_id, date_from: args.date_from, date_to: args.date_to, type: args.type, cost_type_id: args.cost_type_id, cost_category_id: args.cost_category_id, document_number: args.document_number, general_journal: args.general_journal, general_ledger_account: args.general_ledger_account, additionalwork_id: args.additionalwork_id, work_order_id: args.work_order_id, project_id: args.project_id, employee_id: args.employee_id, equipment_id: args.equipment_id, id_from: args.id_from, id_to: args.id_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1036,7 +1036,7 @@ export const tools = {
       returns: page(items["generalledgeraccounts.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/generalledgeraccounts", { query: { limit: args.limit, current_page: args.current_page, code_from: args.code_from, code_to: args.code_to, type: args.type, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1062,7 +1062,7 @@ export const tools = {
       returns: page(items["fixedassets.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/fixedassets", { query: { limit: args.limit, current_page: args.current_page, id: args.id, document_number: args.document_number, investment_date_from: args.investment_date_from, investment_date_to: args.investment_date_to, divestment_date_from: args.divestment_date_from, divestment_date_to: args.divestment_date_to, active: args.active, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1089,7 +1089,7 @@ export const tools = {
       returns: page(items["budgets.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/budgets", { query: { limit: args.limit, current_page: args.current_page, id: args.id, document_number: args.document_number, date_from: args.date_from, date_to: args.date_to, creation_date_from: args.creation_date_from, creation_date_to: args.creation_date_to, last_update_date_from: args.last_update_date_from, last_update_date_to: args.last_update_date_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1132,7 +1132,7 @@ export const tools = {
       returns: page(items["projectinstallments.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/projectinstallments", { query: { limit: args.limit, current_page: args.current_page, id: args.id, project_id: args.project_id, additionalwork_id: args.additionalwork_id, date_to_invoice_from: args.date_to_invoice_from, date_to_invoice_to: args.date_to_invoice_to, date_invoiced_from: args.date_invoiced_from, date_invoiced_to: args.date_invoiced_to, tax_rate_id: args.tax_rate_id, request_sent_date_from: args.request_sent_date_from, request_sent_date_to: args.request_sent_date_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1152,7 +1152,7 @@ export const tools = {
       returns: page(items["companies.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/companies", { query: { limit: args.limit, current_page: args.current_page, id: args.id, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1176,7 +1176,7 @@ export const tools = {
       returns: page(items["costcategories.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/costcategories", { query: { limit: args.limit, current_page: args.current_page, category_id: args.category_id, cost_type_id: args.cost_type_id, general_ledger_account: args.general_ledger_account, parent_id: args.parent_id, blocked: args.blocked, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1200,7 +1200,7 @@ export const tools = {
       returns: page(items["taxrates.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/taxrates", { query: { limit: args.limit, current_page: args.current_page, id: args.id, code: args.code, general_ledger_account: args.general_ledger_account, last_update_date_from: args.last_update_date_from, last_update_date_to: args.last_update_date_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1228,7 +1228,7 @@ export const tools = {
       returns: page(items["employees.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/employees", { query: { limit: args.limit, current_page: args.current_page, employee_id: args.employee_id, date_of_employment_from: args.date_of_employment_from, date_of_employment_to: args.date_of_employment_to, date_of_termination_from: args.date_of_termination_from, date_of_termination_to: args.date_of_termination_to, relation_id: args.relation_id, user_id: args.user_id, status: args.status, cost_category_id: args.cost_category_id, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1256,7 +1256,7 @@ export const tools = {
       returns: page(items["resources.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/resources", { query: { limit: args.limit, current_page: args.current_page, id: args.id, user_id: args.user_id, project_id: args.project_id, work_order_id: args.work_order_id, start_date_from: args.start_date_from, start_date_to: args.start_date_to, end_date_from: args.end_date_from, end_date_to: args.end_date_to, cost_category_id: args.cost_category_id, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1289,7 +1289,7 @@ export const tools = {
       returns: page(items["equipmentschedule.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/equipmentschedule", { query: { limit: args.limit, current_page: args.current_page, id_from: args.id_from, id_to: args.id_to, equipment_id_from: args.equipment_id_from, equipment_id_to: args.equipment_id_to, project_id_from: args.project_id_from, project_id_to: args.project_id_to, work_order_id_from: args.work_order_id_from, work_order_id_to: args.work_order_id_to, start_date_from: args.start_date_from, start_date_to: args.start_date_to, end_date_from: args.end_date_from, end_date_to: args.end_date_to, parent_id_from: args.parent_id_from, parent_id_to: args.parent_id_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1319,7 +1319,7 @@ export const tools = {
       returns: page(items["leaverequests.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/leaverequests", { query: { limit: args.limit, current_page: args.current_page, id: args.id, employee_id: args.employee_id, state: args.state, date_requested_from: args.date_requested_from, date_requested_to: args.date_requested_to, date_from_from: args.date_from_from, date_from_to: args.date_from_to, date_to_from: args.date_to_from, date_to_to: args.date_to_to, last_update_date_from: args.last_update_date_from, last_update_date_to: args.last_update_date_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1341,7 +1341,7 @@ export const tools = {
       returns: page(items["leave.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/leave", { query: { limit: args.limit, current_page: args.current_page, id: args.id, date_from: args.date_from, date_to: args.date_to, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1362,7 +1362,7 @@ export const tools = {
       returns: page(items["projectstatuses.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/projectstatuses", { query: { limit: args.limit, current_page: args.current_page, id: args.id, code: args.code, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1384,7 +1384,7 @@ export const tools = {
       returns: page(items["users.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/users", { query: { limit: args.limit, current_page: args.current_page, user_id: args.user_id, employee_id: args.employee_id, license_type: args.license_type, order_direction: args.order_direction }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },
@@ -1402,7 +1402,7 @@ export const tools = {
       returns: page(items["customfields.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/customfields", { query: { limit: args.limit, current_page: args.current_page }, returns: schema });
-        return { items: answer.result ?? [], next: (answer.result ?? []).length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
+        return { items: answer.result, next: answer.result.length === 0 ? null : pageAfter(args.current_page)?.toString() ?? null };
       },
     });
   },

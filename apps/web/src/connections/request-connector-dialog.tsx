@@ -1,3 +1,4 @@
+import { isAppNamed } from "@grasp-os/shared/app-names";
 import type {
   RequestedConnector,
   RequestedConnectorInput,
@@ -356,8 +357,8 @@ const RequestFlow = ({ connectors }: { connectors: readonly Connector[] }) => {
   const hasMatches = own.length + others.length > 0;
   // Over every app offered, not only those shown: one already here is
   // never asked for.
-  const exact = [...connected, ...offered].some(
-    (each) => asName(each.name) === asName(sought)
+  const exact = [...connected, ...offered].some((each) =>
+    isAppNamed(each, sought)
   );
   const before = askedBefore(asked, sought);
   const asker = before?.requestedBy.name ?? t`A former member`;
