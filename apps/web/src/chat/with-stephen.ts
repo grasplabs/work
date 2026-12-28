@@ -1,6 +1,6 @@
 import { useLocation } from "@tanstack/react-router";
 
-import type { ThreadSoul } from "./soul-line.tsx";
+import type { ThreadSoul } from "./thread/soul-line.tsx";
 
 // A chat with Stephen, begun on his own page (stephen-start.tsx). To core it
 // is a chat of Grasp's own like any other, so that he is there is kept in the

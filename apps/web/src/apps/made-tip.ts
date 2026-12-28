@@ -1,5 +1,5 @@
 // The one-time tip in a newly made App's workspace (app-workspace.tsx):
-// "Open" under a chat's finished build (chat/build-progress.tsx) marks
+// "Open" under a chat's finished build (chat/cards/build-progress.tsx) marks
 // the App it made as it takes the person there, and the tip shows until they dismiss it, which this
 // browser remembers. Kept in the browser alone: a tip is a convenience,
 // and storage that is blocked or cleared only means no tip. Forgotten when
