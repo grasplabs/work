@@ -173,6 +173,11 @@ msgstr "{app}-Adresse"
 msgid "{app} address at {under}"
 msgstr "{app}-Adresse bei {under}"
 
+#. app is the app's name.
+#: src/connections/installed-accounts.tsx
+msgid "{app} couldn't tell Grasp where its app is installed right now."
+msgstr "{app} konnte Grasp gerade nicht mitteilen, wo seine App installiert ist."
+
 #: src/connections/connect-dialog.tsx
 msgid "{app} didn't accept these sign-in details. Check them and try again."
 msgstr "{app} hat diese Anmeldedaten nicht angenommen. Prüfen Sie sie und versuchen Sie es erneut."
@@ -1309,6 +1314,10 @@ msgstr "{model} aus den Favoriten entfernt"
 #: src/settings/ai-providers.tsx
 msgid "{model}, and {smallModel} for small tasks"
 msgstr "{model} und {smallModel} für kleine Aufgaben"
+
+#: src/connections/installed-accounts.tsx
+msgid "{more, plural, one {{app} lists # more account that isn't shown here.} other {{app} lists # more accounts that aren't shown here.}}"
+msgstr "{more, plural, one {{app} führt # weiteres Konto auf, das hier nicht angezeigt wird.} other {{app} führt # weitere Konten auf, die hier nicht angezeigt werden.}}"
 
 #: src/workflows/canvas/edge-cards.tsx
 msgid "{more, plural, one {{first} · # more} other {{first} · # more}}"
@@ -3219,6 +3228,10 @@ msgstr "Konto"
 msgctxt "what the Brain remembers about something"
 msgid "Account owner"
 msgstr "Kundenverantwortliche Person"
+
+#: src/connections/installed-accounts.tsx
+msgid "Accounts at {app} where Grasp's app is installed"
+msgstr "Konten bei {app}, auf denen die App von Grasp installiert ist"
 
 #: ../research/client/info.tsx
 msgid "Across visits, Grasp keeps your first screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio."
@@ -5529,6 +5542,10 @@ msgstr "Hat Sie zu {list} gefragt"
 msgid "Asking"
 msgstr "Wird gefragt"
 
+#: src/connections/installed-accounts.tsx
+msgid "Asking {app} where Grasp's app is installed…"
+msgstr "{app} wird gefragt, wo die App von Grasp installiert ist…"
+
 #: src/chat/tool-lines.ts
 msgid "Asking {soul}"
 msgstr "{soul} wird gefragt"
@@ -6545,6 +6562,10 @@ msgstr "Zum anderen Pfad wechseln"
 #: src/apps/app-workflows.tsx
 msgid "Change what {alias} starts"
 msgstr "Ändern, was {alias} startet"
+
+#: src/connections/installed-accounts.tsx
+msgid "Change where it's installed"
+msgstr "Installation ändern"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Change who answers"
@@ -13433,6 +13454,23 @@ msgstr "Grasp, im Chat von {name}"
 msgid "Grasp's admin"
 msgstr "Grasps Verwaltung"
 
+#. app is the app's name.
+#: src/connections/installed-accounts.tsx
+msgid "Grasp's app isn't installed on any account at {app} that this connection reaches. If you asked an owner there to install it, it shows here once they approve."
+msgstr "Die App von Grasp ist auf keinem Konto bei {app} installiert, das diese Verbindung erreicht. Wenn Sie eine Inhaberin oder einen Inhaber dort gebeten haben, sie zu installieren, erscheint sie hier, sobald die Installation genehmigt ist."
+
+#: src/connections/installed-accounts.tsx
+msgid "Grasp's app reaches everything in it."
+msgstr "Die App von Grasp erreicht alles darin."
+
+#: src/connections/installed-accounts.tsx
+msgid "Grasp's app reaches only the accounts at {app} it is installed on."
+msgstr "Die App von Grasp erreicht nur die Konten bei {app}, auf denen sie installiert ist."
+
+#: src/connections/installed-accounts.tsx
+msgid "Grasp's app reaches only what was selected in it."
+msgstr "Die App von Grasp erreicht nur, was darin ausgewählt wurde."
+
 #: src/error-words.ts
 msgid "Grasp's own AI isn't available for your company. Connect your company's own AI provider, or contact Grasp support."
 msgstr "Die eigene KI von Grasp ist für Ihr Unternehmen nicht verfügbar. Verbinden Sie den eigenen KI-Anbieter Ihres Unternehmens oder wenden Sie sich an den Grasp-Support."
@@ -19966,6 +20004,10 @@ msgstr "Oder verwenden Sie eine Mitarbeiterliste."
 msgid "Or withdraw: nothing you said is used from now on, and you can still read it here."
 msgstr "Oder zieh dich zurück: Nichts von dem, was du gesagt hast, wird ab jetzt verwendet, und du kannst es hier weiterhin lesen."
 
+#: src/connections/installed-accounts.tsx
+msgid "Organization"
+msgstr "Organisation"
+
 #: src/brain/brain-section.tsx
 #: src/brain/space-page.tsx
 msgid "Organize"
@@ -20574,6 +20616,10 @@ msgstr "Persönlich"
 #: src/apps/resource-bindings.tsx
 msgid "Personal — works only for you"
 msgstr "Persönlich — funktioniert nur für Sie"
+
+#: src/connections/installed-accounts.tsx
+msgid "Personal account"
+msgstr "Persönliches Konto"
 
 #: src/connections/connector-information.tsx
 msgid "Personal and company-wide"
@@ -21706,6 +21752,10 @@ msgstr "Die Orte, die {label} öffnen kann, werden gelesen…"
 #: src/activity/audit-words.ts
 msgid "Reading what changed at a connection failed"
 msgstr "Lesen, was sich bei einer Verbindung geändert hat, ist fehlgeschlagen"
+
+#: src/connections/installed-accounts.tsx
+msgid "Reading where Grasp's app is installed"
+msgstr "Wird gelesen, wo die App von Grasp installiert ist"
 
 #: src/connections/app/words.ts
 msgctxt "a service's tools that only read"
@@ -26444,9 +26494,15 @@ msgctxt "the theme's colours"
 msgid "Surface"
 msgstr "Oberfläche"
 
+#: src/connections/installed-accounts.tsx
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
 msgstr "Gesperrt"
+
+#. Under an account Grasp's app is installed on at an app; app is the app's name.
+#: src/connections/installed-accounts.tsx
+msgid "Suspended at {app}. Grasp's app reaches nothing in it until it is unsuspended there."
+msgstr "Bei {app} gesperrt. Die App von Grasp erreicht darin nichts, bis die Sperre dort aufgehoben ist."
 
 #: src/interview/composer.tsx
 msgid "Switch back to voice"
@@ -30780,6 +30836,7 @@ msgstr "Versuchen Sie es mit einem kleineren PDF mit auswählbarem Text oder ver
 #: src/chat/thread-answer.tsx
 #: src/chat/thread-question.tsx
 #: src/connections/connection-tools.tsx
+#: src/connections/installed-accounts.tsx
 #: src/connections/sync-places.tsx
 #: src/drafts/draft-history.tsx
 #: src/drafts/publish-popover.tsx
@@ -33064,6 +33121,14 @@ msgstr "Ort"
 #: src/onboarding/sources-step.tsx
 msgid "Where does your company’s knowledge live?"
 msgstr "Wo liegt das Wissen Ihres Unternehmens?"
+
+#: src/connections/installed-accounts.tsx
+msgid "Where Grasp's app is installed"
+msgstr "Wo die App von Grasp installiert ist"
+
+#: src/connections/installed-accounts.tsx
+msgid "Where Grasp's app is installed for {label}"
+msgstr "Wo die App von Grasp für {label} installiert ist"
 
 #: src/settings/ai-spend.tsx
 msgid "Where it went this month"

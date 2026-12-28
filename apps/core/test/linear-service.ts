@@ -39,7 +39,7 @@ export const linearPressOrigin = "https://mcp.linear-press.example";
  * Where connect's `sample-notes` fixture says its vendor's server is: the
  * built-in that signs in with Grasp's own app, which knows that app as
  * registered for the stage's relay the tests use (connections.test.ts),
- * and counts its installations at `/user/installations`.
+ * and counts and lists its installations at `/user/installations`.
  */
 const sampleNotesOrigin = "https://mcp.sample-notes.test";
 
@@ -149,7 +149,19 @@ export const linearService = async (request: Request): Promise<Response> => {
     request.method === "GET" &&
     request.url === `${sampleNotesOrigin}/user/installations`
   ) {
-    return Response.json({ total_count: sampleNotesInstallations });
+    // Each an organization's, reaching all of it, as connect's fixture
+    // reads them.
+    return Response.json({
+      total_count: sampleNotesInstallations,
+      installations: Array.from(
+        { length: sampleNotesInstallations },
+        (_, at) => ({
+          account: { login: `account-${at}`, type: "Organization" },
+          repository_selection: "all",
+          suspended_at: null,
+        })
+      ),
+    });
   }
   if (request.url === linearConsentUrl) {
     const { url } = consentRequestSchema.parse(await request.json());

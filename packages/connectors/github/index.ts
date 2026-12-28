@@ -28,10 +28,27 @@ export default defineConnector({
       authorizationParams: { prompt: "select_account" },
     },
     // The app's installations the person's user token can reach; none,
-    // and connect sends them to install it.
+    // and connect sends them to install it. Each names the account it is
+    // on, whether that is an organization or a user, whether it reaches
+    // all its repositories or those selected, and when it was suspended.
     installations: {
       url: "https://api.github.com/user/installations",
       count: "/total_count",
+      accounts: {
+        at: "/installations",
+        name: "/account/login",
+        kind: {
+          at: "/account/type",
+          organization: "Organization",
+          personal: "User",
+        },
+        reach: {
+          at: "/repository_selection",
+          all: "all",
+          selected: "selected",
+        },
+        suspended: "/suspended_at",
+      },
     },
   },
 });

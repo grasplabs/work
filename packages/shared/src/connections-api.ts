@@ -14,6 +14,7 @@ import type {
   AppRequestInput,
   AppRequest,
   RevocationToDo,
+  InstalledAccounts,
 } from "./connections.ts";
 import type {
   OfferedCatalog,
@@ -305,6 +306,24 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * picked; null when the connection syncs no picked places. Admins only.
    */
   syncPlaces: (connectionId: string) => Promise<SharedSyncPlaces | null>;
+  /**
+   * Where Grasp's app at the vendor of the connection `connectionId` is
+   * installed, read now from the vendor (connect's `installedAccounts`);
+   * null where the page shows nothing of it. Only for whoever may manage
+   * the connection: its owner, or an admin for a shared one.
+   */
+  installedAccounts: (
+    connectionId: string
+  ) => Promise<InstalledAccounts | null>;
+  /**
+   * The address to send the browser to, to add or change where Grasp's
+   * app at the connection's vendor is installed, coming back to
+   * `returnTo` on this deployment as a connection's install leg does.
+   */
+  startInstall: (request: {
+    connectionId: string;
+    returnTo: string;
+  }) => Promise<{ url: string }>;
   /**
    * Sets which places of the shared connection the sync `feed` reads: the
    * whole set, replacing the one before, from the picks the page started

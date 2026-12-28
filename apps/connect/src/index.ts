@@ -32,10 +32,13 @@ import type {
   ErasePersonal,
   FinishConnection,
   FinishInstall,
+  InstalledAccounts,
+  InstalledAccountsRequest,
   FlowFinished,
   FlowReturn,
   InstallReturn,
   StartConnection,
+  StartInstall,
   Connected,
   ConnectWithKey,
 } from "@grasp-os/shared/connections";
@@ -202,9 +205,11 @@ import {
   disconnectPersonal,
   finishConnection,
   finishInstall,
+  installedAccounts,
   listConnections,
   organizationConnections,
   startConnection,
+  startInstall,
 } from "./credentials/oauth.ts";
 import { revocationsByHand } from "./credentials/revocations-by-hand.ts";
 import { signingKeys } from "./credentials/signing-keys.ts";
@@ -438,6 +443,16 @@ export default class Connect
 
   async finishInstall(request: FinishInstall): Promise<InstallReturn> {
     return await finishInstall(this.env, request);
+  }
+
+  async installedAccounts(
+    request: InstalledAccountsRequest
+  ): Promise<InstalledAccounts | null> {
+    return await installedAccounts(this.env, request);
+  }
+
+  async startInstall(request: StartInstall): Promise<{ url: string }> {
+    return await startInstall(this.env, request);
   }
 
   async sealedChatSecret(binding: unknown) {

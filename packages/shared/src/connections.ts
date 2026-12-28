@@ -187,6 +187,54 @@ export const finishInstallSchema = flowReturnSchema;
 export type FinishInstall = FlowReturn;
 
 /**
+ * `ConnectApi.installedAccounts`'s request: the person, and their
+ * connection whose accounts to read.
+ */
+export const installedAccountsRequestSchema = z.strictObject({
+  person: connectionPersonSchema,
+  connectionId: connectionIdSchema,
+});
+export type InstalledAccountsRequest = z.input<
+  typeof installedAccountsRequestSchema
+>;
+
+/**
+ * `ConnectApi.startInstall`'s request: the person, their connection, and
+ * where its sign-in went: the deployment's `origin` and its relay
+ * (`callbackOrigin`), as `startConnectionSchema`'s, and the path to go
+ * back to.
+ */
+export const startInstallSchema = startConnectionSchema
+  .pick({ person: true, origin: true, returnTo: true })
+  .extend({ connectionId: connectionIdSchema, callbackOrigin: z.url() });
+export type StartInstall = z.input<typeof startInstallSchema>;
+
+/**
+ * One account at a vendor that Grasp's app is installed on, as the vendor
+ * lists it to the person whose connection read it: its name, shown as
+ * text alone; whether it is an organization or a person's own account,
+ * where the vendor said one of the two; whether the app reaches all of
+ * it or only what was selected there, likewise; and whether the vendor
+ * suspended the app there.
+ */
+export interface InstalledAccount {
+  name: string;
+  kind?: "organization" | "personal";
+  reach?: "all" | "selected";
+  suspended: boolean;
+}
+
+/**
+ * Where Grasp's app at a connection's vendor is installed, as the vendor
+ * answered just now: the accounts of its first answer (`InstalledAccount`)
+ * and how many more it counts than those (`more`); or that it couldn't be
+ * read now (`read: false`).
+ */
+export type InstalledAccounts =
+  | { read: true; accounts: InstalledAccount[]; more: number }
+  | { read: false };
+
+/**
  * What finishing a flow made: the connection, where its person goes back
  * to, and, where Grasp's app at the vendor they signed in with is
  * installed nowhere they can reach yet, its install page with the state
