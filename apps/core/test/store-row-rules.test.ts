@@ -35,7 +35,7 @@ import { AppDataRpc } from "../src/apps/data.ts";
 import { reviewDraft, reviewFiles } from "../src/apps/drafts/review.ts";
 import { callAppFunction } from "../src/apps/functions/functions.ts";
 import { hostFunctionCall } from "../src/apps/functions/host.ts";
-import type { Runner } from "../src/apps/functions/host.ts";
+import type { Runner } from "../src/apps/functions/invocation.ts";
 import { loadRelease } from "../src/apps/versions/releases.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { openStore } from "../src/data-stores/data-stores.ts";

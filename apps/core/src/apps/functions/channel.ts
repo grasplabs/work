@@ -28,7 +28,7 @@ import {
 //   and permission requests (100), counted as each reaches it, refused or
 //   not, and none after that (`function.call_limit`): a loop of them ends
 //   there, and a function's nested calls, each an invocation of its own
-//   with its own channel, are bounded by the call's budget (host.ts).
+//   with its own channel, are bounded by the call's budget (budgets.ts).
 //   Staged writes aren't counted: a commit bounds them
 //   (`commitMaxWrites`), and counting them would leave a mutation that
 //   reads anything short of a whole commit. Nor are a streaming action's
@@ -143,7 +143,7 @@ const copyOf = (error: CodedError): CodedError => {
   return copy;
 };
 
-/** An `AppError` as the host rebuilt it for App code (host.ts). */
+/** An `AppError` as the host rebuilt it for App code (failures.ts). */
 const isAppFailure = (error: unknown): boolean =>
   error instanceof Error &&
   error.name === "AppError" &&
