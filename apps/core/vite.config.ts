@@ -350,7 +350,7 @@ export const coreProject = (
             RUNTIME_PROFILE: "workerd",
             // No sandbox supervisor in tests but the on-prem project's: App
             // code is inspected in the test's own workerd, where a busy loop
-            // would hold it (src/sandbox/sandboxed.ts).
+            // would hold it (src/sandbox/host-client.ts).
             // packages/sandbox/test/supervisor.test.ts tests the supervisor on
             // plain workerd. The on-prem project accepts it too, for what no
             // sandbox runs yet (the page compiler, App tests, an App's server
@@ -542,28 +542,16 @@ const build = {
 };
 
 export default {
+  // The default include takes `*.test.ts` alone, so no measurement in evals/
+  // (`*.eval.ts`) runs here: each has a config of its own there.
   ...coreProject({
     exclude: [
       ...defaultExclude,
       ...pageTests,
       // With the sandbox supervisor bound: vite.on-prem.config.ts.
       "test/on-prem/**",
-      // The Brain evaluation, on request only: vite.brain-eval.config.ts.
-      "test/brain-eval.test.ts",
-      "test/brain-eval-turns.test.ts",
-      // The Brain evaluation against a real model, which costs money, on
-      // request only: vite.brain-eval-model.config.ts.
-      "test/brain-eval-model.test.ts",
-      // The evaluation of extraction against a real model, which costs
-      // money, on request only: vite.brain-eval-extraction.config.ts.
-      "test/brain-eval-extraction.test.ts",
       // Stephen's eval, in a group of its own: vite.stephen.config.ts.
       "test/stephen-eval*.test.ts",
-      // Stephen's eval against a real model, which costs money, on request
-      // only: vite.stephen-model.config.ts.
-      "test/stephen-real-model.test.ts",
-      // Paid chat quality trials run only with vite.chat-quality.config.ts.
-      "test/chat-quality-real-model.test.ts",
     ],
   }),
   run: { tasks: build },

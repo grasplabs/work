@@ -27,7 +27,7 @@ import type { Member } from "../auth/identity.ts";
 import { servesRecordedBinding } from "../bindings/approvals.ts";
 import {
   bindingApprovals,
-  sdkResourceBindings,
+  resourceBindings,
   users,
   workflowDecisions,
   workflowResourceRuns,
@@ -243,7 +243,7 @@ const unapprovedBy = async (
       currentVersion === null ? [] : [[id, currentVersion]]
     )
   );
-  const declared = sdkResourceBindings;
+  const declared = resourceBindings;
   const rows = await db.all(sql`
     SELECT ${declared.resourceId} AS workflow, count(*) AS count
     FROM json_each(${live}) AS live CROSS JOIN ${declared}

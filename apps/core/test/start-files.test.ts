@@ -361,7 +361,7 @@ const dispatched = async (
   return await runInDurableObject(
     env.DATA_STORES.getByName(storeId),
     async (_instance, state) => {
-      await new StoreHost(state, env).drainOutbox(
+      await new StoreHost(state, env).outbox.drain(
         storeOutboxConsumers(runEnv),
         { now }
       );

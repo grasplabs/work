@@ -1,4 +1,4 @@
-// The shape of a business store's schema that both sides check: the SDK
+// The shape of a data store's schema that both sides check: the SDK
 // when an App declares its tables (`defineSchema`), and the store's host
 // when it is handed a schema or a commit. Kept apart from stores.ts, and
 // free of dependencies, because the App SDK (what pages import

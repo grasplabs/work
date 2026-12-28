@@ -31,7 +31,7 @@ import {
   apps,
   bindingApprovals,
   permissions,
-  sdkResourceBindings,
+  resourceBindings,
 } from "../db/core/schema.ts";
 // Each list bound as one parameter: a review may name more permissions
 // than D1's 100 bound parameters.
@@ -483,7 +483,7 @@ export const modelBindingSpend = async (
   env: Pick<Env, "DB">,
   month: string
 ): Promise<ModelSettings["bindings"]> => {
-  const declared = sdkResourceBindings;
+  const declared = resourceBindings;
   // One more than are listed, to tell whether any are left out.
   const rows = await drizzle(env.DB)
     .select({ row: bindingApprovals, appName: apps.name })

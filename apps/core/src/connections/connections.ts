@@ -107,11 +107,11 @@ import { memberNamesOf } from "../organization/member-names.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";
 import { CoreRpcTarget } from "../rpc/target.ts";
+import { SandboxUnavailableError } from "../sandbox/host-client.ts";
 import {
   PlatformBoundError,
   platformRunner,
 } from "../sandbox/platform-sandbox.ts";
-import { SandboxUnavailableError } from "../sandbox/sandboxed.ts";
 import { listAppRequests, requestApp } from "../staff/catalog-requests.ts";
 import {
   readConnectionAudiences,

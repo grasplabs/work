@@ -11,7 +11,7 @@ import {
   memoriesViewOf,
 } from "../brain/memories-view.ts";
 
-// Brain › Memories: a shelf of what the new Brain remembers that the
+// Brain › Memories: a shelf of what the Brain remembers that the
 // person may read, each thing open in the page's panel with where each
 // memory came from (GRA-1746), and To check: the facts sources disagree on
 // that are the person's to settle, settled one after another. The

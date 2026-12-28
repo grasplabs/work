@@ -29,7 +29,7 @@ import {
 // store core keeps, held to wrangler.jsonc.
 
 // Every database core keeps: a new one goes here too, or the guard can't see it.
-// `brainStore` is the new Brain's shared store (its `BrainStore` named
+// `brainStore` is the Brain's shared store (its `BrainStore` named
 // `brain`); a person's own store has the same tables and is erased whole
 // (organization/erasure/person-erasure-inventory.ts).
 const schemas = {

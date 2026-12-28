@@ -24,7 +24,6 @@ import type { App } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { jsonOf } from "@grasp-os/shared/functions";
-import { mintRecordId } from "@grasp-os/shared/record-ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { appDataExportMaxRecords } from "@grasp-os/shared/store-limits";
 import type { ReadScope } from "@grasp-os/shared/store-queries";
@@ -48,6 +47,7 @@ import type { SessionCheck } from "../rpc/session-check.ts";
 import { CoreRpcTarget } from "../rpc/target.ts";
 import { requireNotArchived } from "./access.ts";
 import { appFor } from "./apps.ts";
+import { mintRecordId } from "./record-ids.ts";
 import { loadRelease } from "./versions/releases.ts";
 
 // An App's data, from its page (`apps.data`): its builders and the

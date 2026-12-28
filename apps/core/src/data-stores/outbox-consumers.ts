@@ -5,7 +5,7 @@ import { dispatchSendEventIntent } from "../workflows/event-sends.ts";
 import { dispatchStartIntent } from "../workflows/start-intents.ts";
 
 /**
- * The consumers of each business store's outbox (data-store.ts): its
+ * The consumers of each data store's outbox (data-store.ts): its
  * mutations' workflow starts (workflows/start-intents.ts),
  * events sent to workflow runs (workflows/event-sends.ts), sends to people
  * (apps/notifications.ts), and the forms pages sent

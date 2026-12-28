@@ -6,7 +6,7 @@ import { textExpression } from "./expressions.ts";
 import type { Fragment } from "./expressions.ts";
 
 // A table's row rules (`defineTable(...).access`,
-// runtime/src/app/schema/define-table.ts) as the SQL a business store runs
+// runtime/src/app/schema/define-table.ts) as the SQL a data store runs
 // them as (queries.ts for reads, host.ts for writes). One
 // function turns a direction's rules and the caller into one condition on a
 // record's document and owner, so a read, a related record, a search, a

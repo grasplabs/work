@@ -17,7 +17,7 @@ import { z } from "zod";
 
 import { recordChanges, store } from "../db/data-store/schema.ts";
 
-// A business store's change history (`sdk_record_changes`): every record a
+// A data store's change history (`sdk_record_changes`): every record a
 // commit, a cascade or an import inserted, updated or deleted, recorded by
 // the store's host (host.ts) in the transaction that changed it, so
 // no change lands unrecorded and none is recorded that didn't land. Read

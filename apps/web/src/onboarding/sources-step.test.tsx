@@ -555,6 +555,51 @@ describe("a place Grasp connects here, on the sources step", () => {
     });
   });
 
+  it("finds an app under Something else by a product it reaches, and asks for none it holds", async () => {
+    await shown(
+      { ...data, choices: { sources: [], sourcesWanted: [], hr: null } },
+      {
+        live: true,
+        offered: [
+          ...catalog,
+          {
+            ...offeredConnector("acme-suite", "Acme Suite"),
+            products: ["Inkwell", "Ledgerly"],
+          },
+        ],
+      }
+    );
+    await pressPlace("Something else");
+    const search = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Search apps"]'
+    );
+    const typed = async (value: string): Promise<string[]> => {
+      await act(async () => {
+        if (search !== null) {
+          const prototype = Reflect.getPrototypeOf(search) ?? {};
+          Reflect.getOwnPropertyDescriptor(prototype, "value")?.set?.call(
+            search,
+            value
+          );
+          search.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        await Promise.resolve();
+      });
+      await settled();
+      return [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(
+        (each) => (each.textContent ?? "").trim()
+      );
+    };
+    expect({
+      product: await typed("Inkwell"),
+      unknown: await typed("Basecamp"),
+    }).toStrictEqual({
+      // Its logo's letter, then its name; and nothing to ask for.
+      product: ["AAcme Suite"],
+      unknown: ["Ask for “Basecamp”"],
+    });
+  });
+
   it("is neither pressed nor drawn chosen before connect answers", async () => {
     const answer = Promise.withResolvers<boolean>();
     const kept = await shown(

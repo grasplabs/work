@@ -388,7 +388,7 @@ export const tooManyEntriesSentence = `The App imports more than ${packageBuildE
 const appOwnArtifacts = 1024;
 
 /**
- * The most artifacts one release names (`releaseManifestSchema`): the
+ * The most artifacts one release names (`appVersionManifestSchema`): the
  * App's own and the files of both its builds of packages, its server
  * code's and its pages', each at most `packageBuildFiles`, so a build
  * that previews and passes the check never fails at publish for its

@@ -34,7 +34,7 @@ const items = {
 const answers = {
   get "entries.list"() {
     return v.object({
-      objects: v.array(items["entries.list"]).optional(),
+      objects: v.array(items["entries.list"]),
     });
   },
   get "entries.get"() {
@@ -46,7 +46,7 @@ const answers = {
   },
   get "accounts.list"() {
     return v.object({
-      objects: v.array(items["accounts.list"]).optional(),
+      objects: v.array(items["accounts.list"]),
     });
   },
   get "totals.getTotals"() {
@@ -72,7 +72,7 @@ export const tools = {
       returns: countedPage(items["entries.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/entries", { query: { booked: args.booked, offset: args.offset ?? 0, limit: args.limit ?? 3 }, returns: schema });
-        const listed = answer.objects ?? [];
+        const listed = answer.objects;
         return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 3, listed.length) };
       },
     });
@@ -104,7 +104,7 @@ export const tools = {
       returns: countedPage(items["accounts.list"]),
       handler: async ({ api }, args) => {
         const answer = await api.get("/accounts", { query: { offset: args.offset ?? 0, limit: args.limit ?? 3 }, returns: schema });
-        const listed = answer.objects ?? [];
+        const listed = answer.objects;
         return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 3, listed.length) };
       },
     });

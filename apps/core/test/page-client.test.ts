@@ -135,7 +135,7 @@ describe("the session client", { timeout: 120_000 }, () => {
     // answer goes back. The socket drops there.
     const drop: { armed: boolean; socket?: WebSocket } = { armed: false };
     const { db } = countingRequests(undefined, async (statement) => {
-      if (drop.armed && statement.includes('"sdk_release_manifests"')) {
+      if (drop.armed && statement.includes('"release_manifests"')) {
         drop.armed = false;
         drop.socket?.close();
       }
@@ -247,7 +247,7 @@ describe("the session client", { timeout: 120_000 }, () => {
       async (_instance, state) => {
         // The store's sweep, as at 31 days from now: past the receipt's
         // retention, within its tombstone's.
-        await new StoreHost(state, env).sweepReceipts(
+        await new StoreHost(state, env).receipts.sweep(
           new Date(Date.now() + 31 * 24 * 3_600_000)
         );
       }

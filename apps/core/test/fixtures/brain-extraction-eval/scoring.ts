@@ -18,7 +18,7 @@ import type {
 } from "./set.ts";
 
 // Scoring a run of the evaluation of extraction (GRA-1992) from what a
-// reader of each unit's team read after it (brain-extraction-eval.ts).
+// reader of each unit's team read after it (evals/brain-extraction.ts).
 // One matching rule throughout, with no thresholds:
 //
 // - Two entities are the same when they are of one kind and share a name,
@@ -553,7 +553,7 @@ export const extractionReport = (score: ExtractionScore): string => {
   ].join("\n");
 };
 
-// What a run prints (brain-eval-extraction.test.ts), one JSON line per
+// What a run prints (evals/brain-extraction.eval.ts), one JSON line per
 // marker, and what the command reads back (scripts/evals/brain-eval-extraction.ts).
 
 export const extractionMarkers = {

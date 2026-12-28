@@ -6,7 +6,7 @@
  * enforce. And it binds `SANDBOX_HOST` to the sandbox supervisor
  * (packages/sandbox), so core inspects untrusted App code in workerd processes
  * of its own, killed at their deadline, never in its own
- * (apps/core/src/sandbox/sandboxed.ts), and `PACKAGE_BUILDER` to the package
+ * (apps/core/src/sandbox/host-client.ts), and `PACKAGE_BUILDER` to the package
  * builder the supervisor serves beside it (packages/builder/src/serve.ts). Its
  * `ASSETS` are the on-prem profile's assets service (workerd-assets.ts).
  *
