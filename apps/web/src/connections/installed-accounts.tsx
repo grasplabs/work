@@ -301,6 +301,7 @@ const ConnectionInstalls = ({
         </Text>
       );
     }
+    const { more } = read;
     return (
       <>
         {/* None the vendor listed could be shown: only how many there are. */}
@@ -314,9 +315,9 @@ const ConnectionInstalls = ({
             ))}
           </ItemGroup>
         )}
-        {read.more === 0 ? null : (
+        {more === 0 ? null : (
           <Text color="muted" size="sm" style={styles.note}>
-            {t`${plural(read.more, { one: `${app} lists # more account that isn't shown here.`, other: `${app} lists # more accounts that aren't shown here.` })}`}
+            {t`${plural(more, { one: `${app} lists # more account that isn't shown here.`, other: `${app} lists # more accounts that aren't shown here.` })}`}
           </Text>
         )}
       </>

@@ -78,11 +78,6 @@ msgctxt "a number that changed: what it was before"
 msgid "(was {before})"
 msgstr "(was {before})"
 
-#. placeholder {0}: read.more
-#: src/connections/installed-accounts.tsx
-msgid "{0, plural, one {{app} lists # more account that isn't shown here.} other {{app} lists # more accounts that aren't shown here.}}"
-msgstr "{0, plural, one {{app} noemt nog # account dat hier niet wordt getoond.} other {{app} noemt nog # accounts die hier niet worden getoond.}}"
-
 #: src/settings/event-source-activity.tsx
 msgid "{accepted, plural, one {# event accepted in the last 24 hours.} other {# events accepted in the last 24 hours.}}"
 msgstr "{accepted, plural, one {# gebeurtenis aangenomen in de laatste 24 uur.} other {# gebeurtenissen aangenomen in de laatste 24 uur.}}"
@@ -1319,6 +1314,10 @@ msgstr "{model} uit favorieten verwijderd"
 #: src/settings/ai-providers.tsx
 msgid "{model}, and {smallModel} for small tasks"
 msgstr "{model}, en {smallModel} voor kleine taken"
+
+#: src/connections/installed-accounts.tsx
+msgid "{more, plural, one {{app} lists # more account that isn't shown here.} other {{app} lists # more accounts that aren't shown here.}}"
+msgstr "{more, plural, one {{app} noemt nog # account dat hier niet wordt getoond.} other {{app} noemt nog # accounts die hier niet worden getoond.}}"
 
 #: src/workflows/canvas/edge-cards.tsx
 msgid "{more, plural, one {{first} · # more} other {{first} · # more}}"
