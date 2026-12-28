@@ -15,13 +15,13 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { ownSyncedReaderAs, recallAs } from "../src/brain/index.ts";
-import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
-import { chooseAudience } from "./brain-audiences.ts";
 import {
   isReadCall,
   labelledExtractionReply,
-} from "./brain-extraction-eval.ts";
+} from "../evals/brain-extraction.ts";
+import { ownSyncedReaderAs, recallAs } from "../src/brain/index.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import { ownStoreOf, sharedStore } from "./brain-leaks-harness.ts";
 import { appliedOf } from "./brain-sync-libraries-world.ts";
 import type { PageOf } from "./brain-sync-outbox.ts";

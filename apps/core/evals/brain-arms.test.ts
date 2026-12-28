@@ -1,20 +1,20 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { answerAndJudge, bothArms } from "./brain-eval-arms.ts";
-import type { Arm } from "./brain-eval-arms.ts";
-import { judgeSystem } from "./fixtures/brain-eval/everything.ts";
-import { brainEvalSet } from "./fixtures/brain-eval/set.ts";
-import { answeringProvider, testModel } from "./model-provider.ts";
+import { judgeSystem } from "../test/fixtures/brain-eval/everything.ts";
+import { brainEvalSet } from "../test/fixtures/brain-eval/set.ts";
+import { answeringProvider, testModel } from "../test/model-provider.ts";
 import type {
   FakeProvider,
   ProviderReply,
   SentRequest,
-} from "./model-provider.ts";
-import { answersRecorded, spentMicros } from "./model-usage.ts";
+} from "../test/model-provider.ts";
+import { answersRecorded, spentMicros } from "../test/model-usage.ts";
+import { answerAndJudge, bothArms } from "./brain-arms.ts";
+import type { Arm } from "./brain-arms.ts";
 
 // The two arms of one question in the Brain evaluation against a model
-// (brain-eval-arms.ts), through core's real model gateway to a scripted
+// (brain-arms.ts), through core's real model gateway to a scripted
 // provider: nothing reaches a real model. One arm's provider refusing
 // never ends the question before the other has answered and its spend is
 // recorded, and the error names each arm that failed.

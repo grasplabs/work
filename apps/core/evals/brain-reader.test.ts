@@ -1,36 +1,21 @@
 import { assert, describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
 
-import { sentTo } from "./brain-background-eval.ts";
-import { isReadCall } from "./brain-extraction-eval.ts";
-import { compareReaders, readerReport } from "./brain-reader-eval.ts";
-import { realProvider } from "./brain-real-provider.ts";
-import { proposalOf } from "./fixtures/brain-extraction-eval/plan.ts";
-import { readerEvalSet } from "./fixtures/brain-extraction-eval/reader.ts";
-import { setProblems } from "./fixtures/brain-extraction-eval/set.ts";
+import { proposalOf } from "../test/fixtures/brain-extraction-eval/plan.ts";
+import { readerEvalSet } from "../test/fixtures/brain-extraction-eval/reader.ts";
+import { setProblems } from "../test/fixtures/brain-extraction-eval/set.ts";
 import type {
   EvalFact,
   ExtractionEvalSet,
-} from "./fixtures/brain-extraction-eval/set.ts";
-import type { SentRequest } from "./model-provider.ts";
-import { testBinding } from "./test-env.ts";
+} from "../test/fixtures/brain-extraction-eval/set.ts";
+import type { SentRequest } from "../test/model-provider.ts";
+import { sentTo } from "./brain-background.ts";
+import { isReadCall } from "./brain-extraction.ts";
+import { compareReaders, readerReport } from "./brain-reader.ts";
 
-// The ordinary workerd project runs the reader comparison offline, on a
-// few documents and one newer version, with fixed token counts; scripted
-// answers prove only how it counts, never how a reader reads. Only
-// vite.brain-eval-reader.config.ts runs the whole set: scripted, with
-// usage estimated from each wire body and labelled answer, or live with
-// a paid provider.
-const run = z
-  .object({
-    model: z.string(),
-    candidate: z.string(),
-    sha: z.string(),
-    dirty: z.boolean(),
-    budgetUsd: z.number().positive().optional(),
-  })
-  .optional()
-  .parse(testBinding("BRAIN_BACKGROUND"));
+// How the reader comparison counts, on a few documents and one newer
+// version, with scripted answers and fixed token counts: they never say how
+// a reader reads. brain-reader.eval.ts compares real models on the whole
+// set.
 
 const offline = (() => {
   const documents = readerEvalSet.documents.filter(
@@ -45,12 +30,10 @@ const offline = (() => {
   };
 })();
 
-const set = run === undefined ? offline : readerEvalSet;
-
 const comparison = {
-  model: run?.model ?? "mistral/mistral-large-latest",
-  candidate: run?.candidate ?? "mistral/mistral-small-latest",
-  set,
+  model: "mistral/mistral-large-latest",
+  candidate: "mistral/mistral-small-latest",
+  set: offline,
 };
 
 /** A fixed answer, for the ordinary offline tests alone. */
@@ -112,7 +95,10 @@ const [changedRenewal, ...unchanged] = change.second.facts;
 assert.isDefined(changedRenewal);
 
 /** The texts the set reads: each document's clean draw and each probe's second text. */
-const texts = [...set.documents, ...set.probes.map(({ second }) => second)];
+const texts = [
+  ...offline.documents,
+  ...offline.probes.map(({ second }) => second),
+];
 const units = texts.length;
 /** A labelled read proposes something to check in each text with facts. */
 const checks = texts.filter(({ facts }) => facts.length > 0).length;
@@ -120,67 +106,27 @@ const checks = texts.filter(({ facts }) => facts.length > 0).length;
 describe("the Brain reader comparison", () => {
   it("reads with each arm's reader, checks with the baseline model and bills each phase to its model", async () => {
     expect(setProblems(readerEvalSet)).toStrictEqual([]);
-    const live =
-      run?.budgetUsd === undefined
-        ? undefined
-        : realProvider(
-            z.string().min(1).parse(testBinding("BRAIN_MODEL_KEY")),
-            () => {
-              // The gateway records each answer's usage.
-            }
-          );
     const sent: { read: boolean; model: string }[] = [];
     const result = await compareReaders({
       ...comparison,
-      ...(run === undefined
-        ? {
-            send: (request, labelled) => {
-              sent.push({
-                read: isReadCall(request),
-                model: sentTo(request, comparison.candidate)
-                  ? comparison.candidate
-                  : comparison.model,
-              });
-              return answer(labelled());
-            },
-          }
-        : {}),
-      ...(live === undefined
-        ? {}
-        : {
-            budgetUsd: run?.budgetUsd,
-            send: async (request) => await live([request]),
-          }),
+      send: (request, labelled) => {
+        sent.push({
+          read: isReadCall(request),
+          model: sentTo(request, comparison.candidate)
+            ? comparison.candidate
+            : comparison.model,
+        });
+        return answer(labelled());
+      },
     });
-    if (run !== undefined) {
-      const mode =
-        live === undefined
-          ? "SCRIPTED: labelled answers, every call's usage estimated from its wire body and answer (no cache discount, no hidden reasoning), list prices, no provider calls, no latency or time to index; no claim about any reader"
-          : "LIVE";
-      console.log(
-        `BRAIN_READER_RESULT ${JSON.stringify({
-          sha: run.sha,
-          dirty: run.dirty,
-          budgetUsd: run.budgetUsd,
-          set: set.version,
-          mode,
-          ...result,
-        })}`
-      );
-      console.log(readerReport(result, mode));
-    }
     for (const arm of [result.baseline, result.candidate]) {
       expect(arm).toMatchObject({
         status: "complete",
         checker: comparison.model,
         billingUncertain: false,
       });
-      expect(arm.phases.read.calls).toBeGreaterThanOrEqual(units);
     }
-    if (live !== undefined) {
-      return;
-    }
-    const labels = set.documents.flatMap(({ facts }) => facts).length;
+    const labels = offline.documents.flatMap(({ facts }) => facts).length;
     for (const arm of [result.baseline, result.candidate]) {
       expect(arm).toMatchObject({
         rerouted: 0,
@@ -199,34 +145,25 @@ describe("the Brain reader comparison", () => {
       expect(arm.facts.criticalRetained.count).toBe(
         arm.facts.criticalRetained.of
       );
-      // A configured scripted run estimates every call; the offline one fixes them.
-      expect(arm.phases.read.estimatedCalls).toBe(
-        run === undefined ? 0 : arm.phases.read.calls
-      );
+      expect(arm.phases.read.estimatedCalls).toBe(0);
     }
     expect(result.differences).toStrictEqual([]);
-    if (run !== undefined) {
-      return;
-    }
     // Every read went to its arm's reader, every check to the baseline.
     const { phases } = result.baseline;
     const split = phases.read.attempts + phases.check.attempts;
     expect({
       sent,
-      differenceUsd: result.differenceUsd,
+      differenceMicros: Math.round((result.differenceUsd ?? 0) * 1_000_000),
     }).toStrictEqual({
       sent: sent.map((each, index) => ({
         ...each,
         model:
           index >= split && each.read ? comparison.candidate : comparison.model,
       })),
-      differenceUsd: result.candidate.usd - result.baseline.usd,
+      // Six reads, each $0.00007 cheaper on Mistral Small at list price.
+      differenceMicros: -420,
     });
   });
-
-  if (run !== undefined) {
-    return;
-  }
 
   it("names the fact the cheaper reader loses and keeps its wrong value as unmatched, to be judged", async () => {
     const { baseline, candidate, differences } = await compareReaders({

@@ -1,45 +1,25 @@
 import { assert, describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
 
-import {
-  backgroundReport,
-  compareBackground,
-} from "./brain-background-eval.ts";
-import { labelledExtractionReply } from "./brain-extraction-eval.ts";
-import { realProvider } from "./brain-real-provider.ts";
-import { memoryCases, recallCases } from "./fixtures/brain-background.ts";
-import { mailDocuments } from "./fixtures/brain-extraction-eval/mail.ts";
-import { proposalOf } from "./fixtures/brain-extraction-eval/plan.ts";
+import { memoryCases, recallCases } from "../test/fixtures/brain-background.ts";
+import { mailDocuments } from "../test/fixtures/brain-extraction-eval/mail.ts";
+import { proposalOf } from "../test/fixtures/brain-extraction-eval/plan.ts";
 import {
   extractionEvalSet,
   setProblems,
-} from "./fixtures/brain-extraction-eval/set.ts";
-import type { EvalFact } from "./fixtures/brain-extraction-eval/set.ts";
-import type { SentRequest } from "./model-provider.ts";
-import { testBinding } from "./test-env.ts";
+} from "../test/fixtures/brain-extraction-eval/set.ts";
+import type { EvalFact } from "../test/fixtures/brain-extraction-eval/set.ts";
+import type { SentRequest } from "../test/model-provider.ts";
+import { compareBackground } from "./brain-background.ts";
+import { labelledExtractionReply } from "./brain-extraction.ts";
 
-// The ordinary workerd project runs the comparison offline: on one document
-// and the synthetic mail, and its failure cases on the one document alone.
-// Only vite.brain-eval-background.config.ts can enable a paid provider.
-const run = z
-  .object({
-    model: z.string(),
-    candidate: z.string(),
-    sha: z.string(),
-    dirty: z.boolean(),
-    budgetUsd: z.number().positive().optional(),
-  })
-  .optional()
-  .parse(testBinding("BRAIN_BACKGROUND"));
-
-const documents =
-  run === undefined
-    ? extractionEvalSet.documents.slice(0, 1)
-    : extractionEvalSet.documents;
+// How the background comparison counts, on one document and the synthetic
+// mail with scripted answers, and its failure cases on the one document
+// alone. brain-background.eval.ts compares real models.
+const documents = extractionEvalSet.documents.slice(0, 1);
 
 const comparison = {
-  model: run?.model ?? "mistral/mistral-large-latest",
-  candidate: run?.candidate ?? "mistral/mistral-small-latest",
+  model: "mistral/mistral-large-latest",
+  candidate: "mistral/mistral-small-latest",
   set: { ...extractionEvalSet, documents, probes: [] },
 };
 
@@ -153,53 +133,11 @@ describe("the Brain background model comparison", () => {
   it("reports both arms, each task's outcomes and spend, and what cheaper mail selection loses", async () => {
     const { set } = withMail;
     expect(setProblems(set)).toStrictEqual([]);
-    const send =
-      run?.budgetUsd === undefined
-        ? undefined
-        : realProvider(
-            z.string().min(1).parse(testBinding("BRAIN_MODEL_KEY")),
-            () => {
-              // The gateway records each answer's usage.
-            }
-          );
-    const result = await compareBackground({
-      ...withMail,
-      ...(send === undefined
-        ? {}
-        : {
-            budgetUsd: run?.budgetUsd,
-            send: async (request) => await send([request]),
-          }),
-    });
-    if (run !== undefined) {
-      const mode =
-        send === undefined
-          ? "SCRIPTED: fixed answers, estimated usage, no provider calls"
-          : "LIVE";
-      console.log(
-        `BRAIN_BACKGROUND_RESULT ${JSON.stringify({
-          sha: run.sha,
-          dirty: run.dirty,
-          budgetUsd: run.budgetUsd,
-          set: set.version,
-          mode,
-          ...result,
-        })}`
-      );
-      console.log(backgroundReport(result, mode));
-    }
+    const result = await compareBackground(withMail);
     for (const arm of [result.baseline, result.candidate]) {
       expect(arm.status).toBe("complete");
       expect(arm.usd).toBeGreaterThan(0);
-      if (send === undefined) {
-        expectLabelled(arm);
-      }
-    }
-    expect(result.differenceUsd).toBe(
-      result.candidate.usd - result.baseline.usd
-    );
-    if (send !== undefined) {
-      return;
+      expectLabelled(arm);
     }
     expect(result.losses).toStrictEqual({
       facts: [],
@@ -233,10 +171,6 @@ describe("the Brain background model comparison", () => {
     ]);
   });
 
-  if (run !== undefined) {
-    return;
-  }
-
   it("rejects correct anchors when a model searches an acceptance or discards a mixed question", async () => {
     const { losses } = await compareBackground({
       ...comparison,
@@ -261,7 +195,7 @@ describe("the Brain background model comparison", () => {
   });
 
   it("shows where the candidate loses supported facts, accepts others' words and misses queries", async () => {
-    const { baseline, candidate, losses } = await compareBackground({
+    const result = await compareBackground({
       ...comparison,
       send: (request, labelled) => {
         const text = labelled();
@@ -277,8 +211,16 @@ describe("the Brain background model comparison", () => {
         return answer('{"action":"skip","query":null}');
       },
     });
+    const { baseline, candidate, losses } = result;
     expect(baseline.tasks.facts.supportedLost).toBe(0);
-    expect(candidate.status).toBe("complete");
+    expect({
+      status: candidate.status,
+      differenceMicros: Math.round((result.differenceUsd ?? 0) * 1_000_000),
+    }).toStrictEqual({
+      status: "complete",
+      // 22 calls, each $0.00007 cheaper on Mistral Small at list price.
+      differenceMicros: -1540,
+    });
     // Refusing the plants with every true fact beside them is no correct check.
     expect(candidate.tasks).toMatchObject({
       facts: {
@@ -414,7 +356,8 @@ describe("the Brain background model comparison", () => {
       searches: [{ correct: false }],
     });
     expect(result.candidate.usd).toBeGreaterThan(0);
-    expect(result.spentUsd).toBe(result.baseline.usd + result.candidate.usd);
+    // 22 calls to Mistral Large at $0.000091 and 9 to Small at $0.000021.
+    expect(result.spentUsd).toBeCloseTo(0.002191, 9);
     // The candidate never reached the other queries: nothing is compared.
     expect(result).toMatchObject({
       differenceUsd: null,

@@ -70,5 +70,5 @@ export const comparisonProject = (name: string, include: string) =>
 
 export default comparisonProject(
   "@grasp-os/core:brain-eval-background",
-  "test/brain-background-eval.test.ts"
+  "evals/brain-background.eval.ts"
 );

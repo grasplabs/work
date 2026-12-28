@@ -18,12 +18,11 @@ import type { RecalledPack } from "../src/brain/index.ts";
 import { turnRecallBudget } from "../src/chat/assistant/turn-recall.ts";
 import { embedderModel } from "../src/models/embedder.ts";
 import { inJurisdiction } from "../src/platform/durable-objects.ts";
-import { chatObjectOf, chatOf, says, toolResults } from "./agent-chat.ts";
-import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";
-import { ownStoresMade } from "./brain-held.ts";
-import { brainWorkedNow } from "./brain-worked.ts";
-import { brainEvalDefaultAsker } from "./fixtures/brain-eval/company.ts";
-import type { BrainEvalQuestion } from "./fixtures/brain-eval/company.ts";
+import { chatObjectOf, chatOf, says, toolResults } from "../test/agent-chat.ts";
+import { ownStoresMade } from "../test/brain-held.ts";
+import { brainWorkedNow } from "../test/brain-worked.ts";
+import { brainEvalDefaultAsker } from "../test/fixtures/brain-eval/company.ts";
+import type { BrainEvalQuestion } from "../test/fixtures/brain-eval/company.ts";
 import {
   askerOf,
   brainEvalSet,
@@ -38,27 +37,28 @@ import {
   setDigestOf,
   setProblems,
   sourceRankOf,
-} from "./fixtures/brain-eval/set.ts";
-import type { Returned } from "./fixtures/brain-eval/set.ts";
-import { brainEvalTurns } from "./fixtures/brain-eval/turns.ts";
-import type { BrainEvalTurn } from "./fixtures/brain-eval/turns.ts";
-import { mockIdp } from "./idp.ts";
-import { recallDecision } from "./model-provider.ts";
+} from "../test/fixtures/brain-eval/set.ts";
+import type { Returned } from "../test/fixtures/brain-eval/set.ts";
+import { brainEvalTurns } from "../test/fixtures/brain-eval/turns.ts";
+import type { BrainEvalTurn } from "../test/fixtures/brain-eval/turns.ts";
+import { mockIdp } from "../test/idp.ts";
+import { recallDecision } from "../test/model-provider.ts";
+import { idIn, setUpEvalCompany } from "./brain-company.ts";
 
 // The Brain evaluation (GRA-1726), on request only: scripts/evals/brain-eval.ts
 // runs it and reports (`vp run brain:eval`). It puts the evaluation's
-// company (fixtures/brain-eval/) into a fresh core (brain-eval-company.ts):
+// company (test/fixtures/brain-eval/) into a fresh core (brain-company.ts):
 // its people as members, its teams, and each source through core's own
 // `addSource` with who may read it. Then it asks every question as its asker through core's
 // `recallAs`, timing each recall, and asks the same of plain text search
-// (`grepRecall` in fixtures/brain-eval/set.ts) over the same passages the
+// (`grepRecall` in test/fixtures/brain-eval/set.ts) over the same passages the
 // Brain's chunker cuts the sources into, with the same access. It prints
 // what each returned, one JSON line per question (`BRAIN_EVAL_RESULT`),
 // for the script to score, and each chunk it returned that the set didn't
 // cut (`BRAIN_EVAL_UNCUT`). After timing full search, compare explicit
 // search and automatic recall with the same first-turn budget. All three
 // passes must respect permissions and run with working embeddings. Last,
-// whole chat turns (fixtures/brain-eval/turns.ts), first turns apart from
+// whole chat turns (test/fixtures/brain-eval/turns.ts), first turns apart from
 // follow-ups, each printed for the script (`BRAIN_EVAL_TURN`).
 //
 // It first has core embed every passage with the shipped model

@@ -49,7 +49,7 @@ describe("Stephen's eval report", () => {
   it("reads the report a run printed among its other output, and finds none in a run that stopped early", () => {
     const report = reportOf();
     const log = [
-      "stdout | test/stephen-real-model.test.ts > Stephen's eval against a real model",
+      "stdout | evals/stephen-model.eval.ts > Stephen's eval against a real model",
       `STEPHEN_MODEL_REPORT ${JSON.stringify(report)}`,
       "STEPHEN_MODEL_EXCHANGES []",
     ].join("\n");
