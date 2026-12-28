@@ -80,8 +80,8 @@ import { appStoreFor, openStore } from "../../data-stores/data-stores.ts";
 import { liveStoreSql } from "../../data-stores/deletion.ts";
 import {
   appReleaseStores,
-  sdkReleaseManifests,
-  sdkResourceBindings,
+  releaseManifests,
+  resourceBindings,
 } from "../../db/core/schema.ts";
 import { isUniqueViolation, notNullFailed } from "../../db/d1.ts";
 import { forgetManifests } from "../../packages/build.ts";
@@ -174,7 +174,7 @@ import type { PackageReader, ServerPackage } from "./server-packages.ts";
 //   store ID enters that table only as it is minted, so a store serves
 //   one App for good.
 // - A release vouches for itself: its trust is never the manifest's;
-//   revocation is the host's record (`sdk_release_manifests`).
+//   revocation is the host's record (`release_manifests`).
 //
 // - Someone seals an App they don't build: `sealRelease` checks itself
 //   that `by` builds the App before anything else, its store's creation
@@ -782,15 +782,15 @@ export const manifestReads = (
   [
     db
       .select({
-        manifest: sdkReleaseManifests.manifest,
-        hash: sdkReleaseManifests.manifestHash,
-        revocation: releaseRevocationSql(sql`${sdkReleaseManifests}`),
+        manifest: releaseManifests.manifest,
+        hash: releaseManifests.manifestHash,
+        revocation: releaseRevocationSql(sql`${releaseManifests}`),
       })
-      .from(sdkReleaseManifests)
+      .from(releaseManifests)
       .where(
         and(
-          eq(sdkReleaseManifests.appId, app),
-          eq(sdkReleaseManifests.version, version)
+          eq(releaseManifests.appId, app),
+          eq(releaseManifests.version, version)
         )
       )
       .limit(1),
@@ -2022,7 +2022,7 @@ export const sealRelease = async (
     );
     await copyPackages(env, sealId, copies);
     await auditedBatch(env, db, [
-      db.insert(sdkReleaseManifests).values({
+      db.insert(releaseManifests).values({
         appId: app,
         version,
         // Every approved graph it bundles, its pages' and its tests' too:
@@ -2062,7 +2062,7 @@ export const sealRelease = async (
             }),
           ]),
       ...declared.map(({ alias, kind, contractId, fingerprint }) =>
-        db.insert(sdkResourceBindings).values({
+        db.insert(resourceBindings).values({
           resourceId: app,
           resourceVersion: version,
           alias,
@@ -2098,7 +2098,7 @@ export const sealRelease = async (
       // Being deleted (or gone), or replaced, as the batch ran.
       throw dataErrors.create("data.store_unavailable");
     }
-    if (notNullFailed(error, "sdk_release_manifests.manifest_hash")) {
+    if (notNullFailed(error, "release_manifests.manifest_hash")) {
       throw versionErrors.create("version.seal_busy");
     }
     if (!isUniqueViolation(error)) {

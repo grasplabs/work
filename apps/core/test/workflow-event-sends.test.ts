@@ -364,7 +364,7 @@ const sealedManifest = async (app: string) => {
   const text = canonicalText(parsed);
   const hash = await sha256Hex(text);
   await env.DB.prepare(
-    "INSERT INTO sdk_release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at) VALUES (?, 1, ?, ?, ?, NULL)"
+    "INSERT INTO release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at) VALUES (?, 1, ?, ?, ?, NULL)"
   )
     .bind(app, hash, text, Date.now())
     .run();

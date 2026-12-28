@@ -1,4 +1,4 @@
-// The one place a business store's SQL names a field (host.ts): the
+// The one place a data store's SQL names a field (host.ts): the
 // expression for each field a read may order or compare by, shared by the
 // index DDL (indexes.ts), index ranges, filters, ordering and cursor
 // seeks. SQLite uses an expression index only for a query whose

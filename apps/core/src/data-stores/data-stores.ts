@@ -36,8 +36,8 @@ import {
   appDefaultStores,
   appReleaseStores,
   apps,
-  businessStores,
-  sdkReleaseManifests,
+  dataStores,
+  releaseManifests,
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
@@ -62,7 +62,7 @@ import type {
 } from "./host.ts";
 
 // Each App's one store, as core finds it: `app_default_stores` keys it by
-// the App, the inventory in core D1 (`business_stores`) says it exists,
+// the App, the inventory in core D1 (`data_stores`) says it exists,
 // and its records live in its own Durable Object (data-store.ts), named by
 // the store's ID. Core D1 never holds a store's records. A store's ID is
 // minted here, at random, only as its App's store is created: it isn't an
@@ -275,11 +275,11 @@ const recordedStoreOf = async (
   const row = await drizzle(env.DB)
     .select({
       store: appDefaultStores.storeId,
-      listed: businessStores.id,
-      deletedAt: businessStores.deletedAt,
+      listed: dataStores.id,
+      deletedAt: dataStores.deletedAt,
     })
     .from(appDefaultStores)
-    .leftJoin(businessStores, eq(businessStores.id, appDefaultStores.storeId))
+    .leftJoin(dataStores, eq(dataStores.id, appDefaultStores.storeId))
     .where(eq(appDefaultStores.appId, app))
     .get();
   return row === undefined
@@ -342,7 +342,7 @@ export const appStoreFor = async (
     // exactly one App's.
     insertWhere(
       db,
-      businessStores,
+      dataStores,
       {
         id,
         ownerId: by.userId,
@@ -477,11 +477,9 @@ const managedBy = async (
     requireNotArchived(app);
   }
   const row = await drizzle(env.DB)
-    .select({ id: businessStores.id })
-    .from(businessStores)
-    .where(
-      and(eq(businessStores.id, parsed.data), isNull(businessStores.deletedAt))
-    )
+    .select({ id: dataStores.id })
+    .from(dataStores)
+    .where(and(eq(dataStores.id, parsed.data), isNull(dataStores.deletedAt)))
     .get();
   if (row === undefined) {
     throw dataErrors.create("data.store_unavailable");
@@ -518,24 +516,21 @@ const markClosing = async (
   whileAllowed?: SQL
 ): Promise<boolean> => {
   const marked = await drizzle(env.DB)
-    .update(businessStores)
+    .update(dataStores)
     .set({ closingAt: now, closingOwner: owner })
     .where(
       and(
-        eq(businessStores.id, id),
-        isNull(businessStores.deletedAt),
+        eq(dataStores.id, id),
+        isNull(dataStores.deletedAt),
         or(
-          isNull(businessStores.closingAt),
-          lte(
-            businessStores.closingAt,
-            new Date(now.getTime() - storeClosingMs)
-          )
+          isNull(dataStores.closingAt),
+          lte(dataStores.closingAt, new Date(now.getTime() - storeClosingMs))
         ),
         whileAllowed,
         sql`NOT ${boundSql(id)}`
       )
     )
-    .returning({ owner: businessStores.closingOwner });
+    .returning({ owner: dataStores.closingOwner });
   return marked[0]?.owner === owner;
 };
 
@@ -543,7 +538,7 @@ const markClosing = async (
  * closing write itself still checks every binding, even a missing seal. */
 const blockingRelease = async (env: Env, id: StoreId) => {
   const { appId, version, storeId } = appReleaseStores;
-  const seal = sdkReleaseManifests;
+  const seal = releaseManifests;
   return await drizzle(env.DB)
     .select({ version, revokedAt: seal.revokedAt })
     .from(appReleaseStores)
@@ -602,9 +597,9 @@ export const deleteStore = async (
     // Still this deletion's mark, not one taken over after it lapsed: the
     // window left is only a close already on its way.
     const held = await drizzle(env.DB)
-      .select({ owner: businessStores.closingOwner })
-      .from(businessStores)
-      .where(eq(businessStores.id, store))
+      .select({ owner: dataStores.closingOwner })
+      .from(dataStores)
+      .where(eq(dataStores.id, store))
       .get();
     if (held?.owner !== owner) {
       throw dataErrors.create("data.store_closing");
@@ -616,14 +611,9 @@ export const deleteStore = async (
     // Not deleted after all: its versions may be made current again. Only
     // this deletion's own mark, never one another took over since.
     await drizzle(env.DB)
-      .update(businessStores)
+      .update(dataStores)
       .set({ closingAt: null, closingOwner: null })
-      .where(
-        and(
-          eq(businessStores.id, store),
-          eq(businessStores.closingOwner, owner)
-        )
-      );
+      .where(and(eq(dataStores.id, store), eq(dataStores.closingOwner, owner)));
     if (dataErrors.codeOf(error) === "data.store_in_use") {
       const db = drizzle(env.DB);
       await auditedBatch(env, db, [
@@ -725,9 +715,9 @@ const storeClient = (
  */
 export const listedStoreRead = (db: DrizzleD1Database, id: string | SQL) =>
   db
-    .select({ id: businessStores.id })
-    .from(businessStores)
-    .where(and(eq(businessStores.id, id), isNull(businessStores.deletedAt)))
+    .select({ id: dataStores.id })
+    .from(dataStores)
+    .where(and(eq(dataStores.id, id), isNull(dataStores.deletedAt)))
     .limit(1);
 
 /**
