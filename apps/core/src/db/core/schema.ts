@@ -5525,7 +5525,7 @@ export const brainUploads = sqliteTable(
 );
 
 /**
- * What core has still to hand over to the new Brain
+ * What core has still to hand over to the Brain
  * (src/brain/handover-notes.ts): a source by its producer's kind and that
  * producer's id for it, noted from the audit event of the change that touched
  * it, until its hand-over ended: the row goes in the same batch as the one
@@ -5563,7 +5563,7 @@ export const brainHandOvers = sqliteTable(
 );
 
 /**
- * Whose run results the new Brain holds, by workflow
+ * Whose run results the Brain holds, by workflow
  * (src/brain/run-sources.ts): one row per person and workflow a run of theirs
  * was handed over for, in their own store (not one an App started). When they
  * lose the workflow's role, the clock marks the row revoked and owed, then the
@@ -5617,7 +5617,7 @@ export const brainRunSources = sqliteTable(
 );
 
 /**
- * How each person's own store of the new Brain is doing, as its own alarm
+ * How each person's own store of the Brain is doing, as its own alarm
  * last found it (src/brain/stores.ts): one row per store, written by
  * the store about itself when its tick ends, and removed once the person's
  * erasure has erased the store. Numbers and flags only, keyed by the

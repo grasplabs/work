@@ -128,7 +128,7 @@ const applyOnboardingChange = async (
     case "onboarding.send_mail_again": {
       const sent = await store.sendAgain(command.payload.person, by);
       // A send-again to a second address ended their link to an account:
-      // the interview it read leaves the new Brain now, or on the clock.
+      // the interview it read leaves the Brain now, or on the clock.
       await eraseOwedOfPersonQuietly(env, command.payload.person);
       refuseUnless(sent !== "none_failed", "onboarding.no_failed_mail");
       refuseUnless(sent !== "no_address", "onboarding.no_address");
@@ -145,7 +145,7 @@ const applyOnboardingChange = async (
         await store.newStart(command.payload.person, by),
         "onboarding.no_link"
       );
-      // What they said leaves the new Brain now, or on the clock.
+      // What they said leaves the Brain now, or on the clock.
       await eraseOwedOfPersonQuietly(env, command.payload.person, backed);
       return;
     }

@@ -9,7 +9,7 @@ import type { Held, Outbox } from "../audit/outbox.ts";
 import { brainHandOvers } from "../db/core/schema.ts";
 import { inList, queriesPerInvocationMax, statementsWithin } from "../db/d1.ts";
 
-// What core has still to hand over to the new Brain: a source by its
+// What core has still to hand over to the Brain: a source by its
 // producer and id, never its content (brain/source-producers.ts reads that when the
 // Brain's queue runs the hand-over).
 //

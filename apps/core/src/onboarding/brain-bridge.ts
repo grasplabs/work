@@ -16,7 +16,7 @@ import { onboardingStore } from "./store-stub.ts";
 import type { OwedErasure, StandingDrawing } from "./store.ts";
 import { claimSource } from "./team-claims.ts";
 
-// What the onboarding gives the new Brain (GRA-1790, GRA-1741, GRA-1748), and takes
+// What the onboarding gives the Brain (GRA-1790, GRA-1741, GRA-1748), and takes
 // back. The onboarding's store decides what stands, from its own records:
 //
 // - A person's interview (`interview:<id>`): the facts they approved,
@@ -82,7 +82,7 @@ export const interviewSource = (id: string): SourceRef => ({
 const gone: Handed = { kind: "gone", skipped: "deleted" };
 
 /**
- * Adds to the new Brain each interview the onboarding decided stands and
+ * Adds to the Brain each interview the onboarding decided stands and
  * core hasn't added yet (`interviewsToAdd`), only `person`'s when given,
  * each in the own store of the account it belongs to, then forgets it
  * there. One whose account's erasure began is left to that erasure. Each
