@@ -3111,6 +3111,33 @@ describe("opportunities", { timeout: 120_000 }, () => {
     });
   });
 
+  it("count a system seen as described where the text names a product it reaches, before any proposal", async () => {
+    const { ids } = await drawnTeam("Send the answer by Outlook.");
+    const admin = await signedInApi(idp, "admin");
+    const ops = await membersOf(5);
+    await teamAs(ids.team, "Ops", ...ops);
+    // Read in Zendesk, then mailed from Microsoft 365, which reaches Outlook.
+    await recordEvents(
+      env,
+      eachTook(
+        ops,
+        { step: "tickets.read", system: "zendesk", writes: false },
+        { step: "mail.send", system: "microsoft", writes: true }
+      )
+    );
+    const { tickets } = await ticketsOf(admin.api, ids);
+    // What was seen goes with its people, so no later test meets it.
+    for (const person of ops) {
+      // oxlint-disable-next-line no-await-in-loop -- one person at a time
+      await erasedBy(admin, person);
+    }
+
+    expect({ basis: tickets?.basis, differs: tickets?.differs }).toStrictEqual({
+      basis: "both",
+      differs: { seenOnly: [], toldOnly: null },
+    });
+  });
+
   it("resurface hidden opportunities for new activity or a new cross-system write while ignoring timing changes", async () => {
     const { ids } = await drawnTeam();
     const admin = await signedInApi(idp, "admin");

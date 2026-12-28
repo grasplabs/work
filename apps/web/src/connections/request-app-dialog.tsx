@@ -1,3 +1,4 @@
+import { isAppNamed } from "@grasp-os/shared/app-names";
 import type { AppRequest, AppRequestInput } from "@grasp-os/shared/connections";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
@@ -363,8 +364,8 @@ const RequestFlow = ({
   const hasMatches = own.length + others.length > 0;
   // Over every app offered, not only those shown: one already here is
   // never asked for.
-  const exact = [...connected, ...offered].some(
-    (each) => asName(each.name) === asName(sought)
+  const exact = [...connected, ...offered].some((each) =>
+    isAppNamed(each, sought)
   );
   const before = askedBefore(asked, sought);
   const asker = before?.requestedBy.name ?? t`A former member`;

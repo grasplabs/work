@@ -55,7 +55,7 @@ describe("the catalog", () => {
       servers: vendorServers.map(({ name }) => shown.get(name)),
     }).toStrictEqual({
       microsoft: {
-        products: ["Outlook", "OneDrive", "SharePoint"],
+        products: ["Outlook", "OneDrive", "SharePoint", "Teams"],
         group: "Email and calendar",
         categories: ["Productivity"],
       },

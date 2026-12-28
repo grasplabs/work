@@ -1,7 +1,8 @@
+import { isAppNamed } from "@grasp-os/shared/app-names";
 import type { Team, Tool } from "@grasp-os/shared/brain";
 import type { AppRequest } from "@grasp-os/shared/connections";
 
-import { beyond, plain } from "./integrations.ts";
+import { beyond } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 
 // Recommended, on the Integrations overview: the apps to connect first,
@@ -11,7 +12,8 @@ import type { Integration } from "./integrations.ts";
 // people asked for. Interviews and what a connected suite sees give no
 // reason yet: core links neither to an app. Only an app
 // the company could connect and has no connection to is recommended
-// (`beyond`), and a name matches an app's only letter for letter.
+// (`beyond`), and a name is an app by its name or a product it reaches
+// (`isAppNamed`): a document naming Gmail recommends Google Workspace.
 
 /** Why an app is recommended. */
 export type Reason =
@@ -53,7 +55,7 @@ export const recommendedOf = (
 ): Recommendation[] => {
   const open = beyond(integrations);
   const named = (name: string): Integration | undefined =>
-    open.find((integration) => plain(integration.name) === plain(name));
+    open.find((integration) => isAppNamed(integration, name));
   const found = new Map<string, Recommendation>();
   const add = (integration: Integration | undefined, reason: Reason) => {
     if (integration !== undefined && !found.has(integration.key)) {
