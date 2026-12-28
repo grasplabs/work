@@ -204,9 +204,9 @@ describe("an App's releases over /rpc", () => {
     // versions than one statement of D1's 100 bound parameters takes.
     await env.DB.prepare(
       `WITH RECURSIVE later(version) AS (SELECT 3 UNION ALL SELECT version + 1 FROM later WHERE version < 100)
-       INSERT INTO sdk_release_manifests (app_id, version, manifest_hash, manifest, sealed_at, seal_id, package_graphs)
+       INSERT INTO release_manifests (app_id, version, manifest_hash, manifest, sealed_at, seal_id, package_graphs)
        SELECT app_id, later.version, manifest_hash, manifest, sealed_at, seal_id, package_graphs
-       FROM sdk_release_manifests, later WHERE app_id = ? AND sdk_release_manifests.version = 1`
+       FROM release_manifests, later WHERE app_id = ? AND release_manifests.version = 1`
     )
       .bind(app)
       .run();

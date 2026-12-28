@@ -46,7 +46,7 @@ import { person } from "./sealed-apps.ts";
 import { applied } from "./store-schemas.ts";
 
 // An App's server functions run through core's function host
-// (apps/functions/host.ts) against a real business store and the App's real
+// (apps/functions/host.ts) against a real data store and the App's real
 // roles: the complete Notes functions of spec 9.4 end to end, then the ways the
 // host can be misused, from its threat model. App code runs here as the
 // SDK's runner runs it; "malicious" runners stand for App code that talks

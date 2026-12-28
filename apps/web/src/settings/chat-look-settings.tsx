@@ -15,8 +15,8 @@ import {
   chooseComposerLight,
   composerLights,
   useComposerLight,
-} from "../chat/composer-light.ts";
-import type { ComposerLight } from "../chat/composer-light.ts";
+} from "../chat/composer/composer-light.ts";
+import type { ComposerLight } from "../chat/composer/composer-light.ts";
 import { useOwnBackdrop } from "../chat/own-backdrop.ts";
 import { BackdropChoices } from "./backdrop-settings.tsx";
 import { ColourDots } from "./colour-dots.tsx";
@@ -25,8 +25,8 @@ import { SettingsGroup } from "./section.tsx";
 // Settings › Appearance: how Chat looks for this person. One small live
 // picture of it, the box at work on the background they chose, then the
 // backgrounds (backdrop-settings.tsx). The colour of the box's working light
-// (chat/composer-light.ts) is three dots in the picture's corner, over the
-// background. Each choice shows as it is pressed, and
+// (chat/composer/composer-light.ts) is three dots in the picture's corner, over
+// the background. Each choice shows as it is pressed, and
 // is kept as it is made.
 
 const styles = stylex.create({

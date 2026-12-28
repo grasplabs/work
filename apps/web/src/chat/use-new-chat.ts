@@ -8,10 +8,10 @@ import { preloadThread } from "./chat-body.tsx";
 import { openChat } from "./chat-layout.ts";
 import { chatLink } from "./chat-link.ts";
 import { openedStarting } from "./chat-starts.ts";
-import { lacksModel } from "./composer.tsx";
+import { lacksModel } from "./composer/composer.tsx";
+import { useAsk } from "./composer/use-ask.ts";
 import { useStarterChat } from "./global-chat.tsx";
 import { useStarterReason } from "./starter-tip.tsx";
-import { useAsk } from "./use-ask.ts";
 
 // A starter always asks in a fresh chat, never the one open beside a page.
 // Only the start page and Stephen's own (stephen-start.tsx) have a composer to

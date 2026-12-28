@@ -27,15 +27,15 @@ import {
 } from "../frame/sidebar-trigger-place.ts";
 import { useMinute } from "../use-minute.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
-import { useChatList } from "./chat-list.ts";
-import { Composer } from "./composer.tsx";
+import { Composer } from "./composer/composer.tsx";
+import { unavailableText } from "./composer/models-unavailable.tsx";
+import { useBoxDraft } from "./composer/use-ask.ts";
 import { useFirstStarters } from "./home-first-run.ts";
 import { returningStarters } from "./home-starters.ts";
 import type { HomeStarter, HomeStarterLink } from "./home-starters.ts";
-import { unavailableText } from "./models-unavailable.tsx";
+import { useChatList } from "./list/chat-list.ts";
 import { useOwnBackdrop } from "./own-backdrop.ts";
 import { StarterTip } from "./starter-tip.tsx";
-import { useBoxDraft } from "./use-ask.ts";
 import { useNewChat } from "./use-new-chat.ts";
 
 // Chat's start, over the backdrop chosen in Appearance. A typed question

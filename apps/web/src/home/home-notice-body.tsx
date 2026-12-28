@@ -7,7 +7,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { lazy, Suspense, useState } from "react";
 
-import { pendingAsk, untoldOf } from "../chat/asked-questions-data.ts";
+import { pendingAsk, untoldOf } from "../chat/composer/asked-questions-data.ts";
 import type { Session } from "../core.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";

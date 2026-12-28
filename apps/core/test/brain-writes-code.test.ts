@@ -1506,7 +1506,7 @@ describe("an App's memories go with its data", setUpTime, () => {
           await deleteStore(cut, ada, storeOf(app));
         });
         const marked = await env.DB.prepare(
-          "SELECT deleted_at FROM business_stores WHERE id = ?"
+          "SELECT deleted_at FROM data_stores WHERE id = ?"
         )
           .bind(storeOf(app))
           .first<{ deleted_at: number | null }>();
@@ -1537,7 +1537,7 @@ describe("an App's memories go with its data", setUpTime, () => {
       await host.runAlarm({});
     });
     const done = await env.DB.prepare(
-      "SELECT deleted_at FROM business_stores WHERE id = ?"
+      "SELECT deleted_at FROM data_stores WHERE id = ?"
     )
       .bind(storeOf(app))
       .first<{ deleted_at: number | null }>();
@@ -1662,7 +1662,7 @@ describe("an App's memories go with its data", setUpTime, () => {
           );
         }),
         marked: await env.DB.prepare(
-          "SELECT deleted_at FROM business_stores WHERE id = ?"
+          "SELECT deleted_at FROM data_stores WHERE id = ?"
         )
           .bind(storeOf(deleted))
           .first<{ deleted_at: number | null }>(),

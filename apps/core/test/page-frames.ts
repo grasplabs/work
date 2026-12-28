@@ -422,8 +422,8 @@ const frameModulesSchema = z.object({
 const sealedBuild = async (artifact: string): Promise<unknown> => {
   const named = await env.DB.prepare(
     `SELECT json_extract(artifact.value, '$.sha256') AS sha256
-       FROM sdk_release_manifests,
-            json_each(sdk_release_manifests.manifest, '$.artifacts') AS artifact
+       FROM release_manifests,
+            json_each(release_manifests.manifest, '$.artifacts') AS artifact
       WHERE json_extract(artifact.value, '$.path') = ?
       LIMIT 1`
   )
@@ -433,7 +433,7 @@ const sealedBuild = async (artifact: string): Promise<unknown> => {
     named === null
       ? null
       : await env.DB.prepare(
-          "SELECT generation FROM sdk_artifacts WHERE sha256 = ?"
+          "SELECT generation FROM sealed_artifacts WHERE sha256 = ?"
         )
           .bind(named.sha256)
           .first<{ generation: string }>();

@@ -1,5 +1,5 @@
 /**
- * A business store's Durable Object SQLite (data-stores/data-store.ts): the
+ * A data store's Durable Object SQLite (data-stores/data-store.ts): the
  * host's own fixed layout, the same in every store, whatever the store's
  * schema. A store's logical tables are rows of `sdk_tables`, and its records
  * rows of `sdk_records`, each record's fields one JSON document: a field or a

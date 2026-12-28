@@ -6,8 +6,8 @@ import { callSkills, composedText, emptyComposer } from "./compose-skill.ts";
 import { ComposerView, SkillDocFrame } from "./skill-doc-dialog.tsx";
 
 // The skills library's composer on its own, for a page that isn't the
-// library: the chat's box (chat/mention-panel.tsx). What is typed stays
-// while the dialog is closed, until it is saved.
+// library: the chat's box (chat/composer/mention-panel.tsx). What is typed
+// stays while the dialog is closed, until it is saved.
 
 export const NewSkillDialog = ({
   open,

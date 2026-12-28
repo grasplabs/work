@@ -120,7 +120,7 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 // `ctx.workflows.<alias>.start` and a mutation's, staged with its commit,
 // from
 // their threat model. App code runs as the SDK's runner runs it, against
-// a real business store, its real outbox and the real start path; a
+// a real data store, its real outbox and the real start path; a
 // "rogue" runner stands for App code talking to its channel directly.
 
 const schema = defineSchema({
@@ -404,7 +404,7 @@ const sealedManifest = async (app: string) => {
   const text = canonicalText(parsed);
   const hash = await sha256Hex(text);
   await env.DB.prepare(
-    "INSERT INTO sdk_release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at) VALUES (?, 1, ?, ?, ?, NULL)"
+    "INSERT INTO release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at) VALUES (?, 1, ?, ?, ?, NULL)"
   )
     .bind(app, hash, text, Date.now())
     .run();
@@ -1715,7 +1715,7 @@ describe("what a start rechecks, and records", () => {
     // The App's release revoked after a commit: its start runs no more.
     const before = await call(fx, fx.bob, "requests.submit", { who: "Bob" });
     await env.DB.prepare(
-      "UPDATE sdk_release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 1"
+      "UPDATE release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 1"
     )
       .bind(Date.now(), fx.app)
       .run();

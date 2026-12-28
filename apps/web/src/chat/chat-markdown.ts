@@ -9,12 +9,12 @@ import { msg } from "@lingui/core/macro";
 
 import { withoutTitleLine } from "../export/export-file.tsx";
 import { escapeMarkdown } from "../markdown-text.ts";
+import { documentsIn } from "./cards/document-card.tsx";
 import { bubbleText } from "./chat-files.tsx";
-import { documentsIn } from "./document-card.tsx";
-import { answerFailureMessage } from "./failure.ts";
-import type { SourceName } from "./sources.tsx";
-import { webPagesOf, withAddresses } from "./web-citations.ts";
-import type { FoundPages } from "./web-citations.ts";
+import { answerFailureMessage } from "./thread/failure.ts";
+import type { SourceName } from "./thread/sources.tsx";
+import { webPagesOf, withAddresses } from "./thread/web-citations.ts";
+import type { FoundPages } from "./thread/web-citations.ts";
 
 // A chat as Markdown, for its export (export/export-file.tsx): its title,
 // each question and answer in turn with how each answer ended, and the

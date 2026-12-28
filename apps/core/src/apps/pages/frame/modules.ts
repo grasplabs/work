@@ -451,7 +451,7 @@ const packageFileResponse = async (
  * `/_app/<scope>/<sha256>.<generation>.<address>.<mac>.js`: one of a
  * published build's App modules, as its frame's import map points the
  * module's address at it (`releasedModuleName`): its SHA-256, the
- * generation of the release's artifact holding it (`sdk_artifacts`, 32
+ * generation of the release's artifact holding it (`sealed_artifacts`, 32
  * hex digits), its address, and core's MAC over those, the App and the
  * scope. Never a package file's name (`packageFilePath`), whose second
  * part is a graph's 64.

@@ -884,7 +884,7 @@ export class ChatTranscript {
    * (channels/stephen-rules.ts). Of a question a routine asked, the words
    * they typed alone (`ShownMessage.typed`). Left out: the message after the
    * agent asked its questions (`askQuestions`), which the page writes from
-   * the model's own questions and options (asked-questions.tsx
+   * the model's own questions and options (chat/composer/asked-questions.tsx
    * `answersText`), or the person typed while they waited; holding it out
    * only asks more.
    */

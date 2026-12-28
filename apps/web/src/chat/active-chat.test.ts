@@ -17,7 +17,7 @@ import {
   keepDraftFiles,
   keepUnsent,
   unsentAt,
-} from "./drafts.ts";
+} from "./composer/drafts.ts";
 
 // The tab's open chats, as a deleted chat leaves them: it is open in none
 // of them, an App's slot included, so the App's workspace asks core for

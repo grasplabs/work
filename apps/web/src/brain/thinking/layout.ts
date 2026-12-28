@@ -2,7 +2,7 @@
 // prototype `lib/thinking-layout.ts`): its neurons, its nerves and its
 // threads, and the measures every shape keeps to, so the line, the names
 // and the nerves sit the same in each. The chat's card draws it
-// (chat/thinking-card.tsx).
+// (chat/cards/thinking-card.tsx).
 
 /** The room a shape's neurons have on screen, in pixels. */
 export interface MapRoom {

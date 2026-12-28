@@ -11,7 +11,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { sdkReleaseManifests } from "../../db/core/schema.ts";
+import { releaseManifests } from "../../db/core/schema.ts";
 import { appHost } from "../../platform/durable-objects.ts";
 import { currentVersionSql } from "../apps.ts";
 import { releaseRevocationSql } from "../versions/release-in-force.ts";
@@ -131,7 +131,7 @@ interface DeliveryStateRow {
 /** Why release `version` (SQL) of `app` is out of force, if it is, as SQL (`releaseRevocationSql`). */
 const revocationOf = (app: string, version: SQL): SQL<Revocation | null> =>
   sql<Revocation | null>`(SELECT ${releaseRevocationSql(sql.raw("release"))}
-    FROM ${sdkReleaseManifests} AS release
+    FROM ${releaseManifests} AS release
     WHERE release.app_id = ${app} AND release.version = ${version})`;
 
 /**

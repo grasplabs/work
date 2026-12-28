@@ -172,7 +172,7 @@
       { "name": "WORKFLOW_CLOCKS", "class_name": "WorkflowClock" },
       // The onboarding's one store (src/onboarding/store.ts).
       { "name": "ONBOARDING", "class_name": "Onboarding" },
-      // One object per business store, named by the store's ID
+      // One object per data store, named by the store's ID
       // (src/data-stores/data-store.ts, src/data-stores/data-stores.ts).
       { "name": "DATA_STORES", "class_name": "DataStore" },
       // One object per workflow run, App's and core's own alike: the

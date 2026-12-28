@@ -22,8 +22,8 @@ import type { Release } from "../src/apps/versions/releases.ts";
 import {
   appMembers,
   appReleaseStores,
-  sdkReleaseManifests,
-  sdkResourceBindings,
+  releaseManifests,
+  resourceBindings,
 } from "../src/db/core/schema.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
@@ -1904,13 +1904,13 @@ const rewriteSdk = async (
   });
   const hash = await sha256Hex(manifest);
   await drizzle(env.DB)
-    .update(sdkReleaseManifests)
+    .update(releaseManifests)
     .set({ manifest, manifestHash: hash })
-    .where(eq(sdkReleaseManifests.appId, notes.app));
+    .where(eq(releaseManifests.appId, notes.app));
   await drizzle(env.DB)
-    .update(sdkResourceBindings)
+    .update(resourceBindings)
     .set({ manifestHash: hash })
-    .where(eq(sdkResourceBindings.resourceId, notes.app));
+    .where(eq(resourceBindings.resourceId, notes.app));
   await drizzle(env.DB)
     .update(appReleaseStores)
     .set({ manifestHash: hash })
@@ -1997,14 +1997,14 @@ describe("a release changed since it was sealed", { timeout: 120_000 }, () => {
   it("doesn't run when its manifest changed", async () => {
     const notes = await sealedNotes();
     await drizzle(env.DB)
-      .update(sdkReleaseManifests)
+      .update(releaseManifests)
       .set({
         manifest: JSON.stringify({
           ...notes.release.manifest,
           artifactTrust: "approved",
         }),
       })
-      .where(eq(sdkReleaseManifests.appId, notes.app));
+      .where(eq(releaseManifests.appId, notes.app));
     expect(codeOf(await call(notes, notes.owner, "notes.bump", {}))).toBe(
       "version.manifest_corrupt"
     );
