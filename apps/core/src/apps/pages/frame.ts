@@ -3006,7 +3006,7 @@ export const pageFrameResponse = async (
 export interface PublishedPages {
   /** The build's artifact, which its frame's scope is. */
   artifact: string;
-  /** The addresses of the pages in this release (`ReleaseManifest.pages`). */
+  /** The addresses of the pages in this release (`AppVersionManifest.pages`). */
   pages: readonly string[];
   /** Its sealed pages, read and checked against the release. */
   read: () => Promise<SealedPages>;
