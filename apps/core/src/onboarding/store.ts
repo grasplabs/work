@@ -2442,7 +2442,7 @@ export class Onboarding extends CoreObject {
         this.#letGoElsewhere(id, caller.account, roster, true);
         this.#db
           .update(links)
-          .set({ account: caller.account })
+          .set({ userId: caller.account })
           .where(eq(links.person, id))
           .run();
         return true;
@@ -2456,7 +2456,7 @@ export class Onboarding extends CoreObject {
    * their account holds, or, before any account holds it, the one sent to
    * the address the company's sign-in verified for them (`#heldAt`). The
    * first such opening makes the interview that account's, for good
-   * (`links.account`, GRA-1790): from then on that account alone opens it,
+   * (`links.userId`, GRA-1790): from then on that account alone opens it,
    * whatever the list says. Anyone else is told they have no interview.
    */
   openInterview(
@@ -2521,7 +2521,7 @@ export class Onboarding extends CoreObject {
     caller: LinkCaller,
     now: string
   ): LinkAnswer<never> | null {
-    if (link.account !== null && link.openedAt !== null) {
+    if (link.userId !== null && link.openedAt !== null) {
       return null;
     }
     if (!this.#letGoElsewhere(person.id, caller.account, roster, false)) {
@@ -2534,8 +2534,8 @@ export class Onboarding extends CoreObject {
       .update(links)
       .set({
         openedAt: link.openedAt ?? now,
-        account: caller.account,
-        sentTo: link.sentTo ?? foldedAddress(caller.address ?? ""),
+        userId: caller.account,
+        sentToEmail: link.sentToEmail ?? foldedAddress(caller.address ?? ""),
       })
       .where(eq(links.person, person.id))
       .run();
@@ -2565,7 +2565,7 @@ export class Onboarding extends CoreObject {
     const elsewhere = this.#db
       .select({ person: links.person })
       .from(links)
-      .where(and(eq(links.account, account), ne(links.person, person)))
+      .where(and(eq(links.userId, account), ne(links.person, person)))
       .all();
     if (
       !anyway &&
@@ -2578,7 +2578,7 @@ export class Onboarding extends CoreObject {
     if (elsewhere.length > 0) {
       this.#db
         .update(links)
-        .set({ account: null })
+        .set({ userId: null })
         .where(
           inArray(
             links.person,
@@ -4476,8 +4476,8 @@ export class Onboarding extends CoreObject {
       this.#db
         .update(links)
         .set({
-          account: null,
-          sentTo: null,
+          userId: null,
+          sentToEmail: null,
           deletedAt: null,
           version: link.version + 1,
         })
@@ -6452,22 +6452,22 @@ export class Onboarding extends CoreObject {
       const [held] = this.#db
         .select({ person: links.person })
         .from(links)
-        .where(eq(links.account, to))
+        .where(eq(links.userId, to))
         .all();
       if (held !== undefined) {
         return;
       }
       this.#db
         .update(links)
-        .set({ account: to })
-        .where(eq(links.account, from))
+        .set({ userId: to })
+        .where(eq(links.userId, from))
         .run();
     });
     this.#decideInterviews();
   }
 
   /**
-   * Whose interview belongs to `account` now (`links.account`, GRA-1790):
+   * Whose interview belongs to `account` now (`links.userId`, GRA-1790):
    * for core's erasure of that account, which finds it so whatever address
    * the list has for them now. Null when none does. What the Brain still
    * holds under the account, from a link it no longer holds, is erased by
@@ -6477,7 +6477,7 @@ export class Onboarding extends CoreObject {
     const [link] = this.#db
       .select({ person: links.person })
       .from(links)
-      .where(eq(links.account, account))
+      .where(eq(links.userId, account))
       .all();
     return link?.person ?? null;
   }
@@ -6558,8 +6558,8 @@ export class Onboarding extends CoreObject {
       | "ledTeam"
       | "takenAt"
       | "erasedAt"
-      | "account"
-      | "sentTo"
+      | "userId"
+      | "sentToEmail"
       | "brainMark"
       | "savedByPage"
       | "savedPageSave"
@@ -8289,8 +8289,8 @@ export class Onboarding extends CoreObject {
     }
     this.#db
       .update(links)
-      .set({ sentTo: address })
-      .where(and(eq(links.person, person), isNull(links.account)))
+      .set({ sentToEmail: address })
+      .where(and(eq(links.person, person), isNull(links.userId)))
       .run();
   }
 
@@ -8310,13 +8310,13 @@ export class Onboarding extends CoreObject {
       (roster?.people ?? []).map(({ id, email: on }) => [id, foldedAddress(on)])
     );
     return this.#db
-      .select({ person: links.person, sentTo: links.sentTo })
+      .select({ person: links.person, sentToEmail: links.sentToEmail })
       .from(links)
       .where(isNull(links.erasedAt))
       .all()
       .some(
-        ({ person, sentTo }) =>
-          listed.has(person) && (sentTo ?? listed.get(person)) === address
+        ({ person, sentToEmail }) =>
+          listed.has(person) && (sentToEmail ?? listed.get(person)) === address
       );
   }
 
@@ -8361,11 +8361,11 @@ export class Onboarding extends CoreObject {
     person: string
   ): { account: string; text: string; mark: string } | null {
     const [link] = this.#db
-      .select({ account: links.account, erasedAt: links.erasedAt })
+      .select({ userId: links.userId, erasedAt: links.erasedAt })
       .from(links)
       .where(eq(links.person, person))
       .all();
-    if (link === undefined || link.account === null || link.erasedAt !== null) {
+    if (link === undefined || link.userId === null || link.erasedAt !== null) {
       return null;
     }
     const text = this.#admitted(person)
@@ -8376,7 +8376,7 @@ export class Onboarding extends CoreObject {
       return null;
     }
     const approved = this.#admittedKeys(person).toSorted().join(",");
-    return { account: link.account, text, mark: `${link.account}|${approved}` };
+    return { account: link.userId, text, mark: `${link.userId}|${approved}` };
   }
 
   /**
@@ -8403,7 +8403,7 @@ export class Onboarding extends CoreObject {
         !row.erase &&
         wanted !== null &&
         row.mark === wanted.mark &&
-        row.account === wanted.account
+        row.userId === wanted.account
     );
     for (const row of rows) {
       if (row !== standing && !row.erase) {
@@ -8420,7 +8420,7 @@ export class Onboarding extends CoreObject {
         .values({
           source: crypto.randomUUID(),
           person,
-          account: wanted.account,
+          userId: wanted.account,
           mark: wanted.mark,
         })
         .run();
@@ -8542,9 +8542,9 @@ export class Onboarding extends CoreObject {
       const wanted = this.#interviewWanted(row.person);
       return wanted === null ||
         wanted.mark !== row.mark ||
-        wanted.account !== row.account
+        wanted.account !== row.userId
         ? []
-        : [{ source: row.source, account: row.account, text: wanted.text }];
+        : [{ source: row.source, account: row.userId, text: wanted.text }];
     });
   }
 
@@ -8777,7 +8777,7 @@ export class Onboarding extends CoreObject {
         .select({
           source: brainInterviews.source,
           person: brainInterviews.person,
-          account: brainInterviews.account,
+          account: brainInterviews.userId,
         })
         .from(brainInterviews)
         .where(eq(brainInterviews.erase, true)),
@@ -9675,12 +9675,12 @@ export class Onboarding extends CoreObject {
   async #linkedToErased(persons: readonly string[]): Promise<Set<string>> {
     const wanted = new Set(persons);
     const held = this.#db
-      .select({ person: links.person, account: links.account })
+      .select({ person: links.person, userId: links.userId })
       .from(links)
-      .where(isNotNull(links.account))
+      .where(isNotNull(links.userId))
       .all()
-      .flatMap(({ person, account }) =>
-        account !== null && wanted.has(person) ? [{ person, account }] : []
+      .flatMap(({ person, userId }) =>
+        userId !== null && wanted.has(person) ? [{ person, userId }] : []
       );
     if (held.length === 0) {
       return new Set();
@@ -9691,14 +9691,12 @@ export class Onboarding extends CoreObject {
       .where(
         inList(
           personErasures.userId,
-          held.map(({ account }) => account)
+          held.map(({ userId }) => userId)
         )
       );
     const erased = new Set(rows.map(({ userId }) => userId));
     return new Set(
-      held.flatMap(({ person, account }) =>
-        erased.has(account) ? [person] : []
-      )
+      held.flatMap(({ person, userId }) => (erased.has(userId) ? [person] : []))
     );
   }
 
@@ -10376,8 +10374,8 @@ export class Onboarding extends CoreObject {
     if (caller.account === "") {
       return null;
     }
-    if (link.account !== null) {
-      return link.account === caller.account ? (link.sentTo ?? "") : null;
+    if (link.userId !== null) {
+      return link.userId === caller.account ? (link.sentToEmail ?? "") : null;
     }
     return open ? this.#heldByAddress(link, listed, caller) : null;
   }
@@ -10395,7 +10393,7 @@ export class Onboarding extends CoreObject {
     caller: { account: string; address?: string }
   ): string | null {
     const address = foldedAddress(caller.address ?? "");
-    const to = link.sentTo ?? foldedAddress(listed);
+    const to = link.sentToEmail ?? foldedAddress(listed);
     if (to === "" || address !== to) {
       return null;
     }
@@ -10405,7 +10403,7 @@ export class Onboarding extends CoreObject {
       .where(
         and(
           ne(links.person, link.person),
-          or(eq(links.sentTo, address), eq(links.account, caller.account))
+          or(eq(links.sentToEmail, address), eq(links.userId, caller.account))
         )
       )
       .all();
@@ -10433,7 +10431,7 @@ export class Onboarding extends CoreObject {
     const held = this.#db
       .select({ person: links.person })
       .from(links)
-      .where(eq(links.account, caller.account))
+      .where(eq(links.userId, caller.account))
       .all()
       .find(({ person }) => listed.has(person))?.person;
     const address = foldedAddress(caller.address ?? "");
@@ -10442,10 +10440,10 @@ export class Onboarding extends CoreObject {
     }
     const addressed = new Map(
       this.#db
-        .select({ person: links.person, sentTo: links.sentTo })
+        .select({ person: links.person, sentToEmail: links.sentToEmail })
         .from(links)
         .all()
-        .map(({ person, sentTo }) => [person, sentTo])
+        .map(({ person, sentToEmail }) => [person, sentToEmail])
     );
     return roster.people.find(
       ({ id, email }) => (addressed.get(id) ?? foldedAddress(email)) === address
