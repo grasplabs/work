@@ -1,11 +1,11 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { loadRelease } from "../src/app-releases.ts";
-import { fixtureHostFor } from "../src/app-tests.ts";
-import { releaseIdsOf } from "../src/apps.ts";
-import { queryMaxReruns } from "../src/call-limits.ts";
-import { maxTornReads } from "../src/query-subscriptions.ts";
+import { releaseIdsOf } from "../src/apps/apps.ts";
+import { maxTornReads } from "../src/apps/pages/query-subscriptions.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import { fixtureHostFor } from "../src/apps/versions/tests.ts";
+import { queryMaxReruns } from "../src/sandbox/call-limits.ts";
 import { withFiles } from "./app-definitions.ts";
 import {
   appFiles,
@@ -32,7 +32,7 @@ const session = async () => {
 
 /**
  * The Notes App with a list that reads twice: a query's reads are looked
- * at again only when it made more than one (store-reader.ts), a single
+ * at again only when it made more than one (data-stores/reader.ts), a single
  * read being one state of the store already.
  */
 const twiceFiles = withFiles(appFiles, {
@@ -53,7 +53,7 @@ export const list = query({
 /**
  * A session of a sealed Notes App's test run whose store answers as it
  * does, but for its next `torn` looks at its tables' generations after
- * a query's reads (store-reader.ts): each says every table moved on
+ * a query's reads (data-stores/reader.ts): each says every table moved on
  * since, so that run of a read is torn. `tear` asks for more such looks.
  * It follows the list that reads twice.
  */
@@ -76,7 +76,7 @@ const tearingSession = async (torn: number) => {
               };
             }
             // An RPC stub's methods call through it whatever `this` is;
-            // its `fetch` (a live query's socket, store-watches.ts) only
+            // its `fetch` (a live query's socket, data-stores/watches.ts) only
             // on the stub itself.
             const found: unknown = Reflect.get(stub, method);
             return method === "fetch" && typeof found === "function"

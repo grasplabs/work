@@ -59,9 +59,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
-import { failureMessage } from "../chat/failure.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
-import { failureText } from "../error-words.ts";
+import { failureMessage } from "../chat/thread/failure.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import { failureText } from "../errors/error-words.ts";
 import {
   BrandChatGpt,
   BrandClaude,

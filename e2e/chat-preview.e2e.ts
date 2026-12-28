@@ -41,7 +41,7 @@ const cardPicture = Uint8Array.from(
 
 /**
  * Asks `text` in `chat` once its last turn has ended: a turn goes on past
- * its answer while its drafts are checked (core's agent-builds.ts,
+ * its answer while its drafts are checked (core's chat/assistant/builds.ts,
  * `turnCheck`), and the chat takes no question meanwhile. With nothing
  * typed, the box's button says Stop while a turn runs, Send once it
  * ended.

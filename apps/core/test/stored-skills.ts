@@ -3,8 +3,8 @@ import { heldNothing, homeSkillMetaOf } from "@grasp-os/brain/skill-needs";
 import { env } from "cloudflare:workers";
 
 import type { HeldNow } from "../src/brain/skill-selection.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import releaseSkills from "../src/release-skills.ts";
+import releaseSkills from "../src/builtins/release-skills.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 
 // A test-only seam: a skill written straight into the Brain's store, as a
 // writer core doesn't have yet would (the company's approved publish,

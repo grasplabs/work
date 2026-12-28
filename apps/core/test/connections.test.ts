@@ -1,4 +1,5 @@
-import { connectErrors, installStatePrefix } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { installStatePrefix } from "@grasp-os/shared/connections";
 import {
   readRelayRequest,
   relayStateValid,
@@ -9,7 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { vendorServers } from "../../../packages/connectors/testing.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
-import { requireOfferedUse } from "../src/offered-connections.ts";
+import { requireOfferedUse } from "../src/connections/offered.ts";
 import { requestGranted } from "./apps.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
 import { consoleLines } from "./console-lines.ts";
@@ -715,6 +716,11 @@ describe("the catalog", () => {
         auth: "managed",
       },
       {
+        entry: "native:e-boekhouden",
+        group: "Finance and accounting",
+        auth: "key",
+      },
+      {
         entry: "native:sample-login",
         group: "Other",
         auth: "key",
@@ -922,6 +928,7 @@ describe("offering catalog entries", () => {
         "bouwmakers:true",
         "microsoft:true",
         "google:false",
+        "e-boekhouden:true",
         "sample-login:true",
         "sample-deals:true",
         "sample-key:true",
@@ -936,6 +943,7 @@ describe("offering catalog entries", () => {
         "native:sample-pipedrive",
         "native:bouwmakers",
         "native:microsoft",
+        "native:e-boekhouden",
         "native:sample-login",
         "native:sample-deals",
         "native:sample-key",
@@ -1043,6 +1051,7 @@ describe("offering catalog entries", () => {
       "native:bouwmakers",
       "native:microsoft",
       "native:google",
+      "native:e-boekhouden",
       "native:sample-login",
       "native:sample-deals",
       "native:sample-key",

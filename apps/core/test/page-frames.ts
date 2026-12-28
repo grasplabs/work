@@ -27,19 +27,22 @@ import { parse } from "es-module-lexer/js";
 import { onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appAddress } from "../src/app-addresses.ts";
-import { PageFrameRpc } from "../src/app-frame-rpc.ts";
-import { moduleCheckMs, openFrame } from "../src/app-hosts.ts";
+import { appAddress } from "../src/apps/pages/addresses.ts";
+import type { FrameRun } from "../src/apps/pages/delivery.ts";
+import { PageFrameRpc } from "../src/apps/pages/frame-rpc.ts";
+import { frameKey, sealedPagesPath } from "../src/apps/pages/frame.ts";
+import type { FrameCode } from "../src/apps/pages/frame.ts";
+import { moduleCheckMs, openFrame } from "../src/apps/pages/hosts.ts";
+import {
+  pageReads,
+  QuerySubscriptions,
+} from "../src/apps/pages/query-subscriptions.ts";
 import core from "../src/index.ts";
-import type { FrameRun } from "../src/page-delivery.ts";
-import { frameKey, sealedPagesPath } from "../src/page-frame.ts";
-import type { FrameCode } from "../src/page-frame.ts";
-import { pageReads, QuerySubscriptions } from "../src/query-subscriptions.ts";
 import { closeWhenTestEnds, untilAnswered } from "./open-sockets.ts";
 
 // What a browser loads for a page's frame, through core's own routes, at
-// the App's own address (app-hosts.ts): the frame's document for a build,
-// opened with its one-time code, its policy, and each module it names,
+// the App's own address (apps/pages/hosts.ts): the frame's document for a
+// build, opened with its one-time code, its policy, and each module it names,
 // asked for as the frame asks, with the cookie the document set.
 
 /**
@@ -137,8 +140,8 @@ export const openedStaged = async (
 
 /**
  * Moves the clock on past the moment a module's check that passed is kept
- * (app-hosts.ts `moduleChecks`): the next module asked for reads who asks,
- * and where its file stands, again. The clock runs as it did once the
+ * (apps/pages/hosts.ts `moduleChecks`): the next module asked for reads who
+ * asks, and where its file stands, again. The clock runs as it did once the
  * test ends.
  */
 export const pastModuleChecks = (): void => {
@@ -277,7 +280,10 @@ export const bindingOf = (html: string): string | undefined => {
   return page.success ? page.data.binding : undefined;
 };
 
-/** The mark a frame's document `html` keeps in its tab (core's app-hosts.ts `tabMarkOf`). */
+/**
+ * The mark a frame's document `html` keeps in its tab (core's
+ * apps/pages/hosts.ts `tabMarkOf`).
+ */
 export const markOf = (html: string): string | undefined => {
   const page = z
     .object({ mark: z.string() })
@@ -410,13 +416,13 @@ const frameModulesSchema = z.object({
 
 /**
  * The build `artifact` a release sealed, as its build's artifact holds it
- * (app-releases.ts `sealedPages`): a published frame stages nothing.
+ * (apps/versions/releases.ts `sealedPages`): a published frame stages nothing.
  */
 const sealedBuild = async (artifact: string): Promise<unknown> => {
   const named = await env.DB.prepare(
     `SELECT json_extract(artifact.value, '$.sha256') AS sha256
-       FROM sdk_release_manifests,
-            json_each(sdk_release_manifests.manifest, '$.artifacts') AS artifact
+       FROM release_manifests,
+            json_each(release_manifests.manifest, '$.artifacts') AS artifact
       WHERE json_extract(artifact.value, '$.path') = ?
       LIMIT 1`
   )
@@ -426,7 +432,7 @@ const sealedBuild = async (artifact: string): Promise<unknown> => {
     named === null
       ? null
       : await env.DB.prepare(
-          "SELECT generation FROM sdk_artifacts WHERE sha256 = ?"
+          "SELECT generation FROM sealed_artifacts WHERE sha256 = ?"
         )
           .bind(named.sha256)
           .first<{ generation: string }>();
@@ -492,7 +498,10 @@ export const pathOf = (address: string): string => {
   return `${pathname}${search}`;
 };
 
-/** The mark of its build a frame's document `html` hands its runtime (core's app-hosts.ts `frameMarkOf`), if any. */
+/**
+ * The mark of its build a frame's document `html` hands its runtime (core's
+ * apps/pages/hosts.ts `frameMarkOf`), if any.
+ */
 export const buildMarkOf = (html: string): string | undefined => {
   const page = z
     .object({ build: z.string() })

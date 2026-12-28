@@ -20,13 +20,13 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { useCore } from "../core/use-core.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
-import { layout, surface } from "../home/home-mail-styles.ts";
-import { mailTime } from "../home/home-mail-words.ts";
+import { mailTime } from "../home/mail/mail-words.ts";
+import { layout, surface } from "../home/tray-styles.ts";
+import { useMinute } from "../hooks/use-minute.ts";
 import { SoulHead } from "../souls/soul-head.tsx";
-import { useCore } from "../use-core.ts";
-import { useMinute } from "../use-minute.ts";
 import { Folded } from "./collapsible-text.tsx";
 import { DraftBody } from "./draft-body.tsx";
 import type { Writer } from "./draft-review.tsx";

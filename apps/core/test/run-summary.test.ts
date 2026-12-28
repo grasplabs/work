@@ -23,7 +23,7 @@ import type { AppFrame } from "./page-frames.ts";
 import { idleStep } from "./workflow-publishing.ts";
 
 // A JSON workflow run's snapshot, as the App's page that started it
-// follows it (page-workflows.ts `runSnapshot`): one read of one moment
+// follows it (apps/pages/workflows.ts `runSnapshot`): one read of one moment
 // of the run, its `run` query pushed again as it changes. What could go wrong,
 // tried below: what the run waits for lost while it is paused, a change
 // the page is never pushed, an ended run still offering
@@ -124,7 +124,7 @@ describe("a JSON workflow run's snapshot", { timeout: 120_000 }, () => {
     // Paused once its pause has settled. The row says paused as the
     // engine's notification is projected; the pause is settled by
     // whichever of the page's request or that notification first reads
-    // from the engine that it took the pause (resource-runs.ts,
+    // from the engine that it took the pause (resource-run-controls.ts,
     // `settleResourceControls`), in a write of its own, so a snapshot may
     // show the run paused with its pause still applying.
     const paused = await run.once(

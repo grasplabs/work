@@ -35,14 +35,14 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { useAskInChat } from "../chat/global-chat.tsx";
-import type { CoreConnection } from "../core-connection.ts";
-import { ErrorText } from "../error-text.tsx";
-import { folded } from "../folded.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore, notLoadedText } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
-import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import { folded } from "../plain-letters.ts";
 import { EmptySoul } from "../souls/empty-soul.tsx";
-import { useCore } from "../use-core.ts";
 import { callSkills, composedText, emptyComposer } from "./compose-skill.ts";
 import type { Skills } from "./compose-skill.ts";
 import { skillOf, useStartFrom } from "./opportunity-drafts.ts";
@@ -84,7 +84,7 @@ import type {
 // company's or a team's to retire, for admins. New skill and Edit open a
 // composer with fields and an option to edit SKILL.md directly. From an opportunity an admin drafts as a
 // skill (`opportunity`, GRA-1751), the composer opens with a skill for it.
-// Core holds every rule (skill-shares.ts): the page only asks.
+// Core holds every rule (skills/shares.ts): the page only asks.
 
 /**
  * What `read` answers on the person's session, or why not, as every read

@@ -1,5 +1,5 @@
 import { brainContentVersion } from "@grasp-os/runtime/connector";
-import type { BrainSyncPlaces } from "@grasp-os/shared/connect";
+import type { BrainSyncPlaces } from "@grasp-os/shared/brain-sync";
 import { sha256Hex, toBase64 } from "@grasp-os/shared/encoding";
 import { syncAboutSchema } from "@grasp-os/shared/sync";
 import { runInDurableObject } from "cloudflare:test";
@@ -15,13 +15,13 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { ownSyncedReaderAs, recallAs } from "../src/brain/index.ts";
-import { chooseAudience } from "./brain-audiences.ts";
 import {
   isReadCall,
   labelledExtractionReply,
-} from "./brain-extraction-eval.ts";
+} from "../evals/brain-extraction.ts";
+import { ownSyncedReaderAs, recallAs } from "../src/brain/index.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import { ownStoreOf, sharedStore } from "./brain-leaks-harness.ts";
 import { appliedOf } from "./brain-sync-libraries-world.ts";
 import type { PageOf } from "./brain-sync-outbox.ts";

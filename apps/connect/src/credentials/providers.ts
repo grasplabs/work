@@ -14,7 +14,7 @@ import type {
   ExtraGrantName,
   IdTokenCheck,
 } from "@grasp-os/runtime/connector";
-import { appProviderSchema } from "@grasp-os/shared/connect";
+import { appProviderSchema } from "@grasp-os/shared/app-provider";
 import {
   directoryProviderSchema,
   directorySuiteOf,

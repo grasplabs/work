@@ -2,13 +2,13 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 
 import * as coreBrain from "../../src/brain/index.ts";
-import * as skillShares from "../../src/skill-shares.ts";
+import * as skillShares from "../../src/skills/shares.ts";
 import { markedText } from "./asked.ts";
 import { sessionOf, answer, stranger } from "./probe.ts";
 import type { Probe } from "./probe.ts";
 import { pairedOverSkills, pairedOverTeamSkills } from "./skill-pairs.ts";
 
-// Probes of core's skill-shares.ts.
+// Probes of core's skills/shares.ts.
 
 /** A `SKILL.md` named `name`, holding no marker. */
 const plainSkillText = (name: string): string =>
@@ -42,11 +42,11 @@ const plainShare = async (personId: string): Promise<string> => {
   return id;
 };
 
-/** Each export of core's skill-shares.ts. */
+/** Each export of core's skills/shares.ts. */
 type ShareMember = keyof typeof skillShares;
 
 /**
- * Writing and sharing skills (skill-shares.ts), as the signed-in reader,
+ * Writing and sharing skills (skills/shares.ts), as the signed-in reader,
  * who is no admin: someone else's own skills answer as ones no one wrote,
  * shares wait on admins alone, and what is written lands in the reader's
  * own store only. Nothing here writes a marker anywhere the reader reads.

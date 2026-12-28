@@ -19,9 +19,9 @@ import { onboardingPeopleMax } from "@grasp-os/shared/onboarding";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { appendAuditEvent } from "../audit-outbox.ts";
+import { appendAuditEvent } from "../audit/outbox.ts";
 import { signInConfig } from "../auth/config.ts";
-import { tenantOf } from "../provider-tenant.ts";
+import { tenantOf } from "../connections/provider-tenant.ts";
 import { startOnboardingConnection, workingFirst } from "./connections.ts";
 
 // Who works where, from the organization's directory (GRA-369): the admin
@@ -34,7 +34,7 @@ import { startOnboardingConnection, workingFirst } from "./connections.ts";
 
 /**
  * The directory connection the onboarding and the daily read
- * (directory-people.ts) read: one of the organization's own tenant, a
+ * (directory/people.ts) read: one of the organization's own tenant, a
  * working one before one that needs reconnecting, the newest first.
  * Another tenant's (the deployment's sign-in moved since) is never read.
  */

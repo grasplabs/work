@@ -15,7 +15,7 @@
 # Every secret lives in the stage's 1Password Environment, by its plain
 # name. Every run first copies the runtime secrets the stage's deployer,
 # admin, router and Research bind into the account's Secrets Store
-# (scripts/store-secrets.ts), each under its stage's name
+# (scripts/deploy/store-secrets.ts), each under its stage's name
 # (`storeSecretName`: `_STAGING` appended in staging, so a staging run
 # never writes what production reads); they read them there, and the
 # deployer sets them on each client's Workers. Run it with "secrets only" after rotating one in
@@ -24,7 +24,7 @@
 # ADMIN_KEY) are the exception: a copy creates them but never replaces them, and
 # stops when 1Password's value doesn't match the store's or can't be
 # compared with it, since rotating one is a procedure of its own
-# (scripts/store-secrets-lib.ts). The account and store ids come from the
+# (scripts/deploy/store-secrets-lib.ts). The account and store ids come from the
 # names module, and the deployer's and the admin's settings are their
 # wrangler.jsonc vars, per stage.
 #
@@ -126,7 +126,7 @@ jobs:
         with:
           persist-credentials: false
       # From CI (a push to main): deploys only while staging was given no
-      # newer commit (scripts/newest-on-staging.sh). A re-run of an older
+      # newer commit (scripts/deploy/newest-on-staging.sh). A re-run of an older
       # push deploys nothing, and CI publishes nothing for it either (the
       # `current` output): deploying it would roll the platform back under
       # newer releases, and publishing it would let the old deployer roll
@@ -146,7 +146,7 @@ jobs:
             echo "current=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          head=$(bash scripts/newest-on-staging.sh)
+          head=$(bash scripts/deploy/newest-on-staging.sh)
           if [ "$head" = "$GITHUB_SHA" ]; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
@@ -163,7 +163,7 @@ jobs:
       # The build's artifact, by its id (the download checks its digest),
       # as the file it is: never unpacked by the download. Then taken in as
       # untrusted input: only the build's outputs, checked before anything
-      # reaches the checkout (scripts/platform-artifact.ts).
+      # reaches the checkout (scripts/deploy/platform-artifact.ts).
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -171,12 +171,12 @@ jobs:
           path: ${{ runner.temp }}/platform
           skip-decompress: true
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
-        run: node scripts/platform-artifact.ts "$RUNNER_TEMP/platform/platform-$STAGE.tar"
+        run: node scripts/deploy/platform-artifact.ts "$RUNNER_TEMP/platform/platform-$STAGE.tar"
       # The stage's Cloudflare API token, from its 1Password Environment:
       # OP_SERVICE_ACCOUNT_TOKEN, the environment's secret, is the only value
       # kept in GitHub. With it, who the deployer's alert mail is from and
       # the one staff mailbox it goes to, which the deployer's deploy binds
-      # when both are set (scripts/cf-worker.ts): addresses kept out of this
+      # when both are set (scripts/deploy/cf-worker.ts): addresses kept out of this
       # public repo, and masked in the log.
       - if: steps.head.outputs.current == 'true'
         uses: ./.github/actions/load-1password
@@ -189,13 +189,13 @@ jobs:
       - if: steps.head.outputs.current == 'true'
         run: |
           set -euo pipefail
-          echo "CLOUDFLARE_ACCOUNT_ID=$(node scripts/platform-names.ts "$STAGE" accountId)" >> "$GITHUB_ENV"
-          echo "SECRETS_STORE_ID=$(node scripts/platform-names.ts "$STAGE" secretsStoreId)" >> "$GITHUB_ENV"
+          echo "CLOUDFLARE_ACCOUNT_ID=$(node scripts/deploy/platform-names.ts "$STAGE" accountId)" >> "$GITHUB_ENV"
+          echo "SECRETS_STORE_ID=$(node scripts/deploy/platform-names.ts "$STAGE" secretsStoreId)" >> "$GITHUB_ENV"
       # Every secret the stage's platform Workers bind, by the
       # name 1Password keeps: what's loaded right below, and cleared after.
       - id: secrets
         if: steps.head.outputs.current == 'true'
-        run: echo "names=$(node scripts/store-secrets.ts names "$STAGE")" >> "$GITHUB_OUTPUT"
+        run: echo "names=$(node scripts/deploy/store-secrets.ts names "$STAGE")" >> "$GITHUB_OUTPUT"
       # Loaded right before the copy and cleared right after, so no deploy
       # sees them. Not required here: the copy itself stops on a required
       # one that's missing, naming it, before it writes anything, and skips
@@ -208,7 +208,7 @@ jobs:
           secrets: ${{ steps.secrets.outputs.names }}
       - name: Copy the secrets to Secrets Store
         if: steps.head.outputs.current == 'true'
-        run: node scripts/store-secrets.ts copy "$STAGE"
+        run: node scripts/deploy/store-secrets.ts copy "$STAGE"
       - name: Clear the secrets from the job's env
         if: always()
         env:
@@ -230,7 +230,7 @@ jobs:
         run: |
           set -euo pipefail
           for name in deployerDatabase adminDatabase; do
-            db=$(node ../../scripts/platform-names.ts "$STAGE" "$name")
+            db=$(node ../../scripts/deploy/platform-names.ts "$STAGE" "$name")
             jurisdiction=$(cf d1 list --name "$db" | jq -r --arg db "$db" '.[] | select(.name == $db) | .jurisdiction // "none"')
             if [ -z "$jurisdiction" ]; then
               cf d1 create --name "$db" --jurisdiction eu > /dev/null
@@ -241,14 +241,14 @@ jobs:
           done
       # Router first: the router and the deployer bind the stage's hostname
       # map (made once per account, by hand), and every
-      # platform Worker the account's Secrets Store (scripts/wrangler-deploy.ts
-      # and scripts/cf-deploy.ts fill in both ids). So a router deploy that
+      # platform Worker the account's Secrets Store (scripts/deploy/wrangler-deploy.ts
+      # and scripts/deploy/cf-deploy.ts fill in both ids). So a router deploy that
       # fails stops the others too. Besides Workers Scripts, D1 and Secrets
       # Store, the job's token needs Workers KV Storage (read, to find the
       # map), and Workers Routes on the zone the routes are in.
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/router
-        run: node ../../scripts/wrangler-deploy.ts --stage "$STAGE"
+        run: node ../../scripts/deploy/wrangler-deploy.ts --stage "$STAGE"
       # The package builder's tarball and build-cache bucket
       # (apps/gateway/src/builder.ts), in the EU: a bucket's jurisdiction is
       # set only when it is created, so create it before the gateway's first
@@ -259,7 +259,7 @@ jobs:
         working-directory: apps/admin
         run: |
           set -euo pipefail
-          bucket=$(node ../../scripts/platform-names.ts "$STAGE" packagesBucket)
+          bucket=$(node ../../scripts/deploy/platform-names.ts "$STAGE" packagesBucket)
           found=$(cf r2 buckets list --cf-r2-jurisdiction eu --name-contains "$bucket" | jq -r --arg bucket "$bucket" '[.. | objects | select(.name? == $bucket)] | length')
           if [ "$found" = "0" ]; then
             cf r2 buckets create --name "$bucket" --cf-r2-jurisdiction eu > /dev/null
@@ -285,7 +285,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(cd ../../packages/builder && find Dockerfile image ../../apps/gateway/src/builder-machine.ts -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
-          node ../../scripts/wrangler-deploy.ts --stage "$STAGE" --var "BUILDER_VERSION:$version"
+          node ../../scripts/deploy/wrangler-deploy.ts --stage "$STAGE" --var "BUILDER_VERSION:$version"
       # The schemas (apps/schemas): the definition schemas, committed static
       # files read from this checkout, not the build's artifact, at the URLs
       # their `$schema` names, `<domain>/schemas/*`. No code, binding or
@@ -293,7 +293,7 @@ jobs:
       # the router's and the admin's are, which the token already edits.
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/schemas
-        run: node ../../scripts/wrangler-deploy.ts --stage "$STAGE"
+        run: node ../../scripts/deploy/wrangler-deploy.ts --stage "$STAGE"
       # Each database's migrations, applied right before the deploy that
       # ships their code, so the Worker still running serves on the new
       # schema as briefly as can be: a request it serves meanwhile may fail
@@ -303,27 +303,27 @@ jobs:
         working-directory: apps/deployer
         run: |
           set -euo pipefail
-          db=$(node ../../scripts/platform-names.ts "$STAGE" deployerDatabase)
+          db=$(node ../../scripts/deploy/platform-names.ts "$STAGE" deployerDatabase)
           id=$(cf d1 list --name "$db" | jq -r --arg db "$db" '.[] | select(.name == $db) | .uuid')
           cf d1 migrations apply "$id" --dir src/db/migrations --table d1_migrations > /dev/null
       # The deployer, before the admin, which binds it: its settings are
       # its wrangler.jsonc vars, per stage; a stage without the admin's
       # Access application (CF_ACCESS_AUD and CF_ACCESS_ISS), whose tokens
-      # it verifies, isn't deployed (scripts/cf-worker.ts).
+      # it verifies, isn't deployed (scripts/deploy/cf-worker.ts).
       - name: Deploy the deployer
         if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         run: |
           set -euo pipefail
-          # What scripts/cf-deploy.ts fills in the Worker's config, which
+          # What scripts/deploy/cf-deploy.ts fills in the Worker's config, which
           # it makes from this checkout's wrangler.jsonc: the store, the
           # stage's hostname map, the secrets the store has (an optional
           # one it lacks stays unbound), the account's queues (the release
           # manifests' queue isn't consumed until it's made, the cron
           # importing alone till then) and the alert mail.
           cd apps/deployer
-          hosts=$(node ../../scripts/platform-names.ts "$STAGE" routerHosts)
+          hosts=$(node ../../scripts/deploy/platform-names.ts "$STAGE" routerHosts)
           ROUTER_HOSTS_ID=$(cf kv namespaces list --per-page 100 | jq -r --arg title "$hosts" '[.[] | select(.title == $title) | .id] | if length == 1 then .[0] else error("expected one KV namespace " + $title) end')
-          STORED_SECRETS=$(bash ../../scripts/stored-secrets.sh)
+          STORED_SECRETS=$(bash ../../scripts/deploy/stored-secrets.sh)
           # From the API itself, as cf's queues list takes no page size: up
           # to 500 on one page, and a second page stops the deploy. Workers
           # Scripts Write, which the token has, may list them. Any answer
@@ -337,34 +337,34 @@ jobs:
             *) echo "::error::Listing the account's queues answered HTTP $status"; exit 1 ;;
           esac
           export ROUTER_HOSTS_ID STORED_SECRETS QUEUES
-          node ../../scripts/cf-deploy.ts --mode "$STAGE" --message "deploy-platform $GITHUB_SHA"
+          node ../../scripts/deploy/cf-deploy.ts --mode "$STAGE" --message "deploy-platform $GITHUB_SHA"
       - name: Migrate the admin's database
         if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/admin
         run: |
           set -euo pipefail
-          db=$(node ../../scripts/platform-names.ts "$STAGE" adminDatabase)
+          db=$(node ../../scripts/deploy/platform-names.ts "$STAGE" adminDatabase)
           id=$(cf d1 list --name "$db" | jq -r --arg db "$db" '.[] | select(.name == $db) | .uuid')
           cf d1 migrations apply "$id" --dir src/db/migrations --table d1_migrations > /dev/null
       # The admin, last: its settings are its wrangler.jsonc vars, per
       # stage; a stage without its Access application (CF_ACCESS_AUD and
       # CF_ACCESS_ISS), which would lock staff out, isn't deployed
-      # (scripts/cf-worker.ts).
+      # (scripts/deploy/cf-worker.ts).
       - name: Deploy Research and then the admin that binds it
         if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         run: |
           set -euo pipefail
-          # What scripts/cf-deploy.ts fills in the Worker's config, from
+          # What scripts/deploy/cf-deploy.ts fills in the Worker's config, from
           # this checkout's wrangler.jsonc: the store, and the secrets it
           # has (an optional one it lacks stays unbound). The alert mail is
           # the deployer's alone.
-          STORED_SECRETS=$(bash scripts/stored-secrets.sh)
+          STORED_SECRETS=$(bash scripts/deploy/stored-secrets.sh)
           export STORED_SECRETS
-          bash scripts/research-storage.sh
+          bash scripts/deploy/research-storage.sh
           for app in research admin; do
-            (cd "apps/$app" && env -u ALERTS_MAIL_FROM -u ALERTS_MAIL_TO node ../../scripts/cf-deploy.ts --mode "$STAGE" --message "deploy-platform $GITHUB_SHA")
+            (cd "apps/$app" && env -u ALERTS_MAIL_FROM -u ALERTS_MAIL_TO node ../../scripts/deploy/cf-deploy.ts --mode "$STAGE" --message "deploy-platform $GITHUB_SHA")
           done
-      # The package builder's smoke test (scripts/builder-smoke.ts): a
+      # The package builder's smoke test (scripts/deploy/builder-smoke.ts): a
       # small App's packages built by the deployed builder, in its
       # container, the same bytes as its code answered in the build (the
       # artifact's packages/builder/smoke-answer.json), or red: the
@@ -382,7 +382,7 @@ jobs:
         if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         continue-on-error: ${{ inputs.stage == 'staging' }}
         timeout-minutes: 5
-        run: node scripts/builder-smoke.ts --stage "$STAGE" --expect packages/builder/smoke-answer.json
+        run: node scripts/deploy/builder-smoke.ts --stage "$STAGE" --expect packages/builder/smoke-answer.json
       - name: Say the deployed builder failed
         if: ${{ steps.smoke.outcome == 'failure' }}
         run: |

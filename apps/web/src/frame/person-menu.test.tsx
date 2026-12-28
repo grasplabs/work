@@ -14,7 +14,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
 
-import { tabOn } from "../test-core.ts";
+import { tabOn } from "../testing/test-core.ts";
 import { initials, PersonMenu } from "./person-menu.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);

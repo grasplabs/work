@@ -26,9 +26,12 @@ import {
   sandboxOwnerHeader,
   sandboxParentHeader,
   sandboxWaitHeader,
-} from "../../../apps/core/src/sandbox-headers.ts";
-import { serveStandIn } from "../../../scripts/workerd-stand-in.ts";
-import { cleanUp, tempDir } from "../../../scripts/workerd-test-server.ts";
+} from "../../../apps/core/src/sandbox/headers.ts";
+import { serveStandIn } from "../../../scripts/workerd/workerd-stand-in.ts";
+import {
+  cleanUp,
+  tempDir,
+} from "../../../scripts/workerd/workerd-test-server.ts";
 import { nativeWorkerd } from "../src/host-files.ts";
 import { startSandboxSupervisor } from "../src/supervisor.ts";
 import type { SandboxSupervisor } from "../src/supervisor.ts";

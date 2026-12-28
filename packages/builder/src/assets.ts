@@ -22,7 +22,7 @@
  * page loads, is left as the package wrote it, and fails where the page
  * asks for it, as a missing file does anywhere. A URL elsewhere
  * (`https:`, `//`) is left as written too and fetched by nobody: the
- * page's policy loads nothing from elsewhere (core's security-headers.ts),
+ * page's policy loads nothing from elsewhere (core's http/security-headers.ts),
  * and an `@import` of one is dropped (`nothingElsewhere`). An `@import`
  * of anything but a stylesheet is refused. An App's server loads none of
  * these: there, a stylesheet or such a file is refused.

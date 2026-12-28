@@ -1,8 +1,6 @@
-import { canConnect } from "@grasp-os/shared/connect";
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -33,12 +31,12 @@ import { useEffect, useState } from "react";
 import type { RefObject } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
-import { keptWord } from "../chat/kept-word.ts";
 import { ConnectDialog } from "../connections/connect-dialog.tsx";
 import { aboutOf } from "../connections/integration-facts.ts";
 import { integrationsOf } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
+import { keptWord } from "../stored-preference.ts";
 import { arrival } from "./collapsible-section.tsx";
 
 // Until the person's work account is connected: the work suites they can

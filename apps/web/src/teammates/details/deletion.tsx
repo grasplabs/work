@@ -4,7 +4,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
 
-import { useCore } from "../../use-core.ts";
+import { useCore } from "../../core/use-core.ts";
 import { Asks } from "../asks.tsx";
 import { look } from "../look-styles.ts";
 import { letGoOf } from "../sending.ts";

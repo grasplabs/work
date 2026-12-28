@@ -4,7 +4,8 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 // agent (GRA-719). In the prototype Stephen's turn checked every value
 // before it went on a card; here the agent writes code, so the checks sit
 // where its write is held: core refuses the call before connect sees it
-// (agent-connections.ts), for a chat that came through a chat platform.
+// (chat/assistant/connections.ts), for a chat that came through a chat
+// platform.
 //
 // The ways a held write goes wrong, and the check for each:
 // - the model makes up an ID or a value, or takes one from its memory: an

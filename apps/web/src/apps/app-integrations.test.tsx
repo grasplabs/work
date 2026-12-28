@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { AppIntegration } from "@grasp-os/shared/apps";
-import type { OfferedCatalog } from "@grasp-os/shared/connect";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {

@@ -18,7 +18,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
-import { ErrorText } from "../error-text.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatDateTime } from "../format.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
 

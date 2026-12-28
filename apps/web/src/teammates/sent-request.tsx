@@ -7,8 +7,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent } from "react";
 import type { ReactNode } from "react";
 
-import { layout, surface } from "../home/home-mail-styles.ts";
-import { useCore } from "../use-core.ts";
+import { useCore } from "../core/use-core.ts";
+import { layout, surface } from "../home/tray-styles.ts";
 import { Writing } from "./draft-body.tsx";
 import type { Writer } from "./draft-review.tsx";
 import { look } from "./look-styles.ts";

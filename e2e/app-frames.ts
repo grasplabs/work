@@ -1,7 +1,7 @@
 import { test } from "@playwright/test";
 
 // An App's frame enters its own address with a partitioned cookie
-// (`SameSite=None; Secure; Partitioned`, core's app-hosts.ts), which
+// (`SameSite=None; Secure; Partitioned`, core's apps/pages/hosts.ts), which
 // every browser Grasp supports keeps for a frame on another site: Chrome
 // and Edge 114+, Firefox 141+, Safari 26.2+. Playwright's WebKit on Linux
 // isn't Safari: its network stack has no partitioned cookies, and refuses

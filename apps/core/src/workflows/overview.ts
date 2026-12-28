@@ -24,10 +24,10 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
 import type { Member } from "../auth/identity.ts";
-import { servesRecordedBinding } from "../binding-approvals.ts";
+import { servesRecordedBinding } from "../bindings/approvals.ts";
 import {
   bindingApprovals,
-  sdkResourceBindings,
+  resourceBindings,
   users,
   workflowDecisions,
   workflowResourceRuns,
@@ -231,7 +231,7 @@ const waitingBy = async (
 /**
  * How many of the things the live version of each of `workflows` uses no
  * approval serves, by workflow: what core refuses its starts for
- * (binding-requests.ts lists them to admins). Each version's bindings are
+ * (bindings/requests.ts lists them to admins). Each version's bindings are
  * looked up by it, so it reads only those.
  */
 const unapprovedBy = async (
@@ -243,7 +243,7 @@ const unapprovedBy = async (
       currentVersion === null ? [] : [[id, currentVersion]]
     )
   );
-  const declared = sdkResourceBindings;
+  const declared = resourceBindings;
   const rows = await db.all(sql`
     SELECT ${declared.resourceId} AS workflow, count(*) AS count
     FROM json_each(${live}) AS live CROSS JOIN ${declared}

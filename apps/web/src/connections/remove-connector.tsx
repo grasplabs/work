@@ -1,4 +1,4 @@
-import { urlConnectorIdSchema } from "@grasp-os/shared/connect";
+import { urlConnectorIdSchema } from "@grasp-os/shared/connectors";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
@@ -16,8 +16,8 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 
-import { loadFromCore } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import type { Integration } from "./integrations.ts";
 import { useChange } from "./use-change.ts";
 

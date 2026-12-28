@@ -7,7 +7,7 @@ import {
 } from "../brain/opportunities-frame.tsx";
 import { OpportunitiesPage } from "../brain/opportunities-page.tsx";
 import { opportunitiesSearchOf } from "../brain/opportunities-view.ts";
-import { useReread } from "../use-reread.ts";
+import { useReread } from "../core/use-reread.ts";
 
 // Brain › Opportunities: what Grasp could automate or improve, from how the
 // company's teams describe their work, for admins (GRA-1750).

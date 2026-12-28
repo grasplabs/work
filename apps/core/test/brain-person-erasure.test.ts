@@ -1,4 +1,4 @@
-// Erasing a member, through core's real erasure path, in the new Brain's
+// Erasing a member, through core's real erasure path, in the Brain's
 // shared store (GRA-1747, threat model on the issue): what the Brain
 // derived about them and what is in their own word goes; the documents
 // stay, also where their text names them.
@@ -20,7 +20,7 @@ import {
 } from "../src/brain/index.ts";
 import type { ShelfEntity } from "../src/brain/index.ts";
 import { personErasureAreas } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { finishedByTheClock } from "./brain-own-store.ts";
 import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
 import { mockIdp } from "./idp.ts";

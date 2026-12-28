@@ -17,7 +17,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import type { Loaded } from "../load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { ChainBroken, endedOf, IntegrityDialog } from "./audit-chain.tsx";
 
 // Settings › Audit trail › Integrity and archive: the chain check in its

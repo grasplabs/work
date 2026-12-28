@@ -81,7 +81,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { ErrorText } from "../error-text.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatCompact } from "../format.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { AccessView } from "./access-view.tsx";

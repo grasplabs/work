@@ -10,11 +10,11 @@ import { useMatch } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useCoreRead } from "../apps/use-core-read.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
 import type { Unsaved } from "../drafts/unsaved-note.tsx";
-import { useAdmin } from "../use-admin.ts";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
-import { useNarrow } from "../use-narrow.ts";
+import { useAdmin } from "../hooks/use-admin.ts";
+import { useNarrow } from "../hooks/use-narrow.ts";
 import { stepName } from "./canvas/step-words.ts";
 import { documentOf } from "./draft-document.ts";
 import { useItemTest } from "./item-test.tsx";

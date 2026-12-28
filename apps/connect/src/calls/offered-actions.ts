@@ -2,7 +2,8 @@ import {
   generatedContracts,
   readContractSchema,
 } from "@grasp-os/runtime/connector";
-import type { ConnectionPerson, OfferedAction } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import type { OfferedAction } from "@grasp-os/shared/connector-contracts";
 import { catalogOperationPattern } from "@grasp-os/shared/workflow-resources";
 import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -15,7 +16,7 @@ import { connectorContractId, listedActions } from "../mcp/mcp-connectors.ts";
 import { suiteBlockedOf } from "./tool-choices.ts";
 
 // The actions a workflow's builder may pick from (core's
-// workflow-actions.ts), from what describes each app already: a native
+// workflows/actions.ts), from what describes each app already: a native
 // app's from its connector's manifest, connected or not, and a
 // connector's from its server's list as kept, which only a connection
 // has: a shared one, never a person's own, whose server may answer their

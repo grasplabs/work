@@ -11,18 +11,26 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { exportSettled } from "../../../packages/brain/test/export-reads.ts";
 import { tick } from "../../../packages/brain/test/quiet-host.ts";
-import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
-import { addMember, removeMember } from "../src/app-members.ts";
+import { admitCall } from "../src/apps/functions/call-admission.ts";
+import {
+  callAppFunction,
+  callPageFunction,
+} from "../src/apps/functions/functions.ts";
+import { addMember, removeMember } from "../src/apps/members.ts";
 import {
   guestRefusalOf,
   heldBy as heldByApp,
   holdingsOf,
-} from "../src/app-provenance.ts";
-import { readBackRelease } from "../src/app-releases.ts";
-import { eraseRemovedAppData, removeApp } from "../src/app-removal.ts";
-import { applyVersionSchema, resetAppData } from "../src/app-schema.ts";
-import { setArchived } from "../src/app-status.ts";
-import { uuidFromHash } from "../src/audit-outbox.ts";
+} from "../src/apps/provenance.ts";
+import { eraseRemovedAppData, removeApp } from "../src/apps/removal.ts";
+import { setArchived } from "../src/apps/status.ts";
+import { sweepReleases } from "../src/apps/versions/release-retention.ts";
+import { readBackRelease } from "../src/apps/versions/releases.ts";
+import {
+  applyVersionSchema,
+  resetAppData,
+} from "../src/apps/versions/schema.ts";
+import { uuidFromHash } from "../src/audit/outbox.ts";
 import { appUsersReadBy, appWriteFor } from "../src/brain/app-write-gate.ts";
 import {
   codeCardAs,
@@ -31,11 +39,13 @@ import {
   memoriesAs,
   recallAs,
 } from "../src/brain/index.ts";
-import { admitCall } from "../src/call-admission.ts";
-import { deleteStore, liveStoreOf, openStore } from "../src/data-stores.ts";
-import { appHost, inJurisdiction } from "../src/durable-objects.ts";
-import { sweepReleases } from "../src/release-retention.ts";
-import { StoreHost } from "../src/store-host.ts";
+import {
+  deleteStore,
+  liveStoreOf,
+  openStore,
+} from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
+import { appHost, inJurisdiction } from "../src/platform/durable-objects.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import {
@@ -1178,7 +1188,7 @@ const freed = async (app: App): Promise<void> => {
     .bind(storeOf(app))
     .run();
   await inHost(storeOf(app), async (host) => {
-    await host.sweepReceipts(new Date(Date.now() + 31 * 24 * 3_600_000));
+    await host.receipts.sweep(new Date(Date.now() + 31 * 24 * 3_600_000));
   });
 };
 
@@ -1496,7 +1506,7 @@ describe("an App's memories go with its data", setUpTime, () => {
           await deleteStore(cut, ada, storeOf(app));
         });
         const marked = await env.DB.prepare(
-          "SELECT deleted_at FROM business_stores WHERE id = ?"
+          "SELECT deleted_at FROM data_stores WHERE id = ?"
         )
           .bind(storeOf(app))
           .first<{ deleted_at: number | null }>();
@@ -1527,7 +1537,7 @@ describe("an App's memories go with its data", setUpTime, () => {
       await host.runAlarm({});
     });
     const done = await env.DB.prepare(
-      "SELECT deleted_at FROM business_stores WHERE id = ?"
+      "SELECT deleted_at FROM data_stores WHERE id = ?"
     )
       .bind(storeOf(app))
       .first<{ deleted_at: number | null }>();
@@ -1652,7 +1662,7 @@ describe("an App's memories go with its data", setUpTime, () => {
           );
         }),
         marked: await env.DB.prepare(
-          "SELECT deleted_at FROM business_stores WHERE id = ?"
+          "SELECT deleted_at FROM data_stores WHERE id = ?"
         )
           .bind(storeOf(deleted))
           .first<{ deleted_at: number | null }>(),
@@ -1881,7 +1891,7 @@ describe("an App's memories go with its data", setUpTime, () => {
     const kept = await heldBy(`app:${app.app}`);
     await sweepReleases(env, new Date());
     await inHost(storeOf(app), async (host) => {
-      await host.sweepReceipts(new Date(Date.now() + 31 * 24 * 3_600_000));
+      await host.receipts.sweep(new Date(Date.now() + 31 * 24 * 3_600_000));
     });
     await erase();
     await erase();

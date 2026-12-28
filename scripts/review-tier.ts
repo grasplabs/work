@@ -35,9 +35,11 @@ export interface Assessment {
 
 /** Written by tools, reviewed through what generates them. */
 const generated =
-  /(?:^|\/)(?:pnpm-lock\.yaml|worker-configuration\.d\.ts|routeTree\.gen\.ts|messages\.po|catalog\.d\.ts)$|\/migrations\/meta\/|^scripts\/(?:test|e2e)-durations\.json$/u;
+  /(?:^|\/)(?:pnpm-lock\.yaml|worker-configuration\.d\.ts|routeTree\.gen\.ts|messages\.po|catalog\.d\.ts)$|\/migrations\/meta\/|^scripts\/test-runs\/(?:test|e2e)-durations\.json$/u;
 
-const testFile = /\.(?:test|e2e)\.tsx?$|(?:^|\/)(?:test|e2e)\//u;
+/** The tests, and core's measurements (apps/core/evals), which ship nothing. */
+const testFile =
+  /\.(?:test|e2e)\.tsx?$|(?:^|\/)(?:test|e2e)\/|^apps\/core\/evals\//u;
 
 /**
  * Where a change is a security change whatever it does: sign-in, and what
@@ -57,15 +59,18 @@ const securityPaths: readonly RegExp[] = [
   // platform or runs beside its token, and what holds a Worker's config
   // and connect's on-prem networks to their limits. A script named for
   // what it guards is `guardedCode`'s.
-  /^scripts\/(?:release\/|cf-deploy\.ts$|cf-worker\.ts$|wrangler-deploy|wrangler-config-rules\.ts$|workerd-connect-networks\.ts$|research-storage\.sh$|platform-names\.ts$|platform-artifact\.ts$|jsonc\.ts$|builder-smoke\.ts$|model-files\.ts$|github-setup\.ts$)/u,
+  /^scripts\/(?:release\/|deploy\/|workerd\/workerd-connect-networks\.ts$|jsonc\.ts$|model-files\.ts$|github-setup\.ts$)/u,
   // What runs untrusted code in processes of its own on-prem, and kills it.
   /^packages\/sandbox\/src\//u,
   // What each Worker binds, and at which addresses it answers.
   /^apps\/[^/]+\/(?:wrangler\.jsonc|cloudflare\.config\.ts)$/u,
-  // Guards whose names don't say so: where App code and pages run and what
-  // they reach, which App an address is, what only one person may read, and
+  // Core's folders that guard, whatever a file in them is called: the audit
+  // log's chain, what an App or a workflow may use, where App code and pages
+  // run and what they reach, and which App an address is.
+  /^apps\/core\/src\/(?:audit|bindings|apps\/(?:functions|pages))\//u,
+  // Guards whose names don't say so: what only one person may read, and
   // which servers and company networks connect may reach.
-  /^apps\/core\/src\/(?:function-host|page-frame|app-hosts|frame-codes|private-reads)\.ts$/u,
+  /^apps\/core\/src\/chat\/private-reads\.ts$/u,
   /^apps\/connect\/src\/(?:mcp\/mcp-discovery|network\/company-network)\.ts$/u,
   /^\.secretlintrc\.json$/u,
   // What's installed, and what may run while installing (`allowBuilds`).

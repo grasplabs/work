@@ -5,7 +5,7 @@
  *
  * Core opens a WebSocket per call through the supervisor
  * (packages/sandbox) and speaks capnweb over it
- * (apps/core/src/sandboxed.ts). workerd can't send a stub to another
+ * (apps/core/src/sandbox/host-client.ts). workerd can't send a stub to another
  * process, so the capabilities arrive here as capnweb stubs, and this
  * module hands the isolate a workerd RpcTarget for each, with only the
  * methods core named for it, every one forwarding to its stub. The isolate
@@ -44,11 +44,11 @@ import {
 } from "capnweb";
 import type { RpcTarget } from "cloudflare:workers";
 
-import { sessionMaxRuns } from "../call-limits.ts";
+import { sessionMaxRuns } from "../sandbox/call-limits.ts";
 import {
   sandboxProgramHeader,
   sandboxReleaseHeader,
-} from "../sandbox-headers.ts";
+} from "../sandbox/headers.ts";
 import {
   declaredMethodsOf,
   invoke,
@@ -103,7 +103,7 @@ interface SessionCall {
   /**
    * Whether the isolate gets `nodejs_als`, `AsyncLocalStorage` alone: the
    * other flag a call may add, for workflow code's run bindings and an
-   * App function's call runtime (core's release-runner.ts).
+   * App function's call runtime (core's apps/functions/release-runner.ts).
    */
   asyncContext: boolean;
   /**
@@ -527,7 +527,7 @@ class Session extends CapnwebTarget {
    * (the session's own call's isolate then kept warm, a nested call's not).
    */
   async run(call: unknown, stubs: unknown): Promise<unknown> {
-    // Never more than core lets one call run (call-limits.ts), retries
+    // Never more than core lets one call run (sandbox/call-limits.ts), retries
     // included, as a bound of its own: core refuses past it first.
     if (this.#runs >= sessionMaxRuns) {
       throw new Error("This session has run as many calls as one may.");
@@ -589,9 +589,9 @@ class Session extends CapnwebTarget {
     // A platform program under its key, kept for its next call, and an
     // App release's function under the release's, kept for that
     // release's next call, as core's Loader keeps one warm on Cloudflare
-    // (release-runner.ts); anything else in an isolate of its own, never
-    // kept. Its code is made, its chunked modules read, only when the
-    // Loader has no isolate of that key (as core's Loader starts a warm
+    // (apps/functions/release-runner.ts); anything else in an isolate of its
+    // own, never kept. Its code is made, its chunked modules read, only when
+    // the Loader has no isolate of that key (as core's Loader starts a warm
     // one, @grasp-os/compiler `startAppCompiler`): on its first call in
     // this process, or again should the runtime have let its isolate go.
     // The supervisor keeps a process for one key alone, of one owner.

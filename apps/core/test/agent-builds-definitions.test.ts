@@ -5,8 +5,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { appDraftedAt, draftOf } from "../src/app-drafted.ts";
-import { draftOfObject } from "../src/object-drafts.ts";
+import { appDraftedAt, draftOf } from "../src/apps/drafts/drafted.ts";
+import { draftOfObject } from "../src/apps/drafts/object-drafts.ts";
 import {
   defineInOrder,
   draftDefinitionOf,

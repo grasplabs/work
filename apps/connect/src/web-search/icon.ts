@@ -2,7 +2,10 @@ import {
   verifyWebIcon,
   webIconUrlMaxLength,
 } from "@grasp-os/shared/capability";
-import type { CatalogLogo, CatalogLogoType } from "@grasp-os/shared/connect";
+import type {
+  CatalogLogo,
+  CatalogLogoType,
+} from "@grasp-os/shared/connector-catalog";
 import { readAtMost } from "@grasp-os/shared/http";
 import { imageAnimated, imageHeaderOf } from "@grasp-os/shared/image-header";
 

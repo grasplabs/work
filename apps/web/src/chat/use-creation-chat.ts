@@ -3,10 +3,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { activeChat, setActiveChat, showSlot } from "./active-chat.ts";
+import { pendingCard } from "./cards/make-card.tsx";
 import { useCanvasFirst, useStudioChat } from "./chat-layout.ts";
 import { newAppSlot, newWorkflowSlot } from "./chat-subject.ts";
 import { useGlobalChat } from "./global-chat.tsx";
-import { pendingCard } from "./make-card.tsx";
 
 /** A creation chat follows the new workspace until Build hands it to the saved item. */
 export const useCreationChat = (

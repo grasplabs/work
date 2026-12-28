@@ -1,12 +1,12 @@
 import { appErrors } from "@grasp-os/shared/apps";
-import { shownAt } from "@grasp-os/shared/chat";
-import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/chat";
 import type { DraftTold } from "@grasp-os/shared/drafts";
 import { pageLimits } from "@grasp-os/shared/pages";
 import type { PreviewStartReason } from "@grasp-os/shared/pages";
+import { shownAt } from "@grasp-os/shared/previews";
+import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/previews";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { inWords } from "../error-words.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { inWords } from "../errors/error-words.ts";
 import type { CallHealth, CallTold } from "./call-health.ts";
 import { gathered } from "./gathered.ts";
 import type { FrameTarget } from "./page-bridge.ts";

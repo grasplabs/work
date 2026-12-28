@@ -32,7 +32,7 @@ import { teamsMade } from "./members-teams.ts";
 import { agree, fact, openLink, team } from "./onboarding-team.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
-// The company's teams in the new Brain (GRA-1748): each team taking part on
+// The company's teams in the Brain (GRA-1748): each team taking part on
 // the staff list the admin confirmed, as the admin described it, with its
 // head count on the roster, as one source everyone in the company reads
 // (the owner, 17 November), a new version at each hand-over after a
@@ -203,7 +203,7 @@ const settlementCalls = async (): Promise<number> => {
   }
 };
 
-describe("the company's teams in the new Brain", { timeout: 180_000 }, () => {
+describe("the company's teams in the Brain", { timeout: 180_000 }, () => {
   // The tests draw the maps themselves, each with the model's answer it
   // gives: the store's own alarm drawing one first, with no answer to
   // give, would put it off.
@@ -255,7 +255,7 @@ describe("the company's teams in the new Brain", { timeout: 180_000 }, () => {
       exported: await exported(),
     });
     const before = await readNow();
-    // Grasp's staff still read the map's words, as before (admin-snapshot.ts);
+    // Grasp's staff still read the map's words, as before (staff/snapshot.ts);
     // the company's admin's own roster never holds them as theirs.
     const asMapped = JSON.stringify(await store.rosterAsMapped());
     const adminView = JSON.stringify(await admin.api.onboarding.view());

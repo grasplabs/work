@@ -6,12 +6,12 @@ import type {
   BindingSubject,
   DeclaredResource,
 } from "@grasp-os/shared/binding-approvals";
-import { urlConnectorIdSchema } from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import type {
   CatalogSource,
-  ListedConnection,
   OfferedCatalog,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-catalog";
+import { urlConnectorIdSchema } from "@grasp-os/shared/connectors";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
 import type {
   GrantReview,
@@ -25,8 +25,8 @@ import { msg } from "@lingui/core/macro";
 import { grantReviewed } from "../activity/pending.tsx";
 import { brands, isBrand, suiteByServer } from "../connections/brands.ts";
 import { integrationKey } from "../connections/integrations.ts";
-import { timeoutMs, withTimeout } from "../core.ts";
-import type { Session } from "../core.ts";
+import { timeoutMs, withTimeout } from "../core/core.ts";
+import type { Session } from "../core/core.ts";
 
 // Resolving an app's declared connector and Brain bindings in one click:
 // parsing a generated connector contract into the catalog provider it

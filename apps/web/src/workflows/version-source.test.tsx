@@ -15,7 +15,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { press, settled } from "../test-dom.ts";
+import { press, settled } from "../testing/test-dom.ts";
 import { VersionSource } from "./version-source.tsx";
 
 // Any published version's source, from that version's menu in History,

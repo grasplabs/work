@@ -9,9 +9,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   removeBuiltinBlueprint,
   unshippedBuiltins,
-} from "../src/app-blueprints.ts";
-import { teammateObject } from "../src/durable-objects.ts";
-import { createProfile } from "../src/teammate-access.ts";
+} from "../src/apps/blueprints.ts";
+import { teammateObject } from "../src/platform/durable-objects.ts";
+import { createProfile } from "../src/teammates/access.ts";
 import { says } from "./agent-chat.ts";
 import { landingAt, racingDb } from "./d1-faults.ts";
 import {

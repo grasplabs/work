@@ -32,8 +32,8 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { formatList } from "../format.ts";
-import type { Loaded } from "../load-from-core.tsx";
 import { followingSteps } from "./after-approval.ts";
 import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepCatalog } from "./canvas/step-app.tsx";

@@ -1,5 +1,5 @@
 import type { ViewedApp } from "@grasp-os/shared/apps";
-import type { CatalogTool } from "@grasp-os/shared/connect";
+import type { CatalogTool } from "@grasp-os/shared/connector-catalog";
 import {
   bindingNameSchema,
   permissionMaxActions,
@@ -62,16 +62,16 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 
 import { grantReviewed, workflowNamed } from "../activity/pending.tsx";
-import { changeThenRefresh } from "../change-then-refresh.ts";
 import { connectionName } from "../connections/connection-name.ts";
 import { integrationsOf } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
 import { formatDateTime, formatList } from "../format.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import type { AccessNames, AppAccess } from "./app-access.ts";
 import { buildsApp } from "./app-role.ts";
 import { nextBindingName } from "./binding-connect.ts";

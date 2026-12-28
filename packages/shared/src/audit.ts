@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { chatPlatformSchema } from "./chat.ts";
-import type { ChatChannel } from "./chat.ts";
+import { chatPlatformSchema } from "./chat-platforms.ts";
+import type { ChatChannel } from "./chat-platforms.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
   teammateActorSchema,
@@ -78,7 +78,7 @@ export const auditActorSchema = z.discriminatedUnion("type", [
     /**
      * Read through Grasp's admin rather than signed in here: `userId`
      * is then the email Cloudflare Access verified, as the admin signs
-     * it (core's admin-snapshot.ts), for they have no user here.
+     * it (core's staff/snapshot.ts), for they have no user here.
      */
     via: z.literal("console").optional(),
   }),
@@ -107,7 +107,7 @@ export const actorOf = (
  * An App, agent or independent workflow, acting for a person, as the audit
  * log names it. A run of an independent workflow is the system, as every
  * event of such runs names it, its run being the event's target
- * (core's workflows/resource-runs.ts). An agent answering in a chat names
+ * (core's workflows/resource-run-rows.ts). An agent answering in a chat names
  * the chat's `channel` when it is a chat platform's.
  */
 export const delegateActorOf = (
@@ -170,8 +170,8 @@ export type AuditDetailValue = z.infer<typeof auditDetailValueSchema>;
 
 /**
  * Whom the recall before a chat's question read as, in its `agent.call`
- * event's `reads` (method `brain.recall`, core's turn-recall.ts): the
- * person, or the company alone. Never who.
+ * event's `reads` (method `brain.recall`, core's
+ * chat/assistant/turn-recall.ts): the person, or the company alone. Never who.
  */
 export type TurnRecallReads = "person" | "company";
 

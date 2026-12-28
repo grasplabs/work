@@ -29,7 +29,7 @@ import type {
   SourceReaders,
   SourceRef,
 } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { personalChatsOf, says } from "./agent-chat.ts";
 import {
   embeddedThrough,
@@ -204,7 +204,7 @@ const outReaders = async () => {
 };
 
 describe(
-  "the new Brain leaks nothing to a reader without access",
+  "the Brain leaks nothing to a reader without access",
   { timeout: 120_000 },
   () => {
     /** The shared store before any test of this file added to it: empty. */

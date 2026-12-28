@@ -2,13 +2,13 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatSession } from "../src/durable-objects.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import { chatOf, testRunOpening } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
 // What a chat's turn may send, and whether it may act at all, decided in
-// the chat's own object (chat-session.ts `turnGuard`). What it withholds
+// the chat's own object (chat/session.ts `turnGuard`). What it withholds
 // of a run no check can confirm is chat-history.test.ts's.
 
 const idp = mockIdp();

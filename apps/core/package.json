@@ -6,33 +6,33 @@
   "type": "module",
   "imports": {
     "#blueprints": {
-      "types": "./src/blueprints.d.ts",
+      "types": "./src/builtins/blueprints.d.ts",
       "default": "./dist/blueprints.js"
     },
     "#blueprints-digest": {
-      "types": "./src/blueprints-digest.d.ts",
+      "types": "./src/builtins/blueprints-digest.d.ts",
       "default": "./dist/blueprints-digest.js"
     },
-    "#shipped-skills": "./src/release-skills.ts",
+    "#shipped-skills": "./src/builtins/release-skills.ts",
     "#agent-docs": {
-      "types": "./src/agent-docs.d.ts",
+      "types": "./src/chat/assistant/docs.d.ts",
       "default": "./dist/agent-docs.js"
     },
     "#seal-code": {
-      "types": "./src/seal-code.d.ts",
+      "types": "./src/apps/versions/seal-code.d.ts",
       "default": "./dist/seal-code.js"
     },
     "#frame-bootstrap": {
-      "types": "./src/frame-bootstrap.d.ts",
+      "types": "./src/apps/pages/frame-bootstrap.d.ts",
       "default": "./dist/frame-bootstrap.js"
     }
   },
   "scripts": {
     "dev": "vp run dev:build && vp run dev:migrate && vp run dev:start",
     "dev:build": "vp -C ../web build --mode development && vp run build && node ../connect/build.ts",
-    "dev:migrate": "node ../../scripts/core-dev.ts migrate",
-    "dev:start": "node ../../scripts/core-dev.ts start",
-    "typegen": "wrangler types --include-runtime=false -c wrangler.jsonc -c ../connect/wrangler.jsonc && node build-connector-catalog.ts && node build-rpc-params.ts && node generate-blueprints.ts",
+    "dev:migrate": "node ../../scripts/dev/core-dev.ts migrate",
+    "dev:start": "node ../../scripts/dev/core-dev.ts start",
+    "typegen": "wrangler types --include-runtime=false -c wrangler.jsonc -c ../connect/wrangler.jsonc && node typegen/generate-connector-catalog.ts && node typegen/generate-rpc-params.ts && node typegen/generate-blueprints.ts",
     "db:migrate": "wrangler d1 migrations apply DB --remote",
     "db:generate": "drizzle-kit generate --config src/db/core/drizzle.config.ts && drizzle-kit generate --config src/db/workspace/drizzle.config.ts && drizzle-kit generate --config src/db/chat/drizzle.config.ts && drizzle-kit generate --config src/db/audit-log/drizzle.config.ts && drizzle-kit generate --config src/db/onboarding/drizzle.config.ts && drizzle-kit generate --config src/db/data-store/drizzle.config.ts && drizzle-kit generate --config src/db/draft-store/drizzle.config.ts && drizzle-kit generate --config src/db/teammate/drizzle.config.ts"
   },

@@ -6,7 +6,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import type { HomeItem } from "./home-items.ts";
-import { layout, surface } from "./home-mail-styles.ts";
+import { layout, surface } from "./tray-styles.ts";
 import { useAddressChange } from "./use-address-change.ts";
 
 // A link to something that doesn't wait any more: it says so above the

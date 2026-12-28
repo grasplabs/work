@@ -1,4 +1,4 @@
-import { brainConnectionsMax } from "@grasp-os/shared/connect";
+import { brainConnectionsMax } from "@grasp-os/shared/brain-sync";
 import { personalConnectionsRequestSchema } from "@grasp-os/shared/sync";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";

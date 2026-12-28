@@ -1,5 +1,6 @@
 import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
-import type { CatalogTool, ConnectorTools } from "@grasp-os/shared/connect";
+import type { CatalogTool } from "@grasp-os/shared/connector-catalog";
+import type { ConnectorTools } from "@grasp-os/shared/connector-tools";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectorSkill } from "@grasp-os/shared/skills";
@@ -34,12 +35,12 @@ import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
+import type { Loaded } from "../core/load-from-core.tsx";
 import { formatDate } from "../format.ts";
 import { BackPill } from "../frame/back-pill.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useSavedSwitch } from "../use-saved-switch.ts";
+import { useSavedSwitch } from "../hooks/use-saved-switch.ts";
 import { useAppActions } from "./app-actions.tsx";
 import { useAppOf } from "./app-of.tsx";
 import { ConnectedButton } from "./app/connected-button.tsx";

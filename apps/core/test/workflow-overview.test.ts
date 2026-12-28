@@ -4,7 +4,7 @@ import type { RunFilter } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { revokeBinding } from "../src/binding-approvals.ts";
+import { revokeBinding } from "../src/bindings/approvals.ts";
 import { listAllRuns } from "../src/workflows/overview.ts";
 import {
   connectHubspot,

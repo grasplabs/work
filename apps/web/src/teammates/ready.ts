@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { shapes } from "./look.ts";
 import type { Colour, Look } from "./look.ts";
 import { readySouls } from "./ready-souls.ts";

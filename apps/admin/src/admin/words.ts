@@ -437,7 +437,7 @@ export const talkedWords = (count: number, total: number): string =>
 
 /**
  * What staff do to give the admin secret `secret` it runs without until
- * then (scripts/optional-secrets.ts): every secret lives in the stage's
+ * then (scripts/deploy/optional-secrets.ts): every secret lives in the stage's
  * 1Password Environment, and Deploy platform copies it into Secrets
  * Store and binds it. Putting it in the store alone does nothing: the
  * admin was deployed without its binding, as Cloudflare refuses a deploy

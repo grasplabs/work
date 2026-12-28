@@ -44,7 +44,7 @@ const kindsWithoutColon = <const K extends string>(
 // `chat`: a turn of a person's own chat, in their own store alone, in its
 // chat's group (brain/origins.ts `chatTurnSource`, GRA-1805).
 // `capture`: what a chat's agent read through its person's own connection
-// (connection-capture.ts, GRA-1730), in their own store alone.
+// (connections/captures/capture.ts, GRA-1730), in their own store alone.
 // `interview`: a person's interview, theirs alone, in their own store;
 // `claim`: how a staff-list team works, as its people shared it in theirs,
 // readable by every member as themselves (onboarding/brain-bridge.ts,

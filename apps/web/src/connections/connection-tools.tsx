@@ -1,10 +1,10 @@
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import type {
   ConnectionToolChoices,
   ConnectorTools,
   ConnectorToolView,
-  ListedConnection,
   ToolListState,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-tools";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
@@ -28,10 +28,10 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import type { Session } from "../core.ts";
-import { notLoadedText } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
+import type { Session } from "../core/core.ts";
+import { notLoadedText } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import type { AppTool, AppToolChoice } from "./app/model.ts";
 import { canSet } from "./app/permissions-model.ts";
 import { isAllowed } from "./app/tools.ts";

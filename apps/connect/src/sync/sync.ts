@@ -1,11 +1,9 @@
 import { eventErrorCodes, placesMethod } from "@grasp-os/runtime/connector";
 import { createAuditEvent } from "@grasp-os/shared/audit";
-import {
-  connectErrors,
-  connectionErrors,
-  connectionOwnersMax,
-} from "@grasp-os/shared/connect";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import { connectionOwnersMax } from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import { isRecord } from "@grasp-os/shared/json";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import {
@@ -486,7 +484,7 @@ export const pickSyncPlaces = async (
       removed: 0,
       // Who reads everything in the places picked, whatever the source's
       // permissions, as core held it at the save: what a save that picks
-      // a place was confirmed for (core's sync-picks.ts, GRA-2207).
+      // a place was confirmed for (core's brain/sync-picks.ts, GRA-2207).
       who: audience.kind,
       ...(audience.kind === "team" ? { team: audience.teamId } : {}),
     }),

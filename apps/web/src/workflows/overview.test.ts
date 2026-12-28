@@ -8,7 +8,7 @@ import type {
 import type { WorkflowSummary } from "@grasp-os/shared/workflows";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { phaseOf, readOverview, workflowBlock } from "./overview.ts";
 
 // What the Workflows page reads, against core's API as the page reaches it

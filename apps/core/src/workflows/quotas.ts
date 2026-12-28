@@ -127,7 +127,7 @@ import { busyRetryAfterSeconds, slotFree } from "./admission.ts";
  * calls one run makes (`maxModelCalls`), the host calls its attempts make,
  * the attempts running at once in the client and of one App
  * (admission.ts), how long one step waits for load, and the independent
- * workflows and live triggers one person creates (workflow-resources.ts,
+ * workflows and live triggers one person creates (resources.ts,
  * trigger-resources.ts).
  */
 const quotaLimitNames = [
@@ -336,7 +336,7 @@ export const lineageCreated = (db: DrizzleD1Database, root: string) =>
 
 /**
  * That run `run` was cancelled, as SQL: an independent run, or a test
- * run, ended cancelled (resource-runs.ts, which ends it as
+ * run, ended cancelled (resource-run-stops.ts, which ends it as
  * the cancel is taken). Its attempts are charged up to their deadlines,
  * as the engine stops a cancelled attempt's calls, not its isolate.
  */

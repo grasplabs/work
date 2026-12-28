@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
+import { loadFromCore, orNull } from "../core/load-from-core.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
-import { loadFromCore, orNull } from "../load-from-core.tsx";
 import { ChatAppsSettings } from "../settings/chat-apps-settings.tsx";
 import { SettingsError } from "../settings/section.tsx";
 

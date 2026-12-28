@@ -1,7 +1,5 @@
-import type {
-  ConnectionEvent,
-  ListedConnection,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { ConnectionEvent } from "@grasp-os/shared/connector-events";
 import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { EventSource } from "@grasp-os/shared/event-sources";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
@@ -62,9 +60,9 @@ import type { ReactNode } from "react";
 import { z } from "zod";
 
 import { eventNameOf } from "../connections/event-names.ts";
-import { ErrorText } from "../error-text.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { useStartPeople } from "./people-names.ts";
 import { asksPerson, shapeOfSchema } from "./sample-values.ts";
 import type { SampleFault } from "./sample-values.ts";

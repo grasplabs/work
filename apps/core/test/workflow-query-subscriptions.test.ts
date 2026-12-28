@@ -10,9 +10,9 @@ import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
-import { appFor } from "../src/apps.ts";
+import { appFor } from "../src/apps/apps.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import {
   askDecision,
@@ -20,13 +20,16 @@ import {
   decisionOutcome,
   prepareDecision,
 } from "../src/decisions/decisions.ts";
-import { appHost } from "../src/durable-objects.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { reopenJitter } from "../src/upstream.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { terminateResourceRun } from "../src/workflows/resource-runs.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { appHost } from "../src/platform/durable-objects.ts";
+import { reopenJitter } from "../src/rpc/upstream.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { terminateResourceRun } from "../src/workflows/resource-run-stops.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { allEvents } from "./audit-events.ts";
@@ -40,9 +43,9 @@ import { signedInApi, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A page's live workflow queries (`workflows.<alias>.queries.runs`,
-// workflow-reference-queries.ts), followed through a frame's `watchQuery` as
-// a page follows any live query (query-subscriptions.ts). They read no
-// store, so no write tells core to read them again: a run the App starts
+// workflows/reference-queries.ts), followed through a frame's `watchQuery` as
+// a page follows any live query (apps/pages/query-subscriptions.ts). They read
+// no store, so no write tells core to read them again: a run the App starts
 // for the person, and each change of its status, does instead
 // (workflows/run-changes.ts, `tellQueryFollowers`), through the App's host
 // to the person's connections, which read it again through the same gate,
@@ -342,7 +345,7 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
   });
 
   it("reads them again once its connection follows the App again, so a run change made in between isn't missed", async () => {
-    // The pause before core opens the socket again (upstream.ts), its
+    // The pause before core opens the socket again (rpc/upstream.ts), its
     // jitter's draw fixed at none: the test waits on no draw.
     const { draw } = reopenJitter;
     reopenJitter.draw = () => 0;

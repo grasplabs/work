@@ -1,7 +1,7 @@
 import { errorFields, log } from "@grasp-os/shared/log";
 import { formatLimits } from "@grasp-os/workflow-schema/format";
 
-import { drainQueries, isDrainQuery, isOutboxWrite } from "../audit-outbox.ts";
+import { drainQueries, isDrainQuery, isOutboxWrite } from "../audit/outbox.ts";
 import { countingQueries, queriesPerInvocationMax } from "../db/d1.ts";
 
 /** Charge background drains in full even when they finish after the task. */

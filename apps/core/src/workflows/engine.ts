@@ -14,7 +14,7 @@ import type { RunStub } from "@grasp-os/workerflow/instance";
 import type { EventOutcome } from "@grasp-os/workerflow/run";
 import { z } from "zod";
 
-import { inJurisdiction, ownObjectNamed } from "../durable-objects.ts";
+import { inJurisdiction, ownObjectNamed } from "../platform/durable-objects.ts";
 
 // The engine that runs workflow runs, behind the little core asks of
 // it: create a run, see where it is, terminate it, send it an event, remove
@@ -25,7 +25,7 @@ import { inJurisdiction, ownObjectNamed } from "../durable-objects.ts";
 // Object per run (`WORKFLOW_RUNS`, run-object.ts), the only authority on
 // the run's steps, waits and lifecycle. It runs on Cloudflare and on plain
 // workerd alike, its objects in the EU where the platform has
-// jurisdictions (durable-objects.ts). Every run is a run of one
+// jurisdictions (platform/durable-objects.ts). Every run is a run of one
 // definition, `grasp`, so its object is named
 // by the run's ID alone; what it runs is the opaque version it was created
 // with (`pinOf`), which the dispatcher checks against the run's row on
@@ -440,8 +440,8 @@ export const runEngine = (env: Env): RunEngine => ({
   },
   // Each with the run's control generation it was admitted under: the run
   // ignores one older than the newest it took, in the same write as the
-  // pause or resume (resource-runs.ts), so a late one can't undo a newer
-  // one.
+  // pause or resume (resource-run-controls.ts), so a late one can't undo a
+  // newer one.
   pause: async (id, generation) => {
     await runStub(env, id).pause({ fence: generation });
   },

@@ -1,4 +1,4 @@
-import { questionEmbedderOf } from "../src/embedder.ts";
+import { questionEmbedderOf } from "../src/models/embedder.ts";
 
 /** `value`, as the binding it stands in for. */
 const asBinding = (value: unknown): never =>

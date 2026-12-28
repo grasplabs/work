@@ -9,8 +9,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { z } from "zod";
 
+import { fieldLabel } from "../components/json-fields.tsx";
 import { formatDateTime } from "../format.ts";
-import { fieldLabel } from "../inbox/json-fields.tsx";
 import { moneyText } from "./sample-values.ts";
 import { numberText } from "./typed-number.ts";
 

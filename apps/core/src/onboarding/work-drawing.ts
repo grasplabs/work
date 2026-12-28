@@ -13,14 +13,14 @@ import { heardAnswers } from "@grasp-os/shared/admin/org-record";
 import type { DrawnWork, Told } from "@grasp-os/shared/admin/org-record";
 import { z } from "zod";
 
-import { modelSettings, defaultModelOf, models } from "../models.ts";
-import { promptJsonOf } from "../prompt-text.ts";
+import { modelSettings, defaultModelOf, models } from "../models/models.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import { tookOf } from "./took.ts";
 import type { Took } from "./usage.ts";
 
 // A piece of work, drawn from the facts everyone who told it agreed to
 // (GRA-366): how it runs today, each person's own numbers, and what the
-// next interviews still need to ask. The careful model draws it, because
+// next interviews still need to ask. The model draws it, because
 // nobody waits for it, and only sorts what was said: every line rests on
 // named people, and what nobody said stays open. Numbers are never
 // averaged: each person's are kept, so the record can show the range and
@@ -471,7 +471,7 @@ const peopleOf = (
 
 /**
  * Draws a piece of work through the model gateway: the deployment's
- * careful model, by the system, for `onboarding.drawing`. `count` is told
+ * model, by the system, for `onboarding.drawing`. `count` is told
  * what it took, as the onboarding counts it. Drawn `at` (ISO 8601), when
  * its drawing began, before `brief` was read: nothing approved after it
  * can be in it, however long the model takes.

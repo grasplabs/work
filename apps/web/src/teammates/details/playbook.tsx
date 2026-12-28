@@ -12,10 +12,10 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { Why } from "../../components/why-tooltip.tsx";
 import { LoadingLines } from "../../frame/page-states.tsx";
-import { mailTime } from "../../home/home-mail-words.ts";
-import { useMinute } from "../../use-minute.ts";
-import { Why } from "../../why-tooltip.tsx";
+import { mailTime } from "../../home/mail/mail-words.ts";
+import { useMinute } from "../../hooks/use-minute.ts";
 import { look } from "../look-styles.ts";
 import { usePages } from "../pages.tsx";
 import type { Listed } from "../pages.tsx";

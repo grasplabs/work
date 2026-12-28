@@ -20,7 +20,7 @@ import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { publishDefinition, publishAs } from "./workflow-publishing.ts";
 
 // Which workflows an App binds, and how an App and the workflows it binds
-// change without either waiting on the other (app-workflow-bindings.ts).
+// change without either waiting on the other (apps/workflow-bindings.ts).
 // A binding is part of the App's version: what the version published
 // binds is what its starts run, and the bindings are read
 // (`workflowResources.appBindings`) by the App's builders alone, never by

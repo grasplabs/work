@@ -488,7 +488,7 @@ const unmappedBindings = new Set([
 
 /**
  * What core and connect read to take their Durable Objects out of the
- * EU-restricted namespace (`none`: core's src/durable-objects.ts,
+ * EU-restricted namespace (`none`: core's src/platform/durable-objects.ts,
  * connect's src/clock.ts). Unset is the EU. No binding of a release
  * carries the name, whatever its kind or value: only rendering sets it,
  * for an organization that keeps its data in no jurisdiction

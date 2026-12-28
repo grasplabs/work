@@ -18,9 +18,9 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { auditLog } from "../src/audit-log.ts";
-import { outboxedEvent } from "../src/audit-outbox.ts";
+import { auditLog } from "../src/audit/log.ts";
+import { outboxedEvent } from "../src/audit/outbox.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import worker from "../src/index.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { signerFor } from "./admin-signing.ts";
@@ -35,7 +35,7 @@ import {
   signedInWithRole,
 } from "./sign-in.ts";
 
-// Grasp's admin's summary of a client (src/admin-summary.ts): only the
+// Grasp's admin's summary of a client (src/staff/summary.ts): only the
 // admin reads it, and what it reads is counts and dates. The ways it can
 // fail, tried first:
 //

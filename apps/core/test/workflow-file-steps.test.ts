@@ -5,11 +5,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { allEvents } from "./audit-events.ts";
 import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";

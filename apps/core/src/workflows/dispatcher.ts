@@ -6,7 +6,7 @@ import type {
 import { runCandidateWorkflow } from "./candidate-runs.ts";
 import type { RunPin } from "./engine.ts";
 import { runFixtureWorkflow } from "./fixture-runs.ts";
-import { runResourceWorkflow } from "./resource-runs.ts";
+import { runResourceWorkflow } from "./resource-run-activation.ts";
 import type { HostHooks, RunStep } from "./run-kind.ts";
 import type { RunModelSends } from "./sealed-run.ts";
 

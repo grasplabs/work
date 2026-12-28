@@ -1,7 +1,7 @@
 import { rewriteResultSchema } from "@grasp-os/shared/home-preferences";
 import { describe, expect, it } from "vite-plus/test";
 
-import { protectedParts } from "../src/home-mail-facts.ts";
+import { protectedParts } from "../src/home/mail-facts.ts";
 
 describe("the facts a rewrite must preserve", () => {
   it.each([

@@ -41,15 +41,15 @@ import * as stylex from "@stylexjs/stylex";
 import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
-import { ErrorText } from "../error-text.tsx";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatDate } from "../format.ts";
-import { useCore } from "../use-core.ts";
 import { RowAlert, SettingsGroup } from "./section.tsx";
 import { addTeamMember, removeTeamMember } from "./team-changes.ts";
 import { useTeamChange } from "./use-team-change.ts";
 
 // What the directory leaves for an admin to place, and what admins placed
-// by hand (GRA-2056, slice 4; core's directory-placement.ts), under the
+// by hand (GRA-2056, slice 4; core's directory/placement.ts), under the
 // teams in Settings › Members › Teams: members in no team, members still
 // in a team the directory's read put them in that their department no
 // longer fills (GRA-2135), and every hand pin. Placing and taking off go

@@ -15,9 +15,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
-import { StoreHost } from "../src/store-host.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import {
   accessedManifest,
@@ -26,11 +26,11 @@ import {
   newRecordId,
 } from "./store-schemas.ts";
 
-// Reads of a business store through core's way in and the store's Durable
+// Reads of a data store through core's way in and the store's Durable
 // Object: what `ctx.db` (runtime/src/app/queries/database-reader.ts) asks, as
 // the store answers it, under the access the caller's pinned schema declares.
-// The cases follow the threat model in store-queries.ts: what a caller may
-// see, through every terminal; what a descriptor can't name; what no query
+// The cases follow the threat model in data-stores/queries.ts: what a caller
+// may see, through every terminal; what a descriptor can't name; what no query
 // can scan past; and SQLite's own plan for the statements the store runs.
 
 /** What a read answered, without the generations it depended on. */

@@ -1,5 +1,6 @@
 import { waitingOf } from "@grasp-os/shared/chat";
-import type { ChatHeldStep, ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
 import { Button } from "@grasp-os/ui/components/button";
@@ -40,54 +41,57 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { appIdeaOf, appIdeas } from "../apps/app-ideas.ts";
 import type { AppIdea } from "../apps/app-ideas.ts";
-import { failureText } from "../error-words.ts";
+import { notLoadedText } from "../core/load-from-core.tsx";
+import { failureText } from "../errors/error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
-import { notLoadedText } from "../load-from-core.tsx";
+import { useMediaQuery } from "../hooks/use-media-query.ts";
 import { isOwnJob, useJobs } from "../teammates/jobs.ts";
-import { useMediaQuery } from "../use-media-query.ts";
 import { setActiveChat, showPageChat } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
-import type { ThreadAppPlan } from "./app-plan-card.tsx";
-import { openPlan, usePlanOpen } from "./app-plan.ts";
-import { AskOrCompose } from "./asked-questions.tsx";
+import { useWaitingForYou } from "./approvals/waiting-for-you.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
+import type { ThreadAppPlan } from "./cards/app-plan-card.tsx";
+import { openPlan, usePlanOpen } from "./cards/app-plan.ts";
+import { pendingCard } from "./cards/make-card.tsx";
 import type { ChatScope } from "./chat-scope.ts";
 import { useChatScope } from "./chat-scope.ts";
 import { canBeAsked } from "./chat-soul.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { useFollowedChat, useOlder } from "./chat-watch.ts";
-import { boxOff, lacksModel } from "./composer.tsx";
-import { draftAt } from "./drafts.ts";
+import { AskOrCompose } from "./composer/asked-questions.tsx";
+import { boxOff, lacksModel } from "./composer/composer.tsx";
+import { draftAt } from "./composer/drafts.ts";
+import { showsThinking } from "./composer/model-picker.tsx";
+import { unavailableText } from "./composer/models-unavailable.tsx";
+import { isUnsent, taken, useQuestions } from "./composer/pending-question.ts";
+import type {
+  PendingQuestion,
+  UnsentQuestion,
+} from "./composer/pending-question.ts";
+import { quoteOf, withQuote } from "./composer/quote.ts";
+import { BoundBadge, useSubjectBar } from "./composer/subject-bar.tsx";
+import { useBoxDraft } from "./composer/use-ask.ts";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
-import { pendingCard } from "./make-card.tsx";
-import { showsThinking } from "./model-picker.tsx";
-import { unavailableText } from "./models-unavailable.tsx";
-import { isUnsent, taken, useQuestions } from "./pending-question.ts";
-import type { PendingQuestion, UnsentQuestion } from "./pending-question.ts";
-import { quoteOf, withQuote } from "./quote.ts";
 import {
   reading,
   readingStyles,
   speaking,
   threadTop,
 } from "./reading.stylex.ts";
-import type { SoulAsking } from "./soul-asks.tsx";
-import { lookOf } from "./soul-line.tsx";
-import type { ThreadSoul } from "./soul-line.tsx";
 import { SoulReady } from "./soul-ready.tsx";
 import { askAbout, useGreeting, useSoulStart } from "./soul-start.ts";
-import { ChatSources } from "./sources.tsx";
-import { Speaker, speakerRoom } from "./speaker.tsx";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
-import { BoundBadge, useSubjectBar } from "./subject-bar.tsx";
-import type { ChatThread as ChatThreadType } from "./thread.tsx";
+import type { SoulAsking } from "./thread/soul-asks.tsx";
+import { lookOf } from "./thread/soul-line.tsx";
+import type { ThreadSoul } from "./thread/soul-line.tsx";
+import { ChatSources } from "./thread/sources.tsx";
+import { Speaker, speakerRoom } from "./thread/speaker.tsx";
+import type { ChatThread as ChatThreadType } from "./thread/thread.tsx";
 import { useMarkRead } from "./unread.ts";
-import { useBoxDraft } from "./use-ask.ts";
-import { useWaitingForYou } from "./waiting-for-you.tsx";
 import { useStephenIn } from "./with-stephen.ts";
 
 // One chat's conversation and the box to ask in under it, as the chat
@@ -108,7 +112,7 @@ const styles = stylex.create({
     minHeight: 0,
   },
   // Over the box, as far in as the thread's rows put their words
-  // (MessageScrollerItem), and clear of its line (soul-line.tsx).
+  // (MessageScrollerItem), and clear of its line (chat/thread/soul-line.tsx).
   greeting: {
     boxSizing: "border-box",
     flexShrink: 0,
@@ -259,7 +263,7 @@ export const chatColumn = stylex.create({
 type ThreadComponent = typeof ChatThreadType;
 
 const loadThread = async (): Promise<{ default: ThreadComponent }> => {
-  const { ChatThread: thread } = await import("./thread.tsx");
+  const { ChatThread: thread } = await import("./thread/thread.tsx");
   return { default: thread };
 };
 

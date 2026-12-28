@@ -3,27 +3,30 @@ import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { callAppFunction, invocationFor } from "../src/app-functions.ts";
+import { isPublished } from "../src/apps/apps.ts";
+import { admitCall } from "../src/apps/functions/call-admission.ts";
 import {
-  loadRelease,
-  readBackRelease,
-  sealRelease,
-} from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
-import { removeApp } from "../src/app-removal.ts";
-import { setArchived } from "../src/app-status.ts";
-import { isPublished } from "../src/apps.ts";
-import { admitCall } from "../src/call-admission.ts";
-import { hostFunctionCall } from "../src/function-host.ts";
-import type { Runner } from "../src/function-host.ts";
+  callAppFunction,
+  invocationFor,
+} from "../src/apps/functions/functions.ts";
+import { hostFunctionCall } from "../src/apps/functions/host.ts";
+import type { Runner } from "../src/apps/functions/host.ts";
+import { hostedRelease } from "../src/apps/functions/release-runner.ts";
+import { removeApp } from "../src/apps/removal.ts";
+import { setArchived } from "../src/apps/status.ts";
 import {
   placeHold,
   releaseHold,
   revokeRelease,
   sealGraceMs,
   sweepReleases,
-} from "../src/release-retention.ts";
-import { hostedRelease } from "../src/release-runner.ts";
+} from "../src/apps/versions/release-retention.ts";
+import {
+  loadRelease,
+  readBackRelease,
+  sealRelease,
+} from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import {
   collectArtifacts,
   collectBatch,
@@ -32,7 +35,7 @@ import {
   sweepArtifacts,
   sweepStrayKeys,
   unnamedSealMs,
-} from "../src/sealed-artifacts.ts";
+} from "../src/apps/versions/sealed-artifacts.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined, lostAnswerDb } from "./apps.ts";
@@ -227,7 +230,7 @@ describe("retention", { timeout: 120_000 }, () => {
     const admin = await person("admin");
     await placeHold(env, admin, { app, version: 1 }, "legal-1", "Litigation");
     const holds = await env.DB.prepare(
-      "SELECT holder_id FROM sdk_release_pins WHERE app_id = ?"
+      "SELECT holder_id FROM release_pins WHERE app_id = ?"
     )
       .bind(app)
       .all();
@@ -256,7 +259,7 @@ describe("retention", { timeout: 120_000 }, () => {
     // the hold keeps one of a removed App's.
     await sweepsAt(new Date());
     const left = await env.DB.prepare(
-      "SELECT version FROM sdk_release_manifests WHERE app_id = ?"
+      "SELECT version FROM release_manifests WHERE app_id = ?"
     )
       .bind(app)
       .all();
@@ -291,7 +294,7 @@ describe("retention", { timeout: 120_000 }, () => {
         manifest: string;
       }>([
         env.DB.prepare(
-          "SELECT alias, kind, contract_id AS contract, manifest_hash AS manifest FROM sdk_resource_bindings WHERE resource_id = ? AND resource_version = 1 ORDER BY kind"
+          "SELECT alias, kind, contract_id AS contract, manifest_hash AS manifest FROM resource_bindings WHERE resource_id = ? AND resource_version = 1 ORDER BY kind"
         ).bind(app),
         env.DB.prepare(
           "SELECT 'default' AS alias, 'store' AS kind, NULL AS contract, manifest_hash AS manifest FROM app_release_stores WHERE app_id = ? AND version = 1"
@@ -325,7 +328,7 @@ describe("retention", { timeout: 120_000 }, () => {
 /** The seal App `app`'s release `version` names. */
 const sealOf = async (app: string, version: number): Promise<string> => {
   const row = await env.DB.prepare(
-    "SELECT seal_id AS seal FROM sdk_release_manifests WHERE app_id = ? AND version = ?"
+    "SELECT seal_id AS seal FROM release_manifests WHERE app_id = ? AND version = ?"
   )
     .bind(app, version)
     .first<{ seal: string }>();
@@ -341,7 +344,7 @@ describe("shared bytes", { timeout: 120_000 }, () => {
     const fixture = await appWith(files("one"));
     const release = await seal(fixture);
     const rows = await env.DB.prepare(
-      "SELECT sha256 FROM sdk_artifact_refs WHERE seal = ?"
+      "SELECT sha256 FROM sealed_artifact_refs WHERE seal = ?"
     )
       .bind(await sealOf(fixture.app, 1))
       .all<{ sha256: string }>();
@@ -372,7 +375,7 @@ describe("shared bytes", { timeout: 120_000 }, () => {
     // the SDK modules a new seal shares with it among them.
     const other = await appWith(files("other"));
     const gone = await seal(other);
-    await env.DB.prepare("DELETE FROM sdk_artifact_refs WHERE seal = ?")
+    await env.DB.prepare("DELETE FROM sealed_artifact_refs WHERE seal = ?")
       .bind(await sealOf(other.app, 1))
       .run();
     const hashes = gone.manifest.artifacts.map(({ sha256 }) => sha256);
@@ -441,7 +444,7 @@ describe("shared bytes", { timeout: 120_000 }, () => {
     };
     await storeArtifacts({ ...env, DB: counted }, id, artifacts);
     const references = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM sdk_artifact_refs WHERE seal = ?"
+      "SELECT COUNT(*) AS n FROM sealed_artifact_refs WHERE seal = ?"
     )
       .bind(id)
       .first<{ n: number }>();
@@ -468,7 +471,7 @@ describe("shared bytes", { timeout: 120_000 }, () => {
         await sealRelease(
           {
             ...env,
-            DB: lostAnswerDb(/^insert into "sdk_release_manifests"/iu),
+            DB: lostAnswerDb(/^insert into "release_manifests"/iu),
           },
           {
             app: fixture.app,
@@ -520,7 +523,7 @@ describe("shared bytes", { timeout: 120_000 }, () => {
       ...args: Parameters<typeof put>
     ): ReturnType<typeof put> => {
       await env.DB.prepare(
-        "DELETE FROM sdk_artifact_refs WHERE sha256 = ? AND seal NOT IN (SELECT seal_id FROM sdk_release_manifests WHERE seal_id IS NOT NULL)"
+        "DELETE FROM sealed_artifact_refs WHERE sha256 = ? AND seal NOT IN (SELECT seal_id FROM release_manifests WHERE seal_id IS NOT NULL)"
       )
         .bind(sha256)
         .run();
@@ -547,7 +550,7 @@ describe("shared bytes", { timeout: 120_000 }, () => {
     const sha256 = await sha256HexOfBytes(bytes);
     await storeArtifacts(env, crypto.randomUUID(), [[sha256, bytes]]);
     await env.DB.prepare(
-      "UPDATE sdk_artifact_refs SET created_at = ? WHERE sha256 = ?"
+      "UPDATE sealed_artifact_refs SET created_at = ? WHERE sha256 = ?"
     )
       .bind(start.getTime(), sha256)
       .run();
@@ -557,7 +560,9 @@ describe("shared bytes", { timeout: 120_000 }, () => {
     await sweepsAt(after(start, unnamedSealMs + 60_000));
     expect({
       early,
-      row: await env.DB.prepare("SELECT 1 FROM sdk_artifacts WHERE sha256 = ?")
+      row: await env.DB.prepare(
+        "SELECT 1 FROM sealed_artifacts WHERE sha256 = ?"
+      )
         .bind(sha256)
         .first(),
       bytes: await env.FILES.head(key),
@@ -569,7 +574,7 @@ describe("shared bytes", { timeout: 120_000 }, () => {
       await sweepArtifacts(env, new Date());
     });
     const deletes = recorded.filter(({ query }) =>
-      query.toLowerCase().startsWith('delete from "sdk_artifact_refs"')
+      query.toLowerCase().startsWith('delete from "sealed_artifact_refs"')
     );
     const plans = await Promise.all(deletes.map(planOf));
     expect({
@@ -577,7 +582,7 @@ describe("shared bytes", { timeout: 120_000 }, () => {
       scans: plans
         .flat()
         .filter(
-          (step) => fullScan.test(step) && step !== "SCAN sdk_artifact_refs"
+          (step) => fullScan.test(step) && step !== "SCAN sealed_artifact_refs"
         ),
     }).toStrictEqual({ deletes: 1, scans: [] });
   });
@@ -596,7 +601,7 @@ describe("shared bytes", { timeout: 120_000 }, () => {
     const keys = await Promise.all(
       artifacts.map(async ([sha256]) => await artifactKey(sha256))
     );
-    await env.DB.prepare("DELETE FROM sdk_artifact_refs WHERE seal = ?")
+    await env.DB.prepare("DELETE FROM sealed_artifact_refs WHERE seal = ?")
       .bind(id)
       .run();
     await sweepsAt(new Date());
@@ -678,7 +683,7 @@ describe("revocation", { timeout: 120_000 }, () => {
     await sweepsAt(after(start, 400 * day));
     await removeNewer();
     const row = await env.DB.prepare(
-      "SELECT manifest_hash AS hash FROM sdk_release_manifests WHERE app_id = ? AND version = 1"
+      "SELECT manifest_hash AS hash FROM release_manifests WHERE app_id = ? AND version = 1"
     )
       .bind(app)
       .first<{ hash: string }>();
@@ -786,7 +791,7 @@ describe("a deleted release", { timeout: 120_000 }, () => {
     // As retention leaves the store once every release of the App went.
     await env.DB.batch(
       [
-        "sdk_resource_bindings WHERE resource_id",
+        "resource_bindings WHERE resource_id",
         "app_release_stores WHERE app_id",
       ].map((rows) => env.DB.prepare(`DELETE FROM ${rows} = ?`).bind(app))
     );

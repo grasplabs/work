@@ -8,11 +8,11 @@ import { and, eq, gt, sql } from "drizzle-orm";
 
 import { providerIds, signInConfig } from "../../auth/config.ts";
 import { erasureBegan, memberMayAct } from "../../auth/membership-sql.ts";
+import { nativeBrainSyncs } from "../../connections/native-tool-classes.gen.ts";
 import { accounts, users } from "../../db/core/schema.ts";
-import { nativeBrainSyncs } from "../../native-tool-classes.gen.ts";
-import { inDomains, plainPrincipalOf } from "../../source-readers.ts";
 import { principalMaxLength } from "../index.ts";
 import type { SourceReaders } from "../index.ts";
+import { inDomains, plainPrincipalOf } from "../source-readers.ts";
 import { spend } from "./budget.ts";
 import type { Budget } from "./budget.ts";
 import type { BrainPage } from "./page.ts";

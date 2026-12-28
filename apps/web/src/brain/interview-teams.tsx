@@ -42,11 +42,14 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
-import { changeFailureText, CoreDroppedError } from "../core-dropped-error.ts";
+import {
+  changeFailureText,
+  CoreDroppedError,
+} from "../core/core-dropped-error.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
 import { formatDay, formatList, formatNumber } from "../format.ts";
 import { RowAlert, SettingsGroup } from "../settings/section.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import {
   everyoneTalked,
   isGrouped,

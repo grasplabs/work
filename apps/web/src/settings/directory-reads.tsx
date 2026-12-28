@@ -15,10 +15,10 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { formatDateTime } from "../format.ts";
-import { loadFromCore } from "../load-from-core.tsx";
 import { SettingsGroup } from "../settings/section.tsx";
-import { useCore } from "../use-core.ts";
 import { adviceOf } from "./directory-read-advice.ts";
 import type { ReadAdvice } from "./directory-read-advice.ts";
 import { DirectoryReconnect } from "./directory-reconnect.tsx";

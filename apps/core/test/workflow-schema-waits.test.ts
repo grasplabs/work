@@ -5,16 +5,16 @@ import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { createApp } from "../src/apps.ts";
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
-import { releaseContracts } from "../src/release-contracts.ts";
+import { createApp } from "../src/apps/apps.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
+import { releaseContracts } from "../src/builtins/release-contracts.ts";
 import {
   ensureReleaseContract,
   publishCatalogContract,
-} from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/workflows/catalog.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import { eventTypeKey } from "../src/workflows/event-envelopes.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { admitRunEvent } from "../src/workflows/run-events.ts";
 import { readAnythingOf } from "../src/workflows/run-evidence.ts";
 import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";

@@ -10,8 +10,8 @@ import {
 import { rememberAs } from "../src/brain/index.ts";
 import { undoAction } from "../src/channels/cards.tsx";
 import { say } from "../src/channels/words.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import {
   askIn,
   codeStep,
@@ -82,7 +82,7 @@ watched();
 /** Signing people in and whole turns take a while on CI. */
 const slow = { timeout: 120_000 };
 
-/** How the second check's instructions begin (agent-remember.ts). */
+/** How the second check's instructions begin (chat/assistant/remember.ts). */
 const checkStart = "You check one thing";
 
 /** The second check answers. */
@@ -331,7 +331,8 @@ describe("the agent remembering in a person's Teams direct message", () => {
           type: "fact",
           statement,
           // Their words as the model reads them: each of those characters
-          // an escape (agent-remember.ts checks the quote against that).
+          // an escape (chat/assistant/remember.ts checks the quote against
+          // that).
           quote: String.raw`Depot ${depot} opens at seven\u{E0101}\u{E0142}\u{200B}`,
         }),
         checked(true),

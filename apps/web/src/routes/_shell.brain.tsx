@@ -16,12 +16,12 @@ import { ForgetProvider } from "../brain/forget.tsx";
 import { NoteActions } from "../brain/note-actions.tsx";
 import { onArticle } from "../brain/note-page.tsx";
 import { readBrain } from "../brain/read-brain.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { useShownPage } from "../current-page.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import type { Crumb } from "../frame/crumb.tsx";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 
 // The Brain, as the prototype lays it out (`routes/brain.tsx`): its
 // navigation on the left; on the right its overview, a space's page, or

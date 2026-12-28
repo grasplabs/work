@@ -1,5 +1,6 @@
-import { canConnect, signsInAgainHere } from "@grasp-os/shared/connect";
-import type { ListedConnection } from "@grasp-os/shared/connect";
+import { signsInAgainHere } from "@grasp-os/shared/connections";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
 import type { Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -33,8 +34,8 @@ import * as stylex from "@stylexjs/stylex";
 import { Fragment, useState } from "react";
 
 import { holderName } from "../activity/pending.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { formatList } from "../format.ts";
-import type { Loaded } from "../load-from-core.tsx";
 import { RowAlert } from "../settings/section.tsx";
 import { canReconnect, ConnectDialog } from "./connect-dialog.tsx";
 import { AudienceChoice } from "./connection-audience.tsx";

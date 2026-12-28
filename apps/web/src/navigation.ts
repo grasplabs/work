@@ -7,7 +7,7 @@ import type {
 } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import { hasNotLoaded } from "./load-from-core.tsx";
+import { hasNotLoaded } from "./core/load-from-core.tsx";
 
 // How the app's router goes from page to page (app-routes.tsx), with
 // TanStack Router's own options.
@@ -101,7 +101,7 @@ export const pageTransitionAs = (type: string) =>
  * Links read ahead for `identity`, once the shell knows who is signed in
  * (routes/_shell.tsx), before any of its links: never for Grasp's staff,
  * every call of whose core writes to the client's audit log as a view
- * (core's staff-audit.ts), and a link only pointed at is no page they
+ * (core's audit/staff-audit.ts), and a link only pointed at is no page they
  * viewed.
  */
 export const readAheadFor = (

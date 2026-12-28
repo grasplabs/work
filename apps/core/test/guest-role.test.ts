@@ -2,7 +2,7 @@ import { recallBudgetMax } from "@grasp-os/brain/contract";
 import { appPicturePath } from "@grasp-os/shared/apps";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
 import { brainOwnExportPath } from "@grasp-os/shared/brain-exports";
-import { chatFilePath } from "@grasp-os/shared/chat";
+import { chatFilePath } from "@grasp-os/shared/chat-files";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { organizationLogoPath } from "@grasp-os/shared/organization";
@@ -38,7 +38,7 @@ import {
 //
 // - A route answering a guest's session: every route that asks who a
 //   request comes from answers them exactly as nobody signed in, but
-//   those open to guests (guest-access.ts, guest-apps.test.ts).
+//   those open to guests (organization/guest-access.ts, guest-apps.test.ts).
 // - Better Auth's own organization routes: refused.
 // - Being counted as someone in the company: a team, the Brain; offered
 //   to share an App with only marked as a guest.
@@ -50,7 +50,7 @@ const idp = mockIdp();
 
 /**
  * Makes `userId` a guest by hand, for someone who has a user already:
- * their address can't be invited (guest-members.ts).
+ * their address can't be invited (organization/guest-members.ts).
  */
 const makeGuest = async (userId: string): Promise<void> => {
   await env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?")
@@ -163,8 +163,8 @@ describe("a guest", { timeout: 60_000 }, () => {
       await routeAnswers(member.session),
     ];
 
-    // Open to guests (guest-access.ts): who they are, answered as a
-    // member's are. An App's links are asked over their connection, and
+    // Open to guests (organization/guest-access.ts): who they are, answered as
+    // a member's are. An App's links are asked over their connection, and
     // its calls, streams and files are its own address's
     // (guest-apps.test.ts).
     const openToGuests = ["rpc"] as const;

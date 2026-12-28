@@ -1,7 +1,7 @@
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import { connectorEventsTakeMax } from "@grasp-os/shared/connect";
-import type { OutboxedConnectorEvent } from "@grasp-os/shared/connect";
+import { connectorEventsTakeMax } from "@grasp-os/shared/connector-events";
+import type { OutboxedConnectorEvent } from "@grasp-os/shared/connector-events";
 import { errorName, log } from "@grasp-os/shared/log";
 import {
   readerProofMaxAgeMs,
@@ -11,9 +11,9 @@ import type { PersonalConnection } from "@grasp-os/shared/sync";
 import { and, isNotNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { auditedBatch, outboxedEventWhere } from "../../audit-outbox.ts";
+import { auditedBatch, outboxedEventWhere } from "../../audit/outbox.ts";
 import { erasureBegan, mayAct } from "../../auth/membership-sql.ts";
-import { connectionAccessOf } from "../../connection-owners.ts";
+import { connectionAccessOf } from "../../connections/owners.ts";
 import {
   brainSyncItems,
   brainSyncPicks,
@@ -92,8 +92,9 @@ import type { Taken } from "./taken.ts";
 //   only while their erasure hasn't begun and they may act, and added only
 //   before it began, each in its own statement; a page that can't be
 //   taken waits. Their erasure deletes their places, their last pages and
-//   what their own store's items were called here (person-erasure.ts),
-//   and their own store is erased whole.
+//   what their own store's items were called here
+//   (organization/erasure/person-erasure.ts), and their own store is erased
+//   whole.
 // - A disconnect: the connection's group in its
 //   person's own store is erased at once and closed to later adds, and no
 //   place of it is taken or added after (`closeSyncOfDisconnect`,

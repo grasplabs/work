@@ -1,8 +1,7 @@
-import { canConnect, canSignInAgain } from "@grasp-os/shared/connect";
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import { canSignInAgain } from "@grasp-os/shared/connections";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import { canConnect } from "@grasp-os/shared/connector-catalog";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import type { ConnectionWorkflow } from "@grasp-os/shared/workflows";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -336,19 +335,27 @@ describe("filters, search and sections", () => {
           products: ["Gmail", "Google Calendar", "Google Drive"],
         },
         entry("outlook", ["Email"], { name: "Outlook", source: "connector" }),
+        entry("gmail_tracker", ["Email"], {
+          name: "Gmail Tracker",
+          source: "connector",
+        }),
       ],
       []
     );
     expect({
       outlook: find(suites, "outlook").map(({ key }) => key),
       calendar: find(suites, "google calendar").map(({ key }) => key),
+      // The suite the product names first, before an app whose name starts so.
+      gmail: find(suites, "Gmail").map(({ key }) => key),
       products: suites.map(({ products }) => products),
     }).toStrictEqual({
       outlook: ["connector:outlook", "native:microsoft"],
       calendar: ["native:google"],
+      gmail: ["native:google", "connector:gmail_tracker"],
       products: [
         ["Outlook", "OneDrive", "SharePoint"],
         ["Gmail", "Google Calendar", "Google Drive"],
+        undefined,
         undefined,
       ],
     });
@@ -443,6 +450,29 @@ describe("beyond and nearestApps", () => {
     expect(
       nearestApps(many, "salesforce", 1).map(({ name }) => name)
     ).toStrictEqual(["Salesforce"]);
+  });
+
+  it("finds a suite by a product it reaches, before an app whose name holds it, and by a part of a product", () => {
+    const offered = integrationsOf(
+      [
+        entry("outlook_sync", [], {
+          source: "connector",
+          name: "Outlook Sync",
+        }),
+        {
+          ...entry("microsoft", [], { name: "Microsoft 365" }),
+          products: ["Outlook", "OneDrive", "SharePoint", "Microsoft Teams"],
+        },
+      ],
+      []
+    );
+    expect({
+      outlook: nearestApps(offered, "outlook").map(({ id }) => id),
+      teams: nearestApps(offered, "Teams").map(({ id }) => id),
+    }).toStrictEqual({
+      outlook: ["microsoft", "outlook_sync"],
+      teams: ["microsoft"],
+    });
   });
 
   it("offers at most the number asked for", () => {

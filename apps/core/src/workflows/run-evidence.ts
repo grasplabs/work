@@ -20,7 +20,7 @@ import { value } from "../db/insert-where.ts";
 import { unended } from "./runs.ts";
 
 // What a workflow run recalled stays pinned to the run (GRA-299, kept on
-// the new Brain by GRA-1731): every version its recalls handed it, and
+// the Brain by GRA-1731): every version its recalls handed it, and
 // every skill version it selected or read (GRA-1830), is kept with the
 // run, by its source and number, only ever added to, with the permission
 // to read the Brain it came through. Before the run lets
@@ -59,9 +59,9 @@ export const runEvidenceMaxRows = 1000;
 
 /**
  * Erasure replaces a person's pins on each run and pending event with
- * one anonymous pin (person-erasure.ts). Without it the run or event
- * would appear to have read nothing. An erased pin refuses the event,
- * the run that took it and runs that started from its kept state.
+ * one anonymous pin (organization/erasure/person-erasure.ts). Without it the
+ * run or event would appear to have read nothing. An erased pin refuses the
+ * event, the run that took it and runs that started from its kept state.
  * No real pin names an empty source. Retention releases this pin with
  * the evidence it replaced.
  */
@@ -315,7 +315,7 @@ export const recordRunVersions = async (
 /**
  * The query of what the runs `ofRuns` picks (a condition on the run's ID
  * column) were handed, as their evidence keeps it: for a caller that
- * reads it in one batch with what names them (workflow-state.ts).
+ * reads it in one batch with what names them (state.ts).
  */
 export const versionEvidenceQuery = (
   db: DrizzleD1Database,
@@ -419,7 +419,7 @@ export const outsideTakenSql = (runs: SQL): SQL =>
  * (brain/source-producers.ts, GRA-1996). So too when it, or a run whose kept
  * state it started from, took in what came from outside the company
  * (`outsideTakenSql`). A run is admitted marked when a run whose kept
- * state it starts from took such in (resource-runs.ts `runAdmitted`), so
+ * state it starts from took such in (resource-run-rows.ts `runAdmitted`), so
  * the mark follows kept state from run to run however long the chain.
  * Its result may then carry a third party's words, which the Brain would
  * hand on to its person's chats as the company's own. One statement

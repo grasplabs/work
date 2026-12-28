@@ -14,8 +14,8 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { useOpensChat } from "../chat/chat-soul.ts";
-import { folded } from "../folded.ts";
-import { useMinute } from "../use-minute.ts";
+import { useMinute } from "../hooks/use-minute.ts";
+import { folded } from "../plain-letters.ts";
 import { ranWhen } from "../workflows/runs-view.ts";
 import { useCopied, useRequestStands, useStands } from "./draft-words.ts";
 import { useJobs } from "./jobs.ts";

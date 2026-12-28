@@ -21,11 +21,11 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ComponentProps, ReactElement } from "react";
 
-import { changeFailureText } from "../core-dropped-error.ts";
-import { ErrorText } from "../error-text.tsx";
-import { failureText } from "../error-words.ts";
-import { useFocusLanding } from "../focus-landing.ts";
-import { useCore } from "../use-core.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
+import { failureText } from "../errors/error-words.ts";
+import { useFocusLanding } from "./focus-landing.ts";
 import { useStartPeople } from "./people-names.ts";
 import { PeopleUnread } from "./person-field.tsx";
 import { RunReadFailed } from "./run-detail.tsx";

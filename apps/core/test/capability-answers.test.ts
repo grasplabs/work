@@ -5,15 +5,15 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { agentApis } from "../src/agent-apis.ts";
-import { definitionAnswer } from "../src/agent-builds.ts";
-import { callableBy } from "../src/agent-capabilities.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { addOwnSkill } from "../src/brain/index.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { setWorkflowAskable } from "../src/workflow-resources.ts";
+import { agentApis } from "../src/chat/assistant/apis.ts";
+import { definitionAnswer } from "../src/chat/assistant/builds.ts";
+import { callableBy } from "../src/chat/assistant/capabilities.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { setWorkflowAskable } from "../src/workflows/resources.ts";
 import {
   askIn,
   chatOf,
@@ -41,8 +41,8 @@ import {
 
 // Every answer a capability gives is what its `returns` declares: pi's
 // code mode holds each tool's structured output to its schema, and core
-// logs one that drifts (agent-capabilities.ts `answered`) rather than fail
-// a call that may have written. So this test calls every capability the
+// logs one that drifts (chat/assistant/capabilities.ts `answered`) rather than
+// fail a call that may have written. So this test calls every capability the
 // chat's code may call, and every one the model calls as a tool, on its
 // success path through the real bridge and tools, and reads the same
 // check's log: a capability added without a call here fails it too. Each

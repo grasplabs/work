@@ -14,7 +14,7 @@ import {
   staffPerson,
 } from "./sign-in.ts";
 
-// The organization's billing settings (src/org-settings.ts).
+// The organization's billing settings (src/organization/settings.ts).
 // These tests start from the ways they can fail: someone but an admin
 // reading them (a billing address, a VAT number), someone but an admin
 // changing them, a value

@@ -1,7 +1,7 @@
 import { googleErrors } from "@grasp-os/connector-google-workspace/errors";
 import { stampHeader } from "@grasp-os/runtime/connector";
 import { addressesOf } from "@grasp-os/runtime/connector/mail-addresses";
-import type { OwnEventType } from "@grasp-os/shared/connect";
+import type { OwnEventType } from "@grasp-os/shared/connector-events";
 import { z } from "zod";
 
 import {

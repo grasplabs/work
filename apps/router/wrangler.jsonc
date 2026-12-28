@@ -27,7 +27,7 @@
   // No platform line per invocation, and query strings stay out of logs and
   // traces: the router sees every client's full URLs, OAuth callbacks'
   // code and state included (threat model R17, RT2), an App frame's
-  // one-time code (core's app-hosts.ts) and the tokens of package
+  // one-time code (core's apps/pages/hosts.ts) and the tokens of package
   // artifacts, which ride in the query so that this redacts them: these
   // traces sit in Grasp's account.
   // Which stage this Worker serves (@grasp-os/shared/names): production
@@ -62,7 +62,7 @@
   // The hostname map the deployer writes: hostname -> { clientId, script,
   // generation } (@grasp-os/shared/router), titled grasp-router-hosts
   // (@grasp-os/shared/names): it is made once per account, by hand,
-  // and `deploy` fills in its id (scripts/wrangler-deploy.ts), so this
+  // and `deploy` fills in its id (scripts/deploy/wrangler-deploy.ts), so this
   // placeholder only reaches local runs and tests. It holds routing only,
   // no client content, so KV's lack of an EU jurisdiction doesn't matter
   // (threat model R18).
@@ -81,9 +81,9 @@
   // rest are the sign-in broker's: Grasp's Google and Entra apps' secrets,
   // which no deployment holds, and the keys it signs ID tokens and seals
   // its flows and codes with (RELAY_SIGNING_KEY, a JSON Web Key Set of
-  // P-256 private keys, made and rotated with scripts/relay-signing-key.ts),
+  // P-256 private keys, made and rotated with scripts/deploy/relay-signing-key.ts),
   // which nothing else holds. The store id is the account's own: `deploy`
-  // fills it in (scripts/wrangler-deploy.ts), so this placeholder only
+  // fills it in (scripts/deploy/wrangler-deploy.ts), so this placeholder only
   // reaches local runs and tests.
   "secrets_store_secrets": [
     {

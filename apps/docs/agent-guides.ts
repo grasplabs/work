@@ -1,10 +1,10 @@
 /**
  * The guides as the chat's agent reads them in its system prompt: core's
- * build embeds them (apps/core/build-agent-docs.ts), in the order the
- * sidebar lists them. Each guide's frontmatter gives its title, what it
- * covers and its place; its Markdown is kept as written, links and
- * examples included: a link such as `/guides/data` is a path the agent's
- * `readDocs` reads.
+ * build embeds them (apps/core/build-steps/build-agent-docs.ts), in the order
+ * the sidebar lists them. Each guide's frontmatter gives its title, what it
+ * covers and its place; its Markdown is kept as written, links and examples
+ * included: a link such as `/guides/data` is a path the agent's `readDocs`
+ * reads.
  */
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";

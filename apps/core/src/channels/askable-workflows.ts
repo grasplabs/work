@@ -9,7 +9,7 @@ import {
   workflowResourceVersions,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { listWorkflowResources } from "../workflow-resources.ts";
+import { listWorkflowResources } from "../workflows/resources.ts";
 
 // The workflows a person may ask Stephen for (workflow-offers.ts), apart
 // from the cards that offer them: those bring the Chat SDK, which core

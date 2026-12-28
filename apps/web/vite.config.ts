@@ -54,7 +54,7 @@ const devScriptPaths = [
 ];
 
 /**
- * Core's policy of the frontend (security-headers.ts), with what the dev
+ * Core's policy of the frontend (http/security-headers.ts), with what the dev
  * server alone needs, so what production refuses is refused here too.
  * Its HMR websocket is to this origin, which `connect-src 'self'`
  * already allows. React Refresh's preamble is an inline script, let
@@ -69,7 +69,7 @@ const preamble = createHash("sha256")
 
 /**
  * The Apps' addresses core gives the frames it opens behind this dev
- * server (`APPS_ORIGIN`, scripts/dev.ts): each its own origin below
+ * server (`APPS_ORIGIN`, scripts/dev/dev.ts): each its own origin below
  * `apps.localhost`, at core's own port.
  */
 const devApps = appsFrameSource("http://*.apps.localhost:8787");
@@ -287,7 +287,7 @@ export default defineConfig(({ command, isSsrBuild }) => {
     build: {
       // Fonts are always files of their own: Vite would inline one under
       // 4 KiB as a `data:` URL, which the page's CSP refuses (font-src is
-      // default-src, 'self'; core's security-headers.ts). The ElevenLabs
+      // default-src, 'self'; core's http/security-headers.ts). The ElevenLabs
       // SDK's audio worklets and the theme script too (interview/live.ts,
       // src/theme.js): they are scripts, and script-src takes none from
       // `data:`.
@@ -308,7 +308,7 @@ export default defineConfig(({ command, isSsrBuild }) => {
         : {},
     },
     test: {
-      setupFiles: ["./src/test-setup.ts"],
+      setupFiles: ["./src/testing/test-setup.ts"],
       // Tests draw whole pages, beside core's on the same CI runner, where
       // some took longer than Vitest's 5 s default. Such a test goes on
       // beside the tests after it, and they fail with it (December 2026).

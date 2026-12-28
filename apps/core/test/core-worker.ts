@@ -4,8 +4,8 @@
 // a test is running the Brain's work (brain-worked.ts `brainWorkedNow`),
 // which then runs those tasks and alarms itself. So no test sees what
 // recall finds change with when a minute happened to start.
-// oxlint-disable max-classes-per-file -- one line per class, each a shell (src/lazy-object.ts)
-import { lazyObject } from "../src/lazy-object.ts";
+// oxlint-disable max-classes-per-file -- one line per class, each a shell (src/platform/lazy-object.ts)
+import { lazyObject } from "../src/platform/lazy-object.ts";
 import { brainStoreShell } from "./held-objects.ts";
 
 // oxlint-disable-next-line oxc/no-barrel-file -- every class core's Worker exports, as wrangler.jsonc names them

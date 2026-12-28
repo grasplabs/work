@@ -21,7 +21,7 @@ import {
   sandboxSubOwnerHeader,
   sandboxVerdictHeader,
   sandboxWaitHeader,
-} from "../../../apps/core/src/sandbox-headers.ts";
+} from "../../../apps/core/src/sandbox/headers.ts";
 import { guardCall } from "./guard.ts";
 import type { Guard } from "./guard.ts";
 import {
@@ -493,7 +493,7 @@ export class SandboxPool {
   /**
    * One session, on a process of its own: core's WebSocket to the sandbox
    * host, for a call whose isolate reaches back into core through the
-   * capabilities core passes in it (apps/core/src/sandboxed.ts). The
+   * capabilities core passes in it (apps/core/src/sandbox/host-client.ts). The
    * supervisor relays its bytes and watches it as any call: its deadline,
    * memory and CPU-time budget. A session the App is blamed for leaves a
    * verdict under its call ID for core to ask.

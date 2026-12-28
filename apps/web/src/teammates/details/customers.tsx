@@ -6,8 +6,8 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { isAddress } from "../../home/home-recipients.ts";
-import { useCore } from "../../use-core.ts";
+import { useCore } from "../../core/use-core.ts";
+import { isAddress } from "../../home/mail/recipients.ts";
 import { Asks } from "../asks.tsx";
 import { look } from "../look-styles.ts";
 import { letGoOf } from "../sending.ts";

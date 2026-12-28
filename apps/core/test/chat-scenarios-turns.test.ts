@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { AgentConversation } from "../src/agent-conversation.ts";
-import { goOnText } from "../src/chat-agent.ts";
+import { goOnText } from "../src/chat/assistant/chat-agent.ts";
+import { AgentConversation } from "../src/chat/assistant/conversation.ts";
 import {
   codeStep,
   model,

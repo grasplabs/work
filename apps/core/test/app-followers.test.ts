@@ -3,12 +3,12 @@ import { evictDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { appFollowUrl, appToldSchema } from "../src/app-followers.ts";
-import type { AppTold } from "../src/app-followers.ts";
-import { appHost } from "../src/durable-objects.ts";
+import { appFollowUrl, appToldSchema } from "../src/apps/followers.ts";
+import type { AppTold } from "../src/apps/followers.ts";
+import { appHost } from "../src/platform/durable-objects.ts";
 
 // The connections that follow an App's live queries, as its host object
-// knows them (app-followers.ts): each a socket as core's Worker opens one,
+// knows them (apps/followers.ts): each a socket as core's Worker opens one,
 // told what to look at again through the host's sleep, and bounded so a
 // person's pages never push out one another's.
 

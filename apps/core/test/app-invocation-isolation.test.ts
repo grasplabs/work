@@ -8,11 +8,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import type { Release } from "../src/app-releases.ts";
+import { callDraftOn } from "../src/apps/drafts/runs.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import { appMembers } from "../src/db/core/schema.ts";
-import { callDraftOn } from "../src/draft-runs.ts";
-import { sandbox } from "../src/sandbox.ts";
+import { sandbox } from "../src/sandbox/isolate-settings.ts";
 import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined, release as released } from "./apps.ts";
@@ -31,8 +31,8 @@ import type { Fixture } from "./sealed-apps.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // Every call of an App's server code runs in the one isolate core keeps
-// for that code and what it runs for (release-runner.ts): the live
-// release, a draft's preview or the App's tests. Whoever makes them, one
+// for that code and what it runs for (apps/functions/release-runner.ts): the
+// live release, a draft's preview or the App's tests. Whoever makes them, one
 // after another and at once, calls of one kind share it, and the code it
 // imported once, through the real Loader: what each call has of its own
 // there, and what nobody's call can carry into another's (GRA-383,
@@ -49,7 +49,7 @@ import { signedInApi } from "./sign-in.ts";
 // in module state or on `globalThis` crosses between calls of one kind,
 // as documented, never to another kind or another App. New server code is a new isolate on its
 // very next call; a draft's change of its pages alone none. On the App's
-// preview of its draft too (draft-runs.ts), across two people who build
+// preview of its draft too (apps/drafts/runs.ts), across two people who build
 // it. A call cut short at its deadline is app-functions.test.ts's ("a
 // call past its deadline").
 
@@ -513,7 +513,7 @@ describe(
         poisoned,
         // Its own App's next caller finds what it wrote to a global and to
         // a class of the SDK it was sealed with (accepted:
-        // release-runner.ts), never to a built-in object.
+        // apps/functions/release-runner.ts), never to a built-in object.
         sameApp: valueOf(await call(first, first.other, "notes.probe")),
         // Another App, the same code: nothing of it.
         anotherApp: valueOf(await call(another, another.owner, "notes.probe")),

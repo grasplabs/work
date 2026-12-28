@@ -76,9 +76,9 @@ import { labelOf } from "../brain/speaker-label.ts";
 import { placeOf } from "../brain/transcript.ts";
 import { WorkKnowledgeTab } from "../brain/work-knowledge.tsx";
 import { AppLogo } from "../connections/app-logo.tsx";
+import { useCore } from "../core/use-core.ts";
 import { formatDay, formatList, formatMonth } from "../format.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
-import { useCore } from "../use-core.ts";
 
 // One note, as the prototype has it (`routes/brain/$noteId.tsx`). Where the
 // prototype links out of the brain, to a workflow on its Workflows page, a

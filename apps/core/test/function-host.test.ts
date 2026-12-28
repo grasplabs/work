@@ -28,22 +28,26 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { functionRoles } from "../src/app-access.ts";
-import { createApp } from "../src/apps.ts";
+import { functionRoles } from "../src/apps/access.ts";
+import { createApp } from "../src/apps/apps.ts";
+import { hostFunctionCall } from "../src/apps/functions/host.ts";
+import type {
+  HostedApp,
+  Invocation,
+  Runner,
+} from "../src/apps/functions/host.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import { appMembers } from "../src/db/core/schema.ts";
-import { hostFunctionCall } from "../src/function-host.ts";
-import type { HostedApp, Invocation, Runner } from "../src/function-host.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { published } from "./apps.ts";
 import { person } from "./sealed-apps.ts";
 import { applied } from "./store-schemas.ts";
 
 // An App's server functions run through core's function host
-// (function-host.ts) against a real business store and the App's real roles:
-// the complete Notes functions of spec 9.4 end to end, then the ways the
+// (apps/functions/host.ts) against a real data store and the App's real
+// roles: the complete Notes functions of spec 9.4 end to end, then the ways the
 // host can be misused, from its threat model. App code runs here as the
 // SDK's runner runs it; "malicious" runners stand for App code that talks
 // to its channel directly, as code in an isolate could.

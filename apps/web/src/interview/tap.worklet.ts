@@ -1,9 +1,9 @@
 // A tap on the microphone (prototype `data/ear.ts`, `TAP`), run by the
 // browser beside the page's own work: it hands the sound on as it comes, a
 // tenth of a second at a time, as numbers from -1 to 1 at the device's own
-// rate. Built as a file of its own (chat/dictation-mic.ts loads it with `?worker&url`)
-// and served from this origin's assets, as the page's policy lets scripts
-// come from nowhere else.
+// rate. Built as a file of its own (chat/composer/dictation-mic.ts loads it
+// with `?worker&url`) and served from this origin's assets, as the page's
+// policy lets scripts come from nowhere else.
 
 // What the browser gives a worklet's scope, which TypeScript's DOM types
 // leave out.

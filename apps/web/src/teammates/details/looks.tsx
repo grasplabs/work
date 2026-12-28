@@ -8,8 +8,8 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect } from "react";
 
+import { Why } from "../../components/why-tooltip.tsx";
 import { SoulHead } from "../../souls/soul-head.tsx";
-import { Why } from "../../why-tooltip.tsx";
 import { LookPicker } from "../look-picker.tsx";
 import { look } from "../look-styles.ts";
 import { Failed } from "../parts.tsx";

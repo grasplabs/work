@@ -1,6 +1,6 @@
-import { releaseNameSchema } from "@grasp-os/shared/connect";
 import { catalogGroups } from "@grasp-os/shared/connect-names";
 import type { CatalogGroup } from "@grasp-os/shared/connect-names";
+import { releaseNameSchema } from "@grasp-os/shared/connections";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
@@ -36,7 +36,6 @@ import { Await, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { connectionErrorMessage } from "../connection-errors.ts";
 import { AddConnector } from "../connections/add-connector.tsx";
 import {
   ConnectedToast,
@@ -78,16 +77,17 @@ import {
   usePageChoices,
   useReadsAllowed,
 } from "../connections/tool-choice-reads.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { connectionErrorMessage } from "../errors/connection-errors.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import { useDrawn } from "../hooks/use-drawn.tsx";
 import { EmptySoul } from "../souls/empty-soul.tsx";
-import { useDrawn } from "../use-drawn.tsx";
 
 // Connectors: what Grasp can reach, as one calm column. Its head holds the
 // title, with the apps people asked for (an icon button that opens them,

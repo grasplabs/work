@@ -41,7 +41,7 @@ import { forgetActiveChats } from "../chat/active-chat.ts";
 import { ChatPanel } from "../chat/chat-panel.tsx";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { Route } from "../routes/_shell.workflows.$workflow.tsx";
-import { wordsOf } from "../test-words.ts";
+import { wordsOf } from "../testing/test-words.ts";
 import { loadExpressionParser } from "./expression-reads.ts";
 
 // A new workflow Build it made, on its own page, while Grasp's agent builds
@@ -60,7 +60,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // is given goes to it, however busy the machine.
 await Promise.all([
   Route.options.component?.preload?.(),
-  import("../chat/thread.tsx"),
+  import("../chat/thread/thread.tsx"),
 ]);
 
 const workflow = "wf-invoices";

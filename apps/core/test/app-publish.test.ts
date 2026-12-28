@@ -6,13 +6,14 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
-import { addMember, removeMember } from "../src/app-members.ts";
-import { loadRelease, sealRelease } from "../src/app-releases.ts";
-import { activateVersion, appKind, findApp } from "../src/apps.ts";
+import { appKind, findApp } from "../src/apps/apps.ts";
+import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
+import { addMember, removeMember } from "../src/apps/members.ts";
+import { activateVersion } from "../src/apps/versions/activation.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
+import { loadRelease, sealRelease } from "../src/apps/versions/releases.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { publish, restoreVersion } from "../src/publish.ts";
-import { revokeRelease } from "../src/release-retention.ts";
+import { publish, restoreVersion } from "../src/versions/publish.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import {
@@ -26,8 +27,8 @@ import { allEvents } from "./audit-events.ts";
 import { makeLive } from "./live-version.ts";
 import { appWith, artifactKey, failure, person } from "./sealed-apps.ts";
 
-// Publishing (app-publish.ts), from its threat model: no path makes code
-// current that didn't pass. Each way it could fail, broken on purpose: a
+// Publishing (apps/versions/publish.ts), from its threat model: no path makes
+// code current that didn't pass. Each way it could fail, broken on purpose: a
 // base that changed, a build or a test that fails, two publishes at once,
 // a crash midway, bytes changed in storage, and someone without the right.
 
@@ -352,7 +353,7 @@ export const hello = query({
     const { owner, app } = await builtNotLive();
     // Deleted past core's sweep: the version's own columns untouched.
     await env.DB.prepare(
-      "DELETE FROM sdk_release_manifests WHERE app_id = ? AND version = 2"
+      "DELETE FROM release_manifests WHERE app_id = ? AND version = 2"
     )
       .bind(app)
       .run();
@@ -423,7 +424,7 @@ export const hello = query({
     // The copy sealed and made live just before the revocation writes.
     const racing = racingDb(async () => {
       await makeLive(env, owner, app, copy);
-    }, /update "sdk_release_manifests"/iu);
+    }, /update "release_manifests"/iu);
 
     await revokeRelease(
       { ...env, DB: racing },

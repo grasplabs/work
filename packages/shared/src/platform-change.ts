@@ -7,7 +7,7 @@ import { identifierSchema } from "./ids.ts";
  * it deploys: who made the change, what it was (a release, a setting),
  * the release the version runs and when it was made. Core records it in
  * the deployment's audit log as `platform.updated`, once per version
- * (core's src/platform-updates.ts). Identifiers only, as every audit
+ * (core's src/builtins/platform-updates.ts). Identifiers only, as every audit
  * detail is.
  */
 export const platformChangeSchema = z.object({
@@ -32,6 +32,6 @@ export type PlatformChange = z.infer<typeof platformChangeSchema>;
  * lowercase hex HMAC-SHA256 of the request body, with a key `hkdfHmacKey`
  * derives for each request's own purpose, from the client's admin call
  * secret for the admin and from core's auth secret for the deployer
- * (core's src/console-signed.ts).
+ * (core's src/http/console-signed.ts).
  */
 export const platformUpdateSignatureHeader = "x-grasp-console-signature";

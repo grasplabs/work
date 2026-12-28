@@ -31,8 +31,8 @@ import {
   eraseChat,
 } from "../src/brain/origins.ts";
 import { personErasureAreas } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { retryErasures } from "../src/person-erasure.ts";
+import { retryErasures } from "../src/organization/erasure/person-erasure.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { signerFor } from "./admin-signing.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { copyOfStore, killStore, restoreStore } from "./brain-store-copy.ts";
@@ -462,7 +462,7 @@ describe("whether a person was erased, as core's own record says", () => {
     await retryErasures(env);
     const after = Date.now();
     const complete = await answerTo(lookup);
-    // Core's other Brain area (the legacy purge, their skill shares)
+    // Core's other Brain area (their skill shares, who answered a gap)
     // pending again: never erased while any Brain area of theirs is.
     await drizzle(env.DB)
       .update(personErasureAreas)

@@ -27,14 +27,14 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
-import type { Session } from "../core.ts";
-import { ErrorText } from "../error-text.tsx";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatDateTime, formatNumber } from "../format.ts";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 
 // What organization admins report of each finished run of a linked
-// workflow (core's opportunity-workflows.ts): useful or not and, when they
+// workflow (core's opportunities/workflows.ts): useful or not and, when they
 // timed it, the hands-on minutes by hand and with the workflow. Each run
 // opens on its own page, never here: the list holds status and dates only.
 

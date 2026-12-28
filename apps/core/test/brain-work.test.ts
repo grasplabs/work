@@ -36,9 +36,9 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { modelUsage } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { spendMonth } from "../src/model-spend.ts";
-import { providerHealthOf } from "../src/model-usage.ts";
+import { spendMonth } from "../src/models/spend.ts";
+import { providerHealthOf } from "../src/models/usage.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { aiProvidersControlUrl } from "./ai-providers-fake.ts";
 import type { PlannedReply } from "./ai-providers-fake.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";
@@ -55,7 +55,7 @@ import { streamText } from "./provider-streams.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
-// The new Brain's work queue (GRA-1724), driven as core's clock drives it
+// The Brain's work queue (GRA-1724), driven as core's clock drives it
 // (`workBrain`, a tick at the clock's time), its model calls through core's
 // gateway to a faked provider. The work is of kinds only this file
 // defines, whose handler the tests control: what it does for an item is

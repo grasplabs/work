@@ -35,9 +35,9 @@ import { e2eModel } from "./stack.ts";
 // the list's pushes, the agent's questions and files are core's tests
 // (apps/core/test/chats.test.ts, chat-queued, chat-titles,
 // chat-list-watch, agent-questions, chat-files), and how the page draws
-// and sends them is the web's (apps/web/src/chat/*.test.tsx). How a held
+// and sends them is the web's (apps/web/src/chat/**/*.test.tsx). How a held
 // step is decided is core's held-steps.test.ts and the web's
-// approvals.test.tsx.
+// chat/approvals/approvals.test.tsx.
 
 const quoted = (text: string): string => `'${text.replaceAll("'", "''")}'`;
 

@@ -8,7 +8,7 @@ import {
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
 import type { Api } from "@grasp-os/runtime/connector";
-import { brainPagePartSchema } from "@grasp-os/shared/connect";
+import { brainPagePartSchema } from "@grasp-os/shared/brain-sync";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";

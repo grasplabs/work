@@ -5,17 +5,17 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { functionRoles } from "../src/app-access.ts";
-import { addIntegration } from "../src/app-integrations.ts";
-import { eraseRemovedAppData, removeApp } from "../src/app-removal.ts";
-import { updateApp } from "../src/app-settings.ts";
-import { appFor } from "../src/apps.ts";
+import { functionRoles } from "../src/apps/access.ts";
+import { appFor } from "../src/apps/apps.ts";
+import { eraseDraft, eraseOwedDrafts } from "../src/apps/drafts/erasures.ts";
+import { addIntegration } from "../src/apps/integrations.ts";
+import { eraseRemovedAppData, removeApp } from "../src/apps/removal.ts";
+import { updateApp } from "../src/apps/settings.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { deleteStore } from "../src/data-stores.ts";
-import { eraseDraft, eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { appPreview } from "../src/durable-objects.ts";
-import { requestPermission } from "../src/permissions.ts";
-import { watchEnds } from "../src/socket-watchers.ts";
+import { deleteStore } from "../src/data-stores/data-stores.ts";
+import { requestPermission } from "../src/permissions/permissions.ts";
+import { appPreview } from "../src/platform/durable-objects.ts";
+import { watchEnds } from "../src/rpc/socket-watchers.ts";
 import { published, settlingStop } from "./apps.ts";
 import { steppedDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
@@ -23,7 +23,7 @@ import { objectIn } from "./loaded-object.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 
-// Removing an App (app-removal.ts), from its threat model: someone without
+// Removing an App (apps/removal.ts), from its threat model: someone without
 // the right removes it; its work outlives it; it is reached afterwards;
 // its grants outlive it, or its versions' pictures; it takes with it what
 // it doesn't own (its store, its records); a race with a restore; and its
@@ -87,7 +87,7 @@ const ownedStore = async (app: string): Promise<string> => {
   const store = crypto.randomUUID();
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO business_stores (id, owner_id, created_at) VALUES (?, 'someone', ?)"
+      "INSERT INTO data_stores (id, owner_id, created_at) VALUES (?, 'someone', ?)"
     ).bind(store, Date.now()),
     env.DB.prepare(
       "INSERT INTO app_default_stores (app_id, store_id, created_at) VALUES (?, ?, ?)"
@@ -250,7 +250,7 @@ const interleaved = (
         return (query: string) => wrap(target.prepare(query), query);
       }
       if (key === "batch") {
-        // A check's reads come in a batch too (app-access.ts `appRoleReads`).
+        // A check's reads come in a batch too (apps/access.ts `appRoleReads`).
         return async (statements: D1PreparedStatement[]) =>
           await after(
             statements
@@ -334,7 +334,7 @@ describe("removing an App", slow, () => {
         app
       ),
       store: await rowCount(
-        "SELECT count(*) AS n FROM business_stores WHERE id = ? AND deleted_at IS NULL",
+        "SELECT count(*) AS n FROM data_stores WHERE id = ? AND deleted_at IS NULL",
         store
       ),
       keyed: await rowCount(
@@ -588,7 +588,7 @@ describe("removing an App", slow, () => {
     await admin.api.apps.remove(app);
     const db = steppedDb([
       [
-        /^update "business_stores" set "closing_at"/iu,
+        /^update "data_stores" set "closing_at"/iu,
         async (run) => {
           await env.DB.prepare(
             "UPDATE members SET role = 'user' WHERE user_id = ?"
@@ -608,7 +608,7 @@ describe("removing an App", slow, () => {
     );
     await expect(
       rowCount(
-        "SELECT count(*) AS n FROM business_stores WHERE deleted_at IS NULL AND closing_at IS NULL AND id = ?",
+        "SELECT count(*) AS n FROM data_stores WHERE deleted_at IS NULL AND closing_at IS NULL AND id = ?",
         store
       )
     ).resolves.toBe(1);

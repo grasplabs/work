@@ -10,21 +10,21 @@ import {
   embedInProcess,
   putTestModel,
 } from "../../../packages/embed/test/test-models.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   embedInBulk,
   holdsModelFiles,
   questionEmbedderOf,
   questionVectorOf,
   warmQuestionEmbedder,
-} from "../src/embedder.ts";
+} from "../src/models/embedder.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { objectIn } from "./loaded-object.ts";
 
-// Core's embedder (src/embedder.ts): the Embedder class bound as EMBEDDER,
-// reading the model's files from MODEL_FILES, and what the probe asks of
-// that bucket. The model itself is the embed package's to test
+// Core's embedder (src/models/embedder.ts): the Embedder class bound as
+// EMBEDDER, reading the model's files from MODEL_FILES, and what the probe asks
+// of that bucket. The model itself is the embed package's to test
 // (packages/embed); the files' way in is the admin's deploy's and the
-// on-prem profile's (scripts/workerd-model-files.test.ts). Core's tests
+// on-prem profile's (scripts/workerd/workerd-model-files.test.ts). Core's tests
 // ship the embed package's test model, its files in MODEL_FILES as each
 // file starts (start-each-file.ts), as a deploy puts the real one's.
 
@@ -89,7 +89,7 @@ const putModel = async ({
 describe("core's embedder", () => {
   it("answers a question by the model core ships, from MODEL_FILES, after the clock's warm-up, which throws nothing", async () => {
     const question = "Wat staat er op de factuur?";
-    // The clock warms it once each time it starts (clock.ts).
+    // The clock warms it once each time it starts (clock/clock.ts).
     await expect(warmQuestionEmbedder(env)).resolves.toBeUndefined();
 
     const {

@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
 import { addSource, eraseSource } from "../src/brain/index.ts";
 import {
   cancelAction,
@@ -14,7 +13,11 @@ import {
 } from "../src/channels/cards.tsx";
 import type { LineName } from "../src/channels/words.ts";
 import { say } from "../src/channels/words.ts";
-import { channelConversation, inJurisdiction } from "../src/durable-objects.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import {
+  channelConversation,
+  inJurisdiction,
+} from "../src/platform/durable-objects.ts";
 import {
   codeStep,
   conversationIn,
@@ -984,7 +987,8 @@ describe("a press that mustn't run anything", setUpTime, () => {
       "its server speaks no version Grasp does, which only Grasp's support can help with",
       async (connectionId) => {
         // Its list is read again as the press checks the write's class
-        // again (core's decided-calls.ts), and refused.
+        // again (core's connections/held-actions/decided-calls.ts), and
+        // refused.
         await connectDb()
           .prepare(
             "UPDATE connections SET tool_list_fresh_until = 0 WHERE id = ?"

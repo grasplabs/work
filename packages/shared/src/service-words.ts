@@ -2,9 +2,9 @@ import { lazy } from "./lazy.ts";
 
 // What a connection's service said in reporting that its tool failed
 // (`connect.action_failed`'s `details.output`): one cut, for the chat's
-// agent (core's agent-connections.ts), a confirmation core answers the
-// page (pending-actions.ts) and the page that shows it
-// (apps/web error-words.ts). Enough for its reason, never a flood, and
+// agent (core's chat/assistant/connections.ts), a confirmation core answers the
+// page (connections/held-actions/pending-actions.ts) and the page that shows it
+// (apps/web errors/error-words.ts). Enough for its reason, never a flood, and
 // never more work than the cut keeps.
 
 /** Most characters of it that reach the model and the person. */

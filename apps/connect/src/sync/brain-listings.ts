@@ -1,4 +1,7 @@
-import type { BrainSources, BrainSourcesHeld } from "@grasp-os/shared/connect";
+import type {
+  BrainSources,
+  BrainSourcesHeld,
+} from "@grasp-os/shared/brain-sync";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { syncErrors } from "@grasp-os/shared/sync";
 import type { SyncPlaces } from "@grasp-os/shared/sync";

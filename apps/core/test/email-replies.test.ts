@@ -6,19 +6,19 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
 import {
   emailReplyContract,
   emailReplyType,
   releaseContracts,
-} from "../src/release-contracts.ts";
-import { ensureReleaseContract } from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+} from "../src/builtins/release-contracts.ts";
 import { trustedAuthservId } from "../src/workflows/authentication-results.ts";
+import { ensureReleaseContract } from "../src/workflows/catalog.ts";
 import { frozenBindingsOf } from "../src/workflows/resource-authority.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { inboxesAdmitted, inboxOf } from "../src/workflows/run-inboxes.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { allEvents } from "./audit-events.ts";
 import { arcSet, deliver } from "./email-triggers.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";

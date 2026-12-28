@@ -8,7 +8,7 @@ import type {
   InstructionFile,
   InstructionFileVersion,
 } from "../../src/brain/index.ts";
-import * as instructionFiles from "../../src/instruction-files.ts";
+import * as instructionFiles from "../../src/skills/instruction-files.ts";
 import { markedText } from "./asked.ts";
 import {
   stranger,
@@ -21,7 +21,7 @@ import {
 } from "./probe.ts";
 import type { Probing, Answer, Probe } from "./probe.ts";
 
-// Probes of core's instruction-files.ts.
+// Probes of core's skills/instruction-files.ts.
 
 /** A person's instruction file no one wrote. */
 export const unwrittenFile = (): InstructionFile => ({
@@ -86,7 +86,7 @@ const conversations = [
   ["a shared channel", { conversation: "channel" }],
 ] as const;
 
-/** Each export of core's instruction-files.ts. */
+/** Each export of core's skills/instruction-files.ts. */
 type InstructionMember = keyof typeof instructionFiles;
 
 /** A load of the files `authority` gets in `context`, to call. */
@@ -134,7 +134,7 @@ const fileToEditAs = async (
     async () => await instructionFiles.instructionFileToEdit(env, by, file)
   );
 
-/** One probe per export of core's instruction-files.ts. */
+/** One probe per export of core's skills/instruction-files.ts. */
 export const instructionProbes = {
   // Every comparison holds what a context gives (or its refusal) when it
   // names a hidden file's real id to what it gives when it names one no

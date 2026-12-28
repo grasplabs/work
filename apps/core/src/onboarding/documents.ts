@@ -24,8 +24,8 @@ import {
 } from "../brain/uploads.ts";
 import { localExtractor } from "../files/extract.ts";
 import { signatures } from "../files/upload-checks.ts";
-import { modelSettings, defaultModelOf, models } from "../models.ts";
-import { promptJsonOf } from "../prompt-text.ts";
+import { modelSettings, defaultModelOf, models } from "../models/models.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import { onboardingStore } from "./store-stub.ts";
 import { tidy } from "./tidy.ts";
 import { tookOf } from "./took.ts";
@@ -109,7 +109,7 @@ The document is the company's. It comes as JSON between <document> tags: its nam
 - Write nothing about a single person: no names, no personal details, nothing from a personnel file.`;
 };
 
-/** The model a document is read with: the deployment's careful one. */
+/** The model a document is read with: the deployment's default. */
 const readingModel = async (env: Env): Promise<string> =>
   defaultModelOf(await modelSettings(env));
 

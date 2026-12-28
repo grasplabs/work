@@ -1,5 +1,7 @@
-import { chatAskLimits, chatMakeLimits } from "@grasp-os/shared/chat";
-import type { ChatMessage, ChatPlan, ChatUpdate } from "@grasp-os/shared/chat";
+import type { ChatMessage, ChatUpdate } from "@grasp-os/shared/chat";
+import { chatAskLimits } from "@grasp-os/shared/chat-asks";
+import { chatMakeLimits } from "@grasp-os/shared/chat-plans";
+import type { ChatPlan } from "@grasp-os/shared/chat-plans";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";

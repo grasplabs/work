@@ -12,8 +12,8 @@ import {
   workflowStartReceipts,
 } from "../db/core/schema.ts";
 import { resourceDecisionPending } from "../decisions/decisions.ts";
-import { listWorkflowResources } from "../workflow-resources.ts";
-import type { RunRow } from "./resource-runs.ts";
+import type { RunRow } from "./resource-run-rows.ts";
+import { listWorkflowResources } from "./resources.ts";
 
 // The one view of runs the Workflows page, its Runs tab, its activity and
 // Today read: the runs of independent
@@ -98,7 +98,7 @@ export const scopeOf = (
 
 /**
  * Every run of `workflows`, whoever it acts for: the company's own counts
- * (core's admin-summary.ts), never a person's view.
+ * (core's staff/summary.ts), never a person's view.
  */
 export const everyRun = (workflows: readonly string[]): RunScope => ({
   workflows,

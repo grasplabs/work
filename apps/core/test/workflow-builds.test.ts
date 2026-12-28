@@ -6,12 +6,12 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { sweepReleases } from "../src/apps/versions/release-retention.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { sweepReleases } from "../src/release-retention.ts";
-import { sandboxCpuHeader } from "../src/sandbox-headers.ts";
-import { loadRunVersion, loadWorkflowBuild } from "../src/workflow-builds.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { versionContract, workflowSource } from "../src/workflow-versions.ts";
+import { sandboxCpuHeader } from "../src/sandbox/headers.ts";
+import { loadRunVersion, loadWorkflowBuild } from "../src/workflows/builds.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { versionContract, workflowSource } from "../src/workflows/versions.ts";
 import { lostAnswerDb, racingDb } from "./apps.ts";
 import { recordedQueries } from "./query-plans.ts";
 import { artifactKey, person } from "./sealed-apps.ts";
@@ -19,7 +19,7 @@ import { outcome, refusal, unique } from "./sign-in.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Compiling JSON workflows into SDK TypeScript and sealed JavaScript
-// (workflow-builds.ts, @grasp-os/workflow-schema's generate.ts), from the
+// (workflows/builds.ts, @grasp-os/workflow-schema's generate.ts), from the
 // threat model: definition text never becomes code, the code imports the
 // SDK alone, the same program always has the same identity, a build is
 // what its version names or nothing, and what the generator doesn't lower
@@ -150,12 +150,12 @@ const referencesOf = async (
   since: number
 ): Promise<{ reserved: string[]; stray: number | undefined }> => {
   const named = await env.DB.prepare(
-    "SELECT DISTINCT refs.sha256 AS sha256 FROM sdk_artifact_refs AS refs JOIN workflow_resource_versions AS versions ON versions.seal_id = refs.seal WHERE versions.workflow_resource_id = ? ORDER BY refs.sha256"
+    "SELECT DISTINCT refs.sha256 AS sha256 FROM sealed_artifact_refs AS refs JOIN workflow_resource_versions AS versions ON versions.seal_id = refs.seal WHERE versions.workflow_resource_id = ? ORDER BY refs.sha256"
   )
     .bind(id)
     .all<{ sha256: string }>();
   const stray = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM sdk_artifact_refs AS refs WHERE refs.created_at >= ? AND NOT EXISTS (SELECT 1 FROM workflow_resource_versions AS versions WHERE versions.seal_id = refs.seal)"
+    "SELECT COUNT(*) AS n FROM sealed_artifact_refs AS refs WHERE refs.created_at >= ? AND NOT EXISTS (SELECT 1 FROM workflow_resource_versions AS versions WHERE versions.seal_id = refs.seal)"
   )
     .bind(since)
     .first<{ n: number }>();

@@ -49,12 +49,12 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { soulChatLink } from "../chat/chat-soul.ts";
-import { readWithin } from "../core-connection.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
-import type { Session } from "../core.ts";
-import { useCore } from "../use-core.ts";
-import { useMinute } from "../use-minute.ts";
-import { Why } from "../why-tooltip.tsx";
+import { Why } from "../components/why-tooltip.tsx";
+import { readWithin } from "../core/core-connection.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import type { Session } from "../core/core.ts";
+import { useCore } from "../core/use-core.ts";
+import { useMinute } from "../hooks/use-minute.ts";
 import { ownTimeZone } from "../workflows/schedule.ts";
 import { Asks } from "./asks.tsx";
 import { Folded } from "./collapsible-text.tsx";
@@ -63,7 +63,7 @@ import { dayText, nextDayText, whenText } from "./routine-when.ts";
 import { tellDesks, useReadAgain } from "./sync.ts";
 import { useChange } from "./use-change.ts";
 
-// What the person asks this teammate at set times (core's routines.ts):
+// What the person asks this teammate at set times (core's chat/routines.ts):
 // theirs alone, for whoever may chat with it, behind its name in that chat.
 // Each asks in a new chat, which Home tells of.
 

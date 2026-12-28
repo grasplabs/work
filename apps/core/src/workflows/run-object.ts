@@ -8,14 +8,15 @@ import { WorkflowRun } from "@grasp-os/workerflow/run";
 import type { RunNotification } from "@grasp-os/workerflow/run";
 import { z } from "zod";
 
-import { objectEnv, withOwnObject } from "../durable-objects.ts";
-import { watcherHandlers } from "../socket-watchers.ts";
+import { objectEnv, withOwnObject } from "../platform/durable-objects.ts";
+import { watcherHandlers } from "../rpc/socket-watchers.ts";
 import { projectCandidateRun } from "./candidate-runs.ts";
 import { runPinned } from "./dispatcher.ts";
 import { pinOf } from "./engine.ts";
 import type { RunPin } from "./engine.ts";
 import { sharesReleased } from "./quotas.ts";
-import { projectResourceRun, settleResourceControls } from "./resource-runs.ts";
+import { settleResourceControls } from "./resource-run-controls.ts";
+import { projectResourceRun } from "./resource-runs.ts";
 import { acceptRunFollower, tellRunFollowers } from "./run-followers.ts";
 import type { StepError } from "./sealed-isolate.ts";
 import type { RunModelSends } from "./sealed-run.ts";
@@ -266,8 +267,8 @@ export class WorkflowRuns extends WorkflowRun<Env> {
           return null;
         }
         // Its own work reaches the object in process, never through a
-        // stub of itself (durable-objects.ts `withOwnObject`): any call a
-        // run's code makes to its own object, a later one included, runs
+        // stub of itself (platform/durable-objects.ts `withOwnObject`): any
+        // call a run's code makes to its own object, a later one included, runs
         // in process rather than failing as a call to itself would.
         return await runPinned(
           withOwnObject(this.env, this.ctx, this),
@@ -344,7 +345,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
   }
 
   /**
-   * Marks an independent workflow's run stopped (resource-runs.ts,
+   * Marks an independent workflow's run stopped (resource-run-stops.ts,
    * `stopResourceRun`) (`#markCancelled`): from then on no attempt of it
    * holds, and should its request not terminate
    * it, the object does on its next alarm, seconds on. Decided and marked
@@ -580,7 +581,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
   /**
    * A page of the person the request names follows the run
    * (run-followers.ts): core's Worker's socket, once core checked they may
-   * read it (workflow-resources-rpc.ts).
+   * read it (resources-rpc.ts).
    */
   override fetch(request: Request): Response {
     return acceptRunFollower(this.ctx, request);
@@ -637,7 +638,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
       : projectCandidateRun(this.env, latest.instanceId, engine, failureCode));
     // A page's pause or resume of it settles from where the engine has
     // the run now, and which controls it took, read together here from
-    // its journal (resource-runs.ts).
+    // its journal (resource-run-controls.ts).
     if (type === "resource") {
       await settleResourceControls(
         this.env,

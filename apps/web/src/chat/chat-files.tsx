@@ -6,7 +6,7 @@ import {
   fileReference,
   withoutFileReferences,
   isChatPictureType,
-} from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-files";
 import { keptUploadName } from "@grasp-os/shared/uploads";
 import {
   Attachment,

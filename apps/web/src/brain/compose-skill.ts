@@ -1,6 +1,6 @@
-import type { CoreConnection } from "../core-connection.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
-import type { Session } from "../core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import type { Session } from "../core/core.ts";
 import { serializeSkillDoc } from "./skill-card/parse-skill-doc.ts";
 import type { Composer, Read } from "./skill-doc-dialog.tsx";
 

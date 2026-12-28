@@ -1,9 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 
 import { slotOf } from "../chat/chat-subject.ts";
-import { Composer } from "../chat/composer.tsx";
+import { Composer } from "../chat/composer/composer.tsx";
+import { useAsk, useBoxDraft } from "../chat/composer/use-ask.ts";
 import { useFindingChat, useGlobalChat } from "../chat/global-chat.tsx";
-import { useAsk, useBoxDraft } from "../chat/use-ask.ts";
 import { ItemStart } from "../frame/item-shell.tsx";
 
 // An App with no page yet, in its own shell (frame/item-shell.tsx): "What

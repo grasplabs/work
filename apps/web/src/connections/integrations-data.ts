@@ -1,12 +1,12 @@
-import type { AppRequest } from "@grasp-os/shared/connect";
+import type { AppRequest } from "@grasp-os/shared/connections";
 import { canBuild, isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import type { CoreConnection } from "../core-connection.ts";
-import type { Session } from "../core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import type { Session } from "../core/core.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { listedOrNone } from "../directory.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import type { HeldPermissions } from "./connection-list.tsx";
 import { nothingKnown } from "./recommended.ts";
 import type { Known } from "./recommended.ts";

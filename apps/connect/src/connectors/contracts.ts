@@ -1,21 +1,21 @@
 import { generatedContracts } from "@grasp-os/runtime/connector";
 import type { ContractAction } from "@grasp-os/runtime/connector";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { attachmentsProperty } from "@grasp-os/shared/connector-attachments";
 import {
   actionShapeRequestSchema,
-  connectErrors,
   connectionToolsRequestSchema,
   connectorContractRequestSchema,
   connectorContractsRequestSchema,
   nativeOperationRequestSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-contracts";
 import type {
   ActionShape,
   ConnectionTool,
   ConnectorContract,
   ConnectorContractAction,
   NativeOperation,
-} from "@grasp-os/shared/connect";
-import { attachmentsProperty } from "@grasp-os/shared/connector-attachments";
+} from "@grasp-os/shared/connector-contracts";
 import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -54,9 +54,9 @@ import { manifestFor } from "./connector-lookup.ts";
 // can't do.
 //
 // An App's draft has no connection, and runs on sample data (core's
-// sample-resources.ts), checked against the contract the live App's answers
-// are: asked with no connection, only a native contract is answered, as the
-// release's manifests describe it. It tells nothing of the client's.
+// apps/drafts/sample-resources.ts), checked against the contract the live App's
+// answers are: asked with no connection, only a native contract is answered, as
+// the release's manifests describe it. It tells nothing of the client's.
 
 /** The contract `contract` as `actions`, its connector's own, describe it. */
 const describedContract = (
@@ -219,10 +219,10 @@ const outlineKeys: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * What a search shows of an input schema (core's tool-search.ts): its
- * types and limits `levels` schemas deep, without descriptions or
- * anything else, so a connector of thousands of tools hands each search a
- * small answer.
+ * What a search shows of an input schema (core's
+ * chat/assistant/tool-search.ts): its types and limits `levels` schemas deep,
+ * without descriptions or anything else, so a connector of thousands of tools
+ * hands each search a small answer.
  */
 const outlineOf = (schema: unknown, levels: number): unknown => {
   if (!isRecord(schema)) {

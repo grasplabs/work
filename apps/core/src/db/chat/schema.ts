@@ -4,7 +4,10 @@
  * object, so no table names it. Migrates itself on first wake-up after a
  * release.
  */
-import type { ChatFileType, ChatPictureType } from "@grasp-os/shared/chat";
+import type {
+  ChatFileType,
+  ChatPictureType,
+} from "@grasp-os/shared/chat-files";
 import type {
   ChatQuestionCredential,
   ModelEffort,
@@ -25,8 +28,8 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
-import { codeRunStatuses } from "../../code-run-statuses.ts";
-import type { OutsideTextNote } from "../../outside-text.ts";
+import type { OutsideTextNote } from "../../chat/assistant/outside-text.ts";
+import { codeRunStatuses } from "../../platform/code-run-statuses.ts";
 
 export { auditOutbox } from "../object-outbox.ts";
 
@@ -40,9 +43,9 @@ export interface PlanQuestion {
 
 /**
  * What the chat keeps of its answers besides pi's entries, which are its
- * transcript (chat-transcript.ts): how long a response thought, as core
+ * transcript (chat/transcript.ts): how long a response thought, as core
  * timed it from its stream, and how the person reacted to it, which the
- * model is told with their next question (chat-reactions.ts). By the
+ * model is told with their next question (chat/reactions.ts). By the
  * answer's message ID (`messageIdOf`).
  */
 export const answers = sqliteTable("answers", {
@@ -56,11 +59,11 @@ export const answers = sqliteTable("answers", {
 /**
  * Files the person attached to the chat's questions (`chats.attachFile`),
  * as records: the bytes are in the deployment's `FILES` bucket under the
- * chat's own prefix (chat-file-store.ts), a picture whole, any other file
+ * chat's own prefix (chat/file-store.ts), a picture whole, any other file
  * as the text core read from it, never its original. `pending` until its
  * bytes are stored and checked against `sha256`; only a `ready` one is
  * shown, read or carried; `removed` while its bytes go, then dropped.
- * `messageId` is the question that carried it (chat-transcript.ts
+ * `messageId` is the question that carried it (chat/transcript.ts
  * `messageIdOf`), null while it waits for one.
  */
 export const files = sqliteTable(
@@ -84,7 +87,7 @@ export const files = sqliteTable(
 
 /**
  * Writes to an App that the chat's agent asked for after the chat used
- * something only its person may read (held-app-calls.ts), held for that
+ * something only its person may read (chat/held/app-calls.ts), held for that
  * person: the call exactly as the agent's code sent it, by its SHA-256,
  * which the person confirms. The request is emptied once it is decided,
  * or once it waited past its day (`lapsed`), when it is neither listed
@@ -171,9 +174,9 @@ export const codeRuns = sqliteTable(
       OutsideTextNote[]
     >(),
     /**
-     * That the run held a write for its person (chat-code-runs.ts
-     * `keepHeld`), for good: none of its calls after it runs, whatever
-     * became of the write.
+     * That the run held a write for its person
+     * (chat/assistant/chat-code-runs.ts `keepHeld`), for good: none of its
+     * calls after it runs, whatever became of the write.
      */
     heldWrite: integer("held_write", { mode: "boolean" })
       .notNull()
@@ -196,7 +199,7 @@ export const toolEvents = sqliteTable("tool_events", {
 });
 
 /**
- * What the chat worked on (chat-work.ts): each App or workflow its agent
+ * What the chat worked on (chat/work.ts): each App or workflow its agent
  * set out to write, or its Build it made, once, as it last did: in turn
  * `turn_id` (null for Build it), in the code step or plan `call_id` the
  * chat's thread shows it in, at `at`. `id` is the order it last did so
@@ -218,10 +221,11 @@ export const work = sqliteTable(
 );
 
 /**
- * That the chat waits on one write held for its person (pending-write.ts):
- * one row at most, by its fixed key (`slot`), so the chat never waits on
- * two. The held action as connect holds it (`id`), and the turn, code
- * step and run that held it. What became of it is connect's alone.
+ * That the chat waits on one write held for its person
+ * (chat/held/pending-write.ts): one row at most, by its fixed key (`slot`), so
+ * the chat never waits on two. The held action as connect holds it (`id`), and
+ * the turn, code step and run that held it. What became of it is connect's
+ * alone.
  */
 export const pendingWrite = sqliteTable(
   "pending_write",
@@ -236,7 +240,7 @@ export const pendingWrite = sqliteTable(
 );
 
 /**
- * What the chat is about, and its mode (chat-binding.ts): one row, written
+ * What the chat is about, and its mode (chat/binding.ts): one row, written
  * with the chat's first question, or as Build it makes what the chat was
  * started to make, and its subject never changed after: an App, a
  * workflow, or the teammate the chat is with, of whom it keeps the ID

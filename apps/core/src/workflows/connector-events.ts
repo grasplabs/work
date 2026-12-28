@@ -1,11 +1,11 @@
 import {
   connectorEventDayMs,
   eventListenersMax,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-events";
 import type {
   EventListener,
   OutboxedConnectorEvent,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-events";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -17,13 +17,13 @@ import type {
   DeliveredConnectorEvent,
 } from "@grasp-os/shared/workflows";
 
-import { queriesPerInvocationMax } from "../db/d1.ts";
 import {
   connectionsTo,
   hiddenAmong,
   hiddenEntries,
-} from "../hidden-connectors.ts";
-import { classesOn } from "../tool-classes.ts";
+} from "../connections/hidden-connectors.ts";
+import { classesOn } from "../connections/tool-classes.ts";
+import { queriesPerInvocationMax } from "../db/d1.ts";
 import { countedWork } from "./clock-batch.ts";
 import {
   connectorTakers,

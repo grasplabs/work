@@ -8,7 +8,7 @@ import { Link } from "@tanstack/react-router";
 
 import { Running } from "../teammates/pause-toggle.tsx";
 import { cardStyles } from "./home-card-styles.ts";
-import { layout } from "./home-mail-styles.ts";
+import { layout } from "./tray-styles.ts";
 
 /** A teammate that changed hands: what waits with its new owner, or for an admin that it needs one. */
 export const HomeHandoverBody = ({

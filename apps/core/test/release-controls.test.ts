@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { loadRelease } from "../src/app-releases.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -11,9 +11,9 @@ import { appWith, failure, seal } from "./sealed-apps.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
 // An admin's controls over an App's sealed releases over the session's
-// `/rpc` (`apps.releases`), from release-controls.ts's threat model:
-// revoking a release stops it running, and a legal hold keeps it, so only
-// the organization's admins see or change either, never its builders;
+// `/rpc` (`apps.releases`), from apps/versions/release-controls.ts's threat
+// model: revoking a release stops it running, and a legal hold keeps it, so
+// only the organization's admins see or change either, never its builders;
 // and an admin demoted since signing in changes nothing.
 
 const idp = mockIdp();
@@ -204,9 +204,9 @@ describe("an App's releases over /rpc", () => {
     // versions than one statement of D1's 100 bound parameters takes.
     await env.DB.prepare(
       `WITH RECURSIVE later(version) AS (SELECT 3 UNION ALL SELECT version + 1 FROM later WHERE version < 100)
-       INSERT INTO sdk_release_manifests (app_id, version, manifest_hash, manifest, sealed_at, seal_id, package_graphs)
+       INSERT INTO release_manifests (app_id, version, manifest_hash, manifest, sealed_at, seal_id, package_graphs)
        SELECT app_id, later.version, manifest_hash, manifest, sealed_at, seal_id, package_graphs
-       FROM sdk_release_manifests, later WHERE app_id = ? AND sdk_release_manifests.version = 1`
+       FROM release_manifests, later WHERE app_id = ? AND release_manifests.version = 1`
     )
       .bind(app)
       .run();

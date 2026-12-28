@@ -7,8 +7,8 @@ import { Text } from "@grasp-os/ui/components/text";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 
-import { codeText } from "../error-words.ts";
-import { Why } from "../why-tooltip.tsx";
+import { Why } from "../components/why-tooltip.tsx";
+import { codeText } from "../errors/error-words.ts";
 import { useMailboxes } from "./mailboxes.ts";
 import type { Without } from "./mailboxes.ts";
 import type { Message } from "./message.ts";

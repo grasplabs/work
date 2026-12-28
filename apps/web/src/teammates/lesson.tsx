@@ -13,7 +13,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { surface } from "../home/home-mail-styles.ts";
+import { surface } from "../home/tray-styles.ts";
 import { look } from "./look-styles.ts";
 import { Failed } from "./parts.tsx";
 import { useChange } from "./use-change.ts";

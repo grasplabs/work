@@ -12,19 +12,19 @@ import type {
   Workspace,
 } from "@grasp-os/shared/brain";
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
-import type { CatalogSource } from "@grasp-os/shared/connect";
+import type { CatalogSource } from "@grasp-os/shared/connector-catalog";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { hoursPerWeek } from "@grasp-os/shared/thinking";
 
-import { organizationName } from "../company-name.ts";
-import { mayHoldCapturesOf } from "../connection-capture-key.ts";
-import { personOf } from "../connection-person.ts";
-import { catalogEntries } from "../offered-connections.ts";
+import { mayHoldCapturesOf } from "../connections/captures/key.ts";
+import { catalogEntries } from "../connections/offered.ts";
+import { personOf } from "../connections/person.ts";
 import { kickoffSaid } from "../onboarding/kickoff-company.ts";
 import type { CompanyKickoff } from "../onboarding/kickoff-company.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
-import { listWorkflowResources } from "../workflow-resources.ts";
+import { organizationName } from "../organization/company-name.ts";
+import { listWorkflowResources } from "../workflows/resources.ts";
 import {
   countedConversations,
   namedSources,
@@ -177,7 +177,7 @@ const connectionsOf = async (
     activeListed.map(({ source, provider }) => entryKey(source, provider))
   );
   // What capture keeps by and disconnecting erases by
-  // (connection-capture-key.ts `mayHoldCapturesOf`): the person's own
+  // (connections/captures/key.ts `mayHoldCapturesOf`): the person's own
   // connection of a kind capture keeps reads from. The same rule, so the
   // page never says nothing is kept from a connection that may hold some.
   const keeping = new Set(
@@ -574,7 +574,7 @@ export const brainTeams = async (env: Env): Promise<Team[]> => {
 /**
  * The brain's teams, what they said and its workflows, as `person` may
  * read them, as `readBrain` reads them: what a step of a chat's thinking
- * may name (agent-thinking.ts). What a team said is a claim of how it
+ * may name (chat/assistant/thinking.ts). What a team said is a claim of how it
  * works, from what its people shared as how it works (GRA-1987), or none.
  */
 export const readThinkingBrain = async (

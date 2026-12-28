@@ -1,11 +1,11 @@
 import { appLinkSchema } from "@grasp-os/shared/apps";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
+import { loadFromCore } from "../core/load-from-core.tsx";
 import { PageLoading, NotFound } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 
 // Any address no page has, for someone signed in: an App's own link
-// (core's app-own-links.ts) when it is one they may open, its page then;
+// (core's apps/own-links.ts) when it is one they may open, its page then;
 // otherwise not found, in the frame, with the sidebar beside it to go on
 // from. Tried only here, so a link never stands for a page.
 export const Route = createFileRoute("/_shell/$")({

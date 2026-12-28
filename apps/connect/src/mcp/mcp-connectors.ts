@@ -8,31 +8,37 @@ import {
   topNames,
 } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
+import { connectErrors } from "@grasp-os/shared/connect";
+import {
+  connectionCallbackPath,
+  connectionOwnersSchema,
+} from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import type { ConnectorExists } from "@grasp-os/shared/connections-api";
+import type {
+  ActionShape,
+  ConnectorContract,
+  ConnectorContractAction,
+} from "@grasp-os/shared/connector-contracts";
+import { connectorToolsRequestSchema } from "@grasp-os/shared/connector-tools";
+import type {
+  ConnectorTools,
+  ToolListState,
+} from "@grasp-os/shared/connector-tools";
 import {
   addBuiltConnectorSchema,
   checkServerSchema,
-  connectErrors,
-  connectionCallbackPath,
-  connectionErrors,
-  connectionOwnersSchema,
-  connectorToolsRequestSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import type {
-  ActionShape,
   AddBuiltConnector,
-  ConnectorContract,
-  ConnectorContractAction,
-  ConnectorExists,
-  ConnectorTools,
   ServerCheck,
-  ToolClass,
-  ToolListState,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
+import type { ToolClass } from "@grasp-os/shared/tool-classes";
 import { waitUntil } from "cloudflare:workers";
 import {
   and,
@@ -370,9 +376,9 @@ const checkReach = async (
 
 /**
  * Adds a connector made from its server's URL, for an admin: core generated its source from what the admin entered and built
- * it (core's connections.ts `addConnector`). Connect reads its manifest by
- * loading its code, and keeps it only as the platform generated it: the
- * source must be exactly `mcpConnectorSource` of the manifest's own fields,
+ * it (core's connections/connections.ts `addConnector`). Connect reads its
+ * manifest by loading its code, and keeps it only as the platform generated it:
+ * the source must be exactly `mcpConnectorSource` of the manifest's own fields,
  * so no source a person or an agent wrote is kept or run (GRA-2325);
  * what they write is proposed instead (connectors/client-connectors.ts). Its
  * code is taken as core built it, not built again here: it is run only to read

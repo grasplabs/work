@@ -1,4 +1,4 @@
-import type { CatalogEntry } from "@grasp-os/shared/connect";
+import type { CatalogEntry } from "@grasp-os/shared/connector-catalog";
 // @vitest-environment happy-dom
 import { isRecord } from "@grasp-os/shared/json";
 import type {
@@ -24,7 +24,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { CoreDroppedError } from "../core-dropped-error.ts";
+import { CoreDroppedError } from "../core/core-dropped-error.ts";
 import type { Unsaved } from "../drafts/unsaved-note.tsx";
 import { PagePanel, PageWithPanel } from "../frame/page-panel.tsx";
 import { messages as dutch } from "../locales/nl/messages.po";

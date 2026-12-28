@@ -1,4 +1,5 @@
-import type { AppRequest, AppRequestInput } from "@grasp-os/shared/connect";
+import { isAppNamed } from "@grasp-os/shared/app-names";
+import type { AppRequest, AppRequestInput } from "@grasp-os/shared/connections";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -43,11 +44,11 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
 import { formatDate } from "../format.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import { beyond, nearestApps, stateOf } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 import { ProviderMark } from "./provider-mark.tsx";
@@ -363,8 +364,8 @@ const RequestFlow = ({
   const hasMatches = own.length + others.length > 0;
   // Over every app offered, not only those shown: one already here is
   // never asked for.
-  const exact = [...connected, ...offered].some(
-    (each) => asName(each.name) === asName(sought)
+  const exact = [...connected, ...offered].some((each) =>
+    isAppNamed(each, sought)
   );
   const before = askedBefore(asked, sought);
   const asker = before?.requestedBy.name ?? t`A former member`;

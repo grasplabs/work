@@ -17,7 +17,7 @@ import type { FunctionChannel } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
 import {
   releaseFormatVersion,
-  releaseManifestSchema,
+  appVersionManifestSchema,
 } from "@grasp-os/shared/app-releases";
 import { whenAborted } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -46,50 +46,51 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { invocationFor } from "../src/app-functions.ts";
-import type { Release } from "../src/app-releases.ts";
-import { cancelArchivedRuns, setArchived } from "../src/app-status.ts";
-import { appFor } from "../src/apps.ts";
-import { personOf } from "../src/connection-person.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { hostFunctionCall } from "../src/function-host.ts";
-import type { HostedApp, Runner } from "../src/function-host.ts";
-import { appRead } from "../src/history-access.ts";
-import {
-  defaultMaxAttempts,
-  UnconfirmedDeliveryError,
-} from "../src/outbox-delivery.ts";
-import type { DrainOptions, OutboxConsumer } from "../src/outbox-delivery.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
+import { appFor } from "../src/apps/apps.ts";
+import { invocationFor } from "../src/apps/functions/functions.ts";
+import { hostFunctionCall } from "../src/apps/functions/host.ts";
+import type { HostedApp, Runner } from "../src/apps/functions/host.ts";
+import { cancelArchivedRuns, setArchived } from "../src/apps/status.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
+import { appRead } from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { personOf } from "../src/connections/person.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { StoreHost } from "../src/store-host.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import {
+  defaultMaxAttempts,
+  UnconfirmedDeliveryError,
+} from "../src/platform/outbox-delivery.ts";
+import type {
+  DrainOptions,
+  OutboxConsumer,
+} from "../src/platform/outbox-delivery.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
+import { runEngine } from "../src/workflows/engine.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
+import { repairResourceStarts } from "../src/workflows/resource-run-starts.ts";
+import { stopRetryMs } from "../src/workflows/resource-run-stops.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   appWorkflowStarts,
   dispatchStartIntent,
-} from "../src/workflow-start-intents.ts";
-import type { CallingAgent } from "../src/workflow-start-intents.ts";
+} from "../src/workflows/start-intents.ts";
+import type { CallingAgent } from "../src/workflows/start-intents.ts";
 import {
   admitWorkflowStart,
   coreStartKey,
   decideWorkflowStart,
   startWorkflow,
-} from "../src/workflow-starts.ts";
-import { runEngine } from "../src/workflows/engine.ts";
-import {
-  repairResourceStarts,
-  resourceRunFor,
-  stopRetryMs,
-} from "../src/workflows/resource-runs.ts";
+} from "../src/workflows/starts.ts";
 import { admittedCallOf } from "./admitted-call.ts";
 import { chatObjectOf, openTestRun } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
@@ -113,11 +114,11 @@ import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Starting independent workflows from an App's server functions
-// (function-host.ts, workflow-start-intents.ts): an action's
+// (apps/functions/host.ts, workflows/start-intents.ts): an action's
 // `ctx.workflows.<alias>.start` and a mutation's, staged with its commit,
 // from
 // their threat model. App code runs as the SDK's runner runs it, against
-// a real business store, its real outbox and the real start path; a
+// a real data store, its real outbox and the real start path; a
 // "rogue" runner stands for App code talking to its channel directly.
 
 const schema = defineSchema({
@@ -381,7 +382,7 @@ const zeros = "0".repeat(64);
 
 /** The release manifest of version 1 of `app`, sealed. */
 const sealedManifest = async (app: string) => {
-  const parsed = releaseManifestSchema.parse({
+  const parsed = appVersionManifestSchema.parse({
     formatVersion: releaseFormatVersion,
     resourceId: app,
     resourceVersion: 1,
@@ -401,7 +402,7 @@ const sealedManifest = async (app: string) => {
   const text = canonicalText(parsed);
   const hash = await sha256Hex(text);
   await env.DB.prepare(
-    "INSERT INTO sdk_release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at) VALUES (?, 1, ?, ?, ?, NULL)"
+    "INSERT INTO release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at) VALUES (?, 1, ?, ?, ?, NULL)"
   )
     .bind(app, hash, text, Date.now())
     .run();
@@ -639,7 +640,7 @@ const drainWith = async (
   options: DrainOptions = {}
 ): Promise<void> => {
   await runInDurableObject(objectOf(store), async (_instance, state) => {
-    await new StoreHost(state, env).drainOutbox(
+    await new StoreHost(state, env).outbox.drain(
       { "workflow.start": consumer },
       { now: new Date(at), ...options }
     );
@@ -1178,7 +1179,8 @@ describe("an action starting a workflow", () => {
     const fx = await fixture();
     const outsider = await person("user");
     // A guest (GRA-2235): an App's user from outside the company, whose
-    // identity only the routes open to guests make (guest-access.ts).
+    // identity only the routes open to guests make
+    // (organization/guest-access.ts).
     await env.DB.batch([
       env.DB.prepare(
         "UPDATE members SET role = 'guest' WHERE user_id = ?"
@@ -1711,7 +1713,7 @@ describe("what a start rechecks, and records", () => {
     // The App's release revoked after a commit: its start runs no more.
     const before = await call(fx, fx.bob, "requests.submit", { who: "Bob" });
     await env.DB.prepare(
-      "UPDATE sdk_release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 1"
+      "UPDATE release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 1"
     )
       .bind(Date.now(), fx.app)
       .run();

@@ -40,7 +40,7 @@ import { withinTime } from "@grasp-os/shared/deadline";
 import { z } from "zod";
 
 import type { Member } from "../auth/identity.ts";
-import { quotedPromptText } from "../prompt-text.ts";
+import { quotedPromptText } from "../models/prompt-text.ts";
 import { landed } from "./audited.ts";
 import { personReaderOf, readerMemberOf } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
@@ -50,7 +50,7 @@ import type { BrainEnv } from "./stores.ts";
 import { checked, whileNotRestoring } from "./validation.ts";
 
 // Memories, for a person core verified (GRA-1743): what a person's own
-// chat saves of what they said (agent-remember.ts, through
+// chat saves of what they said (chat/assistant/remember.ts, through
 // brain/memory-actions.ts), and their undo. Everything written here is the
 // person's own word (writer and speaker both them), readable by them
 // alone, and kept in their own store (`person:<id>`), never in the shared
@@ -284,7 +284,7 @@ export const rememberAs = async (
  * about `entity`, in their own store, in their own word (written by them,
  * never drawn from a source), current or history (a replay of a save
  * still finds what its first try ended), in the order asked: what a save
- * of theirs that replaces them is checked against (agent-remember.ts).
+ * of theirs that replaces them is checked against (chat/assistant/remember.ts).
  * Null when any isn't one: alike for none, one in another store, one
  * drawn from a source and one an erasure hides. Every page of the
  * entity's memories read at one moment, until each is found. Refused once
@@ -437,8 +437,8 @@ export const profileAs = async (
  * save replaced is current again, whatever happened since (the Brain's
  * `RetireRequest.undo`). Only a save's own Undo calls it: the
  * notice's in Grasp and on a chat app, and the retirement of a save whose
- * notice nobody saw (unseen-memories.ts). `done` again for one they
- * retired before, so a retry never reads as not found. `nothing` alike
+ * notice nobody saw (chat/assistant/unseen-memories.ts). `done` again for one
+ * they retired before, so a retry never reads as not found. `nothing` alike
  * when there is no such memory (an erased one included), when it isn't
  * theirs, and when it has expired. Refused once they are no longer a
  * member.

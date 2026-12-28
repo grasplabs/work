@@ -1,4 +1,4 @@
-import type { AppRequest } from "@grasp-os/shared/connect";
+import type { AppRequest } from "@grasp-os/shared/connections";
 import { describe, expect, it } from "vite-plus/test";
 
 import { mockIdp } from "./idp.ts";

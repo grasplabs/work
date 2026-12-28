@@ -17,9 +17,9 @@ import { announce } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { TopError } from "../frame/top-error.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { refreshWhileBusy, useRefresh } from "./step-parts.ts";
 
 const styles = stylex.create({

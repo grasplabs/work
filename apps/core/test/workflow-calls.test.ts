@@ -2,25 +2,25 @@ import { maxAttemptTimeoutMs } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
-import { pendingBindingsOf } from "../src/binding-requests.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { personOf } from "../src/connection-person.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
+import { pendingBindingsOf } from "../src/bindings/requests.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
+import { resolveUnknownOutcome } from "../src/connections/held-actions/unknown-outcomes.ts";
+import { personOf } from "../src/connections/person.ts";
 import {
   listPermissions,
   grantPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { resolveUnknownOutcome } from "../src/unknown-outcomes.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
+} from "../src/permissions/permissions.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
-} from "../src/workflow-members.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
-import { workflowDefinition } from "../src/workflow-versions.ts";
+} from "../src/workflows/members.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
+import { workflowDefinition } from "../src/workflows/versions.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { aroundEngine, sleeping, woken } from "./runs.ts";

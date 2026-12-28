@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
-import { inJurisdiction } from "../../src/durable-objects.ts";
+import { inJurisdiction } from "../../src/platform/durable-objects.ts";
 import type { Answer } from "./probe.ts";
 import { answer, unchecked } from "./probe.ts";
 import { personalStore } from "./store-access.ts";

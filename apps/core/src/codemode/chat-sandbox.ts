@@ -7,15 +7,15 @@ import type {
   RemoteCodemodeSandboxOptions,
 } from "@earendil-works/pi-codemode/portable";
 
-import type { CodeRunStatus } from "../code-run-statuses.ts";
+import type { CodeRunStatus } from "../platform/code-run-statuses.ts";
 import { scriptCall } from "./sandbox-host.ts";
 
 /**
  * How a script that failed ended, by how its sandbox says it did: a
  * sandbox's failure is `cpu_exceeded` where the runtime ended it for its
  * CPU time (`statusOf`). None where its sandbox was aborted: a stopped
- * turn's call pi ends as aborted (code-runs.ts `statusOf`), and otherwise
- * pi stopped the script itself, having ended its call another way.
+ * turn's call pi ends as aborted (chat/assistant/code-runs.ts `statusOf`), and
+ * otherwise pi stopped the script itself, having ended its call another way.
  */
 const failures: Record<CodemodeErrorKind, CodeRunStatus | undefined> = {
   script: "threw",

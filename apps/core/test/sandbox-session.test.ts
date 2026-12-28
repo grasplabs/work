@@ -4,15 +4,15 @@ import { heldPool } from "@grasp-os/shared/rpc-accounting";
 import { RpcSession, RpcTarget, WebSocketTransport } from "capnweb";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { sandboxCpuHeader } from "../src/sandbox-headers.ts";
+import { sandboxCpuHeader } from "../src/sandbox/headers.ts";
+import { SandboxUnavailableError } from "../src/sandbox/host-client.ts";
 import {
   capability,
   runInSession,
   sandboxVerdictOf,
   sessionForwarder,
-} from "../src/sandbox-session.ts";
-import type { NestedRun, SessionArgument } from "../src/sandbox-session.ts";
-import { SandboxUnavailableError } from "../src/sandboxed.ts";
+} from "../src/sandbox/session.ts";
+import type { NestedRun, SessionArgument } from "../src/sandbox/session.ts";
 
 // What reaches a capability through a sandbox session (on-prem) arrives
 // over Cap'n Web from the sandbox host, where App code runs: the forwarder

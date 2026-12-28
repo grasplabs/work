@@ -10,18 +10,22 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
-import { reviewDraft, reviewFiles } from "../src/app-review.ts";
-import { appStartFiles } from "../src/app-start-files.ts";
-import { appFor, findApp } from "../src/apps.ts";
+import { appFor, findApp } from "../src/apps/apps.ts";
+import { reviewDraft, reviewFiles } from "../src/apps/drafts/review.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { appStartFiles } from "../src/apps/functions/start-files.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import type { Acting, Member } from "../src/auth/identity.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { StoreHost } from "../src/store-host.ts";
-import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { resultOf, runOf } from "../src/workflows/resource-runs.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
+import { storeOutboxConsumers } from "../src/data-stores/outbox-consumers.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { runOf } from "../src/workflows/resource-run-rows.ts";
+import { resultOf } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepRunFiles } from "../src/workflows/run-files.ts";
 import { copyIntoRun, handFiles } from "../src/workflows/start-files.ts";
 import type { StartFile } from "../src/workflows/start-files.ts";
@@ -358,7 +362,7 @@ const dispatched = async (
   return await runInDurableObject(
     env.DATA_STORES.getByName(storeId),
     async (_instance, state) => {
-      await new StoreHost(state, env).drainOutbox(
+      await new StoreHost(state, env).outbox.drain(
         storeOutboxConsumers(runEnv),
         { now }
       );

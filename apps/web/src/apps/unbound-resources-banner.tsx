@@ -4,7 +4,7 @@ import type {
   DeclaredResource,
   PendingBindings,
 } from "@grasp-os/shared/binding-approvals";
-import type { ListedConnection } from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   Alert,
@@ -19,11 +19,11 @@ import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import { timeoutMs, withTimeout } from "../core.ts";
-import type { Session } from "../core.ts";
+import { timeoutMs, withTimeout } from "../core/core.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { decidesRequests } from "../decisions/decides-requests.ts";
 import { formatList } from "../format.ts";
-import { decidesRequests } from "../inbox/waiting.ts";
-import { useCoreAction } from "../use-core-action.ts";
 import { buildsApp } from "./app-role.ts";
 import {
   catalogOrNone,

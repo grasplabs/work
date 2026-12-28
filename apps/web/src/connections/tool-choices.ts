@@ -1,9 +1,9 @@
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { CatalogTool } from "@grasp-os/shared/connector-catalog";
 import type {
-  CatalogTool,
   ConnectionToolChoice,
   ConnectorToolView,
-  ListedConnection,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-tools";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 

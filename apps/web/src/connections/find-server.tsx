@@ -1,5 +1,6 @@
-import { websiteHostOf } from "@grasp-os/shared/connect";
-import type { ConnectorExists, ServerSearch } from "@grasp-os/shared/connect";
+import type { ConnectorExists } from "@grasp-os/shared/connections-api";
+import { websiteHostOf } from "@grasp-os/shared/connectors";
+import type { ServerSearch } from "@grasp-os/shared/connectors";
 import {
   Alert,
   AlertDescription,
@@ -35,8 +36,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { useCoreAction } from "../core/use-core-action.ts";
 import { EmptySoul } from "../souls/empty-soul.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { AddConnector } from "./add-connector.tsx";
 import { AlreadyAdded, existingOf, NotReviewed } from "./connector-form.tsx";
 import { integrationKey } from "./integrations.ts";

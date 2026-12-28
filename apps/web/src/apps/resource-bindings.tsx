@@ -10,7 +10,7 @@ import type {
 import type {
   ConnectionScope,
   ListedConnection,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,
@@ -61,14 +61,14 @@ import { Link as RouterLink, useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import type { ReactElement } from "react";
 
-import { PendingBindingList } from "../binding-approvals.tsx";
-import type { PendingBinding } from "../binding-approvals.tsx";
-import { changeThenRefresh } from "../change-then-refresh.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
-import type { Session } from "../core.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { PendingBindingList } from "../decisions/binding-approvals.tsx";
+import type { PendingBinding } from "../decisions/binding-approvals.tsx";
 import { formatList } from "../format.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import {
   connectorDisplay,
   eligibleConnections,
@@ -84,14 +84,14 @@ import { useResourceAccess } from "./resource-access.ts";
 import type { ShownResource } from "./resource-access.ts";
 
 // What an App's actions reach through its declared resources (core's
-// resource-bindings.ts): the models, integrations and the Brain
+// bindings/resource-bindings.ts): the models, integrations and the Brain
 // its current version declares, whether an approval serves each now and,
 // when it doesn't, why. An admin approves what serves each one that
-// waits, as the inbox and a workflow's page do (binding-approvals.tsx),
-// grants and binds an unbound connector or Brain in one click, and
-// revokes an approval. Non-admin builders can request access in one click
-// with the exact tools declared. Core decides who may and checks every
-// approval again.
+// waits, as the inbox and a workflow's page do
+// (decisions/binding-approvals.tsx), grants and binds an unbound connector or
+// Brain in one click, and revokes an approval. Non-admin builders can request
+// access in one click with the exact tools declared. Core decides who may and
+// checks every approval again.
 
 /** An App's resources, what of them waits, and the teams to name them by. */
 export interface ResourcesPage {

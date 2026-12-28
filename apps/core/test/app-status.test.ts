@@ -1,13 +1,11 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { addMember } from "../src/app-members.ts";
-import { setArchived } from "../src/app-status.ts";
-import { deleteStore } from "../src/data-stores.ts";
-import {
-  repairResourceStarts,
-  stopRunsStartedBy,
-} from "../src/workflows/resource-runs.ts";
+import { addMember } from "../src/apps/members.ts";
+import { setArchived } from "../src/apps/status.ts";
+import { deleteStore } from "../src/data-stores/data-stores.ts";
+import { repairResourceStarts } from "../src/workflows/resource-run-starts.ts";
+import { stopRunsStartedBy } from "../src/workflows/resource-run-stops.ts";
 import { publishApp, withFiles, writeApp } from "./app-definitions.ts";
 import { commitApp, publishDefined, racingDb, settlingStop } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -31,7 +29,7 @@ import { person as acting } from "./sealed-apps.ts";
 import { firstVersion, outcome, signedInApi } from "./sign-in.ts";
 
 // An App is open to the people it is shared with once a version of it
-// is live, and to nobody once archived (app-status.ts). These tests
+// is live, and to nobody once archived (apps/status.ts). These tests
 // start from the ways that can fail: someone who only uses an App reaching
 // one that isn't live yet or an archived one by any way in, or learning
 // one exists; a trigger or a run outliving the archive; an archive or a

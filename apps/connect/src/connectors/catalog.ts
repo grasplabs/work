@@ -1,16 +1,16 @@
 import { endpointHost, hostTemplateOf } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
+import { connectErrors } from "@grasp-os/shared/connect";
 import {
   catalogLogoUrl,
   catalogRequestSchema,
   catalogToolsRequestSchema,
-  connectErrors,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-catalog";
 import type {
   Catalog,
   CatalogEntry,
   CatalogTool,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connector-catalog";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 

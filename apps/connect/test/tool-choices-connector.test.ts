@@ -1,7 +1,5 @@
-import type {
-  ConnectionPerson,
-  ConnectorTools,
-} from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import type { ConnectorTools } from "@grasp-os/shared/connector-tools";
 import { isRecord } from "@grasp-os/shared/json";
 import {
   createExecutionContext,

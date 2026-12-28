@@ -42,10 +42,10 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { ErrorText } from "../error-text.tsx";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatList } from "../format.ts";
 import { BackPill } from "../frame/back-pill.tsx";
-import { useCore } from "../use-core.ts";
 import { given } from "./brain.ts";
 import { useProducerLabel } from "./producer-label.ts";
 import { shelfStyles } from "./shelf-parts.tsx";
@@ -81,7 +81,7 @@ const styles = stylex.create({
   plain: { whiteSpace: "pre-wrap" },
 });
 
-/** The library's kind for what added a source to the new Brain. */
+/** The library's kind for what added a source to the Brain. */
 const producerKind: Record<BrainSourceProducer, SourceKind> = {
   upload: "file",
   chat: "message",

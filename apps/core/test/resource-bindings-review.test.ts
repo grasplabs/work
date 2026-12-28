@@ -1,10 +1,13 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
-import { pendingBindings, pendingBindingsOf } from "../src/binding-requests.ts";
-import { revokePermission } from "../src/permissions.ts";
-import { reviewAppBindings } from "../src/resource-bindings.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
+import {
+  pendingBindings,
+  pendingBindingsOf,
+} from "../src/bindings/requests.ts";
+import { reviewAppBindings } from "../src/bindings/resource-bindings.ts";
+import { revokePermission } from "../src/permissions/permissions.ts";
 import {
   answer,
   bindDesk,
@@ -388,18 +391,18 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
     const damaged = await deskApp();
     const healthy = await deskApp();
     await env.DB.prepare(
-      "UPDATE sdk_release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 1"
+      "UPDATE release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 1"
     )
       .bind(Date.now(), revoked.sealed.app)
       .run();
     // Built on a package graph no approval keeps in force any more.
     await env.DB.prepare(
-      "UPDATE sdk_release_manifests SET package_graphs = ? WHERE app_id = ? AND version = 1"
+      "UPDATE release_manifests SET package_graphs = ? WHERE app_id = ? AND version = 1"
     )
       .bind(JSON.stringify(["f".repeat(64)]), malicious.sealed.app)
       .run();
     await env.DB.prepare(
-      "UPDATE sdk_release_manifests SET manifest = '{}' WHERE app_id = ? AND version = 1"
+      "UPDATE release_manifests SET manifest = '{}' WHERE app_id = ? AND version = 1"
     )
       .bind(damaged.sealed.app)
       .run();

@@ -5,12 +5,12 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { builtins, fingerprintOf, thisRelease } from "../src/builtins-start.ts";
 import {
   approvalContract,
   modelStepContract,
   runFilesContract,
-} from "../src/release-contracts.ts";
+} from "../src/builtins/release-contracts.ts";
+import { builtins, fingerprintOf, thisRelease } from "../src/builtins/start.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { consentCode } from "./connect-providers.ts";
 import { confirmedAnswer } from "./decisions.ts";

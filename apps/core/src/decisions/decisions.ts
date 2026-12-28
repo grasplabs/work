@@ -39,13 +39,13 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
-import type { AppSources } from "../app-provenance.ts";
+import type { AppSources } from "../apps/provenance.ts";
 import {
   auditedBatch,
   outboxed,
   outboxedIfChanged,
   outboxedWhere,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import { signInConfig } from "../auth/config.ts";
 import { mayAct, organizationId } from "../auth/membership-sql.ts";
 import { tellInChat } from "../channels/reach.ts";
@@ -64,15 +64,15 @@ import {
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
 import { value } from "../db/insert-where.ts";
-import {
-  workflowSourcesHold,
-  workflowPolicyHolds,
-} from "../workflow-source-access.ts";
 import { takesExactly } from "../workflows/exact-values.ts";
 import { runsEvidenceWithSources } from "../workflows/resource-reads.ts";
 import type { EvidenceState } from "../workflows/resource-reads.ts";
 import { detailsRemoved, removedText } from "../workflows/retention.ts";
 import { tellDecisionFollowers } from "../workflows/run-changes.ts";
+import {
+  workflowSourcesHold,
+  workflowPolicyHolds,
+} from "../workflows/source-access.ts";
 import { oweWake, sendWake } from "../workflows/wakes.ts";
 import type { Wake } from "../workflows/wakes.ts";
 import {
@@ -274,7 +274,7 @@ export const stillOpen = (decisions: DecisionColumns, now: Date): SQL =>
 /**
  * That the independent run `id` names goes on, as a condition: it hasn't
  * ended, paused or not (a paused run takes a timely answer, which it reads
- * once resumed), and no cancel of it was admitted (page-workflows.ts),
+ * once resumed), and no cancel of it was admitted (apps/pages/workflows.ts),
  * which the engine applies later, the run showing as running until then.
  */
 const resourceRunGoesOn = (id: SQL | SQLiteColumn | string): SQL => sql`EXISTS (

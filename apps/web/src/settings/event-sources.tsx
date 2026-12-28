@@ -81,7 +81,10 @@ import * as stylex from "@stylexjs/stylex";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useId, useEffect, useRef, useState } from "react";
 
+import { SecretOnce, ShownOnceDialog } from "../components/shown-once.tsx";
 import { useCopy } from "../copy.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
 import {
   BrandDiscord,
   BrandGitHub,
@@ -91,18 +94,15 @@ import {
   BrandTeams,
 } from "../frame/brands.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { SecretOnce, ShownOnceDialog } from "../shown-once.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { RefusedBadge, SourceActivity } from "./event-source-activity.tsx";
 import { SettingsCard, SettingsStack } from "./section.tsx";
 import { useOpenings } from "./use-openings.ts";
 import { WebhooksHeader } from "./webhooks-header.tsx";
 
 // Workflows › Webhooks, for the organization's own admins: the event
-// sources outside systems send events to (core's event-sources.ts), one per
-// sender ("Stripe", "Shop system"). One compact card, a row per source: its
-// name, its secret's state only when it needs someone (revoked), how many
+// sources outside systems send events to (core's workflows/event-sources.ts),
+// one per sender ("Stripe", "Shop system"). One compact card, a row per source:
+// its name, its secret's state only when it needs someone (revoked), how many
 // workflows start on it, its URL to copy and a menu to rotate, revoke or
 // delete its secret, each asking first. A source opens beside the list with
 // what it takes to set the sender up, the workflows it starts, and what it

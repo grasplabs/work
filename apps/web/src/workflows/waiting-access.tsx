@@ -16,9 +16,9 @@ import { useState } from "react";
 import type { ComponentProps } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
-import { asksGone, uncoveredOf } from "../decision-asks.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { asksGone, uncoveredOf } from "../decisions/decision-asks.tsx";
 import { OverPage } from "../frame/page-banner.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { listedVersion, readVersion } from "./live-version.ts";
 import type { WorkflowView } from "./page-search.ts";
 import type { WorkflowSettingsSection } from "./settings-sections.ts";
@@ -29,7 +29,7 @@ import { servingApproval } from "./workflow-apps.ts";
 // Its builders are told so as they publish it, with the way to What it may
 // use, rather than by a first run that is refused; and wherever its page
 // says how it stands, which never says Live while it can't run. Admins are
-// asked by themselves (core's binding-requests.ts), so nothing is asked for
+// asked by themselves (core's bindings/requests.ts), so nothing is asked for
 // here. Read once for each version, for its builders and admins, and again
 // after What it may use closes.
 // A live version the page's own list lacks is read with its approvals

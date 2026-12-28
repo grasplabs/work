@@ -12,8 +12,8 @@ import {
   resolverOf,
   showThinking,
   toldOf as toldFor,
-} from "../src/agent-thinking.ts";
-import type { ShownBody } from "../src/chat-messages.ts";
+} from "../src/chat/assistant/thinking.ts";
+import type { ShownBody } from "../src/chat/messages.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { callTool, personalChatsOf, says, transcript } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
@@ -36,8 +36,8 @@ import { signedInApi } from "./sign-in.ts";
 import { conversationTurn } from "./teams-door.ts";
 
 // Grasp's thinking, shown in a card in its answer (`show_thinking`,
-// src/agent-thinking.ts): the chat's agent names teams, what they said and
-// workflows, and core takes only what is in the brain as the asker may
+// src/chat/assistant/thinking.ts): the chat's agent names teams, what they said
+// and workflows, and core takes only what is in the brain as the asker may
 // read it, kept with the answer as steps the page plays. The model
 // provider is faked behind the AI binding. The ways it can fail, tried
 // here:

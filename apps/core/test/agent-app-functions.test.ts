@@ -7,10 +7,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { withheldResult } from "../src/agent.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
 import {
   callsInto,
   chatOf,
@@ -436,8 +436,8 @@ describe(
               binding: "OTHER",
             },
           ],
-          // Another of the agent's grants revoked closes the run (agent-
-          // scope.ts); the App's write grant stays.
+          // Another of the agent's grants revoked closes the run
+          // (chat/assistant/scope.ts); the App's write grant stays.
           during: async (_chat, [, otherGrant]) => {
             await untilNoted(notes, "started");
             await admin.api.permissions.revoke(otherGrant ?? "");

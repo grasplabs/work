@@ -10,7 +10,7 @@ import { bindings } from "cf/config";
 import { Features } from "lightningcss";
 import { defineConfig } from "vite-plus";
 
-import { cfWorker } from "../../scripts/cf-worker.ts";
+import { cfWorker } from "../../scripts/deploy/cf-worker.ts";
 import { browserDeniedFiles, serverOnlyCheck } from "./server-only-check.ts";
 
 /**

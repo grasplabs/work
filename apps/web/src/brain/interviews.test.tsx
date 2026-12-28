@@ -22,11 +22,11 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { CoreDroppedError } from "../core-dropped-error.ts";
+import { CoreDroppedError } from "../core/core-dropped-error.ts";
 import { formatDay } from "../format.ts";
 import { Route } from "../routes/_shell.brain.interviews.tsx";
-import { droppedUnder, withSessionOn } from "../test-core.ts";
-import { untilShown } from "../test-dom.ts";
+import { droppedUnder, withSessionOn } from "../testing/test-core.ts";
+import { untilShown } from "../testing/test-dom.ts";
 
 // Brain › Interviews, on what core answers the company's admin
 // (`onboarding.campaign`, `links` and `view`): where the interviews stand,

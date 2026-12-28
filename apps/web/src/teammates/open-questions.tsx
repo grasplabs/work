@@ -11,7 +11,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { layout } from "../home/home-mail-styles.ts";
+import { layout } from "../home/tray-styles.ts";
 import { look } from "./look-styles.ts";
 import { ofTeammate, useKept } from "./unsent-drafts.ts";
 
@@ -39,7 +39,9 @@ export const answersIn = ({
   draftId: string;
 }): string => ofTeammate(teammateId, `answers ${draftId}`);
 
-/** The questions in `missing`, as core joins them (its teammate-writing.ts). */
+/**
+ * The questions in `missing`, as core joins them (its teammates/writing.ts).
+ */
 export const questionsIn = (missing: string | null): string[] =>
   missing === null
     ? []

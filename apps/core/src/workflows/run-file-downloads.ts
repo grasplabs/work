@@ -21,13 +21,14 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { and, asc, eq, not } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { mayReadWorkflowData } from "../app-provenance.ts";
+import { mayReadWorkflowData } from "../apps/provenance.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
   storedEvent,
   uuidFromHash,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
+import { routeMember } from "../audit/staff-audit.ts";
 import type { Acting } from "../auth/identity.ts";
 import { identify } from "../auth/identity.ts";
 import {
@@ -36,10 +37,9 @@ import {
   workflowRunFiles,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { errorResponse } from "../errors.ts";
-import { routeMember } from "../staff-audit.ts";
-import { requireWorkflowRole } from "../workflow-resources.ts";
+import { errorResponse } from "../http/errors.ts";
 import { runEvidenceHolds } from "./resource-reads.ts";
+import { requireWorkflowRole } from "./resources.ts";
 import { detailsRemoved } from "./retention.ts";
 
 // Downloading a run's finished files from its run sheet (GRA-1306). A
@@ -71,14 +71,14 @@ import { detailsRemoved } from "./retention.ts";
 // - Another site: only a request the page itself sends, or a link the
 //   person opened themselves (`Sec-Fetch-Site` `same-origin` or `none`),
 //   and never read by another site (`Cross-Origin-Resource-Policy`, with
-//   the rest of the file headers in security-headers.ts).
+//   the rest of the file headers in http/security-headers.ts).
 // - Running as a page: always an attachment, as the type core checked its
 //   bytes to be when written (no run file type is one a browser runs),
 //   under `nosniff` and a policy that loads and runs nothing.
 // - Who read it: each download is audited (`workflow.file.downloaded`),
-//   once a day per person and file, as App files are (app-file-route.ts),
-//   with the file's type and size and whether the reader was the run's
-//   person or an admin, never its name.
+//   once a day per person and file, as App files are
+//   (apps/pages/file-route.ts), with the file's type and size and whether the
+//   reader was the run's person or an admin, never its name.
 
 /** The run's row with its receipt's details mark; nothing for another workflow's. */
 const runRowOf = async (env: Env, workflowId: string, runId: string) =>

@@ -13,14 +13,14 @@ import {
 import { inspectApp, registerApp } from "@grasp-os/runtime/host";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 
-import { inspected } from "../../src/app-inspection.ts";
-import { transformBatch } from "../../src/migration-run.ts";
+import { inspected } from "../../src/apps/versions/inspection.ts";
+import { transformBatch } from "../../src/apps/versions/migration-run.ts";
 import type {
   TransformOutcome,
   TransformRelease,
-} from "../../src/migration-run.ts";
-import { SandboxUnavailableError } from "../../src/sandboxed.ts";
-import type { SandboxedEnv } from "../../src/sandboxed.ts";
+} from "../../src/apps/versions/migration-run.ts";
+import { SandboxUnavailableError } from "../../src/sandbox/host-client.ts";
+import type { SandboxedEnv } from "../../src/sandbox/host-client.ts";
 import { callRuntimeStandIn } from "./call-runtime-stand-in.ts";
 
 // A seal's inspection and a migration's transform on plain workerd

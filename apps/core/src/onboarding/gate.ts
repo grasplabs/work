@@ -31,10 +31,10 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
 import { activeMember } from "../auth/membership-sql.ts";
 import { onboardingGate, sessions, users } from "../db/core/schema.ts";
-import { identityChanged } from "../identity-changes.ts";
+import { identityChanged } from "../rpc/identity-changes.ts";
 import { closesOn } from "./rules.ts";
 import { onboardingStore } from "./store-stub.ts";
 
@@ -66,7 +66,7 @@ import { onboardingStore } from "./store-stub.ts";
 // stays out as above. The admins who finished are held as one still in
 // the onboarding is: the onboarding isn't behind them (rpc.ts `behind`),
 // so the platform's pages stay closed to them and they wait on a page
-// that says so (apps/web's landing.ts); signed in, as admins, with
+// that says so (apps/web's onboarding-redirect.ts); signed in, as admins, with
 // nothing more or less than an admin mid-onboarding may do. Opened, they
 // go on at their next page, without signing in again. Grasp's staff are
 // never held: once every screen is finished the onboarding is behind

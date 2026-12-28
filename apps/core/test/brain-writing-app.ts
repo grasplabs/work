@@ -12,14 +12,20 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
-import { sealRelease } from "../src/app-releases.ts";
-import { createApp } from "../src/apps.ts";
+import { createApp } from "../src/apps/apps.ts";
+import { admitCall } from "../src/apps/functions/call-admission.ts";
+import type { AdmittedCall } from "../src/apps/functions/call-admission.ts";
+import {
+  callAppFunction,
+  callPageFunction,
+} from "../src/apps/functions/functions.ts";
+import { sealRelease } from "../src/apps/versions/releases.ts";
 import { teamsOf } from "../src/auth/identity.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
-import { admitCall } from "../src/call-admission.ts";
-import type { AdmittedCall } from "../src/call-admission.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TableSpec } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
@@ -137,7 +143,7 @@ export const sealedAppOf = async (
     /**
      * Whether it has a store. Without, it is as production makes an App
      * with no tables: created and sealed, and never given a store
-     * (app-releases.ts binds none to a release without tables).
+     * (apps/versions/releases.ts binds none to a release without tables).
      */
     store?: boolean;
   } = {}
@@ -259,7 +265,7 @@ export const onPage = async (
   input: unknown,
   { key, on = env }: { key?: string; on?: Env } = {}
 ): Promise<unknown> => {
-  // Admitted first, as a page's call is (page-calls.ts): someone without
+  // Admitted first, as a page's call is (apps/pages/calls.ts): someone without
   // the App is refused there.
   let admitted: AdmittedCall;
   try {

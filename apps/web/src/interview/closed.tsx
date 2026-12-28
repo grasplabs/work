@@ -25,8 +25,8 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
-import { ErrorText } from "../error-text.tsx";
-import { failureText } from "../error-words.ts";
+import { ErrorText } from "../errors/error-text.tsx";
+import { failureText } from "../errors/error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { SaveTrouble } from "./composer.tsx";

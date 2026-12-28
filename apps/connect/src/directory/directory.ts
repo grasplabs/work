@@ -1,5 +1,6 @@
 import { googleDirectoryErrors } from "@grasp-os/connector-google-workspace/errors";
-import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import {
   directoryErrors,
   directoryLimits,
@@ -597,7 +598,7 @@ const jsonIn = (bytes: Uint8Array): { json: unknown } | undefined => {
 
 /**
  * Why a directory's deleted users couldn't be fetched, as the directory's
- * error. The line core goes by (directory-people.ts `deletedOf`): a
+ * error. The line core goes by (directory/people.ts `deletedOf`): a
  * refusal of the list itself, or an endpoint that isn't one, is its
  * permission or the endpoint, not the moment, and doesn't pass by
  * retrying in a quarter hour: `directory.deleted_refused` (401 or 403 on

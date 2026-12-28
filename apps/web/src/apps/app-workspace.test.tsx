@@ -7,15 +7,13 @@ import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
   ChatBinding,
   ChatMode,
-  ChatPlanApproval,
   ChatPlanStanding,
   ChatQuestion,
   ChatUpdate,
   ChatWaits,
   ChatWork,
-  PreviewBundle,
-  PreviewRefresh,
 } from "@grasp-os/shared/chat";
+import type { ChatPlanApproval } from "@grasp-os/shared/chat-plans";
 import type {
   Draft,
   DraftCheck,
@@ -32,6 +30,7 @@ import {
   pageSandbox,
 } from "@grasp-os/shared/pages";
 import type { PageBundle } from "@grasp-os/shared/pages";
+import type { PreviewBundle, PreviewRefresh } from "@grasp-os/shared/previews";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Subject } from "@grasp-os/shared/subject";
 import type {
@@ -74,7 +73,7 @@ import {
   forgetActiveChats,
   setActiveChat,
 } from "../chat/active-chat.ts";
-import { forgetPlans } from "../chat/app-plan.ts";
+import { forgetPlans } from "../chat/cards/app-plan.ts";
 import {
   closeChat,
   expandChat,
@@ -85,11 +84,11 @@ import { useChatPanels } from "../chat/chat-panel.tsx";
 import { slotOf } from "../chat/chat-subject.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
-import { CoreConnection } from "../core-connection.ts";
-import type { SessionEnded, Waiting } from "../core-connection.ts";
-import { runsEntry } from "../newer-build.ts";
+import { CoreConnection } from "../core/core-connection.ts";
+import type { SessionEnded, Waiting } from "../core/core-connection.ts";
+import { runsEntry } from "../core/newer-build.ts";
 import { socketsTo } from "../pages/test-socket.ts";
-import { wordsOf } from "../test-words.ts";
+import { wordsOf } from "../testing/test-words.ts";
 import { loadAppCode } from "./app-code-load.ts";
 import { OpenedApp } from "./app-page.tsx";
 import { buildsApp } from "./app-role.ts";
@@ -135,7 +134,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // loads, before any hook or test runs, so none of the time one is given goes
 // to it, however busy the machine is.
 await Promise.all([
-  import("../chat/thread.tsx"),
+  import("../chat/thread/thread.tsx"),
   import("./app-plan-view.tsx"),
   loadAppCode(),
 ]);
@@ -1243,7 +1242,7 @@ class PreviewingCore extends RpcTarget {
 
   readonly #serves = liveBuild;
 
-  /** Which build of Grasp's page core serves (newer-build.ts). */
+  /** Which build of Grasp's page core serves (core/newer-build.ts). */
   frontendBuild(): string {
     return this.#serves;
   }

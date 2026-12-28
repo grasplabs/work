@@ -5,12 +5,16 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createApp } from "../src/apps.ts";
+import { createApp } from "../src/apps/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { appStoreFor, deleteStore, openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
-import { storeClosingMs } from "../src/store-deletion.ts";
-import { StoreHost } from "../src/store-host.ts";
+import {
+  appStoreFor,
+  deleteStore,
+  openStore,
+} from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { storeClosingMs } from "../src/data-stores/deletion.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { allEvents } from "./audit-events.ts";
 import { seedResourceRun } from "./runs.ts";
@@ -24,10 +28,10 @@ import {
 } from "./store-schemas.ts";
 import { storedGrant } from "./stored-grants.ts";
 
-// An App's store's lifecycle (data-stores.ts, store-host.ts), from the
-// threat model in data-stores.ts: who may delete a store, that a store
-// something still relies on can't be deleted, and that a deleted store
-// stays deleted. Each test makes its own people, Apps and stores.
+// An App's store's lifecycle (data-stores/data-stores.ts, data-stores/host.ts),
+// from the threat model in data-stores/data-stores.ts: who may delete a store,
+// that a store something still relies on can't be deleted, and that a deleted
+// store stays deleted. Each test makes its own people, Apps and stores.
 
 const dayMs = 24 * 60 * 60 * 1000;
 const schemaHash = await manifestHash(tablesManifest("notes"));
@@ -96,7 +100,7 @@ const storeOf = async (by: Acting): Promise<OpenStore> => {
 /** Expires every receipt of store `id`, as the sweep does past retention. */
 const expireReceipts = async (id: string): Promise<void> => {
   await inHost(id, async (host) => {
-    await host.sweepReceipts(new Date(Date.now() + 31 * dayMs));
+    await host.receipts.sweep(new Date(Date.now() + 31 * dayMs));
   });
 };
 
@@ -113,7 +117,7 @@ const deletionOutcome = async (by: Acting, id: string): Promise<string> => {
 /** The deletion holding store `id`'s closing mark, if one does. */
 const closingOwner = async (id: string): Promise<string | null> => {
   const row = await env.DB.prepare(
-    "SELECT closing_owner AS owner FROM business_stores WHERE id = ?"
+    "SELECT closing_owner AS owner FROM data_stores WHERE id = ?"
   )
     .bind(id)
     .first<{ owner: string | null }>();
@@ -319,7 +323,7 @@ describe("deleting stores", () => {
                 closes += 1;
                 if (closes === 1) {
                   await env.DB.prepare(
-                    "UPDATE business_stores SET closing_at = ? WHERE id = ?"
+                    "UPDATE data_stores SET closing_at = ? WHERE id = ?"
                   )
                     .bind(Date.now() - 2 * storeClosingMs, store.id)
                     .run();
@@ -431,7 +435,7 @@ describe("deleting stores", () => {
       code: "data.store_unavailable",
     });
     await env.DB.prepare(
-      "UPDATE business_stores SET deleted_at = NULL WHERE id = ?"
+      "UPDATE data_stores SET deleted_at = NULL WHERE id = ?"
     )
       .bind(store.id)
       .run();
@@ -594,7 +598,7 @@ describe("deleting stores", () => {
     });
 
     const row = await env.DB.prepare(
-      "SELECT deleted_at FROM business_stores WHERE id = ?"
+      "SELECT deleted_at FROM data_stores WHERE id = ?"
     )
       .bind(store.id)
       .first<{ deleted_at: number | null }>();
@@ -691,7 +695,7 @@ describe("deleting stores", () => {
     await vi.waitFor(
       async () => {
         const row = await env.DB.prepare(
-          "SELECT deleted_at FROM business_stores WHERE id = ?"
+          "SELECT deleted_at FROM data_stores WHERE id = ?"
         )
           .bind(store.id)
           .first<{ deleted_at: number | null }>();

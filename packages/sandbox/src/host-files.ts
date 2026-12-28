@@ -22,8 +22,11 @@ const capabilitySource = path.join(
   "apps/core/src/on-prem/sandbox-capability.ts"
 );
 const quietSource = path.join(repo, "packages/shared/src/quiet-isolate.ts");
-const callLimitsSource = path.join(repo, "apps/core/src/call-limits.ts");
-const headersSource = path.join(repo, "apps/core/src/sandbox-headers.ts");
+const callLimitsSource = path.join(
+  repo,
+  "apps/core/src/sandbox/call-limits.ts"
+);
+const headersSource = path.join(repo, "apps/core/src/sandbox/headers.ts");
 /** capnweb, as workerd loads it: one module importing only the runtime's. */
 const capnwebSource = path.join(
   import.meta.dirname,
@@ -60,8 +63,8 @@ const sandbox :Workerd.Worker = (
     (name = "on-prem/sandbox-session.ts", esModule = embed "sandbox-session.js"),
     (name = "on-prem/sandbox-capability.ts", esModule = embed "sandbox-capability.js"),
     (name = "on-prem/sandbox-settings.ts", esModule = embed "sandbox-settings.js"),
-    (name = "call-limits.ts", esModule = embed "call-limits.js"),
-    (name = "sandbox-headers.ts", esModule = embed "sandbox-headers.js"),
+    (name = "sandbox/call-limits.ts", esModule = embed "call-limits.js"),
+    (name = "sandbox/headers.ts", esModule = embed "sandbox-headers.js"),
     # workerd resolves a bare specifier beside its importer: capnweb, and
     # the quiet module from @grasp-os/shared (packages/shared/src).
     (name = "on-prem/capnweb", esModule = embed "capnweb.js"),

@@ -25,9 +25,9 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { Route as SetupRoute } from "../routes/setup.tsx";
-import { tabOn } from "../test-core.ts";
+import { tabOn } from "../testing/test-core.ts";
 import { setVoiceOn } from "../voice/voice.ts";
 import { firstChoice } from "./send-plan.ts";
 import { aiDraft, orgConfirmed, orgDraft, planDraft } from "./setup-drafts.ts";

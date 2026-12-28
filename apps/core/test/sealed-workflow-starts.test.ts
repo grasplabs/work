@@ -7,10 +7,16 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction, evaluateAppQuery } from "../src/app-functions.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import {
+  callAppFunction,
+  evaluateAppQuery,
+} from "../src/apps/functions/functions.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { boundIn } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { makeLive } from "./live-version.ts";
@@ -535,7 +541,7 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
       first.app,
       async () =>
         await env.DB.prepare(
-          "UPDATE sdk_release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 2"
+          "UPDATE release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 2"
         )
           .bind(Date.now(), first.app)
           .run()
@@ -547,7 +553,7 @@ describe("a workflow reference's queries", { timeout: 120_000 }, () => {
 
     // A release revoked while current answers nothing.
     await env.DB.prepare(
-      "UPDATE sdk_release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 2"
+      "UPDATE release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 2"
     )
       .bind(Date.now(), first.app)
       .run();

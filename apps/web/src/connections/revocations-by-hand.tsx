@@ -1,4 +1,4 @@
-import type { RevocationToDo } from "@grasp-os/shared/connect";
+import type { RevocationToDo } from "@grasp-os/shared/connections";
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Item,
@@ -15,9 +15,9 @@ import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { Await } from "@tanstack/react-router";
 import { Fragment } from "react";
 
+import type { Loaded } from "../core/load-from-core.tsx";
 import { formatDate } from "../format.ts";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { ProviderMark } from "./provider-mark.tsx";
 import { SectionCard } from "./section-card.tsx";
 

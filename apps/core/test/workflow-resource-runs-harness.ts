@@ -12,15 +12,13 @@ import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import type { Acting } from "../src/auth/identity.ts";
-import { generatedModule } from "../src/workflow-builds.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { generatedModule } from "../src/workflows/builds.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import { admitAttempt } from "../src/workflows/quotas.ts";
-import {
-  repairResourceStarts,
-  resourceRunFor,
-} from "../src/workflows/resource-runs.ts";
+import { repairResourceStarts } from "../src/workflows/resource-run-starts.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { objectIn } from "./loaded-object.ts";
@@ -138,7 +136,7 @@ export const forgedModule = async (id: string, code: string): Promise<void> => {
     canonicalJson({
       generator: build.generator,
       compilerVersion: build.compilerVersion,
-      // As workflow-builds.ts names it (`identityOf`).
+      // As workflows/builds.ts names it (`identityOf`).
       artifacts: build.artifacts.map(({ path, sha256: hash, bytes: size }) => ({
         path,
         sha256: hash,

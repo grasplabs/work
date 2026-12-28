@@ -10,27 +10,28 @@ import { and, eq, isNull } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 import { signInConfig } from "../auth/config.ts";
-import { organizationName } from "../company-name.ts";
 import { events, links } from "../db/onboarding/schema.ts";
+import { organizationName } from "../organization/company-name.ts";
 import {
   deliverMail,
   mailsByAbout,
   mailWaitsForLimit,
   queueMail,
   releaseHeld,
-} from "../mail-outbox.ts";
-import type { MailState } from "../mail-outbox.ts";
-import { mailFlowOf, mailSends, sendMail } from "../mail.ts";
+} from "../platform/mail-outbox.ts";
+import type { MailState } from "../platform/mail-outbox.ts";
+import { mailFlowOf, mailSends, sendMail } from "../platform/mail.ts";
 import { linkMail, reminderMail } from "./mail-text.ts";
 import { closesOn, firstName, leads, whoIs } from "./rules.ts";
 
 // The onboarding's mail, in its object's SQLite (store.ts): people's link
 // mails and reminders as they are written and queued, the queue as it is
-// sent (mail-outbox.ts), and what became of each.
+// sent (platform/mail-outbox.ts), and what became of each.
 
 /**
  * The day's mail limit the gateway last said it held the outbox's mail to
- * (mail.ts, `capped`), for the admin's notice; absent while it said none.
+ * (platform/mail.ts, `capped`), for the admin's notice; absent while it said
+ * none.
  */
 const mailLimitKey = "mail_limit";
 
@@ -142,7 +143,7 @@ export class OnboardingMail {
 
   /**
    * Notes whether the deployment's mail goes out, as a send just said
-   * (mail.ts, `mailFlowOf`): the outbox's, and a guest's sign-in code,
+   * (platform/mail.ts, `mailFlowOf`): the outbox's, and a guest's sign-in code,
    * which core sends at once.
    */
   noteFlow(flowing: boolean): void {
@@ -409,8 +410,8 @@ export class OnboardingMail {
     }
     this.#db
       .update(links)
-      .set({ sentTo: null })
-      .where(and(eq(links.person, person), isNull(links.account)))
+      .set({ sentToEmail: null })
+      .where(and(eq(links.person, person), isNull(links.userId)))
       .run();
   }
 

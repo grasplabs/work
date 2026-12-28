@@ -1,6 +1,6 @@
-import type { PreviewBundle } from "@grasp-os/shared/chat";
+import type { PreviewBundle } from "@grasp-os/shared/previews";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 
 // An App's preview, opened before its frame asks. The builder's workspace
 // knows which App it previews as soon as its route is entered, while its

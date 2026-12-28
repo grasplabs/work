@@ -1,5 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatChannel } from "@grasp-os/shared/chat";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
@@ -8,10 +8,9 @@ import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { PostableCard } from "chat";
 import { z } from "zod";
 
-import { channelThreadOf } from "../channel-threads.ts";
-import { keepAudience } from "../chat-audiences.ts";
-import type { ToolCall } from "../chat-tool-events.ts";
-import { channelConversation } from "../durable-objects.ts";
+import type { ToolCall } from "../chat/assistant/tool-events.ts";
+import { keepAudience } from "../chat/audiences.ts";
+import { channelConversation } from "../platform/durable-objects.ts";
 import { heldWritesCards } from "./cards.tsx";
 import {
   offerConnectOwn,
@@ -34,13 +33,14 @@ import {
   settleRequest,
 } from "./stephen-requests.ts";
 import type { Heard } from "./stephen-requests.ts";
+import { channelThreadOf } from "./threads.ts";
 import { channelLocaleOf, languageOf, say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
 import { postOffers } from "./workflow-offers.ts";
 
 // A member's message, handed by the door (door.ts) to their own
 // conversation with the organization's agent for that thread
-// (channel-conversation.ts), which answers it there: the door has already
+// (conversation.ts), which answers it there: the door has already
 // checked who wrote, where, and that they may, so the conversation takes
 // its word. Their direct message is one conversation; in a group chat or
 // channel it is their own one for that thread, whose agent reads only
@@ -96,7 +96,7 @@ const modelLines: Partial<Readonly<Record<ModelErrorCode, RefusedLine>>> = {
 
 /**
  * The line for a turn that failed with the gateway's code `failure`
- * (models.ts `modelFailureOf`), other than that something went wrong.
+ * (models/models.ts `modelFailureOf`), other than that something went wrong.
  */
 export const lineForFailure = (
   failure: ModelErrorCode
@@ -552,7 +552,7 @@ export const afterAnswers = async (
 
 /**
  * Hands each member's message to their own conversation for its thread
- * (channel-conversation.ts `receive`), which has it once this returns:
+ * (conversation.ts `receive`), which has it once this returns:
  * the answer is that conversation's to post. What they asked before Grasp
  * knew them, if it was kept for them, goes first, so they needn't ask it
  * again. One the conversation refused gets Stephen's line for why, and

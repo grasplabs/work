@@ -4,16 +4,17 @@ import { sha256Hex } from "./encoding.ts";
 
 // Who may read an item where it lives, as the system it lives in lists
 // them (GRA-1761): what a sync hands core for each item, and core turns
-// into the Brain's readers (core's source-readers.ts `readerPrincipalsOf`).
-// Each reader is named in the company's own tenant by what that provider's
-// ID tokens vouch for, which core matches only against accounts a person
-// proved are theirs, by signing in with them or connecting them.
+// into the Brain's readers (core's brain/source-readers.ts
+// `readerPrincipalsOf`). Each reader is named in the company's own tenant by
+// what that provider's ID tokens vouch for, which core matches only against
+// accounts a person proved are theirs, by signing in with them or connecting
+// them.
 
 /**
  * How old a copied reader list, or the proof that an account is
  * someone's, may be: a day. The sync reads every list again within it
  * (GRA-1719), and a connection's address counts only while its provider
- * confirmed it within it (core's source-readers.ts).
+ * confirmed it within it (core's brain/source-readers.ts).
  */
 export const readerProofMaxAgeMs = 24 * 60 * 60 * 1000;
 

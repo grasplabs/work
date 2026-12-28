@@ -10,17 +10,17 @@ import {
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { clock, clockStarter } from "../src/clock-start.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { questionEmbedderOf } from "../src/embedder.ts";
+import { clock, clockStarter } from "../src/clock/start.ts";
+import { WorkflowClock, workflowClocks } from "../src/clock/workflow-clock.ts";
 import worker from "../src/index.ts";
-import { WorkflowClock, workflowClocks } from "../src/workflow-clock.ts";
+import { questionEmbedderOf } from "../src/models/embedder.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { everyTaskClock } from "./brain-held.ts";
 import { deliver, invoiceMail } from "./email-triggers.ts";
 import { clockTasks } from "./maintenance.ts";
 import { seededWorkflows } from "./seeded-workflows.ts";
 
-// The client's clock (src/clock.ts) runs core's maintenance on its own
+// The client's clock (src/clock/clock.ts) runs core's maintenance on its own
 // alarm: core has no cron. Tests run that alarm as Cloudflare does, and
 // move the clock on by setting the time.
 //

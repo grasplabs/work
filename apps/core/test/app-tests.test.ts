@@ -7,18 +7,18 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease, sealRelease } from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
-import { sweepTestFixtures } from "../src/app-tests.ts";
-import { createApp, findApp } from "../src/apps.ts";
+import { createApp, findApp } from "../src/apps/apps.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { loadRelease, sealRelease } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
+import { sweepTestFixtures } from "../src/apps/versions/tests.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import {
   discardFixtureStore,
   openFixtureStore,
   openStore,
-} from "../src/data-stores.ts";
-import { watchEnds } from "../src/socket-watchers.ts";
+} from "../src/data-stores/data-stores.ts";
+import { watchEnds } from "../src/rpc/socket-watchers.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
@@ -855,7 +855,7 @@ describe("fixture stores", () => {
     await expect(alarmOf(id)).resolves.toBeNull();
   });
 
-  it("are never opened as business stores", async () => {
+  it("are never opened as data stores", async () => {
     const id = await fixtureStore(await sealed());
     await expect(openStore(env, id)).rejects.toMatchObject({
       code: "data.store_unavailable",

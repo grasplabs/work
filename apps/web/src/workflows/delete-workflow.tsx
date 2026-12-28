@@ -19,9 +19,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { ErrorText } from "../error-text.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { SettingRow } from "../settings/section.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { useHeldDialog } from "./held-dialog.ts";
 
 // Deleting an independent workflow (GRA-1329), for its builders, asked

@@ -11,6 +11,7 @@ import type {
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { MemoriesPage } from "./memories-page.tsx";
 import {
   backButton,
   buttons,
@@ -33,8 +34,7 @@ import {
   typeInto,
   panelButtons,
   panelTitle,
-} from "./memories-page-harness.tsx";
-import { MemoriesPage } from "./memories-page.tsx";
+} from "./test-memories-page.tsx";
 
 // The Brain's Memories page, against core's `brainMemories` as the page
 // reaches it over RPC, faked: a shelf of cards, the person themselves

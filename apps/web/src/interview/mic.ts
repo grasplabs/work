@@ -44,7 +44,7 @@ const problemOf = (caught: unknown): MicProblem => {
 /**
  * What is asked of the microphone: cleaned of echo and noise. Also for a
  * microphone held apart from this one (a chat's dictation,
- * chat/dictation-mic.ts).
+ * chat/composer/dictation-mic.ts).
  */
 export const micWanted = (): MediaTrackConstraints => ({
   echoCancellation: true,

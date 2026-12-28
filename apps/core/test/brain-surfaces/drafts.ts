@@ -4,7 +4,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
 import type { SourceRef } from "../../src/brain/index.ts";
-import { inJurisdiction } from "../../src/durable-objects.ts";
+import { inJurisdiction } from "../../src/platform/durable-objects.ts";
 import { markedText } from "./asked.ts";
 import type { Probing } from "./probe.ts";
 import { stranger } from "./probe.ts";

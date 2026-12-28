@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { chatFileMaxBytes, stripIgnorables } from "./chat.ts";
+import { chatFileMaxBytes } from "./chat-files.ts";
 import { soulSchemaUrl } from "./definition-formats.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
@@ -12,6 +12,7 @@ import type { BlueprintId } from "./ids.ts";
 import { interviewLocaleSchema } from "./onboarding.ts";
 import type { RoutinesApi } from "./routines.ts";
 import { isRudeName } from "./soul-names.ts";
+import { stripIgnorables } from "./visible-text.ts";
 
 export const teammateErrors = defineErrorFamily({
   "teammate.credential_found":
@@ -38,7 +39,8 @@ export const teammateErrors = defineErrorFamily({
   "teammate.not_found": "This isn’t here any more. Go back to Souls.",
   "teammate.forbidden": "You can’t do that with this Soul.",
   "teammate.conflict": "This changed in the meantime. Load the page again.",
-  // Who can wake it is in the details (core's teammate-access.ts `refusePaused`).
+  // Who can wake it is in the details (core's teammates/access.ts
+  // `refusePaused`).
   "teammate.paused": "This Soul is paused. Its owner can wake it up.",
   "teammate.outside_off":
     "This Soul may not write to people outside the company.",
@@ -92,31 +94,43 @@ const reply = teammateText(replyTextMax, true);
 // An ordinary long mail, whole.
 const task = teammateText(16_000, true);
 const email = z.email().max(254).toLowerCase();
-const hue = z.enum([
-  "espresso",
-  "coral",
-  "tangerine",
-  "amber",
-  "leaf",
-  "mint",
-  "cobalt",
-  "violet",
-  "rose",
-  "slate",
-]);
-const shape = z.enum([
-  "orb",
-  "oval",
-  "squircle",
-  "pill",
-  "triangle",
-  "hex",
-  "cloud",
-  "drop",
-  "mountain",
-  "egg",
-  "square",
-]);
+// A look's names in storage and files, some of which say something else than
+// what Grasp shows (web's teammates/look-picker.tsx): the format tells whoever
+// writes a Soul by hand. They stay as they are, for they are part of what a
+// published Soul's hash covers.
+const hue = z
+  .enum([
+    "espresso",
+    "coral",
+    "tangerine",
+    "amber",
+    "leaf",
+    "mint",
+    "cobalt",
+    "violet",
+    "rose",
+    "slate",
+  ])
+  .describe(
+    "The colour. Grasp shows espresso as Indigo and slate as Aqua, and each other one by its own name."
+  );
+const shape = z
+  .enum([
+    "orb",
+    "oval",
+    "squircle",
+    "pill",
+    "triangle",
+    "hex",
+    "cloud",
+    "drop",
+    "mountain",
+    "egg",
+    "square",
+  ])
+  .describe(
+    "The figure. Grasp shows orb as Curl, oval as Tuft, squircle as Block, pill as Bean, triangle as Flame, hex as Pebble, cloud as Cloud and drop as Sprout. It draws mountain as cloud, egg as orb and square as squircle."
+  );
 /**
  * Which figure of its shape a Soul is drawn as: null for the one drawn by
  * hand, a number for the one made from it. What a number makes never
@@ -158,7 +172,7 @@ const profile = soulDefinitionSchema
 // Keep the field order used by the create request digest.
 const setup = profile.extend({
   // One kept from before may be anything (`changeProfile`, core's
-  // teammate-access.ts); a new one is fit to be seen. The agent of a chat
+  // teammates/access.ts); a new one is fit to be seen. The agent of a chat
   // that proposes a Soul reads why.
   name: name.refine(
     (value) => !isRudeName(value),
@@ -167,8 +181,8 @@ const setup = profile.extend({
   ...soulDefinitionSchema.pick({ starter: true, playbook: true }).shape,
 });
 /**
- * A Soul the agent of a chat proposes (core's agent-propose-soul.ts): all
- * of a new one but its look, which the page gives it and the yes brings
+ * A Soul the agent of a chat proposes (core's chat/assistant/propose-soul.ts):
+ * all of a new one but its look, which the page gives it and the yes brings
  * (`soulYesSchema`), and what it may send outside the company, which is
  * never the agent's to say: a person checks it all, as of any new one.
  */
@@ -270,8 +284,9 @@ export const teammateInputs = {
     key: z.uuidv4(),
     /**
      * Its playbook holds only what the person answered: core writes a whole
-     * one from it (core's soul-playbook.ts), and where they `typed` what it
-     * does, rather than `picked` one of the kinds of work, also its role and kind.
+     * one from it (core's teammates/playbook.ts), and where they `typed` what
+     * it does, rather than `picked` one of the kinds of work, also its role and
+     * kind.
      */
     fromAnswers: z.enum(["picked", "typed"]).optional(),
     /**
@@ -619,7 +634,7 @@ export interface List<T> {
   items: T[];
   next: string | null;
 }
-/** What became of a draft somebody settled (core's teammate-tally.ts). */
+/** What became of a draft somebody settled (core's teammates/tally.ts). */
 export type Became =
   /** Sent or copied as it was written. */
   | "asWritten"

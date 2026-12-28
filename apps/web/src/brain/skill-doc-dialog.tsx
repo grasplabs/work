@@ -1,4 +1,4 @@
-import type { CatalogEntry } from "@grasp-os/shared/connect";
+import type { CatalogEntry } from "@grasp-os/shared/connector-catalog";
 import type {
   CompanySkill,
   ListedSkill,
@@ -63,10 +63,10 @@ import type { ReactNode } from "react";
 import { brands, isBrand } from "../connections/brands.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { logoOf } from "../connections/saved-logos.ts";
-import { ErrorText } from "../error-text.tsx";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatDate, formatList } from "../format.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
 import { Confirmed } from "./confirmed.tsx";
 import {
   serializeSkillDoc,
@@ -87,7 +87,7 @@ import { isSkillName, typedSkillName } from "./skill-card/skill-name.ts";
 // one the skill is for (Try in chat, Add skill, Approve). Or to write, in a
 // composer of fields (its name, when Grasp uses it, its instructions) that
 // the page turns into a `SKILL.md`, in the same dialog. Core holds every
-// rule (skill-shares.ts): the dialog only asks, through the page.
+// rule (skills/shares.ts): the dialog only asks, through the page.
 
 /** A team's skill as the library shows it: to its members, and to admins whether in the team or not. */
 export interface TeamEntry {
@@ -1047,7 +1047,7 @@ const Reader = ({
   const listed = listedOf(entry);
   const description =
     doc !== undefined && doc.description !== "" ? doc.description : listed;
-  // As a Soul reads it (core's teammate-skill.ts).
+  // As a Soul reads it (core's teammates/skill.ts).
   const said = cleanTeammateText(doc?.body ?? "");
   const quotes = unquoted(said) !== said;
   const requires = doc?.requires ?? { connections: [], tools: [] };

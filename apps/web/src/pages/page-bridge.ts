@@ -6,7 +6,6 @@ import type {
   Theme,
 } from "@grasp-os/runtime/page";
 import { fileIdSchema, fileResourceSchema } from "@grasp-os/shared/app-files";
-import type { PreviewAt } from "@grasp-os/shared/chat";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { portTransport } from "@grasp-os/shared/page-port";
@@ -18,6 +17,7 @@ import {
   pageLimits,
 } from "@grasp-os/shared/pages";
 import type { PageProblem } from "@grasp-os/shared/pages";
+import type { PreviewAt } from "@grasp-os/shared/previews";
 import {
   accountedTransport,
   rpcCopyNodeBounds,
@@ -27,7 +27,7 @@ import { takeToken } from "@grasp-os/shared/token-bucket";
 import type { TokenBucket } from "@grasp-os/shared/token-bucket";
 import { RpcSession, RpcStub } from "capnweb";
 
-import { errorMessage } from "../error-words.ts";
+import { errorMessage } from "../errors/error-words.ts";
 import { gathered } from "./gathered.ts";
 
 // What a page's frame reaches through its port, and nothing else: what is
@@ -427,7 +427,7 @@ class Bridge extends FrameRpcTarget implements PageBridge {
 
   /**
    * Core's refusal `code`, as core worded it (`message`, and a failed
-   * tool's service's `output`), in the page's words (error-words.ts):
+   * tool's service's `output`), in the page's words (errors/error-words.ts):
    * counted as a request.
    */
   async words(

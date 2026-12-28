@@ -28,15 +28,15 @@ import {
 } from "vite-plus/test";
 
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
-import { CoreConnection } from "../core-connection.ts";
+import { CoreConnection } from "../core/core-connection.ts";
+import { RouteError } from "../errors/route-error.tsx";
 import {
   keepNoFailedPreload,
   navigation,
   readAheadFor,
 } from "../navigation.ts";
-import { RouteError } from "../route-error.tsx";
 import { Route as appRoute } from "../routes/_shell.apps.$app.tsx";
-import { coreStandIn } from "../test-core.ts";
+import { coreStandIn } from "../testing/test-core.ts";
 import { AppWorkspace } from "./app-workspace.tsx";
 
 // Opening an App one builds, from a link, through the App's own route as

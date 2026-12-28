@@ -1,5 +1,6 @@
-import { anyTenant, connectionCallbackPath } from "@grasp-os/shared/connect";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import { anyTenant } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
 import { placeErrors, placesLimits } from "@grasp-os/shared/document-places";
 import type { PlacesProvider } from "@grasp-os/shared/document-places";
 import { env, exports } from "cloudflare:workers";

@@ -1,9 +1,9 @@
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import {
   connectionAccessMax,
   connectionCallbackPath,
   connectionOwnersMax,
-} from "@grasp-os/shared/connect";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";

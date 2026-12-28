@@ -4,7 +4,7 @@ import type { FactTag, VoiceTag } from "@grasp-os/shared/interview-turn";
 import type { VoiceLine } from "@grasp-os/shared/interview-voice";
 import { useSyncExternalStore } from "react";
 
-import { wait } from "../core.ts";
+import { wait } from "../core/core.ts";
 import { readingSeconds } from "../onboarding/setup.ts";
 import {
   inLab,

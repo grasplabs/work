@@ -19,8 +19,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { serveStandIn } from "../../../scripts/workerd-stand-in.ts";
-import { cleanUp, tempDir } from "../../../scripts/workerd-test-server.ts";
+import { serveStandIn } from "../../../scripts/workerd/workerd-stand-in.ts";
+import {
+  cleanUp,
+  tempDir,
+} from "../../../scripts/workerd/workerd-test-server.ts";
 
 /** How long the supervisor may take to say where it listens. */
 const START_MS = 30_000;

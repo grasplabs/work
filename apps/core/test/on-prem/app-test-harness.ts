@@ -3,10 +3,10 @@ import type { AppId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 
-import { createApp, findApp } from "../../src/apps.ts";
+import { createApp, findApp } from "../../src/apps/apps.ts";
 import type { Acting } from "../../src/auth/identity.ts";
-import { noPlaceOf, runInSession } from "../../src/sandbox-session.ts";
-import { SandboxUnavailableError } from "../../src/sandboxed.ts";
+import { SandboxUnavailableError } from "../../src/sandbox/host-client.ts";
+import { noPlaceOf, runInSession } from "../../src/sandbox/session.ts";
 import { appOf, withFiles } from "../app-definitions.ts";
 import type { TestApp } from "../app-definitions.ts";
 import { commitDefined } from "../apps.ts";

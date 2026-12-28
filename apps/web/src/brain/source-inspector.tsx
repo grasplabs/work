@@ -22,9 +22,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import { ErrorText } from "../error-text.tsx";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatDate } from "../format.ts";
-import { useCore } from "../use-core.ts";
 import { connectionOfSource } from "./connection-feeds.tsx";
 import { LearnedSection } from "./learned-section.tsx";
 import { useProducerLabel } from "./producer-label.ts";

@@ -3,13 +3,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appKind, draftDefinition } from "../src/apps.ts";
-import { readCache, writeCache } from "../src/build-cache.ts";
-import { appCodeAndTestFiles } from "../src/builds.ts";
-import { draftRelease } from "../src/draft-runs.ts";
-import { draftSealKey } from "../src/draft-seals.ts";
-import type { DraftState } from "../src/draft-store.ts";
-import { filesOf } from "../src/drafts.ts";
+import { appKind, draftDefinition } from "../src/apps/apps.ts";
+import { filesOf } from "../src/apps/drafts/drafts.ts";
+import { draftRelease } from "../src/apps/drafts/runs.ts";
+import { draftSealKey } from "../src/apps/drafts/seals.ts";
+import type { DraftState } from "../src/apps/drafts/store.ts";
+import { readCache, writeCache } from "../src/apps/versions/build-cache.ts";
+import { appCodeAndTestFiles } from "../src/apps/versions/builds.ts";
 import { builderBackoffMs } from "../src/packages/builder-backoff.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
@@ -35,7 +35,7 @@ import { withSandbox } from "./sandbox-holds.ts";
 import { appWith } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 
-// A draft App sealed once for what decides it (draft-seals.ts): by its
+// A draft App sealed once for what decides it (apps/drafts/seals.ts): by its
 // preview object, for every caller, and kept in R2, signed. Two asks in
 // this one isolate share nothing but the object and R2, as two isolates
 // do. The sandbox is counted, and held where a test needs a seal under
@@ -93,7 +93,7 @@ const notes = async () => {
   return { ...fixture, ...(await unsealed(fixture.app)) };
 };
 
-/** What the test reads of a sealed draft's entry (draft-seals.ts). */
+/** What the test reads of a sealed draft's entry (apps/drafts/seals.ts). */
 const entrySchema = z.looseObject({
   manifestHash: z.string(),
   artifacts: z.record(z.string(), z.string()),

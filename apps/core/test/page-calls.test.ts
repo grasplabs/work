@@ -12,9 +12,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { loadRelease } from "../src/app-releases.ts";
-import { revokeRelease } from "../src/release-retention.ts";
-import { sessionRecheckMs } from "../src/session-check.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import { sessionRecheckMs } from "../src/rpc/session-check.ts";
 import { newTeam } from "./admin-teams.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
@@ -36,15 +36,15 @@ import { person } from "./sealed-apps.ts";
 import { callAuth, outcome, refusalCode, signedInApi } from "./sign-in.ts";
 
 // A frame calling one of its App's functions over its own socket at the
-// App's address (app-frame-rpc.ts, page-calls.ts), from the frame's side:
-// a frame whose document core served calls through with the build core
-// marked it with, no admin approving it; someone who lost the App or left
+// App's address (apps/pages/frame-rpc.ts, apps/pages/calls.ts), from the
+// frame's side: a frame whose document core served calls through with the build
+// core marked it with, no admin approving it; someone who lost the App or left
 // the organization, and a flood past the person's requests are refused,
 // the flood without committing anything it was refused. A streaming
 // action, which stays a request of its own, is refused from anywhere but
 // the App's own address, for a body that isn't JSON, someone signed out
 // and a body larger than any request may be, the last before core reads
-// past its bound. Then, from the one path's threat model (page-calls.ts),
+// past its bound. Then, from the one path's threat model (apps/pages/calls.ts),
 // a builder's preview of the App's draft at the draft's own address: its
 // calls on the preview's test store and never the App's, a forged mark,
 // a release's made the draft's or another App's draft's refused as no
@@ -689,7 +689,7 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     const create = (title: string): string =>
       requestFor(served, "notes.create", { title }, crypto.randomUUID());
     const before = await resultOf(frame.call(create("Before the ban")));
-    // Banned as the directory's read bans someone (directory-suspensions.ts).
+    // Banned as the directory's read bans someone (directory/suspensions.ts).
     await env.DB.prepare(
       "UPDATE users SET banned = 1, ban_reason = 'directory', banned_at = ? WHERE id = ?"
     )
