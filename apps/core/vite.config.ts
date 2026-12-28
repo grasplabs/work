@@ -350,7 +350,7 @@ export const coreProject = (
             RUNTIME_PROFILE: "workerd",
             // No sandbox supervisor in tests but the on-prem project's: App
             // code is inspected in the test's own workerd, where a busy loop
-            // would hold it (src/sandbox/sandboxed.ts).
+            // would hold it (src/sandbox/host-client.ts).
             // packages/sandbox/test/supervisor.test.ts tests the supervisor on
             // plain workerd. The on-prem project accepts it too, for what no
             // sandbox runs yet (the page compiler, App tests, an App's server

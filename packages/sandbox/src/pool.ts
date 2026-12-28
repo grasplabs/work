@@ -493,7 +493,7 @@ export class SandboxPool {
   /**
    * One session, on a process of its own: core's WebSocket to the sandbox
    * host, for a call whose isolate reaches back into core through the
-   * capabilities core passes in it (apps/core/src/sandbox/sandboxed.ts). The
+   * capabilities core passes in it (apps/core/src/sandbox/host-client.ts). The
    * supervisor relays its bytes and watches it as any call: its deadline,
    * memory and CPU-time budget. A session the App is blamed for leaves a
    * verdict under its call ID for core to ask.

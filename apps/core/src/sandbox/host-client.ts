@@ -14,7 +14,7 @@ import {
   sandboxUnstartedHeader,
   sandboxWaitHeader,
 } from "./headers.ts";
-import { sandbox } from "./sandbox.ts";
+import { sandbox } from "./isolate-settings.ts";
 
 // Running an env-less untrusted isolate (an App's inspection,
 // apps/versions/releases.ts) with a bound on its time, on either profile.
@@ -77,8 +77,8 @@ export interface SandboxedWorker {
   asyncContext?: boolean;
   /**
    * The package files the isolate takes with `modules`: on-prem stored on
-   * the sandbox host and named in the call (sandboxed.ts `storedOnHost`), otherwise
-   * loaded right before they go where it runs
+   * the sandbox host and named in the call (host-client.ts `storedOnHost`),
+   * otherwise loaded right before they go where it runs
    * (apps/versions/server-packages.ts). What either throws, the call throws as
    * it is.
    */

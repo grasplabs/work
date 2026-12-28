@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import { LoadSlots } from "../platform/load-slots.ts";
 import type { Slot } from "../platform/load-slots.ts";
+import { sessionHost } from "../sandbox/host-client.ts";
 import {
   boundedInCore,
   PlatformBoundError,
@@ -21,7 +22,6 @@ import {
   runPlatformCode,
   warmThenFresh,
 } from "../sandbox/platform-sandbox.ts";
-import { sessionHost } from "../sandbox/sandboxed.ts";
 import {
   functionCapability,
   inOrderReader,

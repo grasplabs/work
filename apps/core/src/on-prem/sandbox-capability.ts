@@ -3,7 +3,7 @@
  * (sandbox-session.ts): workerd RpcTargets, each with exactly the methods
  * core named, forwarding to the session's capnweb stub. The isolate calls
  * them over workerd's own RPC; what it passes goes on to core, which
- * bounds and checks every argument where it lands (sandbox/sandboxed.ts).
+ * bounds and checks every argument where it lands (sandbox/host-client.ts).
  */
 import { RpcPromise, RpcStub } from "capnweb";
 // oxlint-disable-next-line no-restricted-imports -- a forwarder to core, which bounds what arrives; it holds nothing itself

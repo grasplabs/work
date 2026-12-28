@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildPages } from "../../src/apps/versions/builds.ts";
+import { SandboxUnavailableError } from "../../src/sandbox/host-client.ts";
 import { builderOwner } from "../../src/sandbox/platform-sandbox.ts";
-import { SandboxUnavailableError } from "../../src/sandbox/sandboxed.ts";
 import { runInSession } from "../../src/sandbox/session.ts";
 import { onPrem, page } from "./builds-harness.ts";
 

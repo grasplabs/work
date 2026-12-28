@@ -18,7 +18,7 @@ import { z } from "zod";
 import { inspectDraft } from "../src/apps/drafts/references.ts";
 import { buildPages, buildAppCode } from "../src/apps/versions/builds.ts";
 import { loadBuiltinRelease } from "../src/builtins/builtins.ts";
-import { callStub } from "../src/sandbox/sandboxed.ts";
+import { callStub } from "../src/sandbox/host-client.ts";
 import { withReferencesFrom } from "./page-references.ts";
 
 // The type check is a gate: what it passes is sealed and run. These tests
