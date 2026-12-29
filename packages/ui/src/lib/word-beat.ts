@@ -16,12 +16,13 @@ export const UNSPACED = String.raw`\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc
 const BEAT = 40;
 /** When more waits than the beat lets out, the words come quicker: all that waits within about this. */
 const CATCH_UP = 600;
-/**
- * A word this long overdue is late. Mostly nothing came for a while, or the tab was away. But where
- * two drawings in a row take this long, the device is slow: a word at a time would keep it drawing
- * without a pause, each word further behind what has come.
- */
+/** A word this long overdue is late: mostly nothing came for a while, or the tab was away. */
 const LATE = 3 * BEAT;
+/**
+ * Where two drawings in a row take this long, the device is slow: a word at a time would keep it
+ * drawing without a pause, each word further behind what has come.
+ */
+const SLOW = 1.5 * BEAT;
 /** How long the word at the end, which may still grow, waits once nothing more comes: a stall shows it. */
 const STALL = 250;
 /** How long a word takes to come into focus (Markdown's word): until then the answer is still written. */
@@ -78,7 +79,7 @@ const untilDone = (step: (now: number) => boolean) => {
 /**
  * The text of an answer still being written, let out a word at a time: one each BEAT, and quicker
  * while more waits than that lets out, so all that waits is out within about CATCH_UP. On a
- * device too slow to draw them so (LATE), the words due come together, and the page rests as long
+ * device too slow to draw them so (SLOW), the words due come together, and the page rests as long
  * as they took to draw before the next. Once the stream ends, the words left go on the same way, so
  * the end never lands as a lump of its own. All of it shows at once with reduced motion, and once
  * `cut` (stopped, or failed). Nothing runs while it has caught up.
@@ -186,7 +187,7 @@ export const useWordBeat = (
         drawn.current = end;
         // Once slow, it stays so until a drawing takes no longer than a beat.
         const slow = late.current > 1;
-        late.current = took > (slow ? BEAT : LATE) ? late.current + 1 : 0;
+        late.current = took > (slow ? BEAT : SLOW) ? late.current + 1 : 0;
         if (late.current > 1) {
           rest.current = end + Math.min(took, CATCH_UP);
         }

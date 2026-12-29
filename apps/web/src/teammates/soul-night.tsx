@@ -26,7 +26,7 @@ import { useArrival } from "./use-arrival.tsx";
 
 const PHONE = "@container agents (width < 40rem)";
 /** The frame's sidebar is open beside the page, so the back row needs no clearance above it. */
-const EXPANDED = ':has([data-slot="sidebar"][data-state="expanded"])';
+const EXPANDED = '[data-sidebar-state="expanded"]';
 /** Where the 28 px corner buttons end in the 48 px bar (10 + 28 px), so neither dark-on-dark nor white-on-white lingers. */
 const CORNER_MARGIN = "-38px 0px 0px 0px";
 /** Where the page's column begins, and how wide it is. */

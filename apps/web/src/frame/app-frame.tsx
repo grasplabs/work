@@ -40,7 +40,7 @@ import {
   useHasOwnSidebarTrigger,
 } from "./header-presence.tsx";
 import { InFrame } from "./in-frame.ts";
-import { cardMarker, ownCard } from "./own-card.stylex.ts";
+import { overNight, ownCard } from "./own-card.stylex.ts";
 import { PageBannerProvider } from "./page-banner.tsx";
 import { PageWithPanel } from "./page-panel.tsx";
 import {
@@ -107,25 +107,13 @@ const styles = stylex.create({
     insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
     insetInlineEnd: cornerInsetEnd,
     zIndex: 25,
-    [ghostVars.ink]: {
-      default: colors.foreground,
-      [stylex.when.ancestor(NIGHT_END, cardMarker)]: "#fff",
-    },
-    [ghostVars.hover]: {
-      default: colors.accent,
-      [stylex.when.ancestor(NIGHT_END, cardMarker)]: "transparent",
-    },
-    [ghostVars.active]: {
-      default: colors.accentActive,
-      [stylex.when.ancestor(NIGHT_END, cardMarker)]: "transparent",
-    },
+    [ghostVars.ink]: overNight.endInk,
+    [ghostVars.hover]: overNight.endHover,
+    [ghostVars.active]: overNight.endActive,
   },
   // The round it stands on there, as the page's own buttons do.
   chatDisc: {
-    display: {
-      default: "none",
-      [stylex.when.ancestor(NIGHT_END, cardMarker)]: "block",
-    },
+    display: overNight.endDisc,
     position: "absolute",
     insetBlockStart: `calc((${size.appShellBar} - ${space["10"]}) / 2)`,
     insetInlineEnd: `calc(${cornerInsetEnd} - (${space["10"]} - ${size.sidebarIconButton}) / 2)`,
@@ -140,18 +128,11 @@ const styles = stylex.create({
   // in the chat button's ink, not the sidebar's greys (site-header.tsx).
   menu: {
     "--damsko-sidebar-secondary-foreground": {
-      default: null,
-      [media.maxSm]: colors.foreground,
-      [stylex.when.ancestor(NIGHT, cardMarker)]: "#fff",
+      default: overNight.startQuietInk,
+      [media.maxSm]: overNight.startInk,
     },
-    "--damsko-foreground": {
-      default: null,
-      [stylex.when.ancestor(NIGHT, cardMarker)]: "#fff",
-    },
-    "--damsko-sidebar-hover": {
-      default: null,
-      [stylex.when.ancestor(NIGHT, cardMarker)]: "rgb(255 255 255 / 14%)",
-    },
+    "--damsko-foreground": overNight.startInk,
+    "--damsko-sidebar-hover": overNight.startHover,
     zIndex: 25,
   },
   // The first stop in the card, drawn just below the notices however tall they are.
@@ -177,6 +158,31 @@ const styles = stylex.create({
     display: "contents",
     [ownCard.ground]: colors.sidebarCard,
     [ownCard.edge]: colors.sidebarCardBorder,
+  },
+  // Round the card, how what the frame lays over the page looks there
+  // (own-card.stylex.ts).
+  night: {
+    [overNight.startInk]: { default: colors.foreground, [NIGHT]: "#fff" },
+    [overNight.startQuietInk]: {
+      default: colors.sidebarSecondaryForeground,
+      [NIGHT]: "#fff",
+    },
+    [overNight.startHover]: {
+      default: colors.sidebarHover,
+      [NIGHT]: "rgb(255 255 255 / 14%)",
+    },
+  },
+  nightEnd: {
+    [overNight.endInk]: { default: colors.foreground, [NIGHT_END]: "#fff" },
+    [overNight.endHover]: {
+      default: colors.accent,
+      [NIGHT_END]: "transparent",
+    },
+    [overNight.endActive]: {
+      default: colors.accentActive,
+      [NIGHT_END]: "transparent",
+    },
+    [overNight.endDisc]: { default: "none", [NIGHT_END]: "block" },
   },
   // Lent to a page that draws the card itself (`data-own-card`): its own
   // ground and edge go, so the page stands on the window's ground. Only
@@ -341,7 +347,12 @@ export const AppFrame = ({
   // The card, lent to a page that draws it itself (own-card.stylex.ts):
   // boxes of no layout, so the card stands in its row as ever.
   const lent = (
-    <div {...stylex.props(styles.ownCardIs, !covered && cardMarker)}>
+    <div
+      {...stylex.props(
+        styles.ownCardIs,
+        !covered && [styles.night, styles.nightEnd]
+      )}
+    >
       <div {...stylex.props(styles.ownCardLent)}>{card}</div>
     </div>
   );

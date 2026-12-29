@@ -15,5 +15,26 @@ export const ownCard = stylex.defineVars({
   edge: colors.sidebarCardBorder,
 });
 
-/** The card, for what the frame lays over a page that begins dark, marked `data-night`. */
-export const cardMarker = stylex.defineMarker();
+/**
+ * How what the frame lays over the card looks: white over a page that is dark
+ * in both themes, marked `data-night`. The card sets these from what it holds
+ * (app-frame.tsx) and the buttons inherit them. Never a rule on the buttons
+ * that asks the card (`stylex.when.ancestor` of a `:has()`): the browser then
+ * works out the whole page's styles again on every popup, tooltip and new word.
+ */
+export const overNight = stylex.defineVars({
+  /** The start button's ink. */
+  startInk: colors.foreground,
+  /** The start button's ink in the sidebar's greys. */
+  startQuietInk: colors.sidebarSecondaryForeground,
+  /** The start button's fill under a pointer. */
+  startHover: colors.sidebarHover,
+  /** The chat button's ink. */
+  endInk: colors.foreground,
+  /** The chat button's fill under a pointer. */
+  endHover: colors.accent,
+  /** The chat button's fill while pressed. */
+  endActive: colors.accentActive,
+  /** Whether the chat button stands on a round of its own. */
+  endDisc: "none",
+});

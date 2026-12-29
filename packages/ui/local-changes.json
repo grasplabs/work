@@ -25,6 +25,11 @@
     "since": "2026-12-12"
   },
   {
+    "path": "src/blocks/app-shell-01/app-shell-01.tsx",
+    "reason": "The bar's sidebar toggle reads whether the sidebar is folded from the SidebarProvider's data-sidebar-state, not by asking the row that holds the whole page with :has(): for that the browser worked out the whole page's styles again on every popup, tooltip and new word.",
+    "since": "2026-12-29"
+  },
+  {
     "path": "src/components/alert.stylex.ts",
     "reason": "alertVars.bannerInsetEnd: a banner's inset at its end, 12px unless the shell that lays it across its card's top sets it to where its corner buttons stand.",
     "since": "2026-12-12"
@@ -380,9 +385,19 @@
     "since": "2026-12-12"
   },
   {
+    "path": "src/components/sidebar.stylex.ts",
+    "reason": "The comment on sidebarWrapperMarker names data-sidebar-state and says why never to ask the row by :has().",
+    "since": "2026-12-29"
+  },
+  {
     "path": "src/components/sidebar.tsx",
     "reason": "A sidebar level starts with Back and its name as one regular row. Give the first row below it the menu’s row gap, keeping group spacing for labels. Level headers change at once with reduced motion. A calmer sidebar: rows in the regular weight and the sidebar's full neutral ink, the page you are on alone in the medium weight, on a borderless raised card with a soft shadow (sidebar-accent, which stays above a row under the pointer in both schemes), while icon-only header controls stay quiet until hovered; a count its figures alone, no pill; more room between groups with a label's top padding given to that gap; a row's hover fill comes in the frame the pointer arrives and fades in sidebar-row-leave (70ms, 0s with reduced motion) as it leaves, its action (⋯) with it, on one time its menu item sets; a row with an action beside it (also one in a wrapper with it, as a context menu's area) keeps one hover fill while the pointer is anywhere on its item; a row's end keeps room only for what shows there at rest (a badge, an action always shown, a mark, a pinned row's pin, a mark and that pin side by side) and eases to the room its hover-only actions take while they show, so a row's words keep their start and only their end gives way; a hover-only action comes in on that time (motion-hover) and draws its three dots without a background box; and a row action can stand beside the last one (`beside`) and be shown at rest at the row's end, moving to its place as the last comes in (`heldAtEnd`), its glyph a step smaller than the ⋯'s and in the same quiet ink; a row's actions show for the pointer, keyboard focus or an open menu, not for the focus a click leaves on them; and a borderless sub-level header at standard row weight whose Back is its chevron alone at a fixed size, with no divider rule underneath; and a group's label in the rows' own quiet words (text-sm, the regular weight, the sidebar's tracking, its secondary ink), as a group's last row (\"Show all\") has them, so the sidebar has one secondary text style, its hairline kept so it still reads as a label. SidebarGroupAction is centred on the label's line of text and hairline. It takes showOnHover, as SidebarMenuAction does: shown only while the pointer is on its group's label or on it, or focus is on either, and always on a touch screen. SidebarGroupLabel carries StyleX's default marker for it. The sidebar's icon actions (SidebarGroupAction and SidebarMenuAction) are circles like Damsko's icon button.",
     "since": "2026-12-12"
+  },
+  {
+    "path": "src/components/sidebar.tsx",
+    "reason": "SidebarProvider's row carries data-sidebar-state, its sidebar's own data-state (none while it is a sheet), which sidebarStateScript sets with it, so a page can follow the fold without a :has() on the row that holds the whole page.",
+    "since": "2026-12-29"
   },
   {
     "path": "src/components/skeleton.tsx",
@@ -518,6 +533,11 @@
     "path": "src/lib/word-beat.ts",
     "reason": "On a device too slow to draw words one by one, the words due come together, with a rest after each drawing, so a streamed answer keeps up with what has come.",
     "since": "2026-12-25"
+  },
+  {
+    "path": "src/lib/word-beat.ts",
+    "reason": "A device counts as slow from two drawings in a row of a beat and a half (SLOW), apart from how overdue a word is when it is late (LATE, three beats as before): now that a drawing costs less, a slow device stayed under three beats, drew a word at a time and fell further behind.",
+    "since": "2026-12-29"
   },
   {
     "path": "src/components/shimmer.tsx",

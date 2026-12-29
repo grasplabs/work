@@ -60,7 +60,13 @@ const frameIn = async (page: Page, scope: "#outline" | "#root") =>
       };
     };
     const head = '[data-slot="app-shell-head"]';
+    const row = document.querySelector<HTMLElement>(
+      `${within} [data-slot="sidebar-wrapper"]`
+    );
     return {
+      // What the page beside the sidebar reads its fold from.
+      rowState:
+        window.innerWidth < 1024 ? undefined : row?.dataset.sidebarState,
       sidebar: part('aside[data-slot="sidebar"]'),
       mark: part(`${head} > span`),
       search: part(`${head} [data-slot="sidebar-menu-button"]`),
@@ -109,9 +115,9 @@ for (const { name, viewport, folded } of [
     if (viewport.width < 1024) {
       expect(outline.sidebar).toBeNull();
     } else {
-      expect(outline.sidebar?.data.state).toBe(
-        folded ? "collapsed" : "expanded"
-      );
+      const state = folded ? "collapsed" : "expanded";
+      expect(outline.sidebar?.data.state).toBe(state);
+      expect(outline.rowState).toBe(state);
     }
     if (name === "open") {
       expect(outline.mark).not.toBeNull();

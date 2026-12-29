@@ -138,6 +138,34 @@ for (const width of [390, 1440]) {
   });
 }
 
+test("no style asks what holds the whole page what is in it", async ({
+  pageOf,
+}) => {
+  const { member } = peopleIn("frameSidebar");
+  const page = await pageOf(member);
+  await page.goto("/");
+  await expect(page.getByRole("main")).toBeVisible();
+  // `.card:has(…) *`, StyleX's `when.ancestor(":has(…)", marker)`: with the
+  // marker round the page, the browser works out every style in it again on
+  // each popup, tooltip and streamed word.
+  const asked = await page.evaluate(() => {
+    const css = [...document.styleSheets]
+      .flatMap((sheet) => [...sheet.cssRules])
+      .map((rule) => rule.cssText)
+      .join("\n");
+    const markers = [
+      ...css.matchAll(/:where\(\.(?<marker>[\w-]+)(?::not\()?:has\(/gu),
+    ].map(({ groups }) => groups?.marker ?? "");
+    return {
+      found: markers.length > 0,
+      roundThePage: markers.filter(
+        (marker) => document.querySelector(`.${marker} main`) !== null
+      ),
+    };
+  });
+  expect(asked).toStrictEqual({ found: true, roundThePage: [] });
+});
+
 /** The middle of what is drawn, and how wide it is. */
 const middleOf = async (at: Locator) =>
   await at.evaluate((el) => {

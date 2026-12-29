@@ -25,9 +25,9 @@ const BAR = "@container bar";
 const COMPACT_BAR = `${BAR} (width < 56rem)`;
 const PHONE_BAR = `${BAR} (width < 30rem)`;
 
-// The sidebar folded away, read from the sidebar's attributes alone (matches
+// The sidebar folded away, read from its row's attribute alone (matches
 // Damsko's AppShellHeader).
-const FOLDED = ':has([data-slot="sidebar"][data-state="collapsed"])';
+const FOLDED = '[data-sidebar-state="collapsed"]';
 
 const styles = stylex.create({
   // The bar's line stops inside the card's own edge line, as the chat's
