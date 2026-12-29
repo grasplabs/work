@@ -11,8 +11,14 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { bindLayer } from "@ui-sdk/core";
-import { use, useEffect, useEffectEvent, useRef } from "react";
-import type { ReactNode } from "react";
+import {
+  use,
+  useDeferredValue,
+  useEffect,
+  useEffectEvent,
+  useRef,
+} from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { PanelPlaceContext } from "../frame/panels/float-window.tsx";
 import type { PanelPlacement } from "../frame/panels/float-window.tsx";
@@ -248,6 +254,20 @@ const focusBoxIn = (body: HTMLElement | null) => {
 };
 
 /**
+ * The panel's conversation. The panel follows the person to every page,
+ * closed on most, so leaving a chat for one mounts all of that chat again
+ * out of sight. Closed, it is drawn after the page, in a render that gives
+ * way to anything else, so the page never waits for it, and it is there
+ * already when the panel opens. Opened before that, it is drawn at once: an
+ * answer still coming in keeps such a render from ending.
+ */
+const PanelConversation = (props: ComponentProps<typeof ChatConversation>) => {
+  const { seen } = props;
+  const pageDrawn = useDeferredValue(true, false);
+  return seen || pageDrawn ? <ChatConversation {...props} /> : null;
+};
+
+/**
  * The open chat's body: its thread, the brain's questions on its pages,
  * and the box, which takes the cursor as the chat opens or moves.
  */
@@ -318,7 +338,7 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
         <DockSwitch inColumn={expanded} />
         <PanelBody fill inset={!expanded}>
           <div {...stylex.props(panelStyles.whole)}>
-            <ChatConversation
+            <PanelConversation
               chat={chat}
               compact={!expanded}
               focusBox={() => {
