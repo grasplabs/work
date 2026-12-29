@@ -154,7 +154,7 @@ test("no style asks what holds the whole page what is in it", async ({
       .map((rule) => rule.cssText)
       .join("\n");
     const markers = [
-      ...css.matchAll(/:where\(\.(?<marker>[\w-]+)(?::not\()?:has\(/gu),
+      ...css.matchAll(/:where\(\.(?<marker>[\w-]+)[^\s),]*:has\(/gu),
     ].map(({ groups }) => groups?.marker ?? "");
     return {
       found: markers.length > 0,

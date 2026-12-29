@@ -186,6 +186,14 @@ describe(MessageResponse, () => {
     expect(Math.max(...brought.slice(-50))).toBe(1);
   });
 
+  it("keeps up on a device that draws a word in two beats", async () => {
+    const { behind, end } = await written(() => 80);
+
+    // About 10. A word at a time falls 25 behind.
+    expect(behind).toBeLessThan(15);
+    expect(end).toBe(textOf(WORDS).trim());
+  });
+
   it("starts with one word after a pause, not with a lump, on a device that was slow before it", async () => {
     const pauseAt = 2000;
     const pause = 2000;
