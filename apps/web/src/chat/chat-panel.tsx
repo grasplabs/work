@@ -259,7 +259,7 @@ const focusBoxIn = (body: HTMLElement | null) => {
  * out of sight. Closed, it is drawn after the page, in a render that gives
  * way to anything else, so the page never waits for it, and it is there
  * already when the panel opens. Opened before that, it is drawn at once: an
- * answer still coming in keeps such a render from ending.
+ * answer still coming in can keep such a render from ending.
  */
 const PanelConversation = (props: ComponentProps<typeof ChatConversation>) => {
   const { seen } = props;
