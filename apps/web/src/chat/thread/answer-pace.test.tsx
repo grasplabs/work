@@ -169,6 +169,10 @@ describe(MessageResponse, () => {
     await expect(
       written((frame) => (frame % 50 === 20 ? 200 : FRAME))
     ).resolves.toMatchObject({ together: 1, end: whole });
+    // Nor does one that froze the page for longer than words may wait.
+    await expect(
+      written((frame) => (frame === 40 ? 700 : FRAME))
+    ).resolves.toMatchObject({ together: 1, end: whole });
   });
 
   it("keeps up with what comes on a device too slow to draw each word, and lets words out one by one again once it draws in time", async () => {
@@ -192,6 +196,19 @@ describe(MessageResponse, () => {
     // About 10. A word at a time falls 25 behind.
     expect(behind).toBeLessThan(15);
     expect(end).toBe(textOf(WORDS).trim());
+  });
+
+  it("keeps up word by word on a device that draws a little slower than the beat, also after two slow drawings", async () => {
+    // A word each time, as a model writes them: more text comes while words wait.
+    const { brought, behind } = await written(
+      (frame) => (frame === 20 || frame === 21 ? 70 : 50),
+      (ms) => Math.min(Math.floor(ms / A_WORD), WORDS)
+    );
+
+    // About 5. Were the wait lost at each new word, 40.
+    expect(behind).toBeLessThan(10);
+    // Two at times, to keep up; three or four if it stayed slow.
+    expect(Math.max(...brought.slice(-50))).toBe(2);
   });
 
   it("starts with one word after a pause, not with a lump, on a device that was slow before it", async () => {
