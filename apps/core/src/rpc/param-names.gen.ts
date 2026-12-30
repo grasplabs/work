@@ -504,6 +504,7 @@ export const rpcParamNames: ParamNames = {
     "unmark": ["input"],
   },
   "TeammatesRpc": {
+    "alike": ["input"],
     "approveSend": ["input"],
     "assign": ["input"],
     "calendar": ["input"],

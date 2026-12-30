@@ -180,6 +180,13 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       return await suggestedFor(this.#env, by, key);
     });
   }
+  async alike(input: Input<"alike">): ReturnType<TeammatesApi["alike"]> {
+    return await this.#run(teammateInputs.alike, input, async (by, key) => {
+      await requireCreator(this.#env, by.userId);
+      const { alikeTo } = await import("./alike.ts");
+      return await alikeTo(this.#env, by, key);
+    });
+  }
   async rehearse(input: Input<"rehearse">): Promise<RehearsalResult> {
     return await this.#run(teammateInputs.rehearse, input, async (by, key) => {
       // Whether they may, also for the address it goes to, and what is

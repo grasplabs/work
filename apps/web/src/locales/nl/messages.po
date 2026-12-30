@@ -1936,6 +1936,10 @@ msgstr "{owner} kan antwoorden"
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} voegt de tijden toe"
 
+#: src/teammates/creator.tsx
+msgid "{ownerName} already has {name} for this: {role}. You can ask {name}, or carry on and make your own."
+msgstr "{ownerName} heeft hier al {name} voor: {role}. Je kunt het {name} vragen, of doorgaan en je eigen Soul maken."
+
 #: src/chat/cards/reply-card.tsx
 #: src/teammates/profile.tsx
 msgid "{ownerName} will check it."
@@ -12541,6 +12545,10 @@ msgstr "Loop onze recente campagneontwerpen door en wijs aan wat niet bij ons me
 #: src/connections/connector-prompts.ts
 msgid "Go through our recent designs and point out what doesn't follow our brand"
 msgstr "Loop onze recente ontwerpen door en wijs aan wat niet bij ons merk past"
+
+#: src/teammates/creator.tsx
+msgid "Go to {name}"
+msgstr "Naar {name}"
 
 #: src/apps/preview-controls.tsx
 msgid "Go to {target}"
@@ -28415,6 +28423,10 @@ msgstr "Er zijn nog geen workflows om te koppelen."
 msgid "There is a team with this name already."
 msgstr "Er is al een team met deze naam."
 
+#: src/teammates/creator.tsx
+msgid "There is already {name} for this: {role}. You can ask {name}, or carry on and make your own."
+msgstr "Hier is {name} al voor: {role}. Je kunt het {name} vragen, of doorgaan en je eigen Soul maken."
+
 #: src/workflows/step-fields.tsx
 msgid "There is no list yet. Add one to the trigger, or a step before this one that gives a list."
 msgstr "Er is nog geen lijst. Voeg er een toe aan de trigger, of een stap hiervoor die een lijst geeft."
@@ -34062,6 +34074,10 @@ msgstr "Jou"
 #: ../research/client/screens.tsx
 msgid "You agreed to an interview without recording. New calls require recording. Ask for a new invitation to take part."
 msgstr "Je hebt ingestemd met een interview zonder opname. Nieuwe gesprekken worden altijd opgenomen. Vraag een nieuwe uitnodiging aan om mee te doen."
+
+#: src/teammates/creator.tsx
+msgid "You already have {name} for this: {role}. You can go to {name}, or carry on here."
+msgstr "Je hebt hier al {name} voor: {role}. Je kunt naar {name} gaan, of hier doorgaan."
 
 #: src/errors/error-words.ts
 msgid "You already have 20 topics to leave out. Remove one in Home preferences first."

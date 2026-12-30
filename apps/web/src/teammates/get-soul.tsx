@@ -105,8 +105,8 @@ export const GetSoul = ({
 }: {
   blueprint: BlueprintId;
   name: string;
-  /** Where it stands: on the Soul's own page it says whom. */
-  place: "card" | "page" | "row";
+  /** Where it stands: on the Soul's own page, and in a talk, it says whom. */
+  place: "card" | "page" | "row" | "talk";
 }) => {
   const { t } = useLingui();
   const { chatWith } = useChatWith();
@@ -135,10 +135,10 @@ export const GetSoul = ({
     void get();
   };
   const words =
-    place === "page"
+    place === "page" || place === "talk"
       ? label
       : t({ message: "Get", context: "get your own copy of a Soul" });
-  return place === "row" ? (
+  return place === "row" || place === "talk" ? (
     <Button
       aria-label={label}
       disabled={busy}

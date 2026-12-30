@@ -305,6 +305,7 @@ export const teammateInputs = {
     /** The language of the page, for words that could be of several: "mail". */
     locale: interviewLocaleSchema.optional(),
   }),
+  alike: z.strictObject({ what: playbook }),
   rehearse: z.union([
     z.strictObject({ setup, sample }),
     z.strictObject({ setup, mail: trialMail }),
@@ -691,6 +692,12 @@ export interface TeammatesApi {
    * them first. Null where nothing fits, or none came in time.
    */
   suggest: (input: Input<"suggest">) => Promise<Suggested | null>;
+  /**
+   * The working Soul, a colleague's or the person's own, that does already
+   * what they said a new one is to do (`what`): as everybody in the company
+   * finds it. Null where none does, or that wasn't known in time.
+   */
+  alike: (input: Input<"alike">) => Promise<Public | null>;
   /**
    * What `setup` would write, with nothing made, sent or kept: to a message
    * typed for it (`sample`), or to one of the person's own mails (`mail`,
