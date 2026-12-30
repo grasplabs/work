@@ -304,6 +304,16 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   // topics and proposals nothing points at (src/channels/stephen-requests.ts):
   // all of them each run.
   { name: "channels.requests", period: "day", run: sweepStephenRequests },
+  // Teammates' drafts a year after they were finished
+  // (src/teammates/old-drafts.ts).
+  {
+    name: "teammates.old_drafts",
+    period: "day",
+    run: eachOwed(async (env, at) => {
+      const { clearOldDrafts } = await import("../teammates/old-drafts.ts");
+      return await clearOldDrafts(env, at);
+    }),
+  },
   cleanup("workflows.run_details", sweepRunDetails),
   // What a lapsed held start was asked to run with (chat/held/starts.ts).
   cleanup("workflows.held_start_inputs", sweepHeldStartInputs),

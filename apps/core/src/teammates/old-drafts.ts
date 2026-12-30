@@ -1,0 +1,119 @@
+import { errorFields, log } from "@grasp-os/shared/log";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
+
+import { teammateObject } from "../platform/durable-objects.ts";
+
+// What a teammate wrote is kept for a year after it was finished or
+// dismissed, and then deleted with the request it answered: the mail somebody
+// pasted, its files, the reply and what that was written from. A reply that
+// went out stays in the mailbox it was sent from, and the audit log keeps its
+// own time. Never deleted, however old:
+//
+// - One still open, or whose mail may be on its way or may have gone out:
+//   nobody can say yet what became of it.
+// - The latest few finished for each address, which say how the teammate
+//   wrote to them before.
+// - One that taught a line of the playbook, or that such a line rests on:
+//   its owner can still take that line back.
+
+/** How long what is finished or dismissed is kept. */
+export const keptMs = 365 * 86_400_000;
+/** How many finished drafts of each address stay, however old. */
+export const keptEach = 3;
+/** How many are deleted in one transaction. */
+const batch = 50;
+/** How many teammates delete at once. */
+const clearedAtOnce = 8;
+
+/** The settled drafts of `sql` whose time is up at `now`, a batch at a time. */
+export const oldDrafts = (sql: SqlStorage, now: number): string[] =>
+  sql
+    .exec<{ id: string }>(
+      // One counts as later only where both its request and its last change
+      // are, so that the latest stay by either order.
+      `select d.id from drafts d join threads t on t.id=d.thread_id
+      where (d.settled_at is not null)=1 and d.updated_at<=?1 and d.settled_at<=?1
+      and d.sync_due is null and d.mail_due is null and d.lesson is null
+      and coalesce(json_extract(d.mail,'$.state'),'draft') in ('draft','refused','sent')
+      and not exists(select 1 from drafts l,json_each(l.lesson,'$.from') f where l.lesson is not null and f.value=d.id)
+      and (d.state='dismissed' or t.contact_hash is null or (
+        select count(*) from threads o join drafts n on n.thread_id=o.id
+        where o.contact_hash=t.contact_hash and n.state='done' and n.created_at>=d.created_at and (n.updated_at,n.id)>(d.updated_at,d.id)
+      )>=${keptEach})
+      limit ${batch}`,
+      now - keptMs
+    )
+    .toArray()
+    .map(({ id }) => id);
+
+/** Deletes `ids`, each with the request it answers and its thread, once nothing else is in that. */
+export const deleteDrafts = (sql: SqlStorage, ids: string[]) => {
+  for (const id of ids) {
+    const { thread, message } = sql
+      .exec<{ thread: string; message: string }>(
+        "select thread_id thread,message_id message from drafts where id=?",
+        id
+      )
+      .one();
+    sql.exec("delete from messages where id=?", message);
+    sql.exec(
+      "delete from threads where id=?1 and not exists(select 1 from messages where thread_id=?1)",
+      thread
+    );
+  }
+};
+
+/**
+ * Takes what `teammateId`'s object no longer has out of the lists of drafts
+ * (`teammate_drafts`), of all past its time at `now`: also what a run before
+ * this one deleted and then failed to take out.
+ */
+export const unlistOldDrafts = async (
+  db: D1Database,
+  sql: SqlStorage,
+  teammateId: string,
+  now: number
+) => {
+  const kept = sql
+    .exec<{ id: string }>(
+      "select id from drafts where (settled_at is not null)=1 and updated_at<=?",
+      now - keptMs
+    )
+    .toArray();
+  await db
+    .prepare(
+      "delete from teammate_drafts where teammate_id=? and state in ('dismissed','done') and updated_at<=? and draft_id not in (select value from json_each(?))"
+    )
+    .bind(teammateId, now - keptMs, JSON.stringify(kept.map(({ id }) => id)))
+    .run();
+};
+
+/**
+ * Has each teammate with a draft past its time delete those. Answers how many
+ * teammates couldn't: they are asked again at the next run.
+ */
+export const clearOldDrafts = async (env: Env, at: Date): Promise<number> => {
+  const now = at.getTime();
+  const { results } = await env.DB.prepare(
+    "select id from teammates where state!='erased' and exists(select 1 from teammate_drafts d where d.teammate_id=teammates.id and d.state in ('dismissed','done') and d.updated_at<=?)"
+  )
+    .bind(now - keptMs)
+    .all<{ id: string }>();
+  const cleared = await mapConcurrently(
+    results,
+    clearedAtOnce,
+    async ({ id }) => {
+      try {
+        await teammateObject(env, id).clearOld(now);
+        return true;
+      } catch (error) {
+        log.error("teammate.clear_old_failed", {
+          teammateId: id,
+          ...errorFields(error),
+        });
+        return false;
+      }
+    }
+  );
+  return cleared.filter((done) => !done).length;
+};

@@ -98,6 +98,7 @@ import type {
   Taught,
   withTakenOut as WithTakenOut,
 } from "./lessons.ts";
+import { deleteDrafts, oldDrafts, unlistOldDrafts } from "./old-drafts.ts";
 import { became, ofWorkflows, openOf, tallyOf } from "./tally.ts";
 import {
   failureCodeOf,
@@ -4007,6 +4008,28 @@ export class Teammate extends CoreObject {
       this.#stop(id);
     }
     this.#wake();
+  }
+
+  /** Deletes what is past its time at `now` (`oldDrafts`), here and then in the lists. */
+  async clearOld(now: number): Promise<void> {
+    await this.#serial(async () => {
+      let count = 0;
+      for (
+        let ids = oldDrafts(this.#sql, now);
+        ids.length > 0;
+        ids = oldDrafts(this.#sql, now)
+      ) {
+        const batch = ids;
+        this.ctx.storage.transactionSync(() => {
+          deleteDrafts(this.#sql, batch);
+        });
+        count += batch.length;
+      }
+      await unlistOldDrafts(this.env.DB, this.#sql, this.#id(), now);
+      if (count > 0) {
+        log.info("teammate.old_drafts_cleared", { count });
+      }
+    });
   }
 
   /**

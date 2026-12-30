@@ -162,7 +162,8 @@ export const teammateApi = (teammateId: Key["teammateId"]): AgentApi => ({
       parameters: obj({
         state: oneOf(["open", "closed"]),
         limit: opt(int({ minimum: 1, maximum: threadsMax })),
-        days: opt(int({ minimum: 1 })),
+        // No longer than what is closed is kept (teammates/old-drafts.ts).
+        days: opt(int({ minimum: 1, maximum: 365 })),
         about: opt(
           str({
             minLength: 1,
