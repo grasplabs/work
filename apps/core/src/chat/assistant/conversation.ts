@@ -1544,9 +1544,11 @@ export class AgentConversation {
   > {
     await this.ownedBy(personId);
     const active = await this.activeTurn();
+    const waits = await this.work(
+      async (harness) => await harness.answeredFirst()
+    );
     if (
-      active === turnId ||
-      this.live?.id === turnId ||
+      (!waits && (active === turnId || this.live?.id === turnId)) ||
       // Ended, and not all of it shown yet.
       (active === undefined && this.live === undefined && this.shown.running)
     ) {
