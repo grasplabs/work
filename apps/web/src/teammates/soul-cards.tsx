@@ -252,7 +252,7 @@ const SoulCard = ({
   );
 };
 
-/** Those that are ready made: a press on one, and it is born and yours. */
+/** Those that are ready made: a press on one, and it is yours, in its own chat. */
 export const ReadyCards = ({
   mine,
   you,

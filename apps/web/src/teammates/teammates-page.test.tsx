@@ -3397,7 +3397,7 @@ describe("teammates", () => {
     expect(address()).toBe("/teammates?view=company");
     await pressGet();
     await until(() => {
-      expect(address()).toContain(`item=${copy}`);
+      expect(address()).toMatch(/^\/chats\//u);
     });
     expect(made).toStrictEqual([
       { blueprint: editionId(1), key: made[0]?.key },
@@ -3942,7 +3942,7 @@ describe("teammates", () => {
     });
   });
 
-  it("has a ready-made Soul born at a press, and keeps one half made for later", async () => {
+  it("opens a ready-made Soul's own chat at a press, and keeps one half made for later", async () => {
     wantStillness();
     const core = fakeCore();
     const made: Input<"create">[] = [];
@@ -4009,13 +4009,15 @@ describe("teammates", () => {
     );
     await press("Bram");
     await until(() => {
-      expect(pageText()).toContain("Bram knows the work already.");
+      expect(pageText()).toContain("I’m reading up on your company first.");
     });
     await go("");
     await press("Bram");
     await until(() => {
-      expect(pageText()).toContain("Bram knows the work already.");
+      expect(pageText()).toContain("I’m reading up on your company first.");
     });
+    // It speaks for itself from the start: nobody makes it with Stephen.
+    expect(names()).toStrictEqual(["Bram"]);
     // What it says next is added to what was said: a screen reader reads out
     // only what comes into a log that was there.
     const log = document.querySelector('[role="log"]');
