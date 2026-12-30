@@ -39,6 +39,22 @@ describe(linkReader, () => {
     ],
     ["code", "One\n\n```\n[1](w1)\n\n- [1](w1)\n```\n\nTwo [`]`](w1)"],
     ["code in an item", "- One\n- Two\n\n      [1](w1)\n\n  [1](w1)\n- End"],
+    [
+      "a list from 2 after indented code",
+      "Run this:\n\n    npm i\n\n2. Then restart it.\n\n    See the notes [1](w1).\n\nEnd.",
+    ],
+    [
+      "a link over two lines after indented code",
+      "Run this:\n\n    npm i\n\n2. Then read [the\n3) report](w1) for more.\n\nEnd.",
+    ],
+    [
+      "a list right under a paragraph",
+      "One\n- 3)      [1](w1)\n- 1) Two\n\nThree [1](w1)",
+    ],
+    [
+      "an empty item right under a paragraph",
+      "One\n- 1) \n[3) \n\n    [1](w1)\n\nTwo",
+    ],
     ["a late definition", "One [1][n].\n\nTwo [n].\n\n[n]: w1\n\nThree [n]."],
     ["a late note", "One [^1](w1).\n\nTwo.\n\n[^1]: Three [1](w1)\n\nFour"],
     [
@@ -63,6 +79,11 @@ describe(linkReader, () => {
   it.each([
     ["a word", `https://x.org/a b\n\nTwo\n\n${"c".repeat(1000)}`, "c\n\nEnd"],
     ["marks", "[1](w1) **b**\n\n".repeat(833), "[1](w1) **b**"],
+    [
+      "marks in a paragraph",
+      `[1](w1)\n\nTwo\n\n${"*a ".repeat(1000)}`,
+      "*a\n\nB",
+    ],
   ])("finds what the parser does past its limits: %s", (_, body, more) => {
     const read = linkReader(parseMarkdown);
     read(body);
