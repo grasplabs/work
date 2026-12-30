@@ -19,14 +19,13 @@ import { ringInsetMarker } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { flushSync } from "react-dom";
 
 import { ChatBar, chatPill } from "../chat/chat-bar.tsx";
 import { boxOf, chatColumn, Foot, Standing } from "../chat/chat-body.tsx";
 import { chatLink } from "../chat/chat-link.ts";
-import { useOpensChat } from "../chat/chat-soul.ts";
 import { starting } from "../chat/chat-starts.ts";
 import { Composer } from "../chat/composer/composer.tsx";
 import { keepDraft } from "../chat/composer/drafts.ts";
@@ -34,6 +33,7 @@ import { MadeBubble, MadeRows, speakerOf } from "../chat/made-talk.tsx";
 import type { Said } from "../chat/made-talk.tsx";
 import { readingStyles } from "../chat/reading.stylex.ts";
 import { soulStart, startIn, useGreeting } from "../chat/soul-start.ts";
+import { speakerRoom } from "../chat/thread/speaker.tsx";
 import { loadFromCore } from "../core/load-from-core.tsx";
 import { useCoreAction } from "../core/use-core-action.ts";
 import { useKeepAlive } from "../core/use-core-reach.ts";
@@ -43,12 +43,12 @@ import { resolvedTheme } from "../frame/theme.ts";
 import { loadDrawing, usePlain } from "../souls/drawing.ts";
 import { PillHead } from "../souls/pill-head.tsx";
 import { lineIn, NAME, nameIn, upTo, WORDS, wordsIn } from "./answers.ts";
-import { GetSoul } from "./get-soul.tsx";
 import { flyUp } from "./go-up.ts";
 import { lookFrom } from "./look.ts";
 import { page as pageStyles } from "./page-styles.ts";
 import { Failed } from "./parts.tsx";
 import { readyPlace } from "./ready.ts";
+import { SoulTold } from "./soul-cards.tsx";
 import { tellDesks } from "./sync.ts";
 import { ALL } from "./told.ts";
 import type { Told } from "./told.ts";
@@ -873,53 +873,29 @@ const useAlike = ({
   return alike;
 };
 
+/** Something said, and the Soul it is about, which stands under it. */
+type Line = Said & { soul?: Public };
+
 /** What Stephen says of it. */
 const useAlikeWords = (
   alike: Alike | undefined,
   you: string
-): { words: string; after: number } | undefined => {
+): (Line & { after: number }) | undefined => {
   const { t } = useLingui();
   if (alike === undefined) {
     return undefined;
   }
-  const { ownerId, ownerName, name, role } = alike.soul;
+  const { soul } = alike;
+  const { ownerId, ownerName, name } = soul;
   const words = (): string => {
     if (ownerId === you) {
-      return t`You already have ${name} for this: ${role}. You can go to ${name}, or carry on here.`;
+      return t`You already have ${name} for this. You can go to ${name}, or carry on here.`;
     }
     return ownerName === null
-      ? t`There is already ${name} for this: ${role}. You can ask ${name}, or carry on and make your own.`
-      : t`${ownerName} already has ${name} for this: ${role}. You can ask ${name}, or carry on and make your own.`;
+      ? t`There is already ${name} for this. You can ask ${name}, or carry on and make your own.`
+      : t`${ownerName} already has ${name} for this. You can ask ${name}, or carry on and make your own.`;
   };
-  return { words: words(), after: alike.after };
-};
-
-/** The way to it, while what Stephen said of it stands over the question. */
-const ToAlike = ({
-  alike,
-  making: { told, phase },
-  you,
-}: {
-  alike: Alike | undefined;
-  making: ReturnType<typeof useMaking>;
-  you: string;
-}) => {
-  const opensChat = useOpensChat();
-  if (phase !== "asks" || alike?.after !== told.answers.length) {
-    return null;
-  }
-  const { soul } = alike;
-  const { name, ownerId, shared } = soul;
-  return (
-    <div {...stylex.props(styles.offers, ringInsetMarker)}>
-      <Button onClick={opensChat(soul)} size="sm" variant="secondary">
-        <Trans>Go to {name}</Trans>
-      </Button>
-      {ownerId === you || shared === null ? null : (
-        <GetSoul blueprint={shared.id} name={name} place="talk" />
-      )}
-    </div>
-  );
+  return { by: "stephen", words: words(), soul, after: alike.after };
 };
 
 type RefFilm = RefObject<Making | null>;
@@ -1029,8 +1005,8 @@ const useSaid = (
   }: Pick<ReturnType<typeof useMaking>, "job" | "made" | "phase" | "told">,
   ask: ReturnType<typeof useQuestions>,
   /** What Stephen says before he asks what comes after so many answers. */
-  first: { words: string; after: number } | undefined
-): Said[] => {
+  first: (Line & { after: number }) | undefined
+): Line[] => {
   const { t } = useLingui();
   const greeting = useGreeting();
   const { answers } = told;
@@ -1051,13 +1027,11 @@ const useSaid = (
           },
     ];
   }
-  const asks = (nth: number): Said[] => [
-    ...(first?.after === nth
-      ? [{ by: "stephen" as const, words: first.words }]
-      : []),
+  const asks = (nth: number): Line[] => [
+    ...(first?.after === nth ? [first] : []),
     { by: "stephen", words: askedAt(told, nth, ask) },
   ];
-  const said = answers.flatMap((words, nth): Said[] => [
+  const said = answers.flatMap((words, nth): Line[] => [
     ...asks(nth),
     { by: "you", words },
   ]);
@@ -1271,27 +1245,40 @@ const Bar = ({
 const Rows = ({
   making: { told, phase },
   shown,
+  you,
   children,
 }: {
   making: ReturnType<typeof useMaking>;
-  shown: readonly Said[];
+  shown: readonly Line[];
+  you: string;
   children: ReactNode;
 }) => {
   const [name = ""] = told.answers;
   return (
     <div {...stylex.props(styles.said, phase === "fades" && styles.gone)}>
       <MadeRows role="log">
-        {shown.map(({ by, words }, nth) => (
-          <MadeBubble
-            by={by}
-            fresh
-            key={`${by} ${nth}`}
-            lasts={by === "you" ? 0 : spokenIn(words)}
-            name={speakerOf(shown, nth, name)}
-            soul={lookOf(told)}
-          >
-            {by === "you" ? words : <Says key={words}>{words}</Says>}
-          </MadeBubble>
+        {shown.map(({ by, words, soul }, nth) => (
+          <Fragment key={`${by} ${nth}`}>
+            <MadeBubble
+              by={by}
+              fresh
+              lasts={by === "you" ? 0 : spokenIn(words)}
+              name={speakerOf(shown, nth, name)}
+              soul={lookOf(told)}
+            >
+              {by === "you" ? words : <Says key={words}>{words}</Says>}
+            </MadeBubble>
+            {soul === undefined ? null : (
+              <div
+                {...stylex.props(
+                  speakerRoom,
+                  styles.word(`${spokenIn(words)}ms`)
+                )}
+              >
+                <SoulTold teammate={soul} you={you} />
+              </div>
+            )}
+          </Fragment>
         ))}
         {children}
       </MadeRows>
@@ -1433,8 +1420,7 @@ const Talk = ({
           )}
         >
           <Standing>
-            <Rows making={making} shown={shown}>
-              <ToAlike alike={alike} making={making} you={you} />
+            <Rows making={making} shown={shown} you={you}>
               <Offers
                 making={making}
                 offers={offers}
