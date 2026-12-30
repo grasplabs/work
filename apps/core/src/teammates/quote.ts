@@ -189,14 +189,18 @@ const countOf = (value: string) => {
   return /^\d+$/u.test(digits) ? Number(digits) : null;
 };
 
-/** An amount in minor units, or null when it can be read in two ways. */
-const money = (value: string, currency: string) => {
-  // A lone separator with three trailing digits can mean either a
-  // thousands group or a decimal fraction. Require an unambiguous form.
-  if (/^\d+[.,]\d{3}$/u.test(value)) {
+/** A lone separator with three digits behind it: "3,490" is a thousands group or a decimal fraction. */
+const twoWays = /^\d+(?<mark>[.,])\d{3}$/u;
+/** An amount in minor units, or null when it can be read in two ways: `thousands` is the separator its list surely groups them with. */
+const money = (value: string, currency: string, thousands?: string | null) => {
+  const mark = twoWays.exec(value)?.groups?.mark;
+  if (
+    mark !== undefined &&
+    (mark !== thousands || !/^[1-9]\d{0,2}\D/u.test(value))
+  ) {
     return null;
   }
-  let bare = value;
+  let bare = mark === undefined ? value : value.replace(mark, "");
   if (/^\d{1,3}(?:[   '’]\d{3})+(?:[,.]\d+)?$/u.test(value)) {
     bare = value.replaceAll(/[   '’]/gu, "");
   } else if (/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/u.test(value)) {
@@ -387,8 +391,12 @@ interface Row {
   since: number;
   cells: string[];
   words: string[];
+  /** What the title over it says that all below it is: "bikes". */
+  kinds: string[];
   /** What the file's own currency can be, for a row that names none. */
   currencies: string[];
+  /** What its file surely groups thousands with, if anything. */
+  thousands: string | null;
   /** The lines of its file that say VAT for all of it, and its headings. */
   notes: string[];
   headings: Pick<Row, "at" | "cells">[];
@@ -791,10 +799,101 @@ const currenciesIn = (lines: Line[]) => {
   );
   return (from: number) => byTable.get(from) ?? all;
 };
+/**
+ * What the prices of a file group their thousands with, where they show it.
+ * "3,490 euros" is three thousand beside "129.00 euros", and beside a whole
+ * "129 euros" as well: whoever writes a decimal's last zero writes "129,000".
+ * "1,125 euros" there, or either beside "12,50", can be both, and is asked about.
+ */
+const thousandsIn = (lines: Line[]): string | null => {
+  const amounts = lines.flatMap(({ line, cells, isRow }) =>
+    isRow
+      ? [
+          ...pricesIn(line).map(({ shown }) => shown),
+          ...cells.filter((cell) => /^\d+[.,]\d\d$/u.test(cell)),
+        ].flatMap((shown) => numbersOf(shown).map(({ value }) => value))
+      : []
+  );
+  const marks = new Set(
+    amounts.flatMap((value) => twoWays.exec(value)?.groups?.mark ?? [])
+  );
+  const [mark, ...more] = marks;
+  if (mark === undefined || more.length > 0) {
+    return null;
+  }
+  const isDecimal = amounts.some(
+    (value) =>
+      value.startsWith(`0${mark}`) ||
+      (value.includes(mark) &&
+        /[.,]\d{1,2}$/u.test(value) &&
+        value.at(value.search(/\d{1,2}$/u) - 1) === mark)
+  );
+  const isRound = amounts.every(
+    (value) => !twoWays.test(value) || value.endsWith("0")
+  );
+  const isShown = amounts.some(
+    (value) => (isRound && /^\d+$/u.test(value)) || /[.,]\d\d$/u.test(value)
+  );
+  return isShown && !isDecimal ? mark : null;
+};
+/** What a title says besides what it is of: "Price list bikes 2027". */
+const listWords = new Set(
+  "list,lijst,liste,lista,listado,prijslijst,preisliste,catalogue,catalog,catalogus,katalog,catalogo".split(
+    ","
+  )
+);
+/** The one kind of product a line says that all below it is, "" where it says more than that, or null where it says nothing of it. */
+const kindIn = ({ line, cells, isHead }: Line): string | null => {
+  const [first = "", ...others] = cells;
+  if (isTable({ cells }) && !(isHead && others.some(isClearPriceName))) {
+    // "Assembly; incl. VAT" is a product without a price, and no title.
+    return "";
+  }
+  const said = undated(isTable({ cells }) ? first : line);
+  const kinds = wordsOf(said).filter(
+    (word) =>
+      isTelling(word) &&
+      !(
+        plainHeading.has(word) ||
+        listWords.has(word) ||
+        calledProduct.test(word) ||
+        isCurrency(word)
+      )
+  );
+  const [kind, ...more] = kinds;
+  if (kind === undefined) {
+    return null;
+  }
+  return more.length === 0 &&
+    !/\d/u.test(said) &&
+    !cells.some((cell) => noPrice.test(cell))
+    ? kind
+    : "";
+};
+/** What each row is by the title it stands below: one over the whole list, or one marked as a title among its rows. Any other line there may be a product. */
+const kindsIn = (lines: Line[]): Map<number, string[]> => {
+  const kinds = new Map<number, string[]>();
+  let kind = "";
+  let hasRows = false;
+  for (const line of lines) {
+    if (line.isRow) {
+      hasRows = true;
+      kinds.set(line.at, kind === "" ? [] : [kind]);
+    } else {
+      const said = kindIn(line);
+      if (said !== null) {
+        kind = hasRows && !line.line.startsWith("#") ? "" : said;
+      }
+    }
+  }
+  return kinds;
+};
 /** The rows of a file that may hold a price: any with a number in a table, elsewhere those that say so. */
 const rowsOf = ({ type, text }: Reference, file: number): Row[] => {
   const lines = linesOf(type, text);
   const currenciesAt = currenciesIn(lines);
+  const kinds = kindsIn(lines);
+  const thousands = thousandsIn(lines);
   // "All prices excl. 21% VAT" goes for each row too, and "per 100" for its
   // column. "Incl. VAT" among the rows may go for the one above it alone.
   const notes = lines.flatMap((each) => {
@@ -828,7 +927,9 @@ const rowsOf = ({ type, text }: Reference, file: number): Row[] => {
       since,
       cells,
       words: wordsOf(cells.join(" ")),
+      kinds: kinds.get(at) ?? [],
       currencies: currenciesAt(from),
+      thousands,
       notes,
       headings,
       unsure,
@@ -876,7 +977,7 @@ const priced = (row: Row) => {
   const value =
     currency === undefined || amount === undefined
       ? null
-      : money(amount.value, currency);
+      : money(amount.value, currency, row.thousands);
   if (currency === undefined || amount === undefined || value === null) {
     return null;
   }
@@ -1012,6 +1113,13 @@ const sizesIn = (text: string) =>
     }
     return [folded(word)];
   });
+/** Whether a row is what `words` ask for: "Harbour Cargo bikes" is the Harbour Cargo below "Our bikes", but a "bike" alone is no row's name. */
+const isFor = (row: Row, words: string[], alike: Alike) => {
+  const own = words.filter(
+    (word) => !row.kinds.some((kind) => same(word, kind))
+  );
+  return holds(row.words, own.length > 0 ? own : words, alike);
+};
 /** The one row that answers `words`, and its product's name, or why it isn't one. */
 const rowFor = (
   line: QuoteLine,
@@ -1019,7 +1127,7 @@ const rowFor = (
   rows: Row[]
 ): Doubt | { row: Row; item: string } => {
   const row = rows.find(({ text }) => text === plain(line.row ?? ""));
-  const alike = !row || holds(row.words, words, same) ? same : near;
+  const alike = !row || isFor(row, words, same) ? same : near;
   const named = new Set(line.others.map(plain));
   const sizes = [...new Set(sizesIn(line.asked))];
   const [size] = sizes;
@@ -1039,7 +1147,7 @@ const rowFor = (
           (other) =>
             other.text !== row?.text &&
             (named.has(other.text) ||
-              (holds(other.words, words, alike) && !isOtherSize(other)))
+              (isFor(other, words, alike) && !isOtherSize(other)))
         )
         .map((other) => [other.text, other])
     ).values(),
@@ -1051,7 +1159,7 @@ const rowFor = (
   if (
     !name.success ||
     !plain(row.cells.join(" ")).includes(name.data) ||
-    !holds(row.words, words, near) ||
+    !isFor(row, words, near) ||
     !wordsOf(name.data).some((word) => words.some((each) => near(each, word)))
   ) {
     return { why: "missing", rows: [row] };
@@ -1223,7 +1331,7 @@ const amountIn = (line: QuoteLine, row: Row) => {
   const fits = marks.length > 0 ? currenciesOf(marks) : row.currencies;
   const value =
     found && more.length === 0 && fits.includes(currency)
-      ? money(found.value, currency)
+      ? money(found.value, currency, row.thousands)
       : null;
   return found && value
     ? {
@@ -1466,7 +1574,7 @@ const unanswered = (
   );
   for (const row of rows) {
     const product = wordsOf(priced(row)?.item ?? "");
-    if (!asked.some((each) => holds(row.words, each, near))) {
+    if (!asked.some((each) => isFor(row, each, near))) {
       const found = product.map(
         (each) => words.find(({ fold }) => same(fold, each))?.word
       );

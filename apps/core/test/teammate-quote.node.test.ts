@@ -101,6 +101,44 @@ const lastOf = (list: string, price = "8,00") =>
 const below = (heading: string, next: string) =>
   lastOf(`Product;${heading}\nKast;120,00\n${next}\nStoel;8,00`);
 
+/** The price list a small shop writes in Word: no table, whole euros. */
+const shopList = `# Price list 2027
+
+Harbour City, step-through: 2,150 euros
+
+Harbour Cargo, long tail for two children: 3,490 euros
+
+Child seat for the Cargo: 129 euros`;
+/** What two of a product called Harbour Cargo come to by `text`. */
+const cargos = (
+  asked: string,
+  text: string,
+  row: string,
+  price: string,
+  name = "list.docx"
+) =>
+  made(
+    asked,
+    [
+      line({
+        asked,
+        written: "two",
+        quantity: 2,
+        row,
+        name: "Harbour Cargo",
+        price,
+      }),
+    ],
+    [file(text, name)]
+  );
+const bikesUnder = (title: string) =>
+  `${title}\nHarbour City;EUR;2150\nHarbour Cargo;EUR;3490`;
+/** Why `asked` has no price by a CSV with `text`. */
+const cargoAsk = (asked: string, text: string) =>
+  why(cargos(asked, text, "Harbour Cargo;EUR;3490", "3490", "list.csv")).map(
+    ([, each]) => each
+  );
+
 describe(quote, () => {
   it("adds up what the request and one row of the list literally say", () => {
     const cases: [string, Partial<QuoteLine>, string, string?][] = [
@@ -139,6 +177,103 @@ describe(quote, () => {
         { asked: given.asked ?? "10 stoelen", file: 0, row },
       ]);
     }
+  });
+
+  it("takes a price from a list written as text, in whole amounts", () => {
+    const result = cargos(
+      "two Harbour Cargo",
+      shopList,
+      "Harbour Cargo, long tail for two children: 3,490 euros",
+      "3,490"
+    );
+    expect(why(result)).toStrictEqual([]);
+    expect(result.block).toBe(
+      "Harbour Cargo × 2 × € 3.490,00 = € 6.980,00\nTotaal € 6.980,00"
+    );
+  });
+
+  it("reads three digits behind a separator as thousands only where the list shows that it writes them so", () => {
+    const totals = [
+      "Desk: 129 euros",
+      "Desk: 129.00 euros",
+      "Desk: 1,250.00 euros",
+      // As a decimal it would be 3.49.
+      "Desk: 12,50 euros",
+      "Desk: 1.250,00 euros",
+      "Screw: 0,125 euros",
+      "Desk: 129 euros\nScrew: 0,125 euros",
+      "Desk: 129 euros\nPen: 1,5 euros",
+      "Desk: 129 euros\nChair: 1.250 euros",
+      "Desk: 2,150 euros",
+      "Desk: 129 euros\nBolt: 1,125 euros",
+      "Desk: 129.00 euros\nBolt: 1,125 euros",
+      // A number that is no price shows nothing.
+      "Desk, 80 cm: on request",
+    ].map((other) => {
+      const { block } = cargos(
+        "two Harbour Cargo",
+        `Harbour Cargo: 3,490 euros\n${other}`,
+        "Harbour Cargo: 3,490 euros",
+        "3,490"
+      );
+      return [other, block.split("\nTotaal ")[1] ?? ""];
+    });
+    expect(totals).toStrictEqual([
+      ["Desk: 129 euros", "€ 6.980,00"],
+      ["Desk: 129.00 euros", "€ 6.980,00"],
+      ["Desk: 1,250.00 euros", "€ 6.980,00"],
+      ["Desk: 12,50 euros", ""],
+      ["Desk: 1.250,00 euros", ""],
+      ["Screw: 0,125 euros", ""],
+      ["Desk: 129 euros\nScrew: 0,125 euros", ""],
+      ["Desk: 129 euros\nPen: 1,5 euros", ""],
+      ["Desk: 129 euros\nChair: 1.250 euros", ""],
+      ["Desk: 2,150 euros", ""],
+      ["Desk: 129 euros\nBolt: 1,125 euros", ""],
+      ["Desk: 129.00 euros\nBolt: 1,125 euros", "€ 6.980,00"],
+      ["Desk, 80 cm: on request", ""],
+    ]);
+  });
+
+  it("knows a product by its name with what the title says it is, and by no other word", () => {
+    for (const title of [
+      "Bikes",
+      "# Our bikes 2027",
+      "Price list e-bikes",
+      "Bike;Currency;Price",
+    ]) {
+      expect([
+        title,
+        cargoAsk("two Harbour Cargo bikes", bikesUnder(title)),
+      ]).toStrictEqual([title, []]);
+    }
+    for (const [asked, text] of [
+      // Nothing says that it is one.
+      ["two Harbour Cargo bikes", bikesUnder("Price list 2027")],
+      // Something for the bike, or another product.
+      ["two Harbour Cargo bike seats", bikesUnder("Bikes")],
+      ["two Harbour Cargo lamps", bikesUnder("Bikes and lamps")],
+      ["two Harbour Cargo lamps", bikesUnder("Lamps on request")],
+      ["two Harbour Cargo lamps", bikesUnder("Lamp;;on request")],
+      // A line among the rows may be a product without a price.
+      ["two Harbour Cargo lamps", `Desk;EUR;80\n${bikesUnder("Lamps")}`],
+      // The title of the part before it.
+      [
+        "two Harbour Cargo bikes",
+        `Bikes\nDesk;EUR;80\n${bikesUnder("# Seats")}`,
+      ],
+    ] as const) {
+      expect([asked, text, cargoAsk(asked, text)]).toStrictEqual([
+        asked,
+        text,
+        ["missing"],
+      ]);
+    }
+    // Which of the bikes, it doesn't say.
+    expect(cargoAsk("two Harbour bikes", bikesUnder("Bikes"))).toStrictEqual([
+      "several",
+    ]);
+    expect(cargoAsk("two bikes", bikesUnder("Bikes"))).not.toStrictEqual([]);
   });
 
   it("reads the plurals and the amounts of all five languages", () => {
