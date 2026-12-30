@@ -449,6 +449,15 @@ const knownIn = (texts: readonly string[]): Set<string> => {
   return known;
 };
 
+/** `text` without `shown`, where that stands on its own: the 4 of "4 boxes" is not the one in "14 days". */
+const without = (text: string, shown: string) =>
+  text.replaceAll(shown, (match, at: number) =>
+    /\d[.,]?$/u.test(text.slice(0, at)) ||
+    /^[.,]?\d/u.test(text.slice(at + shown.length))
+      ? match
+      : " "
+  );
+
 /** A half, a third and a quarter in words, where they are no hour, no turn and no part of a year. What is paid "in two parts" is paid by halves. */
 const partWords: [RegExp, number][] = [
   [
@@ -473,6 +482,35 @@ const partsIn = (text: string): number[] =>
   partWords.flatMap(([words, share]) =>
     words.test(seen(text)) ? [share] : []
   );
+
+/** A share said in words, such as "forty percent": which one isn't read. */
+const worded = new RegExp(String.raw`\p{L}[\s-]${percentWord}`, "iu");
+
+/** `text` without the figures, links and accounts that `asked` said first, a share also where one of them has it in words: a reply that repeats a claim doesn't make it the company's word. */
+export const withoutTheirs = (
+  text: string,
+  asked: readonly string[]
+): string => {
+  const theirs = knownIn(asked);
+  const shares = asked.flatMap(partsIn);
+  const anyShare = asked.some((said) => worded.test(seen(said)));
+  let own = seen(text);
+  for (const fact of factsOf(text)) {
+    if (
+      inKnown(fact, theirs) ||
+      (fact.kind === "percent" &&
+        (anyShare || shares.some((share) => share === fact.value)))
+    ) {
+      own = without(own, fact.shown);
+    }
+  }
+  for (const [words, share] of partWords) {
+    if (anyShare || shares.includes(share) || theirs.has(`${share}%`)) {
+      own = own.replaceAll(new RegExp(words, "giu"), " ");
+    }
+  }
+  return own;
+};
 
 /** Says that an amount comes off a price, in five languages, and is no "less than 30 euros". */
 const comesOff =
@@ -793,6 +831,8 @@ export interface Given {
   files?: readonly string[];
   /** Evidence somebody outside the company may have written. */
   outside: readonly string[];
+  /** Older mails with the reader. What only they say is marked: it may have changed, and somebody else may use that address now. */
+  older?: readonly string[];
   /** What an app of the company's says of the reader: its own word, but a customer, or whoever used their address, may have typed some of it. */
   app?: readonly string[];
   /** What the reply is written around, such as its reader and the times it offers: it may name that, which is no price and proves nothing it says was done. */
@@ -853,6 +893,7 @@ export const unfoundedIn = (
     mail,
     files = [],
     outside,
+    older = [],
     app = [],
     around = [],
     today = "",
@@ -866,6 +907,7 @@ export const unfoundedIn = (
     inKnown(fact, theirsAlone.has(fact.kind) ? company : withApp);
   const theirs = knownIn([...mail, ...files, ...app]);
   const others = knownIn(outside);
+  const inOlder = knownIn(older);
   const nameable = knownIn([...around, today]);
   const mailed = mail.flatMap(factsOf);
   const given = [...ours, ...app].flatMap(factsOf);
@@ -1004,7 +1046,10 @@ export const unfoundedIn = (
     if (inKnown(fact, theirs)) {
       return theirsAlone.has(kind) ? "outsider" : null;
     }
-    return inKnown(fact, others) ? "outsider" : "nowhere";
+    if (inKnown(fact, others)) {
+      return "outsider";
+    }
+    return inKnown(fact, inOlder) ? "older" : "nowhere";
   };
   const found = facts.flatMap((fact): Note[] => {
     const why = whyNot(fact);
@@ -1013,14 +1058,14 @@ export const unfoundedIn = (
   // A sentence that names a day or a number of the company's tells what the
   // evidence says ("We sent it on 9 December"). Of an app's, only a day does:
   // an order's number, price and counts stand in its record whatever was done.
-  // What the mail or its files name proves nothing, nor does an amount, or a
-  // small number that is no day: a price list has the one, and "within 14
-  // days" the other. Where the company itself says that the same was done
-  // ("Tell her I refunded the €45"), all but that small number does count.
-  const asked = knownIn([...mail, ...files]);
-  // Only actual dates in the mail or its files count as asked days, not
+  // What the mail, its files or an older one name proves nothing, nor does an
+  // amount, or a small number that is no day: a price list has the one, and
+  // "within 14 days" the other. Where the company itself says that the same was
+  // done ("Tell her I refunded the €45"), all but that small number does count.
+  const asked = knownIn([...mail, ...files, ...older]);
+  // Only actual dates in those count as asked days, not
   // quantities or times. One without its month asks about that day of any.
-  const askedDays = new Set([...mail, ...files].flatMap(daysAskedIn));
+  const askedDays = new Set([...mail, ...files, ...older].flatMap(daysAskedIn));
   const days = new Set([...ours, ...app].flatMap(daysIn));
   const provesDay = (day: string) =>
     days.has(day) &&
