@@ -27,6 +27,10 @@ const textOf = (words: number): string =>
 const steadily = (ms: number): number =>
   Math.min(Math.floor(ms / A_WORD / AT_ONCE) * AT_ONCE, WORDS);
 
+/** The same, a word at a time. */
+const wordByWord = (ms: number): number =>
+  Math.min(Math.floor(ms / A_WORD), WORDS);
+
 /** The page's clock, frames and timers, run by the test. */
 const pageClock = () => {
   let now = 1000;
@@ -199,10 +203,10 @@ describe(MessageResponse, () => {
   });
 
   it("keeps up word by word on a device that draws a little slower than the beat, also after two slow drawings", async () => {
-    // A word each time, as a model writes them: more text comes while words wait.
+    // More text comes while words wait.
     const { brought, behind } = await written(
       (frame) => (frame === 20 || frame === 21 ? 70 : 50),
-      (ms) => Math.min(Math.floor(ms / A_WORD), WORDS)
+      wordByWord
     );
 
     // About 5. Were the wait lost at each new word, 40.
@@ -210,6 +214,29 @@ describe(MessageResponse, () => {
     // Two at times, to keep up; three or four if it stayed slow.
     expect(Math.max(...brought.slice(-50))).toBe(2);
   });
+
+  // The most words together where a device counts as slow only from 120 ms,
+  // the page frozen once: 9 to 10, and 17 to 18.
+  it.each([
+    { draw: 65, freeze: 200, most: 9 },
+    { draw: 65, freeze: 700, most: 10 },
+    { draw: 90, freeze: 200, most: 17 },
+    { draw: 90, freeze: 700, most: 18 },
+  ])(
+    "lets out no lump after a freeze of $freeze ms on a device that draws in $draw ms",
+    async ({ draw, freeze, most }) => {
+      for (const at of [10, 13, 18, 22, 25, 31]) {
+        // oxlint-disable-next-line no-await-in-loop -- each has the page's clock to itself
+        const { together, end } = await written(
+          (frame) => (frame === at ? freeze : draw),
+          wordByWord
+        );
+
+        expect(together).toBeLessThanOrEqual(most);
+        expect(end).toBe(textOf(WORDS).trim());
+      }
+    }
+  );
 
   it("starts with one word after a pause, not with a lump, on a device that was slow before it", async () => {
     const pauseAt = 2000;

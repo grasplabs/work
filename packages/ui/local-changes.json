@@ -536,7 +536,7 @@
   },
   {
     "path": "src/lib/word-beat.ts",
-    "reason": "A device counts as slow from two drawings in a row of a beat and a half (SLOW), apart from how overdue a word is when it is late (LATE, three beats as before): now that a drawing costs less, a slow device stayed under three beats, drew a word at a time and fell further behind. It leaves that pace at the same limit. How long words have waited is kept as more text comes, so a device a little slower than the beat keeps up word by word.",
+    "reason": "A device counts as slow from two drawings in a row of a beat and a half (SLOW), apart from how overdue a word is when it is late (LATE, three beats as before): now that a drawing costs less, a slow device stayed under three beats, drew a word at a time and fell further behind. It leaves that pace at the same limit. It rests as long as the shorter of its last two drawings took, and lets out no more after it than came due round it, so a freeze leaves no such lump. How long words have waited is kept as more text comes, so a device a little slower than the beat keeps up word by word.",
     "since": "2026-12-29"
   },
   {

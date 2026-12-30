@@ -80,7 +80,7 @@ const untilDone = (step: (now: number) => boolean) => {
  * The text of an answer still being written, let out a word at a time: one each BEAT, and quicker
  * while more waits than that lets out, so all that waits is out within about CATCH_UP. On a
  * device too slow to draw them so (SLOW), the words due come together, and the page rests as long
- * as they took to draw before the next. Once the stream ends, the words left go on the same way, so
+ * as a drawing takes before the next. Once the stream ends, the words left go on the same way, so
  * the end never lands as a lump of its own. All of it shows at once with reduced motion, and once
  * `cut` (stopped, or failed). Nothing runs while it has caught up.
  */
@@ -114,10 +114,12 @@ export const useWordBeat = (
   // When the next word may come, and since when words have waited (0: none do).
   const next = useRef(0);
   const waiting = useRef(0);
-  // When the page last finished drawing words, how many such drawings in a row were late, and until
-  // when it rests after them (0: no rest).
+  // When the page last finished drawing words, how many such drawings in a row were late, how long
+  // the last took, how long one takes a slow device, and until when it rests after them (0: no rest).
   const drawn = useRef(0);
   const late = useRef(0);
+  const before = useRef(0);
+  const pace = useRef(0);
   const rest = useRef(0);
   const drawings = useRef<Set<() => void>>(new Set());
   useEffect(
@@ -161,10 +163,11 @@ export const useWordBeat = (
         return false;
       }
       // Nothing came for a while, or a single frame hiccuped: on from now without lumping words.
-      // After a slow-device rest or a whole catch-up window away (hidden tab), let out what waited.
+      // After a slow device's rest, what came due in it and in the drawing round it, no more: what
+      // waited through a freeze as well comes after it, quicker (CATCH_UP).
       let from = Math.min(now, Math.max(next.current, waiting.current));
       if (rest.current > 0 && now - due <= LATE) {
-        from = next.current;
+        from = Math.max(next.current, now - 3 * pace.current);
       } else if (now - due > LATE && now - since < CATCH_UP) {
         from = now;
       }
@@ -194,8 +197,11 @@ export const useWordBeat = (
         drawn.current = end;
         late.current = took > SLOW ? late.current + 1 : 0;
         if (late.current > 1) {
-          rest.current = end + Math.min(took, CATCH_UP);
+          // The shorter of the two: the other may have been a freeze.
+          pace.current = Math.min(took, before.current, CATCH_UP);
+          rest.current = end + pace.current;
         }
+        before.current = took;
       });
       stop = () => {
         document.removeEventListener("visibilitychange", onHide);
