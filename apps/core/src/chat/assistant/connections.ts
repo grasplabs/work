@@ -41,6 +41,7 @@ import { z } from "zod";
 import {
   connectionGrantOf,
   forSandbox,
+  isStubCall,
   signedCall,
   signedStubCall,
   signedUngrantedCall,
@@ -262,6 +263,10 @@ export const connectionGrants = async (
   scope: Omit<AgentScope, "runId">
 ): Promise<(ConnectionGrant & { name: string; actions: string[] })[]> => {
   const grants = await bindingsIn(env, scope);
+  // Most chats hold none, and then no audience narrows anything.
+  if (grants.length === 0) {
+    return [];
+  }
   const [access, audienced] = await Promise.all([
     connectionAccessOf(env, [
       ...new Set(grants.map(({ connection }) => connection.connectionId)),
@@ -751,14 +756,34 @@ export const markIfNotEveryones = async (
  * signed): a shared one whose audience holds its person, or in a turn of its
  * person's own chat their own, when `action` only reads. Refused as a
  * connection there isn't otherwise.
+ *
+ * `signedNext`: the caller signs that very call with nothing in between, and
+ * `signedUngrantedCall` asks all of `ungrantedConnection` itself. In a turn of
+ * the person's own chat that is all there is to ask, so it is asked once, as
+ * the call is signed. Anywhere else whose the connection is decides too,
+ * which signing doesn't ask, so it is asked here as well.
  */
 const ungrantedFor = async (
   env: Env,
   scope: Omit<AgentScope, "runId">,
   connectionId: string,
-  action: string
+  action: string,
+  signedNext: boolean
 ): Promise<UngrantedRead> => {
   const context = chatContext(scope);
+  const id = connectionIdSchema.safeParse(connectionId);
+  if (
+    signedNext &&
+    scope.ownChat === true &&
+    scope.shared !== true &&
+    id.success
+  ) {
+    return {
+      context,
+      permissionId: null,
+      connection: { type: "connection", connectionId: id.data },
+    };
+  }
   const { owner } = await ungrantedConnection(
     env,
     chatAuthority(scope),
@@ -805,7 +830,8 @@ const ungrantedHeld = async (
       env,
       scope,
       held.connectionId,
-      call.action
+      call.action,
+      true
     );
     return await signedUngrantedCall(
       env,
@@ -951,22 +977,15 @@ export const declineHeld = async (
 
 /** Connections, as a chat's code calls them. */
 export class ConnectionsApi extends RunApi {
-  /** `ungrantedFor`, in this call's turn. */
-  async #ungranted(
-    connectionId: string,
-    action: string
-  ): Promise<UngrantedRead> {
-    return await ungrantedFor(this.env, this.scope, connectionId, action);
-  }
-
   /**
    * The agent's grant under `name`, read now; or, with none, a call with
-   * no grant of the connection whose ID `name` is (`#ungranted`); or why
+   * no grant of the connection whose ID `name` is (`ungrantedFor`); or why
    * there is neither.
    */
   async #grantNamed(
     name: unknown,
-    action: unknown
+    action: unknown,
+    input: unknown
   ): Promise<ConnectionGrant | UngrantedRead> {
     const { scope } = this;
     const grants = await connectionGrants(this.env, scope);
@@ -977,7 +996,11 @@ export class ConnectionsApi extends RunApi {
     if (typeof name !== "string" || typeof action !== "string") {
       throw connectErrors.create("connect.connection_not_found");
     }
-    return await this.#ungranted(name, action);
+    // Refused as a connection there isn't before anything else is asked of
+    // the call: its shape, and in a chat app when its day ends
+    // (`heldWritesEnd`). So signed next only where neither can refuse it.
+    const signedNext = !fromChatApp(scope) && isStubCall(action, input);
+    return await ungrantedFor(this.env, scope, name, action, signedNext);
   }
 
   /**
@@ -1275,7 +1298,7 @@ export class ConnectionsApi extends RunApi {
     // Everything before connect sees the call: refused here, it is
     // recorded here, once; what connect takes, connect records.
     const { grant, request, shape } = await (async () => {
-      const named = await this.#grantNamed(connection, action);
+      const named = await this.#grantNamed(connection, action, input);
       const authority = chatAuthority(scope);
       const signed = await signedStubCall(
         this.env,

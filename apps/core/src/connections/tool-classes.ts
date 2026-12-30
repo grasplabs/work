@@ -9,6 +9,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { connectionOwnersMax } from "@grasp-os/shared/connections";
 import type {
   Connected,
+  ConnectionAccess,
   ConnectionOwner,
   ConsentAsked,
 } from "@grasp-os/shared/connections";
@@ -48,6 +49,7 @@ import {
 import { inList } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
+import { allInOrder } from "../platform/in-order.ts";
 import {
   nativeMailTools,
   nativeTenants,
@@ -709,27 +711,16 @@ export const setToolChoicesAs = async (
 };
 
 /**
- * `requireToolClassOn`, for the agent's call of a connection whose owner
- * is known.
+ * The classes of a connector's tools, from its server's list as it is now,
+ * not as it was last kept; undefined for any other connection.
  */
-const requireToolClassOf = async (
+const listedClassesOf = async (
   env: Env,
-  owner: ClassedOwner,
-  action: string,
-  onHome = false
-): Promise<ClassedCall> => {
-  const [choices, on] = await Promise.all([
-    toolChoicesOf(env, [owner.id]),
-    toSuite(owner) ? classesOn(env) : [],
-  ]);
-  return toolChoiceGate(
-    owner,
-    action,
-    choiceIn(choices[owner.id], action),
-    on,
-    onHome
-  );
-};
+  { id, source }: Pick<ConnectionAccess, "id" | "source">
+): Promise<ClassedOwner["toolClasses"]> =>
+  source === "connector"
+    ? await env.CONNECT.connectorToolClasses(id)
+    : undefined;
 
 /**
  * Refuses a call of the chat's agent the gate of its connection refuses,
@@ -737,32 +728,50 @@ const requireToolClassOf = async (
  * by the choice stored for it (`toolChoiceGate`). A connection connect
  * doesn't know is `connect.connection_not_found`. Apps and workflows
  * aren't gated: their admins approve each binding, tool by tool. `onHome`:
- * the call is the person's own Home's (`toolChoiceGate`).
+ * the call is the person's own Home's (`toolChoiceGate`). `read`: what
+ * connect just said of the connection, where the caller asked it beside
+ * other checks. `chosenAgain`: connect reads the tool's choice again before
+ * anything comes of the call (its calls/tool-choices.ts `requireChosen`).
  */
 export const requireToolClassOn = async (
   env: Env,
   authority: Authority,
   connection: ConnectionObject,
   action: string,
-  onHome = false
+  {
+    onHome = false,
+    read,
+    chosenAgain = false,
+  }: {
+    onHome?: boolean;
+    read?: readonly ConnectionAccess[] | undefined;
+    chosenAgain?: boolean;
+  } = {}
 ): Promise<ClassedCall> => {
   if (authority.subject.type !== "agent") {
     return {};
   }
-  const [access] = await connectionAccessOf(env, [connection.connectionId]);
+  const [access] =
+    read ?? (await connectionAccessOf(env, [connection.connectionId]));
   if (access === undefined) {
     throw connectErrors.create("connect.connection_not_found");
   }
-  // A connector's tools are classed from its server's list as it is now,
-  // not as it was last kept.
-  const classes =
-    access.source === "connector"
-      ? await env.CONNECT.connectorToolClasses(access.id)
-      : undefined;
-  return await requireToolClassOf(
-    env,
-    { ...access, toolClasses: classes },
+  const listing = listedClassesOf(env, access);
+  // Listing may wait on the connector's own server, for seconds: where this
+  // is the last check of the choice, it is read once that is over.
+  if (!chosenAgain) {
+    await listing;
+  }
+  const [listed, choices, on] = await allInOrder([
+    listing,
+    toolChoicesOf(env, [access.id]),
+    toSuite(access) ? classesOn(env) : [],
+  ]);
+  return toolChoiceGate(
+    { ...access, toolClasses: listed },
     action,
+    choiceIn(choices[access.id], action),
+    on,
     onHome
   );
 };

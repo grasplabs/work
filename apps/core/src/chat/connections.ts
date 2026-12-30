@@ -41,7 +41,7 @@ import {
   offeredConnections,
   requireOfferedConnection,
 } from "../connections/offered.ts";
-import { personOf } from "../connections/person.ts";
+import { personOf, signInAccountsOf } from "../connections/person.ts";
 import { permissions, users } from "../db/core/schema.ts";
 import { isUniqueViolation } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
@@ -59,6 +59,7 @@ import {
   chatSession,
   workspace,
 } from "../platform/durable-objects.ts";
+import { allInOrder } from "../platform/in-order.ts";
 import type { AgentScope } from "./assistant/scope.ts";
 import { chatAuthority } from "./assistant/scope.ts";
 import { chatRefOf, ofChat } from "./ref.ts";
@@ -196,26 +197,41 @@ const actionsOf = async (
   );
 };
 
-/**
- * The chat's person, as connect needs them (`personOf`, with the email
- * they signed in with read now), or why the agent can't act for them.
- */
-const scopePerson = async (
+/** The member `userId` and the email they signed in with, read now. */
+const activePerson = async (
   env: Env,
-  scope: Pick<AgentScope, "personId">
-): Promise<ConnectionPerson> => {
+  userId: string
+): Promise<Omit<ConnectionPerson, "accounts">> => {
   const [member, user] = await Promise.all([
-    memberOf(env, scope.personId),
+    memberOf(env, userId),
     drizzle(env.DB)
       .select({ email: users.email })
       .from(users)
-      .where(eq(users.id, scope.personId))
+      .where(eq(users.id, userId))
       .get(),
   ]);
   if (member === undefined || user === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
-  return await personOf(env, { ...member, email: user.email });
+  const { role, staff } = member;
+  return { userId, role, staff, email: user.email };
+};
+
+/**
+ * The chat's person, as connect needs them (as `personOf` makes them, with
+ * the email they signed in with read now), or why the agent can't act for
+ * them.
+ */
+const scopePerson = async (
+  env: Env,
+  scope: Pick<AgentScope, "personId">
+): Promise<ConnectionPerson> => {
+  const { personId } = scope;
+  const [person, accounts] = await allInOrder([
+    activePerson(env, personId),
+    signInAccountsOf(env, personId),
+  ]);
+  return { ...person, accounts };
 };
 
 /**

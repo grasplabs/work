@@ -8,20 +8,14 @@ import { memberOf as memberOfUser } from "../auth/identity.ts";
 import { accounts, users } from "../db/core/schema.ts";
 
 /**
- * The person as connect needs them: who, their role, and the accounts they
- * sign in with (a personal connection must be to one of them), read now.
- * Entra accounts by their object ID, which is the same for every app in
- * the tenant; Google ones by their subject.
+ * The accounts `userId` signs in with, as connect needs them, read now:
+ * Entra ones by their object ID, which is the same for every app in the
+ * tenant; Google ones by their subject.
  */
-export const personOf = async (
+export const signInAccountsOf = async (
   env: Env,
-  {
-    userId,
-    role,
-    staff,
-    email,
-  }: Pick<Identity, "userId" | "role" | "staff" | "email">
-): Promise<ConnectionPerson> => {
+  userId: string
+): Promise<ConnectionPerson["accounts"]> => {
   const signIns = await drizzle(env.DB)
     .select({
       providerId: accounts.providerId,
@@ -38,8 +32,29 @@ export const personOf = async (
       accountsOf.push({ provider: "google", subject: accountId });
     }
   }
-  return { userId, role, staff, email, accounts: accountsOf };
+  return accountsOf;
 };
+
+/**
+ * The person as connect needs them: who, their role, and the accounts they
+ * sign in with (a personal connection must be to one of them), read now
+ * (`signInAccountsOf`).
+ */
+export const personOf = async (
+  env: Env,
+  {
+    userId,
+    role,
+    staff,
+    email,
+  }: Pick<Identity, "userId" | "role" | "staff" | "email">
+): Promise<ConnectionPerson> => ({
+  userId,
+  role,
+  staff,
+  email,
+  accounts: await signInAccountsOf(env, userId),
+});
 
 /**
  * The member `userId` as core's decisions take them (`identity`, as a

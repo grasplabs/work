@@ -29,6 +29,7 @@ import { z } from "zod";
 import { requireWorkContext } from "../chat/assistant/work-contexts.ts";
 import type { ConnectionBinding } from "../connections/binding.ts";
 import { requireOfferedUse } from "../connections/offered.ts";
+import { connectionAccessOf } from "../connections/owners.ts";
 import { mailboxesFor } from "../connections/shared-mailboxes.ts";
 import { classesOn, requireToolClassOn } from "../connections/tool-classes.ts";
 import { authorize, grantedPermissions } from "../permissions/permissions.ts";
@@ -37,6 +38,7 @@ import {
   requireHomeConnection,
   ungrantedConnection,
 } from "../permissions/ungranted-reads.ts";
+import { allInOrder } from "../platform/in-order.ts";
 import { stampedMail } from "../workflows/mail-stamps.ts";
 import type { StampingRun } from "../workflows/mail-stamps.ts";
 
@@ -107,22 +109,46 @@ const capabilityFor = async (
   { action, idempotencyKey }: Pick<ConnectCall, "action" | "idempotencyKey">,
   decision?: CapabilityDecision
 ) => {
-  // The context is checked first: a call from a chat or App that isn't
-  // there is refused as that, whatever its class.
-  await requireWorkContext(env, authority, context);
-  // Then the admin's word over every use of the connector: no chat, Home,
-  // App or workflow, and no confirmation of a held call, gets past it.
-  await requireOfferedUse(env, connection.connectionId);
+  const ofAgent = authority.subject.type === "agent";
+  const { 2: read } = await allInOrder([
+    // The context is checked first: a call from a chat or App that isn't
+    // there is refused as that, whatever its class.
+    requireWorkContext(env, authority, context),
+    // Then the admin's word over every use of the connector: no chat, Home,
+    // App or workflow, and no confirmation of a held call, gets past it.
+    requireOfferedUse(env, connection.connectionId),
+    ofAgent ? connectionAccessOf(env, [connection.connectionId]) : undefined,
+  ]);
   // The chat's agent may call only the classes the company turned on for
   // its person: one that is off never reaches connect
-  // (connections/tool-classes.ts).
+  // (connections/tool-classes.ts). Only once both checks above passed, as
+  // it may ask a connector's own server for its list.
   const classed = await requireToolClassOn(
     env,
     authority,
     connection,
     context.type === "home" ? homeReadPermission(action) : action,
-    context.type === "home"
+    {
+      onHome: context.type === "home",
+      read,
+      // Without a key it can only be made, never read as a held call's
+      // outcome is, for which connect asks no choice (its calls/call.ts
+      // `heldOutcome`).
+      chosenAgain: idempotencyKey === undefined,
+    }
   );
+  // Read once that is over, as nothing reads them again after: a list its
+  // server is slow to give must not leave them behind.
+  const [mailboxes, on] = await allInOrder([
+    // The chat's agent reaches the connection's own mailbox and those its
+    // company pointed it at for them, no other
+    // (connections/shared-mailboxes.ts).
+    ofAgent ? mailboxesFor(env, authority.onBehalfOf) : undefined,
+    // For every caller: a refusal marks a connection for reconnecting only
+    // for a right of a class on, which connecting again gives (connect's
+    // credentials/tokens.ts `markIfGrantLacks`).
+    classesOn(env),
+  ]);
   const scope = {
     connectionId: connection.connectionId,
     resource: connection.resource,
@@ -146,19 +172,11 @@ const capabilityFor = async (
       },
       context,
       decision,
-      // The chat's agent reaches the connection's own mailbox and those
-      // its company pointed it at for them, no other
-      // (connections/shared-mailboxes.ts).
-      ...(authority.subject.type === "agent"
-        ? { mailboxes: await mailboxesFor(env, authority.onBehalfOf) }
-        : {}),
+      ...(mailboxes === undefined ? {} : { mailboxes }),
       ...(classed.toolClass === undefined
         ? {}
         : { toolClass: classed.toolClass }),
-      // For every caller: a refusal marks a connection for reconnecting
-      // only for a right of a class on, which connecting again gives
-      // (connect's credentials/tokens.ts `markIfGrantLacks`).
-      classesOn: await classesOn(env),
+      classesOn: on,
     }
   );
   return { capability, scope };
@@ -182,27 +200,19 @@ export const signedCall = async (
   decision?: CapabilityDecision
 ) => {
   const { authority, connection, permissionId, context } = grant;
-  await authorize(
-    env,
-    authority,
-    connection,
-    call.action,
-    permissionId,
-    context
-  );
-  // A grant cannot widen the shared connection's current audience, even
-  // when the person lost access after their workflow started.
-  if (
-    authority.subject.type === "agent" ||
-    authority.subject.type === "workflow"
-  ) {
-    await requireAudienceOfGrant(
-      env,
-      authority,
-      connection.connectionId,
-      call.action
-    );
-  }
+  await allInOrder([
+    authorize(env, authority, connection, call.action, permissionId, context),
+    // A grant cannot widen the shared connection's current audience, even
+    // when the person lost access after their workflow started.
+    authority.subject.type === "agent" || authority.subject.type === "workflow"
+      ? requireAudienceOfGrant(
+          env,
+          authority,
+          connection.connectionId,
+          call.action
+        )
+      : undefined,
+  ]);
   return await capabilityFor(env, grant, call, decision);
 };
 
@@ -293,6 +303,10 @@ const stubCallSchema = z.tuple([
     .strictObject({ idempotencyKey: connectCallSchema.shape.idempotencyKey })
     .optional(),
 ]);
+
+/** Whether a stub takes a call of `action` with `input`, as far as its shape. */
+export const isStubCall = (action: unknown, input: unknown): boolean =>
+  stubCallSchema.safeParse([action, input]).success;
 
 /** A connection permission, as a stub holds it, and where it works. */
 export interface ConnectionGrant {

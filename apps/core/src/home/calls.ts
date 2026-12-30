@@ -329,7 +329,7 @@ export const requireSignatureRead = async (
     homeAuthority(personId),
     { type: "connection", connectionId },
     homeReadPermission(homeSignatureRead),
-    true
+    { onHome: true }
   );
 };
 
