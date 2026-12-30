@@ -121,3 +121,77 @@ export const racingRead = (
     }
   });
 };
+
+/**
+ * Connect's database, with `first` run once just before trip `step` to it,
+ * counted from 0, a batch being one: a change made by someone else at that
+ * moment of one request. `trips` says how many trips were made.
+ */
+export const racingStep = (
+  step: number,
+  first: () => Promise<unknown>
+): { db: D1Database; trips: () => number } => {
+  let trips = 0;
+  const each = async (): Promise<void> => {
+    trips += 1;
+    if (trips === step + 1) {
+      await first();
+    }
+  };
+  const db = new Proxy(env.DB, {
+    get: (target, property) => {
+      if (property === "prepare") {
+        return (sql: string) => racingStatement(target.prepare(sql), each);
+      }
+      if (property === "batch") {
+        return async (statements: D1PreparedStatement[]) => {
+          await each();
+          return await target.batch(statements);
+        };
+      }
+      const value: unknown = Reflect.get(target, property);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+  return { db, trips: () => trips };
+};
+
+/**
+ * How a call ends as a change lands just before each trip to the database
+ * it makes until it goes out, each time on what `setUp` makes anew: its
+ * `call` through the raced database, the `change`, and how many calls went
+ * out so far (`sent`). What each refused call said, and how many went out
+ * all the same: the trips made after the last look at what changed.
+ */
+export const racedAtEachStep = async (
+  setUp: () => Promise<{
+    call: (db: D1Database) => Promise<string>;
+    change: () => Promise<unknown>;
+    sent: () => number;
+  }>
+): Promise<{ refusals: string[]; went: number }> => {
+  const refusals = new Set<string>();
+  let went = 0;
+  for (let step = 0; ; step += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one race at a time
+    const { call, change, sent } = await setUp();
+    const before = sent();
+    let unsent = false;
+    const { db } = racingStep(step, async () => {
+      unsent = sent() === before;
+      await change();
+    });
+    // oxlint-disable-next-line no-await-in-loop -- one race at a time
+    const said = await call(db);
+    if (!unsent) {
+      return { refusals: [...refusals].toSorted(), went };
+    }
+    if (sent() > before) {
+      went += 1;
+    } else {
+      refusals.add(said);
+    }
+  }
+};

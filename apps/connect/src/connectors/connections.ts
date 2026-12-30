@@ -17,8 +17,12 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { keptToolClasses } from "../calls/tool-rules.ts";
-import { connections } from "../db/schema.ts";
-import { offAddress, shownStatus } from "../mcp/server-providers.ts";
+import { connections, connectors } from "../db/schema.ts";
+import {
+  atItsAddress,
+  offAddress,
+  shownStatus,
+} from "../mcp/server-providers.ts";
 import { releaseManifest } from "./bundled-connectors.ts";
 
 // The connection registry: which connections exist, whose they are, and
@@ -32,21 +36,23 @@ export type Connection = typeof connections.$inferSelect;
  * more than the person (R5): a personal connection holds one person's own
  * account, so an App or agent acting for anyone else can't reach it, even
  * with a permission for it. Its connector, if a built-in, is at the address
- * the release names (`offAddress`).
+ * the release names (`atItsAddress`).
  */
 export const usableConnection = async (
   db: D1Database,
   connectionId: string,
   onBehalfOf: string
 ): Promise<Connection> => {
-  const connection = await drizzle(db)
-    .select()
+  const found = await drizzle(db)
+    .select({ connection: connections, url: connectors.url })
     .from(connections)
+    .leftJoin(connectors, eq(connectors.id, connections.server))
     .where(eq(connections.id, connectionId))
     .get();
-  if (connection === undefined) {
+  if (found === undefined) {
     throw connectErrors.create("connect.connection_not_found");
   }
+  const { connection, url } = found;
   // Before the status, so nobody else learns anything about it.
   if (
     connection.scope === "personal" &&
@@ -59,12 +65,13 @@ export const usableConnection = async (
   }
   // Nor is one whose connector is a built-in at an address the release no
   // longer names: it is to be connected again, and nothing of it is used
-  // or changed until someone does (mcp/server-providers.ts `offAddress`).
-  if (connection.serverKind === "connector") {
-    const off = await offAddress(db, [connection.server]);
-    if (off.size > 0) {
-      throw connectErrors.create("connect.connection_inactive");
-    }
+  // or changed until someone does (mcp/server-providers.ts `atItsAddress`).
+  if (
+    connection.serverKind === "connector" &&
+    url !== null &&
+    !atItsAddress({ id: connection.server, url })
+  ) {
+    throw connectErrors.create("connect.connection_inactive");
   }
   return connection;
 };

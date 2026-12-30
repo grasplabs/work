@@ -186,6 +186,19 @@ export const storedManifest = (
     : undefined;
 };
 
+/** Connector `id`'s manifest (`manifestOf`), as its version `stored` it. */
+const manifestAsStored = (
+  id: string,
+  stored: unknown
+): ConnectorManifest | undefined => {
+  if (builtIn(id) !== undefined) {
+    return releaseManifest(id);
+  }
+  return urlConnectorIdSchema.safeParse(id).success
+    ? storedManifest(id, stored)
+    : undefined;
+};
+
 /**
  * The manifest of the connector `id` names: a built-in's from the
  * release, a URL-made one's from its version, as connect read it from the
@@ -200,11 +213,8 @@ export const manifestOf = async (
   db: D1Database,
   id: string
 ): Promise<ConnectorManifest | undefined> => {
-  if (builtIn(id) !== undefined) {
-    return releaseManifest(id);
-  }
   if (!urlConnectorIdSchema.safeParse(id).success) {
-    return undefined;
+    return manifestAsStored(id, null);
   }
   const stored = await drizzle(db)
     .select({ manifest: connectorVersions.manifest })
@@ -212,7 +222,7 @@ export const manifestOf = async (
     .innerJoin(connectorVersions, eq(connectors.version, connectorVersions.id))
     .where(eq(connectors.id, id))
     .get();
-  return stored === undefined ? undefined : storedManifest(id, stored.manifest);
+  return manifestAsStored(id, stored?.manifest);
 };
 
 /**
@@ -1226,14 +1236,23 @@ export const clientProviderOf = (
     : undefined;
 };
 
+/** A connector's row, and its version's manifest as stored. */
+interface StoredConnector {
+  row: ConnectorRow | null;
+  manifest: unknown;
+}
+
 /**
  * The provider `id` names: a suite, an admin connection's, an app of this
  * release (`providerFor`), a client's connector by the sign-in its live
- * version declares (`liveClientManifest`), or a connector made from a URL.
+ * version declares (`liveClientManifest`), or a connector made from a URL:
+ * as `stored`, where it was read with its connection (credentials/tokens.ts
+ * `connectionAt`).
  */
 export const providerConfigFor = async (
   env: Env,
-  id: string
+  id: string,
+  stored?: StoredConnector
 ): Promise<ProviderConfig | undefined> => {
   const known = providerFor(id);
   if (known !== undefined) {
@@ -1253,12 +1272,12 @@ export const providerConfigFor = async (
       ? undefined
       : { ...provider, liveVersion: live.release };
   }
-  const [row, manifest] = await Promise.all([
-    connectorRow(env.DB, id),
-    manifestOf(env.DB, id),
-  ]);
+  const [row, manifest] =
+    stored === undefined
+      ? await Promise.all([connectorRow(env.DB, id), manifestOf(env.DB, id)])
+      : [stored.row, manifestAsStored(id, stored.manifest)];
   const mcp = manifest?.mcp;
-  return row === undefined || mcp === undefined
+  return !row || mcp === undefined
     ? undefined
     : await providerOf(env, row, mcp);
 };

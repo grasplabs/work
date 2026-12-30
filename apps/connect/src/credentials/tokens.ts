@@ -16,6 +16,8 @@ import { pastAddressesAfter } from "../connectors/connections.ts";
 import {
   connections,
   connectionTokens,
+  connectors,
+  connectorVersions,
   tokenRevocations,
 } from "../db/schema.ts";
 import { ownerErased } from "../erasure/erased-people.ts";
@@ -23,6 +25,7 @@ import {
   atItsAddress,
   clientProviderOf,
   providerConfigFor,
+  sameServer,
   serverStands,
   stillServes,
 } from "../mcp/server-providers.ts";
@@ -855,21 +858,18 @@ export const requireUnpaused = async (
 };
 
 /**
- * The provider of `connection`: for a client connector's connection that a
- * call of `connector` makes, as the version the call runs declares it, and
- * only if that version is its own connector's, so its key never goes in a
- * header or to a host of another version's than the code the call runs; any
- * other as `providerConfigFor` finds it.
+ * The provider of `connection` for a call of native `connector`: a client
+ * connector's as the version the call runs declares it, and only if that
+ * version is its own connector's, so its key never goes in a header or to a
+ * host of another version's than the code the call runs; any other as
+ * `providerConfigFor` finds it.
  */
 const providerOf = async (
   env: Env,
   { provider }: Pick<typeof connections.$inferSelect, "provider">,
-  connector: NativeConnector | undefined
+  connector: NativeConnector
 ): Promise<ProviderConfig | undefined> => {
-  if (
-    connector === undefined ||
-    !clientConnectorIdSchema.safeParse(provider).success
-  ) {
+  if (!clientConnectorIdSchema.safeParse(provider).success) {
     return await providerConfigFor(env, provider);
   }
   return connector.manifest.provider === provider
@@ -878,40 +878,119 @@ const providerOf = async (
 };
 
 /**
- * An active connection, its provider (`providerOf`, for a call of
- * `connector`), its tokens' row and the vault.
+ * Connection `connectionId` and its provider, its connector's row read
+ * with it. Without its tokens: they are read once the provider is known to
+ * be at an address of the release's, and held to it (`tokensAt`).
+ */
+const connectionAt = async (env: Env, connectionId: string) => {
+  const found = await drizzle(env.DB)
+    .select({
+      connection: connections,
+      row: connectors,
+      manifest: connectorVersions.manifest,
+    })
+    .from(connections)
+    .leftJoin(connectors, eq(connectors.id, connections.provider))
+    .leftJoin(connectorVersions, eq(connectorVersions.id, connectors.version))
+    .where(eq(connections.id, connectionId))
+    .get();
+  return found === undefined
+    ? {}
+    : {
+        connection: found.connection,
+        provider: await providerConfigFor(
+          env,
+          found.connection.provider,
+          found
+        ),
+      };
+};
+
+/**
+ * Connection `connectionId`, its provider for a call of native `connector`
+ * (`providerOf`) and its tokens' row, read with it: that provider comes
+ * with the code the call runs, so nothing else is read between the two.
+ */
+const connectionOfCall = async (
+  env: Env,
+  connectionId: string,
+  connector: NativeConnector
+) => {
+  const found = await drizzle(env.DB)
+    .select({ connection: connections, tokens: connectionTokens })
+    .from(connections)
+    .leftJoin(
+      connectionTokens,
+      eq(connectionTokens.connectionId, connections.id)
+    )
+    .where(eq(connections.id, connectionId))
+    .get();
+  return found === undefined
+    ? {}
+    : {
+        connection: found.connection,
+        provider: await providerOf(env, found.connection, connector),
+        tokens: found.tokens,
+      };
+};
+
+/**
+ * The tokens' row of connection `connectionId`, whose provider is of
+ * `server`, if a connector's. A release may move a connector's server, or
+ * an admin enter another client for it, as its credential is read: the row
+ * is read at once with the server it is of, and refused unless that is
+ * still `server`, so a provider and its tokens are of one server, or
+ * neither is used.
+ */
+const tokensAt = async (
+  db: D1Database,
+  connectionId: string,
+  server: ConnectorServer | undefined
+): Promise<TokenRow | undefined> => {
+  if (server === undefined) {
+    return await readRow(db, connectionId);
+  }
+  const found = await drizzle(db)
+    .select({ row: connectors, tokens: connectionTokens })
+    .from(connectors)
+    .leftJoin(connectionTokens, eq(connectionTokens.connectionId, connectionId))
+    .where(eq(connectors.id, server.id))
+    .get();
+  if (!sameServer(found?.row, server)) {
+    throw connectErrors.create("connect.server_unavailable");
+  }
+  return found?.tokens ?? undefined;
+};
+
+/**
+ * An active connection, its provider (for a call of `connector`, as
+ * `providerOf` finds it), its tokens' row and the vault.
  */
 const activeConnection = async (
   env: Env,
   connectionId: string,
   connector?: NativeConnector
 ) => {
-  const connection = await drizzle(env.DB)
-    .select()
-    .from(connections)
-    .where(eq(connections.id, connectionId))
-    .get();
-  const provider =
-    connection === undefined
-      ? undefined
-      : await providerOf(env, connection, connector);
+  const found: {
+    connection?: typeof connections.$inferSelect;
+    provider?: ProviderConfig;
+    tokens?: TokenRow | null;
+  } =
+    connector === undefined
+      ? await connectionAt(env, connectionId)
+      : await connectionOfCall(env, connectionId, connector);
+  const { connection, provider } = found;
   // Nothing of a built-in at an address the release no longer names is
   // read or renewed: a release may have moved its row there since the
   // caller read it at this one, with credentials for that address.
   if (!atItsAddress(provider?.connector)) {
     throw connectErrors.create("connect.connection_inactive");
   }
-  const row = await readRow(env.DB, connectionId);
-  // A release may move a connector's server as its credential is read:
-  // its provider and its tokens are of one server, or neither is used.
-  if (!(await stillServes(env.DB, provider?.connector))) {
-    throw connectErrors.create("connect.server_unavailable");
-  }
-  if (
-    connection?.status !== "active" ||
-    provider === undefined ||
-    row === undefined
-  ) {
+  const row =
+    found.tokens === undefined || provider?.connector !== undefined
+      ? await tokensAt(env.DB, connectionId, provider?.connector)
+      : found.tokens;
+  if (connection?.status !== "active" || provider === undefined || !row) {
     throw connectErrors.create("connect.connection_inactive");
   }
   refuseIfPaused(row.pausedUntil);

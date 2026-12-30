@@ -11,8 +11,10 @@ import {
   agentFor,
   auditEvents,
   callAs,
+  callAsIs,
   classesNow,
   clientOrigin,
+  connectWith,
   originOf,
   outcome,
   signedAs,
@@ -44,7 +46,7 @@ import {
   urlConnectorId,
 } from "./mcp-connectors-harness.ts";
 import { mcpServerWith } from "./mcp-server.ts";
-import { everyRead } from "./racing-db.ts";
+import { everyRead, racedAtEachStep } from "./racing-db.ts";
 
 // A built-in whose release fixes settings in its server's address
 // (`defineConnector`'s `mcp.query`, runtime's `mcpServerAddress`), such as
@@ -749,6 +751,26 @@ describe("a built-in whose release fixes settings in its server's address", () =
     });
   });
 
+  it("tells someone else nothing of a personal connection whose row is at another address", async () => {
+    await parkEarlierLedgers();
+    const { connectionId, read } = await ledgerConnection(ledgerServer());
+    await leftBehind();
+
+    expect({
+      theirs: await outcome(read()),
+      someoneElses: await outcome(
+        callAsIs(chatAgent(someone()), {
+          connectionId,
+          action: "list_issues",
+          input: {},
+        })
+      ),
+    }).toStrictEqual({
+      theirs: "connect.connection_inactive",
+      someoneElses: "connect.not_owner",
+    });
+  });
+
   it("sends no call whose tool was read at its address once its row is at another, and changes nothing stored", async () => {
     await parkEarlierLedgers();
     const ledger = ledgerServer();
@@ -796,6 +818,39 @@ describe("a built-in whose release fixes settings in its server's address", () =
     });
   });
 
+  it("sends no call as its row is moved at any step before the call's last look at it", async () => {
+    await parkEarlierLedgers();
+    const ledger = ledgerServer();
+    const raced = await racedAtEachStep(async () => {
+      // As this release has it, whatever the race before left.
+      await ledgerRowAt(sampleLedgerAddress, sampleLedgerAddress);
+      const { anna, connectionId, read } = await ledgerConnection(ledger);
+      await read();
+      return {
+        call: async (db) =>
+          await outcome(
+            callAsIs(
+              chatAgent(anna),
+              { connectionId, action: "list_issues", input: {} },
+              {},
+              connectWith({ DB: db })
+            )
+          ),
+        change: leftBehind,
+        sent: () =>
+          ledger.calls.filter(({ method }) => method === "tools/call").length,
+      };
+    });
+
+    expect(raced.refusals).toStrictEqual([
+      "connect.connection_inactive",
+      "connect.server_unavailable",
+    ]);
+    // After the last look at the row, the tool's block and choice are read
+    // once more.
+    expect(raced.went).toBeLessThanOrEqual(2);
+  });
+
   it("reads and renews no credential of a row a release moved as a call read it, and sends nothing, though the row is moved back before the call is sent", async () => {
     await parkEarlierLedgers();
     const ledger = ledgerServer();
@@ -824,7 +879,7 @@ describe("a built-in whose release fixes settings in its server's address", () =
     let rowReads = 0;
     const racing: Env = {
       ...env,
-      DB: everyRead(/^select .* from "connectors"/iu, async () => {
+      DB: everyRead(/^select .* (?:from|join) "connectors"/iu, async () => {
         if (!armed) {
           return;
         }

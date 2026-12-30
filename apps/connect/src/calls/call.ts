@@ -34,6 +34,7 @@ import { toBase64 } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { HeldOutcome } from "@grasp-os/shared/held-actions";
 import { maxCallInputBytes } from "@grasp-os/shared/held-edits";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { toolClassOf } from "@grasp-os/shared/tool-classes";
@@ -287,9 +288,11 @@ const actionFor = async (
     if (neverIn(action, native.declared) !== undefined) {
       throw connectErrors.create("connect.never");
     }
-    // An admin's block on the suite is the last word, whoever calls.
-    await requireSuiteUnblocked(env.DB, connection, action);
-    const chosen = await chosenNow();
+    const [, chosen] = await allInOrder([
+      // An admin's block on the suite is the last word, whoever calls.
+      requireSuiteUnblocked(env.DB, connection, action),
+      chosenNow(),
+    ]);
     return {
       tool: asChosen(
         native.tool,

@@ -34,6 +34,7 @@ import type {
   ServerCheck,
 } from "@grasp-os/shared/connectors";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -113,6 +114,7 @@ import {
   textAnswer,
 } from "./served-schemas.ts";
 import {
+  atItsAddress,
   builtIn,
   isPaidConnectorTool,
   offAddress,
@@ -768,7 +770,10 @@ interface ToolList {
  * with its freshness so the four belong together. Undefined once it is
  * stale, as the connection was read or as it is now (its list cleared
  * since: its connector moved, or it was signed in again), or for tools
- * kept without a version, which are read again.
+ * kept without a version, which are read again. Fresh or not, a list kept
+ * at an address the release no longer names is not offered
+ * (`connect.connection_inactive`): its connection is to be connected
+ * again. A fresh one's address is read at once with it.
  */
 const freshList = async (
   d1: D1Database,
@@ -776,23 +781,33 @@ const freshList = async (
   now: number
 ): Promise<ToolList | undefined> => {
   if ((connection.toolListFreshUntil?.getTime() ?? 0) <= now) {
+    const off = await offAddress(d1, [connection.server]);
+    if (off.size > 0) {
+      throw connectErrors.create("connect.connection_inactive");
+    }
     return undefined;
   }
   const db = drizzle(d1);
   const [[last], rows] = await db.batch([
     db
       .select({
+        url: connectors.url,
         freshUntil: connections.toolListFreshUntil,
         readAt: connections.toolListReadAt,
         speaks: connections.toolListProtocolVersion,
       })
       .from(connections)
+      .leftJoin(connectors, eq(connectors.id, connections.server))
       .where(eq(connections.id, connection.id)),
     db
       .select()
       .from(connectionTools)
       .where(eq(connectionTools.connectionId, connection.id)),
   ]);
+  const url = last?.url ?? null;
+  if (url !== null && !atItsAddress({ id: connection.server, url })) {
+    throw connectErrors.create("connect.connection_inactive");
+  }
   if (
     last === undefined ||
     (last.freshUntil?.getTime() ?? 0) <= now ||
@@ -820,12 +835,6 @@ const currentList = async (
   connection: Connection
 ): Promise<ToolList> => {
   const now = Date.now();
-  // A list kept at an address the release no longer names is not offered,
-  // fresh or not: its connection is to be connected again.
-  const off = await offAddress(env.DB, [connection.server]);
-  if (off.size > 0) {
-    throw connectErrors.create("connect.connection_inactive");
-  }
   const fresh = await freshList(env.DB, connection, now);
   if (fresh !== undefined) {
     return fresh;
@@ -1329,6 +1338,18 @@ const named = (
   name: string
 ): ConnectorTool | undefined => tools.find((tool) => tool.name === name);
 
+/** Refuses `action` (`connect.tool_blocked`) while an admin blocks it on `connectorId`. */
+const requireUnblocked = async (
+  db: D1Database,
+  connectorId: string,
+  action: string
+): Promise<void> => {
+  const blocked = await blockedToolsOf(db, connectorId);
+  if (blocked.has(action)) {
+    throw connectErrors.create("connect.tool_blocked");
+  }
+};
+
 /**
  * The tool a call of `action` on `connection` names, as connect takes it
  * now, and how to reach it: a server that sends nothing but that tool's
@@ -1356,14 +1377,13 @@ export const connectorAction = async <Choice>(
   open: () => Promise<Pick<McpServer, "call">>;
 }> => {
   // Refused before its list is read: nothing goes out for it.
-  const blocked = await blockedToolsOf(env.DB, connection.server);
-  if (blocked.has(action)) {
-    throw connectErrors.create("connect.tool_blocked");
-  }
-  const choice = await chosen();
-  // The server its tool is read from, before it is: the call goes to that
-  // server or nowhere, should a release move its connector meanwhile.
-  const admitted = await connectorRow(env.DB, connection.server);
+  const [, choice, admitted] = await allInOrder([
+    requireUnblocked(env.DB, connection.server, action),
+    chosen(),
+    // The server its tool is read from, before it is: the call goes to that
+    // server or nowhere, should a release move its connector meanwhile.
+    connectorRow(env.DB, connection.server),
+  ]);
   if (admitted === undefined) {
     throw connectErrors.create("connect.server_unavailable");
   }
@@ -1408,10 +1428,9 @@ export const connectorAction = async <Choice>(
           // and a write's key claimed: a tool blocked by then, set to
           // Never, or chosen otherwise than the call was prepared under
           // (held or not), gets nothing (calls/call.ts frees the key).
-          const blockedSince = await blockedToolsOf(env.DB, connection.server);
-          if (blockedSince.has(action)) {
-            throw connectErrors.create("connect.tool_blocked");
-          }
+          // In turn, not at once: its choice, which goes with a disconnect
+          // too, is the last thing read before the call goes out.
+          await requireUnblocked(env.DB, connection.server, action);
           if ((await chosen()) !== choice) {
             throw connectErrors.create("connect.class_changed");
           }

@@ -35,6 +35,7 @@ import {
   choose,
   classesNow,
   clientOrigin,
+  connectWith as connectIn,
   outcome,
   runMaintenance,
   someone,
@@ -65,7 +66,7 @@ import {
   servers,
   startLinear,
 } from "./mcp-connectors-harness.ts";
-import { racingDb, racingRead } from "./racing-db.ts";
+import { racedAtEachStep, racingDb, racingRead } from "./racing-db.ts";
 
 // A built-in of the release that serves its vendor's MCP server
 // (`defineConnector`'s `mcp`): Linear (packages/connectors/linear) at
@@ -1594,7 +1595,7 @@ describe("a built-in serving its vendor's MCP server with a client each company 
         {
           ...env,
           DB: racingRead(
-            /from "connectors"/iu,
+            /(?:from|join) "connectors"/iu,
             async () => {
               await startChat(ada, another);
               await finishChat(server, anna, await startChat(anna));
@@ -1642,7 +1643,7 @@ describe("a built-in serving its vendor's MCP server with a client each company 
           {
             ...env,
             DB: racingRead(
-              /from "connection_tokens"/iu,
+              /(?:from|join) "connection_tokens"/iu,
               async () => {
                 moved = true;
                 await startChat(ada, another);
@@ -1691,7 +1692,7 @@ describe("a built-in serving its vendor's MCP server with a client each company 
       connectorCredentialFor(
         {
           ...env,
-          DB: racingRead(/from "connection_tokens"/iu, async () => {
+          DB: racingRead(/(?:from|join) "connection_tokens"/iu, async () => {
             moved = true;
             await startChat(ada, another);
             await finishChat(server, anna, await startChat(anna));
@@ -1703,6 +1704,39 @@ describe("a built-in serving its vendor's MCP server with a client each company 
     expect({ moved, read }).toStrictEqual({
       moved: true,
       read: "connect.server_unavailable",
+    });
+  });
+
+  it("sends no call at any step at which an admin replaces the company's client and its person signs in again", async () => {
+    const ada = someone("admin");
+    let server = chatServer();
+    const raced = await racedAtEachStep(async () => {
+      await forgetChat();
+      server = chatServer();
+      await finishChat(server, ada, await startChat(ada, registered(server)));
+      const anna = someone();
+      const annas = await finishChat(server, anna, await startChat(anna));
+      const input = { connectionId: annas, action: "list_issues", input: {} };
+      await callAs(chatAgent(anna), input);
+      const another = registeredAgain(server);
+      return {
+        call: async (db) =>
+          await outcome(
+            callAsIs(chatAgent(anna), input, {}, connectIn({ DB: db }))
+          ),
+        change: async () => {
+          await startChat(ada, another);
+          await finishChat(server, anna, await startChat(anna));
+        },
+        sent: () =>
+          server.calls.filter(({ method }) => method === "tools/call").length,
+      };
+    });
+
+    // What the tool may do is chosen again for the new client's sign-in.
+    expect(raced).toStrictEqual({
+      refusals: ["connect.server_unavailable", "connect.tool_off"],
+      went: 0,
     });
   });
 

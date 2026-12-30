@@ -17,7 +17,7 @@ import {
   someone,
 } from "./connect.ts";
 import { api, connectionTo } from "./connectors-harness.ts";
-import { racingDb } from "./racing-db.ts";
+import { racedAtEachStep, racingDb, racingRead } from "./racing-db.ts";
 
 // What each tool of a connection to a native suite may do when the chat's
 // agent calls it (GRA-2383), as its owner (or, for a shared one, its
@@ -81,6 +81,115 @@ const choicesHeld = async (tool: string): Promise<number | null> =>
   )
     .bind(tool)
     .first<number>("count");
+
+/** Lets the sample's read through on Microsoft's suite again. */
+const unblockRead = async (): Promise<void> => {
+  await env.DB.prepare(
+    "DELETE FROM suite_blocked_tools WHERE name = 'items.list'"
+  ).run();
+};
+
+/** A new sample connection whose reads are allowed, and its read through `db`. */
+const readable = async () => {
+  await unblockRead();
+  const { id, person } = await connectionTo("sample");
+  await choose(id, "items.list", "read");
+  const read = async (db: D1Database): Promise<string> =>
+    await outcome(
+      callAsIs(
+        agentFor(person.userId),
+        { connectionId: id, action: "items.list", input: mailbox },
+        {},
+        connectWith({ DB: db })
+      )
+    );
+  return { id, person, read };
+};
+
+/** Blocks the sample's read on Microsoft's suite until the test ends, as an admin's block is kept. */
+const blockRead = async (): Promise<void> => {
+  onTestFinished(unblockRead);
+  await env.DB.prepare(
+    "INSERT INTO suite_blocked_tools (provider, name, blocked_by, blocked_at) VALUES ('microsoft', 'items.list', 'user-admin', 0)"
+  ).run();
+};
+
+describe("a suite connection's call as something changes under it", () => {
+  it.each([
+    {
+      name: "its person disconnects",
+      change: async (id: string, person: ConnectionPerson) => {
+        await exports.default.disconnect({ person, connectionId: id });
+      },
+      refusals: ["connect.connection_inactive", "connect.tool_off"],
+      // Its credential, read last, goes with a disconnect.
+      after: 0,
+    },
+    {
+      name: "its tool is set to Never",
+      change: async (id: string) => {
+        await choose(id, "items.list", "never");
+      },
+      refusals: ["connect.tool_off"],
+      // The admin's blocks, asked for with it, and the credential.
+      after: 2,
+    },
+    {
+      name: "an admin blocks its tool",
+      change: blockRead,
+      refusals: ["connect.tool_blocked"],
+      after: 2,
+    },
+  ])(
+    "is refused at every step before its last look at what changed, as $name",
+    async ({ change, refusals, after }) => {
+      const raced = await racedAtEachStep(async () => {
+        const { id, person, read } = await readable();
+        return {
+          call: read,
+          change: async () => {
+            await change(id, person);
+          },
+          sent: () => api.sent.length,
+        };
+      });
+
+      expect(raced.refusals).toStrictEqual(refusals);
+      expect(raced.went).toBeLessThanOrEqual(after);
+    }
+  );
+
+  it("is refused by the admin's block first, then its choice, whichever of the two can't be read", async () => {
+    const { id, read } = await readable();
+    const failing = async (query: RegExp) => {
+      const said = await read(
+        racingRead(query, async () => {
+          await Promise.reject(new Error("D1 is unavailable"));
+        })
+      );
+      return said.startsWith("connect.") ? said : "failed";
+    };
+    const before = api.sent.length;
+
+    await choose(id, "items.list", "never");
+    const blocksUnread = await failing(/from "suite_blocked_tools"/iu);
+    await blockRead();
+    const both = await read(env.DB);
+    const choiceUnread = await failing(/from "connection_tool_choices"/iu);
+
+    expect({
+      blocksUnread,
+      both,
+      choiceUnread,
+      sent: sentSince(before),
+    }).toStrictEqual({
+      blocksUnread: "failed",
+      both: "connect.tool_blocked",
+      choiceUnread: "connect.tool_blocked",
+      sent: 0,
+    });
+  });
+});
 
 describe("a suite connection's tool, called by the chat's agent", () => {
   it("is refused before anything goes out while nobody allowed it, and while it is Never", async () => {

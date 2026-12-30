@@ -45,6 +45,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { oneRow, recordEventWith, recordEventIf } from "../audit.ts";
 import type { GuardedChange } from "../audit.ts";
@@ -70,7 +71,6 @@ import {
   suiteBlockedTools,
 } from "../db/schema.ts";
 import {
-  blockedToolsOf,
   readKeptList,
   loadList,
   requireConnector,
@@ -215,19 +215,9 @@ import { isPaidConnectorTool } from "../mcp/server-providers.ts";
 //   people connect through the built-in.
 // - Apps and workflows: not held, as their calls go by their grants.
 
-/**
- * The stored choices of `ids`' tools, by connection, then tool, each as
- * an own property whatever the tool's name; a choice that isn't one is
- * left out, so it refuses as none does.
- */
-const choicesOf = async (
-  db: D1Database,
-  ids: readonly string[]
-): Promise<Map<string, Record<string, ToolChoice>>> => {
-  if (ids.length === 0) {
-    return new Map();
-  }
-  const rows = await drizzle(db)
+/** The stored choices of `ids`' tools, for `choicesIn`. */
+const choicesRead = (db: DrizzleD1Database, ids: readonly string[]) =>
+  db
     .select({
       connectionId: connectionToolChoices.connectionId,
       tool: connectionToolChoices.tool,
@@ -235,6 +225,15 @@ const choicesOf = async (
     })
     .from(connectionToolChoices)
     .where(inArray(connectionToolChoices.connectionId, [...ids]));
+
+/**
+ * The choices `rows` hold, by connection, then tool, each as an own
+ * property whatever the tool's name; a choice that isn't one is left out,
+ * so it refuses as none does.
+ */
+const choicesIn = (
+  rows: Awaited<ReturnType<typeof choicesRead>>
+): Map<string, Record<string, ToolChoice>> => {
   const byConnection = new Map<string, [string, ToolChoice][]>();
   for (const { connectionId, tool, choice } of rows) {
     const parsed = toolChoiceSchema.safeParse(choice);
@@ -249,6 +248,13 @@ const choicesOf = async (
     [...byConnection].map(([id, entries]) => [id, Object.fromEntries(entries)])
   );
 };
+
+/** The stored choices of `connectionId`'s tools (`choicesIn`). */
+const choicesOf = async (
+  db: D1Database,
+  connectionId: string
+): Promise<Map<string, Record<string, ToolChoice>>> =>
+  choicesIn(await choicesRead(drizzle(db), [connectionId]));
 
 /** The stored choice of `tool` on `connectionId`, if one is. */
 const choiceOf = async (
@@ -282,22 +288,6 @@ export const suiteBlockedOf = async (
 };
 
 /**
- * The tools an admin blocked over `connection`: on its connector, or on
- * its suite (by its provider). None for any other connection.
- */
-const blockedOver = async (
-  db: D1Database,
-  connection: Pick<Connection, "serverKind" | "server" | "provider">
-): Promise<Set<string>> => {
-  if (connection.serverKind === "connector") {
-    return await blockedToolsOf(db, connection.server);
-  }
-  return connection.serverKind === "native"
-    ? await suiteBlockedOf(db, connection.provider)
-    : new Set();
-};
-
-/**
  * Refuses a call of a suite's tool an admin blocked on the suite
  * (`connect.tool_blocked`), whoever makes it, before anything goes out:
  * the admin's last word, as a connector's block is (mcp/mcp-connectors.ts
@@ -316,14 +306,6 @@ export const requireSuiteUnblocked = async (
     throw connectErrors.create("connect.tool_blocked");
   }
 };
-
-/** What `blockedOver` reads the blocks of `connection` by: its connector or its suite. */
-const blocksOf = (
-  connection: Pick<Connection, "serverKind" | "server" | "provider">
-): string =>
-  connection.serverKind === "connector"
-    ? `connector:${connection.server}`
-    : `native:${connection.provider}`;
 
 /**
  * `choices` of `connection`'s tools with `paid` in place of each Read of
@@ -374,51 +356,78 @@ export const toolChoicesFor = async (
   if (ids.length === 0) {
     return {};
   }
-  const rows = await drizzle(env.DB)
-    .select({
-      id: connections.id,
-      serverKind: connections.serverKind,
-      server: connections.server,
-      provider: connections.provider,
-    })
-    .from(connections)
-    .where(inArray(connections.id, ids));
-  // One read of the blocks of each connector or suite, however many of
-  // its connections are asked for (`blocksOf`).
-  const reads = new Map<string, Promise<Set<string>>>();
-  for (const row of rows) {
-    if (!reads.has(blocksOf(row))) {
-      reads.set(blocksOf(row), blockedOver(env.DB, row));
-    }
-  }
-  const manifests = manifestsFor(env);
-  const chosenNow = async () => {
-    const stored = await choicesOf(
-      env.DB,
-      rows.map(({ id }) => id)
-    );
-    return new Map(
-      await Promise.all(
-        rows.map(
-          async (row) =>
-            [
-              row.id,
-              await withoutPaidReads(manifests, row, stored.get(row.id) ?? {}),
-            ] as const
+  const db = drizzle(env.DB);
+  const asked = inArray(connections.id, ids);
+  // Read at once: the connections, their choices, and what is blocked on
+  // the connectors and the suites they are of. Each statement binds the IDs
+  // alone, which are as many as D1 lets one bind.
+  const [rows, stored, onConnectors, onSuites] = await db.batch([
+    db
+      .select({
+        id: connections.id,
+        serverKind: connections.serverKind,
+        server: connections.server,
+        provider: connections.provider,
+      })
+      .from(connections)
+      .where(asked),
+    choicesRead(db, ids),
+    db
+      .select({
+        server: connectorBlockedTools.connectorId,
+        name: connectorBlockedTools.name,
+      })
+      .from(connectorBlockedTools)
+      .where(
+        inArray(
+          connectorBlockedTools.connectorId,
+          db
+            .select({ server: connections.server })
+            .from(connections)
+            .where(asked)
         )
-      )
-    );
-  };
-  const [chosen, blocked] = await Promise.all([
-    chosenNow(),
-    Promise.all(
-      [...reads].map(async ([key, read]) => [key, await read] as const)
-    ).then((read) => new Map(read)),
+      ),
+    db
+      .select({
+        provider: suiteBlockedTools.provider,
+        name: suiteBlockedTools.name,
+      })
+      .from(suiteBlockedTools)
+      .where(
+        inArray(
+          suiteBlockedTools.provider,
+          db
+            .select({ provider: connections.provider })
+            .from(connections)
+            .where(asked)
+        )
+      ),
   ]);
+  const choices = choicesIn(stored);
+  const manifests = manifestsFor(env);
+  const chosen = new Map(
+    await Promise.all(
+      rows.map(
+        async (row) =>
+          [
+            row.id,
+            await withoutPaidReads(manifests, row, choices.get(row.id) ?? {}),
+          ] as const
+      )
+    )
+  );
+  const blockedOver = (row: (typeof rows)[number]): string[] =>
+    row.serverKind === "connector"
+      ? onConnectors
+          .filter(({ server }) => server === row.server)
+          .map(({ name }) => name)
+      : onSuites
+          .filter(({ provider }) => provider === row.provider)
+          .map(({ name }) => name);
   return Object.fromEntries(
     rows.map((row) => {
       const { id } = row;
-      const over = blocked.get(blocksOf(row)) ?? new Set<string>();
+      const over = new Set(blockedOver(row));
       return [
         id,
         Object.fromEntries([
@@ -651,7 +660,7 @@ export const toolChoicesView = async (
   }
   const [{ list, tools, never }, chosen] = await Promise.all([
     choosableTools(env, connection),
-    choicesOf(env.DB, [connection.id]),
+    choicesOf(env.DB, connection.id),
   ]);
   const choices = chosen.get(connection.id) ?? {};
   return {
@@ -1012,7 +1021,7 @@ export const allowReadTools = async (
   });
   const [{ server, tools }, chosen] = await Promise.all([
     toolsAsRead(env, connection),
-    choicesOf(env.DB, [connection.id]),
+    choicesOf(env.DB, connection.id),
   ]);
   const choices = chosen.get(connection.id) ?? {};
   const names = tools
@@ -1480,7 +1489,7 @@ export const setToolChoices = async (
   // Nothing recorded: every choice was already so, or the guard no longer
   // held (the connection changed, an admin blocked a tool, or its list
   // dropped one meanwhile), which must not pass for done.
-  const storedChoices = await choicesOf(env.DB, [connection.id]);
+  const storedChoices = await choicesOf(env.DB, connection.id);
   const stored = storedChoices.get(connection.id);
   if (
     choices.some(
