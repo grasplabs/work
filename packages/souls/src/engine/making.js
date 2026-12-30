@@ -27,6 +27,7 @@ const make = (tag, cls) => Object.assign(document.createElement(tag), { classNam
  * Plays it over all of `host`, behind whatever else is in there; clicks go through it. theme: "dark" or "light", how the page is under it: that is
  * what comes when it is born. look: { stephen }, how he looks. from: what the first meeting hands on (meet.js), so that nobody sees where the one
  * ends and the other begins. All places are in px of the host.
+ * bare: only those who play, without the night and its stars round them, and the floor under them: then the page has a night of its own.
  * calm: nothing moves, there is a still picture for every step.
  * While it gets light the host has `--day`, from 0 to 1.
  */
@@ -53,13 +54,13 @@ export function mountMaking(host, options = {}) {
   });
 }
 /** arrived(): the first picture is there. fails(): there will be none. */
-function mountLive(host, { theme, look = {}, seed = 1, from = null }, arrived, fails) {
+function mountLive(host, { theme, look = {}, seed = 1, from = null, bare = false }, arrived, fails) {
   const root = make("div", "making"), sheet = Object.assign(document.createElement("style"), { textContent: CSS });
   root.setAttribute("aria-hidden", "true");
   const night = make("div", "making-night"), air = make("div", "making-air"), wall = make("div", "making-room making-wall"), floor = make("div", "making-room making-floor");
   const behind = make("canvas", "making-behind"), canvas = make("canvas", "making-souls"), glow = make("canvas", "making-glow");
   night.append(air, wall, floor);
-  root.append(night, behind, canvas, glow);
+  root.append(...(bare ? [] : [night]), behind, canvas, glow);
   if (getComputedStyle(host).position === "static") host.style.position = "relative";
   host.prepend(sheet, root);
 
@@ -93,7 +94,13 @@ function mountLive(host, { theme, look = {}, seed = 1, from = null }, arrived, f
   const px = (p) => { const [x, y, u] = film.seen(p); return [x * w, y * h, u * h]; };
   let day = -1;
   function room() {
-    const { gone, dim } = film, near = (a) => a.toFixed(1);
+    const { gone, dim } = film;
+    if (bare) {
+      if (gone !== day) host.style.setProperty("--day", gone.toFixed(3));
+      day = gone;
+      return;
+    }
+    const near = (a) => a.toFixed(1);
     const [x, y, u] = px([0, 1.3, -1.5]), k = (u * 9.5) / 200;
     put(wall, "transform", `translate3d(${near(x)}px,${near(y)}px,0) scale(${(k * 1.25).toFixed(3)},${k.toFixed(3)})`);
     const [fx, fy, fu] = px([0, 0, 0.6]), q = (fu * 7.5) / 200;
@@ -124,7 +131,7 @@ function mountLive(host, { theme, look = {}, seed = 1, from = null }, arrived, f
       p.clearRect(0, 0, w, h);
       p.globalCompositeOperation = "lighter";
     }
-    film.sparks.paint(back, front, see, { much: 0.85 * (1 - film.gone) });
+    film.sparks.paint(back, front, see, { much: bare ? 0 : 0.85 * (1 - film.gone) });
   }
   // ------------------------------------------------------------ painting
   let told = null;
@@ -140,7 +147,7 @@ function mountLive(host, { theme, look = {}, seed = 1, from = null }, arrived, f
     const [W, H] = [Math.round(w * sharp), Math.round(h * sharp)];
     const pictures = film.cast.map((soul) => {
       const p = soul.picture(brush.card(soul));
-      p.floor = true;
+      p.floor = !bare;
       return p;
     });
     const how = brush.how(film.stephen, Math.min(H / film.cam.high, 420 * sharp), 0.9);

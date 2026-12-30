@@ -31,7 +31,7 @@ import { Composer } from "../chat/composer/composer.tsx";
 import { keepDraft } from "../chat/composer/drafts.ts";
 import { MadeBubble, MadeRows, speakerOf } from "../chat/made-talk.tsx";
 import type { Said } from "../chat/made-talk.tsx";
-import { readingStyles } from "../chat/reading.stylex.ts";
+import { readingStyles, threadTop } from "../chat/reading.stylex.ts";
 import { soulStart, startIn, useGreeting } from "../chat/soul-start.ts";
 import { speakerRoom } from "../chat/thread/speaker.tsx";
 import { loadFromCore } from "../core/load-from-core.tsx";
@@ -80,10 +80,6 @@ const arrives = stylex.keyframes({
   "40%": { transform: "scale(1.12, 1.06)" },
   "100%": { transform: "none" },
 });
-const breathes = stylex.keyframes({
-  from: { filter: "brightness(1)" },
-  to: { filter: "brightness(1.25)" },
-});
 
 /** So long it takes to get dark, in ms. */
 const DUSK = 900;
@@ -124,10 +120,24 @@ const styles = stylex.create({
     "--damsko-primary-light": "none",
     "--damsko-primary-foreground": "#17123a",
   },
-  // The film plays behind the chat. The night comes slowly, as in a cinema.
-  room: {
+  // Behind everything, and one quiet colour. It comes slowly, as in a cinema, and goes as somebody is born.
+  dark: {
     position: "absolute",
     inset: 0,
+    backgroundImage: "linear-gradient(#16133a, #0b0922 60%)",
+    opacity: 0,
+    transitionProperty: "opacity",
+    transitionDuration: { default: `${DUSK}ms`, [media.reducedMotion]: "0s" },
+    transitionTimingFunction: "ease-in-out",
+  },
+  // The film is small, between the two ends of the bar. They stand a third down in it, and the air over them is off the page.
+  room: {
+    position: "absolute",
+    insetBlockStart: `calc(-1 * ${space["5"]})`,
+    insetInlineStart: "50%",
+    translate: "-50%",
+    width: "30rem",
+    height: "21rem",
     overflow: "hidden",
     pointerEvents: "none",
     opacity: 0,
@@ -139,25 +149,32 @@ const styles = stylex.create({
   // On its way up it passes in front of everything.
   over: { zIndex: 2 },
   // Whoever plays stands small over it, and it goes on under them as any chat does under its bar.
+  // What was said begins right under them.
   talk: {
+    [threadTop.room]: space["6"],
     position: "relative",
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     minHeight: 0,
-    marginBlockStart: "35cqh",
-    maskImage: `linear-gradient(transparent, black ${space["12"]})`,
+    marginBlockStart: space["24"],
+    // The last of a row that went up isn't left there as a line.
+    maskImage: `linear-gradient(transparent ${space["2"]}, black ${space["6"]})`,
     transitionProperty: "margin-block-start",
     transitionDuration: { default: "700ms", [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.ease,
   },
-  // Once nobody plays there any more, what was said before is there again.
+  // Once nobody plays there any more, it begins where it does in the chat of its own.
   whole: {
-    marginBlockStart: 0,
+    marginBlockStart: `calc(${space["20"]} - ${space["6"]})`,
     transitionDelay: { default: `${GOES}ms`, [media.reducedMotion]: "0s" },
   },
   // Nobody plays over a ready-made one: its chat is there from the start.
-  atOnce: { marginBlockStart: 0, transitionDuration: "0s" },
+  atOnce: {
+    [threadTop.room]: space["20"],
+    marginBlockStart: 0,
+    transitionDuration: "0s",
+  },
   said: {
     transitionProperty: "opacity",
     transitionDuration: { default: "450ms", [media.reducedMotion]: "0s" },
@@ -197,8 +214,14 @@ const styles = stylex.create({
   pill: {
     cursor: "default",
     backgroundColor: colors.card,
-    transitionProperty: "background-color, color, border-color",
+    transitionProperty: "background-color, color, border-color, opacity",
     transitionDuration: duration.popup,
+  },
+  // Until somebody comes up into it Stephen stands in its place.
+  later: { opacity: 0 },
+  // And it is only there once their bodies are gone.
+  comesUp: {
+    transitionDelay: { default: `${GOES}ms`, [media.reducedMotion]: "0s" },
   },
   head: {
     position: "relative",
@@ -221,27 +244,6 @@ const styles = stylex.create({
     animationName: { default: arrives, [media.reducedMotion]: "none" },
     animationDuration: "420ms",
     animationTimingFunction: "ease-out",
-  },
-  // The same light as on Stephen's hand, and it grows as that does.
-  light: (scale: number) => ({
-    width: 18,
-    height: 18,
-    borderRadius: "50%",
-    backgroundImage:
-      "radial-gradient(closest-side, #fff 0 34%, #ffe6b4 52%, rgb(255 206 120 / 35%) 72%, transparent)",
-    scale: `${scale}`,
-    transitionProperty: "scale, opacity",
-    transitionDuration: duration.open,
-    animationName: { default: breathes, [media.reducedMotion]: "none" },
-    animationDuration: "1.6s",
-    animationDirection: "alternate",
-    animationIterationCount: "infinite",
-    animationTimingFunction: "ease-in-out",
-  }),
-  // By day white wouldn't be seen.
-  sun: {
-    backgroundImage:
-      "radial-gradient(closest-side, #ffd77a 0 34%, #ffc14d 52%, rgb(255 176 64 / 35%) 72%, transparent)",
   },
 });
 
@@ -700,6 +702,7 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
     film,
     there,
     day,
+    dark: there > 0 && !day,
     night: night && !day,
     told,
     phase,
@@ -900,38 +903,31 @@ const useAlikeWords = (
 
 type RefFilm = RefObject<Making | null>;
 
-/** Over the chat, whom it is with: a light as long as nobody is there. */
+/** Over the chat, whom it is with, once somebody is there. */
 const Pill = ({
   name,
-  known,
-  day,
   soul,
   phase,
   head,
 }: {
   name: string;
-  /** So much was said. */
-  known: number;
-  /** It was born: the night is over. */
-  day: boolean;
   /** Whoever comes up here, once it is born. */
   soul: Look | undefined;
   phase: string;
   head: RefObject<HTMLSpanElement | null>;
 }) => (
-  <div {...stylex.props(chatPill, styles.pill)}>
+  <div
+    {...stylex.props(
+      chatPill,
+      styles.pill,
+      phase === "up" && styles.comesUp,
+      phase !== "up" && phase !== "here" && styles.later
+    )}
+  >
     <span
       aria-hidden="true"
       {...stylex.props(styles.head, phase === "here" && styles.arrives)}
     >
-      {phase === "here" ? null : (
-        <span
-          {...stylex.props(
-            styles.light(phase === "up" ? 0 : 0.45 + 0.18 * known),
-            day && styles.sun
-          )}
-        />
-      )}
       {soul === undefined ? null : (
         <span
           ref={head}
@@ -1204,7 +1200,7 @@ const useLeaving = (
 
 /** The way back, and whom it is with. */
 const Bar = ({
-  making: { told, phase, day },
+  making: { told, phase },
   head,
 }: {
   making: ReturnType<typeof useMaking>;
@@ -1226,8 +1222,6 @@ const Bar = ({
     >
       <Pill
         head={head}
-        day={day}
-        known={answers.length}
         name={answers[0] ?? ""}
         // One that is ready made is up there from the start.
         phase={told.ready === undefined ? phase : "here"}
@@ -1311,7 +1305,7 @@ const Talk = ({
 }) => {
   const { t } = useLingui();
   const making = useMaking({ you, owner });
-  const { page, host, film, there, night, told, phase, place } = making;
+  const { page, host, film, there, dark, night, told, phase, place } = making;
   const ask = useQuestions(owner, you);
   /** What they were writing as they left. */
   const [unsaid, setUnsaid] = useKept<string>(`${place} unsaid`);
@@ -1398,6 +1392,10 @@ const Talk = ({
       {...stylex.props(styles.page, pageStyles.foot, night && styles.night)}
     >
       <Title told={told} />
+      <div
+        aria-hidden="true"
+        {...stylex.props(styles.dark, dark && styles.there)}
+      />
       <div
         ref={host}
         {...stylex.props(

@@ -65,6 +65,8 @@ export const mountMaking = (
     look: { stephen: worn(stephen) },
     theme: dark ? "dark" : "light",
     calm: still,
+    // The page has a night of its own: the stage is only as large as they need it.
+    bare: true,
   });
   watchCard();
 

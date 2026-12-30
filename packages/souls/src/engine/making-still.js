@@ -13,12 +13,12 @@ const LIGHT = [19, 24, 29, 34]; // how large the light is after every answer, fo
 const make = (tag, css) => Object.assign(document.createElement(tag), { style: css });
 
 /** See mountMaking. */
-export function mountStill(host, { theme, look = {}, from = null } = {}) {
+export function mountStill(host, { theme, look = {}, from = null, bare = false } = {}) {
   const root = make("div", "position:absolute;inset:0;overflow:hidden;pointer-events:none");
   const night = make("div", "position:absolute;inset:0;background:radial-gradient(60% 70% at 50% 45%,#332f93,#15123a 55%,#05040f)");
   const canvas = make("canvas", "position:absolute;inset:0;width:100%;height:100%");
   root.setAttribute("aria-hidden", "true");
-  root.append(night, canvas);
+  root.append(...(bare ? [] : [night]), canvas);
   if (getComputedStyle(host).position === "static") host.style.position = "relative";
   host.prepend(root);
 
@@ -38,7 +38,7 @@ export function mountStill(host, { theme, look = {}, from = null } = {}) {
     if (!w || !h) return null;
     // Between the words on the page and its upper edge, and the two of them beside each other on a phone too.
     const k = Math.min(h * 0.092, w * 0.11), y = h * FEET, x = w / 2;
-    const stephen = [x - 1.15 * k, y], other = [x + 1.35 * k, y];
+    const stephen = [x - 1.5 * k, y], other = [x + 1.65 * k, y];
     const light = { x: x + 1.05 * k, y: y - 1.5 * k, r: ((LIGHT[Math.min(grown, 3)] * h) / 700) * Math.min(1, w / 600) };
     const soul = () => {
       const { build, skull } = formOf(it.name), [wide, over] = headSeen(it.name);

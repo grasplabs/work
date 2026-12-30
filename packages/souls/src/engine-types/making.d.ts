@@ -36,7 +36,7 @@ export interface Making {
 
 /**
  * Over all of `host`, behind what stands in it. As it gets light the host has
- * `--day`, from 0 to 1. Where it can't be painted, or `calm`, there is a still
+ * `--day`, from 0 to 1. `bare`, only those who play: the night is the page's own. Where it can't be painted, or `calm`, there is a still
  * picture for each step.
  */
 export function mountMaking(
@@ -45,5 +45,6 @@ export function mountMaking(
     look: { stephen: Worn };
     theme: "dark" | "light";
     calm: boolean;
+    bare?: boolean;
   }
 ): Making;
