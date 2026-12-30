@@ -4200,10 +4200,6 @@ describe("teammates", () => {
     await until(() => {
       expect(pageText()).toContain("Hi, I’m Mila.");
     });
-    // It was looked at, and is over the chat now.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2600);
-    });
     await typeFor("Message Mila…", "Good morning");
     await until(() => {
       expect(address()).toContain("/chats/");

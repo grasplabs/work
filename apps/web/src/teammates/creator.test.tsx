@@ -1,11 +1,6 @@
 import type { Suggested } from "@grasp-os/shared/teammates";
 // @vitest-environment happy-dom
-import {
-  closePage,
-  comeIntoView,
-  openPage,
-  pass,
-} from "@grasp-os/souls/testing";
+import { closePage, openPage, pass } from "@grasp-os/souls/testing";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -30,13 +25,12 @@ import {
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { Creator } from "./creator.tsx";
 
-// The film in which a Soul is made, on a graphics card that takes everything
-// and draws nothing: whoever is made never waits for it for long.
+// The talk in which a Soul is made, on a graphics card that takes everything
+// and draws nothing.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 // Loaded before the first one renders: the test is the clock.
-await import("@grasp-os/souls/making");
 await import("@grasp-os/souls/draw");
 await import("@grasp-os/souls/loop");
 
@@ -104,15 +98,6 @@ const says = async (words: string) => {
 const page = () => document.body.textContent;
 /** What the box is called, as a screen reader says it. */
 const boxName = () => box()?.getAttribute("aria-label");
-/** New Soul from the first picture of its film on. */
-const opensDark = async (rights?: readonly string[]) => {
-  const address = await opens(rights);
-  await goes(30);
-  comeIntoView();
-  // It is dark once the film has its first picture.
-  await goes(300, () => document.querySelector("[data-night]") !== null);
-  return address;
-};
 /** All that is asked, answered. */
 const saysAll = async () => {
   await says("Mila");
@@ -140,7 +125,7 @@ describe("making a Soul", () => {
     const fits = Promise.withResolvers<Suggested>();
     const late = Promise.withResolvers<Suggested>();
     suggest.mockReturnValueOnce(fits.promise).mockReturnValueOnce(late.promise);
-    await opensDark();
+    await opens();
     await says("Mila");
     await says("mail");
     await goes(60);
@@ -163,7 +148,7 @@ describe("making a Soul", () => {
   it("names the box by a question only once that is asked, as nothing can be sent before", async () => {
     const nothing = Promise.withResolvers<null>();
     suggest.mockReturnValueOnce(nothing.promise);
-    await opensDark();
+    await opens();
     await says("Mila");
     await says("mail");
     const waiting = boxName();
@@ -176,29 +161,29 @@ describe("making a Soul", () => {
     );
   });
 
-  it("goes on within seconds of its last answer, though no frame of the film comes any more", async () => {
-    await opensDark();
-    // As in a tab nobody looks at.
-    vi.stubGlobal("requestAnimationFrame", () => 0);
+  it("lets the Soul say hello once it is made, and only then calls the chat its own", async () => {
+    const address = await opens(["assign"]);
     await saysAll();
-    expect(document.querySelector("[data-night]")?.textContent).toContain(
-      "Mila, are you ready?"
-    );
-    expect(page()).not.toContain("Hi, I’m Mila.");
-    await goes(26 * 60);
+    await goes(3 * 60, () => page().includes("Hi, I’m Mila."));
+
     expect(page()).toContain("Hi, I’m Mila.");
+    expect(page()).not.toContain("What shall we call your new Soul?");
+    expect(address()).toBe("/");
+
+    await goes(10 * 60, () => address() !== "/");
+
+    expect(address()).toMatch(/^\/chats\//u);
+  });
+
+  it("stays where it is made for somebody who may not give it work", async () => {
+    const address = await opens();
+    await saysAll();
+    await goes(10 * 60);
+
+    expect(page()).toContain("Hi, I’m Mila.");
+    expect(address()).toBe("/");
     // The connection was checked for as long as core had something to answer.
     expect(keepAlive).toHaveBeenCalledOnce();
     expect(letsGo).toHaveBeenCalledOnce();
-  });
-
-  it("goes on to its own chat, though its film stands still once it was born", async () => {
-    const address = await opensDark(["assign"]);
-    await saysAll();
-    await goes(25 * 60, () => page().includes("Hi, I’m Mila."));
-    expect(address()).toBe("/");
-    vi.stubGlobal("requestAnimationFrame", () => 0);
-    await goes(10 * 60, () => address() !== "/");
-    expect(address()).toMatch(/^\/chats\//u);
   });
 });
