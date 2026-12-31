@@ -262,14 +262,42 @@ const changing =
     return read;
   };
 
-/** What connect makes of the search `signed` in core, once it is sent. */
+/** `change`, for certain after core has read both a connector's list and its tool's choice. */
+const onceRead = (change: () => Promise<void>): Record<string, Hook> => {
+  const listed = Promise.withResolvers<null>();
+  return {
+    connectorToolClasses: async (own) => {
+      try {
+        return await own();
+      } finally {
+        listed.resolve(null);
+      }
+    },
+    toolChoices: async (own) => {
+      const read = await own();
+      await listed.promise;
+      await change();
+      return read;
+    },
+  };
+};
+
+/** What connect makes of the search `signed` in core, once it is sent: `held` where it waits for its person. */
 const sent = async (
   signed: ReturnType<typeof signedUngrantedCall>
 ): Promise<string> => {
   const { capability, scope } = await signed;
-  return await outcome(
-    env.CONNECT.call({ capability, ...scope, input: { query: "q" } })
-  );
+  const answer = env.CONNECT.call({
+    capability,
+    ...scope,
+    input: { query: "q" },
+  });
+  const ended = await outcome(answer);
+  if (ended !== "ok") {
+    return ended;
+  }
+  const { pending } = await answer;
+  return pending === undefined ? ended : "held";
 };
 
 describe("checks of a connection's call made at once", setUpTime, () => {
@@ -322,13 +350,15 @@ describe("the first refusal in order", setUpTime, () => {
     let listed = 0;
     const refusal = async (
       context: WorkContext,
-      tables: Record<string, Hook> = {}
+      tables: Record<string, Hook> = {},
+      connect: Record<string, Hook> = {}
     ) =>
       await outcome(
         signedUngrantedCall(
           hooked({
             tables,
             connect: {
+              ...connect,
               connectorToolClasses: async (own) => {
                 listed += 1;
                 return await own();
@@ -344,9 +374,11 @@ describe("the first refusal in order", setUpTime, () => {
       chatId: chatIdSchema.parse(crypto.randomUUID()),
     };
 
-    const noChatAndUnread = await refusal(nowhere, {
-      hidden_connectors: failing,
-    });
+    const noChatAndUnread = await refusal(
+      nowhere,
+      { hidden_connectors: failing },
+      { connectionAccess: failing }
+    );
     await turnedOff(mail.connector);
     const noChat = await refusal(nowhere);
     const off = await refusal(call.context);
@@ -471,7 +503,14 @@ describe(
         change: async ({ id }: { id: string }) => {
           await toolsChosen(id, { "mail.search": "never" });
         },
-        refusal: "connect.tool_off",
+        ends: "connect.tool_off",
+      },
+      {
+        what: "of a tool set to ask first",
+        change: async ({ id }: { id: string }) => {
+          await toolsChosen(id, { "mail.search": "write" });
+        },
+        ends: "held",
       },
       {
         what: "of a tool blocked by an admin",
@@ -483,7 +522,7 @@ describe(
             .bind(connector)
             .run();
         },
-        refusal: "connect.tool_blocked",
+        ends: "connect.tool_blocked",
       },
       {
         what: "of a connection disconnected",
@@ -495,31 +534,26 @@ describe(
             .bind(id)
             .run();
         },
-        refusal: "connect.connection_inactive",
+        ends: "connect.connection_inactive",
       },
     ])(
       "stops at connect a call $what once core has read its choice",
-      async ({ change, refusal }) => {
+      async ({ change, ends }) => {
         const { mail, call } = await setUp();
 
         await expect(
           sent(
             signedUngrantedCall(
               hooked({
-                connect: {
-                  // Core has read the choice before the change, for certain.
-                  toolChoices: async (own) => {
-                    const read = await own();
-                    await change(mail);
-                    return read;
-                  },
-                },
+                connect: onceRead(async () => {
+                  await change(mail);
+                }),
               }),
               call,
               search
             )
           )
-        ).resolves.toBe(refusal);
+        ).resolves.toBe(ends);
         await expect(mail.searched()).resolves.toStrictEqual([]);
       }
     );
