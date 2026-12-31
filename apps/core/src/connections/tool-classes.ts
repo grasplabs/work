@@ -731,7 +731,7 @@ const listedClassesOf = async (
  * the call is the person's own Home's (`toolChoiceGate`). `read`: what
  * connect just said of the connection, where the caller asked it beside
  * other checks. `chosenAgain`: connect reads the tool's choice again before
- * anything comes of the call (its calls/tool-choices.ts `requireChosen`).
+ * anything comes of the call (its calls/tool-choices.ts).
  */
 export const requireToolClassOn = async (
   env: Env,
@@ -761,7 +761,7 @@ export const requireToolClassOn = async (
   // choice read beside it is that much older. Safe only because connect asks
   // all of it again before it sends: the admin's block, Never, a tool chosen
   // or classed otherwise since, a paid one (its mcp/mcp-connectors.ts
-  // `connectorAction` and calls/tool-choices.ts `requireChosen`, `asChosen`).
+  // `connectorAction` and calls/tool-choices.ts `asChosen`).
   // Should connect stop, the choice must be read after the list here. Where
   // this is the last check of the choice, it is.
   if (!chosenAgain) {
