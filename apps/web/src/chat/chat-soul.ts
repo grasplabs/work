@@ -32,11 +32,24 @@ declare module "@tanstack/react-router" {
 
 const styles = stylex.create({
   tint: (colour: string) => ({
-    "--damsko-bubble-tinted": `color-mix(in srgb, ${colour} 16%, ${colors.background})`,
+    "--damsko-bubble-tinted": "var(--soul-wash)",
+    "--soul-wash": `color-mix(in srgb, ${colour} 16%, ${colors.background})`,
   }),
+  grey: {
+    "--damsko-bubble-tinted": `color-mix(in srgb, ${colors.foreground} 6%, ${colors.background})`,
+  },
+  inGrey: {
+    "--damsko-bubble-tinted": "var(--soul-wash)",
+    display: "contents",
+  },
 });
 
-/** What a Soul says stands on a wash of its own colour. */
+/** Around what a Soul says, whose bubble is grey: its colour is for what the person says to it. */
+export const soulSays = styles.grey;
+/** Around the words in that bubble: what is picked there has the Soul's colour. */
+export const inSoulSays = styles.inGrey;
+
+/** In a chat with a Soul, the person's own words stand on a wash of its colour. */
 export const tintOf = ({ colours }: Pick<HeadDesign, "colours">) =>
   styles.tint(colours[2]);
 export const soulTint = (soul: Look | undefined) =>

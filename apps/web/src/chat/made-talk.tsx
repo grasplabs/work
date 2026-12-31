@@ -1,12 +1,11 @@
 import type { Look } from "@grasp-os/souls/design";
-import { stephen } from "@grasp-os/souls/design";
 import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
 import { duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import { soulTint, tintOf } from "./chat-soul.ts";
+import { soulSays } from "./chat-soul.ts";
 import { Speaker, speakerRoom } from "./thread/speaker.tsx";
 
 // What was said while a Soul was made (teammates/creator.tsx): Stephen asks,
@@ -94,7 +93,7 @@ export const MadeBubble = ({
         !own && speakerRoom,
         (own || name !== undefined) && styles.turn,
         fresh && styles.comes(`${waits}ms`),
-        by === "soul" ? soulTint(soul) : tintOf(stephen)
+        !own && soulSays
       )}
     >
       {name === undefined ? null : (
@@ -104,10 +103,7 @@ export const MadeBubble = ({
           speaking={speaks}
         />
       )}
-      <Bubble
-        align={own ? "end" : "start"}
-        variant={own ? "default" : "tinted"}
-      >
+      <Bubble align={own ? "end" : "start"} variant="tinted">
         <BubbleContent>{children}</BubbleContent>
       </Bubble>
     </div>

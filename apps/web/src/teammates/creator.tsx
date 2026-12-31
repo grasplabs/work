@@ -25,6 +25,7 @@ import { flushSync } from "react-dom";
 import { ChatBar, chatPill } from "../chat/chat-bar.tsx";
 import { boxOf, chatColumn, Foot, Standing } from "../chat/chat-body.tsx";
 import { chatLink } from "../chat/chat-link.ts";
+import { soulTint } from "../chat/chat-soul.ts";
 import { starting } from "../chat/chat-starts.ts";
 import { Composer } from "../chat/composer/composer.tsx";
 import { keepDraft } from "../chat/composer/drafts.ts";
@@ -910,7 +911,7 @@ const Offers = ({
                 onPick(words);
               }}
               size="sm"
-              variant="secondary"
+              variant="outline"
             >
               {words}
             </Button>
@@ -1143,7 +1144,10 @@ const Talk = ({
   // whoever goes by the name answers while nothing can be sent yet.
   const boxName = asks ? line : question.placeholder;
   return (
-    <div ref={page} {...stylex.props(styles.page, pageStyles.foot)}>
+    <div
+      ref={page}
+      {...stylex.props(styles.page, pageStyles.foot, soulTint(lookOf(told)))}
+    >
       <Title told={told} />
       <Bar making={making} />
       <section

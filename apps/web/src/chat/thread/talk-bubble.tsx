@@ -39,6 +39,7 @@ import { copyText } from "../../copy.ts";
 import { formatDateTime, formatTime } from "../../format.ts";
 import { useMediaQuery } from "../../hooks/use-media-query.ts";
 import { useToday } from "../../hooks/use-minute.ts";
+import { inSoulSays, soulSays } from "../chat-soul.ts";
 import { startOf } from "../composer/quote.ts";
 import { daysAgo } from "../list/chat-history.ts";
 import { talkMarker } from "../reading.stylex.ts";
@@ -80,14 +81,6 @@ const styles = stylex.create({
     maxWidth: { default: size.messageBubbleWidth, [media.maxSm]: "92%" },
   },
   bubble: { width: "100%", maxWidth: "100%" },
-  // On the strong fill the page's quiet ink, and the green a skill is named
-  // in, can vanish: both are the bubble's own there.
-  ink: {
-    "--damsko-muted-foreground":
-      "color-mix(in oklch, currentColor 80%, transparent)",
-    "--damsko-pine": "currentColor",
-    display: "contents",
-  },
   // In the middle of the bubble's height, and in view beside a tall one.
   actions: {
     "--damsko-control-sm": size.controlXs,
@@ -422,7 +415,7 @@ export const TalkBubble = ({
     <div
       {...stylex.props(
         styles.line,
-        own && styles.own,
+        own ? styles.own : soulSays,
         live && styles.comes,
         talkMarker
       )}
@@ -437,16 +430,16 @@ export const TalkBubble = ({
           <Bubble
             align={own ? "end" : "start"}
             style={styles.bubble}
-            variant={own ? "default" : "tinted"}
+            variant="tinted"
           >
             <BubbleContent
               cut={reaction && value !== undefined}
               style={styles.bubble}
             >
               {own ? (
-                <div {...stylex.props(styles.ink)}>{children}</div>
-              ) : (
                 children
+              ) : (
+                <div {...stylex.props(inSoulSays)}>{children}</div>
               )}
             </BubbleContent>
             {reaction === undefined ? null : (

@@ -1,20 +1,26 @@
+import { canBuild } from "@grasp-os/shared/roles";
 import { Button } from "@grasp-os/ui/components/button";
-import { ArrowLeftIcon, Icon } from "@grasp-os/ui/lib/icons";
-import { useLingui } from "@lingui/react/macro";
+import { SidePanelSection } from "@grasp-os/ui/components/side-panel";
+import {
+  ArrowLeftIcon,
+  BrainIcon,
+  Icon,
+  CableIcon,
+  PlusIcon,
+} from "@grasp-os/ui/lib/icons";
+import { focusRing } from "@grasp-os/ui/lib/styles";
+import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { Link, useMatch } from "@tanstack/react-router";
+import type { ComponentProps, ReactNode } from "react";
 
-import { PillHead } from "../souls/pill-head.tsx";
-import { ChatBar, chatPill } from "./chat-bar.tsx";
+import { ChatBar } from "./chat-bar.tsx";
+import { PillPanel, ReadSources, rows } from "./pill-panel.tsx";
 
 // The bar over a chat with Stephen, as over one with any Soul (soul-bar.tsx):
-// the way back to the Souls, and in the middle his head and his name.
-
-const styles = stylex.create({
-  // Nothing is behind it, so it is no button.
-  pill: { cursor: "default" },
-});
+// the way back to the Souls, and in the middle his head and his name. He is
+// Grasp's own, not somebody's Soul: he has no page, no owner and no routines,
+// so behind his name is what he does and where he looks things up.
 
 /** The way back from a chat to all Souls. */
 export const BackToSouls = () => {
@@ -29,11 +35,78 @@ export const BackToSouls = () => {
   );
 };
 
-export const StephenBar = ({ menu }: { menu?: ReactNode }) => (
-  <ChatBar back={<BackToSouls />} menu={menu}>
-    <div {...stylex.props(chatPill, styles.pill)}>
-      <PillHead look="stephen" mood="watching" />
-      <span>Stephen</span>
-    </div>
-  </ChatBar>
-);
+/** Where he looks things up, each a page of its own. */
+const LooksIn = () => {
+  const { t } = useLingui();
+  const places = [
+    {
+      to: "/brain",
+      icon: BrainIcon,
+      name: t`Brain`,
+      holds: t`What your company knows`,
+    },
+    {
+      to: "/connectors",
+      icon: CableIcon,
+      name: t`Connectors`,
+      holds: t`Your mail and other apps`,
+    },
+  ] as const;
+  return (
+    <SidePanelSection title={t`Where Stephen looks`}>
+      <ul
+        // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+        role="list"
+        {...stylex.props(rows.list)}
+      >
+        {places.map(({ to, icon, name, holds }) => (
+          <li key={to}>
+            <Link to={to} {...stylex.props(rows.row, rows.leads, focusRing)}>
+              <Icon icon={icon} />
+              <span {...stylex.props(rows.name, rows.what)}>{name}</span>
+              <span {...stylex.props(rows.stands)}>{holds}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </SidePanelSection>
+  );
+};
+
+export const StephenBar = ({
+  menu,
+  read,
+}: {
+  menu?: ReactNode;
+  /** What the chat read; nothing before it began. */
+  read?: ComponentProps<typeof ReadSources>;
+}) => {
+  const { t } = useLingui();
+  const role = useMatch({ from: "/_shell", shouldThrow: false })?.context
+    .identity.role;
+  const builds = role !== undefined && canBuild(role);
+  return (
+    <ChatBar back={<BackToSouls />} menu={menu}>
+      <PillPanel
+        action={
+          <Link search={{ view: "new" }} to="/teammates">
+            <Icon icon={PlusIcon} />
+            <Trans>New Soul</Trans>
+          </Link>
+        }
+        does={
+          builds
+            ? t`Ask Stephen anything. He looks it up, helps you write, and builds Apps and workflows with you.`
+            : t`Ask Stephen anything. He looks it up and helps you write.`
+        }
+        look="stephen"
+        mood="watching"
+        name="Stephen"
+        role={t`Your Chief of Staff`}
+      >
+        <LooksIn />
+        {read === undefined ? null : <ReadSources {...read} />}
+      </PillPanel>
+    </ChatBar>
+  );
+};
