@@ -60,8 +60,8 @@ import { moreChatsRetryValue, useMoreChatsRow } from "./more-chats.tsx";
 import type { MoreChatsState } from "./more-chats.tsx";
 import { SearchShortLine } from "./search-short-line.tsx";
 
-// The person's chats in one window, ⌘K away on every page and loaded the
-// first time it opens (`ChatSwitcherProvider` in chat-switcher.tsx), as
+// The person's chats in one window, ⌘K away on every page and a file
+// of its own (`ChatSwitcherProvider` in chat-switcher.tsx loads it), as
 // Damsko's Command dialog and its chats window pattern make it: "New chat"
 // first, then the chats by when they were last used, each with its time at
 // the end (or the working mark while its agent answers), the open one
@@ -434,15 +434,12 @@ const isRowAction = (value: string): value is RowAction =>
  */
 const useChatItems = ({
   shown,
-  typed,
   onOpen,
   onNew,
   onDialog,
   onRenamed,
 }: {
   shown: boolean;
-  /** What was typed for the search before the window could take it. */
-  typed: string;
   onOpen: (chatId: string) => void;
   /** Where the list offers a new chat. */
   onNew?: () => void;
@@ -469,11 +466,11 @@ const useChatItems = ({
   const listing = useListed();
   const { failure, run } = useCoreAction();
   const [readWhenShown, setReadWhenShown] = useState(false);
-  // Each time it shows: no search but what was typed for it already, and the chats in the list, not the archived.
+  // Each time it shows: no search, and the chats in the list, not the archived.
   if (shown !== readWhenShown) {
     setReadWhenShown(shown);
     if (shown) {
-      setSearch(typed);
+      setSearch("");
       if (leftAt === undefined) {
         setArchived(false);
       }
@@ -481,14 +478,6 @@ const useChatItems = ({
       setLeftAt(undefined);
     }
   }
-  const searchTyped = useEffectEvent(() => {
-    said.search(typed);
-  });
-  useEffect(() => {
-    if (shown) {
-      searchTyped();
-    }
-  }, [shown]);
   const readArchived = useEffectEvent(() => {
     listing.archived.reload();
   });
@@ -669,12 +658,9 @@ const useChatItems = ({
 /** The window and what it shows, while it is open. */
 export const ChatWindow = ({
   open,
-  typed,
   onOpenChange,
 }: {
   open: boolean;
-  /** What was typed for the search while this window's code loaded. */
-  typed: string;
   onOpenChange: (open: boolean) => void;
 }) => {
   const { t } = useLingui();
@@ -684,7 +670,6 @@ export const ChatWindow = ({
   const { command, empty, failure, searchComplete, dialogs, label } =
     useChatItems({
       shown: open,
-      typed,
       onNew: () => {
         onOpenChange(false);
         goToChat();

@@ -23,7 +23,6 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { setActiveChat } from "../active-chat.ts";
 import { ChatSwitcherProvider, useChatsSearch } from "./chat-switcher.tsx";
-import type { LoadWindow } from "./chat-switcher.tsx";
 
 // The ⌘K window against core's chats as the page reaches them over RPC,
 // faked, beside the frame's sidebar, whose search keys are the window's:
@@ -62,10 +61,10 @@ class InView {
 }
 Reflect.set(globalThis, "IntersectionObserver", InView);
 
-// The window's code, which loads the first time it opens: fetched while this
-// file loads, before any hook or test runs, so none of the time one is given
-// goes to it, however busy the machine is.
-const { ChatWindow } = await import("./chat-window.tsx");
+// The window's code, a file of its own: fetched while this file loads,
+// before any hook or test runs, so none of the time one is given goes to it,
+// however busy the machine is.
+await import("./chat-window.tsx");
 
 let root: Root | undefined;
 
@@ -116,7 +115,6 @@ const shown = async ({
     // Nothing kept of it.
   },
   searchComplete = true,
-  load,
 }: {
   found?: (query: string) => Promise<ChatSearchHit[]>;
   listed?: ChatSummary[];
@@ -125,7 +123,6 @@ const shown = async ({
   older?: (before: ChatListOptions["before"]) => ChatSummary[];
   archive?: (chatId: string) => void;
   searchComplete?: boolean;
-  load?: LoadWindow;
 } = {}) => {
   const asked: string[] = [];
   const pushed: { to?: (update: ChatListUpdate) => void } = {};
@@ -168,7 +165,7 @@ const shown = async ({
   const router = createRouter({
     routeTree: createRootRoute({
       component: () => (
-        <ChatSwitcherProvider load={load}>
+        <ChatSwitcherProvider>
           <Sidebar />
           <p>Any page</p>
         </ChatSwitcherProvider>
@@ -405,32 +402,6 @@ describe("the chats window", () => {
       "Lease of the office",
     ]);
     expect(dialog()?.querySelector("mark")?.textContent).toBe("lease");
-  });
-
-  it("opens already searching for what was typed while its code loaded, and no longer the next time", async () => {
-    const code = Promise.withResolvers<typeof ChatWindow>();
-    const { asked } = await shown({
-      found: async () => await Promise.resolve([{ chat: lease, said: null }]),
-      load: async () => await code.promise,
-    });
-    await press({ key: "k", ctrlKey: true });
-    await press({ key: "l" });
-    await press({ key: "e" });
-    await act(async () => {
-      code.resolve(ChatWindow);
-      await code.promise;
-    });
-    await vi.waitFor(() => {
-      expect(rows()).toStrictEqual(["Lease of the office"]);
-      expect(asked).toStrictEqual(["le"]);
-    });
-
-    await press({ key: "k", ctrlKey: true });
-    await vi.waitFor(() => {
-      expect(dialog()).toBeNull();
-    });
-    await press({ key: "k", ctrlKey: true });
-    expect(rows()).toHaveLength(3);
   });
 
   it("opens with no row highlighted, moves the highlight with the arrows from New chat down the chats and back, and closes on Escape", async () => {

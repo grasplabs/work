@@ -146,15 +146,9 @@ test("a person asks in a new chat, follows the answer, renames it, and finds it 
     { timeout: 30_000 }
   );
   // It is the first chat in the window, named after the question: ⌘K
-  // from the chat's box opens it, what is typed right after goes to its
-  // search and not to the box, and the same keys close it again.
-  const box = chat.getByRole("textbox", { name: "Ask Grasp" });
-  await box.click();
-  await page.keyboard.press("ControlOrMeta+k");
-  await page.keyboard.type(question.slice(0, 8), { delay: 20 });
-  let chats = page.getByRole("dialog", { name: "Chats" });
-  await expect(chats.getByRole("combobox")).toHaveValue(question.slice(0, 8));
-  await expect(box).toHaveText("");
+  // from the chat's box opens it, and the same keys close it again.
+  await chat.getByRole("textbox", { name: "Ask Grasp" }).click();
+  let chats = await chatsWindow(page);
   await expect(rowOf(chats, question)).toBeVisible();
   await page.keyboard.press("ControlOrMeta+k");
   await expect(chats).toHaveCount(0);

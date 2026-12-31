@@ -28,10 +28,8 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 /** Settles each load of the window's file, in the order they were asked for. */
 const loads: PromiseWithResolvers<boolean>[] = [];
 
-/** In the window's place: what it was opened with. */
-const StandIn = ({ open, typed }: { open: boolean; typed: string }) => (
-  <output hidden={!open}>{typed}</output>
-);
+/** In the window's place. */
+const StandIn = ({ open }: { open: boolean }) => <output hidden={!open} />;
 
 const load: LoadWindow = async () => {
   const asked = Promise.withResolvers<boolean>();
@@ -94,14 +92,20 @@ const press = (...keys: string[]): string[] => {
   return reached;
 };
 
-/** What the window was opened with, while it is open. */
-const opened = () =>
-  document.querySelector("output:not([hidden])")?.textContent;
+/** Whether the window is open. */
+const opened = () => document.querySelector("output:not([hidden])") !== null;
+
+/** How many toasts say that the window didn't load. */
+const failures = () =>
+  [...document.querySelectorAll('[data-slot="toast-title"]')].filter(
+    ({ textContent }) =>
+      textContent === "Search didn't load. Try again, or reload the page."
+  ).length;
 
 /** Lets the page stand for a while, and what it started settle. */
-const later = async (): Promise<void> => {
+const later = async (ms = 10_000): Promise<void> => {
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(ms);
   });
 };
 
@@ -146,61 +150,85 @@ describe("the chats window's code", () => {
 
     expect({ before, opened: opened() }).toStrictEqual({
       before: 0,
-      opened: "",
+      opened: true,
     });
   });
 
-  it("keeps what is typed while it loads for the search, and none of it reaches the box", async () => {
+  it("opens as it comes for a person who waits for it, and not once the same keys closed it", async () => {
     await shown();
-    press("⌘K");
-    const reached = press("l", "e", "s", "Backspace", "a", "Shift", "Enter");
-    await ends(0, true);
-
-    expect({ reached, opened: opened() }).toStrictEqual({
-      reached: ["Shift"],
-      opened: "lea",
-    });
-    expect(press("x")).toStrictEqual(["x"]);
-  });
-
-  it("opens nothing once closed again while it loads, by Escape or the same keys, and the box types on", async () => {
-    await shown();
-    press("⌘K", "a", "Escape");
-    const afterEscape = press("b");
-    press("⌘K", "⌘K");
-    const afterKeys = press("c");
+    press("⌘K", "Control", "⌘K");
     await ends(0, true);
     const closed = opened();
-    press("⌘K");
+    await act(async () => {
+      root?.unmount();
+      await Promise.resolve();
+    });
+    await shown();
+    press("⌘K", "Control");
+    await ends(1, true);
 
-    expect({ afterEscape, afterKeys, closed, open: opened() }).toStrictEqual({
-      afterEscape: ["b"],
-      afterKeys: ["c"],
-      closed: undefined,
-      open: "",
+    expect({ closed, waited: opened() }).toStrictEqual({
+      closed: false,
+      waited: true,
     });
   });
 
-  it("says so when it doesn't load, gives the box its keys back, and loads again with the next press", async () => {
+  it.each([
+    ["typed on", new KeyboardEvent("keydown", { key: "a", bubbles: true })],
+    [
+      "pasted",
+      new KeyboardEvent("keydown", { key: "v", ctrlKey: true, bubbles: true }),
+    ],
+    ["gave up", new KeyboardEvent("keydown", { key: "Escape", bubbles: true })],
+    ["pressed elsewhere", new PointerEvent("pointerdown", { bubbles: true })],
+  ])(
+    "never opens late over a person who %s, whose field takes what they type",
+    async (_, input) => {
+      await shown();
+      press("⌘K");
+      act(() => {
+        document.querySelector("textarea")?.dispatchEvent(input);
+      });
+      const reached = press("b", "Enter");
+      await ends(0, true);
+      const late = opened();
+      press("⌘K");
+
+      expect({
+        stopped: input.defaultPrevented,
+        reached,
+        late,
+        next: opened(),
+      }).toStrictEqual({
+        stopped: false,
+        reached: ["b", "Enter"],
+        late: false,
+        next: true,
+      });
+    }
+  );
+
+  it("says once at a time that it didn't load, never of a load ahead, and loads again with the next press", async () => {
     await shown();
     await later();
     await ends(0, false);
-    const quiet = document.body.textContent;
+    const ahead = failures();
     press("⌘K");
     await ends(1, false);
-    await vi.waitFor(() => {
-      expect(document.body.textContent).toContain(
-        "Search didn't load. Try again, or reload the page."
-      );
-    });
-    const reached = press("a");
+    await later(500);
+    const first = failures();
     press("⌘K");
-    await ends(2, true);
+    await ends(2, false);
+    await later(500);
+    const second = failures();
+    press("⌘K");
+    await ends(3, true);
 
-    expect(quiet).not.toContain("Search didn't load");
-    expect({ reached, opened: opened() }).toStrictEqual({
-      reached: ["a"],
-      opened: "",
+    expect({ ahead, first, second, opened: opened() }).toStrictEqual({
+      ahead: 0,
+      first: 1,
+      second: 1,
+      opened: true,
     });
   });
 });
