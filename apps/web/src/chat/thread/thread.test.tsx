@@ -2528,6 +2528,38 @@ describe(ChatThread, () => {
     expect(document.body.textContent).toContain("Thinking");
   });
 
+  it("shows a Soul's hello as a message of its own, with one set of actions for the whole answer", async () => {
+    const hello: Parameters<typeof thread> = [
+      [
+        { ...asked, text: "Hi" },
+        {
+          id: 2,
+          role: "assistant",
+          text: "Hi, I'm Ada 👋\n\nI write your quotes.",
+          code: [],
+          tools: [],
+          end: "done",
+          at: asked.at,
+        },
+      ],
+    ];
+    // The Soul is the last of what `thread` takes.
+    hello[14] = { name: "Ada", hue: "coral", shape: "pill" };
+    await thread(...hello);
+
+    expect({
+      said: [...document.querySelectorAll('[data-slot="bubble-content"]')].map(
+        (node) => node.textContent
+      ),
+      actions: document.querySelectorAll('article button[aria-label="More"]')
+        .length,
+    }).toStrictEqual({
+      said: ["Hi", "Hi, I'm Ada 👋", "I write your quotes."],
+      // The question's own, and the answer's once.
+      actions: 2,
+    });
+  });
+
   it("hides the work summary in a Soul's chat, while still showing what waits or failed", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     const soul: ThreadSoul = {

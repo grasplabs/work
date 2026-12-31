@@ -43,7 +43,7 @@ import { answerStatusOf } from "../chat-states.ts";
 import { ConnectAiProvider, ToAiProviders } from "../connect-ai-provider.tsx";
 import { ChatNote } from "../note.tsx";
 import { speaking } from "../reading.stylex.ts";
-import { answerParts, groupActivity } from "./answer-parts.ts";
+import { answerParts, groupActivity, helloApart } from "./answer-parts.ts";
 import type { AnswerParts, AnswerStep, AnswerWork } from "./answer-parts.ts";
 import { AnswerSteps, stepAtWork, workWaits } from "./answer-steps.tsx";
 import { CutOff } from "./cut-off.tsx";
@@ -312,6 +312,14 @@ const AnswerEnding = ({
   </>
 );
 
+/** A Soul's hello, a message before its answer: what can be done with the answer stands beside the rest alone. */
+const SoulHello = ({ hello }: { hello: string | undefined }) =>
+  hello === undefined ? null : (
+    <TalkBubble actions={{ copyText: "" }}>
+      <MessageResponse>{hello}</MessageResponse>
+    </TalkBubble>
+  );
+
 /** What an answer holds under its one line: its words, how it ended, and what its steps saved. */
 const AnswerBody = ({
   turn,
@@ -341,8 +349,9 @@ const AnswerBody = ({
   const text = useMarkdownCame(cited.citations.size > 0)
     ? cited.text
     : cited.words;
+  const { hello, rest } = helloApart(text, actions !== undefined);
   const words = (
-    <MessageResponse streaming={partial !== null}>{text}</MessageResponse>
+    <MessageResponse streaming={partial !== null}>{rest}</MessageResponse>
   );
   const { asking } = context;
   // oxlint-disable-next-line react/hook-use-state -- as it was when it came: whether the person saw it begin
@@ -359,6 +368,7 @@ const AnswerBody = ({
       {context.card}
       {/* One response carries the stopped announcement, even before any words. */}
       {text === "" && status === "stopped" ? words : null}
+      <SoulHello hello={hello} />
       {says === null || actions === undefined ? null : (
         <TalkBubble
           actions={actions}

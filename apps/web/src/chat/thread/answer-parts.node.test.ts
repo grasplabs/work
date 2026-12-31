@@ -6,6 +6,7 @@ import {
   actionName,
   answerParts,
   groupActivity,
+  helloApart,
   visibleTool,
 } from "./answer-parts.ts";
 import type { AnswerStep, AnswerWork } from "./answer-parts.ts";
@@ -352,5 +353,35 @@ describe("connector activity", () => {
       { step: { id: "run-live", status: "running", calls: [] } },
       { step: { connection: "crm", status: "failed", count: 2 } },
     ]);
+  });
+});
+
+describe("a Soul's hello", () => {
+  it("stands apart from what comes under it", () => {
+    expect(
+      helloApart("Hi, I'm Pip 👋\n\nI draft your quotes.", true)
+    ).toStrictEqual({
+      hello: "Hi, I'm Pip 👋",
+      rest: "I draft your quotes.",
+    });
+    expect(helloApart("Hoi 👋🏽\n\nEén.\n\nTwee.", true).rest).toBe(
+      "Eén.\n\nTwee."
+    );
+  });
+
+  it("stays in an answer nobody but Grasp says", () => {
+    const text = "Hi 👋\n\nWhat can I do?";
+    expect(helloApart(text, false)).toStrictEqual({ rest: text });
+  });
+
+  it.each([
+    "Hi, I'm Pip 👋",
+    "Hi, I'm Pip 👋\n\n",
+    "Hi, I'm Pip.\n\nI draft your quotes.",
+    "# Ready 🎉\n\nThe quote is done.",
+    "- Done ✅\n\nThe quote is done.",
+    `${"A long first paragraph that is no hello. ".repeat(3)}🎉\n\nMore.`,
+  ])("stays one message in %j", (text) => {
+    expect(helloApart(text, true)).toStrictEqual({ rest: text });
   });
 });

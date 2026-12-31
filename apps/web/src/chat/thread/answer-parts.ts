@@ -72,6 +72,27 @@ export const visibleTool = (call: ChatToolCall): boolean =>
   !call.callId.startsWith("recall_") ||
   "question" in call.input;
 
+/** One short line that ends with an emoji, with more under it. */
+const helloPattern =
+  /^(?<hello>[^\n]{1,80}\p{Extended_Pictographic}[\u{FE0F}\p{Emoji_Modifier}]*)[ \t]*\n\s*\n(?=\S)/u;
+
+/**
+ * A Soul's hello apart from what it says next, as a colleague sends the two:
+ * "Hi, I'm Pip 👋", then the rest. All of it is the rest where an answer opens
+ * otherwise, or isn't said by a Soul.
+ */
+export const helloApart = (
+  text: string,
+  bySoul: boolean
+): { hello?: string; rest: string } => {
+  const match = bySoul ? helloPattern.exec(text) : null;
+  const hello = match?.groups?.hello;
+  // A heading, a list or a quote that ends with an emoji is no hello.
+  return match === null || hello === undefined || /^\s*[#>|*\-\d]/u.test(hello)
+    ? { rest: text }
+    : { hello, rest: text.slice(match[0].length) };
+};
+
 /** Classify the same transcript on every update and reload. A note remains
  * the answer until a later reply actually contributes words. */
 export const answerParts = (
