@@ -228,7 +228,7 @@ const PanelHeadOfChat = ({ expanded }: { expanded: boolean }) => {
  * them (routes/_shell.brain.tsx), to answer or have asked about; the brain
  * is read again when one was.
  */
-const BrainGaps = () => {
+const BrainGaps = ({ inColumn }: { inColumn: boolean }) => {
   const router = useRouter();
   const { identity } = useRouteContext({ from: "/_shell" });
   const brain = useMatch({ from: "/_shell/brain", shouldThrow: false });
@@ -240,6 +240,7 @@ const BrainGaps = () => {
     <BrainQuestions
       gaps={loaded.data.workspace.gaps}
       identity={identity}
+      inColumn={inColumn}
       onChanged={() => {
         void router.invalidate();
       }}
@@ -353,7 +354,7 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
                 expanded && readingStyles.column
               )}
             >
-              <BrainGaps />
+              <BrainGaps inColumn={expanded} />
               {/* The panel stays while it is closed: nothing listens from it then. */}
               <ChatFooter chat={chat} inColumn={expanded} listening={open} />
             </div>

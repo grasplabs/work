@@ -10,7 +10,7 @@ import {
 } from "@grasp-os/ui/components/field";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
@@ -41,9 +41,12 @@ const styles = stylex.create({
     flexShrink: 0,
     maxHeight: "12rem",
     overflowY: "auto",
-    marginInline: panelFoot.room,
+    marginInline: { default: panelFoot.room, [media.maxSm]: space["3"] },
     paddingInline: space["3"],
     paddingBlock: space["2"],
+  },
+  inColumn: {
+    marginInline: { default: space["4"], [media.maxSm]: space["3"] },
   },
   list: {
     display: "grid",
@@ -195,10 +198,13 @@ const Question = ({
 export const BrainQuestions = ({
   gaps,
   identity,
+  inColumn = false,
   onChanged,
 }: {
   gaps: Gap[];
   identity: Pick<Identity, "role">;
+  /** Matches the composer's full-screen column inset when expanded. */
+  inColumn?: boolean;
   onChanged: () => void;
 }) => {
   const { t } = useLingui();
@@ -230,7 +236,7 @@ export const BrainQuestions = ({
   return (
     <section
       aria-label={t`Open questions`}
-      {...stylex.props(styles.section, ownGround)}
+      {...stylex.props(styles.section, inColumn && styles.inColumn, ownGround)}
     >
       <Text as="p" color="muted" size="xs" weight="medium">
         <Trans>Open questions</Trans>

@@ -61,6 +61,7 @@ import type { CardFile } from "../chat-files.tsx";
 import { promptStatusOf } from "../chat-states.ts";
 import type { AnswerUnderWay, PromptStatus } from "../chat-states.ts";
 import { ConnectAiProvider } from "../connect-ai-provider.tsx";
+import { takesPointer } from "../over-log.tsx";
 import { AskOfferActions, AskOfferWords } from "./ask-offer.tsx";
 import type { AskOffer } from "./ask-offer.tsx";
 import { choiceLines } from "./choice-lines-styles.ts";
@@ -1188,18 +1189,18 @@ export const Composer = ({
   // nothing else (no-provider-box.tsx).
   if (noProvider) {
     return (
-      <>
+      <div {...stylex.props(takesPointer)}>
         <NoProviderBox
           personal={personalUnavailable === true}
           canConnect={canConnect}
           {...layout}
         />
         {before}
-      </>
+      </div>
     );
   }
   return (
-    <>
+    <div {...stylex.props(takesPointer)}>
       <PromptInput
         accent={light}
         compact
@@ -1283,6 +1284,6 @@ export const Composer = ({
       {mentioning ? (
         <MentionPanel chatId={chatId} controller={controller} menu={menu} />
       ) : null}
-    </>
+    </div>
   );
 };

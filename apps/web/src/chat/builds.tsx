@@ -9,6 +9,7 @@ import {
 } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import { Trans, useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
 import type { CoreConnection } from "../core/core-connection.ts";
@@ -16,6 +17,7 @@ import { notLoadedText } from "../core/load-from-core.tsx";
 import type { Loaded } from "../core/load-from-core.tsx";
 import { useCore } from "../core/use-core.ts";
 import { failureText } from "../errors/error-words.ts";
+import { takesPointer } from "./over-log.tsx";
 
 // While a chat's agent builds Apps and workflows: what is read of them
 // (`useChatBuilds`), the Apps and workflows whose drafts it worked on, as
@@ -181,20 +183,27 @@ export const BuildsFailure = ({ read }: { read: ChatBuildsRead }) => {
     return null;
   }
   return (
-    <Alert variant="warning">
-      <AlertTitle>
-        <Trans>The Apps this chat builds didn&apos;t load.</Trans>
-      </AlertTitle>
-      {/* Gone while trying, so the alert is announced again if it fails again. */}
-      {retrying ? null : (
-        <AlertDescription>{notLoadedText(failure, i18n)}</AlertDescription>
-      )}
-      <AlertAction>
-        <Button disabled={retrying} onClick={retry} size="sm" variant="outline">
-          {retrying ? t`Trying again…` : t`Try again`}
-        </Button>
-      </AlertAction>
-    </Alert>
+    <div {...stylex.props(takesPointer)}>
+      <Alert variant="warning">
+        <AlertTitle>
+          <Trans>The Apps this chat builds didn&apos;t load.</Trans>
+        </AlertTitle>
+        {/* Gone while trying, so the alert is announced again if it fails again. */}
+        {retrying ? null : (
+          <AlertDescription>{notLoadedText(failure, i18n)}</AlertDescription>
+        )}
+        <AlertAction>
+          <Button
+            disabled={retrying}
+            onClick={retry}
+            size="sm"
+            variant="outline"
+          >
+            {retrying ? t`Trying again…` : t`Try again`}
+          </Button>
+        </AlertAction>
+      </Alert>
+    </div>
   );
 };
 

@@ -25,6 +25,7 @@ import { useReadAgain, writingPace } from "../teammates/sync.ts";
 const styles = stylex.create({
   line: {
     alignSelf: "center",
+    pointerEvents: "auto",
     marginBlockEnd: space["1"],
     paddingBlock: space["1"],
     paddingInline: space["3"],

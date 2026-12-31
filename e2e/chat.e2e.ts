@@ -806,6 +806,49 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await expect.poll(bottom).toBeGreaterThan(0);
   expect(await controls()).toStrictEqual(start);
 
+  // The floating footer lets wheel events through in its transparent side
+  // margins even when a tall box overlays the lower strip, while the box
+  // itself stays interactive.
+  const box = page.getByRole("textbox", { name: "Ask Grasp" });
+  const initialCard = await card.boundingBox();
+  if (!initialCard) {
+    throw new Error("Missing chat composer");
+  }
+  await box.click();
+  await page.keyboard.type("First line");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("Second line");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("Third line");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("Fourth line");
+  const cardHeight = async () => {
+    const current = await card.boundingBox();
+    return current?.height ?? 0;
+  };
+  await expect.poll(cardHeight).toBeGreaterThan(initialCard.height);
+  const tallCard = await card.boundingBox();
+  const logBox = await log.boundingBox();
+  if (!tallCard || !logBox) {
+    throw new Error("Missing tall chat composer or log");
+  }
+  const lowerY = Math.round((tallCard.y + logBox.y + logBox.height) / 2);
+  expect(tallCard.x).toBeGreaterThan(view.x + 16);
+  expect(lowerY).toBeGreaterThan(tallCard.y);
+  expect(lowerY).toBeLessThan(logBox.y + logBox.height);
+  await page.mouse.move(view.x + 8, lowerY);
+  await page.mouse.wheel(0, -10_000);
+  await expect.poll(top).toBe(0);
+  await page.mouse.move(view.x + view.width - 8, lowerY);
+  await page.mouse.wheel(0, 10_000);
+  await expect.poll(bottom).toBeLessThan(1);
+  await box.click();
+  await box.fill("");
+  await expect(box).toHaveText("");
+  await expect
+    .poll(async () => Math.abs((await cardHeight()) - initialCard.height))
+    .toBeLessThanOrEqual(1);
+
   // The chosen question lands 64px down, below the bar. Its own row adds 16px
   // above the bubble.
   await rail.press("Home");

@@ -165,6 +165,7 @@ const styles = stylex.create({
     marginBlockEnd: space["2"],
   },
   idea: {
+    pointerEvents: "auto",
     maxWidth: "100%",
     minHeight: size.controlSm,
     paddingInline: space["3"],
