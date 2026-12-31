@@ -4,6 +4,7 @@ import {
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
 import { Markdown } from "@grasp-os/ui/components/markdown";
+import { useMessageComing } from "@grasp-os/ui/components/message";
 import { useMessageScrollerScrollable } from "@grasp-os/ui/components/message-scroller";
 import {
   CableIcon,
@@ -721,6 +722,16 @@ export const workWaits = (work: readonly AnswerWork[]): boolean =>
   stepAtWork(work) === undefined &&
   work.some((each) => each.kind === "step" && each.step.status === "waiting");
 
+/** Whether an answer's work is told only later: it is under way with a line of its own, and waits for nobody. */
+const useSaysLater = (
+  ownLine: boolean | undefined,
+  work: readonly AnswerWork[],
+  live: boolean
+): boolean => {
+  const coming = useMessageComing();
+  return ownLine === true && (live || coming) && !workWaits(work);
+};
+
 const LiveNotes = ({
   notes,
 }: {
@@ -803,9 +814,10 @@ export const AnswerSteps = ({
   work,
   line,
   working,
-  showSummary,
+  showSummary: summed,
   live,
   elsewhere,
+  ownLine,
   sourceNames,
 }: {
   work: readonly AnswerWork[];
@@ -816,6 +828,8 @@ export const AnswerSteps = ({
   live: boolean;
   /** What is at work, where a line of its own shows it (soul-line.tsx). */
   elsewhere?: string | undefined;
+  /** A line of its own says what is at work: what it did waits until the last word is out, or both would say it. */
+  ownLine?: boolean;
   sourceNames: ReadonlyMap<string, SourceName>;
 }) => {
   const { t } = useLingui();
@@ -826,6 +840,8 @@ export const AnswerSteps = ({
   const [opened, setOpened] = useState(false);
   const [wasLive, setWasLive] = useState(live);
   const { end } = useMessageScrollerScrollable();
+  const later = useSaysLater(ownLine, work, live);
+  const showSummary = summed && !later;
   const liveNotes = live ? work.filter((each) => each.kind === "note") : [];
   if (wasLive !== live) {
     setWasLive(live);

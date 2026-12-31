@@ -995,6 +995,7 @@ export const AnswerRow = ({
           // what waits for the person or failed still shows.
           showSummary={showsWorkSummary(showSummary, talks, work)}
           live={turn.live}
+          ownLine={context.withSoul}
           line={line}
           working={working}
           sourceNames={context.sourceNames}

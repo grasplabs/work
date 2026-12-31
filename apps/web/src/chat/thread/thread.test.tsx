@@ -2773,6 +2773,43 @@ describe(ChatThread, () => {
       '[aria-label="What Grasp did"]'
     ).length;
 
+    // It goes on after that: its own line says so, and the summary waits.
+    showNext({
+      messages: [
+        question,
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [
+            {
+              callId: "read",
+              tool: "readFile",
+              codeBefore: 0,
+              input: { app: "app_1", path: "notes.md" },
+            },
+          ],
+          end: "done",
+          at,
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "read",
+          text: "The file could not be read.",
+          failed: true,
+          at,
+        },
+      ],
+      partial: { text: "I could not", code: [], tools: [], reasoning: "" },
+      running: true,
+    });
+    const whileItWrites = document.querySelectorAll(
+      '[aria-label="What Grasp did"]'
+    ).length;
+
+    expect(whileItWrites).toBe(0);
     expect({ doneSteps, waitingLine, failedSteps }).toStrictEqual({
       doneSteps: 0,
       waitingLine: "Waiting for you",
