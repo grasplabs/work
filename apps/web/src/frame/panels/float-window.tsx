@@ -38,6 +38,7 @@ import {
 import type { FloatRoom, PanelPosition } from "./floating.ts";
 import { FOCUSABLE } from "./focus-place.ts";
 import { afterMove, afterPaint } from "./move-time.ts";
+import { panelGround } from "./panel-ground.stylex.ts";
 import { CARD, PAGE, SHELL } from "./shell.ts";
 
 // A phone: the window is the panels over the page, under the bar's row.
@@ -112,6 +113,10 @@ const styles = stylex.create({
     backgroundColor: { default: SHELL_POPUP, [NARROW]: "transparent" },
     boxShadow: { default: shadow.lg, [NARROW]: "none" },
     [cardLine.width]: { default: size.hairline, [NARROW]: "0px" },
+    [panelGround.color]: {
+      default: SHELL_POPUP,
+      [NARROW]: colors.sidebarCard,
+    },
   },
   at: (x: number, y: number, width: number, height: number) => ({
     insetInlineEnd: { default: `${x}px`, [NARROW]: 0 },
@@ -128,13 +133,21 @@ const styles = stylex.create({
     width: `calc(100% - 2 * ${size.sidebarCardGap})`,
   },
   // Full screen, as the panels' card looks there: its ground, no lift.
-  flat: { backgroundColor: colors.sidebarCard, boxShadow: "none" },
+  flat: {
+    backgroundColor: colors.sidebarCard,
+    boxShadow: "none",
+    [panelGround.color]: colors.sidebarCard,
+  },
   // In the docked panel's box, as the docked panels look (panels.tsx `docked`): no card of their own,
   // only the window's ground.
   open: {
     backgroundColor: "transparent",
     boxShadow: "none",
     [cardLine.width]: "0px",
+    [panelGround.color]: {
+      default: colors.sidebar,
+      [NARROW]: colors.sidebarCard,
+    },
   },
   // The move between the two shapes: place, size, lift and ground together, on the interface's time.
   moving: {

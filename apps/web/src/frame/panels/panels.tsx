@@ -43,6 +43,7 @@ import { FOCUSABLE, firstStop, placeOf } from "./focus-place.ts";
 import { useFocusReturn } from "./focus-return.ts";
 import { afterMove, afterPaint } from "./move-time.ts";
 import { gutterMarker, panelFoot } from "./open-margin.stylex.ts";
+import { panelGround } from "./panel-ground.stylex.ts";
 import { CARD, PAGE, SHELL } from "./shell.ts";
 
 // A phone: the panels take the window under the bar's row, over the page.
@@ -189,6 +190,7 @@ const styles = stylex.create({
     // what it holds (card-line.tsx), so a head's ground never covers it; the card is its box.
     position: "relative",
     [cardLine.width]: size.hairline,
+    [panelGround.color]: colors.sidebarCard,
     // A box at the panels' foot (the chat's) rounds its corner no deeper
     // than this card's round it, as #2503's (its shell-panel-composer-corner):
     // 22px against the box's own 24px, in every browser. Not the card's
@@ -212,6 +214,10 @@ const styles = stylex.create({
     boxShadow: "none",
     [cardLine.width]: "0px",
     [panelFoot.room]: space["4"],
+    [panelGround.color]: {
+      default: colors.sidebar,
+      [NARROW]: colors.sidebarCard,
+    },
     transitionProperty: "opacity, translate, background-color, box-shadow",
     transitionDuration: motionVars.ui,
     transitionTimingFunction: duration.ease,
@@ -237,6 +243,11 @@ const styles = stylex.create({
       default: space["4"],
       [CROWDED]: size.appShellPageInline,
       [NARROW]: space["4"],
+    },
+    [panelGround.color]: {
+      default: colors.sidebar,
+      [CROWDED]: colors.sidebarCard,
+      [NARROW]: colors.sidebarCard,
     },
   },
   headLine: {

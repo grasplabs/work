@@ -19,6 +19,7 @@ import {
 } from "react";
 import type { RefObject } from "react";
 
+import { panelGround } from "../../frame/panels/panel-ground.stylex.ts";
 import { SoulHead } from "../../souls/soul-head.tsx";
 import { nextStand } from "./soul-work.ts";
 import type { SoulWork, Stands } from "./soul-work.ts";
@@ -64,7 +65,7 @@ const styles = stylex.create({
     paddingInline: space["4"],
     paddingBlock: `${space["4"]} ${space["2"]}`,
     // What is said comes from behind it, never over the line.
-    backgroundImage: `linear-gradient(to bottom, transparent ${space["2"]}, ${colors.sidebarCard} ${space["4"]})`,
+    backgroundImage: `linear-gradient(to bottom, transparent ${space["2"]}, ${panelGround.color} ${space["4"]})`,
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
