@@ -19,6 +19,12 @@ const WAIT_MS = 4000;
  */
 type Phase = "comes" | "rises" | "stands" | "waits";
 
+/** On to `next`, where it still is at `now`. */
+const from =
+  (now: Phase, next: Phase) =>
+  (phase: Phase): Phase =>
+    phase === now ? next : phase;
+
 const load = async () => {
   try {
     const { SoulArrival: Arrival } = await import("./soul-arrival.tsx");
@@ -53,7 +59,10 @@ export const useArrival = ({
   const [shape, setShape] = useState(soul);
   const arriving = phase === "waits" || phase === "comes";
   // Then it is over for good: it doesn't start anew once that has passed.
-  if (arriving && (asleep || plain || reduced)) {
+  if (reduced && phase !== "stands") {
+    // Nor does it rise, should they want motion again.
+    setPhase("stands");
+  } else if (arriving && (asleep || plain)) {
     setPhase(phase === "waits" ? "rises" : "stands");
   }
   if (shape !== soul) {
@@ -69,7 +78,7 @@ export const useArrival = ({
     // In a tab nobody has turned to yet nothing is drawn: it waits from the first frame there.
     const first = requestAnimationFrame(() => {
       if (waits) {
-        late = setTimeout(setPhase, WAIT_MS, "rises");
+        late = setTimeout(setPhase, WAIT_MS, from("waits", "rises"));
       }
     });
     return () => {
@@ -98,7 +107,8 @@ export const useArrival = ({
           }}
           onReady={setEntrance}
           onStart={() => {
-            setPhase("comes");
+            // Not once it rose, having taken too long.
+            setPhase(from("waits", "comes"));
           }}
           seen={phase === "comes"}
           soul={soul}

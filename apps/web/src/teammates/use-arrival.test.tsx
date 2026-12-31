@@ -164,7 +164,7 @@ describe("a Soul on its own page", () => {
       })
     );
     open(<Page />);
-    expect([asleep, phase()]).toStrictEqual(["rises", "rises"]);
+    expect([asleep, phase()]).toStrictEqual(["rises", "stands"]);
   });
 
   it("stands there for good once it is paused half-way, also as it wakes", async () => {
@@ -220,6 +220,25 @@ describe("a Soul on its own page", () => {
     const late = phase();
     open(<Page />);
     expect([late, phase()]).toStrictEqual(["rises", "waits"]);
+  });
+
+  it("doesn't start anew once it rose, when what brings it in comes after all", async () => {
+    open(<Page />);
+    await draw();
+    const old = now?.entrance;
+    act(() => {
+      root?.render(<Page asleep />);
+    });
+    act(() => {
+      root?.render(<Page />);
+    });
+    const before = phase();
+    act(() => {
+      for (let t = 0; t < 1; t += FRAME) {
+        old?.step(FRAME, seen);
+      }
+    });
+    expect([before, phase()]).toStrictEqual(["rises", "rises"]);
   });
 
   it("measures the right edge of words beside the Soul, and none when the Soul stands under them", () => {
