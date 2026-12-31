@@ -263,6 +263,9 @@ const catalogEntryOf = (id: string, name: string, offered = true) => ({
 
 type Call = keyof TeammatesApi;
 
+/** Core takes all they say for what they want, and nothing back. */
+const takesAll = async ({ said: answer }: Input<"suggest">) =>
+  await Promise.resolve({ question: null, changes: {}, answer });
 /** Core's teammates, with Jess's draft and Liv's, and what was asked of it. */
 const fakeCore = () => {
   const cards = new Map(
@@ -389,7 +392,7 @@ const fakeCore = () => {
       await called("capabilities");
       return { canCreate: true };
     },
-    suggest: async () => await Promise.resolve(null),
+    suggest: takesAll,
     list: async ({ view }) => {
       await called("list");
       return listOf(view === "mine" ? [ada] : [ada, finn]);
@@ -896,9 +899,6 @@ const wantStillness = () => {
 /** The field to look for a Soul in. */
 const seeks = () =>
   document.querySelector<HTMLInputElement>('input[type="search"]');
-/** Core takes all they say for what they want, and nothing back. */
-const takesAll = async ({ said: answer }: Input<"suggest">) =>
-  await Promise.resolve({ question: null, changes: {}, answer });
 /** Whom the chat is with, over it. */
 const top = () => document.querySelector("header")?.textContent;
 const asksName = "What shall we call your new Soul?";
@@ -4022,7 +4022,7 @@ describe("teammates", () => {
       "nee, Mila": { question: null, changes: { name: "Mila" }, answer: null },
     };
     core.teammates.suggest = async ({ said: words }) =>
-      await Promise.resolve(answers[words] ?? null);
+      await (answers[words] ?? takesAll({ asked: "", said: words }));
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       made.push(input);
@@ -4110,7 +4110,7 @@ describe("teammates", () => {
       },
     };
     core.teammates.suggest = async ({ said: words }) =>
-      await Promise.resolve(replies[words] ?? null);
+      await (replies[words] ?? takesAll({ asked: "", said: words }));
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       made.push(input);
@@ -4146,6 +4146,42 @@ describe("teammates", () => {
     );
   });
 
+  it("asks for a new name once more where nobody could tell what was said, and never takes it for the job", async () => {
+    wantStillness();
+    const core = fakeCore();
+    let reached = false;
+    const asked: string[] = [];
+    core.teammates.suggest = async (input) => {
+      asked.push(input.asked);
+      return await Promise.resolve(
+        reached
+          ? { question: null, changes: { name: "Lily" }, answer: null }
+          : null
+      );
+    };
+    const { go } = await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await say(asksWhat, "sorry naam moet lily zijn");
+    await until(() => {
+      expect(pageText()).toContain("Can you send it once more?");
+    });
+    const inBox = boxFor(asksWhat)?.textContent;
+    reached = true;
+    await act(async () => {
+      boxFor(asksWhat)?.closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(boxFor("Lily it is. What should Lily do for you?")).not.toBeNull();
+    });
+    await go("");
+    await press("Throw away");
+
+    expect(inBox).toBe("sorry naam moet lily zijn");
+    // What they say again still answers what was asked before.
+    expect(asked[1]).toContain(asksWhat);
+  });
+
   it("keeps no unnamed or provisional draft on leave and quick return, and guards against stale slow reads", async () => {
     wantStillness();
     const core = fakeCore();
@@ -4158,7 +4194,7 @@ describe("teammates", () => {
       if (words === "sorry naam moet lily zijn") {
         return await slowRename.promise;
       }
-      return await Promise.resolve(null);
+      return await takesAll({ asked: "", said: words });
     };
     const { go } = await open(core, "?view=new");
 
@@ -4270,7 +4306,7 @@ describe("teammates", () => {
       if (words === "Short and warm") {
         return await second.promise;
       }
-      return await Promise.resolve(null);
+      return await takesAll({ asked: "", said: words });
     };
     const { go } = await open(core, "?view=new");
     await say(asksName, "Mila");
@@ -4354,7 +4390,7 @@ describe("teammates", () => {
       if (words === "Short and warm") {
         return await second.promise;
       }
-      return await Promise.resolve(null);
+      return await takesAll({ asked: "", said: words });
     };
     const { go } = await open(core, "?view=new");
     await say(asksName, "Mila");

@@ -216,16 +216,21 @@ describe(answeredBy, () => {
 });
 
 describe(unheard, () => {
-  it("is an answer to what was asked, and is asked for once more where it may take something back", () => {
+  it("is asked for once more at any step, as it may take something back, and the same words again are written down", () => {
     const words = "call her Lily";
-    const once = unheard(told(), words);
+    const asked = told({ answers: ["Bodien"] });
+    const once = unheard(asked, words);
 
-    expect(unheard(told({ answers: ["Bodien"] }), words)).toMatchObject({
+    expect(once).toStrictEqual({ ...asked, heard: "missed", missed: words });
+    expect(unheard(once, "Quotes")).toStrictEqual({
+      ...once,
+      missed: "Quotes",
+    });
+    expect(unheard(once, words)).toMatchObject({
       answers: ["Bodien", words],
       heard: undefined,
     });
-    expect(once).toStrictEqual(told({ heard: "missed" }));
-    expect(unheard(once, words)).toMatchObject({
+    expect(unheard(unheard(told(), words), words)).toMatchObject({
       heard: "noted",
       wishes: [words],
     });

@@ -1,5 +1,5 @@
 import type { Input, TeammatesApi } from "@grasp-os/shared/teammates";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { says } from "./agent-chat.ts";
@@ -483,6 +483,17 @@ const asks = ({ next }: Turn = {}) =>
 /** Whether it is asked what they meant, and not for the next question: two calls, side by side. */
 const isHeard = (request: { body: unknown } | undefined) =>
   request !== undefined && sentText([request]).includes("Understand said.");
+/** Has the tries under way time out, once the model was asked so many `times`. */
+const hangs = async (
+  provider: { requests: readonly unknown[] },
+  times: number
+) => {
+  while (provider.requests.length < times) {
+    // oxlint-disable-next-line no-await-in-loop -- each look comes after the one before
+    await scheduler.wait(5);
+  }
+  await vi.advanceTimersByTimeAsync(6000);
+};
 /** A model that takes one of `turns` for each thing they say. */
 const listens = async (...turns: Turn[]) => {
   const heard = [...turns];
@@ -493,6 +504,9 @@ const listens = async (...turns: Turn[]) => {
 };
 
 describe("what is asked while a Soul is being made", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   const what =
     "Offertes maken voor kozijnen, met 10% korting voor vaste klanten";
   const typed = {
@@ -580,12 +594,13 @@ describe("what is asked while a Soul is being made", () => {
       await hears("alleen grote facturen"),
     ]).toStrictEqual([
       {
-        question,
+        // It was written without knowing of the change.
+        question: null,
         changes: { name: "Lily", what: "Facturen" },
         answer: "altijd kort",
       },
-      { question, changes: { name: "Lily", what: "Facturen" }, answer: null },
-      { question, changes: { name: "Lily", what: "Facturen" }, answer: null },
+      { ...none, changes: { name: "Lily", what: "Facturen" }, answer: null },
+      { ...none, changes: { name: "Lily", what: "Facturen" }, answer: null },
       { question, changes: {}, answer: "Altijd kort" },
       { ...none, answer: "ze doet dit nu" },
       { ...none, answer: "Lily doet dit nu" },
@@ -597,7 +612,9 @@ describe("what is asked while a Soul is being made", () => {
     const { api } = await signedInApi(idp, "user");
     await listens(
       { changes: { name: "Pip" } },
-      { changes: { name: "Pip" }, answer: "Pip doet offertes" }
+      { changes: { name: "pip" }, answer: "pip doet offertes" },
+      // Proposed and not taken: a question about it goes with it.
+      { next: question, changes: { name: "Lily" } }
     );
     const hears = async (words: string) =>
       await api.teammates.suggest({ ...typed, what, said: words });
@@ -607,10 +624,15 @@ describe("what is asked while a Soul is being made", () => {
       changes: { name: "Pip" },
       answer: null,
     });
-    await expect(hears("Pip doet offertes")).resolves.toStrictEqual({
+    await expect(hears("pip doet offertes")).resolves.toStrictEqual({
       question: null,
       changes: {},
-      answer: "Pip doet offertes",
+      answer: "pip doet offertes",
+    });
+    await expect(hears("zij doet offertes")).resolves.toStrictEqual({
+      question: null,
+      changes: {},
+      answer: "zij doet offertes",
     });
   });
 
@@ -640,6 +662,7 @@ describe("what is asked while a Soul is being made", () => {
     const { api } = await signedInApi(idp, "user");
     const provider = await listens(
       { next: question, changes: { name: "Lily" }, answer: "ze doet offertes" },
+      {},
       {}
     );
 
@@ -660,60 +683,67 @@ describe("what is asked while a Soul is being made", () => {
       asked: question,
       said: "Bij klachten",
     });
+    await api.teammates.suggest({
+      name: "Pip",
+      asked: "Anders nog iets?",
+      said: "Altijd kort",
+      done: true,
+    });
 
-    expect(provider.requests).toHaveLength(3);
-    expect(provider.requests.filter((one) => isHeard(one))).toHaveLength(2);
+    expect(provider.requests).toHaveLength(4);
+    // A job said beside the name leaves how it is done to ask.
+    expect(sentText(provider.requests)).toContain(String.raw`\"next\":\"way\"`);
+    expect(provider.requests.filter((one) => isHeard(one))).toHaveLength(3);
   });
 
-  it(
-    "tries once more where an answer hangs, with no question that comes too late",
-    { timeout: 30_000 },
-    async () => {
-      const { api } = await signedInApi(idp, "user");
-      const late = Promise.withResolvers<ReturnType<typeof asks>>();
-      let tried = 0;
-      await answeringProvider(async (requests) => {
-        if (isHeard(requests.at(-1))) {
-          tried += 1;
-          if (tried > 1) {
-            return understands({ changes: { name: "Lily" } });
-          }
+  it("tries once more where an answer hangs, with no question that comes too late", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const late = Promise.withResolvers<ReturnType<typeof asks>>();
+    let tried = 0;
+    const provider = await answeringProvider(async (requests) => {
+      if (isHeard(requests.at(-1))) {
+        tried += 1;
+        if (tried > 1) {
+          return understands({ changes: { name: "Lily" } });
         }
-        return await late.promise;
-      });
+      }
+      return await late.promise;
+    });
 
-      const heard = await api.teammates.suggest({
-        ...typed,
-        said: "noem haar Lily",
-      });
-      late.resolve(asks());
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const hears = api.teammates.suggest({
+      ...typed,
+      said: "noem haar Lily",
+    });
+    await hangs(provider, 2);
+    const heard = await hears;
+    late.resolve(asks());
 
-      expect(heard).toStrictEqual({
-        question: null,
-        changes: { name: "Lily" },
-        answer: null,
-      });
-    }
-  );
+    expect(heard).toStrictEqual({
+      question: null,
+      changes: { name: "Lily" },
+      answer: null,
+    });
+  });
 
-  it(
-    "is nothing where no model answers, or not in time",
-    { timeout: 30_000 },
-    async () => {
-      const { api } = await signedInApi(idp, "user");
-      const no = { status: 400, errorType: "invalid_request_error" };
-      await fakeProvider(no, no);
-      const refused = await api.teammates.suggest(typed);
-      const late = Promise.withResolvers<ReturnType<typeof asks>>();
-      await answeringProvider(async () => await late.promise);
+  it("is nothing where no model answers, or not in time", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const no = { status: 400, errorType: "invalid_request_error" };
+    await fakeProvider(no, no);
+    const refused = await api.teammates.suggest(typed);
+    const late = Promise.withResolvers<ReturnType<typeof asks>>();
+    const provider = await answeringProvider(async () => await late.promise);
 
-      const waited = await api.teammates.suggest(typed);
-      late.resolve(asks());
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const waits = api.teammates.suggest(typed);
+    await hangs(provider, 2);
+    await hangs(provider, 3);
+    const waited = await waits;
+    late.resolve(asks());
 
-      expect({ refused, waited }).toStrictEqual({
-        refused: null,
-        waited: null,
-      });
-    }
-  );
+    expect({ refused, waited }).toStrictEqual({
+      refused: null,
+      waited: null,
+    });
+  });
 });

@@ -118,7 +118,9 @@ const saysAll = async () => {
 describe("making a Soul", () => {
   beforeEach(() => {
     openPage();
-    suggest.mockReset().mockResolvedValue(null);
+    suggest
+      .mockReset()
+      .mockResolvedValue({ question: null, changes: {}, answer: null });
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
   });
@@ -129,7 +131,7 @@ describe("making a Soul", () => {
     closePage();
   });
 
-  it("asks one question at a time: the one that fits what was said, or the one everybody gets where that takes too long", async () => {
+  it("asks one question at a time: the one that fits what was said, and for their words once more where that takes too long", async () => {
     const which = "Which mails: from customers, or your own inbox?";
     const fits = Promise.withResolvers<Suggested>();
     const late = Promise.withResolvers<Suggested>();
@@ -154,18 +156,18 @@ describe("making a Soul", () => {
     expect(waiting).not.toContain("How do you do that today?");
     expect(asked).toContain(which);
     expect(page()).not.toContain("How do you do that today?");
-    expect(page()).toContain("When should Mila ask you first?");
+    expect(page()).toContain("Can you send it once more?");
     expect(page()).not.toContain("Who decides on a refund?");
   });
 
   it("names the box by a question only once that is asked, as nothing can be sent before", async () => {
-    const nothing = Promise.withResolvers<null>();
+    const nothing = Promise.withResolvers<Suggested>();
     suggest.mockReturnValueOnce(nothing.promise);
     await opens();
     await says("Mila");
     await says("mail");
     const waiting = boxName();
-    nothing.resolve(null);
+    nothing.resolve({ question: null, changes: {}, answer: "mail" });
     await goes(60);
 
     expect(waiting).toBe("Tell Stephen");

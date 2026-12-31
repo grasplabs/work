@@ -308,6 +308,8 @@ export const teammateInputs = {
     /** What was said to them last, such as the question they answer. */
     asked: teammateText(1000),
     said: playbook,
+    /** All that is asked is known: no question is to come. */
+    done: z.literal(true).optional(),
     /** The language of the page, for words that could be of several: "mail". */
     locale: interviewLocaleSchema.optional(),
   }),

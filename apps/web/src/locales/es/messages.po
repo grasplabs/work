@@ -25709,8 +25709,8 @@ msgid "Something your export held was erased since, so the export was deleted wi
 msgstr "Algo que contenía tu exportación se ha borrado desde entonces, así que la exportación se eliminó con ello. Crea una nueva."
 
 #: src/teammates/creator.tsx
-msgid "Sorry, I didn’t get that. Can you say it once more?"
-msgstr "Perdona, no lo he entendido. ¿Me lo dices otra vez?"
+msgid "Sorry, I didn’t get that. Can you send it once more? If I still don’t get it, I’ll write it down the way you said it."
+msgstr "Perdona, no lo he entendido. ¿Puedes enviarlo otra vez? Si sigo sin entenderlo, lo apunto tal como lo has dicho."
 
 #: src/frame/ui-words.tsx
 msgid "Sort by this next"

@@ -27,6 +27,8 @@ export interface Told {
     | "sentence"
     | "wished"
     | undefined;
+  /** The words nobody could tell, where `heard` is `missed`: sent once more as they are, they are written down. */
+  missed?: string | undefined;
   /** What they still want different, once all of that is known. */
   wishes?: readonly string[];
   /** The job of one that was ready made, and what it says of itself; none where somebody said it in their own words. */

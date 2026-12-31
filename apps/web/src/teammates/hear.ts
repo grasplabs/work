@@ -64,14 +64,13 @@ export const answeredBy = (told: Told, words: string): Told => {
     : { ...told, wishes: [...(told.wishes ?? []), words], heard: "wished" };
 };
 
-/** `told`, with `words` nobody could make out in time: an answer to what was asked or, once all of that is known, said again, as it may take something back. The next time it is written down as it is. */
+/** `told`, with `words` nobody could make out in time. They may take something back, such as its name, so they are asked for once more; the same words again are written down as they are. */
 export const unheard = (told: Told, words: string): Told => {
-  if (told.answers.length < ALL) {
-    return answeredBy(told, words);
+  if (told.heard !== "missed" || told.missed !== words) {
+    return { ...told, heard: "missed", missed: words };
   }
-  return told.heard === "missed"
-    ? { ...answeredBy(told, words), heard: "noted" }
-    : { ...told, heard: "missed" };
+  const next = answeredBy({ ...told, missed: undefined }, words);
+  return next.heard === "wished" ? { ...next, heard: "noted" } : next;
 };
 
 /** What was asked before stays only for answers that weren't replaced: anything unanswered, or whose own answer changed, is stale. */

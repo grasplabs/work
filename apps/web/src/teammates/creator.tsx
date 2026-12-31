@@ -328,13 +328,12 @@ const useMaking = ({
   });
   // oxlint-disable-next-line react/hook-use-state -- whether they came back to it stays the same
   const [resumed] = useState(kept !== undefined || joining !== undefined);
+  const anew = (): Told =>
+    soul === undefined
+      ? { answers: [], talk: [], key: crypto.randomUUID() }
+      : toldOf(soul);
   const [told, setTold] = useState<Told>(
-    () =>
-      joining?.before ??
-      kept ??
-      (soul === undefined
-        ? { answers: [], talk: [], key: crypto.randomUUID() }
-        : toldOf(soul))
+    () => joining?.before ?? kept ?? anew()
   );
   const [made, setMade] = useState<Profile>();
   /** What it does, for its first words. */
@@ -444,17 +443,20 @@ const useMaking = ({
     setTold(next);
     setPhase(next.answers.length === ALL ? "offers" : "asks");
   };
-  const onDone = useEffectEvent((next: Told) => {
-    show(next);
+  const onDone = useEffectEvent((next: Told | null) => {
+    // SAFETY: nothing else is ever kept there.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    show(next ?? (keptAs(core, place) as Told | undefined) ?? anew());
   });
   useLayoutEffect(() => {
     live.current = true;
     let gone = false;
     const active = flightOf(core, place);
-    if (joining !== undefined && active === joining) {
+    // It may be over by now: what came of it is still to be shown.
+    if (joining !== undefined) {
       const wait = async () => {
-        const next = await active.done;
-        if (!gone && next !== null) {
+        const next = await joining.done;
+        if (!gone) {
           onDone(next);
         }
       };
@@ -496,7 +498,7 @@ const useMaking = ({
     await bear(ask(spoken));
   };
   /** What core makes of `said`, an answer to what was `spoken`; nothing where it can't say. */
-  const listen = async (said: string, spoken: readonly Line[]) => {
+  const listen = async (said: string, asked: string) => {
     const [name, what, way, when] = told.answers;
     const answer = await loadFromCore(
       core,
@@ -511,8 +513,9 @@ const useMaking = ({
                 when: when === undefined ? when : answered(told, 3, when),
               }
             : {}),
-          asked: spoken.map(({ words }) => words).join(" "),
+          asked,
           said,
+          ...(told.answers.length === ALL ? { done: true as const } : {}),
           locale: interviewLocaleSchema.safeParse(i18n.locale).data,
         }),
       undefined,
@@ -520,8 +523,12 @@ const useMaking = ({
     );
     return answer.state === "ready" ? answer.data : null;
   };
-  /** They say `words` to what was `spoken` last. */
-  const tell = async (words: string, spoken: readonly Line[]) => {
+  /** They say `words` to what was `spoken` last, which asks for `question`; whether nobody could make them out. */
+  const tell = async (
+    words: string,
+    spoken: readonly Line[],
+    question: string
+  ): Promise<boolean> => {
     const naming = told.answers.length === 0;
     const before: Told = {
       ...told,
@@ -532,7 +539,7 @@ const useMaking = ({
       if (answer.heard !== undefined) {
         // Refused first name: no unnamed draft is kept.
         show(answer);
-        return;
+        return false;
       }
       setFlight(core, place, undefined);
       keep(core, place, answer);
@@ -550,7 +557,7 @@ const useMaking = ({
       ) {
         show(answer);
       }
-      return;
+      return false;
     }
     const base = keptAs(core, place);
     const done = Promise.withResolvers<Told | null>();
@@ -567,7 +574,16 @@ const useMaking = ({
       setTold(before);
     });
     const [heard] = await Promise.all([
-      listen(words, spoken),
+      listen(
+        words,
+        [
+          ...spoken.map((one) => one.words),
+          // Asked for once more, they still answer what was asked before.
+          ...(told.heard === "missed" && told.answers.length < ALL
+            ? [question]
+            : []),
+        ].join(" ")
+      ),
       reduced ? undefined : after(GROWS),
     ]);
     // Whoever reopened with an empty box, started over or threw it away wins.
@@ -576,13 +592,14 @@ const useMaking = ({
         setFlight(core, place, undefined);
       }
       done.resolve(null);
-      return;
+      return false;
     }
     setFlight(core, place, undefined);
     const next = heard
       ? understood(before, words, heard)
       : unheard(before, words);
-    if (flight.restored && keptAs(core, unsaidAt(place)) === words) {
+    const missed = next.heard === "missed";
+    if (!missed && flight.restored && keptAs(core, unsaidAt(place)) === words) {
       keep(core, unsaidAt(place));
     }
     if (next.answers.length > 0) {
@@ -592,6 +609,7 @@ const useMaking = ({
     if (live.current) {
       show(next);
     }
+    return missed;
   };
   // One they pressed for, and left before core had answered: core makes one
   // Soul by a key, however often it is asked.
@@ -757,7 +775,9 @@ const useReply = () => {
       return [no(heard)];
     }
     if (heard === "missed") {
-      return [t`Sorry, I didn’t get that. Can you say it once more?`];
+      return [
+        t`Sorry, I didn’t get that. Can you send it once more? If I still don’t get it, I’ll write it down the way you said it.`,
+      ];
     }
     if (ready !== undefined) {
       if (heard !== undefined) {
@@ -1092,19 +1112,26 @@ const Talk = ({
   const talk = useRef<HTMLDivElement>(null);
   useLeaving(making, you, text);
   useCursor(page, phase);
+  /** What stands in the box now, also after a wait. */
+  const box = useRef(text);
   const write = (words: string) => {
+    box.current = words;
     setText(words);
     setFull(false);
     // Once they have added it, it is for the Soul, in the chat it gets.
     setUnsaid(told.asked === undefined && words !== "" ? words : undefined);
   };
   /** An answer, from the box: nothing of it is left there. */
-  const tell = (answer: string) => {
+  const tell = async (answer: string) => {
     write("");
     // Whoever read back through it is where it goes on again.
     talk.current?.firstElementChild?.scrollTo?.({ top: 0 });
     if (answer !== "") {
-      void making.tell(answer, spoken);
+      const missed = await making.tell(answer, spoken, line);
+      // Back in the box, to send once more or say otherwise, unless they wrote on.
+      if (missed && box.current === "") {
+        write(answer);
+      }
     }
   };
   const naming = answers.length === 0;
@@ -1150,14 +1177,14 @@ const Talk = ({
             onSend={(words) => {
               if (hears) {
                 if (naming) {
-                  tell(nameIn(words));
+                  void tell(nameIn(words));
                 } else if (
                   phase === "offers" &&
                   !making.holds(wordsIn(words))
                 ) {
                   setFull(true);
                 } else {
-                  tell(wordsIn(words));
+                  void tell(wordsIn(words));
                 }
               }
             }}
