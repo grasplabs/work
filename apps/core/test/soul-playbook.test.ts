@@ -173,13 +173,21 @@ describe("the first playbook of a Soul made from a few answers", () => {
     const asks = [
       { ...asked(), locale: "nl" as const },
       asked(),
-      { ...asked(), fromAnswers: "typed" as const, locale: "nl" as const },
+      {
+        ...asked(),
+        fromAnswers: "typed" as const,
+        locale: "nl" as const,
+        playbook: "mail",
+      },
     ];
     for (const input of asks) {
       // oxlint-disable-next-line no-await-in-loop -- the provider's requests are told apart by their order
       await api.teammates.create(input);
     }
 
+    expect(
+      sentText(provider.requests.slice(-1)).replaceAll("\\", "")
+    ).toContain('"page":"Dutch"');
     expect(
       provider.requests.map((request) =>
         /\\?"language\\?":(?:null|\\?"\w+)/u
@@ -464,7 +472,7 @@ describe("the first playbook of a Soul made from a few answers", () => {
 });
 
 const question = "Wat staat er altijd in een goede offerte?";
-const stays = { name: null, what: null, way: null, when: null };
+const stays = { name: null, what: null };
 interface Turn {
   /** What it asks next. */
   next?: string | null;
@@ -476,7 +484,7 @@ const understands = ({ changes, answer, next }: Turn = {}) =>
     JSON.stringify({
       changes: { ...stays, ...changes },
       answer: answer ?? null,
-      question: next ?? null,
+      reply: next ?? null,
     })
   );
 /** Has the tries under way time out, once the model was asked so many `times`. */
@@ -505,37 +513,51 @@ describe("what is asked while a Soul is being made", () => {
     said: what,
   };
 
-  it("follows from what they typed, first for how it is done and then for when it asks", async () => {
+  it("extracts a usable job and later instructions without turning the rest of the chat into rules", async () => {
     const { api } = await signedInApi(idp, "user");
-    const last = "Wie beslist over meer dan 10% korting?";
+    const job = "emails checken";
+    const line =
+      "Bo zet antwoorden voor je klaar. Jij beslist wat je verstuurt.";
     const provider = await listens(
-      { next: question, answer: what },
-      { next: last, answer: "Altijd de leverweek noemen" }
+      { next: line, answer: job },
+      { next: "Je kunt Bo nu toevoegen." },
+      { answer: "houd het kort" },
+      { changes: { what: "zelf versturen" } }
     );
-
-    const how = await api.teammates.suggest({ ...typed, locale: "nl" });
-    const when = await api.teammates.suggest({
-      name: "Pip",
-      what,
-      asked: question,
-      said: "Altijd de leverweek noemen",
+    const hear = async (words: string) =>
+      await api.teammates.suggest({
+        ...typed,
+        what: job,
+        asked: line,
+        done: true,
+        said: words,
+      });
+    await expect(
+      api.teammates.suggest({
+        ...typed,
+        name: "Bo",
+        locale: "nl",
+        said: "emails checken voor eenhoorns haha",
+      })
+    ).resolves.toStrictEqual({ reply: line, changes: {}, answer: job });
+    await expect(hear("nee is ok maark aan")).resolves.toStrictEqual({
+      reply: "Je kunt Bo nu toevoegen.",
+      changes: {},
+      answer: null,
     });
-
-    expect({ how, when }).toStrictEqual({
-      how: { question, changes: {}, answer: what },
-      when: {
-        question: last,
-        changes: {},
-        answer: "Altijd de leverweek noemen",
-      },
+    await expect(hear("ja prima, houd het kort")).resolves.toStrictEqual({
+      reply: null,
+      changes: {},
+      answer: "houd het kort",
     });
-    const sent = provider.requests.map((request) => sentText([request]));
-    const [one, two] = sent;
-    expect(one).toContain("Offertes maken voor kozijnen");
-    expect(one).not.toContain("Altijd de leverweek noemen");
-    // Their words may be of several languages: "mail".
-    expect(one?.replaceAll("\\", "")).toContain('"page":"Dutch"');
-    expect(two).toContain("Altijd de leverweek noemen");
+    await expect(hear("eh ok?")).resolves.toStrictEqual({
+      reply: null,
+      changes: {},
+      answer: null,
+    });
+    expect(
+      sentText(provider.requests.slice(0, 1)).replaceAll("\\", "")
+    ).toContain('"page":"Dutch"');
   });
 
   it("asks nothing where the question is empty, or names a figure they didn't", async () => {
@@ -548,7 +570,7 @@ describe("what is asked while a Soul is being made", () => {
     const empty = await api.teammates.suggest(typed);
     const figure = await api.teammates.suggest(typed);
 
-    const unasked = { question: null, changes: {}, answer: what };
+    const unasked = { reply: null, changes: {}, answer: what };
     expect({ empty, figure }).toStrictEqual({
       empty: unasked,
       figure: unasked,
@@ -557,10 +579,10 @@ describe("what is asked while a Soul is being made", () => {
 
   it("tells what they take back: a name they typed just now, a remainder from this message, and no echoed or unfounded changes", async () => {
     const { api } = await signedInApi(idp, "user");
-    const changes = { name: "Lily", what: "Facturen", when: "Altijd" };
+    const changes = { name: "Lily", what: "Facturen" };
     await listens(
       // A remainder that stands in what they typed is kept.
-      { next: question, changes, answer: "altijd kort" },
+      { changes, answer: "altijd kort" },
       // A remainder they never typed in this message, or only part of a word, is dropped.
       { next: question, changes, answer: "ze beantwoordt mail" },
       { next: question, changes, answer: "uren" },
@@ -582,7 +604,7 @@ describe("what is asked while a Soul is being made", () => {
         said: words,
       });
 
-    const none = { question: null, changes: {} };
+    const none = { reply: null, changes: {} };
     expect([
       await hears("naam moet LÍLY zijn, facturen, altijd kort"),
       await hears("naam moet LÍLY zijn, facturen"),
@@ -593,17 +615,17 @@ describe("what is asked while a Soul is being made", () => {
       await hears("alleen grote facturen"),
     ]).toStrictEqual([
       {
-        question: null,
+        reply: null,
         changes: { name: "Lily", what: "Facturen" },
         answer: "altijd kort",
       },
       {
-        question: null,
+        reply: null,
         changes: { name: "Lily", what: "Facturen" },
         answer: null,
       },
       {
-        question: null,
+        reply: null,
         changes: { name: "Lily", what: "Facturen" },
         answer: null,
       },
@@ -624,12 +646,12 @@ describe("what is asked while a Soul is being made", () => {
       await api.teammates.suggest({ ...typed, what, said: words });
 
     await expect(hears("noem hem toch maar Pip")).resolves.toStrictEqual({
-      question: null,
+      reply: null,
       changes: { name: "Pip" },
       answer: null,
     });
     await expect(hears("Pip doet offertes")).resolves.toStrictEqual({
-      question: null,
+      reply: null,
       changes: {},
       answer: "Pip doet offertes",
     });
@@ -648,22 +670,22 @@ describe("what is asked while a Soul is being made", () => {
       await api.teammates.suggest({ ...typed, said: words });
     await expect(hear("aeefafsd")).resolves.toStrictEqual({
       changes: {},
-      question: slip,
+      reply: slip,
       answer: null,
     });
     await expect(hear("toch liever Lily")).resolves.toStrictEqual({
       changes: { name: "Lily" },
-      question: null,
+      reply: null,
       answer: null,
     });
     await expect(hear("pip doet offertes")).resolves.toStrictEqual({
       changes: {},
-      question: null,
+      reply: null,
       answer: "pip doet offertes",
     });
     await expect(hear("even denken")).resolves.toStrictEqual({
       changes: {},
-      question: null,
+      reply: null,
       answer: null,
     });
     expect(provider.requests).toHaveLength(4);
@@ -678,9 +700,7 @@ describe("what is asked while a Soul is being made", () => {
       { ...job, answer: "Offertes maken" },
       // Nobody said it: nothing of it holds, and neither does what follows from it.
       { changes: { what: "facturen" }, next },
-      // More than what was asked, and beside another answer: the answer stays.
-      { changes: { what: "offertes maken", way: "kort" }, next },
-      { answer: "offertes maken", changes: { way: "netjes" }, next }
+      { answer: "offertes maken", next }
     );
     const hears = async (typing: string) =>
       await api.teammates.suggest({ ...typed, said: typing });
@@ -691,13 +711,11 @@ describe("what is asked while a Soul is being made", () => {
       await hears("Offertes maken"),
       await hears("even denken"),
       await hears(words),
-      await hears(words),
     ]).toStrictEqual([
-      { changes: {}, question: next, answer: "Offertes maken" },
-      { changes: {}, question: next, answer: "Offertes maken" },
-      { changes: {}, question: null, answer: null },
-      { changes: {}, question: null, answer: words },
-      { changes: {}, question: null, answer: words },
+      { changes: {}, reply: next, answer: "Offertes maken" },
+      { changes: {}, reply: next, answer: "Offertes maken" },
+      { changes: {}, reply: null, answer: null },
+      { changes: {}, reply: next, answer: "offertes maken" },
     ]);
   });
 
@@ -706,10 +724,11 @@ describe("what is asked while a Soul is being made", () => {
     const next = "Hoe maak je die?";
     const quotes = "offertes maken";
     await listens(
-      { changes: { name: "Lily", when: "bij twijfel" }, next },
+      { changes: { name: "Lily" } },
       { changes: { name: "Lily", what: quotes }, next },
       { changes: { name: "Kut", what: quotes }, next },
-      { changes: { what: quotes }, next }
+      { changes: { what: quotes }, next },
+      { answer: quotes, next }
     );
     const hears = async (typing: string) =>
       await api.teammates.suggest({
@@ -722,11 +741,13 @@ describe("what is asked while a Soul is being made", () => {
       await hears("noem haar Lily, offertes maken"),
       await hears("noem haar Kut, offertes maken"),
       await hears("offertes maken"),
+      await hears("offertes maken"),
     ]).toStrictEqual([
-      { changes: { name: "Lily" }, question: null, answer: null },
-      { changes: { name: "Lily" }, question: next, answer: quotes },
-      { changes: { name: "Kut" }, question: null, answer: null },
-      { changes: {}, question: null, answer: null },
+      { changes: { name: "Lily" }, reply: null, answer: null },
+      { changes: { name: "Lily" }, reply: next, answer: quotes },
+      { changes: { name: "Kut" }, reply: null, answer: null },
+      { changes: {}, reply: null, answer: null },
+      { changes: {}, reply: null, answer: null },
     ]);
   });
 
@@ -745,14 +766,14 @@ describe("what is asked while a Soul is being made", () => {
     );
     expect({ refused, suggested }).toStrictEqual({
       refused: "teammate.forbidden",
-      suggested: { question, changes: {}, answer: what },
+      suggested: { reply: question, changes: {}, answer: what },
     });
     // Not the one the organization chose for everything else.
     expect(models).toHaveLength(1);
     expect(provider.models).not.toContain(`anthropic/${models[0]}`);
   });
 
-  it("has a question for a job said beside the name, and none where only the last answer is to come", async () => {
+  it("understands a job beside the name and knows when a template is ready to add", async () => {
     const { api } = await signedInApi(idp, "user");
     const provider = await listens(
       { next: question, changes: { name: "Lily" }, answer: "ze doet offertes" },
@@ -766,14 +787,13 @@ describe("what is asked while a Soul is being made", () => {
         said: "noem haar maar Lily, ze doet offertes",
       })
     ).resolves.toStrictEqual({
-      question,
+      reply: question,
       changes: { name: "Lily" },
       answer: "ze doet offertes",
     });
     await api.teammates.suggest({
       ...typed,
       what,
-      way: "Kort",
       asked: question,
       said: "Bij klachten",
     });
@@ -809,7 +829,7 @@ describe("what is asked while a Soul is being made", () => {
     late.resolve(understands());
 
     expect(heard).toStrictEqual({
-      question: null,
+      reply: null,
       changes: { name: "Lily" },
       answer: null,
     });

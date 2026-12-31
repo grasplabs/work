@@ -7,11 +7,11 @@ import type { Told } from "./told.ts";
 const told = (more: Partial<Told> = {}): Told => ({
   key: "key",
   talk: [],
-  answers: ["Bodien", "Quotes", "Short", "Above 10%"],
+  answers: ["Bodien", "Quotes"],
   ...more,
 });
 const heard = (more: Partial<Suggested> = {}): Suggested => ({
-  question: null,
+  reply: null,
   changes: {},
   answer: null,
   ...more,
@@ -27,7 +27,7 @@ describe(understood, () => {
       heard({
         changes: { name: "Kut" },
         answer: "she answers quotes",
-        question: "What does Kut always say?",
+        reply: "What does Kut always say?",
       })
     );
 
@@ -43,7 +43,7 @@ describe(understood, () => {
         heard({
           changes: { name: "Lily" },
           answer: "she answers quotes",
-          question: "What does a good quote always say?",
+          reply: "What does a good quote always say?",
         })
       ),
       refused,
@@ -56,152 +56,69 @@ describe(understood, () => {
       { answers: ["Lily"], heard: undefined },
       {
         answers: ["Lily", "she answers quotes"],
-        fitting: { 2: { question: "What does a good quote always say?" } },
         heard: undefined,
       },
       { answers: [], heard: "rude" },
       { answers: ["Maria del Carmen"], heard: undefined },
     ]);
-    expect(refused.fitting).toBeUndefined();
   });
 
-  it("drops stale fitted questions when their underlying answer changes, and keeps unaffected context", () => {
-    const quoteAsk = { 2: { question: "What does a good quote always say?" } };
-    const atWay = understood(
-      told({ answers: ["Bodien", "Quotes"], fitting: quoteAsk }),
-      "no, invoices",
-      heard({ changes: { what: "Invoices" } })
+  it("keeps a job and wishes through a rename, including a wish beside a correction", () => {
+    const before = told({ wishes: ["No discounts"] });
+    const after = understood(
+      before,
+      "Call her Nora, keep it short",
+      heard({ changes: { name: "Nora" }, answer: "keep it short" })
     );
-    const atWhen = understood(
-      told({
-        answers: ["Bodien", "Quotes", "Both"],
-        fitting: {
-          2: { question: "Customers or your own inbox?" },
-          3: { question: "May Bodien give a discount on a quote?" },
-        },
-      }),
-      "no, invoices",
-      heard({ changes: { what: "Invoices" } })
+    expect(after).toMatchObject({
+      answers: ["Nora", "Quotes"],
+      wishes: ["No discounts", "keep it short"],
+      heard: "renamed",
+    });
+    const rejected = understood(
+      after,
+      "Call her Kut, change to invoices",
+      heard({
+        changes: { name: "Kut", what: "invoices" },
+        answer: "change to invoices",
+      })
     );
-    const reWay = understood(
-      told({
-        answers: ["Bodien", "Quotes", "Both", "I do"],
-        fitting: {
-          2: { question: "Customers or your own inbox?" },
-          3: { question: "May Bodien give a discount on a quote?" },
-        },
-      }),
-      "actually formal and brief",
-      heard({ changes: { way: "Formal and brief" } })
-    );
-
-    expect(atWay.fitting).toBeUndefined();
-    expect(atWhen.fitting).toStrictEqual({
-      2: { question: "Customers or your own inbox?" },
-    });
-    expect(reWay.fitting).toStrictEqual({
-      3: { question: "May Bodien give a discount on a quote?" },
-    });
-  });
-
-  it("asks the open question again after a correction alone, and keeps no remark for it", () => {
-    const before = told({
-      answers: ["Bodien", "Orders"],
-      fitting: { 2: { question: "What does Bodien always say?" } },
-    });
-    const remark = "Nora it is, that suits her well.";
-
+    expect(rejected).toStrictEqual({ ...after, heard: "rude" });
     expect(
       understood(
-        before,
-        "call her Nora",
-        heard({ changes: { name: "Nora" }, question: remark })
+        after,
+        "no, invoices",
+        heard({ changes: { what: "invoices" } })
       )
     ).toMatchObject({
-      answers: ["Nora", "Orders"],
-      fitting: { 2: { question: "What does Nora always say?" } },
-      heard: "renamed",
-    });
-    expect(
-      understood(
-        before,
-        "no, invoices",
-        heard({ changes: { what: "Invoices" }, question: remark })
-      ).fitting
-    ).toBeUndefined();
-  });
-
-  it("keeps the step open where they only have again what it knows, and takes an answer beside that", () => {
-    const before = told({ answers: ["Bodien", "Quotes", "Short"] });
-    const echo = { name: "Bodien", way: " short" };
-
-    expect([
-      understood(before, "asdf", heard({ changes: { way: "short" } })),
-      understood(
-        before,
-        "haha",
-        heard({ changes: { way: "Short" }, question: "😄" })
-      ),
-      understood(before, "above 10%", {
-        ...heard({ changes: echo }),
-        answer: "above 10%",
-      }),
-      understood(before, "just Bodien", heard({ changes: echo })),
-    ]).toStrictEqual([
-      { ...before, heard: { missed: "asdf" } },
-      { ...before, heard: { reply: "😄" } },
-      {
-        ...before,
-        answers: [...before.answers, "above 10%"],
-        heard: undefined,
-      },
-      { ...before, fitting: undefined, heard: "renamed" },
-    ]);
-  });
-
-  it("keeps the step and question intact on a refused rename, even with a remainder or question", () => {
-    const before = told({
-      answers: ["Noor", "Quotes"],
-      fitting: { 2: { question: "What does a good quote always say?" } },
-    });
-    const refused = understood(
-      before,
-      "noem haar maar Kut, altijd kort",
-      heard({
-        changes: { name: "Kut", what: "Invoices" },
-        answer: "altijd kort",
-        question: "When should Kut ask you first?",
-      })
-    );
-
-    expect(refused).toStrictEqual({
-      ...before,
-      heard: "rude",
-    });
-  });
-
-  it("changes what they told before, and takes the rest for their answer", () => {
-    const next = understood(
-      told({ answers: ["Bodien", "Quotes"] }),
-      "no, invoices, short ones, and call her Lily",
-      heard({
-        changes: { name: "Lily", what: "Invoices", when: "Never" },
-        answer: "short ones",
-        question: "When?",
-      })
-    );
-
-    expect(next).toMatchObject({
-      answers: ["Lily", "Invoices", "short ones"],
-      fitting: { 3: { question: "When?" } },
-      heard: "renamed",
-    });
-    expect(
-      understood(told(), "no, invoices", heard({ changes: { what: "Bills" } }))
-    ).toMatchObject({
-      answers: ["Bodien", "Bills", "Short", "Above 10%"],
+      answers: ["Nora", "invoices"],
+      wishes: after.wishes,
       heard: "changed",
     });
+  });
+
+  it("keeps a playful reply apart from the job and a request to finish apart from a wish", () => {
+    const named = told({ answers: ["Bo"] });
+    const task = understood(
+      named,
+      "check mail for unicorns lol",
+      heard({
+        answer: "check mail",
+        reply: "I'll leave the unicorns to you 😄",
+      })
+    );
+    expect(task).toStrictEqual({
+      ...named,
+      answers: ["Bo", "check mail"],
+      heard: { reply: "I'll leave the unicorns to you 😄" },
+    });
+    expect(understood(task, "go ahead", heard())).toStrictEqual({
+      ...task,
+      heard: "ready",
+    });
+    expect(
+      understood(task, "go ahead, use Dutch", heard({ answer: "use Dutch" }))
+    ).toStrictEqual({ ...task, wishes: ["use Dutch"], heard: "wished" });
   });
 
   it("changes of a ready-made one only its name: the rest is a wish", () => {
@@ -210,6 +127,8 @@ describe(understood, () => {
       starter: "quotes",
       about: "I quote.",
       first: "I ask.",
+      way: "Short",
+      asks: "Above 10%",
     } as const;
 
     expect(
@@ -230,26 +149,9 @@ describe(understood, () => {
         heard({ changes: { name: "Sam" }, answer: "write short" })
       )
     ).toMatchObject({
-      answers: ["Sam", "Quotes", "Short", "Above 10%"],
+      answers: ["Sam", "Quotes"],
       wishes: ["write short"],
       heard: "renamed",
-    });
-  });
-
-  it("has the new name in what was asked, and no other word", () => {
-    const { fitting } = understood(
-      told({
-        answers: ["Sam", "Mail"],
-        fitting: {
-          2: { question: "Do you and Sam's team answer samen, Sam?" },
-        },
-      }),
-      "Lily",
-      heard({ changes: { name: "Lily" } })
-    );
-
-    expect(fitting).toStrictEqual({
-      2: { question: "Do you and Lily's team answer samen, Lily?" },
     });
   });
 });
@@ -271,37 +173,21 @@ describe(answeredBy, () => {
 });
 
 describe(unheard, () => {
-  it("is asked for once more at any step, as it may take something back, and the same words again are written down", () => {
-    const words = "call her Lily";
-    const asked = told({ answers: ["Bodien"] });
-    const once = unheard(asked, words);
-
-    expect(once).toStrictEqual({ ...asked, heard: { missed: words } });
-    expect(unheard(once, "Quotes")).toStrictEqual({
-      ...once,
-      heard: { missed: "Quotes" },
+  it("keeps retries out of both the job and the instructions until they can be read", () => {
+    const before = told({ answers: ["Bodien"] });
+    const request = "call her Lily";
+    const missed = unheard(before, request);
+    expect(unheard(missed, request)).toStrictEqual({
+      ...before,
+      heard: { missed: request },
     });
-    expect(unheard(once, words)).toMatchObject({
-      answers: ["Bodien", words],
-      heard: undefined,
-    });
-    // Nothing usable came back: the same, and a remark in between starts anew.
-    const twice = understood(once, words, heard());
-    const between = understood(once, "haha", heard({ question: "😄" }));
-    expect([
-      understood(asked, words, heard()),
-      twice,
-      between,
-      understood(between, words, heard()),
-    ]).toMatchObject([
-      { answers: ["Bodien"], heard: { missed: words } },
-      { answers: ["Bodien", words], heard: undefined },
-      { answers: ["Bodien"], heard: { reply: "😄" } },
-      { answers: ["Bodien"], heard: { missed: words } },
-    ]);
-    expect(unheard(unheard(told(), words), words)).toMatchObject({
-      heard: "noted",
-      wishes: [words],
+    expect(
+      understood(missed, request, heard({ changes: { name: "Lily" } }))
+    ).toMatchObject({ answers: ["Lily"], heard: "renamed" });
+    const done = told();
+    expect(unheard(unheard(done, "make it"), "make it")).toStrictEqual({
+      ...done,
+      heard: { missed: "make it" },
     });
   });
 });

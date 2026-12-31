@@ -1697,10 +1697,6 @@ msgstr "{name} is yours now"
 msgid "{name} isn’t on the sign-in page yet."
 msgstr "{name} isn’t on the sign-in page yet."
 
-#: src/teammates/creator.tsx
-msgid "{name} it is. What should {name} do for you?"
-msgstr "{name} it is. What should {name} do for you?"
-
 #: src/chat/cards/note-card.tsx
 msgid "{name} keeps to this from now on."
 msgstr "{name} keeps to this from now on."
@@ -1760,6 +1756,10 @@ msgstr "{name} was paused at that time."
 #: src/home/home-item-text.ts
 msgid "{name} was switched off"
 msgstr "{name} was switched off"
+
+#: src/teammates/creator.tsx
+msgid "{name} will draft replies for you to review. Nothing gets sent automatically."
+msgstr "{name} will draft replies for you to review. Nothing gets sent automatically."
 
 #: src/teammates/lesson.tsx
 msgid "{name} won’t ask this again."
@@ -5302,10 +5302,6 @@ msgstr "Ask Grasp with {app}"
 #: src/home/home-card-tools.tsx
 msgid "Ask in chat"
 msgstr "Ask in chat"
-
-#: src/teammates/creator.tsx
-msgid "Ask me first: {when}"
-msgstr "Ask me first: {when}"
 
 #: src/chat/home-starters.ts
 msgid "Ask me which process I want to automate and how I do it today."
@@ -11913,8 +11909,8 @@ msgid "Find, edit, and publish content for websites and apps"
 msgstr "Find, edit, and publish content for websites and apps"
 
 #: src/teammates/creator.tsx
-msgid "Fine by me, I’m {name} now. Anything else?"
-msgstr "Fine by me, I’m {name} now. Anything else?"
+msgid "Fine by me, I’m {name} now."
+msgstr "Fine by me, I’m {name} now."
 
 #: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that ends it successfully"
@@ -12695,8 +12691,8 @@ msgid "Got it"
 msgstr "Got it"
 
 #: src/teammates/creator.tsx
-msgid "Got it, I’ll keep that in mind. Anything else?"
-msgstr "Got it, I’ll keep that in mind. Anything else?"
+msgid "Got it, I’ll keep that in mind."
+msgstr "Got it, I’ll keep that in mind."
 
 #: src/onboarding/leads-step.tsx
 msgid "Got it, I’ll start with them."
@@ -13834,10 +13830,6 @@ msgctxt "a source of the Brain"
 msgid "How a team works"
 msgstr "How a team works"
 
-#: src/teammates/creator.tsx
-msgid "How do you do that today? Tell it as you would to a new colleague."
-msgstr "How do you do that today? Tell it as you would to a new colleague."
-
 #: src/connections/connector-prompts.ts
 msgid "How does our revenue this quarter compare with the same quarter last year?"
 msgstr "How does our revenue this quarter compare with the same quarter last year?"
@@ -13965,10 +13957,6 @@ msgstr "How to work"
 #: src/interview/rating.tsx
 msgid "How was talking to {who}?"
 msgstr "How was talking to {who}?"
-
-#: src/teammates/creator.tsx
-msgid "How we do it: {way}"
-msgstr "How we do it: {way}"
 
 #: src/brain/goals-editor.tsx
 msgid "How we notice it"
@@ -14110,6 +14098,10 @@ msgstr "I could not read this file. A CSV or an Excel file works."
 msgid "I could not read who works where from {signIn}. Connect it again with an administrator’s account."
 msgstr "I could not read who works where from {signIn}. Connect it again with an administrator’s account."
 
+#: src/teammates/creator.tsx
+msgid "I couldn’t read that. Can you send it once more?"
+msgstr "I couldn’t read that. Can you send it once more?"
+
 #: src/onboarding/documents-step.tsx
 msgid "I couldn’t read this one"
 msgstr "I couldn’t read this one"
@@ -14187,8 +14179,8 @@ msgid "I’ll delete what was said and everything I learned from it, including w
 msgstr "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
 
 #: src/teammates/creator.tsx
-msgid "I’ll pass that on to {name}. Anything else?"
-msgstr "I’ll pass that on to {name}. Anything else?"
+msgid "I’ll pass that on to {name}."
+msgstr "I’ll pass that on to {name}."
 
 #: src/teammates/draft-review.tsx
 msgid "I’ll send it"
@@ -14242,10 +14234,6 @@ msgstr "I’m ready"
 #: src/teammates/creator.tsx
 msgid "I’m writing down how {name} will work. One moment."
 msgstr "I’m writing down how {name} will work. One moment."
-
-#: src/teammates/creator.tsx
-msgid "I’ve written that down for {name}. Anything else?"
-msgstr "I’ve written that down for {name}. Anything else?"
 
 #: src/activity/audit-event.tsx
 msgid "ID"
@@ -19404,10 +19392,6 @@ msgstr "Once you publish, new runs can’t start until its connections have admi
 #: src/home/home-item-text.ts
 msgid "One document library"
 msgstr "One document library"
-
-#: src/teammates/creator.tsx
-msgid "One last thing. When should {name} ask you first?"
-msgstr "One last thing. When should {name} ask you first?"
 
 #: src/home/home-item-text.ts
 msgid "One mail folder"
@@ -25708,10 +25692,6 @@ msgstr "Something you corrected, which you can no longer read"
 msgid "Something your export held was erased since, so the export was deleted with it. Make a new one."
 msgstr "Something your export held was erased since, so the export was deleted with it. Make a new one."
 
-#: src/teammates/creator.tsx
-msgid "Sorry, I didn’t get that. Can you send it once more? If I still don’t get it, I’ll write it down the way you said it."
-msgstr "Sorry, I didn’t get that. Can you send it once more? If I still don’t get it, I’ll write it down the way you said it."
-
 #: src/frame/ui-words.tsx
 msgid "Sort by this next"
 msgstr "Sort by this next"
@@ -27208,10 +27188,6 @@ msgstr "That way of signing in isn't set up here."
 #: src/teammates/creator.tsx
 msgid "That’s a whole sentence. Just a name is enough."
 msgstr "That’s a whole sentence. Just a name is enough."
-
-#: src/teammates/creator.tsx
-msgid "That’s all I need. Add {name} when you’re ready, or tell me what should still be different."
-msgstr "That’s all I need. Add {name} when you’re ready, or tell me what should still be different."
 
 #: src/onboarding/waiting-for-go.tsx
 msgid "That’s everything I need from you for now. I’ll let you know when you can start using Grasp."
@@ -32474,6 +32450,10 @@ msgstr "What came in"
 msgid "What came of it can't be shown: it's no longer kept, or you don't have access to everything this workflow used."
 msgstr "What came of it can't be shown: it's no longer kept, or you don't have access to everything this workflow used."
 
+#: src/teammates/creator.tsx
+msgid "What can {name} help you with?"
+msgstr "What can {name} help you with?"
+
 #: src/chat/soul-start.ts
 msgid "What can I help you with?"
 msgstr "What can I help you with?"
@@ -34187,6 +34167,14 @@ msgstr "You aren't one of the people asked to answer this."
 #: src/teammates/sent-request.tsx
 msgid "You asked"
 msgstr "You asked"
+
+#: src/teammates/creator.tsx
+msgid "You can add {name} with the button below."
+msgstr "You can add {name} with the button below."
+
+#: src/teammates/creator.tsx
+msgid "You can add me with the button below."
+msgstr "You can add me with the button below."
 
 #: src/onboarding/setup-steps.tsx
 msgid "You can also set this up later in Settings."

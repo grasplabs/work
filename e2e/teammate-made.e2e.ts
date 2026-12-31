@@ -116,28 +116,25 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
     .getByRole("link", { name: "New Soul", exact: true })
     .first()
     .click();
-  // Only a name, and three answers in their own words.
+  // A name and the job are enough.
   await field("What shall we call your new Soul?").fill("Ada");
   await page.keyboard.press("Enter");
-  const what = field("Ada it is. What should Ada do for you?");
+  const what = field("What can Ada help you with?");
   await what.fill("Answers customer questions");
   await what.press("Enter");
-  // On a phone with its keyboard open, what is asked can still be read.
+  // Even with a phone keyboard open, the composer leaves room for Add.
   const window = page.viewportSize() ?? { width: 1280, height: 720 };
   await page.setViewportSize({ width: 390, height: 500 });
-  const asked = main.locator("[data-said]").last();
-  await expect(asked).toBeInViewport({ ratio: 1 });
-  await expect(asked).toHaveCSS("opacity", "1");
+  const add = main.getByRole("button", { name: "Add to my Souls" });
+  await expect(add).toBeInViewport({ ratio: 1 });
+  await add.click({ trial: true });
+  const button = await add.boundingBox();
+  const composer = await field("Tell Stephen").boundingBox();
+  if (!button || !composer) {
+    throw new Error("Missing Add button or message box");
+  }
+  expect(button.y + button.height).toBeLessThanOrEqual(composer.y);
   await page.setViewportSize(window);
-  const how = field(
-    "How do you do that today? Tell it as you would to a new colleague."
-  );
-  await how.fill("Short and friendly");
-  await how.press("Enter");
-  const last = field("One last thing. When should Ada ask you first?");
-  await expect(last).toBeVisible();
-  await last.fill("When a date is asked for");
-  await last.press("Enter");
   // It is made only once it is added.
   await press("Add to my Souls");
   await expect(
@@ -149,7 +146,9 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await expect(page).toHaveURL(/chats\//u, { timeout: 30_000 });
   const message = field("Message Ada…");
   await expect(message).toBeVisible();
-  await expect(main.getByText("Short and friendly")).toBeHidden();
+  await expect(
+    main.getByText("Answers customer questions", { exact: true })
+  ).toBeHidden();
   // Ada opens with its greeting and the box ready to type a first message.
   await expect(main.getByText("Hi, I’m Ada 👋")).toBeVisible();
   await expect(main.getByText("I answer customer questions.")).toBeVisible();

@@ -153,9 +153,9 @@ export const toldOf = ({
   first,
   look,
 }: Ready): Told => ({
-  answers: [name, job, way, asks],
+  answers: [name, job],
   talk: [],
-  ready: { role, starter, about, first },
+  ready: { role, starter, about, first, way, asks },
   key: crypto.randomUUID(),
   look,
 });
