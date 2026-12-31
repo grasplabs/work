@@ -26,6 +26,7 @@ import {
   holdInterview,
   holdSession,
   keepNow,
+  keptSoFar,
   onRefusedForGood,
   onTaken,
   progressNow,
@@ -33,7 +34,7 @@ import {
   update,
   useSaveState,
 } from "./kept.ts";
-import { freshProgress, withoutLine } from "./progress.ts";
+import { freshProgress, reopened, withLine, withoutLine } from "./progress.ts";
 import {
   coreFailing,
   dropped,
@@ -1306,5 +1307,67 @@ describe("what the interview page keeps", () => {
       held: ["approve"],
       after: ["approve", "save", "approve"],
     });
+  });
+
+  it("waits for an in-flight save and any change made meanwhile when flushing a reopened completed interview", async () => {
+    vi.useFakeTimers();
+    const completed: InterviewProgress = { ...agreed, person: "completed" };
+    const { core, sent } = fakeCore(3, completed);
+    holdInterview({
+      kind: "own",
+      version: 3,
+      progress: completed,
+    });
+    update(reopened);
+    update((now) =>
+      withLine(now, { from: "person", text: "One more thing.", typed: true })
+    );
+    keepNow();
+    await vi.advanceTimersByTimeAsync(0);
+    // Another answer lands while that save is still on its way.
+    update((now) =>
+      withLine(now, { from: "person", text: "And another.", typed: true })
+    );
+    let settled = false;
+    const flushing = keptSoFar().then((ok) => {
+      settled = true;
+      return ok;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    const beforeFirstLands = settled;
+    sent.at(0)?.land();
+    await vi.advanceTimersByTimeAsync(0);
+    const beforeSecondLands = settled;
+    sent.at(1)?.land();
+    const ok = await flushing;
+    expect({
+      beforeFirstLands,
+      beforeSecondLands,
+      ok,
+      sends: sent.length,
+      kept: JSON.stringify(core.progress).includes("And another."),
+    }).toStrictEqual({
+      beforeFirstLands: false,
+      beforeSecondLands: false,
+      ok: true,
+      sends: 2,
+      kept: true,
+    });
+  });
+
+  it("reports false from keptSoFar when the latest changes could not be saved", async () => {
+    vi.useFakeTimers();
+    const { sent } = fakeCore(3, said);
+    holdInterview({
+      kind: "own",
+      version: 3,
+      progress: said,
+    });
+    update((now) => withoutLine(now, 1));
+    const flushing = keptSoFar();
+    await vi.advanceTimersByTimeAsync(0);
+    sent.at(0)?.land(coreFailing());
+    const ok = await flushing;
+    expect({ ok }).toStrictEqual({ ok: false });
   });
 });

@@ -265,7 +265,7 @@ const Choosing = ({
             agreeToSummary();
           }}
         >{t`Finish`}</FootPress>
-        {choice || busy ? null : (
+        {busy ? null : (
           <Button onClick={onChange} size="lg" variant="link">
             {t`Something’s missing`}
           </Button>

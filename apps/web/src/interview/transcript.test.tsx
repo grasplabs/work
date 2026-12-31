@@ -4,12 +4,13 @@ import type {
   InterviewLine,
   InterviewProgress,
 } from "@grasp-os/shared/interview-links";
+import { MessageScrollerProvider } from "@grasp-os/ui/components/message-scroller";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { leaveInterview } from "./api.ts";
 import {
@@ -20,6 +21,7 @@ import {
 } from "./kept.ts";
 import { reachFakeInterview } from "./test-interview.ts";
 import { heardSoFar, Transcript, withComing } from "./transcript.tsx";
+import { WorkingLine } from "./working-line.tsx";
 
 // The talk, written beside Stephen: a line of theirs put right there while
 // they talk on, and what of the talk stands there as it is said: his words
@@ -124,6 +126,8 @@ describe(Transcript, () => {
     releaseInterview();
     leaveInterview();
     document.body.replaceChildren();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it("keeps what they went on to say while they put their last line right, and changes nothing when they didn't", async () => {
@@ -200,5 +204,80 @@ describe(withComing, () => {
       [answered, asked, own],
       [typed, own],
     ]);
+  });
+});
+
+const mountWorkingLine = async (
+  originalMatchMedia: typeof window.matchMedia,
+  reduced: boolean
+): Promise<void> => {
+  vi.spyOn(window, "matchMedia").mockImplementation((query: string) => {
+    const list = originalMatchMedia(query);
+    Object.defineProperty(list, "matches", {
+      configurable: true,
+      value: reduced && query.includes("prefers-reduced-motion"),
+    });
+    return list;
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => {
+    root?.render(
+      <I18nProvider i18n={i18n}>
+        <MessageScrollerProvider>
+          <WorkingLine work="thinks" />
+        </MessageScrollerProvider>
+      </I18nProvider>
+    );
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+};
+
+describe(WorkingLine, () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("does not run an idle animation loop at rest or under reduced motion", async () => {
+    vi.useFakeTimers();
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+    const originalMatchMedia = window.matchMedia.bind(window);
+    const raf = vi
+      .spyOn(globalThis, "requestAnimationFrame")
+      .mockReturnValue(1);
+
+    await mountWorkingLine(originalMatchMedia, true);
+    const reducedFrames = raf.mock.calls.length;
+    const reducedShown = document.body.textContent?.includes("Thinking");
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    raf.mockClear();
+
+    await mountWorkingLine(originalMatchMedia, false);
+    const idleFrames = raf.mock.calls.length;
+    const idleShown = document.body.textContent?.includes("Thinking");
+
+    expect({
+      reducedShown,
+      reducedFrames,
+      idleShown,
+      idleFrames,
+    }).toStrictEqual({
+      reducedShown: true,
+      reducedFrames: 0,
+      idleShown: true,
+      idleFrames: 0,
+    });
   });
 });

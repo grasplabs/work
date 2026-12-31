@@ -98,6 +98,10 @@ export const cardsPicked = (
   const taken = new Set<string>();
   return byMost(
     cards.flatMap(({ title, sentences: numbers, facts: ids }) => {
+      const name = title.trim().replace(/[.…]+$/u, "");
+      if (name === "" || name.length > cardLimits.title) {
+        return [];
+      }
       const said: string[] = [];
       for (const number of numbers) {
         const text = sentences[number - 1]?.text;
@@ -110,8 +114,7 @@ export const cardsPicked = (
           said.push(text);
         }
       }
-      const name = title.trim().replace(/[.…]+$/u, "");
-      if (name === "" || name.length > cardLimits.title || said.length === 0) {
+      if (said.length === 0) {
         return [];
       }
       return [

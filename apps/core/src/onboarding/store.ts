@@ -476,6 +476,18 @@ const linkCallsPerMinute = 60;
 /** Most times a day one interview has its cards put together (`cardsFor`): once a read-back, and a talk has few. */
 const cardsPerDay = 12;
 
+/**
+ * How often each person had their interview's cards put together on one
+ * day (`cardsPerDay`), under `cards_asked:<person>`: survives the store
+ * restarting, resets on the next day, and goes when the interview is
+ * erased (`#erase`) or withdrawn (`#withdrawOnce`).
+ */
+const cardsAskedPrefix = "cards_asked:";
+const cardsAskedSchema = z.object({
+  day: z.string(),
+  count: z.int().nonnegative(),
+});
+
 /** Why someone's interview refused a request (interview-rpc.ts). */
 export type LinkRefusal =
   | "interview.not_found"
@@ -1392,8 +1404,6 @@ export class Onboarding extends CoreObject {
   readonly #outbox: ObjectOutbox;
   /** Calls per link in the current minute: the store counts per link, never per address. */
   readonly #calls = new Map<string, { minute: string; count: number }>();
-  /** How often each interview had its cards put together today (`cardsPerDay`), counted since the store woke. */
-  readonly #cardsAsked = new Map<string, { day: string; count: number }>();
   /**
    * What the store is doing with the brain now, giving it a team or
    * taking records or drawings out of it: the next waits for it, so none loses
@@ -2966,20 +2976,24 @@ export class Onboarding extends CoreObject {
       return refused(taking);
     }
     const day = now.slice(0, 10);
-    const asked = this.#cardsAsked.get(person.id);
-    const count = asked?.day === day ? asked.count : 0;
-    if (count >= cardsPerDay) {
-      return refused("interview.rate_limited");
-    }
-    const progress = this.#held(person.id);
-    if (progress === null) {
-      return refused("interview.invalid");
-    }
-    this.#cardsAsked.set(person.id, { day, count: count + 1 });
-    const { lines, facts } = progress;
-    return answered({
-      kind: this.#kindOf(person.id, found.value.roster),
-      progress: { lines, facts },
+    const key = `${cardsAskedPrefix}${person.id}`;
+    return this.ctx.storage.transactionSync((): LinkAnswer<CardsInput> => {
+      const held = this.ctx.storage.kv.get(key);
+      const asked = held === undefined ? null : cardsAskedSchema.parse(held);
+      const count = asked?.day === day ? asked.count : 0;
+      if (count >= cardsPerDay) {
+        return refused("interview.rate_limited");
+      }
+      const progress = this.#held(person.id);
+      if (progress === null) {
+        return refused("interview.invalid");
+      }
+      this.ctx.storage.kv.put(key, { day, count: count + 1 });
+      const { lines, facts } = progress;
+      return answered({
+        kind: this.#kindOf(person.id, found.value.roster),
+        progress: { lines, facts },
+      });
     });
   }
 
@@ -3123,6 +3137,7 @@ export class Onboarding extends CoreObject {
     let opened = false;
     const forgetting = this.ctx.storage.transactionSync(() => {
       const queued = this.#queueSpokenOf(person.id);
+      this.ctx.storage.kv.delete(`${cardsAskedPrefix}${person.id}`);
       this.#db
         .update(participations)
         .set({ withdrawnAt: now })
@@ -10791,6 +10806,7 @@ export class Onboarding extends CoreObject {
   #erase(person: string, at: string): string[] {
     // The deck may hold what they told: put together again without them.
     this.#deck.forget();
+    this.ctx.storage.kv.delete(`${cardsAskedPrefix}${person}`);
     const forgetting = this.#queueSpokenOf(person);
     this.#forgetMapOf(person);
     this.#invalidateTeamChecks(person);

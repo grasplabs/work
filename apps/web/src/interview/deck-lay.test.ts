@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { layOf } from "./deck-lay.ts";
 import type { Lying, Span, Spot } from "./deck-lay.ts";
+import { narrowCardsSpot } from "./stage/stephen.ts";
 
 // Where the cards lie once they choose between them (deck-lay.ts): all of
 // them in sight and none over another, however many there are, on whatever
@@ -47,5 +48,40 @@ describe(layOf, () => {
     );
 
     expect({ outside, over }).toStrictEqual({ outside: [], over: [] });
+  });
+});
+
+describe(narrowCardsSpot, () => {
+  it("hides the decorative head on tight phone viewports and fits between the question and stack when room exists", () => {
+    const header = 58;
+    const tall: Span = { width: 390, height: 780 };
+    const stackTop =
+      header +
+      Math.min(
+        ...layOf(
+          kept(5),
+          { width: tall.width, height: tall.height - header },
+          {
+            all: true,
+            mine: null,
+          }
+        ).map(
+          (spot) =>
+            sides(spot, { width: tall.width, height: tall.height - header }).top
+        )
+      );
+    const onTall = narrowCardsSpot(tall.width, tall.height);
+
+    expect({
+      smallPhone: narrowCardsSpot(320, 568),
+      landscapePhone: narrowCardsSpot(667, 375),
+      fitsBelowQuestion: onTall !== null && onTall.top >= 176,
+      fitsAboveStack: onTall !== null && onTall.top + onTall.size <= stackTop,
+    }).toStrictEqual({
+      smallPhone: null,
+      landscapePhone: null,
+      fitsBelowQuestion: true,
+      fitsAboveStack: true,
+    });
   });
 });

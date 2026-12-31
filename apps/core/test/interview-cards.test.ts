@@ -3,9 +3,13 @@ import type {
   InterviewLine,
   InterviewProgress,
 } from "@grasp-os/shared/interview-links";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
+  accountOf,
   answeringWith,
   interviewOf,
   openedFor,
@@ -74,15 +78,15 @@ const picked = answer({
 });
 
 /** Someone's interview, with all that was said in it kept. */
-const talked = async (): Promise<Device> => {
-  const { link } = await openedFor();
+const talked = async (): Promise<{ link: Device; person: string }> => {
+  const { link, person } = await openedFor();
   await interviewOf(link).save({ version: 0, progress });
-  return link;
+  return { link, person };
 };
 
 describe("the cards at the end of an interview", () => {
   it("hold only sentences they said, whatever the model answers", async () => {
-    const link = await talked();
+    const { link } = await talked();
     const { requests, result } = await answeringWith(
       () => picked,
       async () => await interviewOf(link).cards()
@@ -104,7 +108,7 @@ describe("the cards at the end of an interview", () => {
   });
 
   it("are none when the model answers anything else, so the page makes its own", async () => {
-    const link = await talked();
+    const { link } = await talked();
     const { result } = await answeringWith(
       () => ({
         text: "Sure! Here are your cards.",
@@ -118,7 +122,7 @@ describe("the cards at the end of an interview", () => {
   });
 
   it("read nothing of someone who withdrew", async () => {
-    const link = await talked();
+    const { link } = await talked();
     await interviewOf(link).withdraw();
     const { requests, result } = await answeringWith(
       () => picked,
@@ -131,8 +135,10 @@ describe("the cards at the end of an interview", () => {
     });
   });
 
-  it("are put together twelve times a day at most", async () => {
-    const link = await talked();
+  it("are put together twelve times a day at most, across a restart, and reset the next day", async () => {
+    const { link, person } = await talked();
+    const account = await accountOf(link);
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     const { requests, result } = await answeringWith(
       () => picked,
       async () => {
@@ -140,12 +146,29 @@ describe("the cards at the end of an interview", () => {
           // oxlint-disable-next-line no-await-in-loop -- one after the other, as a page asks
           await interviewOf(link).cards();
         }
-        return await refusalOf(interviewOf(link).cards());
+        await evictDurableObject(onboardingStore(env));
+        const afterRestart = await refusalOf(interviewOf(link).cards());
+        const nextDay = await onboardingStore(env).cardsFor(account, tomorrow);
+        await interviewOf(link).delete();
+        const remainingKeys = await runInDurableObject(
+          onboardingStore(env),
+          (_instance, state) => [
+            ...state.storage.kv.list({ prefix: `cards_asked:${person}` }),
+          ]
+        );
+        return { afterRestart, nextDayOk: nextDay.ok, remainingKeys };
       }
     );
 
-    expect({ refused: result, asked: requests.length }).toMatchObject({
-      refused: { code: "interview.rate_limited" },
+    expect({
+      afterRestart: result.afterRestart,
+      nextDayOk: result.nextDayOk,
+      remainingKeys: result.remainingKeys,
+      asked: requests.length,
+    }).toMatchObject({
+      afterRestart: { code: "interview.rate_limited" },
+      nextDayOk: true,
+      remainingKeys: [],
       asked: 12,
     });
   });

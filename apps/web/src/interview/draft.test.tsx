@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { Composer } from "./composer.tsx";
 import { holdInterview, releaseInterview } from "./kept.ts";
+import { muteMic } from "./mic.ts";
 
 // What someone types in an interview and didn't send yet, as the box goes
 // and comes back: on a pause, and while Stephen's summary has its place.
@@ -79,6 +80,7 @@ const write = async (
 describe("a half-typed answer", () => {
   afterEach(() => {
     gone();
+    muteMic(false);
     releaseInterview();
     sent = [];
   });
@@ -111,6 +113,42 @@ describe("a half-typed answer", () => {
       sent: ["I check every inv"],
       afterSending: "",
       another: "",
+    });
+  });
+
+  it("shows the muted state first in a voice-only interview instead of saying it is listening", async () => {
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+    const host = document.createElement("div");
+    document.body.append(host);
+    muteMic(true);
+    await act(async () => {
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <Composer
+            doing="listening"
+            micTrouble={null}
+            onPause={undefined}
+            onSend={() => {}}
+            onTalk={() => {}}
+            onTyping={() => {}}
+            talking
+            voiceOnly
+          />
+        </I18nProvider>
+      );
+      await Promise.resolve();
+    });
+    const mutedText = host.textContent;
+    await act(async () => {
+      muteMic(false);
+      await Promise.resolve();
+    });
+    const unmutedText = host.textContent;
+
+    expect({ mutedText, unmutedText }).toStrictEqual({
+      mutedText: "Your microphone is off",
+      unmutedText: "I’m listening",
     });
   });
 });

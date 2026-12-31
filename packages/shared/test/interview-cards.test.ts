@@ -55,6 +55,12 @@ describe(cardsPicked, () => {
     const cards = cardsPicked(
       {
         cards: [
+          { title: " ", sentences: [1], facts: ["f1"] },
+          {
+            title: "a".repeat(cardLimits.title + 1),
+            sentences: [3],
+            facts: ["f2"],
+          },
           { title: "Mailing twice", sentences: [2, 99, 0], facts: ["f2"] },
           {
             title: "Waiting for the buyer.",

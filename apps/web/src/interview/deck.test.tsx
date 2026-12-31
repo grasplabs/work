@@ -4,11 +4,14 @@ import type {
   InterviewFact,
   InterviewProgress,
 } from "@grasp-os/shared/interview-links";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -17,11 +20,15 @@ import {
 } from "vite-plus/test";
 
 import { leaveInterview } from "./api.ts";
+import { Cards } from "./cards.tsx";
+import { Card } from "./deck-card.tsx";
 import {
+  cardsKept,
   keepCard,
   keepPick,
   leaveCardOut,
   makeDeck,
+  notesBeside,
   pickCard,
   putRight,
   titleCard,
@@ -30,11 +37,14 @@ import {
 import type { Deck } from "./deck.ts";
 import {
   holdInterview,
+  keepNow,
   progressNow,
   releaseInterview,
   update,
 } from "./kept.ts";
-import { reachFakeInterview } from "./test-interview.ts";
+import { OurTalk } from "./our-talk.tsx";
+import { reopened, withLineText, withoutLine } from "./progress.ts";
+import { coreFailing, reachFakeInterview } from "./test-interview.ts";
 
 // The cards at the end of the talk (deck.ts), and what doing something with
 // one does to what they agree to after it: what they leave out or put right
@@ -126,6 +136,10 @@ const wishes = () =>
 const annoys = (title: string) => `This annoys me most: ${title}`;
 
 describe("the cards at the end of the talk", () => {
+  beforeAll(() => {
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+  });
+
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -134,8 +148,11 @@ describe("the cards at the end of the talk", () => {
     act(() => {
       root?.unmount();
     });
+    root = undefined;
     releaseInterview();
     leaveInterview();
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -292,6 +309,436 @@ describe("the cards at the end of the talk", () => {
         },
       ],
       none: [],
+    });
+  });
+
+  it("clear kept cards when switching interviews and ignore late cards from the previous interview", async () => {
+    await dealt(
+      async () => await Promise.resolve([waiting, listing]),
+      talked([buyer, mail, list], "The buyer answers late. I keep a list.")
+    );
+    act(keepCard);
+    act(keepCard);
+    act(() => {
+      pickCard(0);
+      releaseInterview();
+      holdInterview({
+        kind: "own",
+        version: 1,
+        progress: {
+          ...talked([buyer], "The buyer answers late."),
+          startedAt: 123,
+        },
+      });
+    });
+    const afterSwitch = cardsKept();
+
+    // A slow card request from interview A resolves after switching to interview B.
+    const slow = Promise.withResolvers<InterviewCard[]>();
+    reachFakeInterview({ cards: async () => await slow.promise });
+    await act(async () => {
+      void makeDeck();
+      await Promise.resolve();
+    });
+    act(() => {
+      releaseInterview();
+      holdInterview({
+        kind: "own",
+        version: 1,
+        progress: { ...talked([list], "I keep a list."), startedAt: 456 },
+      });
+    });
+    await act(async () => {
+      slow.resolve([waiting]);
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+
+    expect({
+      afterSwitch,
+      deckAfterLate: deck,
+      keptAfterLate: cardsKept(),
+    }).toStrictEqual({
+      afterSwitch: [],
+      deckAfterLate: null,
+      keptAfterLate: [],
+    });
+  });
+
+  it("keep cards across pause/resume and unrelated edits, but invalidate outdated cards on edits or removals", async () => {
+    let asks = 0;
+    const progress: InterviewProgress = {
+      ...talked([buyer, mail, list], "The buyer answers late."),
+      lines: [
+        { from: "person", text: "The buyer answers late." },
+        { from: "person", text: "I keep a list. I work on Mondays." },
+      ],
+    };
+    await dealt(async () => {
+      asks += 1;
+      return await Promise.resolve([waiting, listing]);
+    }, progress);
+    act(keepCard);
+    act(keepCard);
+    act(() => {
+      pickCard(0);
+    });
+
+    // Ordinary pause and resume without talk changes keeps the deck and choice.
+    await act(async () => {
+      update((now) => ({ ...now, person: "incomplete", seenAt: 100 }));
+      update((now) => ({ ...now, person: "progress", seenAt: 200 }));
+      void makeDeck();
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    const afterPauseResume = {
+      asks,
+      mine: deck?.mine,
+      kept: cardsKept().length,
+    };
+
+    // An unrelated edit preserves both cards and the retained top choice.
+    act(() => {
+      update((now) =>
+        withLineText(now, 1, "I keep a list. I work on Tuesdays.")
+      );
+    });
+    const afterUnrelated = cardsKept().map(({ card, most }) => [
+      card.title,
+      most,
+    ]);
+
+    // Editing a quoted sentence (same line count) invalidates that card and its PDF title/choice.
+    act(() => {
+      update((now) => withLineText(now, 0, "The supplier answers on time."));
+    });
+    const afterRelatedEdit = cardsKept().map(({ card, most }) => [
+      card.title,
+      most,
+    ]);
+
+    // Downloading the PDF from OurTalk does not copy the outdated title or top choice.
+    let downloaded: Blob | undefined;
+    vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+      if (blob instanceof Blob) {
+        downloaded = blob;
+      }
+      return "blob:test";
+    });
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const host = document.createElement("div");
+    document.body.append(host);
+    const pdfRoot = createRoot(host);
+    await act(async () => {
+      pdfRoot.render(
+        <I18nProvider i18n={i18n}>
+          <OurTalk name="Oli" takes="changes" />
+        </I18nProvider>
+      );
+      await Promise.resolve();
+    });
+    await act(async () => {
+      [...host.querySelectorAll("button")]
+        .find((button) => button.textContent?.includes("Read or download"))
+        ?.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === "Download")
+        ?.click();
+      await Promise.resolve();
+    });
+    act(() => {
+      pdfRoot.unmount();
+    });
+    const pdfText = await downloaded?.text();
+
+    // Asking for cards again rebuilds even though the person line count stayed 2.
+    await act(async () => {
+      void makeDeck();
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    const asksAfterEdit = asks;
+
+    // Removing a line (same person line count) also triggers a rebuild.
+    await act(async () => {
+      update((now) => withoutLine(now, 1));
+      void makeDeck();
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+
+    expect({
+      afterPauseResume,
+      afterUnrelated,
+      afterRelatedEdit,
+      pdfHasOutdatedTitle: pdfText?.includes(waiting.title),
+      pdfHasOutdatedMost: pdfText?.includes("This annoys you most."),
+      pdfHasStillValid: pdfText?.includes(listing.title),
+      asksAfterEdit,
+      asksAfterRemoval: asks,
+    }).toStrictEqual({
+      afterPauseResume: { asks: 1, mine: 0, kept: 2 },
+      afterUnrelated: [
+        [waiting.title, true],
+        [listing.title, false],
+      ],
+      afterRelatedEdit: [[listing.title, false]],
+      pdfHasOutdatedTitle: false,
+      pdfHasOutdatedMost: false,
+      pdfHasStillValid: true,
+      asksAfterEdit: 2,
+      asksAfterRemoval: 3,
+    });
+  });
+
+  it("ask again when a later summary attaches a new fact to an accepted card", async () => {
+    const extra = fact("f4", "You check the list every morning.");
+    let cards = [listing];
+    await dealt(
+      async () => await Promise.resolve(cards),
+      talked([list], "I keep a list.")
+    );
+    act(keepCard);
+    cards = [{ ...listing, facts: ["f3", "f4"] }];
+    await act(async () => {
+      update((now) => ({
+        ...now,
+        lines: [
+          ...now.lines,
+          { from: "person", text: "I check it every morning." },
+        ],
+        facts: [...now.facts, extra],
+      }));
+      void makeDeck();
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+
+    expect({
+      places: places(),
+      beside: notesBeside(progressNow().facts, deck?.cards ?? []).map(
+        ({ id }) => id
+      ),
+    }).toStrictEqual({
+      places: [[listing.title, "now"]],
+      beside: ["f3", "f4"],
+    });
+  });
+
+  it("wait for a reopened interview's save before asking for cards, and fall back to local facts if saving fails", async () => {
+    const completed: InterviewProgress = {
+      ...talked([list], "I keep a list."),
+      person: "completed",
+    };
+    const saveGate = Promise.withResolvers<{ saved: true; version: number }>();
+    let askedCards = 0;
+    reachFakeInterview({
+      save: async () => await saveGate.promise,
+      cards: async () => {
+        askedCards += 1;
+        return await Promise.resolve([waiting]);
+      },
+    });
+    holdInterview({ kind: "own", version: 1, progress: completed });
+    root = createRoot(document.createElement("div"));
+    act(() => {
+      root?.render(<Shown onDeck={holds} />);
+      update(reopened);
+      update((now) => ({
+        ...now,
+        lines: [
+          ...now.lines,
+          { from: "person", text: "The buyer answers late." },
+        ],
+        facts: [...now.facts, buyer],
+      }));
+      keepNow();
+    });
+    await act(async () => {
+      void makeDeck();
+      await Promise.resolve();
+    });
+    const askedBeforeSave = askedCards;
+    await act(async () => {
+      saveGate.resolve({ saved: true, version: 2 });
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    const askedAfterSave = askedCards;
+
+    // When a save fails, cards() is not called on stale server state; local facts are used instead.
+    let askedWhenFailing = 0;
+    reachFakeInterview({
+      save: async () => {
+        await Promise.resolve();
+        throw coreFailing();
+      },
+      cards: async () => {
+        askedWhenFailing += 1;
+        return await Promise.resolve([waiting]);
+      },
+    });
+    const extra = fact("f4", "You check the export by hand.", {
+      tag: "workaround",
+    });
+    await act(async () => {
+      update((now) => ({
+        ...now,
+        lines: [...now.lines, { from: "person", text: "I check the export." }],
+        facts: [...now.facts, extra],
+      }));
+      void makeDeck();
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+
+    expect({
+      askedBeforeSave,
+      askedAfterSave,
+      askedWhenFailing,
+      fallbackTitles: deck?.cards.map(({ title }) => title),
+    }).toStrictEqual({
+      askedBeforeSave: 0,
+      askedAfterSave: 1,
+      askedWhenFailing: 0,
+      fallbackTitles: [
+        "The buyer answers late",
+        "You keep a list in Excel",
+        "You check the export by hand",
+      ],
+    });
+  });
+
+  it("discard a pending title edit and remove all original facts when Leave out is pressed", async () => {
+    await dealt(
+      async () => await Promise.resolve([waiting, listing]),
+      talked([buyer, mail, list], "The buyer answers late. I keep a list.")
+    );
+    const current = deck?.cards[0];
+    if (current === undefined) {
+      throw new Error("no card");
+    }
+    const host = document.createElement("div");
+    document.body.append(host);
+    const cardRoot = createRoot(host);
+    await act(async () => {
+      cardRoot.render(
+        <I18nProvider i18n={i18n}>
+          <Card
+            all={false}
+            card={current}
+            middle={200}
+            mine={null}
+            onLook={() => {}}
+            onOpen={() => {}}
+            onPick={() => {}}
+            opened={false}
+            spot={{
+              x: 0,
+              y: 200,
+              width: 300,
+              height: 400,
+              scale: 1,
+              turn: 0,
+              front: 1,
+            }}
+          />
+        </I18nProvider>
+      );
+      await Promise.resolve();
+    });
+    await act(async () => {
+      host
+        .querySelector<HTMLButtonElement>('[aria-label="Change the name"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    const field = host.querySelector("textarea");
+    const leaveOut = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Leave out"]'
+    );
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )?.set?.call(field, "Waiting for the planner");
+      field?.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      leaveOut?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      field?.dispatchEvent(
+        new FocusEvent("blur", { bubbles: true, relatedTarget: leaveOut })
+      );
+      leaveOut?.click();
+      await Promise.resolve();
+    });
+    act(() => {
+      cardRoot.unmount();
+    });
+
+    expect({
+      f1Text: progressNow().facts.find(({ id }) => id === "f1")?.text,
+      out: outNow(),
+    }).toStrictEqual({
+      f1Text: buyer.text,
+      out: ["f1", "f2"],
+    });
+  });
+
+  it("remove all original facts on Leave out even after a committed rename detached one", async () => {
+    await dealt(
+      async () => await Promise.resolve([waiting, listing]),
+      talked([buyer, mail, list], "The buyer answers late. I keep a list.")
+    );
+    act(() => {
+      titleCard("Waiting for the planner");
+      leaveCardOut();
+    });
+
+    expect(outNow()).toStrictEqual(["f1", "f2"]);
+  });
+
+  it("keep Something's missing available after picking a card or choosing None until Finish", async () => {
+    await dealt(
+      async () => await Promise.resolve([waiting, listing]),
+      talked([buyer, mail, list], "The buyer answers late. I keep a list.")
+    );
+    act(keepCard);
+    act(keepCard);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const cardsRoot = createRoot(host);
+    await act(async () => {
+      cardsRoot.render(
+        <I18nProvider i18n={i18n}>
+          <Cards onChange={() => {}} />
+        </I18nProvider>
+      );
+      await Promise.resolve();
+    });
+    const hasButton = (label: string) =>
+      [...host.querySelectorAll("button")].some(
+        (button) => button.textContent === label
+      );
+    act(() => {
+      pickCard(0);
+    });
+    const afterPick = {
+      finish: hasButton("Finish"),
+      missing: hasButton("Something’s missing"),
+    };
+    act(() => {
+      pickCard("none");
+    });
+    const afterNone = {
+      finish: hasButton("Finish"),
+      missing: hasButton("Something’s missing"),
+    };
+    act(() => {
+      cardsRoot.unmount();
+    });
+
+    expect({ afterPick, afterNone }).toStrictEqual({
+      afterPick: { finish: true, missing: true },
+      afterNone: { finish: true, missing: true },
     });
   });
 });

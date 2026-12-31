@@ -252,6 +252,12 @@ const says = async (line: string): Promise<void> => {
 const cards = (): boolean =>
   document.querySelector('[aria-labelledby="cards"]') !== null;
 
+/** How many Pause buttons stand on the page right now. */
+const pauseButtons = (): number =>
+  [...document.querySelectorAll("button")].filter(
+    (button) => button.getAttribute("aria-label") === "Pause"
+  ).length;
+
 /** They type `text`. */
 const types = async (text: string): Promise<void> => {
   await act(async () => {
@@ -550,19 +556,32 @@ describe("the interview page in its live conversation", () => {
     );
     await after(3000);
     const summedUp = cards();
+    const pausesAtCards = pauseButtons();
     await press("Something’s missing");
     const telling = cards();
+    const pausesWhileTelling = pauseButtons();
     await types("It is in the evening.");
     await says("I changed that. Is it right now?");
     await after(500);
     const answered = cards();
     await after(8000);
 
-    expect({ summedUp, telling, answered, read: cards() }).toStrictEqual({
+    expect({
+      summedUp,
+      pausesAtCards,
+      telling,
+      pausesWhileTelling,
+      answered,
+      read: cards(),
+      pausesBackAtCards: pauseButtons(),
+    }).toStrictEqual({
       summedUp: true,
+      pausesAtCards: 1,
       telling: false,
+      pausesWhileTelling: 1,
       answered: false,
       read: true,
+      pausesBackAtCards: 1,
     });
   });
 

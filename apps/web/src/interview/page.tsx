@@ -343,6 +343,7 @@ const Withdrawn = ({
   const { t } = useLingui();
   return (
     <Page>
+      {readOnly ? null : <SaveTrouble />}
       <Words
         line={
           readOnly
@@ -380,6 +381,7 @@ const LeftResearch = ({
   const { t } = useLingui();
   return (
     <Page>
+      {readOnly ? null : <SaveTrouble />}
       <Words
         line={
           readOnly
@@ -917,6 +919,7 @@ const Talking = ({
   paused = false,
   onResume,
   onPause,
+  onCards,
 }: {
   /** The quick look round before the first question (guide.tsx). */
   guiding: boolean;
@@ -925,6 +928,8 @@ const Talking = ({
   onResume?: () => void;
   /** The conversation pauses where it is. */
   onPause?: () => void;
+  /** Whether the summary cards are shown now. */
+  onCards?: (shown: boolean) => void;
 }) => (
   <Conversation
     guiding={guiding}
@@ -933,6 +938,7 @@ const Talking = ({
     }}
     {...(onResume === undefined ? {} : { onResume })}
     {...(onPause === undefined ? {} : { onPause })}
+    {...(onCards === undefined ? {} : { onCards })}
     paused={paused}
   />
 );
@@ -1025,6 +1031,7 @@ const HeaderEnd = ({
   inTalk,
   left,
   timed,
+  cardsOpen,
   onPause,
   onJumped,
 }: {
@@ -1035,6 +1042,8 @@ const HeaderEnd = ({
   left: number;
   /** They are in the talk: the minutes are there once he came through the glass, until he sums up. */
   timed: boolean;
+  /** The summary cards are visible, so the composer's own Pause is away. */
+  cardsOpen: boolean;
   /** Pauses the talk; none while there is nothing to pause. */
   onPause: (() => void) | undefined;
   onJumped: () => void;
@@ -1053,9 +1062,9 @@ const HeaderEnd = ({
       ) : null}
       {actions}
       {timed && through && summary === null ? <Countdown left={left} /> : null}
-      {summary === null || summary.agreed || onPause === undefined ? null : (
+      {cardsOpen && summary?.agreed !== true && onPause !== undefined ? (
         <PauseAtCards onPause={onPause} />
-      )}
+      ) : null}
     </>
   );
 };
@@ -1323,6 +1332,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   );
   // Until the language is picked on this visit (a new one remounts the page, so it lives outside it).
   const [picking, setPicking] = useState(() => !languagePicked);
+  const [cardsOpen, setCardsOpen] = useState(false);
   // A research participant's yes, as core keeps it before anything is said: given on an earlier
   // visit, or on this one, also before a new language remounted the page (`readying`).
   const [agreed, setAgreed] = useState(
@@ -1458,7 +1468,9 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
         );
       }
       case "talking": {
-        return <Talking guiding={guiding} onPause={pause} />;
+        return (
+          <Talking guiding={guiding} onCards={setCardsOpen} onPause={pause} />
+        );
       }
       case "before": {
         return (
@@ -1500,6 +1512,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
           inTalk={inTalk}
           left={left}
           timed={stage.at === "talking" || stage.at === "paused"}
+          cardsOpen={cardsOpen}
           onPause={stage.at === "talking" && !guiding ? pause : undefined}
           onJumped={() => {
             setStopped(false);

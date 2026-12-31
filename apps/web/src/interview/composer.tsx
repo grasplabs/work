@@ -246,19 +246,24 @@ const Voice = ({
   );
 };
 
-/** What the empty pill says: whose turn it is. */
-const useSays = (talking: boolean, doing: LoopState["doing"]): string => {
+/** What the empty pill says: whose turn it is, with a muted microphone shown first. */
+const useSays = (
+  talking: boolean,
+  doing: LoopState["doing"],
+  voiceOnly: boolean
+): string => {
   const { t } = useLingui();
   const muted = useMicMuted();
-  if (!talking) {
+  if (!(talking || voiceOnly)) {
     return t`Type your answer`;
   }
   if (muted) {
     return t`Your microphone is off`;
   }
-  return doing === "speaking"
-    ? t`Stephen is talking`
-    : t`I’m listening, or type here`;
+  if (doing === "speaking") {
+    return t`Stephen is talking`;
+  }
+  return voiceOnly ? t`I’m listening` : t`I’m listening, or type here`;
 };
 
 /** Why they can't talk, in the bar at the top as every error here is. */
@@ -320,7 +325,7 @@ export const Composer = ({
   const { t } = useLingui();
   // What they were typing when the pill last went: it is drawn anew after a pause.
   const [text, setText] = useState(draftText);
-  const says = useSays(talking, doing);
+  const says = useSays(talking, doing, voiceOnly);
   const shown = usePointedAt("answer");
   const field = useRef<HTMLTextAreaElement>(null);
   const typed = text.trim() !== "";
@@ -355,9 +360,7 @@ export const Composer = ({
         theirTurn={doing === "listening"}
       />
       {voiceOnly ? (
-        <span {...stylex.props(styles.words, styles.says)}>
-          {doing === "speaking" ? says : t`I’m listening`}
-        </span>
+        <span {...stylex.props(styles.words, styles.says)}>{says}</span>
       ) : (
         <textarea
           aria-label={t({

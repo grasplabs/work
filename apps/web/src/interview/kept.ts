@@ -107,6 +107,8 @@ let kept: Kept | null = null;
 let saveState: SaveState = { state: "saved" };
 let showingSaving: number | undefined;
 const listeners = new Set<() => void>();
+/** Told when the page starts holding another interview or lets it go (`onHeldChange`). */
+const heldListeners = new Set<() => void>();
 /** Told when the copy kept elsewhere took the place of this one. */
 const takers = new Set<() => void>();
 /** Told, with core's words, when nothing more is kept from here (`onRefusedForGood`). */
@@ -116,6 +118,12 @@ const leaving = new Set<() => void>();
 
 const notify = (): void => {
   for (const listener of listeners) {
+    listener();
+  }
+};
+
+const notifyHeld = (): void => {
+  for (const listener of heldListeners) {
     listener();
   }
 };
@@ -157,6 +165,9 @@ export const progressNow = (): InterviewProgress =>
 
 /** Whether the page holds an interview. */
 export const isHeld = (): boolean => kept !== null;
+
+/** Identifies the interview currently held on this page, or null when none is held. */
+export const heldId = (): string | null => kept?.page.id ?? null;
 
 /** The page as the next save names it (`page`): its next count. */
 const nextSave = (mine: Kept): { id: string; save: number } => {
@@ -361,20 +372,51 @@ export const keepNow = (showSaving = false): void => {
   }
 };
 
-/** Until the save or approval of `mine` on its way is answered, while core isn't known to keep it completed. */
-const answeredUnlessCompleted = async (mine: Kept): Promise<void> => {
-  if (!mine.completed && mine.saving === mine.stay) {
+/** Until the save or approval of `mine` on its way is answered. */
+const answered = async (mine: Kept): Promise<void> => {
+  if (mine.saving === mine.stay) {
     await mine.sending;
   }
 };
 
-/** Until core was sent all there is on this page: what a save on its way had not got goes right after it. */
-export const keptSoFar = async (): Promise<void> => {
+/** Until the save or approval of `mine` on its way is answered, while core isn't known to keep it completed. */
+const answeredUnlessCompleted = async (mine: Kept): Promise<void> => {
+  if (!mine.completed) {
+    await answered(mine);
+  }
+};
+
+/**
+ * Until core holds all there is on this page: any save on its way is
+ * answered first, and whatever changed meanwhile or still waits goes right
+ * after it. Returns whether core now holds the latest copy; false when a
+ * save could not go through, so the caller can work from what is held here.
+ */
+export const keptSoFar = async (): Promise<boolean> => {
   const mine = kept;
-  if (mine !== null) {
-    await answeredUnlessCompleted(mine);
-    keepNow();
-    await answeredUnlessCompleted(mine);
+  if (mine === null) {
+    return false;
+  }
+  const { stay } = mine;
+  for (;;) {
+    const failedBefore = mine.failed;
+    const awaitedInFlight = mine.saving === stay;
+    // oxlint-disable-next-line no-await-in-loop -- wait for each save in turn until settled
+    await answered(mine);
+    if (kept !== mine || mine.stay !== stay) {
+      return false;
+    }
+    // The save it waited for couldn't reach core: it waits to be tried again.
+    if (awaitedInFlight && mine.failed > failedBefore) {
+      return false;
+    }
+    if (!(mine.dirty || mine.again)) {
+      return !(mine.gone || mine.toRead || mine.away);
+    }
+    if (!mayGoOn(mine, stay)) {
+      return false;
+    }
+    void save(mine);
   }
 };
 
@@ -565,6 +607,7 @@ export const holdInterview = ({
   window.addEventListener("pageshow", comeBack);
   document.removeEventListener("visibilitychange", onHidden);
   document.addEventListener("visibilitychange", onHidden);
+  notifyHeld();
   notify();
 };
 
@@ -591,6 +634,7 @@ export const releaseInterview = (): void => {
   window.removeEventListener("pagehide", leave);
   window.removeEventListener("pageshow", comeBack);
   document.removeEventListener("visibilitychange", onHidden);
+  notifyHeld();
   notify();
 };
 
@@ -644,6 +688,14 @@ export const forgetInterview = (): void => {
     window.clearTimeout(kept.waiting);
   }
   window.clearTimeout(showingSaving);
+};
+
+/** Tells `listener` whenever the page switches to another interview or lets it go. */
+export const onHeldChange = (listener: () => void): (() => void) => {
+  heldListeners.add(listener);
+  return () => {
+    heldListeners.delete(listener);
+  };
 };
 
 /** Tells `taker` whenever the copy kept elsewhere takes this one's place. */

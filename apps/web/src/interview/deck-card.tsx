@@ -5,7 +5,7 @@ import { font, media } from "@grasp-os/ui/lib/tokens.stylex";
 import { Plural, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, RefObject } from "react";
 
 import type { Spot } from "./deck-lay.ts";
 import { leaveCardOut, titleCard } from "./deck.ts";
@@ -270,15 +270,24 @@ const Title = ({
   title,
   open,
   lying,
+  draft,
+  onDraft,
+  onCommit,
+  fieldRef,
+  leaveRef,
 }: {
   id: string;
   title: string;
   /** It is the card before them: the pencil is there. */
   open: boolean;
   lying: boolean;
+  draft: string | null;
+  onDraft: (next: string | null) => void;
+  onCommit: () => void;
+  fieldRef: RefObject<HTMLTextAreaElement | null>;
+  leaveRef: RefObject<HTMLButtonElement | null>;
 }) => {
   const { t } = useLingui();
-  const [draft, setDraft] = useState<string | null>(null);
   const pencil = useRef<HTMLButtonElement>(null);
   // Done by a key: the pencil has the keyboard again once it is back.
   const byKey = useRef(false);
@@ -288,12 +297,6 @@ const Title = ({
       pencil.current?.focus();
     }
   }, [draft]);
-  const leaves = () => {
-    if (draft !== null) {
-      titleCard(draft);
-      setDraft(null);
-    }
-  };
   const keys = (event: KeyboardEvent): void => {
     if (event.nativeEvent.isComposing) {
       return;
@@ -301,11 +304,11 @@ const Title = ({
     if (event.key === "Enter") {
       event.preventDefault();
       byKey.current = true;
-      leaves();
+      onCommit();
     } else if (event.key === "Escape") {
       event.stopPropagation();
       byKey.current = true;
-      setDraft(null);
+      onDraft(null);
     }
   };
   return (
@@ -325,12 +328,18 @@ const Title = ({
           <textarea
             aria-label={t`Name of this card`}
             maxLength={cardLimits.title}
-            onBlur={leaves}
+            onBlur={(event) => {
+              // Moving focus to "Leave out" lets that click discard the edit instead of committing it first.
+              if (event.relatedTarget !== leaveRef.current) {
+                onCommit();
+              }
+            }}
             onChange={(event) => {
-              setDraft(event.target.value);
+              onDraft(event.target.value);
             }}
             onKeyDown={keys}
             ref={(field) => {
+              fieldRef.current = field;
               if (field !== null && document.activeElement !== field) {
                 field.focus();
                 field.setSelectionRange(field.value.length, field.value.length);
@@ -346,7 +355,7 @@ const Title = ({
         <button
           aria-label={t`Change the name`}
           onClick={() => {
-            setDraft(title);
+            onDraft(title);
           }}
           ref={pencil}
           title={t`Change the name`}
@@ -416,10 +425,16 @@ const Corners = ({
   times,
   opened,
   onOpen,
+  onLeaveOut,
+  onBlurLeave,
+  leaveRef,
 }: {
   times: number;
   opened: boolean;
   onOpen: (open: boolean) => void;
+  onLeaveOut: () => void;
+  onBlurLeave: (related: EventTarget | null) => void;
+  leaveRef: RefObject<HTMLButtonElement | null>;
 }) => {
   const { t } = useLingui();
   // A press meant to fold it back never leaves it out.
@@ -440,14 +455,26 @@ const Corners = ({
       ) : null}
       <button
         aria-label={says}
+        onBlur={(event) => {
+          if (!opened) {
+            onBlurLeave(event.relatedTarget);
+          }
+        }}
         onClick={(event) => {
           if (opened) {
             foldedAt.current = event.timeStamp;
             onOpen(false);
           } else if (event.timeStamp - foldedAt.current > 450) {
-            leaveCardOut();
+            onLeaveOut();
           }
         }}
+        onMouseDown={(event) => {
+          // Keep the title field from blurring and committing before Leave out discards it.
+          if (!opened) {
+            event.preventDefault();
+          }
+        }}
+        ref={opened ? undefined : leaveRef}
         title={says}
         type="button"
         {...stylex.props(styles.tool, styles.corner, focusRing)}
@@ -489,7 +516,17 @@ export const Card = ({
   const { 2: full, 3: deep } = lights[feels];
   const now = place === "now";
   const lying = all && place === "kept";
+  const [draft, setDraft] = useState<string | null>(null);
+  const editing = now ? draft : null;
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const leaveRef = useRef<HTMLButtonElement>(null);
   const article = useRef<HTMLElement>(null);
+  const commitDraft = (): void => {
+    if (editing !== null) {
+      titleCard(editing);
+      setDraft(null);
+    }
+  };
   // What they pressed went with the card before it: the keyboard goes on at this one.
   useEffect(() => {
     const at = document.activeElement;
@@ -525,9 +562,33 @@ export const Card = ({
         lying={lying}
         opened={opened}
       />
-      <Title id={id} lying={lying} open={now} title={title} />
+      <Title
+        draft={editing}
+        fieldRef={fieldRef}
+        id={id}
+        leaveRef={leaveRef}
+        lying={lying}
+        onCommit={commitDraft}
+        onDraft={setDraft}
+        open={now}
+        title={title}
+      />
       {now ? (
-        <Corners onOpen={onOpen} opened={opened} times={said.length} />
+        <Corners
+          leaveRef={leaveRef}
+          onBlurLeave={(related) => {
+            if (related !== fieldRef.current) {
+              commitDraft();
+            }
+          }}
+          onLeaveOut={() => {
+            setDraft(null);
+            leaveCardOut();
+          }}
+          onOpen={onOpen}
+          opened={opened}
+          times={said.length}
+        />
       ) : null}
       {lying ? (
         <button

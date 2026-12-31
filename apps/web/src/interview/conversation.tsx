@@ -241,6 +241,7 @@ export const Conversation = ({
   paused = false,
   onResume,
   onPause,
+  onCards,
 }: {
   /** He shows round before the first question (guide.tsx). */
   guiding?: boolean;
@@ -250,11 +251,22 @@ export const Conversation = ({
   onResume?: () => void;
   /** They press Stephen, or the pause: it pauses. */
   onPause?: () => void;
+  /** Whether the summary cards are on screen now (so the header offers Pause only then). */
+  onCards?: (shown: boolean) => void;
 }) => {
   const { t } = useLingui();
   const through = useThrough();
   const doing = useHisPart({ guiding, resting: paused });
   const { carded, answered, change } = useSummaryAnswer(!guiding && !paused);
+  useEffect(() => {
+    onCards?.(carded);
+  }, [carded, onCards]);
+  useEffect(
+    () => () => {
+      onCards?.(false);
+    },
+    [onCards]
+  );
   const press = paused ? onResume : onPause;
   const work = doing === "sleeping" ? null : works[doing];
   return (

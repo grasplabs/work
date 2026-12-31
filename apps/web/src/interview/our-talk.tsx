@@ -1,8 +1,4 @@
-import {
-  cardsFromFacts,
-  isAnnoyance,
-  sentencesSaid,
-} from "@grasp-os/shared/interview-cards";
+import { cardsFromFacts, isAnnoyance } from "@grasp-os/shared/interview-cards";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import { interviewerName } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
@@ -43,15 +39,11 @@ const pointsOf = (
   progress: InterviewProgress,
   worst: string
 ): Paper["points"] => {
-  const kept = cardsKept();
+  const kept = cardsKept(progress);
   if (kept.length > 0) {
-    // Only what still stands in the talk: a line can be removed or put right after it.
-    const stands = new Set(
-      sentencesSaid(progress.lines).map(({ text }) => text)
-    );
     return kept.map(({ card: { title, said }, most }) => ({
       text: title,
-      said: said.filter((sentence) => stands.has(sentence)),
+      said,
       note: most ? worst : null,
     }));
   }

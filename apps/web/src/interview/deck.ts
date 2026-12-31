@@ -18,7 +18,15 @@ import { useSyncExternalStore } from "react";
 
 import { withTimeout } from "../core/core.ts";
 import { interviewCards, isRefused } from "./api.ts";
-import { keepNow, keptSoFar, progressNow, update } from "./kept.ts";
+import {
+  heldId,
+  keepNow,
+  keptSoFar,
+  onHeldChange,
+  onTaken,
+  progressNow,
+  update,
+} from "./kept.ts";
 
 // The cards at the end of the talk (cards.tsx): what they said, a card for
 // each thing that takes time or annoys (`@grasp-os/shared/interview-cards`),
@@ -32,6 +40,8 @@ type CardPlace = "waits" | "now" | "kept" | "out";
 
 export interface DeckCard extends InterviewCard {
   place: CardPlace;
+  /** Every fact this card stood for, including any detached when its title was edited. */
+  had: string[];
   /** Its title is theirs: they put it right. */
   named: boolean;
   /** What stood written down of it as they said it was right; null until they do. */
@@ -61,23 +71,38 @@ const longestWait = 14_000;
 const shortestWait = 2000;
 
 let deck: Deck | null = null;
-/** What they did with the cards of the interview begun at `begun`, for the next time they are made. */
-let last: { begun: number | null; cards: DeckCard[] } = {
-  begun: null,
-  cards: [],
-};
-/** What the deck was made of: another interview, or more said since, asks for another. */
+/** What they did with the cards of the held interview, for the next time they are made. */
+let last: DeckCard[] = [];
+/** What the deck was made of: another interview, or edits/removals since, asks for another. */
 let madeOf = "";
+/** Pending reveal timer from the current `makeDeck` call. */
+let dealTimer: number | undefined;
+/** Bumped on every new request or interview switch so late async replies do nothing. */
+let request = 0;
 const listeners = new Set<() => void>();
-const show = (next: Deck | null): void => {
-  deck = next;
-  if (next !== null) {
-    last = { begun: progressNow().startedAt, cards: next.cards };
-  }
+const tellAll = (): void => {
   for (const tell of listeners) {
     tell();
   }
 };
+const show = (next: Deck | null): void => {
+  deck = next;
+  if (next !== null) {
+    last = next.cards;
+  }
+  tellAll();
+};
+const resetDeck = (): void => {
+  request += 1;
+  window.clearTimeout(dealTimer);
+  dealTimer = undefined;
+  deck = null;
+  last = [];
+  madeOf = "";
+  tellAll();
+};
+onHeldChange(resetDeck);
+onTaken(resetDeck);
 const deckNow = (): Deck | null => deck;
 
 /** The cards; null until they are there. */
@@ -98,12 +123,32 @@ const dealt = (cards: DeckCard[]): DeckCard[] => {
 };
 
 /** What is written down of the facts of a card, as it stands now. */
-const writtenOf = (ids: string[]): string =>
+const writtenOf = (
+  ids: string[],
+  progress: InterviewProgress = progressNow()
+): string =>
   JSON.stringify(
-    factsStanding(progressNow().facts)
+    factsStanding(progress.facts)
       .filter(({ id }) => ids.includes(id))
       .map(({ id, text }) => [id, text])
   );
+
+/** What a deck depends on: the held interview, every standing sentence they said, and standing notes. */
+const deckKey = (interview: string, progress: InterviewProgress): string =>
+  JSON.stringify([
+    interview,
+    progress.startedAt,
+    sentencesSaid(progress.lines),
+    factsStanding(progress.facts).map(({ id, text }) => [id, text]),
+  ]);
+
+/** Keeps `madeOf` in sync after the deck itself edits or removes a fact, so pausing and resuming keeps the deck. */
+const syncDeckKey = (): void => {
+  const interview = heldId();
+  if (deck !== null && interview !== null && madeOf !== "") {
+    madeOf = deckKey(interview, progressNow());
+  }
+};
 
 const both = (one: string[], other: string[]): string[] => [
   ...new Set([...one, ...other]),
@@ -112,22 +157,25 @@ const both = (one: string[], other: string[]): string[] => [
 /** A card before it lies there: one that lay there before keeps its light. */
 type Dealt = Omit<DeckCard, "feels"> & Partial<Pick<DeckCard, "feels">>;
 
-/** `card` made anew, where they said yes to `was` before: it is still right, unless there is more to it now. */
+/** `card` made anew, where they said yes to `was` before: it is still right, unless there is more or changed facts to it now. */
 const again = (
   card: InterviewCard,
   was: DeckCard,
   said: Set<string>
 ): Dealt => {
-  const rewritten = writtenOf(was.facts) !== was.agreedTo;
+  const facts = both(was.facts, card.facts);
+  const rewritten = writtenOf(facts) !== was.agreedTo;
   const more = card.said.some((sentence) => !was.said.includes(sentence));
-  const same = !rewritten && !more;
+  const dropped = was.said.some((sentence) => !said.has(sentence));
+  const same = !rewritten && !more && !dropped;
   return {
     title: same || (was.named && !rewritten) ? was.title : card.title,
     said: both(
       was.said.filter((sentence) => said.has(sentence)),
       card.said
     ).slice(0, cardLimits.said),
-    facts: both(was.facts, card.facts),
+    facts,
+    had: both(was.had, card.facts),
     feels: was.feels,
     named: was.named && !rewritten,
     place: same ? "kept" : "waits",
@@ -161,14 +209,23 @@ const carriedOn = (cards: InterviewCard[], before: DeckCard[]): Dealt[] => {
         one.facts.some((id) => card.facts.includes(id))
     );
     if (was === undefined) {
-      return [{ ...card, named: false, place: "waits", agreedTo: null }];
+      return [
+        {
+          ...card,
+          had: card.facts,
+          named: false,
+          place: "waits",
+          agreedTo: null,
+        },
+      ];
     }
     kept.delete(was);
     return [again(card, was, said)];
   });
   const still = [...kept].filter(
     (card) =>
-      card.said.some((sentence) => said.has(sentence)) &&
+      card.said.length > 0 &&
+      card.said.every((sentence) => said.has(sentence)) &&
       writtenOf(card.facts) === card.agreedTo
   );
   return [...next, ...still].slice(0, cardLimits.cards);
@@ -192,7 +249,9 @@ const deckOf = (made: InterviewCard[], before: DeckCard[]): Deck => {
 
 /** The cards core's model makes from what it keeps: first it keeps all they said. */
 const askCards = async () => {
-  await keptSoFar();
+  if (!(await keptSoFar())) {
+    return [];
+  }
   return await interviewCards();
 };
 
@@ -209,24 +268,32 @@ const cardsMade = async (): Promise<InterviewCard[]> => {
   return cardsFromFacts(progressNow());
 };
 
-/** Has the cards made of what they said so far; the ones there stay when nothing was said since. */
+/** Has the cards made of what they said so far; the ones there stay when nothing changed since. */
 export const makeDeck = async (): Promise<void> => {
-  const { lines, startedAt } = progressNow();
-  const of = JSON.stringify([
-    startedAt,
-    lines.filter(({ from }) => from === "person").length,
-  ]);
+  const interview = heldId();
+  if (interview === null) {
+    return;
+  }
+  const of = deckKey(interview, progressNow());
   if (of === madeOf) {
     return;
   }
   madeOf = of;
+  request += 1;
+  const mine = request;
+  window.clearTimeout(dealTimer);
+  dealTimer = undefined;
   show(null);
   const since = performance.now();
   const cards = await cardsMade();
-  window.setTimeout(
+  if (request !== mine || heldId() !== interview) {
+    return;
+  }
+  dealTimer = window.setTimeout(
     () => {
-      if (madeOf === of) {
-        show(deckOf(cards, last.begun === startedAt ? last.cards : []));
+      dealTimer = undefined;
+      if (request === mine && heldId() === interview) {
+        show(deckOf(cards, last));
       }
     },
     Math.max(0, shortestWait - (performance.now() - since))
@@ -277,13 +344,14 @@ export const keepCard = (): void => {
   settle("kept");
 };
 
-/** They leave the card out, and with it what it stands for. */
+/** They leave the card out, and with it every fact it represented. */
 export const leaveCardOut = (): void => {
   const card = deck?.cards[nowAt(deck.cards)];
   if (card === undefined) {
     return;
   }
-  update((progress) => withFacts(progress, card.facts, takenOut));
+  update((progress) => withFacts(progress, card.had, takenOut));
+  syncDeckKey();
   keepNow();
   settle("out");
 };
@@ -361,12 +429,19 @@ export const titleCard = (title: string): void => {
   }
   const right = putRight(progressNow(), card, next);
   update(() => right.progress);
+  syncDeckKey();
   keepNow();
   show({
     ...deck,
     cards: deck.cards.map((each, place) =>
       place === at
-        ? { ...each, title: next, facts: right.facts, named: true }
+        ? {
+            ...each,
+            title: next,
+            facts: right.facts,
+            had: both(each.had, right.facts),
+            named: true,
+          }
         : each
     ),
   });
@@ -386,6 +461,7 @@ export const notesBeside = (
 /** They leave out something he noted. */
 export const leaveNoteOut = (id: string): void => {
   update((progress) => withFacts(progress, [id], takenOut));
+  syncDeckKey();
   keepNow();
 };
 
@@ -429,8 +505,28 @@ export const keepPick = (says: (title: string) => string): void => {
   });
 };
 
-/** What stands on paper of the cards: those they kept, the one that annoys them most marked. */
-export const cardsKept = (): { card: DeckCard; most: boolean }[] =>
-  (deck?.cards ?? []).flatMap((card, at) =>
-    card.place === "kept" ? [{ card, most: at === deck?.mine }] : []
+/** Whether a kept card still holds against `progress`: its quotes stand and its notes haven't changed. */
+const cardStands = (
+  card: DeckCard,
+  progress: InterviewProgress,
+  stands: ReadonlySet<string>
+): boolean =>
+  (card.said.length > 0
+    ? card.said.every((sentence) => stands.has(sentence))
+    : card.facts.length > 0) &&
+  writtenOf(card.facts, progress) === card.agreedTo;
+
+/** What stands on paper of the cards: those they kept that still match `progress`, the one that annoys them most marked. */
+export const cardsKept = (
+  progress: InterviewProgress = progressNow()
+): { card: DeckCard; most: boolean }[] => {
+  if (deck === null || heldId() === null) {
+    return [];
+  }
+  const stands = new Set(sentencesSaid(progress.lines).map(({ text }) => text));
+  return deck.cards.flatMap((card, at) =>
+    card.place === "kept" && cardStands(card, progress, stands)
+      ? [{ card, most: at === deck?.mine }]
+      : []
   );
+};

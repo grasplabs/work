@@ -1,7 +1,13 @@
 import { stephen as his } from "@grasp-os/souls/design";
 import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { usePlain } from "../../souls/drawing.ts";
 import { PlainHead } from "../../souls/plain-head.tsx";
@@ -10,7 +16,10 @@ import { fits, room } from "../talk.stylex.ts";
 import {
   enterRoom,
   isAcross,
+  isCards,
   isThrough,
+  NARROW,
+  narrowCardsSpot,
   onStephen,
   stephen,
 } from "./stephen.ts";
@@ -52,19 +61,61 @@ const styles = stylex.create({
     },
     insetBlockStart: { default: "20%", [fits.narrow]: "8%" },
   },
+  plainAt: (top: number, size: number) => ({
+    insetBlockStart: top,
+    width: size,
+    height: size,
+  }),
+});
+
+const roomSize = (element: HTMLElement | null) => ({
+  width:
+    element !== null && element.clientWidth > 0
+      ? element.clientWidth
+      : window.innerWidth,
+  height:
+    element !== null && element.clientHeight > 0
+      ? element.clientHeight
+      : window.innerHeight,
 });
 
 export const Stage = () => {
   const plain = usePlain();
   const across = useSyncExternalStore(onStephen, isAcross, isAcross);
+  const cards = useSyncExternalStore(onStephen, isCards, isCards);
+  const host = useRef<HTMLDivElement>(null);
+  const [span, setSpan] = useState(() => roomSize(null));
+  const watch = plain && cards;
+  useLayoutEffect(() => {
+    const fit = () => {
+      setSpan(roomSize(host.current));
+    };
+    const sized = new ResizeObserver(fit);
+    if (watch && host.current !== null) {
+      fit();
+      sized.observe(host.current);
+    }
+    return () => {
+      sized.disconnect();
+    };
+  }, [watch]);
+  const narrowCards = watch && span.width < NARROW;
+  const spot = narrowCards ? narrowCardsSpot(span.width, span.height) : null;
   return (
-    <div aria-hidden="true" {...stylex.props(styles.room)}>
+    <div aria-hidden="true" ref={host} {...stylex.props(styles.room)}>
       <div
         ref={enterRoom}
         {...stylex.props(styles.drawn, plain && styles.gone)}
       />
-      {plain ? (
-        <span {...stylex.props(styles.plain, across && styles.beside)}>
+      {plain && (!narrowCards || spot !== null) ? (
+        <span
+          {...stylex.props(
+            styles.plain,
+            narrowCards && spot !== null
+              ? styles.plainAt(spot.top, spot.size)
+              : across && styles.beside
+          )}
+        >
           <PlainHead colours={his.colours} />
         </span>
       ) : null}

@@ -103,28 +103,69 @@ const glides = (line: HTMLElement | null): (() => void) | undefined => {
   if (line === null) {
     return undefined;
   }
+  const room = line.parentElement;
+  const content = room?.parentElement ?? null;
+  if (room === null || content === null) {
+    return undefined;
+  }
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  if (still.matches) {
+    return undefined;
+  }
   let frame = 0;
-  let last = performance.now();
-  let stood: number | null = null;
+  let last = 0;
+  let stood = room.getBoundingClientRect().top;
   let behind = 0;
-  const step = (now: number) => {
-    const top = line.parentElement?.getBoundingClientRect().top ?? 0;
-    if (stood !== null && !still.matches) {
-      behind += stood - top;
+  const stop = (): void => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+  };
+  const step = (now: number): void => {
+    frame = 0;
+    if (still.matches) {
+      behind = 0;
+      line.style.transform = "";
+      return;
     }
+    const { top } = room.getBoundingClientRect();
+    behind += stood - top;
     stood = top;
     behind *= Math.exp(-(now - last) / 70);
+    last = now;
     if (Math.abs(behind) < 0.3) {
       behind = 0;
+      line.style.transform = "";
+      return;
     }
-    last = now;
-    line.style.transform = behind === 0 ? "" : `translateY(${behind}px)`;
+    line.style.transform = `translateY(${behind}px)`;
     frame = requestAnimationFrame(step);
   };
-  frame = requestAnimationFrame(step);
+  const moved = (): void => {
+    if (still.matches) {
+      stop();
+      behind = 0;
+      line.style.transform = "";
+      return;
+    }
+    const { top } = room.getBoundingClientRect();
+    if (top === stood) {
+      return;
+    }
+    behind += stood - top;
+    stood = top;
+    line.style.transform = `translateY(${behind}px)`;
+    if (frame === 0) {
+      last = performance.now();
+      frame = requestAnimationFrame(step);
+    }
+  };
+  const sized = new ResizeObserver(moved);
+  sized.observe(content);
+  sized.observe(room);
   return () => {
-    cancelAnimationFrame(frame);
+    stop();
+    sized.disconnect();
+    line.style.transform = "";
   };
 };
 
