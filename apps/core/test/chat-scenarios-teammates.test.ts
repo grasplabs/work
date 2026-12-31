@@ -1403,12 +1403,12 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
     expect(earlier.text).toContain("a file can't go along with a change");
   });
 
-  it("changes no reply once a sole owner's chat read private or outside content", async () => {
+  it("changes a sole owner's reply by their own words alone, whatever the chat read before", async () => {
     const ann = await member(idp);
     const finn = await finnOf(ann, {});
     const { conversation: chatObject } =
       await import("../src/platform/durable-objects.ts");
-    const { isError, text, given } = await hasAnswered(
+    const { isError, given } = await hasAnswered(
       ann,
       finn,
       [pasted, "Shorter please"],
@@ -1430,8 +1430,55 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       }
     );
 
+    await allWritten(ann, finn)();
+
+    expect(isError).toBeFalsy();
+    expect(given().map(({ context }) => context.instruction)).toStrictEqual([
+      undefined,
+      "Shorter please",
+    ]);
+  });
+
+  it("changes no reply where a second reader came in while it was asked, not on its second try either", async () => {
+    const ann = await member(idp);
+    const ben = await member(idp);
+    const finn = await finnOf(ann, {});
+    const { Teammate } = await import("../src/teammates/teammate.ts");
+    const { isError, text, given } = await hasAnswered(
+      ann,
+      finn,
+      [pasted, "Shorter please"],
+      {
+        input: { earlier: true },
+        each: true,
+        between: allWritten(ann, finn),
+        // The chat has seen that nobody else reads it, and is about to write.
+        meanwhile: async () => {
+          // oxlint-disable-next-line typescript/unbound-method -- called with its teammate below
+          const { draftForChat } = Teammate.prototype;
+          const spy = vi.spyOn(Teammate.prototype, "draftForChat");
+          spy.mockImplementationOnce(async function meet(
+            this: InstanceType<typeof Teammate>,
+            ...asked
+          ) {
+            const found = await draftForChat.apply(this, asked);
+            // Straight in the database: the owner's session can't be used from in here.
+            await drizzle(env.DB).run(
+              sql`update teammates set backup_id=${ben.userId},generation=generation+1 where id=${finn.about.id}`
+            );
+            return found;
+          });
+          onTestFinished(() => {
+            spy.mockRestore();
+          });
+          await Promise.resolve();
+        },
+      }
+    );
+    await allWritten(ann, finn)();
+
     expect([isError, given().length]).toStrictEqual([true, 1]);
-    expect(text).toContain("can't change a reply from here");
+    expect(text).toContain("Nothing was changed");
   });
 
   it("changes no reply by what a mail says, and answers that mail", async () => {
