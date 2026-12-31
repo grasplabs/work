@@ -1,6 +1,6 @@
 import { stephen } from "@grasp-os/souls/design";
 import { focusRing } from "@grasp-os/ui/lib/styles";
-import { media, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -9,7 +9,6 @@ import type { ReactNode } from "react";
 import { Composer } from "../chat/composer/composer.tsx";
 import { unavailableText } from "../chat/composer/models-unavailable.tsx";
 import { useBoxDraft } from "../chat/composer/use-ask.ts";
-import { reading } from "../chat/reading.stylex.ts";
 import { useNewChat } from "../chat/use-new-chat.ts";
 import { SoulFigure } from "../souls/soul-figure.tsx";
 
@@ -79,7 +78,7 @@ const styles = stylex.create({
       default: "100%",
       [media.maxSm]: `calc(100vw - 2 * ${space["3"]})`,
     },
-    maxWidth: `calc(${reading.width} - 4 * ${space["4"]})`,
+    maxWidth: size.promptInputWidth,
   },
   whole: { maxWidth: "none" },
   under: {

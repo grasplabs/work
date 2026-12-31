@@ -1,6 +1,12 @@
 import type { Role } from "@grasp-os/shared/roles";
 import { focusRing } from "@grasp-os/ui/lib/styles";
-import { colors, font, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  font,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useMatch } from "@tanstack/react-router";
@@ -19,10 +25,14 @@ import { useReadAgain, writingPace } from "../teammates/sync.ts";
 const styles = stylex.create({
   line: {
     alignSelf: "center",
+    pointerEvents: "auto",
+    marginBlockEnd: space["1"],
     paddingBlock: space["1"],
     paddingInline: space["3"],
     borderRadius: radius.full,
-    backgroundColor: { default: colors.secondary, ":hover": colors.accent },
+    // It floats over the thread (over-log.tsx): nothing shows through.
+    backgroundColor: { default: colors.card, ":hover": colors.muted },
+    boxShadow: size.borderStrong,
     color: colors.foreground,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,

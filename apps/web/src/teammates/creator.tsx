@@ -30,6 +30,7 @@ import { Composer } from "../chat/composer/composer.tsx";
 import { keepDraft } from "../chat/composer/drafts.ts";
 import { MadeBubble, MadeRows, speakerOf } from "../chat/made-talk.tsx";
 import type { Said } from "../chat/made-talk.tsx";
+import { OverLog } from "../chat/over-log.tsx";
 import { readingStyles } from "../chat/reading.stylex.ts";
 import { soulStart, startIn, useGreeting } from "../chat/soul-start.ts";
 import { speakerRoom } from "../chat/thread/speaker.tsx";
@@ -105,13 +106,12 @@ const styles = stylex.create({
     overflow: "clip",
     color: colors.foreground,
   },
-  // Its first row begins clear of the pill (`readingStyles.underPill`), and what goes up is gone under the bar.
+  // Its first row begins clear of the pill (`readingStyles.underPill`).
   talk: {
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     minHeight: 0,
-    maskImage: `linear-gradient(transparent ${space["8"]}, black ${space["16"]})`,
   },
   said: {
     transitionProperty: "opacity",
@@ -1215,57 +1215,65 @@ const Talk = ({
         aria-label={name === "" ? t`New Soul` : name}
         {...stylex.props(chatColumn.canvas)}
       >
-        <div ref={talk} {...stylex.props(readingStyles.underPill, styles.talk)}>
-          <Standing>
-            <Rows before={lives ? 0 : before} making={making} shown={shown}>
-              <Offers
-                making={making}
-                offers={offers}
-                said={
-                  making.reduced || last === undefined || !comes
-                    ? 0
-                    : endOf(last)
-                }
-                spoken={comes ? spoken : 0}
-                whose={owner.userId === you ? undefined : owner.name}
-                onAnew={() => {
-                  making.forget();
-                  onAnew();
+        <OverLog
+          foot={
+            <Foot>
+              <Composer
+                busy={!hears}
+                label={its ? message : boxName}
+                onSend={(words) => {
+                  if (hears) {
+                    if (naming) {
+                      call(words);
+                    } else if (
+                      phase === "offers" &&
+                      !making.holds(wordsIn(words))
+                    ) {
+                      setFull(true);
+                    } else {
+                      tell(wordsIn(words));
+                    }
+                  }
                 }}
-                onPick={pick}
+                onText={(words) => {
+                  write(hears ? upTo(words, naming ? NAME : WORDS) : words);
+                }}
+                placeholder={its ? message : question.placeholder}
+                style={styles.box}
                 text={text}
+                unlit
               />
-              {phase === "fails" ? <Failed why={making.failure} /> : null}
-            </Rows>
-          </Standing>
-        </div>
-        <Foot>
-          <Composer
-            busy={!hears}
-            label={its ? message : boxName}
-            onSend={(words) => {
-              if (hears) {
-                if (naming) {
-                  call(words);
-                } else if (
-                  phase === "offers" &&
-                  !making.holds(wordsIn(words))
-                ) {
-                  setFull(true);
-                } else {
-                  tell(wordsIn(words));
-                }
-              }
-            }}
-            onText={(words) => {
-              write(hears ? upTo(words, naming ? NAME : WORDS) : words);
-            }}
-            placeholder={its ? message : question.placeholder}
-            style={styles.box}
-            text={text}
-            unlit
-          />
-        </Foot>
+            </Foot>
+          }
+        >
+          <div
+            ref={talk}
+            {...stylex.props(readingStyles.underPill, styles.talk)}
+          >
+            <Standing>
+              <Rows before={lives ? 0 : before} making={making} shown={shown}>
+                <Offers
+                  making={making}
+                  offers={offers}
+                  said={
+                    making.reduced || last === undefined || !comes
+                      ? 0
+                      : endOf(last)
+                  }
+                  spoken={comes ? spoken : 0}
+                  whose={owner.userId === you ? undefined : owner.name}
+                  onAnew={() => {
+                    making.forget();
+                    onAnew();
+                  }}
+                  onPick={pick}
+                  text={text}
+                />
+                {phase === "fails" ? <Failed why={making.failure} /> : null}
+              </Rows>
+            </Standing>
+          </div>
+        </OverLog>
       </section>
     </div>
   );
