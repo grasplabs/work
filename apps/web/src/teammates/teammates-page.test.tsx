@@ -3365,6 +3365,69 @@ describe("teammates", () => {
     await until(() => {
       expect(readyMade()).toHaveLength(16);
     });
+    // Back is where they came from: from the company's page, that one.
+    await follow("Back to Souls");
+    expect(address()).toBe("/teammates");
+    await toCompany();
+    await follow("See all: Ready-made Souls");
+    await follow("Back to Souls");
+    expect(address()).toBe("/teammates?view=company");
+  });
+
+  it("finds every ready-made Soul that fits, also where the company has none yet", async () => {
+    const core = fakeCore();
+    core.teammates.list = async () => await Promise.resolve(listOf([]));
+    await open(core, "?view=company");
+    await until(() => {
+      expect(readyMade()).toHaveLength(6);
+    });
+    expect(pageText()).toContain("Nobody here has a Soul yet.");
+    const search = document.querySelector<HTMLInputElement>(
+      'input[type="search"]'
+    );
+    await writeIn(search, "draft");
+    expect(readyMade()).toHaveLength(12);
+    expect(pageText()).not.toContain("See all");
+  });
+
+  it("offers no ready-made Soul while it isn't known which the person has", async () => {
+    const core = fakeCore();
+    let reads = false;
+    // Their own come in two pages, the second at first not at all.
+    core.teammates.list = async ({ view, cursor }) => {
+      await Promise.resolve();
+      if (view !== "mine") {
+        return { items: [finn], next: "more" };
+      }
+      if (cursor === undefined) {
+        return { items: [ada], next: "more" };
+      }
+      if (!reads) {
+        throw internalErrors.create("internal.unexpected");
+      }
+      return listOf([{ ...another(1, "Bram"), role: "Quotes" }]);
+    };
+    await open(core, "?view=company");
+    await until(() => {
+      expect(pageText()).toContain("Finn");
+      expect(pageText()).toContain("This couldn’t be read just now.");
+    });
+    expect(readyMade()).toStrictEqual([]);
+    reads = true;
+    await press("Try again");
+    await until(() => {
+      expect(readyMade()).toHaveLength(6);
+    });
+    expect(readyMade()).not.toContain("Bram, Quotes");
+    // Only the first of the company's were looked through: that is said.
+    const search = document.querySelector<HTMLInputElement>(
+      'input[type="search"]'
+    );
+    await writeIn(search, "tenders");
+    expect(readyMade()).toStrictEqual(["Maeve, Tenders"]);
+    expect(pageText()).toContain(
+      "Searched the first 1. Show more to look further."
+    );
   });
 
   it("offers a few ready-made Souls among the company's, but none the person has", async () => {
@@ -3758,7 +3821,11 @@ describe("teammates", () => {
         removeListener: vi.fn<() => void>(),
       });
     });
-    await open(fakeCore(), "?view=company");
+    // Without a Soul of their own to take there is little to look among.
+    const core = fakeCore();
+    core.teammates.capabilities = async () =>
+      await Promise.resolve({ canCreate: false });
+    await open(core, "?view=company");
     await until(() => {
       expect(seeks()).not.toBeNull();
     });

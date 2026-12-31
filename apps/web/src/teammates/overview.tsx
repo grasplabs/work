@@ -206,7 +206,11 @@ export const Overview = ({
           {own.length === 0 && whole && canCreate ? (
             <p {...stylex.props(look.small, styles.first)}>
               <TextLink asChild>
-                <Link search={{ view: "ready" }} to="/teammates">
+                <Link
+                  search={{ view: "ready" }}
+                  state={{ fromMine: true }}
+                  to="/teammates"
+                >
                   {t`Choose a ready-made Soul`}
                 </Link>
               </TextLink>

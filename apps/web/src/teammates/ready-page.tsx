@@ -1,23 +1,29 @@
-import type { Public as Teammate } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 
 import { BackPill } from "../frame/back-pill.tsx";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { BackRow } from "../frame/calm-page.tsx";
+import { Unread } from "./pages.tsx";
 import { QuietSection, SeeAll } from "./quiet-rows.tsx";
-import { useReady } from "./ready.ts";
 import type { Ready } from "./ready.ts";
 import { RoundSoul, RoundSouls } from "./round-souls.tsx";
 
 // The ready-made Souls somebody can still take: a few of them on the company's
 // page, by what each is for, and all of them on a page of their own, where each
 // says what it does. A press on one opens its chat, where it can be added.
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /** The person came to the ready-made Souls from their own. */
+    fromMine?: true;
+  }
+}
 
 /** So many stand on the company's page: a row of them, or two on a phone. */
 const SOME = 6;
@@ -29,15 +35,30 @@ const styles = stylex.create({
 const leadsTo = ({ id }: Ready) =>
   ({ to: "/teammates", search: { view: "new", ready: id } }) as const;
 
-/** The first of `ready`, and the way to the others. */
-export const ReadySection = ({ ready }: { ready: readonly Ready[] }) => {
+/** The first of `ready`, and the way to the others; or, `whole`, all of them. */
+export const ReadySection = ({
+  ready,
+  whole = false,
+}: {
+  /** Undefined where it isn't known which the person has. */
+  ready: readonly Ready[] | undefined;
+  whole?: boolean;
+}) => {
   const { t } = useLingui();
   const name = t`Ready-made Souls`;
+  if (ready === undefined) {
+    return (
+      <QuietSection name={name}>
+        <Unread />
+      </QuietSection>
+    );
+  }
+  const shown = whole ? ready : ready.slice(0, SOME);
   return ready.length === 0 ? null : (
     <QuietSection
       count={ready.length}
       end={
-        ready.length > SOME ? (
+        shown.length < ready.length ? (
           <SeeAll
             of={name}
             to={{ to: "/teammates", search: { view: "ready" } }}
@@ -47,7 +68,7 @@ export const ReadySection = ({ ready }: { ready: readonly Ready[] }) => {
       name={name}
     >
       <RoundSouls few label={name}>
-        {ready.slice(0, SOME).map((soul) => (
+        {shown.map((soul) => (
           <RoundSoul
             chosen="few"
             design={designOf(soul.look)}
@@ -63,9 +84,13 @@ export const ReadySection = ({ ready }: { ready: readonly Ready[] }) => {
 };
 
 /** All of them. */
-export const ReadyPage = ({ mine }: { mine: readonly Teammate[] }) => {
+export const ReadyPage = ({
+  ready,
+}: {
+  ready: readonly Ready[] | undefined;
+}) => {
   const { t } = useLingui();
-  const ready = useReady(mine);
+  const fromMine = useLocation({ select: ({ state }) => state.fromMine });
   return (
     <>
       <BackRow>
@@ -74,7 +99,7 @@ export const ReadyPage = ({ mine }: { mine: readonly Teammate[] }) => {
           render={(words) => (
             <Link
               aria-label={t`Back to Souls`}
-              search={{ view: "company" }}
+              search={fromMine === true ? {} : { view: "company" }}
               to="/teammates"
             >
               {words}
@@ -86,18 +111,22 @@ export const ReadyPage = ({ mine }: { mine: readonly Teammate[] }) => {
       <AppShellPage>
         <PageHeader title={t`Ready-made Souls`} />
         <div {...stylex.props(styles.all)}>
-          <RoundSouls label={t`Ready-made Souls`}>
-            {ready.map((soul) => (
-              <RoundSoul
-                chosen="wide"
-                design={designOf(soul.look)}
-                key={soul.id}
-                line={soul.about}
-                name={soul.name}
-                to={leadsTo(soul)}
-              />
-            ))}
-          </RoundSouls>
+          {ready === undefined ? (
+            <Unread />
+          ) : (
+            <RoundSouls label={t`Ready-made Souls`}>
+              {ready.map((soul) => (
+                <RoundSoul
+                  chosen="wide"
+                  design={designOf(soul.look)}
+                  key={soul.id}
+                  line={soul.about}
+                  name={soul.name}
+                  to={leadsTo(soul)}
+                />
+              ))}
+            </RoundSouls>
+          )}
         </div>
       </AppShellPage>
     </>

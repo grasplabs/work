@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 
 import { shapes } from "./look.ts";
 import type { Colour, Look } from "./look.ts";
+import type { Listed } from "./pages.tsx";
 import { readySouls } from "./ready-souls.ts";
 import type { ReadySoulId } from "./ready-souls.ts";
 import type { Told } from "./told.ts";
@@ -139,6 +140,14 @@ export const useReady = (
       ({ name, role }) =>
         !mine.some((soul) => soul.name === name && soul.role === role)
     );
+};
+
+/** Those the person can take, `mine` being all of their own; undefined where those couldn't be read, so it isn't known which they have. */
+export const useToTake = (
+  mine: Pick<Listed<{ name: string; role: string }>, "items" | "unread">
+): Ready[] | undefined => {
+  const ready = useReady(mine.items);
+  return mine.unread === true ? undefined : ready;
 };
 
 /** What New Soul begins with for `soul`: everything it asks is known. */

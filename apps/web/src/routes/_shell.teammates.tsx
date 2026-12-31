@@ -47,6 +47,8 @@ import { Profile } from "../teammates/profile.tsx";
 import { ReadyPage } from "../teammates/ready-page.tsx";
 import { readySouls } from "../teammates/ready-souls.ts";
 import type { ReadySoulId } from "../teammates/ready-souls.ts";
+import { useToTake } from "../teammates/ready.ts";
+import type { Ready } from "../teammates/ready.ts";
 import { SearchField } from "../teammates/search-field.tsx";
 import { SoulPage } from "../teammates/soul-page.tsx";
 import {
@@ -157,6 +159,28 @@ const teamsOfPeople = async (api: TeammatesApi): Promise<Teams> => {
   return teams;
 };
 
+/** All of the person's own, however many pages they are: what they have isn't offered to them again. */
+const allMine = async (api: TeammatesApi): Promise<Listed<Public>> => {
+  const items: Public[] = [];
+  let cursor: string | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- each page names the next
+    const page = await listed(
+      api.list({
+        view: "mine",
+        limit: 100,
+        ...(cursor === undefined ? {} : { cursor }),
+      })
+    );
+    if (page.unread === true) {
+      return page;
+    }
+    items.push(...page.items);
+    cursor = page.next ?? undefined;
+  } while (cursor !== undefined);
+  return { items, next: null };
+};
+
 /** So many others stand on a Soul's page. */
 const OTHERS = 6;
 
@@ -250,7 +274,7 @@ const readView = async (
   if (view === "company") {
     const [directory, mine, teams] = await Promise.all([
       listed(api.list({ view: "directory", limit: 100 })),
-      listed(api.list({ view: "mine", limit: 100 })),
+      allMine(api),
       teamsOfPeople(api),
     ]);
     return { view, directory, mine, teams } as const;
@@ -264,7 +288,7 @@ const readView = async (
   if (view === "ready") {
     return {
       view,
-      mine: await listed(api.list({ view: "mine", limit: 100 })),
+      mine: await allMine(api),
     } as const;
   }
   const [mine, requests] = await Promise.all([
@@ -555,11 +579,13 @@ const OpenWork = ({
 
 const Everyone = ({
   open,
+  ready,
   canCreate,
   you,
   sought,
 }: Pick<Reader, "you"> & {
   open: Open<"company">;
+  ready: readonly Ready[] | undefined;
   canCreate: boolean;
   sought: string;
 }) => {
@@ -572,7 +598,7 @@ const Everyone = ({
       moodOf={moodOf}
       more={directory.button}
       canGet={canCreate}
-      mine={open.mine.items}
+      ready={ready}
       onTeam={(chosen) => {
         void navigate({
           to: "/teammates",
@@ -644,6 +670,15 @@ const styles = stylex.create({
   },
 });
 
+/** How many Souls there are to look among on the page, and the ready-made ones there: none for whoever can't have one of their own. */
+const useChoice = (open: Open<"company" | "overview">, canCreate: boolean) => {
+  const toTake = useToTake(open.mine);
+  const company = open.view === "company";
+  const ready = company && canCreate ? toTake : [];
+  const { items } = company ? open.directory : open.mine;
+  return { ready, length: items.length + (ready?.length ?? 0) };
+};
+
 /** The first pages of Souls, each a pill in the one line over them. */
 const Views = ({
   open,
@@ -662,7 +697,7 @@ const Views = ({
   const [seeking, setSeeking] = useState(false);
   const phone = useNarrow();
   const company = open.view === "company";
-  const { length } = (company ? open.directory : open.mine).items;
+  const { ready, length } = useChoice(open, canCreate);
   const many = length > MANY || sought !== "";
   // While something is looked for the field stays, also as the window gets narrow.
   const seeks = company
@@ -750,6 +785,7 @@ const Views = ({
             <Everyone
               canCreate={canCreate}
               open={open}
+              ready={ready}
               sought={sought}
               you={you}
             />
@@ -779,6 +815,10 @@ const Whole = ({ children }: { children: ReactNode }) => {
     </div>
   );
 };
+
+const AllReady = ({ open }: { open: Open<"ready"> }) => (
+  <ReadyPage ready={useToTake(open.mine)} />
+);
 
 const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
   const search = Route.useSearch();
@@ -824,7 +864,7 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
     );
   }
   if (open.view === "ready") {
-    return canCreate ? <ReadyPage mine={open.mine.items} /> : <Nowhere />;
+    return canCreate ? <AllReady open={open} /> : <Nowhere />;
   }
   return <Views canCreate={canCreate} open={open} you={you} />;
 };

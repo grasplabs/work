@@ -172,7 +172,7 @@ export const RoundSouls = ({
   children,
 }: {
   label: string;
-  /** They are six at the most, in one row, or three to a row where there is less room. */
+  /** Six fill a row, or three where there is less room. */
   few?: boolean;
   children: ReactNode;
 }) => (

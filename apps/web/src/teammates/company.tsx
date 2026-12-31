@@ -13,7 +13,7 @@ import type { Mood } from "./look.ts";
 import { NotAll } from "./parts.tsx";
 import { QuietRow, QuietRows, QuietSection, SeeAll } from "./quiet-rows.tsx";
 import { ReadySection } from "./ready-page.tsx";
-import { useReady } from "./ready.ts";
+import type { Ready } from "./ready.ts";
 import { FEW, SoulCards, toMeet } from "./soul-cards.tsx";
 
 // The company's Souls: a few to meet, a few ready-made ones to take, then some
@@ -24,15 +24,36 @@ const styles = stylex.create({
   parts: { gap: "2.75rem", paddingBlockStart: "0.5rem" },
 });
 
-/** Why there is nobody in the list. */
-const NoneFound = ({ sought, whole }: { sought: boolean; whole: boolean }) => {
-  if (!sought) {
-    return <Trans>Nobody here has a Soul yet.</Trans>;
-  }
-  return whole ? (
-    <Trans>No Soul fits. Try other words.</Trans>
-  ) : (
-    <Trans>None of these fits. Show more to look further.</Trans>
+/** What a search found: the company's as `rows`, and the ready-made ones. */
+const Found = ({
+  rows,
+  ready,
+  searched,
+  whole,
+}: {
+  /** None where it found none of the company's. */
+  rows: ReactNode;
+  ready: readonly Ready[] | undefined;
+  /** So many of the company's were looked through, and whether they are all. */
+  searched: number;
+  whole: boolean;
+}) => {
+  const none = rows === null && (ready === undefined || ready.length === 0);
+  return (
+    <>
+      {none && (whole || searched > 0) ? (
+        <Text as="p" color="muted" size="sm">
+          {whole ? (
+            <Trans>No Soul fits. Try other words.</Trans>
+          ) : (
+            <Trans>None of these fits. Show more to look further.</Trans>
+          )}
+        </Text>
+      ) : null}
+      {rows}
+      {none || whole || searched === 0 ? null : <NotAll count={searched} />}
+      <ReadySection ready={ready} whole />
+    </>
   );
 };
 
@@ -104,7 +125,7 @@ export const CompanySoul = ({
 
 export const Company = ({
   teammates,
-  mine,
+  ready,
   whole,
   more,
   canGet,
@@ -116,8 +137,8 @@ export const Company = ({
   onTeam,
 }: {
   teammates: readonly Teammate[];
-  /** The person's own: a ready-made one among them isn't offered again. */
-  mine: readonly Teammate[];
+  /** The ready-made ones the person can take; undefined where it isn't known which they have. */
+  ready: readonly Ready[] | undefined;
   /** They are all of them: only then are they counted, and does finding none mean there is none. */
   whole: boolean;
   /** The way to the next page of them. */
@@ -134,9 +155,6 @@ export const Company = ({
 }) => {
   const { t } = useLingui();
   const words = folded(sought.trim());
-  const ready = useReady(mine).filter(({ name, role, about }) =>
-    folded(`${name} ${role} ${about}`).includes(words)
-  );
   const whose = ({ ownerName }: Teammate) => ownerName ?? t`No owner`;
   const teamsOf = ({ ownerId }: Teammate) =>
     ownerId === null ? [] : (teams.get(ownerId) ?? []);
@@ -176,25 +194,27 @@ export const Company = ({
   const counted = (souls: readonly Teammate[]) =>
     whole ? souls.length : undefined;
   // A ready-made one is in no team.
-  const offered = canGet && chosen === undefined ? ready : [];
+  const offered = chosen === undefined ? ready : [];
   let shown: ReactNode;
-  if (found.length === 0) {
+  if (words !== "") {
+    shown = (
+      <Found
+        ready={offered?.filter(({ name, role, about }) =>
+          folded(`${name} ${role} ${about}`).includes(words)
+        )}
+        rows={found.length === 0 ? null : rowsOf(found)}
+        searched={teammates.length}
+        whole={whole}
+      />
+    );
+  } else if (teammates.length === 0) {
     shown = (
       <>
-        {(whole || teammates.length > 0) &&
-        (words === "" || offered.length === 0) ? (
+        {whole ? (
           <Text as="p" color="muted" size="sm">
-            <NoneFound sought={words !== ""} whole={whole} />
+            <Trans>Nobody here has a Soul yet.</Trans>
           </Text>
         ) : null}
-        <ReadySection ready={offered} />
-      </>
-    );
-  } else if (words !== "") {
-    shown = (
-      <>
-        {rowsOf(found)}
-        {whole ? null : <NotAll count={teammates.length} />}
         <ReadySection ready={offered} />
       </>
     );
