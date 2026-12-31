@@ -18,8 +18,8 @@ import { createContext, use, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 
 import { formatList } from "../format.ts";
+import { humanized } from "../humanized.ts";
 import type { Autosave } from "./autosave.tsx";
-import { humanized } from "./canvas/step-words.ts";
 import { stepRecordsOf } from "./draft-document.ts";
 import {
   givenFields,

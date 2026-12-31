@@ -20,7 +20,8 @@ import * as stylex from "@stylexjs/stylex";
 
 import { eventNameOf } from "../connections/event-names.ts";
 import { formatList } from "../format.ts";
-import { humanized, stepTitle } from "./canvas/step-words.ts";
+import { humanized } from "../humanized.ts";
+import { stepTitle } from "./canvas/step-words.ts";
 import { stepRecordsOf } from "./draft-document.ts";
 import { FieldHead, FieldParts } from "./field-parts.tsx";
 import { eventChoices } from "./insert-action.ts";

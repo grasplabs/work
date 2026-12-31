@@ -14,6 +14,7 @@ import * as stylex from "@stylexjs/stylex";
 
 import { canvasBar } from "../../frame/canvas-bar.stylex.ts";
 import { corners } from "../corners.stylex.ts";
+import { canvasDock } from "./canvas-dock.stylex.ts";
 
 // How a workflow's canvas looks (workflow-canvas.tsx): one set of styles, as
 // its cards, lines and controls share most of them.
@@ -22,11 +23,14 @@ const REDUCED = media.reducedMotion;
 const FORCED = media.forcedColors;
 /** The page's card too narrow for its way back, a word and its actions on one line (frame/item-shell.tsx). */
 const NARROW = "@container bar (width < 48rem)";
-/** The canvas's foot too narrow for the zoom's figure beside its buttons and Run, whatever Run's word. */
-const NARROW_FOOT = "@container canvas-foot (width < 22rem)";
+/** The canvas's foot too narrow for the zoom's figure beside its buttons, Undo and Redo: a small phone's. */
+const NARROW_FOOT = "@container canvas-foot (width < 20rem)";
 /** Nothing here points without pressing: what shows on hover shows at rest. */
 const TOUCH = "@media (hover: none)";
 const COARSE = "@media (pointer: coarse)";
+
+/** A step's panel or a tool's window is open on the canvas (canvas-dock.stylex.ts). */
+const DOCK_OPEN = ":has([data-canvas-dock]:not(:empty))";
 
 // Opaque, each: where lines meet, they read as one.
 /** The flow, its lines, ports and what adds a step to it: Grasp's green, one line from the start to the End. */
@@ -46,29 +50,43 @@ const IN_BLOCK = corners.card;
 const CHOSEN = `color-mix(in oklab, ${colors.mintDeep} 70%, ${colors.card})`;
 
 export const styles = stylex.create({
+  // Full-bleed dotted canvas frame; the open step's panel or a tool's window
+  // floats over it (`dock`) rather than splitting it into a separate column.
   canvas: {
+    containerType: "inline-size",
+    containerName: "workflow-canvas",
     position: "relative",
-    display: "flex",
-    flexDirection: "column",
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gridTemplateRows: "minmax(0, 1fr)",
     flexGrow: 1,
     flexShrink: 1,
     flexBasis: 0,
     minHeight: "24rem",
+    overscrollBehavior: "none",
   },
   // The frame: it clips the drawing and takes the gestures, on the ground of
   // every builder (frame/blueprint-canvas.tsx), edge to edge in the page's
-  // card. The dots' place and size follow the view (canvas-behaviour.ts).
+  // card. The dots live on their own GPU-translated layer (`dots`).
   frame: {
     position: "relative",
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 0,
+    gridArea: "1 / 1",
+    minWidth: 0,
     minHeight: 0,
     overflow: "clip",
     backgroundColor: colors.muted,
-    backgroundImage: `radial-gradient(circle, color-mix(in oklab, ${colors.foreground} 11%, transparent) 0.8px, transparent 1.1px)`,
+    overscrollBehavior: "none",
     touchAction: "none",
     userSelect: "none",
+  },
+  // Bled past the frame so `translate3d(x % step, y % step, 0)` pans the dot
+  // grid on the compositor with zero CPU repaint per wheel event (canvas-behaviour.ts `DOTS_BLEED`).
+  dots: {
+    position: "absolute",
+    inset: -40,
+    pointerEvents: "none",
+    backgroundImage: `radial-gradient(circle, color-mix(in oklab, ${colors.foreground} 11%, transparent) 0.8px, transparent 1.1px)`,
+    willChange: "transform",
   },
   // What the browser scrolls for find in page and focus (the viewport's
   // `bindFindable`): it fills the frame, passes presses on empty ground
@@ -78,6 +96,7 @@ export const styles = stylex.create({
     inset: 0,
     overflow: "scroll",
     scrollbarWidth: "none",
+    overscrollBehavior: "none",
     touchAction: "none",
     pointerEvents: "none",
   },
@@ -86,6 +105,7 @@ export const styles = stylex.create({
     top: 0,
     left: 0,
     pointerEvents: "auto",
+    willChange: "transform",
   },
   // The steps as a list for a screen reader: no room and no marks of its own.
   list: { margin: 0, padding: 0, listStyle: "none" },
@@ -489,65 +509,50 @@ export const styles = stylex.create({
     height: 4,
     marginInlineStart: space["2"],
   },
-  // The canvas's tools over its top left corner.
-  corner: {
+  // What floats over the canvas's top, in the middle of what is clear of an
+  // open right overlay: what is happening to the draft.
+  top: {
     position: "absolute",
     zIndex: 5,
     insetBlockStart: space["4"],
     insetInlineStart: space["4"],
-    display: "flex",
-    alignItems: "center",
-    gap: space["1"],
-    padding: space["1"],
-    // A capsule round its round buttons (frame/canvas-bar.tsx's `floating`).
-    borderRadius: radius.full,
-    backgroundColor: colors.card,
-    boxShadow: shadow.lg,
-    outlineWidth: { default: null, [FORCED]: 1 },
-    outlineStyle: { default: null, [FORCED]: "solid" },
-    outlineColor: { default: null, [FORCED]: "CanvasText" },
-  },
-  // Under the page's way back, where that floats over the same corner.
-  cornerUnder: {
-    insetBlockStart: {
-      default: canvasBar.under,
-      [media.maxLg]: canvasBar.underNarrow,
-    },
-  },
-  // What is happening to the draft, over the canvas's top, in the middle:
-  // under the page's actions where the two have no room beside each other.
-  notice: {
-    position: "absolute",
-    zIndex: 5,
-    insetBlockStart: {
+    insetInlineEnd: {
       default: space["4"],
-      [NARROW]: {
-        default: canvasBar.under,
-        [media.maxLg]: canvasBar.underNarrow,
+      [canvasDock.docked]: {
+        default: space["4"],
+        [stylex.when.ancestor(DOCK_OPEN)]: canvasDock.clear,
       },
     },
-    insetInline: space["16"],
     display: "flex",
     justifyContent: "center",
     pointerEvents: "none",
   },
-  // Its zoom in the middle of its foot, and Run at the end, on its own.
+  // What is happening to the draft: gone while it says nothing.
+  notice: {
+    display: { default: "flex", ":empty": "none" },
+    minWidth: 0,
+    pointerEvents: "auto",
+  },
+  // Its tools, on one bar in the middle of its foot, clear of an open right
+  // overlay.
   foot: {
     position: "absolute",
     zIndex: 5,
-    insetInline: space["4"],
+    insetInlineStart: space["4"],
+    insetInlineEnd: {
+      default: space["4"],
+      [canvasDock.docked]: {
+        default: space["4"],
+        [stylex.when.ancestor(DOCK_OPEN)]: canvasDock.clear,
+      },
+    },
     insetBlockEnd: space["4"],
     containerType: "inline-size",
     containerName: "canvas-foot",
-    display: "grid",
-    // Run keeps its word whole: the zoom gives up the middle for it.
-    gridTemplateColumns: "1fr auto minmax(max-content, 1fr)",
-    alignItems: "center",
-    gap: space["2"],
+    display: "flex",
+    justifyContent: "center",
     pointerEvents: "none",
   },
-  zoomBar: { gridColumn: 2 },
-  runBar: { gridColumn: 3, justifySelf: "end" },
   bar: {
     minWidth: 0,
     display: "flex",
@@ -573,7 +578,14 @@ export const styles = stylex.create({
     alignItems: "center",
     gap: space["1"],
   },
-  whileCropped: { display: { default: "flex", ":is([hidden])": "none" } },
+  // Between Undo and Redo, Find a step and the zoom, the bar's gap round it.
+  divider: { alignSelf: "center", height: space["5"] },
+  // What it holds stands on the bar as the bar's own.
+  whileCropped: {
+    display: { default: "flex", ":is([hidden])": "none" },
+    alignItems: "center",
+    gap: space["1"],
+  },
   zoom: {
     display: { default: null, [NARROW_FOOT]: "none" },
     alignSelf: "center",
@@ -628,6 +640,60 @@ export const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   beyondName: { display: { default: "none", [NARROW]: "inline" } },
+  // Where the open step's panel, or a tool's window, floats over the canvas:
+  // on a wide canvas (`canvasDock.docked`) a card floating a little in from
+  // the top, right and bottom edges over the full-bleed dotted ground; on a
+  // narrow canvas a sheet over its foot, clear of a phone's home bar, as
+  // tall as what it holds up to `sheetMost`. Nothing in it: no room kept.
+  // What it holds scrolls inside it (panel-frame.tsx).
+  dock: {
+    position: "absolute",
+    zIndex: 20,
+    insetInlineStart: {
+      default: canvasDock.sheetRoom,
+      [canvasDock.docked]: "auto",
+    },
+    insetInlineEnd: {
+      default: canvasDock.sheetRoom,
+      [canvasDock.docked]: canvasDock.room,
+    },
+    insetBlockStart: { default: "auto", [canvasDock.docked]: canvasDock.room },
+    insetBlockEnd: {
+      default: `max(${canvasDock.sheetRoom}, env(safe-area-inset-bottom))`,
+      [canvasDock.docked]: canvasDock.room,
+    },
+    boxSizing: "border-box",
+    width: { default: "auto", [canvasDock.docked]: canvasDock.width },
+    maxHeight: { default: canvasDock.sheetMost, [canvasDock.docked]: "none" },
+    minHeight: 0,
+    display: { default: "flex", ":empty": "none" },
+    flexDirection: "column",
+  },
+  // Under the page's own bar, where that floats over the canvas's top.
+  dockUnder: {
+    insetBlockStart: {
+      default: "auto",
+      [canvasDock.docked]: {
+        default: canvasBar.under,
+        [media.maxLg]: canvasBar.underNarrow,
+      },
+    },
+  },
+  // The open step's panel in it, its whole height where it docks.
+  stepPanel: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minWidth: 0,
+    minHeight: 0,
+    borderRadius: corners.panel,
+    userSelect: "text",
+    // Its ring, for the panel in it that takes focus as it opens (`panelIn`).
+    outline: {
+      default: "none",
+      ":has(> :focus-visible)": `${size.ringWidth} solid ${colors.ring}`,
+    },
+  },
   // A round `+`: on a way's port, a line, or the gap between two cards.
   add: {
     zIndex: 6,
@@ -756,5 +822,4 @@ export const place = stylex.create({
   down: (y: number) => ({ top: y }),
   at: (x: number, y: number) => ({ left: x, top: y }),
   size: (width: number, height: number) => ({ width, height }),
-  most: (height: number) => ({ maxHeight: height }),
 });

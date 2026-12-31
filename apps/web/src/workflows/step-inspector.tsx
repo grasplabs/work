@@ -17,6 +17,7 @@ import { useState } from "react";
 
 import { copyText } from "../copy.ts";
 import { formatList } from "../format.ts";
+import { humanized } from "../humanized.ts";
 import { followingSteps } from "./after-approval.ts";
 import type { Seen } from "./after-approval.ts";
 import { useAfter } from "./after-step.tsx";
@@ -30,7 +31,7 @@ import {
 } from "./canvas/kind-words.ts";
 import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepApp, StepCatalog } from "./canvas/step-app.tsx";
-import { humanized, recordName, stepName } from "./canvas/step-words.ts";
+import { recordName, stepName } from "./canvas/step-words.ts";
 import { firstRuleOf, hasNextPath, isLaterRule } from "./choice-paths.ts";
 import { documentOrEmpty, pointerOf } from "./draft-document.ts";
 import {

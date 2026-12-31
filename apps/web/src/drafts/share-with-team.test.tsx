@@ -2,7 +2,23 @@
 import type { DraftCheck, DraftRead } from "@grasp-os/shared/drafts";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
+import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@grasp-os/ui/components/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -28,8 +44,13 @@ import {
 
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
-import type { PublishedWorkflow } from "../workflows/publish-facts.tsx";
+import type {
+  PublishedWorkflow,
+  PublishPart,
+} from "../workflows/publish-facts.tsx";
 import { useLeaveUnsaved } from "../workflows/use-leave-unsaved.ts";
+import { WorkflowSection } from "../workflows/workflow-settings.tsx";
+import type { WorkflowRead } from "../workflows/workflow-settings.tsx";
 import type { Worked } from "./publish-review.ts";
 import { ShareWithTeam } from "./share-with-team.tsx";
 import { useMembersRead } from "./sharing.tsx";
@@ -77,6 +98,51 @@ const draft: DraftRead = {
 /** That draft with nothing changed over version 3. */
 const unchanged: DraftRead = { ...draft, definitionChanged: false };
 
+/** A step that asks AI for something. */
+const aiStep: DiagramTask = {
+  id: "read",
+  pointer: "/steps/0",
+  kind: "generate",
+  label: "Read it",
+  detail: null,
+  guarded: false,
+  app: null,
+  scopes: [],
+};
+
+/** What the page read of workflow-1, live at version 3, for its builder. */
+const settingsRead: WorkflowRead = {
+  resource: {
+    id: "workflow-1",
+    namespace: "acme",
+    name: "invoices",
+    title: "Invoices",
+    owner: "ada",
+    currentVersion: 3,
+    liveLabel: "26.12.3",
+    role: "builder",
+    paused: false,
+    createdAt: "2026-12-01T09:00:00.000Z",
+  },
+  savedAt: null,
+  versions: { state: "ready", data: [] },
+  params: { state: "ready", data: { revision: 0, params: [] } },
+  state: undefined,
+  triggers: { state: "ready", data: [] },
+  startsWith: { inbox: "in@acme.test", args: null },
+  askable: { state: "ready", data: false },
+  names: { me: "ada", people: new Map() },
+  who: [],
+  identity: { userId: "ada", role: "builder" },
+  admin: false,
+  waitingAccess: undefined,
+  onAccessChanged: () => {
+    // Nothing is approved here.
+  },
+  status: "Live",
+  pause: null,
+};
+
 /** Something typed on the page that can't be saved, as a workflow's page guards it. */
 const Unfinished = () => {
   const leave = useLeaveUnsaved({ state: "stuck", onShow: () => {} });
@@ -104,6 +170,7 @@ const shown = async (
     },
     worked,
     check = (revision) => ({ revision, passed: true, problems: [] }),
+    renderPart = (part) => <button type="button">{`Set ${part}`}</button>,
   }: {
     /** Whether its draft is still being read. */
     reading?: boolean;
@@ -130,10 +197,13 @@ const shown = async (
     worked?: Worked;
     /** Core's answer to each check of the draft at `revision`. */
     check?: (revision: number) => DraftCheck;
+    /** What a part holds, set by its page: a button named after it, unless said. */
+    renderPart?: PublishedWorkflow["renderPart"];
   } = {}
 ) => {
   const removed: string[] = [];
-  const opened: string[] = [];
+  /** The parts its page was told were left. */
+  const partsLeft: PublishPart[] = [];
   const workflowResources = {
     startForm: async (_workflow: string, of: string) =>
       await Promise.resolve({
@@ -217,7 +287,7 @@ const shown = async (
   });
   // Made here, not in Bar: the compiler lifts a callback of Bar's out of
   // `opened`'s reach.
-  const workflow: PublishedWorkflow | undefined =
+  const workflow: Omit<PublishedWorkflow, "onOpen"> | undefined =
     triggers === undefined
       ? undefined
       : {
@@ -226,13 +296,16 @@ const shown = async (
             revision: 4,
             source,
             problems: [],
-            diagram: { tasks: [] },
+            // One step that asks AI, so it says what it may use.
+            diagram: { tasks: [aiStep] },
           },
           triggers: { state: "ready", data: triggers },
           startsWith: { inbox: "in@acme.test", args: null },
           catalog: new Map(),
-          onOpen: (section) => {
-            opened.push(section);
+          // The part itself is its page's: what the panel does round it is tested here.
+          renderPart,
+          onPartLeft: (part) => {
+            partsLeft.push(part);
           },
           onFill: () => {
             // Goes to the canvas.
@@ -329,7 +402,7 @@ const shown = async (
       await settled();
     });
   };
-  return { removed, router, opened, discards, hears };
+  return { removed, router, partsLeft, discards, hears };
 };
 
 /**
@@ -367,6 +440,36 @@ const named = (name: string) =>
 /** Opens Publish. */
 const openPublish = async (): Promise<void> => {
   await press("Publish");
+};
+
+/** What the open panel, or a phone's sheet, holds: its title, what takes its place for a part of the workflow, and what has focus. */
+const panel = () => {
+  const held = document.querySelector(
+    '[data-slot="popover-content"], [data-slot="dialog-content"]'
+  );
+  const active = document.activeElement;
+  return held === null
+    ? null
+    : {
+        title: held.querySelector("h2")?.textContent,
+        part:
+          [...held.querySelectorAll("button")].find((each) =>
+            each.textContent.startsWith("Set ")
+          )?.textContent ?? null,
+        focus: active?.getAttribute("aria-label") ?? active?.textContent.trim(),
+      };
+};
+
+/** Presses the button named `label` by its icon alone, in the open panel. */
+const pressIcon = async (label: string): Promise<void> => {
+  await act(async () => {
+    document
+      .querySelector<HTMLElement>(
+        `:is([data-slot="popover-content"], [data-slot="dialog-content"]) button[aria-label="${label}"]`
+      )
+      ?.click();
+    await settled();
+  });
 };
 
 /** Presses Escape where focus is. */
@@ -530,6 +633,13 @@ const actions = () =>
     ),
   ].map((each) => ({ word: each.textContent.trim(), off: each.disabled }));
 
+/** Whether it asks before discarding, over the panel or sheet it was asked in, and what has focus. */
+const asking = () => ({
+  asks: document.body.textContent.includes("Discard all unpublished changes?"),
+  open: panel() !== null,
+  focus: document.activeElement?.textContent.trim(),
+});
+
 /**
  * Gives the page the browser's top layer, which happy-dom lacks, so a question
  * asked from Publish's popover stays inside it, as in a browser.
@@ -568,15 +678,32 @@ const surface = () => ({
   popover: document.querySelector('[data-slot="popover-content"]') !== null,
 });
 
-/** Whether Publish is open, as either. */
-const opens = (): boolean => surface().sheet.length > 0 || surface().popover;
+/** A ResizeObserver that reports each box as it is observed, as a browser's does after layout. */
+class ToldAtOnce implements ResizeObserver {
+  readonly #told: ResizeObserverCallback;
+  constructor(told: ResizeObserverCallback) {
+    this.#told = told;
+  }
+  observe(): void {
+    this.#told([], this);
+  }
+  // oxlint-disable-next-line class-methods-use-this -- nothing is kept
+  unobserve(): void {
+    // Nothing is kept.
+  }
+  // oxlint-disable-next-line class-methods-use-this -- nothing is kept
+  disconnect(): void {
+    // Nothing is kept.
+  }
+}
 
-/** Whether it asks before discarding, over the panel or sheet it was asked in, and what has focus. */
-const asking = () => ({
-  asks: document.body.textContent.includes("Discard all unpublished changes?"),
-  open: opens(),
-  focus: document.activeElement?.textContent.trim(),
-});
+/** What scrolls in the open panel and is a stop for the keyboard, by name; not the library's own body round it. */
+const regions = (): (string | null)[] =>
+  [
+    ...document.querySelectorAll(
+      '[data-slot="popover-content"] [role="region"][tabindex="0"]:not([data-slot="popover-body"])'
+    ),
+  ].map((each) => each.getAttribute("aria-label"));
 
 /** Lets the library check the names of what has a tooltip, which it does a task later. */
 const checked = async (): Promise<void> => {
@@ -600,6 +727,7 @@ const leave = (): void => {
 describe("Publish on a workflow's page", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     leave();
   });
 
@@ -812,7 +940,7 @@ describe("Publish on a workflow's page", () => {
       ],
     });
     await openPublish();
-    await press("Who can open it");
+    await press("Who can use it");
     const title = document.querySelector(
       '[data-slot="dialog-content"] h2'
     )?.textContent;
@@ -853,7 +981,7 @@ describe("Publish on a workflow's page", () => {
       unfinished: true,
     });
     await openPublish();
-    await press("Who can open it");
+    await press("Who can use it");
     await press("Not shared");
     await press("Stop sharing");
 
@@ -863,8 +991,75 @@ describe("Publish on a workflow's page", () => {
     }).toStrictEqual({ at: "/workflows", asks: false });
   });
 
+  it("renders Share and Publish by their words on wide bars while keeping the narrow icon button", async () => {
+    await shown("26.12.3");
+
+    const buttons = [...document.querySelectorAll("button")];
+    const share = buttons.find((each) => each.textContent.trim() === "Share");
+    const publishWide = buttons.find(
+      (each) => each.textContent.trim() === "Publish"
+    );
+    const publishNarrow = buttons.find(
+      (each) =>
+        each.textContent.trim() === "" &&
+        each.getAttribute("aria-label") === "Publish"
+    );
+
+    expect({
+      shareVariant: share?.dataset.variant,
+      publishVariant: publishWide?.dataset.variant,
+      publishHasIcon: publishWide?.querySelector("svg") !== null,
+      narrowVariant: publishNarrow?.dataset.variant,
+      narrowSize: publishNarrow?.dataset.size,
+      narrowHasIcon: publishNarrow?.querySelector("svg") !== null,
+    }).toStrictEqual({
+      shareVariant: "outline",
+      publishVariant: "default",
+      publishHasIcon: false,
+      narrowVariant: "default",
+      narrowSize: "icon-sm",
+      narrowHasIcon: true,
+    });
+  });
+
+  it("marks Publish with a dot while something holds its changes up, quiet as with none, and with an icon where it is narrow", async () => {
+    await shown("26.12.3");
+    const ready = dotted();
+    leave();
+    await shown("26.12.3", { drafted: unchanged, draftBlocked: true });
+    const nothing = dotted();
+    leave();
+    await shown("26.12.3", { draftBlocked: true });
+
+    const buttons = [...document.querySelectorAll("button")];
+    const publishWide = buttons.find(
+      (each) => each.textContent.trim() === "Publish"
+    );
+    const publishNarrow = buttons.find(
+      (each) =>
+        each.textContent.trim() === "" &&
+        each.getAttribute("aria-label") === "Publish"
+    );
+
+    expect({
+      ready,
+      nothing,
+      blocked: dotted(),
+      variant: publishWide?.dataset.variant,
+      narrowVariant: publishNarrow?.dataset.variant,
+      narrowHasIcon: publishNarrow?.querySelector("svg") !== null,
+    }).toStrictEqual({
+      ready: false,
+      nothing: false,
+      blocked: true,
+      variant: "outline",
+      narrowVariant: "outline",
+      narrowHasIcon: true,
+    });
+  });
+
   it("warns before publishing which triggers don't fit what the draft asks for, and leads to them", async () => {
-    const { opened } = await shown("26.12.3", {
+    await shown("26.12.3", {
       asks: ["subject", "amount"],
       triggers: [
         emailTrigger("Invoices", ["subject"]),
@@ -879,17 +1074,265 @@ describe("Publish on a workflow's page", () => {
     const publish = [...document.querySelectorAll("button")].findLast((each) =>
       each.textContent.startsWith("Publish")
     );
-    await press("See what starts it");
+    await press("See when it runs");
     expect(warning).toContain("1 trigger can’t start this version");
     expect(warning).toContain(
       "Invoices: Nothing fills in Amount, so it can't start a run."
     );
     expect(warning).not.toContain("Totals");
-    expect({ blocked: publish?.disabled, opened }).toStrictEqual({
+    expect({ blocked: publish?.disabled, ...panel() }).toStrictEqual({
       blocked: false,
-      opened: ["triggers"],
+      title: "When it runs",
+      part: "Set triggers",
+      focus: "Back",
     });
-    expect(document.querySelector('[data-slot="popover-content"]')).toBeNull();
+  });
+
+  it.each([
+    ["on a phone", onPhone],
+    ["beside its button", () => {}],
+  ])(
+    "opens each part of the workflow in its own place, and goes back to the row it came from, read again, %s",
+    async (_where, sized) => {
+      sized();
+      let reads = 0;
+      await shown("26.12.3", {
+        triggers: [],
+        list: async () => {
+          reads += 1;
+          return await Promise.resolve([finance]);
+        },
+      });
+      await openPublish();
+      const went = [];
+      for (const row of ["When it runs", "Who can use it"]) {
+        // oxlint-disable-next-line no-await-in-loop -- one part after another
+        await press(row);
+        const inside = panel();
+        const before = reads;
+        // oxlint-disable-next-line no-await-in-loop -- one part after another
+        await pressIcon("Back");
+        went.push({ inside, back: panel(), again: reads > before });
+      }
+
+      expect(went).toStrictEqual([
+        {
+          inside: {
+            title: "When it runs",
+            part: "Set triggers",
+            focus: "Back",
+          },
+          back: {
+            title: "Publish Invoices",
+            part: null,
+            focus: "When it runs",
+          },
+          again: true,
+        },
+        {
+          inside: {
+            title: "Who can use it",
+            part: "Set sharing",
+            focus: "Back",
+          },
+          back: {
+            title: "Publish Invoices",
+            part: null,
+            focus: "Who can use it",
+          },
+          again: true,
+        },
+      ]);
+    }
+  );
+
+  it.each([
+    ["on a phone", onPhone],
+    ["beside its button", () => {}],
+  ])(
+    "takes Escape back from a part first, then closes, and opens on Publish again once closed from a part, %s",
+    async (_where, sized) => {
+      sized();
+      const { partsLeft } = await shown("26.12.3", {
+        triggers: [],
+        members: [finance],
+      });
+      await openPublish();
+      await press("When it runs");
+      await escape();
+      const once = panel();
+      await escape();
+      const twice = panel();
+      await openPublish();
+      await press("Who can use it");
+      await pressIcon("Close");
+      const closed = panel();
+      await openPublish();
+
+      expect({
+        once: [once?.title, once?.focus],
+        twice,
+        closed,
+        again: [panel()?.title, panel()?.part],
+        // The page hears of each, to read again what it may have changed.
+        partsLeft,
+      }).toStrictEqual({
+        once: ["Publish Invoices", "When it runs"],
+        twice: null,
+        closed: null,
+        again: ["Publish Invoices", null],
+        partsLeft: ["triggers", "sharing"],
+      });
+    }
+  );
+
+  it("copies a workflow's link from Who can use it on a phone, whose bar has no Share", async () => {
+    onPhone();
+    const copied: string[] = [];
+    vi.spyOn(navigator.clipboard, "writeText").mockImplementation(
+      async (text) => {
+        await Promise.resolve();
+        copied.push(text);
+      }
+    );
+    await shown("26.12.3", {
+      triggers: [],
+      members: [finance],
+      renderPart: (part) => (
+        <WorkflowSection read={settingsRead} section={part} />
+      ),
+    });
+    await openPublish();
+    await press("Who can use it");
+    await press("Copy link");
+
+    expect({ title: panel()?.title, copied }).toStrictEqual({
+      title: "Who can use it",
+      copied: [`${window.location.origin}/workflows/workflow-1`],
+    });
+  });
+
+  it.each([
+    [
+      "a menu",
+      "menu",
+      <DropdownMenu key="menu">
+        <DropdownMenuTrigger>Change</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Turn off</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    ],
+    [
+      "a question",
+      "alertdialog",
+      <AlertDialog key="question">
+        <AlertDialogTrigger>Change</AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Turn it off?</AlertDialogTitle>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel />
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>,
+    ],
+  ])(
+    "closes %s opened in a part alone on Escape, and goes back from the part only on the next",
+    async (_what, role, held) => {
+      const open = (): boolean =>
+        document.querySelector(`[role="${role}"]:not([data-closed])`) !== null;
+      await shown("26.12.3", { triggers: [], renderPart: () => held });
+      await openPublish();
+      await press("When it runs");
+      await press("Change");
+      const opened = { layer: open(), title: panel()?.title };
+      await escape();
+      const once = { layer: open(), title: panel()?.title };
+      await escape();
+
+      expect({
+        opened,
+        once,
+        twice: { layer: open(), title: panel()?.title },
+      }).toStrictEqual({
+        opened: { layer: true, title: "When it runs" },
+        once: { layer: false, title: "When it runs" },
+        twice: { layer: false, title: "Publish Invoices" },
+      });
+    }
+  );
+
+  it("shows of what a first version may use only what it works with, and nothing a live version alone has", async () => {
+    const parts: PublishPart[] = [];
+    await shown(null, {
+      live: null,
+      triggers: [],
+      renderPart: (part) => {
+        parts.push(part);
+        return null;
+      },
+    });
+    await openPublish();
+    await press("What it may use");
+    const says = document.querySelector(
+      '[data-slot="popover-content"]'
+    )?.textContent;
+
+    expect(says).toContain("Used by this versionAI");
+    expect(says).toContain(
+      "Permissions, apps, and run files show once published."
+    );
+    expect(parts).toStrictEqual([]);
+  });
+
+  it("makes what scrolls in it a named stop for the keyboard only where there is more of it than shows", async () => {
+    const stops: Record<string, unknown> = {};
+    for (const [room, height] of [
+      ["enough", 400],
+      ["short", 900],
+    ] as const) {
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(
+        400
+      );
+      vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(
+        height
+      );
+      vi.stubGlobal("ResizeObserver", ToldAtOnce);
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      await shown("26.12.3", { triggers: [] });
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      await openPublish();
+      const publish = regions();
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      await press("When it runs");
+      stops[room] = { publish, part: regions() };
+      leave();
+    }
+
+    expect(stops).toStrictEqual({
+      enough: { publish: [], part: [] },
+      short: { publish: ["Publish Invoices"], part: ["When it runs"] },
+    });
+  });
+
+  it("names everything a tooltip describes, and gives none to a button nobody can reach", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {
+      // Read below.
+    });
+    await shown("26.12.3", { reading: true, draftBlocked: true });
+    await checked();
+    leave();
+    await shown("26.12.3", { triggers: [], members: [finance] });
+    await openPublish();
+    await checked();
+    await press("When it runs");
+    await checked();
+
+    expect(
+      warned.mock.calls.filter(([said]) => String(said).includes("[ui-sdk]"))
+    ).toStrictEqual([]);
   });
 
   it("says nothing of triggers that fit the draft", async () => {
@@ -899,7 +1342,7 @@ describe("Publish on a workflow's page", () => {
     });
     await openPublish();
 
-    expect(document.body.textContent).toContain("What starts it");
+    expect(document.body.textContent).toContain("When it runs");
     expect(document.body.textContent).not.toContain("can’t start this version");
   });
 
@@ -919,7 +1362,7 @@ describe("Publish on a workflow's page", () => {
     await shown("26.12.3");
     await openPublish();
     const publish = surface();
-    await press("Who can open it");
+    await press("Who can use it");
     const share = surface();
     await act(async () => {
       document
@@ -978,25 +1421,6 @@ describe("Publish on a workflow's page", () => {
     }
   );
 
-  it("closes its sheet on a phone as it leads to what starts the workflow", async () => {
-    onPhone();
-    const { opened } = await shown("26.12.3", {
-      asks: ["amount"],
-      triggers: [emailTrigger("Invoices", [])],
-    });
-    await openPublish();
-    const warned = document
-      .querySelector('[data-slot="dialog-body"]')
-      ?.textContent.includes("1 trigger can’t start this version");
-    await press("See what starts it");
-
-    expect({ warned, opened, left: surface().sheet }).toStrictEqual({
-      warned: true,
-      opened: ["triggers"],
-      left: [],
-    });
-  });
-
   it.each([
     ["on a phone", onPhone],
     ["beside its button", () => {}],
@@ -1021,22 +1445,6 @@ describe("Publish on a workflow's page", () => {
     expect({ shows, left: surface() }).toStrictEqual({
       shows: 1,
       left: { sheet: [], popover: false },
-    });
-  });
-
-  it("marks Publish with a dot while something holds its changes up, quiet as with none", async () => {
-    await shown("26.12.3");
-    const ready = looks();
-    leave();
-    await shown("26.12.3", { drafted: unchanged, draftBlocked: true });
-    const nothing = looks();
-    leave();
-    await shown("26.12.3", { draftBlocked: true });
-
-    expect({ ready, nothing, blocked: looks() }).toStrictEqual({
-      ready: { dotted: false, variants: ["default", "default"] },
-      nothing: { dotted: false, variants: ["outline", "outline"] },
-      blocked: { dotted: true, variants: ["outline", "outline"] },
     });
   });
 
@@ -1116,7 +1524,7 @@ describe("Publish on a workflow's page", () => {
       await press("Discard");
       await press("Discard changes");
       const refused = {
-        open: opens(),
+        open: panel() !== null,
         says: document.body.textContent.includes(why),
         actions: actions(),
       };
@@ -1126,7 +1534,7 @@ describe("Publish on a workflow's page", () => {
 
       expect({
         refused,
-        open: opens(),
+        open: panel() !== null,
         says: document.body.textContent.includes(why),
       }).toStrictEqual({
         refused: {
@@ -1157,7 +1565,7 @@ describe("Publish on a workflow's page", () => {
       await press("Discard changes");
       const refused = {
         discards: [...discards],
-        open: opens(),
+        open: panel() !== null,
         says: document.body.textContent.includes(
           "Someone else changed this at the same time. Check the changes, then try again."
         ),
@@ -1166,7 +1574,7 @@ describe("Publish on a workflow's page", () => {
       await press("Discard");
       await press("Discard changes");
 
-      expect({ refused, discards, open: opens() }).toStrictEqual({
+      expect({ refused, discards, open: panel() !== null }).toStrictEqual({
         refused: {
           discards: [4],
           open: true,

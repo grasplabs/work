@@ -12,7 +12,7 @@ import { loadFromCore, orNull } from "../core/load-from-core.tsx";
 import type { Loaded } from "../core/load-from-core.tsx";
 import { listWorkflows } from "./reads.ts";
 import { triggerLabel } from "./trigger-description.ts";
-import { blockOf, readinessOf } from "./trigger-readiness.ts";
+import { awaitsApproval, blockOf, readinessOf } from "./trigger-readiness.ts";
 import type {
   Blocked,
   ReadTrigger,
@@ -61,7 +61,8 @@ export const phaseOf = (workflow: {
 /** Why a workflow's triggers start nothing: what keeps the first of them from it (`why`), by its kind. */
 export interface TriggerBlock {
   kind: TriggerKind;
-  why: Blocked;
+  /** `inboxlessWaiting`: no incoming email, and its email trigger still waits for an admin too. */
+  why: Blocked | "inboxlessWaiting";
 }
 
 /** What of its workflow, besides whether that may run, its triggers' blocks rest on: undefined for what isn't known. */
@@ -169,14 +170,24 @@ export interface RowTrigger {
  * own row makes (trigger-readiness.ts), the workflow taken as live and
  * running: whether it is, is said of the workflow itself.
  */
-const rowTrigger = (trigger: ReadTrigger, of: StartsWith): RowTrigger => ({
-  kind: trigger.kind,
-  name: triggerLabel(trigger),
-  nextAt: trigger.nextAt,
-  blocked: blockOf(
-    readinessOf(trigger, { live: 1, paused: false, unapproved: 0, ...of })
-  ),
-});
+const rowTrigger = (trigger: ReadTrigger, of: StartsWith): RowTrigger => {
+  const readiness = readinessOf(trigger, {
+    live: 1,
+    paused: false,
+    unapproved: 0,
+    ...of,
+  });
+  const blocked = blockOf(readiness);
+  return {
+    kind: trigger.kind,
+    name: triggerLabel(trigger),
+    nextAt: trigger.nextAt,
+    blocked:
+      blocked === "inboxless" && awaitsApproval(trigger, readiness)
+        ? "inboxlessWaiting"
+        : blocked,
+  };
+};
 
 /**
  * Why a workflow whose enabled triggers are `own` starts nothing: when it

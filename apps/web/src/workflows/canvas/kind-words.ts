@@ -4,8 +4,9 @@ import type {
 } from "@grasp-os/shared/workflow-diagrams";
 import { useLingui } from "@lingui/react/macro";
 
+import { humanized } from "../../humanized.ts";
 import type { StepApp } from "./step-app.tsx";
-import { humanized, isNamed, spanWords } from "./step-words.ts";
+import { isNamed, spanWords } from "./step-words.ts";
 
 // What each kind of step is and each of its ways is called: the same on
 // the canvas, in a step's panel and in the paths of a run. Apart from the
