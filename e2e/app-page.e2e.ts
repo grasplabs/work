@@ -180,9 +180,6 @@ test("someone it is shared with uses the live App and moves between its pages; i
   await expect(
     preview.frameLocator("iframe").getByRole("heading", { name: "The board" })
   ).toBeVisible({ timeout: 20_000 });
-  await expect(
-    workspace.getByRole("region", { name: "Unpublished changes" })
-  ).toHaveCount(0);
   // The bar names the page the preview shows: a link in the App moves it
   // there, and Open in a new tab opens that route of the builder's own
   // version.
@@ -240,11 +237,10 @@ test("someone it is shared with uses the live App and moves between its pages; i
     chat.getByRole("textbox", { name: "Ask for a change" })
   ).toBeVisible();
 
-  // Its settings are its studio's General view, beside the chat, their
+  // Its settings open from their icon in the bar, beside the chat, their
   // sections down its rail.
   await workspace
-    .getByRole("group", { name: "Views" })
-    .getByRole("button", { name: "General" })
+    .getByRole("button", { name: "Settings", exact: true })
     .click();
   await expect(workspace).toHaveURL(
     new RegExp(
