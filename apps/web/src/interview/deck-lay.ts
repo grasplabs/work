@@ -47,14 +47,27 @@ export const nowY = ({ width, height }: Span) => {
   return height * (width < NARROW ? 0.555 : 0.575);
 };
 
+/** A phone on its side: neither under nor beside each other is there room for their names, so they lie two by two. */
+const sideways = ({ width, height }: Span) =>
+  width >= 520 && height < (width < NARROW ? LOW : 440);
+
+/** Whether each lies flat once they choose between them: its light at the start, its name beside it. */
+export const liesFlat = (span: Span): boolean =>
+  span.width < NARROW || sideways(span);
+
 /** Room for what there is to press under all of them. */
-const pressed = (narrow: boolean) => (narrow ? 96 : 100);
+const pressed = (span: Span) => {
+  if (sideways(span)) {
+    return 60;
+  }
+  return span.width < NARROW ? 104 : 100;
+};
 
 /** How far from the top what there is to press stands. */
 export const pressY = (span: Span, all: boolean): number => {
   const narrow = span.width < NARROW;
   return all
-    ? span.height - pressed(narrow) + (narrow ? 4 : 10)
+    ? span.height - pressed(span) + (liesFlat(span) ? 4 : 10)
     : nowY(span) +
         (cardSize(span).height * (narrow ? 1 : 1.1)) / 2 +
         (narrow ? 16 : 18);
@@ -89,11 +102,29 @@ const aside = (
 const inRow = (span: Span, nth: number, many: number): Omit<Spot, "front"> => {
   const { width, height } = cardSize(span);
   const narrow = span.width < NARROW;
-  const low = pressed(narrow);
+  const low = pressed(span);
+  if (sideways(span)) {
+    const rows = Math.ceil(many / 2);
+    const row = Math.floor(nth / 2);
+    // Under what is asked there, on one line.
+    const high = Math.min(96, (span.height - low - 72) / rows - 10);
+    const half = Math.min(400, (span.width - 42) / 2);
+    const alone = nth === many - 1 && nth % 2 === 0;
+    return {
+      x: alone ? 0 : (nth % 2 === 1 ? 1 : -1) * (half / 2 + 5),
+      y: span.height - low - (rows - row) * (high + 10) + high / 2,
+      width: half,
+      height: high,
+      scale: 1,
+      turn: 0,
+    };
+  }
   if (narrow) {
+    // On a small phone more of the room is theirs, so two lines of a name fit.
+    const most = span.height < LOW ? 0.71 : 0.66;
     const high = Math.min(
       118,
-      (span.height * (many > 3 ? 0.66 : 0.6) - low) / (Math.max(3, many) + 0.2)
+      (span.height * (many > 3 ? most : 0.6) - low) / (Math.max(3, many) + 0.2)
     );
     return {
       x: 0,
@@ -107,14 +138,25 @@ const inRow = (span: Span, nth: number, many: number): Omit<Spot, "front"> => {
   const gap = many > 3 ? 16 : 18;
   const wide = Math.min(width, (span.width - 72 - (many - 1) * 16) / many);
   const high = many > 3 ? Math.min(height, 300) : height;
+  const scale = many > 3 ? 1 : 0.95;
   return {
     x: (nth - (many - 1) / 2) * (wide + gap),
-    y: span.height - low - (high * 0.92) / 2 - 14,
+    // The one they choose grows, and still stands clear of what there is to press.
+    y: span.height - low - (high * scale) / 2 - 22,
     width: wide,
     height: high,
-    scale: many > 3 ? 1 : 0.95,
+    scale,
     turn: 0,
   };
+};
+
+/** Where `many` of them begin, from the top, once they choose between them. */
+export const stackTop = (span: Span, many: number): number => {
+  if (many === 0) {
+    return span.height - pressed(span);
+  }
+  const { y, height, scale } = inRow(span, 0, many);
+  return y - (height * scale) / 2;
 };
 
 /**
@@ -165,8 +207,8 @@ export const layOf = (
       };
     }
     const spot = inRow(span, nth, kept.length);
-    // Under each other they are as wide as the room already.
-    const chosen = (mine === at ? 1.045 : 0.94) - (narrow ? 0.04 : 0);
+    // Those that lie flat are as wide as the room already.
+    const chosen = (mine === at ? 1.045 : 0.94) - (liesFlat(span) ? 0.04 : 0);
     return {
       ...spot,
       scale: spot.scale * (typeof mine === "number" ? chosen : 1),

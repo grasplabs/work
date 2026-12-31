@@ -162,9 +162,23 @@ const glides = (line: HTMLElement | null): (() => void) | undefined => {
   const sized = new ResizeObserver(moved);
   sized.observe(content);
   sized.observe(room);
+  // A short talk doesn't fill the log: only what is said in it grows then.
+  const watches = (rows: Iterable<Node>): void => {
+    for (const row of rows) {
+      if (row instanceof Element && row !== room) {
+        sized.observe(row);
+      }
+    }
+  };
+  watches(content.children);
+  const added = new MutationObserver((changes) => {
+    watches(changes.flatMap(({ addedNodes }) => [...addedNodes]));
+  });
+  added.observe(content, { childList: true });
   return () => {
     stop();
     sized.disconnect();
+    added.disconnect();
     line.style.transform = "";
   };
 };

@@ -27,30 +27,14 @@ export interface Watched {
   on: number;
 }
 
+/** The room between what is asked over all the cards and the cards themselves, in px from the top. */
+export interface Gap {
+  top: number;
+  bottom: number;
+}
+
 /** Narrower than this the transcript is under him, not beside him. */
 export const NARROW = 760;
-
-/**
- * Where Stephen stands over the final cards on a phone: between the question
- * (at `top`) and the worst-case five-card stack below it. Null when that gap
- * is too small, so both WebGL and the plain fallback hide the decorative head
- * instead of overlapping the question or the cards.
- */
-export const narrowCardsSpot = (
-  width: number,
-  height: number
-): { top: number; size: number } | null => {
-  const header = height <= 512 ? 48 : 58;
-  const room = Math.max(0, height - header);
-  const high = Math.min(118, (room * 0.66 - 96) / 5.2);
-  const stackTop = header + room - 96 - 5 * (high + 10);
-  const top = 176;
-  const gap = stackTop - top;
-  if (gap < 80) {
-    return null;
-  }
-  return { top, size: Math.min(width * 0.8, height * 0.36, gap) };
-};
 /** How wide the transcript is beside him, as its own styles say (talk.stylex.ts). */
 export const paneWide = (width: number) =>
   Math.round(Math.min(470, width * 0.38));
@@ -88,6 +72,8 @@ let watched: Watched | null = null;
 let voices = { his: () => 0, theirs: () => 0 };
 /** The panel he stands over, behind the glass and at the end. */
 let panel: HTMLElement | null = null;
+/** The room for his head over all the cards; null before they lie there. */
+let gap: Gap | null = null;
 /** What he is to do at a time of the room's own. */
 let later: { at: number; run: () => void }[] = [];
 /** Which mood comes next while he waits; none while he doesn't. */
@@ -109,8 +95,6 @@ let to: Box = { x: 0, y: 0, size: 1 };
 /** How fast he grows. */
 let growing = 0;
 let set = false;
-/** True on narrow final cards when there is not enough room between the question and the stack. */
-let hidden = false;
 /** He is drawn as large as he will ever be, and only scaled down. */
 let near = 1;
 /** Something changed since he last stood still. */
@@ -148,6 +132,29 @@ interface Spot {
 /** How large he is across from them, where the transcript leaves him room. */
 const facingIn = (width: number, height: number) =>
   Math.min(height * 1.08, (width - paneWide(width)) * 0.87);
+/** How much of him, from his top, is his head: that much is in sight over the cards. */
+const headShare = 0.36;
+/** Lower than this the room is too small for a head. */
+export const leastGap = 40;
+/** Where he stands behind all the cards: as `spot` says, as far as his head has room for that in `between`; gone where it has none. */
+export const headIn = (spot: Spot, between: Gap | null): Spot => {
+  if (between === null) {
+    return spot;
+  }
+  const high = between.bottom - between.top - 8;
+  if (high < leastGap) {
+    return { ...spot, top: between.bottom, size: 0 };
+  }
+  const size = Math.min(spot.size, high / headShare);
+  return {
+    ...spot,
+    size,
+    top: Math.min(
+      Math.max(spot.top, between.top + 4),
+      between.bottom - size * headShare
+    ),
+  };
+};
 /** Beside the transcript, or in a window wide enough for it. */
 const besidePane: Record<
   Seat,
@@ -171,7 +178,6 @@ const besidePane: Record<
     size: Math.min(height * 0.84, width * 0.57),
     top: height * 0.085,
   }),
-  // Under what is asked there, and the way to the rest he noted.
   cards: (width, height) => ({
     x: width / 2,
     size: height * 0.7,
@@ -204,6 +210,9 @@ const overPane = (
   if (where === "card") {
     return { x, size: Math.min(width * 1.1, height * 0.52), top: 66 };
   }
+  if (where === "cards") {
+    return { x, size: Math.min(width * 0.8, height * 0.36), top: 176 };
+  }
   const size = facing * 0.95;
   return { x, size, top: Math.max(62, over - size * 0.72) };
 };
@@ -219,18 +228,11 @@ const seated = () => {
     panel === null
       ? height * 0.64
       : panel.getBoundingClientRect().top - host.getBoundingClientRect().top;
-  const narrowCards = width < NARROW && seat === "cards";
-  const cardsSpot = narrowCards ? narrowCardsSpot(width, height) : null;
-  hidden = narrowCards && cardsSpot === null;
-  let spot: Spot;
-  if (narrowCards) {
-    spot = { x: width / 2, ...(cardsSpot ?? { top: 176, size: 1 }) };
-  } else if (width < NARROW) {
-    spot = overPane(seat, width, height, over);
-  } else {
-    spot = besidePane[seat](width, height, over);
-  }
-  const { x, top, size } = spot;
+  const spot =
+    width < NARROW
+      ? overPane(seat, width, height, over)
+      : besidePane[seat](width, height, over);
+  const { x, top, size } = seat === "cards" ? headIn(spot, gap) : spot;
   to = { x, y: top + size * 0.3, size };
   near = Math.round(
     width < NARROW ? Math.min(width * 1.5, 640) : height * 1.16
@@ -421,6 +423,14 @@ export const stephen = {
     seated();
     wake();
   },
+  /** The room for his head over all the cards, from the top of the window. */
+  between: ({ top, bottom }: Gap): void => {
+    const above = host?.getBoundingClientRect().top ?? 0;
+    gap = { top: top - above, bottom: bottom - above };
+    told();
+    seated();
+    wake();
+  },
   /** The panel is another size: he makes way for it. */
   settles: (): void => {
     seated();
@@ -432,8 +442,8 @@ export const stephen = {
 export const isThrough = (): boolean => opened;
 /** Whether he sits across from them, the transcript beside him. */
 export const isAcross = (): boolean => seat === "across";
-/** Whether he stands over the final cards to choose between. */
-export const isCards = (): boolean => seat === "cards";
+/** The room for his head while all of them lie there; null while they don't. */
+export const roomOverCards = (): Gap | null => (seat === "cards" ? gap : null);
 /** Tells whenever he goes and sits elsewhere, or is through. */
 export const onStephen = (tell: () => void): (() => void) => {
   heard.add(tell);
@@ -543,7 +553,6 @@ const frameOf = ({ box, skin }: View, him: Figure) => {
       veil = still ? 1 : veil + (1 - veil) * share(3);
     }
     // Behind the glass he is a part of the picture of the room.
-    box.hidden = hidden;
     skin.style.opacity = behind && glass !== null ? "0" : "1";
     if (glass !== null) {
       glass.step(seconds, resting);

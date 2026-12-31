@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { Card } from "./deck-card.tsx";
-import { cardSize, layOf, pressY } from "./deck-lay.ts";
+import { cardSize, layOf, liesFlat, pressY, stackTop } from "./deck-lay.ts";
 import type { Span } from "./deck-lay.ts";
 import { DeckWords, wordsMarked } from "./deck-words.tsx";
 import { keepCard, keepPick, makeDeck, pickCard, useDeck } from "./deck.ts";
@@ -207,10 +207,13 @@ const useReadOut = (card: DeckCard | undefined): void => {
 const Question = ({
   all,
   kept,
+  stack,
   children,
 }: {
   all: boolean;
   kept: number;
+  /** How far from the top the cards under it begin. */
+  stack: number;
   /** What else there is to look through before they answer. */
   children: ReactNode;
 }) => {
@@ -222,6 +225,27 @@ const Question = ({
       title.current?.focus({ preventScroll: true });
     }
   }, [all]);
+  // Stephen's head has what room there is between it and the cards.
+  useEffect(() => {
+    const sized = new ResizeObserver(() => {
+      const {
+        offsetParent,
+        offsetTop = 0,
+        offsetHeight = 0,
+      } = title.current ?? {};
+      const top = offsetParent?.getBoundingClientRect().top ?? 0;
+      stephen.between({
+        top: top + offsetTop + offsetHeight,
+        bottom: top + stack,
+      });
+    });
+    if (all && title.current !== null) {
+      sized.observe(title.current);
+    }
+    return () => {
+      sized.disconnect();
+    };
+  }, [all, stack]);
   const asks =
     kept > 1 ? t`Which one annoys you most?` : t`Is that everything?`;
   return (
@@ -243,6 +267,7 @@ const Choosing = ({
   mine,
   choice,
   busy,
+  slim,
   onChange,
 }: {
   mine: Deck["mine"];
@@ -250,6 +275,8 @@ const Choosing = ({
   choice: boolean;
   /** They agreed: he says goodbye. */
   busy: boolean;
+  /** There is little room for it. */
+  slim: boolean;
   onChange: () => void;
 }) => {
   const { t } = useLingui();
@@ -264,6 +291,7 @@ const Choosing = ({
             keepPick((title) => t`Annoys me most: ${title}`);
             agreeToSummary();
           }}
+          slim={slim}
         >{t`Finish`}</FootPress>
         {busy ? null : (
           <Button onClick={onChange} size="lg" variant="link">
@@ -322,6 +350,7 @@ export const Cards = ({
   const { lines } = useProgress();
   const { room, span } = useSpan();
   const narrow = span.width < NARROW;
+  const flat = liesFlat(span);
   const cards = deck?.cards ?? [];
   const now = cards.findIndex(({ place }) => place === "now");
   const all = deck !== null && now === -1;
@@ -350,7 +379,7 @@ export const Cards = ({
   const words = wordsMarked(lines, narrow ? 6 : 10);
   return (
     <section aria-labelledby="cards" ref={room} {...stylex.props(styles.room)}>
-      <Question all={all} kept={kept}>
+      <Question all={all} kept={kept} stack={stackTop(span, kept)}>
         {all && summary?.agreed !== true ? <Noted cards={cards} /> : null}
       </Question>
       {span.width === 1 ? null : (
@@ -372,6 +401,7 @@ export const Cards = ({
           <Card
             all={all}
             card={card}
+            flat={flat}
             key={at}
             middle={span.width / 2}
             mine={typeof mine === "number" ? mine === at : null}
@@ -407,6 +437,7 @@ export const Cards = ({
                 choice={kept > 1}
                 mine={mine}
                 onChange={onChange}
+                slim={flat}
               />
             ) : (
               <Right />

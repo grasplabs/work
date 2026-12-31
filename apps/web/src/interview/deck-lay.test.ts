@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { layOf } from "./deck-lay.ts";
 import type { Lying, Span, Spot } from "./deck-lay.ts";
-import { narrowCardsSpot } from "./stage/stephen.ts";
+import { headIn } from "./stage/stephen.ts";
 
 // Where the cards lie once they choose between them (deck-lay.ts): all of
 // them in sight and none over another, however many there are, on whatever
@@ -24,6 +24,8 @@ const screens: [string, Span][] = [
   ["a small window", { width: 780, height: 600 }],
   ["a phone", { width: 390, height: 780 }],
   ["a small phone", { width: 320, height: 568 }],
+  ["a phone on its side", { width: 667, height: 319 }],
+  ["a larger phone on its side", { width: 844, height: 334 }],
 ];
 
 describe(layOf, () => {
@@ -47,41 +49,31 @@ describe(layOf, () => {
         )
     );
 
-    expect({ outside, over }).toStrictEqual({ outside: [], over: [] });
+    // Lower than two lines of its name, a card would cut it.
+    const cut = cards.filter(({ top, bottom }) => bottom - top < 40);
+
+    expect({ outside, over, cut }).toStrictEqual({
+      outside: [],
+      over: [],
+      cut: [],
+    });
   });
 });
 
-describe(narrowCardsSpot, () => {
-  it("hides the decorative head on tight phone viewports and fits between the question and stack when room exists", () => {
-    const header = 58;
-    const tall: Span = { width: 390, height: 780 };
-    const stackTop =
-      header +
-      Math.min(
-        ...layOf(
-          kept(5),
-          { width: tall.width, height: tall.height - header },
-          {
-            all: true,
-            mine: null,
-          }
-        ).map(
-          (spot) =>
-            sides(spot, { width: tall.width, height: tall.height - header }).top
-        )
-      );
-    const onTall = narrowCardsSpot(tall.width, tall.height);
+describe(headIn, () => {
+  const spot = { x: 160, top: 176, size: 300 };
+
+  it.each([
+    ["stays where he was with room enough", { top: 150, bottom: 400 }, 300],
+    ["is smaller where there is less", { top: 150, bottom: 230 }, 200],
+    ["is gone where there is none", { top: 150, bottom: 180 }, 0],
+  ])("%s, and his head never lies under a card", (_, gap, size) => {
+    const his = headIn(spot, gap);
 
     expect({
-      smallPhone: narrowCardsSpot(320, 568),
-      landscapePhone: narrowCardsSpot(667, 375),
-      fitsBelowQuestion: onTall !== null && onTall.top >= 176,
-      fitsAboveStack: onTall !== null && onTall.top + onTall.size <= stackTop,
-    }).toStrictEqual({
-      smallPhone: null,
-      landscapePhone: null,
-      fitsBelowQuestion: true,
-      fitsAboveStack: true,
-    });
+      size: Math.round(his.size),
+      under: his.top + his.size * 0.36 > gap.bottom + 0.01,
+      over: his.top < gap.top,
+    }).toStrictEqual({ size, under: false, over: false });
   });
 });

@@ -49,6 +49,7 @@ const styles = stylex.create({
     "--damsko-text-sm": "1.0625rem",
     "--damsko-text-sm-line": "1.5rem",
   },
+  slim: { "--damsko-control-lg": "3.25rem" },
 });
 
 /** What stands before him at the foot: one thing at a time, each coming in anew. */
@@ -71,16 +72,19 @@ export const Foot = ({
 export const FootPress = ({
   busy = false,
   focused = false,
+  slim = false,
   onPress,
   children,
 }: {
   busy?: boolean;
   /** It takes the place of what was pressed: the keyboard is on it as it comes. */
   focused?: boolean;
+  /** There is little room, and something else to press beside it. */
+  slim?: boolean;
   onPress: () => void;
   children: ReactNode;
 }) => (
-  <span {...stylex.props(styles.press)}>
+  <span {...stylex.props(styles.press, slim && styles.slim)}>
     <Button autoFocus={focused} disabled={busy} onClick={onPress} size="lg">
       {children}
     </Button>

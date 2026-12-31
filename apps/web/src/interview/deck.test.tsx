@@ -623,6 +623,7 @@ describe("the cards at the end of the talk", () => {
         <I18nProvider i18n={i18n}>
           <Card
             all={false}
+            flat={false}
             card={current}
             middle={200}
             mine={null}
