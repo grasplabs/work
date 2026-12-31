@@ -1,7 +1,7 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
 import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu";
 import { PencilIcon } from "@grasp-os/ui/lib/icons";
-import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -42,7 +42,8 @@ import { allows, useOpenChat } from "./chat-presence.ts";
 import { soulTint } from "./chat-soul.ts";
 import { DockSwitch } from "./dock-switch.tsx";
 import { useGlobalChat } from "./global-chat.tsx";
-import { readingStyles } from "./reading.stylex.ts";
+import { OverLog } from "./over-log.tsx";
+import { readingStyles, threadTop } from "./reading.stylex.ts";
 
 // Grasp's chat open (global-chat.tsx), in the frame's panels
 // (frame/panels): docked beside the page or floating over it as a window,
@@ -57,6 +58,8 @@ import { readingStyles } from "./reading.stylex.ts";
 // thread, and the box to ask in, which takes the cursor as the chat opens.
 // Escape closes it, and the cursor goes back to what opened it
 // (frame/panels/focus-return.ts).
+
+const BESIDE_CORNER = "@container chat-panel (width >= 64rem)";
 
 const panelStyles = stylex.create({
   // The chat in the panels: its head, its thread, its box.
@@ -82,12 +85,20 @@ const panelStyles = stylex.create({
     minHeight: 0,
   },
   // Full screen, leave the corner buttons their row only while they
-  // would otherwise overlap the reading column.
+  // would otherwise overlap the reading column. Beside it the thread runs up
+  // to the card's edge.
   expanded: { containerType: "inline-size", containerName: "chat-panel" },
   barless: {
-    paddingBlockStart: {
-      default: size.appShellBar,
-      "@container chat-panel (width >= 64rem)": space["6"],
+    paddingBlockStart: { default: size.appShellBar, [BESIDE_CORNER]: 0 },
+    [threadTop.room]: { default: "0px", [BESIDE_CORNER]: space["6"] },
+  },
+  underHead: { [threadTop.room]: space["2"] },
+  // What goes up goes under the line of what stands over the thread, there once
+  // something has: docked and full screen, the frame draws none.
+  underLine: {
+    boxShadow: {
+      default: "none",
+      ":has([data-scrollable~=start])": `0 calc(-1 * ${size.hairline}) 0 0 ${colors.sidebarCardBorder}`,
     },
   },
 });
@@ -316,40 +327,54 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
     });
   }, [open]);
   return (
-    <div ref={body} {...stylex.props(panelStyles.body)}>
+    <div
+      ref={body}
+      {...stylex.props(
+        panelStyles.body,
+        expanded ? panelStyles.barless : panelStyles.underHead
+      )}
+    >
       {/* The conversation, named by its chat; full screen, in the chat's
           column, as on its own page, the thread over the box. */}
       <section
         aria-label={summary?.title ?? words.title}
         {...stylex.props(
           panelStyles.body,
-          expanded && panelStyles.barless,
+          panelStyles.underLine,
           soulTint(chat.soul)
         )}
       >
         <DockSwitch inColumn={expanded} />
-        <PanelBody fill inset={!expanded}>
-          <div {...stylex.props(panelStyles.whole)}>
-            <PanelConversation
-              chat={chat}
-              compact={!expanded}
-              focusBox={() => {
-                boxOf(body.current)?.focus();
-              }}
-              // Each chat opened here opens afresh (unread.ts).
-              key={chat.chatId}
-              // The panel stays while it is closed: nobody reads it then.
-              seen={open}
-            />
-          </div>
-        </PanelBody>
-        <div
-          {...stylex.props(chatColumn.foot, expanded && readingStyles.column)}
+        <OverLog
+          foot={
+            <div
+              {...stylex.props(
+                chatColumn.foot,
+                expanded && readingStyles.column
+              )}
+            >
+              <BrainGaps />
+              {/* The panel stays while it is closed: nothing listens from it then. */}
+              <ChatFooter chat={chat} inColumn={expanded} listening={open} />
+            </div>
+          }
         >
-          <BrainGaps />
-          {/* The panel stays while it is closed: nothing listens from it then. */}
-          <ChatFooter chat={chat} inColumn={expanded} listening={open} />
-        </div>
+          <PanelBody fill inset={!expanded}>
+            <div {...stylex.props(panelStyles.whole)}>
+              <PanelConversation
+                chat={chat}
+                compact={!expanded}
+                focusBox={() => {
+                  boxOf(body.current)?.focus();
+                }}
+                // Each chat opened here opens afresh (unread.ts).
+                key={chat.chatId}
+                // The panel stays while it is closed: nobody reads it then.
+                seen={open}
+              />
+            </div>
+          </PanelBody>
+        </OverLog>
       </section>
     </div>
   );

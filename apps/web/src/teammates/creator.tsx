@@ -31,6 +31,7 @@ import { Composer } from "../chat/composer/composer.tsx";
 import { keepDraft } from "../chat/composer/drafts.ts";
 import { MadeBubble, MadeRows, speakerOf } from "../chat/made-talk.tsx";
 import type { Said } from "../chat/made-talk.tsx";
+import { OverLog } from "../chat/over-log.tsx";
 import { readingStyles } from "../chat/reading.stylex.ts";
 import { soulStart, startIn, useGreeting } from "../chat/soul-start.ts";
 import { loadFromCore } from "../core/load-from-core.tsx";
@@ -160,7 +161,6 @@ const styles = stylex.create({
     transitionTimingFunction: "ease-in-out",
   },
   gone: { opacity: 0 },
-  foot: { position: "relative" },
   box: { maxWidth: "none" },
   word: (delay: string) => ({
     animationName: { default: clears, [media.reducedMotion]: "none" },
@@ -1264,56 +1264,59 @@ const Talk = ({
         aria-label={name === "" ? t`New Soul` : name}
         {...stylex.props(chatColumn.canvas)}
       >
-        <div
-          ref={talk}
-          {...stylex.props(
-            readingStyles.underPill,
-            styles.talk,
-            (phase === "up" || phase === "here") && styles.whole
-          )}
-        >
-          <Standing>
-            <Rows making={making} shown={shown}>
-              <Offers
-                making={making}
-                offers={offers}
-                spoken={spoken}
-                onAnew={() => {
-                  making.forget();
-                  onAnew();
-                }}
-                onPick={pick}
-                text={text}
-              />
-              {stuck ? <Failed why={making.failure} /> : null}
-            </Rows>
-          </Standing>
-        </div>
-        <div {...stylex.props(styles.foot)}>
-          <Foot>
-            <Composer
-              busy={!asks}
-              label={lives ? message : boxName}
-              onSend={(words) => {
-                if (asks) {
-                  if (naming) {
-                    call(words);
-                  } else {
-                    tell(wordsIn(words));
+        <OverLog
+          foot={
+            <Foot>
+              <Composer
+                busy={!asks}
+                label={lives ? message : boxName}
+                onSend={(words) => {
+                  if (asks) {
+                    if (naming) {
+                      call(words);
+                    } else {
+                      tell(wordsIn(words));
+                    }
                   }
-                }
-              }}
-              onText={(words) => {
-                write(asks ? upTo(words, naming ? NAME : WORDS) : words);
-                film.current?.key();
-              }}
-              placeholder={lives ? message : question.placeholder}
-              style={styles.box}
-              text={text}
-              unlit
-            />
-          </Foot>
-        </div>
+                }}
+                onText={(words) => {
+                  write(asks ? upTo(words, naming ? NAME : WORDS) : words);
+                  film.current?.key();
+                }}
+                placeholder={lives ? message : question.placeholder}
+                style={styles.box}
+                text={text}
+                unlit
+              />
+            </Foot>
+          }
+        >
+          <div
+            ref={talk}
+            {...stylex.props(
+              readingStyles.underPill,
+              styles.talk,
+              (phase === "up" || phase === "here") && styles.whole
+            )}
+          >
+            <Standing>
+              <Rows making={making} shown={shown}>
+                <Offers
+                  making={making}
+                  offers={offers}
+                  spoken={spoken}
+                  onAnew={() => {
+                    making.forget();
+                    onAnew();
+                  }}
+                  onPick={pick}
+                  text={text}
+                />
+                {stuck ? <Failed why={making.failure} /> : null}
+              </Rows>
+            </Standing>
+          </div>
+        </OverLog>
       </section>
     </div>
   );

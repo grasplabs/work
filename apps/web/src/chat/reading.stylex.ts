@@ -48,7 +48,7 @@ export const readingStyles = stylex.create({
     maxWidth: `calc(${reading.width} - 2 * ${space["4"]})`,
     marginInline: "auto",
   },
-  /** On a page with a bar over it, the first row starts clear of that bar and its fade. */
+  /** On a page with a bar over it, the first row starts clear of that bar. */
   underBar: {
     [threadTop.room]: {
       default: space["16"],

@@ -17,7 +17,9 @@ import { useId, useState } from "react";
 
 import type { Session } from "../../core/core.ts";
 import { useCoreAction } from "../../core/use-core-action.ts";
+import { panelFoot } from "../../frame/panels/open-margin.stylex.ts";
 import { FailureLine } from "../failure-line.tsx";
+import { ownGround } from "../over-log.tsx";
 import { PauseNote, useAnswersPause } from "./answer-pause.tsx";
 
 // The brain's open questions in the brain's chat (GRA-531, GRA-936), as
@@ -39,7 +41,8 @@ const styles = stylex.create({
     flexShrink: 0,
     maxHeight: "12rem",
     overflowY: "auto",
-    paddingInline: space["4"],
+    marginInline: panelFoot.room,
+    paddingInline: space["3"],
     paddingBlock: space["2"],
   },
   list: {
@@ -225,7 +228,10 @@ export const BrainQuestions = ({
     return true;
   };
   return (
-    <section aria-label={t`Open questions`} {...stylex.props(styles.section)}>
+    <section
+      aria-label={t`Open questions`}
+      {...stylex.props(styles.section, ownGround)}
+    >
       <Text as="p" color="muted" size="xs" weight="medium">
         <Trans>Open questions</Trans>
       </Text>

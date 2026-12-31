@@ -10,7 +10,9 @@ import {
 } from "@grasp-os/ui/components/item";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, useRef } from "react";
 import type { RefObject } from "react";
@@ -58,6 +60,11 @@ const OpportunityReason = ({
 const day = 24 * 60 * 60 * 1000;
 const receiptOf = (userId: string, key: string) =>
   `grasp.brain.shown:${userId}:${key}`;
+
+const styles = stylex.create({
+  // In a chat it floats over the thread, as wide as the box under it.
+  overBox: { marginInline: space["4"] },
+});
 
 // Keep only opaque receipts on this browser. Never persist a chat id,
 // draft, routine or title. A local hide has no effect on anyone's review.
@@ -161,7 +168,12 @@ const SuggestionRow = ({
   const name =
     shown.routine === undefined ? undefined : titleOf(shown, i18n.locale);
   return (
-    <Item size="xs">
+    <Item
+      size="xs"
+      {...(chatId === undefined
+        ? {}
+        : { style: styles.overBox, variant: "outline" })}
+    >
       <ItemContent>
         <ItemDescription>
           <TextLink asChild>
