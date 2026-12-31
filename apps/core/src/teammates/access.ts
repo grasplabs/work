@@ -660,6 +660,9 @@ export const excludedAddresses = async (
   id: string,
   hashes: string[]
 ) => {
+  if (hashes.length === 0) {
+    return new Set<string>();
+  }
   const { results } = await env.DB.prepare(
     "select lookup from teammate_erasures where teammate_id=? and kind='address' and lookup in (select value from json_each(?)) and phase!='touched'"
   )

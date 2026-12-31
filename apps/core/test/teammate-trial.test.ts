@@ -10,6 +10,7 @@ import {
   dayInWords,
   organizationTimeZone,
 } from "../src/organization/company-day.ts";
+import { TeammatesRpc } from "../src/teammates/rpc.ts";
 import { readTrialMails } from "../src/teammates/trial.ts";
 import { says, steeredObjects } from "./agent-chat.ts";
 import { storeCallHeld } from "./brain-erasures-failing.ts";
@@ -170,6 +171,34 @@ describe("a new teammate's trial", slow, () => {
       result: "teammate.not_found",
       calls: 1,
     });
+  });
+
+  it("sends no mail to a model when the saved playbook changes while mail is read", async () => {
+    const { api, person } = await someoneWith(answered(asked));
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const by = await person.api.whoami();
+    const provider = await fakeProvider(picks(0));
+    const held = storeCallHeld("readVersion");
+    const rpc = new TeammatesRpc(
+      held.env,
+      async () => await Promise.resolve(by)
+    );
+    const trying = outcome(
+      rpc.trial({ teammateId, generation, bookVersion: 1 })
+    );
+    await held.reached;
+    await api.savePlaybook({
+      teammateId,
+      generation,
+      version: 1,
+      body: "Always say please.",
+    });
+    held.release();
+    await expect(trying).resolves.toBe("teammate.conflict");
+    expect(provider.requests).toHaveLength(0);
   });
 
   it("shows what came in and what the person sent back, and tells no model their answer", async () => {
