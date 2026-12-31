@@ -24,6 +24,9 @@ const longestText = 32_767;
 /** The longest condition with `*` or `?` in it, in Excel. */
 const longestPattern = 255;
 
+/** How many steps of comparing a text with a pattern take as long as reading one cell. */
+const stepsPerRead = 4;
+
 /** A value that is no error. */
 type Plain = Exclude<SheetValue, SheetError>;
 
@@ -118,13 +121,19 @@ const sums: Record<string, (one: number, two: number) => SheetError | number> =
     "^": (one, two) => finite(one ** two),
   };
 
-/** Whether `text` is as `pattern` says, `*` any run and `?` any one character, in one pass back and forth. */
-const isLike = (text: string, pattern: string): boolean => {
+/**
+ * Whether `text` is as `pattern` says, `*` any run and `?` any one
+ * character, in one pass back and forth: each step of it is counted, as a
+ * text of one letter over and over takes thousands.
+ */
+const isLike = (text: string, pattern: string, count: CountWork): boolean => {
+  let steps = 0;
   let at = 0;
   let next = 0;
   let star = -1;
   let from = 0;
   while (at < text.length) {
+    steps += 1;
     if (pattern[next] === "*") {
       star = next;
       from = at;
@@ -133,17 +142,18 @@ const isLike = (text: string, pattern: string): boolean => {
       next += 1;
       at += 1;
     } else if (star === -1) {
-      return false;
+      break;
     } else {
       next = star + 1;
       from += 1;
       at = from;
     }
   }
+  count(Math.floor(steps / stepsPerRead));
   while (pattern[next] === "*") {
     next += 1;
   }
-  return next === pattern.length;
+  return at === text.length && next === pattern.length;
 };
 
 const conditionPattern = /^(?<sign><=|>=|<>|[<=>])?(?<words>.*)$/su;
@@ -196,13 +206,11 @@ const conditionOf = (
       return () => false;
     }
     return (value) => {
-      if (wild && typeof value === "string") {
-        count(Math.floor((value.length * pattern.length) / 20));
-      }
       const same =
         pattern === ""
           ? value === null || value === ""
-          : typeof value === "string" && isLike(value.toLowerCase(), pattern);
+          : typeof value === "string" &&
+            isLike(value.toLowerCase(), pattern, count);
       return same === (sign === "=");
     };
   }
