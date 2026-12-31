@@ -290,6 +290,12 @@ describe("a part of the work another Soul does", slow, () => {
       })
     ).toStrictEqual([false, true]);
     // Each Soul reads how it works itself; who asks reads none of it.
+    // These answers go to the asking chat, with nobody there to reply.
+    for (const { body } of parts) {
+      expect(JSON.stringify(toldIn(body).start.system)).toContain(
+        "sharp colleague"
+      );
+    }
     const helped = new Set(parts.flatMap(offered));
     expect({
       wentOn,
