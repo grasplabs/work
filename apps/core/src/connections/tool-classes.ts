@@ -757,8 +757,13 @@ export const requireToolClassOn = async (
     throw connectErrors.create("connect.connection_not_found");
   }
   const listing = listedClassesOf(env, access);
-  // Listing may wait on the connector's own server, for seconds: where this
-  // is the last check of the choice, it is read once that is over.
+  // Listing may wait on the connector's own server, for seconds, and the
+  // choice read beside it is that much older. Safe only because connect asks
+  // all of it again before it sends: the admin's block, Never, a tool chosen
+  // or classed otherwise since, a paid one (its mcp/mcp-connectors.ts
+  // `connectorAction` and calls/tool-choices.ts `requireChosen`, `asChosen`).
+  // Should connect stop, the choice must be read after the list here. Where
+  // this is the last check of the choice, it is.
   if (!chosenAgain) {
     await listing;
   }

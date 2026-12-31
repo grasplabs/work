@@ -110,13 +110,20 @@ const capabilityFor = async (
   decision?: CapabilityDecision
 ) => {
   const ofAgent = authority.subject.type === "agent";
-  const { 2: read } = await allInOrder([
-    // The context is checked first: a call from a chat or App that isn't
-    // there is refused as that, whatever its class.
-    requireWorkContext(env, authority, context),
-    // Then the admin's word over every use of the connector: no chat, Home,
-    // App or workflow, and no confirmation of a held call, gets past it.
-    requireOfferedUse(env, connection.connectionId),
+  const { 1: read } = await allInOrder([
+    (async () => {
+      // The context is checked first: a call from a chat or App that isn't
+      // there is refused as that, whatever its class.
+      await requireWorkContext(env, authority, context);
+      // Then the admin's word over every use of the connector: no chat,
+      // Home, App or workflow, and no confirmation of a held call, gets past
+      // it. Only once the context is checked, however long that took, as
+      // nothing asks it again: connect doesn't know it.
+      await requireOfferedUse(env, connection.connectionId);
+    })(),
+    // Beside both: core takes from it only what it is a connection to, which
+    // never changes. Whether it is there, whose and active, connect asks
+    // again itself (its connectors/connections.ts `usableConnection`).
     ofAgent ? connectionAccessOf(env, [connection.connectionId]) : undefined,
   ]);
   // The chat's agent may call only the classes the company turned on for
@@ -137,18 +144,6 @@ const capabilityFor = async (
       chosenAgain: idempotencyKey === undefined,
     }
   );
-  // Read once that is over, as nothing reads them again after: a list its
-  // server is slow to give must not leave them behind.
-  const [mailboxes, on] = await allInOrder([
-    // The chat's agent reaches the connection's own mailbox and those its
-    // company pointed it at for them, no other
-    // (connections/shared-mailboxes.ts).
-    ofAgent ? mailboxesFor(env, authority.onBehalfOf) : undefined,
-    // For every caller: a refusal marks a connection for reconnecting only
-    // for a right of a class on, which connecting again gives (connect's
-    // credentials/tokens.ts `markIfGrantLacks`).
-    classesOn(env),
-  ]);
   const scope = {
     connectionId: connection.connectionId,
     resource: connection.resource,
@@ -172,11 +167,19 @@ const capabilityFor = async (
       },
       context,
       decision,
-      ...(mailboxes === undefined ? {} : { mailboxes }),
+      // The chat's agent reaches the connection's own mailbox and those
+      // its company pointed it at for them, no other
+      // (connections/shared-mailboxes.ts).
+      ...(ofAgent
+        ? { mailboxes: await mailboxesFor(env, authority.onBehalfOf) }
+        : {}),
       ...(classed.toolClass === undefined
         ? {}
         : { toolClass: classed.toolClass }),
-      classesOn: on,
+      // For every caller: a refusal marks a connection for reconnecting
+      // only for a right of a class on, which connecting again gives
+      // (connect's credentials/tokens.ts `markIfGrantLacks`).
+      classesOn: await classesOn(env),
     }
   );
   return { capability, scope };
@@ -200,19 +203,27 @@ export const signedCall = async (
   decision?: CapabilityDecision
 ) => {
   const { authority, connection, permissionId, context } = grant;
-  await allInOrder([
-    authorize(env, authority, connection, call.action, permissionId, context),
-    // A grant cannot widen the shared connection's current audience, even
-    // when the person lost access after their workflow started.
-    authority.subject.type === "agent" || authority.subject.type === "workflow"
-      ? requireAudienceOfGrant(
-          env,
-          authority,
-          connection.connectionId,
-          call.action
-        )
-      : undefined,
-  ]);
+  await authorize(
+    env,
+    authority,
+    connection,
+    call.action,
+    permissionId,
+    context
+  );
+  // A grant cannot widen the shared connection's current audience, even
+  // when the person lost access after their workflow started.
+  if (
+    authority.subject.type === "agent" ||
+    authority.subject.type === "workflow"
+  ) {
+    await requireAudienceOfGrant(
+      env,
+      authority,
+      connection.connectionId,
+      call.action
+    );
+  }
   return await capabilityFor(env, grant, call, decision);
 };
 

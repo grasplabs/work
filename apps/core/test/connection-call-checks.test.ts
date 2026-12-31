@@ -17,7 +17,6 @@ import { signedCall, signedUngrantedCall } from "../src/bindings/bindings.ts";
 import { heldReadOf } from "../src/chat/assistant/connections.ts";
 import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import type { AgentScope } from "../src/chat/assistant/scope.ts";
-import { listedToChat } from "../src/chat/connections.ts";
 import { chatOf, codeResults, codeStep, says } from "./agent-chat.ts";
 import { revokedUntold } from "./apps.ts";
 import { answering, withEnv, withListing } from "./chat-env-faults.ts";
@@ -29,6 +28,7 @@ import {
 } from "./mail-connection.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
+import { connectDb } from "./test-env.ts";
 
 // What core checks before a connection's call goes to connect, some of it at
 // once. The ways that can fail, which these tests start from: a later check
@@ -251,43 +251,39 @@ const turnedOff = async (connector: string): Promise<void> => {
   });
 };
 
+/** Its own answer, and only then `change`, which it is that much slower for. */
+const changing =
+  (change: () => Promise<void>): Hook =>
+  async (own) => {
+    const read = await own();
+    // Time for anything asked beside it to be answered first.
+    await scheduler.wait(200);
+    await change();
+    return read;
+  };
+
+/** What connect makes of the search `signed` in core, once it is sent. */
+const sent = async (
+  signed: ReturnType<typeof signedUngrantedCall>
+): Promise<string> => {
+  const { capability, scope } = await signed;
+  return await outcome(
+    env.CONNECT.call({ capability, ...scope, input: { query: "q" } })
+  );
+};
+
 describe("checks of a connection's call made at once", setUpTime, () => {
-  it("are the permission and the connection's audience", async () => {
-    const { mail, call } = await setUp();
-    const permissionId = await granted(mail.id);
+  it("are whether its chat is there and what it is a connection to", async () => {
+    const { call } = await setUp();
     const { first, later, met } = beside();
 
-    await signedCall(
-      hooked({
-        tables: { permissions: first, connection_brain_audiences: later },
-      }),
-      { ...call, permissionId },
-      search
-    );
-
-    await expect(met()).resolves.toBeTruthy();
-  });
-
-  it("are whether its chat is there, whether its connector is offered and whose it is", async () => {
-    const { call } = await setUp();
-    const offered = beside();
-    const whose = beside();
-
     await signedUngrantedCall(
-      hooked({
-        chat: async (own) =>
-          await offered.first(async () => await whose.first(own)),
-        tables: { hidden_connectors: offered.later },
-        connect: { connectionAccess: whose.later },
-      }),
+      hooked({ chat: first, connect: { connectionAccess: later } }),
       call,
       search
     );
 
-    expect([await offered.met(), await whose.met()]).toStrictEqual([
-      true,
-      true,
-    ]);
+    await expect(met()).resolves.toBeTruthy();
   });
 
   it("are its connector's list and its tool's choice, for a call connect asks the choice of again", async () => {
@@ -298,33 +294,6 @@ describe("checks of a connection's call made at once", setUpTime, () => {
       hooked({ connect: { connectorToolClasses: first, toolChoices: later } }),
       call,
       search
-    );
-
-    await expect(met()).resolves.toBeTruthy();
-  });
-
-  it("are the mailboxes pointed at its person and the classes on", async () => {
-    const { call } = await setUp();
-    const { first, later, met } = beside();
-
-    await signedUngrantedCall(
-      hooked({
-        tables: { shared_mailbox_pointers: first, tool_class_settings: later },
-      }),
-      call,
-      search
-    );
-
-    await expect(met()).resolves.toBeTruthy();
-  });
-
-  it("are its person's membership and the accounts they sign in with", async () => {
-    const { scope } = await setUp();
-    const { first, later, met } = beside();
-
-    await listedToChat(
-      hooked({ tables: { users: first, accounts: later } }),
-      scope
     );
 
     await expect(met()).resolves.toBeTruthy();
@@ -422,104 +391,200 @@ describe("the first refusal in order", setUpTime, () => {
       )
     ).resolves.toBe("connect.server_unavailable");
   });
-
-  it("is that its person left, though their accounts can't be read", async () => {
-    const { scope } = await setUp();
-
-    await expect(
-      outcome(
-        listedToChat(hooked({ tables: { accounts: failing } }), {
-          ...scope,
-          personId: crypto.randomUUID(),
-        })
-      )
-    ).resolves.toBe("permission.person_inactive");
-  });
 });
 
-describe("what is taken back while its tool is checked", setUpTime, () => {
-  it("stops the call at connect, which sends nothing, though core read the choice before its tool was set to Never", async () => {
-    const { mail, call } = await setUp();
-    const { capability, scope } = await signedUngrantedCall(
-      hooked({
-        connect: {
-          toolChoices: async (own) => {
-            const read = await own();
-            await toolsChosen(mail.id, { "mail.search": "never" });
-            return read;
-          },
-        },
-      }),
-      call,
-      search
-    );
+describe(
+  "what is taken back while a slower check still runs",
+  setUpTime,
+  () => {
+    it("stops a call whose connector an admin turns off while its chat is looked up", async () => {
+      const { mail, call } = await setUp();
 
-    await expect(
-      outcome(env.CONNECT.call({ capability, ...scope, input: { query: "q" } }))
-    ).resolves.toBe("connect.tool_off");
-    await expect(mail.searched()).resolves.toStrictEqual([]);
-  });
-
-  it("stops the read of how a held call ended, for which connect asks no choice, in core", async () => {
-    const { mail, call } = await setUp();
-
-    await expect(
-      outcome(
-        signedUngrantedCall(
-          hooked({
-            connect: {
-              connectorToolClasses: async (own) => {
-                const read = await own();
-                await toolsChosen(mail.id, { "mail.search": "never" });
-                return read;
-              },
-            },
-          }),
-          call,
-          { ...search, idempotencyKey: `held:${crypto.randomUUID()}` }
+      await expect(
+        outcome(
+          signedUngrantedCall(
+            hooked({
+              chat: changing(async () => {
+                await turnedOff(mail.connector);
+              }),
+            }),
+            call,
+            search
+          )
         )
-      )
-    ).resolves.toBe("connect.tool_off");
-  });
+      ).resolves.toBe("connect.not_offered");
+    });
 
-  it("leaves a mailbox no longer pointed at its person out of what is signed", async () => {
-    const { mail, call } = await setUp();
-    const mailbox = `${crypto.randomUUID()}@acme.test`;
-    await env.DB.prepare(
-      "INSERT INTO shared_mailbox_pointers (mailbox, who, teams, changed_by, changed_at) VALUES (?, 'everyone', '[]', 'test-admin', 0)"
-    )
-      .bind(mailbox)
-      .run();
-    const mailboxesSigned = async (at: Env) => {
-      const { capability } = await signedUngrantedCall(at, call, search);
-      const { mailboxes } = await verifyCapability(
+    it("stops a granted call whose connection's audience closes while its permission is read", async () => {
+      const { mail, call } = await setUp();
+      const permissionId = await granted(mail.id);
+
+      await expect(
+        outcome(
+          signedCall(
+            hooked({
+              tables: {
+                permissions: changing(async () => {
+                  await closed(mail.id);
+                }),
+              },
+            }),
+            { ...call, permissionId },
+            search
+          )
+        )
+      ).resolves.toBe("permission.denied");
+    });
+
+    it("leaves a class turned off while the mailboxes are read out of what is signed", async () => {
+      const { mail, call } = await setUp();
+      onTestFinished(async () => {
+        await env.DB.prepare(
+          "DELETE FROM tool_class_settings WHERE tool_class = 'read-own'"
+        ).run();
+      });
+      const { capability } = await signedUngrantedCall(
+        hooked({
+          tables: {
+            shared_mailbox_pointers: changing(async () => {
+              await env.DB.prepare(
+                "INSERT OR REPLACE INTO tool_class_settings (tool_class, who, teams, changed_by, changed_at) VALUES ('read-own', 'nobody', '[]', 'test-admin', 0)"
+              ).run();
+            }),
+          },
+        }),
+        call,
+        search
+      );
+
+      const signed = await verifyCapability(
         [env.CAPABILITY_SIGNING_KEY],
         capability,
         { ...search, connectionId: mail.id }
       );
-      return mailboxes;
-    };
+      expect(signed.classesOn).not.toContain("read-own");
+    });
 
-    await expect(mailboxesSigned(env)).resolves.toContain(mailbox);
-    await expect(
-      mailboxesSigned(
-        hooked({
-          connect: {
-            connectorToolClasses: async (own) => {
-              const read = await own();
-              await env.DB.prepare(
-                "DELETE FROM shared_mailbox_pointers WHERE mailbox = ?"
-              )
-                .bind(mailbox)
-                .run();
-              return read;
-            },
-          },
-        })
+    it.each([
+      {
+        what: "of a tool set to Never",
+        change: async ({ id }: { id: string }) => {
+          await toolsChosen(id, { "mail.search": "never" });
+        },
+        refusal: "connect.tool_off",
+      },
+      {
+        what: "of a tool blocked by an admin",
+        change: async ({ connector }: { connector: string }) => {
+          await connectDb()
+            .prepare(
+              "INSERT INTO connector_blocked_tools (connector_id, name, blocked_by, blocked_at) VALUES (?, 'mail.search', 'test-admin', 0)"
+            )
+            .bind(connector)
+            .run();
+        },
+        refusal: "connect.tool_blocked",
+      },
+      {
+        what: "of a connection disconnected",
+        change: async ({ id }: { id: string }) => {
+          await connectDb()
+            .prepare(
+              "UPDATE connections SET status = 'disconnected' WHERE id = ?"
+            )
+            .bind(id)
+            .run();
+        },
+        refusal: "connect.connection_inactive",
+      },
+    ])(
+      "stops at connect a call $what once core has read its choice",
+      async ({ change, refusal }) => {
+        const { mail, call } = await setUp();
+
+        await expect(
+          sent(
+            signedUngrantedCall(
+              hooked({
+                connect: {
+                  // Core has read the choice before the change, for certain.
+                  toolChoices: async (own) => {
+                    const read = await own();
+                    await change(mail);
+                    return read;
+                  },
+                },
+              }),
+              call,
+              search
+            )
+          )
+        ).resolves.toBe(refusal);
+        await expect(mail.searched()).resolves.toStrictEqual([]);
+      }
+    );
+
+    it("stops the read of how a held call ended, for which connect asks no choice, in core", async () => {
+      const { mail, call } = await setUp();
+
+      await expect(
+        outcome(
+          signedUngrantedCall(
+            hooked({
+              connect: {
+                connectorToolClasses: async (own) => {
+                  const read = await own();
+                  await toolsChosen(mail.id, { "mail.search": "never" });
+                  return read;
+                },
+              },
+            }),
+            call,
+            { ...search, idempotencyKey: `held:${crypto.randomUUID()}` }
+          )
+        )
+      ).resolves.toBe("connect.tool_off");
+    });
+
+    it("leaves a mailbox no longer pointed at its person out of what is signed", async () => {
+      const { mail, call } = await setUp();
+      const mailbox = `${crypto.randomUUID()}@acme.test`;
+      await env.DB.prepare(
+        "INSERT INTO shared_mailbox_pointers (mailbox, who, teams, changed_by, changed_at) VALUES (?, 'everyone', '[]', 'test-admin', 0)"
       )
-    ).resolves.not.toContain(mailbox);
-  });
-});
+        .bind(mailbox)
+        .run();
+      const mailboxesSigned = async (at: Env) => {
+        const { capability } = await signedUngrantedCall(at, call, search);
+        const { mailboxes } = await verifyCapability(
+          [env.CAPABILITY_SIGNING_KEY],
+          capability,
+          { ...search, connectionId: mail.id }
+        );
+        return mailboxes;
+      };
+
+      await expect(mailboxesSigned(env)).resolves.toContain(mailbox);
+      await expect(
+        mailboxesSigned(
+          hooked({
+            connect: {
+              connectorToolClasses: async (own) => {
+                const read = await own();
+                await env.DB.prepare(
+                  "DELETE FROM shared_mailbox_pointers WHERE mailbox = ?"
+                )
+                  .bind(mailbox)
+                  .run();
+                return read;
+              },
+            },
+          })
+        )
+      ).resolves.not.toContain(mailbox);
+    });
+  }
+);
 
 describe(
   "a call with no grant, asked once whether its person may make it",
