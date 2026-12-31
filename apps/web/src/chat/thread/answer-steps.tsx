@@ -732,6 +732,14 @@ const useSaysLater = (
   return ownLine === true && (live || coming) && !workWaits(work);
 };
 
+/**
+ * Whether a line the reader opened still keeps the summary in view: once
+ * closed, it waits with the rest while a Soul's own line speaks; one left open
+ * stays so it never goes from under them.
+ */
+const keepsOpened = (open: boolean, opened: boolean, later: boolean): boolean =>
+  open || (opened && !later);
+
 const LiveNotes = ({
   notes,
 }: {
@@ -849,7 +857,11 @@ export const AnswerSteps = ({
       setOpen(true);
     }
   }
-  if (!showSummary && !opened && working === undefined) {
+  if (
+    !showSummary &&
+    !keepsOpened(open, opened, later) &&
+    working === undefined
+  ) {
     return null;
   }
   if (elsewhere !== undefined && !open) {

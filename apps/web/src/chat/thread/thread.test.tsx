@@ -100,6 +100,8 @@ interface TurnShown {
   running: boolean;
   /** How far the call that reads many files is, as core says. */
   reading?: ChatReading;
+  /** The steps waiting for the person's OK, as the page passes them. */
+  held?: ReadonlyMap<string, HeldStatus>;
 }
 
 /** Goes on in the thread shown: `next` in place of what it shows of its turn. */
@@ -208,7 +210,7 @@ const thread = async (
         sources={sources}
         pending={pending}
         sourceNames={sourceNames ?? new Map()}
-        held={held ?? new Map()}
+        held={turn.held ?? held ?? new Map()}
         forYou={forYou}
         thinkingControl={thinkingControl}
       >
@@ -1676,6 +1678,8 @@ describe(ChatThread, () => {
     });
 
     expect(firstStep()).toMatchObject({ line: "Thought for 1s", open: true });
+    await openSteps();
+    expect(firstStep()).toMatchObject({ line: "Thought for 1s", open: false });
   });
 
   it("keeps the timeline at exactly five seconds and unfolds what Grasp thought", async () => {
@@ -2773,9 +2777,17 @@ describe(ChatThread, () => {
       '[aria-label="What Grasp did"]'
     ).length;
 
-    // It goes on after that: its own line says so, and the summary waits.
-    showNext({
-      messages: [
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
+    try {
+      const readFailed: ChatMessage[] = [
         question,
         {
           id: 2,
@@ -2801,20 +2813,218 @@ describe(ChatThread, () => {
           failed: true,
           at,
         },
-      ],
-      partial: { text: "I could not", code: [], tools: [], reasoning: "" },
-      running: true,
-    });
-    const whileItWrites = document.querySelectorAll(
-      '[aria-label="What Grasp did"]'
-    ).length;
+      ];
+      // It goes on after that: its own line says so, and the summary waits
+      // until the last word is out, even once the turn itself is over.
+      showNext({
+        messages: readFailed,
+        partial: { text: "I could not", code: [], tools: [], reasoning: "" },
+        running: true,
+      });
+      const whileItWrites = document.querySelectorAll(
+        '[aria-label="What Grasp did"]'
+      ).length;
+      showNext({
+        messages: [
+          ...readFailed,
+          {
+            id: 4,
+            role: "assistant",
+            text: "I could not read that file right now.",
+            code: [],
+            tools: [],
+            end: "done",
+            at,
+          },
+        ],
+        partial: null,
+        running: false,
+      });
+      const whileWordsCome = document.querySelectorAll(
+        '[aria-label="What Grasp did"]'
+      ).length;
+      pass(2000);
+      const afterLastWord = document.querySelectorAll(
+        '[aria-label="What Grasp did"]'
+      ).length;
 
-    expect(whileItWrites).toBe(0);
-    expect({ doneSteps, waitingLine, failedSteps }).toStrictEqual({
-      doneSteps: 0,
-      waitingLine: "Waiting for you",
-      failedSteps: 1,
+      expect({
+        doneSteps,
+        waitingLine,
+        failedSteps,
+        whileItWrites,
+        whileWordsCome,
+        afterLastWord,
+      }).toStrictEqual({
+        doneSteps: 0,
+        waitingLine: "Waiting for you",
+        failedSteps: 1,
+        whileItWrites: 0,
+        whileWordsCome: 0,
+        afterLastWord: 1,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("defers a closed work summary after approval in a Soul's chat until the last word, keeping open details visible", async () => {
+    const at = "2026-10-27T09:00:05.000Z";
+    const soul: ThreadSoul = {
+      name: "Ada",
+      hue: "coral",
+      shape: "pill",
+    };
+    const question: ChatMessage = {
+      id: 1,
+      role: "user",
+      text: "Send that mail",
+      at: "2026-10-27T09:00:00.000Z",
+    };
+    const heldStep: ChatMessage = {
+      id: 2,
+      role: "assistant",
+      text: "",
+      code: [
+        {
+          callId: "send",
+          code: "await tools.mailSend();",
+          description: "",
+        },
+      ],
+      tools: [],
+      end: "done",
+      at,
+    };
+    const heldResult: ChatMessage = {
+      id: 3,
+      role: "result",
+      callId: "send",
+      text: '{"returned":true}',
+      failed: false,
+      at,
+    };
+    const finished: ChatMessage = {
+      id: 4,
+      role: "assistant",
+      text: "Done, I sent the email for you.",
+      code: [],
+      tools: [],
+      end: "done",
+      at,
+    };
+
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
     });
+    try {
+      // Open and close the waiting steps, then approve: the closed summary
+      // waits until the last word is out.
+      await thread(
+        [question, heldStep],
+        null,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        new Map([["send", "waiting"]]),
+        undefined,
+        undefined,
+        soul
+      );
+      await openSteps();
+      await openSteps();
+      showNext({
+        messages: [question, heldStep, heldResult],
+        partial: { text: "Done", code: [], tools: [], reasoning: "" },
+        running: true,
+        held: new Map(),
+      });
+      const closedWhileWriting = document.querySelectorAll(
+        '[aria-label="What Grasp did"]'
+      ).length;
+      showNext({
+        messages: [question, heldStep, heldResult, finished],
+        partial: null,
+        running: false,
+        held: new Map(),
+      });
+      const closedWhileWordsCome = document.querySelectorAll(
+        '[aria-label="What Grasp did"]'
+      ).length;
+      pass(2000);
+      const closedAfterLastWord = document.querySelectorAll(
+        '[aria-label="What Grasp did"]'
+      ).length;
+
+      // Left open through approval: the details stay visible while it answers.
+      act(() => {
+        root?.unmount();
+      });
+      document.body.replaceChildren();
+      await thread(
+        [question, heldStep],
+        null,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        new Map([["send", "waiting"]]),
+        undefined,
+        undefined,
+        soul
+      );
+      await openSteps();
+      showNext({
+        messages: [question, heldStep, heldResult],
+        partial: { text: "Done", code: [], tools: [], reasoning: "" },
+        running: true,
+        held: new Map(),
+      });
+      const openWhileWriting = {
+        open: firstStep().open,
+        steps: stepLines(),
+      };
+      showNext({
+        messages: [question, heldStep, heldResult, finished],
+        partial: null,
+        running: false,
+        held: new Map(),
+      });
+      const openWhileWordsCome = firstStep().open;
+
+      expect({
+        closedWhileWriting,
+        closedWhileWordsCome,
+        closedAfterLastWord,
+        openWhileWriting,
+        openWhileWordsCome,
+      }).toStrictEqual({
+        closedWhileWriting: 0,
+        closedWhileWordsCome: 0,
+        closedAfterLastWord: 1,
+        openWhileWriting: { open: true, steps: ["Ran a code step"] },
+        openWhileWordsCome: true,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("opens a step that didn't work to one plain sentence of why, and only where there is one", async () => {
