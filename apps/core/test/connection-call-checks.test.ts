@@ -26,8 +26,10 @@ import {
   mailWithSearch,
   toolsChosen,
 } from "./mail-connection.ts";
+import { fakeProvider } from "./model-provider.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
+import { conversationTurn, teamsConversationOf } from "./teams-webhook.ts";
 import { connectDb } from "./test-env.ts";
 
 // What core checks before a connection's call goes to connect, some of it at
@@ -404,17 +406,19 @@ describe("the first refusal in order", setUpTime, () => {
 
   it("is that its connector's list can't be read, though its choices can't either", async () => {
     const { call } = await setUp();
+    const { first, later, met } = beside();
 
     await expect(
       outcome(
         signedUngrantedCall(
           hooked({
             connect: {
-              connectorToolClasses: async () => {
-                await scheduler.wait(20);
+              connectorToolClasses: async (own) => {
+                await first(own);
                 throw connectErrors.create("connect.server_unavailable");
               },
-              toolChoices: failing,
+              toolChoices: async (own) =>
+                await later(async () => await failing(own)),
             },
           }),
           call,
@@ -422,6 +426,7 @@ describe("the first refusal in order", setUpTime, () => {
         )
       )
     ).resolves.toBe("connect.server_unavailable");
+    await expect(met()).resolves.toBeTruthy();
   });
 });
 
@@ -723,6 +728,45 @@ describe(
         found: found.text.includes("invoice-1"),
         listings: found.listings - idle.listings,
       }).toStrictEqual({ refused: true, found: true, listings: 1 });
+    });
+
+    it("refuses an unreachable connection in a chat app direct message before reading when its day ends", async () => {
+      const { person, chat } = await setUp();
+      const other = await signedInApi(idp, "user");
+      const theirs = await appConnection([], mailWithSearch, {
+        owner: other.userId,
+      });
+      const teams = await teamsConversationOf(person.userId);
+      const provider = await fakeProvider(
+        calling(theirs.id, { query: "invoice" }),
+        says("Nothing.")
+      );
+      // The model has answered with its code step: any read of the
+      // organization's day during that step is `heldWritesEnd`.
+      const { DB } = hooked({
+        tables: {
+          organizations: async (own) =>
+            provider.requests.length === 1 ? await failing(own) : await own(),
+        },
+      });
+
+      await withEnv(
+        { stub: teams.object },
+        { DB },
+        async () =>
+          await conversationTurn(
+            person.userId,
+            "Find it.",
+            undefined,
+            teams.conversation
+          )
+      );
+
+      const [result] = await codeResults(chat.stub, teams.chatId);
+      expect({
+        refused: result?.text.includes(notFound),
+        searched: await theirs.searched(),
+      }).toStrictEqual({ refused: true, searched: [] });
     });
   }
 );
