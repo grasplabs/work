@@ -17,7 +17,13 @@ import { ringInsetMarker } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode, RefObject } from "react";
 import { flushSync } from "react-dom";
 
@@ -31,6 +37,7 @@ import { MadeBubble, MadeRows, speakerOf } from "../chat/made-talk.tsx";
 import { readingStyles } from "../chat/reading.stylex.ts";
 import { soulStart, startIn, useGreeting } from "../chat/soul-start.ts";
 import { speakerRoom } from "../chat/thread/speaker.tsx";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { loadFromCore } from "../core/load-from-core.tsx";
 import { useCoreAction } from "../core/use-core-action.ts";
 import { useKeepAlive } from "../core/use-core-reach.ts";
@@ -307,6 +314,18 @@ const untouched = ({ ready, talk }: Told): boolean =>
 /** The longest playbook core takes. */
 const PLAYBOOK = 20_000;
 
+/** Bumps whenever a draft is opened, sent or cleared, so an earlier in-flight read can't overwrite it. */
+const stamps = new WeakMap<CoreConnection, Map<string, number>>();
+const stampOf = (core: CoreConnection, place: string): number =>
+  stamps.get(core)?.get(place) ?? 0;
+const bump = (core: CoreConnection, place: string): number => {
+  const byPlace = stamps.get(core) ?? new Map<string, number>();
+  stamps.set(core, byPlace);
+  const next = (byPlace.get(place) ?? 0) + 1;
+  byPlace.set(place, next);
+  return next;
+};
+
 const useMaking = ({
   you,
   owner,
@@ -435,8 +454,17 @@ const useMaking = ({
     setJob(startIn(start)?.job ?? null);
     setPhase("lives");
   };
+  const live = useRef(true);
+  useLayoutEffect(() => {
+    live.current = true;
+    bump(core, place);
+    return () => {
+      live.current = false;
+    };
+  }, [core, place]);
   /** Core has it from here on, also where nobody stays to see it born. */
   const ask = async (spoken: readonly Line[]) => {
+    bump(core, place);
     const all: Told = {
       ...told,
       talk: [...told.talk, ...spoken],
@@ -477,12 +505,6 @@ const useMaking = ({
     );
     return answer.state === "ready" ? answer.data : null;
   };
-  /** On to what comes next, now that it was told `next`. */
-  const goes = (next: Told) => {
-    setTold(next);
-    setKept(next);
-    setPhase(next.answers.length === ALL ? "offers" : "asks");
-  };
   /** They say `words` to what was `spoken` last. */
   const tell = async (words: string, spoken: readonly Line[]) => {
     const naming = told.answers.length === 0;
@@ -492,25 +514,54 @@ const useMaking = ({
     };
     const answer = answeredBy(before, words);
     const long = words.split(" ").length > NAMES;
-    if (naming && !long && answer.heard !== undefined) {
-      goes(answer);
+    const fast = naming && !long;
+    if (fast && answer.heard !== undefined) {
+      // Refused first name: no unnamed draft is kept.
+      keep(core, unsaidAt(place));
+      setTold(answer);
+      setPhase("asks");
       return;
+    }
+    const base = keptAs(core, place);
+    const mine = bump(core, place);
+    if (fast) {
+      keep(core, unsaidAt(place));
+      keep(core, place, answer);
+    } else {
+      // Keep tentative words in the box alone until core says what they mean.
+      keep(core, unsaidAt(place), words);
     }
     flushSync(() => {
       setPhase("hears");
-      // A sentence isn't its name, not even for a moment.
-      setTold(naming && long ? before : answer);
-      setKept(answer);
+      setTold(fast ? answer : before);
     });
     const [heard] = await Promise.all([
-      naming && !long
-        ? null
-        : Promise.race([listen(words, spoken), after(THINKS)]),
+      fast ? null : Promise.race([listen(words, spoken), after(THINKS)]),
       reduced ? undefined : after(GROWS),
     ]);
-    // Whoever left and came back meanwhile may have said more.
-    if (keptAs(core, place) === answer) {
-      goes(heard ? understood(before, words, heard) : answer);
+    if (fast) {
+      if (live.current && stampOf(core, place) === mine) {
+        setTold(answer);
+        setPhase("asks");
+      }
+      return;
+    }
+    // Whoever reopened the draft, typed something else or threw it away wins.
+    if (
+      stampOf(core, place) !== mine ||
+      keptAs(core, place) !== base ||
+      keptAs(core, unsaidAt(place)) !== words
+    ) {
+      return;
+    }
+    const next = heard ? understood(before, words, heard) : answer;
+    keep(core, unsaidAt(place));
+    if (next.answers.length > 0) {
+      keep(core, place, next);
+    }
+    if (live.current) {
+      setTold(next);
+      setPhase(next.answers.length === ALL ? "offers" : "asks");
     }
   };
   // One they pressed for, and left before core had answered: core makes one
@@ -535,7 +586,9 @@ const useMaking = ({
     };
   }, []);
   const forget = () => {
+    bump(core, place);
     setKept(undefined);
+    keep(core, unsaidAt(place));
   };
   return {
     reduced,
@@ -653,15 +706,21 @@ const Pill = ({
   );
 };
 
+type NameTrouble = Extract<
+  Told["heard"],
+  "nonsense" | "rude again" | "rude" | "sentence"
+>;
+
+const isNameTrouble = (heard: Told["heard"]): heard is NameTrouble =>
+  heard === "nonsense" ||
+  heard === "rude" ||
+  heard === "rude again" ||
+  heard === "sentence";
+
 /** What Stephen says to a name a Soul can't have. */
 const useNo = () => {
   const { t } = useLingui();
-  return (
-    trouble: Extract<
-      Told["heard"],
-      "nonsense" | "rude again" | "rude" | "sentence"
-    >
-  ): string => {
+  return (trouble: NameTrouble): string => {
     if (trouble === "sentence") {
       return t`That’s a whole sentence. Just a name is enough.`;
     }
@@ -684,12 +743,7 @@ const useReply = () => {
     question: string,
     all: boolean
   ): string[] => {
-    if (
-      heard === "nonsense" ||
-      heard === "rude" ||
-      heard === "rude again" ||
-      heard === "sentence"
-    ) {
+    if (isNameTrouble(heard)) {
       return [no(heard)];
     }
     if (ready !== undefined) {
@@ -755,11 +809,15 @@ const useSpoken = (
   if (phase === "fails") {
     return [{ by: "stephen", words: t`That didn’t work. Shall we try again?` }];
   }
-  const lines =
-    phase === "asks" || phase === "offers"
-      ? reply(told, question, phase === "offers")
-      : [writing(told)];
-  const by = ready === undefined ? "stephen" : "soul";
+  const replying = phase === "asks" || phase === "offers";
+  const lines = replying
+    ? reply(told, question, phase === "offers")
+    : [writing(told)];
+  // Stephen speaks for a name a Soul can't take, also for one that is ready made.
+  const by =
+    ready === undefined || (replying && isNameTrouble(told.heard))
+      ? "stephen"
+      : "soul";
   return inTurn(lines.map((words) => ({ by, words })));
 };
 
@@ -1026,10 +1084,13 @@ const Talk = ({
   };
   /** An answer, from the box: nothing of it is left there. */
   const tell = (answer: string) => {
-    write("");
+    setText("");
+    setFull(false);
     // Whoever read back through it is where it goes on again.
     talk.current?.firstElementChild?.scrollTo?.({ top: 0 });
-    if (answer !== "") {
+    if (answer === "") {
+      setUnsaid(undefined);
+    } else {
       void making.tell(answer, spoken);
     }
   };

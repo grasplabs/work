@@ -64,24 +64,80 @@ export const answeredBy = (told: Told, words: string): Told => {
     : { ...told, wishes: [...(told.wishes ?? []), words], heard: "wished" };
 };
 
+/** What was asked before stays only for answers that weren't replaced: anything unanswered, or whose own answer changed, is stale. */
+const keeping = (
+  { answers, fitting }: Told,
+  others: readonly (string | undefined)[]
+): Told["fitting"] => {
+  if (fitting === undefined) {
+    return undefined;
+  }
+  const kept = Object.entries(fitting).filter(([key]) => {
+    const nth = Number(key);
+    return nth < answers.length && others[nth - 1] === undefined;
+  });
+  return kept.length === 0 ? undefined : Object.fromEntries(kept);
+};
+
+/** `next`, with `question` as what is asked for its current step where one fits. */
+const withQuestion = (next: Told, question: string | null): Told => {
+  const known = next.answers.length;
+  return question === null || known < OWN || known >= ALL
+    ? next
+    : { ...next, fitting: { ...next.fitting, [known]: { question } } };
+};
+
+/** `told`, with `words` as core understood them when no name was known yet. */
+const firstUnderstood = (
+  told: Told,
+  words: string,
+  { question, changes: { name }, answer }: Suggested
+): Told => {
+  let next = answeredBy(told, name ?? words);
+  if (name !== undefined && next.answers.length > 0 && answer !== null) {
+    next = answeredBy(next, answer);
+  }
+  return withQuestion(next, question);
+};
+
 /** `told`, with `words` as core understood them. What a ready-made one was told is ours: of that only its name changes, and the rest is a wish. */
 export const understood = (
   told: Told,
   words: string,
-  { question, changes, answer }: Suggested
+  suggested: Suggested
 ): Told => {
-  const { name } = changes;
   const [called, ...rest] = told.answers;
   if (called === undefined) {
-    return answeredBy(told, name ?? words);
+    return firstUnderstood(told, words, suggested);
+  }
+  const { question, changes, answer } = suggested;
+  const name =
+    changes.name !== undefined && nameIn(changes.name) !== called
+      ? changes.name
+      : undefined;
+  if (name !== undefined) {
+    const renamed = named(told, name);
+    if (renamed.heard !== "renamed") {
+      return renamed;
+    }
   }
   const others =
-    told.ready === undefined ? [changes.what, changes.way, changes.when] : [];
-  const changed = rest.some((_, nth) => others[nth] !== undefined);
+    told.ready === undefined
+      ? rest.map((was, nth) => {
+          const now = [changes.what, changes.way, changes.when][nth];
+          return now === undefined || now === was ? undefined : now;
+        })
+      : [];
+  const changed = others.some((now) => now !== undefined);
   let next = told;
   if (changed) {
     const answers = [called, ...rest.map((was, nth) => others[nth] ?? was)];
-    next = { ...told, answers, heard: "changed" };
+    next = {
+      ...told,
+      answers,
+      fitting: keeping(told, others),
+      heard: "changed",
+    };
   }
   if (name !== undefined) {
     next = named({ ...next, heard: told.heard }, name);
@@ -91,8 +147,5 @@ export const understood = (
   } else if (answer !== null) {
     next = { ...answeredBy(next, answer), heard: next.heard };
   }
-  const known = next.answers.length;
-  return question === null || known < OWN || known >= ALL
-    ? next
-    : { ...next, fitting: { ...next.fitting, [known]: { question } } };
+  return withQuestion(next, question);
 };

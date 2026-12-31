@@ -338,6 +338,40 @@ const wordsOf = (text: string): string =>
 const namesIt = (said: string, name: string): boolean =>
   wordsOf(name).trim() !== "" && wordsOf(said).includes(wordsOf(name));
 
+/** `text` lowered, with uniform quotes and spaces, for matching what they typed word for word. */
+const plain = (text: string): string =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replaceAll(/[‘’]/gu, "'")
+    .replaceAll(/[“”]/gu, '"')
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+
+/** Whether `part` stands word for word in what they `said`, on word edges. */
+const partOf = (said: string, part: string): boolean => {
+  const whole = plain(said);
+  const bit = plain(part);
+  if (!/[\p{L}\p{N}]/u.test(bit)) {
+    return false;
+  }
+  const startsWord = /^[\p{L}\p{N}]/u.test(bit);
+  const endsWord = /[\p{L}\p{N}]$/u.test(bit);
+  for (
+    let at = whole.indexOf(bit);
+    at !== -1;
+    at = whole.indexOf(bit, at + 1)
+  ) {
+    const left = !startsWord || !/[\p{L}\p{N}]$/u.test(whole.slice(0, at));
+    const right =
+      !endsWord || !/^[\p{L}\p{N}]/u.test(whole.slice(at + bit.length));
+    if (left && right) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /**
  * What the person `said` of the Soul they are making, and what to ask them
  * next (`TeammatesApi.suggest`). It is made from their own words alone:
@@ -396,8 +430,14 @@ export const suggestedFor = async (
     const called = teammateText(60).safeParse(output.changes.name).data;
     const renamed =
       called !== undefined && called !== name && namesIt(said, called);
-    const again = (was: string | undefined, now: string | null) =>
-      was === undefined ? undefined : theirs(now, 2000);
+    const again = (was: string | undefined, now: string | null) => {
+      const next = was === undefined ? undefined : theirs(now, 2000);
+      return next === undefined ||
+        was === undefined ||
+        plain(next) === plain(was)
+        ? undefined
+        : next;
+    };
     const now = {
       what: again(what, output.changes.what),
       way: again(way, output.changes.way),
@@ -410,16 +450,20 @@ export const suggestedFor = async (
       ...(now.when === undefined ? {} : { when: now.when }),
     };
     const question = teammateText(160).safeParse(output.question).data;
+    const rest = theirs(output.answer, 2000);
+    const remainder =
+      rest !== undefined &&
+      nowhereIn(rest, said).length === 0 &&
+      partOf(said, rest)
+        ? rest
+        : null;
     return {
       question:
         question === undefined || nowhereIn(question, told).length > 0
           ? null
           : question,
       changes,
-      answer:
-        Object.keys(changes).length === 0
-          ? said
-          : (theirs(output.answer, 2000) ?? null),
+      answer: Object.keys(changes).length === 0 ? said : remainder,
     };
   } catch (error) {
     log.warn("teammate.nothing_suggested", errorFields(error));

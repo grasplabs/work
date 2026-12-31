@@ -18,8 +18,18 @@ const heard = (more: Partial<Suggested> = {}): Suggested => ({
 });
 
 describe(understood, () => {
-  it("takes the name out of a sentence, and any other first words as they are", () => {
+  it("takes the name out of a sentence, keeps a job said beside it, and takes other first words as they are", () => {
     const none = told({ answers: [] });
+
+    const refused = understood(
+      none,
+      "call her Kut, she answers quotes",
+      heard({
+        changes: { name: "Kut" },
+        answer: "she answers quotes",
+        question: "What does Kut always say?",
+      })
+    );
 
     expect([
       understood(
@@ -27,11 +37,92 @@ describe(understood, () => {
         "noem haar maar Lily",
         heard({ changes: { name: "Lily" } })
       ),
-      understood(none, "Maria del Carmen", heard()),
+      understood(
+        none,
+        "call her Lily, she answers quotes",
+        heard({
+          changes: { name: "Lily" },
+          answer: "she answers quotes",
+          question: "What does a good quote always say?",
+        })
+      ),
+      refused,
+      understood(
+        none,
+        "Maria del Carmen",
+        heard({ answer: "Maria del Carmen" })
+      ),
     ]).toMatchObject([
       { answers: ["Lily"], heard: undefined },
+      {
+        answers: ["Lily", "she answers quotes"],
+        fitting: { 2: { question: "What does a good quote always say?" } },
+        heard: undefined,
+      },
+      { answers: [], heard: "rude" },
       { answers: ["Maria del Carmen"], heard: undefined },
     ]);
+    expect(refused.fitting).toBeUndefined();
+  });
+
+  it("drops stale fitted questions when their underlying answer changes, and keeps unaffected context", () => {
+    const quoteAsk = { 2: { question: "What does a good quote always say?" } };
+    const atWay = understood(
+      told({ answers: ["Bodien", "Quotes"], fitting: quoteAsk }),
+      "no, invoices",
+      heard({ changes: { what: "Invoices" } })
+    );
+    const atWhen = understood(
+      told({
+        answers: ["Bodien", "Quotes", "Both"],
+        fitting: {
+          2: { question: "Customers or your own inbox?" },
+          3: { question: "May Bodien give a discount on a quote?" },
+        },
+      }),
+      "no, invoices",
+      heard({ changes: { what: "Invoices" } })
+    );
+    const reWay = understood(
+      told({
+        answers: ["Bodien", "Quotes", "Both", "I do"],
+        fitting: {
+          2: { question: "Customers or your own inbox?" },
+          3: { question: "May Bodien give a discount on a quote?" },
+        },
+      }),
+      "actually formal and brief",
+      heard({ changes: { way: "Formal and brief" } })
+    );
+
+    expect(atWay.fitting).toBeUndefined();
+    expect(atWhen.fitting).toStrictEqual({
+      2: { question: "Customers or your own inbox?" },
+    });
+    expect(reWay.fitting).toStrictEqual({
+      3: { question: "May Bodien give a discount on a quote?" },
+    });
+  });
+
+  it("keeps the step and question intact on a refused rename, even with a remainder or question", () => {
+    const before = told({
+      answers: ["Noor", "Quotes"],
+      fitting: { 2: { question: "What does a good quote always say?" } },
+    });
+    const refused = understood(
+      before,
+      "noem haar maar Kut, altijd kort",
+      heard({
+        changes: { name: "Kut", what: "Invoices" },
+        answer: "altijd kort",
+        question: "When should Kut ask you first?",
+      })
+    );
+
+    expect(refused).toStrictEqual({
+      ...before,
+      heard: "rude",
+    });
   });
 
   it("changes what they told before, and takes the rest for their answer", () => {

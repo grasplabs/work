@@ -533,11 +533,17 @@ describe("what is asked while a Soul is being made", () => {
     });
   });
 
-  it("tells what they take back: a name they typed just now, and only what they had told, in no figure of ours", async () => {
+  it("tells what they take back: a name they typed just now, a remainder from this message, and no echoed or unfounded changes", async () => {
     const { api } = await signedInApi(idp, "user");
     const changes = { name: "Lily", what: "Facturen", when: "Altijd" };
     await fakeProvider(
+      // A remainder that stands in what they typed is kept.
+      asks(question, { changes, answer: "altijd kort" }),
+      // A remainder they never typed in this message, or only part of a word, is dropped.
       asks(question, { changes, answer: "ze beantwoordt mail" }),
+      asks(question, { changes, answer: "uren" }),
+      // Echoing an unchanged field takes nothing back, so their real answer stays.
+      asks(question, { changes: { what } }),
       // Of a name nobody typed, one that is only part of a word, and a figure nobody gave.
       asks(null, { changes: { name: "Lily" } }),
       asks(null, { changes: { name: "Lil" } }),
@@ -551,26 +557,28 @@ describe("what is asked while a Soul is being made", () => {
         said: words,
       });
 
-    await expect(hears("naam moet LÍLY zijn, facturen")).resolves.toStrictEqual(
+    const none = { question: null, changes: {} };
+    expect([
+      await hears("naam moet LÍLY zijn, facturen, altijd kort"),
+      await hears("naam moet LÍLY zijn, facturen"),
+      await hears("naam moet LÍLY zijn, facturen"),
+      await hears("Altijd kort"),
+      await hears("ze doet dit nu"),
+      await hears("Lily doet dit nu"),
+      await hears("alleen grote facturen"),
+    ]).toStrictEqual([
       {
         question,
         changes: { name: "Lily", what: "Facturen" },
-        answer: "ze beantwoordt mail",
-      }
-    );
-    const none = { question: null, changes: {} };
-    await expect(hears("ze doet dit nu")).resolves.toStrictEqual({
-      ...none,
-      answer: "ze doet dit nu",
-    });
-    await expect(hears("Lily doet dit nu")).resolves.toStrictEqual({
-      ...none,
-      answer: "Lily doet dit nu",
-    });
-    await expect(hears("alleen grote facturen")).resolves.toStrictEqual({
-      ...none,
-      answer: "alleen grote facturen",
-    });
+        answer: "altijd kort",
+      },
+      { question, changes: { name: "Lily", what: "Facturen" }, answer: null },
+      { question, changes: { name: "Lily", what: "Facturen" }, answer: null },
+      { question, changes: {}, answer: "Altijd kort" },
+      { ...none, answer: "ze doet dit nu" },
+      { ...none, answer: "Lily doet dit nu" },
+      { ...none, answer: "alleen grote facturen" },
+    ]);
   });
 
   it("asks the small model, and only for somebody who may make one", async () => {
