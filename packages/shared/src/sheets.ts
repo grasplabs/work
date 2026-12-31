@@ -295,19 +295,32 @@ export const calculateSheet = (tabs: readonly SheetTab[]): SheetResult => {
     count(1 + (typeof value === "string" ? Math.floor(value.length / 64) : 0));
     return value;
   };
-  /** The formulas `cell` reads that aren't worked out yet. */
-  const waitsFor = (cell: FormulaCell): FormulaCell[] =>
-    readsOf(cell.node).flatMap(({ from, to }) => {
+  /**
+   * The formulas `cell` reads that aren't worked out yet, found one by one
+   * as they are asked for, so none is kept while another is worked out.
+   *
+   * @yields {FormulaCell} the next of them
+   */
+  const waitsFor = function* waitsFor(
+    cell: FormulaCell
+  ): Generator<FormulaCell, undefined> {
+    for (const { from, to } of readsOf(cell.node)) {
       count((to.row - from.row + 1) * (to.column - from.column + 1));
-      return (cells[from.tab] ?? [])
-        .slice(Math.max(0, from.row - 1), to.row)
-        .flatMap((row) =>
-          row
-            .slice(from.column, to.column + 1)
-            .filter((each) => each !== undefined)
-            .filter(({ state }) => state !== "done")
-        );
-    });
+      const rows = cells[from.tab] ?? [];
+      const last = Math.min(rows.length, to.row);
+      for (let row = Math.max(1, from.row); row <= last; row += 1) {
+        const inRow = rows[row - 1] ?? [];
+        const end = Math.min(inRow.length - 1, to.column);
+        for (let { column } = from; column <= end; column += 1) {
+          const each = inRow[column];
+          if (each !== undefined && each.state !== "done") {
+            yield each;
+          }
+        }
+      }
+    }
+    return undefined;
+  };
   const settle = (cell: FormulaCell, came: SheetValue) => {
     // Nothing that is no number goes on into another formula or a file.
     const value: SheetValue =
@@ -341,27 +354,29 @@ export const calculateSheet = (tabs: readonly SheetTab[]): SheetResult => {
   };
 
   // Depth first with a list of its own, never the stack: a column may add
-  // up the row above it two thousand times over.
+  // up the row above it two thousand times over. A formula stands in it once.
+  const open: {
+    cell: FormulaCell;
+    waits: Generator<FormulaCell, undefined>;
+  }[] = [];
+  const start = (cell: FormulaCell) => {
+    cell.state = "open";
+    open.push({ cell, waits: waitsFor(cell) });
+  };
   for (const first of all) {
-    const open = [first];
-    for (let cell = open.at(-1); cell !== undefined; cell = open.at(-1)) {
-      if (cell.state === "done") {
-        open.pop();
+    if (first.state === "new") {
+      start(first);
+    }
+    for (let last = open.at(-1); last !== undefined; last = open.at(-1)) {
+      const { value: next } = last.waits.next();
+      if (next?.state === "new") {
+        start(next);
       } else {
-        const waits = waitsFor(cell);
-        cell.state = "open";
-        if (waits.some(({ state }) => state === "open")) {
-          open.pop();
-          settle(cell, { error: "#CIRCULAR!" });
-        } else if (waits.length === 0) {
-          open.pop();
-          settle(cell, outcome(cell));
-        } else {
-          // One by one: more than a call takes parts may wait.
-          for (const each of new Set(waits)) {
-            open.push(each);
-          }
-        }
+        open.pop();
+        settle(
+          last.cell,
+          next === undefined ? outcome(last.cell) : { error: "#CIRCULAR!" }
+        );
       }
     }
   }

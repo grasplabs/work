@@ -1,5 +1,5 @@
 import type { ChatSheet } from "@grasp-os/shared/chat-task";
-import { cellName } from "@grasp-os/shared/sheet-formulas";
+import { cellName, isSheetError } from "@grasp-os/shared/sheet-formulas";
 import type { SheetValue } from "@grasp-os/shared/sheet-formulas";
 import { calculateSheet } from "@grasp-os/shared/sheets";
 import type { SheetColumn } from "@grasp-os/shared/sheets";
@@ -76,19 +76,13 @@ const readOf = (markdown: string): { words: string; leads: Lead[] } => {
   };
 };
 
-const addressesOf = (leads: readonly Lead[]): string =>
-  leads.map(({ address }) => address).join("\n");
-
-/** `words`, and under them where each link leads. */
-const withLeads = ({ words, leads }: ReturnType<typeof readOf>): string =>
-  [
-    words,
-    ...leads.map((lead) =>
-      lead.words === lead.address
-        ? lead.address
-        : `${lead.words}: ${lead.address}`
-    ),
-  ].join("\n");
+/** Which words lead where, a line for each link. */
+const linesOfLeads = (leads: readonly Lead[]): string =>
+  leads
+    .map(({ words, address }) =>
+      words === address ? address : `${words}: ${address}`
+    )
+    .join("\n");
 
 /**
  * The words of two versions, to be told apart: with where their links lead
@@ -100,9 +94,11 @@ export const comparedLines = (
 ): [before: string, after: string] => {
   const was = readOf(before);
   const is = readOf(after);
-  return addressesOf(was.leads) === addressesOf(is.leads)
+  const ledTo = linesOfLeads(was.leads);
+  const leadsTo = linesOfLeads(is.leads);
+  return ledTo === leadsTo
     ? [was.words, is.words]
-    : [withLeads(was), withLeads(is)];
+    : [`${was.words}\n${ledTo}`, `${is.words}\n${leadsTo}`];
 };
 
 /** A cell that shows or holds something else than it did. */
@@ -158,14 +154,16 @@ const shownIn = (sheet: ChatSheet, locale: string): Map<string, Shown> => {
   return shown;
 };
 
-/** What a cell is called where its text alone says too little: with its formula, or as the number it really is. */
+/** What a cell is called where its text alone says too little: with its formula, or as the number or the text it really is. */
 const inFull = (shown: Shown | undefined, by: "formula" | "value"): string => {
   if (shown === undefined) {
     return "";
   }
   const { text, value, formula } = shown;
   if (by === "value") {
-    return typeof value === "number" ? String(value) : text;
+    return typeof value === "string" || typeof value === "number"
+      ? JSON.stringify(value)
+      : text;
   }
   return formula === undefined ? text : `${text} (=${formula})`;
 };
@@ -183,10 +181,11 @@ const changeOf = (
   if (before !== after) {
     return { before, after };
   }
-  // The same as far as its column shows it, such as 1.001 and 1.002 euros.
-  return typeof old?.value === "number" &&
-    typeof now?.value === "number" &&
-    old.value !== now.value
+  // The same as far as it shows, such as 1.001 and 1.002 euros, or a number
+  // that became a text, which no sum counts.
+  return before !== "" &&
+    !isSheetError(old?.value ?? null) &&
+    old?.value !== now?.value
     ? { before: inFull(old, "value"), after: inFull(now, "value") }
     : undefined;
 };

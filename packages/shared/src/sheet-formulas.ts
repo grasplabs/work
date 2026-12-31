@@ -297,7 +297,11 @@ class Reader {
     const token = this.#tokens[this.#at];
     this.#at += 1;
     if (token?.kind === "number") {
-      return { kind: "value", value: Number(token.text) };
+      const value = Number(token.text);
+      if (!Number.isFinite(value)) {
+        throw new FormulaError("#NUM!", `${token.text} is too large a number`);
+      }
+      return { kind: "value", value };
     }
     if (token?.kind === "text") {
       const value = token.text.slice(1, -1).replaceAll('""', '"');

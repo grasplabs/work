@@ -159,6 +159,11 @@ const total = (cell: SheetCell): ChatSheet => ({
   ],
 });
 
+const held = (cell: SheetCell): ChatSheet => ({
+  title: "List",
+  tabs: [{ name: "One", columns: [{ name: "N" }], rows: [[cell]] }],
+});
+
 describe("what changed between two versions", () => {
   it("reads a document as its words, a line for each part", () => {
     expect(
@@ -177,6 +182,15 @@ describe("what changed between two versions", () => {
     ]);
     expect(
       comparedLines(
+        "[A](https://a.example) or B",
+        "A or [B](https://a.example)"
+      )
+    ).toStrictEqual([
+      "A or B\nA: https://a.example",
+      "A or B\nB: https://a.example",
+    ]);
+    expect(
+      comparedLines(
         "[A][x]\n\n[x]: https://a.example",
         "[A](https://a.example)"
       )
@@ -190,6 +204,15 @@ describe("what changed between two versions", () => {
     expect(cellChanges(total(2.001), total(2.002), "en")).toMatchObject([
       { cell: "A3", before: "2.001", after: "2.002" },
     ]);
+  });
+
+  it("names a number that became a text", () => {
+    expect(cellChanges(held(10), held("10"), "en")).toMatchObject([
+      { cell: "A2", before: "10", after: '"10"' },
+    ]);
+    expect(
+      cellChanges(held({ formula: "1/0" }), held({ formula: "1/0" }), "en")
+    ).toStrictEqual([]);
   });
 
   it("names the cells that show something else, also those a changed cell works through to", () => {

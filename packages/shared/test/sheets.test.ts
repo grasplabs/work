@@ -106,6 +106,8 @@ describe("a sheet's formulas", () => {
     ["COUNT(1/0,2)", 1],
     ["MAX('Costs 2027'!A2:A5)", 0],
     ["SUMPRODUCT(2,3)", 6],
+    ["SUMPRODUCT('Costs 2027'!B2,3)", 3600],
+    ["COUNT(TRUE,\"10\",\"ten\",'Costs 2027'!B2,'Costs 2027'!A2)", 3],
     ["MAX('Costs 2027'!B2:B5)-MIN('Costs 2027'!B2:B5)", 1199.9],
   ])("works out %s", (formula, value) => {
     const result = comesTo(formula);
@@ -122,6 +124,8 @@ describe("a sheet's formulas", () => {
     ["1/0", "#DIV/0!"],
     ['--"ten"', "#VALUE!"],
     ["1E308*10", "#NUM!"],
+    ["MIN(1E309,5)", "#NUM!"],
+    ["SUMPRODUCT('Costs 2027'!B2:B3,3)", "#VALUE!"],
     ["SUM(1E308,1E308)", "#NUM!"],
     ["MOD(1E308,1E-308)", "#NUM!"],
     ['1+"1E999"', "#VALUE!"],
@@ -162,6 +166,10 @@ describe("a sheet's formulas", () => {
     "IFERROR(VLOOKUP(\"desk\",'Costs 2027'!A2:C5,2,1),0)",
     "SUMIF('Costs 2027'!C2:C5,\">1\",'Costs 2027'!B2:B3)",
     "SUM('Costs 2027'!B2:B5*2)",
+    "IFERROR(SUMPRODUCT('Costs 2027'!B2:B3*2,'Costs 2027'!C2:C3),0)",
+    "IFERROR(SUMIFS('Costs 2027'!B2:B4*2,'Costs 2027'!C2:C4,\">0\"),0)",
+    "IFERROR(COUNTIFS('Costs 2027'!B2:B4,1/0,'Costs 2027'!C2:C4*2,1),0)",
+    "IFERROR(SUMIF('Costs 2027'!C2:C4,\">0\",5),0)",
     "COUNTIF('Costs 2027'!A2:A5,\"~*\")",
   ])(
     "keeps no formula of %s, which Excel would work out otherwise",
@@ -308,6 +316,31 @@ describe("a sheet's formulas", () => {
       },
     ]);
     expect(values[0]?.[0]?.[0]).toBe(1990 * 9 * 8);
+  });
+
+  it("works out a dense sheet, each cell reading all under it", () => {
+    const [rows, columns] = [30, 20];
+    const last = "T";
+    const { values, problems } = calculateSheet([
+      {
+        name: "Dense",
+        columns: Array.from({ length: columns }, (_, at) => ({
+          name: `C${at}`,
+        })),
+        // Each the largest of all the rows under it, plus one.
+        rows: Array.from({ length: rows }, (_, row) =>
+          Array.from({ length: columns }, () =>
+            row === rows - 1
+              ? 1
+              : { formula: `MAX(A${row + 3}:${last}${rows + 1})+1` }
+          )
+        ),
+      },
+    ]);
+    expect(problems).toStrictEqual([]);
+    expect(values[0]?.map(([first]) => first)).toStrictEqual(
+      Array.from({ length: rows }, (_, row) => rows - row)
+    );
   });
 
   it("stops at more cells than one sheet may read", () => {

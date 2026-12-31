@@ -340,6 +340,15 @@ const areaOf = (part: FormulaNode | undefined): Area | undefined => {
   return part?.kind === "range" ? part : undefined;
 };
 
+/** The cells of a part that may be nothing else. */
+const cellsOnly = (part: FormulaNode | undefined): Area => {
+  const area = areaOf(part);
+  if (area === undefined) {
+    throw unsupported("a value stands where only a range may");
+  }
+  return area;
+};
+
 const isSameShape = (one: Area, other: Area): boolean =>
   one.to.row - one.from.row === other.to.row - other.from.row &&
   one.to.column - one.from.column === other.to.column - other.from.column;
@@ -400,7 +409,14 @@ class Worker {
   readonly #own: Record<string, (parts: Parts) => SheetValue> = {
     AND: (parts) => this.#truths(parts, ({ least }) => least === 1),
     AVERAGEIF: (parts) => this.#talliedIf(parts, averageOf),
-    COUNT: (parts) => this.#counted(parts, (cell) => typeof cell === "number"),
+    COUNT: (parts) =>
+      // Of a value given itself also what reads as a number.
+      this.#counted(
+        parts,
+        (cell, { kind }) =>
+          typeof (isRead(kind) || cell === null ? cell : numberOf(cell)) ===
+          "number"
+      ),
     COUNTA: (parts) => this.#counted(parts, (cell) => cell !== null),
     COUNTIF: (parts) => this.#countedWhere(parts),
     COUNTIFS: (parts) => this.#countedWhere(parts),
@@ -540,10 +556,13 @@ class Worker {
     return undefined;
   }
 
-  #counted(parts: Parts, counts: (cell: SheetValue) => boolean): number {
+  #counted(
+    parts: Parts,
+    counts: (cell: SheetValue, part: FormulaNode) => boolean
+  ): number {
     let count = 0;
-    this.#each(parts, (cell) => {
-      count += counts(cell) ? 1 : 0;
+    this.#each(parts, (cell, part) => {
+      count += counts(cell, part) ? 1 : 0;
     });
     return count;
   }
@@ -565,10 +584,10 @@ class Worker {
   /** `pairs`, a range and its condition by turns: all of one shape. */
   #conditions(pairs: Parts): Condition[] | SheetError {
     const conditions: Condition[] = [];
-    for (let at = 0; at < pairs.length; at += 2) {
-      const area = areaOf(pairs[at]);
-      const asked = pairs[at + 1];
-      if (area === undefined || asked === undefined) {
+    const areas = pairs.filter((_, at) => at % 2 === 0).map(cellsOnly);
+    for (const [at, area] of areas.entries()) {
+      const asked = pairs[at * 2 + 1];
+      if (asked === undefined) {
         throw unsupported("each range needs its condition");
       }
       const condition = this.value(asked);
@@ -634,17 +653,11 @@ class Worker {
     [range, asked, summed]: Parts,
     how: (tally: Tally) => SheetError | number
   ): SheetValue {
-    const area = areaOf(range);
-    const added = areaOf(summed ?? range);
     if (range === undefined || asked === undefined) {
       throw unsupported("a range needs its condition");
     }
     // Excel stretches the second to the first, past what the formula names.
-    if (
-      area !== undefined &&
-      added !== undefined &&
-      !isSameShape(area, added)
-    ) {
+    if (!isSameShape(cellsOnly(range), cellsOnly(summed ?? range))) {
       throw unsupported("its two ranges need the same size");
     }
     return this.#talliedWhere(summed ?? range, [range, asked], how);
@@ -655,17 +668,13 @@ class Worker {
     pairs: Parts,
     how: (tally: Tally) => SheetError | number
   ): SheetValue {
-    const area = areaOf(summed);
+    const area = cellsOnly(summed);
     const conditions = this.#conditions(pairs);
     if (!Array.isArray(conditions)) {
       return conditions;
     }
     const [first] = conditions;
-    if (
-      area === undefined ||
-      first === undefined ||
-      !isSameShape(area, first.area)
-    ) {
+    if (first === undefined || !isSameShape(area, first.area)) {
       return failed("#VALUE!");
     }
     const tally = nothingYet();
@@ -680,24 +689,30 @@ class Worker {
   }
 
   #products(parts: Parts): SheetValue {
-    const areas = parts.map((part) => areaOf(part));
+    // Each a range, or a value of its own, worked out first: one that names
+    // a range inside a sum isn't known here, whatever stands beside it.
+    const factors = parts.map((part) => {
+      const area = areaOf(part);
+      return { area, value: area === undefined ? this.value(part) : null };
+    });
+    const areas = factors.flatMap(({ area }) => area ?? []);
     const [first] = areas;
-    if (areas.every((area) => area === undefined)) {
-      return productOf(parts.map((part) => this.value(part)));
-    }
+    const rows = first === undefined ? 1 : first.to.row - first.from.row + 1;
+    const columns =
+      first === undefined ? 1 : first.to.column - first.from.column + 1;
+    // A value alone is as one cell.
     if (
-      first === undefined ||
-      !areas.every((area) => area !== undefined && isSameShape(first, area))
+      (areas.length < factors.length && rows * columns !== 1) ||
+      !areas.every((area) => isSameShape(area, first ?? area))
     ) {
       return failed("#VALUE!");
     }
-    const { from, to } = first;
     let sum = 0;
-    for (let row = 0; row <= to.row - from.row; row += 1) {
-      for (let column = 0; column <= to.column - from.column; column += 1) {
+    for (let row = 0; row < rows; row += 1) {
+      for (let column = 0; column < columns; column += 1) {
         const product = productOf(
-          areas.map((area) =>
-            area === undefined ? null : this.#at(area, row, column)
+          factors.map(({ area, value }) =>
+            area === undefined ? value : this.#at(area, row, column)
           )
         );
         if (typeof product !== "number") {
@@ -726,15 +741,15 @@ class Worker {
 
   /** The cell of a table's column in the first row that begins with a value. */
   #looked([key, table, column, near]: Parts): SheetValue {
-    const area = areaOf(table);
+    const area = cellsOnly(table);
     const nearly = near === undefined ? 1 : numberOf(this.value(near));
     if (typeof nearly !== "number") {
       return nearly;
     }
     // A near match is right only in a sorted table, which nobody checks.
-    if (area === undefined || nearly !== 0) {
+    if (nearly !== 0) {
       throw unsupported(
-        "VLOOKUP looks in a range, and only for an exact match: end it with FALSE"
+        "VLOOKUP looks only for an exact match: end it with FALSE"
       );
     }
     const wanted = this.value(key) ?? 0;
