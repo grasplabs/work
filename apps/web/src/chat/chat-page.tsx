@@ -1,7 +1,6 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { stephen } from "@grasp-os/souls/design";
-import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -18,7 +17,6 @@ import {
   PageNotLoaded,
 } from "../frame/page-states.tsx";
 import { TitleEdit } from "../frame/title-edit.tsx";
-import { underButtons } from "../frame/under-buttons.stylex.ts";
 import { setActiveChat } from "./active-chat.ts";
 import { ChatBar } from "./chat-bar.tsx";
 import {
@@ -36,7 +34,8 @@ import { useNotSent, useQuestions } from "./composer/pending-question.ts";
 import { useGlobalChat } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { useListedChat } from "./list/chat-list.ts";
-import { chatPage, readingStyles, threadTop } from "./reading.stylex.ts";
+import { OverLog } from "./over-log.tsx";
+import { readingStyles, threadTop } from "./reading.stylex.ts";
 import { SoulBar } from "./soul-bar.tsx";
 import { StephenBar } from "./stephen-bar.tsx";
 import { useStephenIn } from "./with-stephen.ts";
@@ -53,10 +52,6 @@ import { useStephenIn } from "./with-stephen.ts";
 // paints, and until then the page shows no conversation and no box. A
 // chat core no longer has is not found, and not selected again.
 
-// Rows dissolve under the bar: nearly gone where its title stands, and at
-// full strength where the first one starts, so nothing dims as it scrolls.
-const fadeTop = `transparent, rgb(0 0 0 / 4%) ${space["4"]}, rgb(0 0 0 / 12%) ${space["6"]}, rgb(0 0 0 / 22%) ${space["8"]}, rgb(0 0 0 / 40%) ${space["10"]}, rgb(0 0 0 / 65%) ${space["12"]}, black ${space["16"]}`;
-
 const styles = stylex.create({
   // The page down the card: the bar floating over the reading column.
   // Its width is what the thread's rail of questions asks
@@ -70,13 +65,6 @@ const styles = stylex.create({
     overflow: "clip",
     minHeight: 0,
     position: "relative",
-  },
-  // The room at its top leaves its first row clear of the fade.
-  thread: {
-    [messageScrollerVars.fadeTop]: {
-      default: underButtons.fade,
-      [chatPage.wide]: fadeTop,
-    },
   },
   titleText: {
     display: "block",
@@ -286,12 +274,28 @@ export const ChatPage = ({
         aria-label={name}
         {...stylex.props(
           chatColumn.canvas,
-          topFor(soul !== undefined, stephens),
-          styles.thread
+          topFor(soul !== undefined, stephens)
         )}
       >
         {ours ? (
-          <>
+          <OverLog
+            foot={
+              <div {...stylex.props(chatColumn.foot, readingStyles.column)}>
+                {identity.staff ? null : (
+                  <ChatSkillSuggestion
+                    key={JSON.stringify([identity.userId, chatId])}
+                    userId={identity.userId}
+                    chatId={chatId}
+                    idle={!arriving && rests(chat, summary)}
+                    onHide={() => {
+                      boxOf(page.current)?.focus();
+                    }}
+                  />
+                )}
+                <ChatFooter chat={chat} inColumn listening />
+              </div>
+            }
+          >
             <ChatConversation
               chat={
                 gone === true
@@ -314,21 +318,7 @@ export const ChatPage = ({
               // The page is keyed by its chat, and shows only that one.
               seen
             />
-            <div {...stylex.props(chatColumn.foot, readingStyles.column)}>
-              {identity.staff ? null : (
-                <ChatSkillSuggestion
-                  key={JSON.stringify([identity.userId, chatId])}
-                  userId={identity.userId}
-                  chatId={chatId}
-                  idle={!arriving && rests(chat, summary)}
-                  onHide={() => {
-                    boxOf(page.current)?.focus();
-                  }}
-                />
-              )}
-              <ChatFooter chat={chat} inColumn listening />
-            </div>
-          </>
+          </OverLog>
         ) : (
           <div {...stylex.props(styles.loading, readingStyles.column)}>
             <LoadingLines />

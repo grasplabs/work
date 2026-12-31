@@ -19,7 +19,7 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { nothing } from "@grasp-os/ui/lib/utils";
+import { announce, nothing } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -43,7 +43,7 @@ import { SoulCard } from "../cards/soul-card.tsx";
 import { answerStatusOf } from "../chat-states.ts";
 import { ConnectAiProvider, ToAiProviders } from "../connect-ai-provider.tsx";
 import { ChatNote } from "../note.tsx";
-import { answerParts, groupActivity } from "./answer-parts.ts";
+import { answerParts, groupActivity, helloApart } from "./answer-parts.ts";
 import type { AnswerParts, AnswerStep, AnswerWork } from "./answer-parts.ts";
 import { AnswerSteps, stepAtWork, workWaits } from "./answer-steps.tsx";
 import { CutOff } from "./cut-off.tsx";
@@ -305,6 +305,51 @@ const AnswerEnding = ({
   </>
 );
 
+/**
+ * What a Soul says, in its bubble. Once more comes under its hello, that stays
+ * where it began, as written words; the rest starts in a bubble of its
+ * own, with what can be done with the answer.
+ */
+const SoulBubbles = ({
+  actions,
+  hello,
+  says,
+  soul,
+  live,
+}: {
+  actions: TalkActions;
+  hello: string | undefined;
+  says: ReactNode;
+  soul: AnswerContext["soul"];
+  live: boolean;
+}) => {
+  // The words said it as it was written; what stands alone is said here.
+  useEffect(() => {
+    if (live && hello !== undefined) {
+      announce(hello);
+    }
+  }, [hello, live]);
+  return (
+    <>
+      <TalkBubble
+        actions={
+          hello === undefined ? actions : { copyText: "", live: actions.live }
+        }
+        speaker={
+          soul === undefined ? null : (
+            <span {...stylex.props(visuallyHidden)}>{soul.name}</span>
+          )
+        }
+      >
+        {hello ?? says}
+      </TalkBubble>
+      {hello === undefined ? null : (
+        <TalkBubble actions={actions}>{says}</TalkBubble>
+      )}
+    </>
+  );
+};
+
 /** What an answer holds under its one line: its words, how it ended, and what its steps saved. */
 const AnswerBody = ({
   turn,
@@ -334,8 +379,9 @@ const AnswerBody = ({
   const text = useMarkdownCame(cited.citations.size > 0)
     ? cited.text
     : cited.words;
+  const { hello, rest } = helloApart(text, actions !== undefined);
   const words = (
-    <MessageResponse streaming={partial !== null}>{text}</MessageResponse>
+    <MessageResponse streaming={partial !== null}>{rest}</MessageResponse>
   );
   const { asking } = context;
   // oxlint-disable-next-line react/hook-use-state -- as it was when it came: whether the person saw it begin
@@ -353,16 +399,13 @@ const AnswerBody = ({
       {/* One response carries the stopped announcement, even before any words. */}
       {text === "" && status === "stopped" ? words : null}
       {says === null || actions === undefined ? null : (
-        <TalkBubble
+        <SoulBubbles
           actions={actions}
-          speaker={
-            context.soul === undefined ? null : (
-              <span {...stylex.props(visuallyHidden)}>{context.soul.name}</span>
-            )
-          }
-        >
-          {says}
-        </TalkBubble>
+          hello={hello}
+          live={turn.live}
+          says={says}
+          soul={context.soul}
+        />
       )}
       {actions === undefined ? says : null}
       {/* What comes with it, each once the last word is out. */}

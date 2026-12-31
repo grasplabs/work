@@ -417,7 +417,6 @@ const sidebarOn = async (
           id: params.app,
           name: "Invoices",
           role: "builder",
-          process: null,
         },
       },
     }),

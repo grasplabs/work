@@ -1531,10 +1531,17 @@ const offersSteps = (agent: ChatAgent, planning: boolean): boolean =>
 /**
  * Whether a person is there, in Grasp's own chat, to answer what the turn
  * asks. Nobody is where another chat or a routine asked it: a question
- * would end that turn with its work undone.
+ * would end that turn with its work undone. Nor in a chat with a Soul, which
+ * asks in its own words (`AgentScope.teammate`).
  */
-const hasWhoToAsk = ({ asked, channel, routine }: TurnContext): boolean =>
-  channel === undefined && asked !== true && routine !== true;
+const hasWhoToAsk = ({
+  context: { asked, channel, routine },
+  scope,
+}: Pick<ChatAgent, "context" | "scope">): boolean =>
+  channel === undefined &&
+  asked !== true &&
+  routine !== true &&
+  scope.teammate === undefined;
 
 /**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
@@ -1545,7 +1552,7 @@ const hasWhoToAsk = ({ asked, channel, routine }: TurnContext): boolean =>
  * tools in a chat that builds, those that read a teammate's drafts for who
  * checks them in their chat with it, those for its person's routines
  * (`TurnContext.routines`), the one that asks another Soul of theirs, the thinking tool where it may,
- * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
+ * `askQuestions` in Grasp's own chat only, none with a Soul (bounded in a chat "Make
  * something" started), `proposePlan` there for who builds, `proposeSoul`
  * where a new Soul may be proposed (`TurnContext.souls`), and the guards
  * before every request and compaction. A turn in Plan mode
@@ -1604,7 +1611,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     // place, which only Grasp's own chat has. A chat "Make something"
     // started asks a few in all, then proposes what to make: its questions
     // are counted from the transcript, and one past them refused as asked.
-    ...(hasWhoToAsk(agent.context)
+    ...(hasWhoToAsk(agent)
       ? [askQuestions(questionsLeft(agent.history, agent.context.make))]
       : []),
     ...(planning ? [writeAppPlan(agent.planWritten)] : []),
@@ -1689,7 +1696,10 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
               (await mayGoOn(api, context))
               ? {
                   kind: "continue" as const,
-                  continue: open.length > 0 ? stepsOpenText(open) : goOnText,
+                  continue:
+                    open.length > 0
+                      ? stepsOpenText(open, hasWhoToAsk(agent))
+                      : goOnText,
                 }
               : undefined;
           },

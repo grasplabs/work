@@ -30,6 +30,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { RunPage } from "./run-page.tsx";
+import { pageOf } from "./test-waiting.ts";
 
 // What a reader can do on a run's page, against core's
 // workflowResources as the page reaches them over RPC, faked: a builder
@@ -88,7 +89,7 @@ const opened = async (
   let current = initial;
   const decisions = {
     waiting: async () =>
-      await Promise.resolve(decision === undefined ? [] : [decision]),
+      await Promise.resolve(pageOf(decision === undefined ? [] : [decision])),
     ...answers,
   };
   const stopped: { workflow: string; run: string }[] = [];
@@ -136,6 +137,8 @@ const opened = async (
       <RunPage
         admin={false}
         builder={role === "builder"}
+        // Its version by the label History gives it, as everywhere.
+        labels={new Map([[2, "26.12.1"]])}
         name="Invoice intake"
         names={{ people: new Map(), me: "ada" }}
         opened={initial}
@@ -366,7 +369,31 @@ describe("a run's page", () => {
       },
     });
     expect(steps[0]).toBe("Read the mail");
-    expect(steps[1]).toMatch(/^Send reply, Failed/u);
+    expect(steps[1]).toMatch(/^Send replyFailed · /u);
+  });
+
+  it("counts the items a step ran in from one, an outer loop's first", async () => {
+    await opened("builder", null, {
+      initial: failedWith("workflow.task_failed"),
+      trace: {
+        diagram: { tasks: [taskOf("match", "Match the invoice")] },
+        steps: [
+          { ...stepOf(0, "match"), item: "each.0" },
+          { ...stepOf(1, "match"), item: "each.2" },
+          { ...stepOf(2, "match"), item: "pages.1/rows.0" },
+        ],
+      },
+    });
+
+    expect(
+      [...document.querySelectorAll('ol[aria-label="Steps"] li')].map(
+        (line) => line.textContent
+      )
+    ).toStrictEqual([
+      "Match the invoiceItem 1",
+      "Match the invoiceItem 3",
+      "Match the invoiceItem 2 › 1",
+    ]);
   });
 
   it("never names a step whose failure the workflow handled as where it stopped, but names the step that stops it on purpose", async () => {
@@ -448,7 +475,7 @@ describe("a run's page", () => {
     });
     await press("Show the paths it could take");
     const region = document.querySelector(
-      'section[aria-label="What the run of version 2 did"]'
+      'section[aria-label="What the run of version 26.12.1 did"]'
     );
 
     expect(
@@ -483,7 +510,7 @@ describe("a run's page", () => {
         way: null,
         says: [
           "Sort the mail",
-          "Takes the first path that fits",
+          "Takes the first path that matches",
           "Invoice",
           "Otherwise",
         ],
@@ -521,7 +548,7 @@ describe("a run's page", () => {
       /^From an email · /u
     );
     expect(document.body.textContent).toContain(
-      "Took 12s · Acts for you · Version 2"
+      "Took 12s · Acts for you · Version 26.12.1"
     );
     expect(
       [...document.querySelectorAll("section")].find((section) =>

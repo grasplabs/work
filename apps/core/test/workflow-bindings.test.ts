@@ -2404,19 +2404,35 @@ describe("parameter configuration", () => {
       withToken,
       both,
       resetRequired,
-      after: reset.params.map(({ name, set: isSet, value }) => ({
-        name,
-        set: isSet,
-        value,
-      })),
+      after: reset.params.map(
+        ({ name, set: isSet, value, hasDefault, defaultValue }) => ({
+          name,
+          set: isSet,
+          value,
+          hasDefault,
+          defaultValue,
+        })
+      ),
     }).toStrictEqual({
       unset: "workflow.params_invalid",
       withToken: "ok",
       both: "workflow.params_invalid",
       resetRequired: "workflow.params_invalid",
       after: [
-        { name: "limit", set: false, value: null },
-        { name: "token", set: true, value: null },
+        {
+          name: "limit",
+          set: false,
+          value: null,
+          hasDefault: true,
+          defaultValue: 3,
+        },
+        {
+          name: "token",
+          set: true,
+          value: null,
+          hasDefault: false,
+          defaultValue: null,
+        },
       ],
     });
   });
@@ -2535,6 +2551,8 @@ describe("parameter configuration", () => {
           sensitive: false,
           set: true,
           value: 4,
+          hasDefault: true,
+          defaultValue: 3,
           // As the version declares it, for the page to take a value as.
           schema: { type: "number" },
         },
@@ -2544,6 +2562,8 @@ describe("parameter configuration", () => {
           sensitive: true,
           set: true,
           value: null,
+          hasDefault: false,
+          defaultValue: null,
           schema: { type: "string" },
         },
       ],
@@ -2599,6 +2619,9 @@ describe("a sensitive parameter", () => {
         sensitive: true,
         set: true,
         value: null,
+        // Only that it has one, never which.
+        hasDefault: true,
+        defaultValue: null,
         schema: { type: "string" },
       },
       leaks: false,

@@ -30,6 +30,7 @@ import { CoreConnection } from "../core/core-connection.ts";
 import { coreStandIn } from "../testing/test-core.ts";
 import { untilShown } from "../testing/test-dom.ts";
 import { RunPage } from "./run-page.tsx";
+import { pageOf } from "./test-waiting.ts";
 
 // A run's page follows its run while it goes on: it reads the run again
 // each time core tells it the run changed, so a step's wait for its AI
@@ -255,7 +256,7 @@ const session = {
   },
   decisions: {
     waiting: async (_workflow?: string, run?: string) =>
-      await Promise.resolve(waiting.filter((each) => each.run === run)),
+      await Promise.resolve(pageOf(waiting.filter((each) => each.run === run))),
     get: async (id: string) =>
       await Promise.resolve({
         ...answeredAs(id),
@@ -360,6 +361,7 @@ const opened = async (run: WorkflowResourceRun): Promise<void> => {
     <RunPage
       admin={false}
       builder={role === "builder"}
+      labels={new Map()}
       name="Invoice intake"
       names={{ me: "ada", people: new Map() }}
       opened={run}

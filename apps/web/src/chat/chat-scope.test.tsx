@@ -191,7 +191,6 @@ const appNamed = (id: string, name: string): App => ({
   liveLabel: "26.11.1",
   archived: false,
   link: null,
-  process: null,
   createdAt: "2026-10-01T09:00:00.000Z",
 });
 

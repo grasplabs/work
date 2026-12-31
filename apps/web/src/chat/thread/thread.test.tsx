@@ -346,6 +346,10 @@ const lineFor = async (
   return line;
 };
 
+/** The first thing a Soul says in its answer. */
+const firstSaid = () =>
+  document.querySelector('article[aria-label="Ada"] [data-slot="bubble"]');
+
 /**
  * What the stopped answer holds: its words, and each Stopped a screen reader
  * is told (it is never shown).
@@ -2526,6 +2530,89 @@ describe(ChatThread, () => {
     await thread([mail], null, [], undefined, false);
 
     expect(document.body.textContent).toContain("Thinking");
+  });
+
+  it("shows a Soul's hello as a message of its own, with one set of actions for the whole answer", async () => {
+    const hello: Parameters<typeof thread> = [
+      [
+        { ...asked, text: "Hi" },
+        {
+          id: 2,
+          role: "assistant",
+          text: "Hi, I'm Ada 👋\n\nI write your quotes.",
+          code: [],
+          tools: [],
+          end: "done",
+          at: asked.at,
+        },
+      ],
+    ];
+    // The Soul is the last of what `thread` takes.
+    hello[14] = { name: "Ada", hue: "coral", shape: "pill" };
+    await thread(...hello);
+
+    expect({
+      said: [...document.querySelectorAll('[data-slot="bubble-content"]')].map(
+        (node) => node.textContent
+      ),
+      actions: document.querySelectorAll('article button[aria-label="More"]')
+        .length,
+    }).toStrictEqual({
+      said: ["Hi", "Hi, I'm Ada 👋", "I write your quotes."],
+      // The question's own, and the answer's once.
+      actions: 2,
+    });
+  });
+
+  it("leaves a Soul's hello where it stood, with no head beside it, as more comes, and says once that it was stopped", async () => {
+    const partial: ChatPartial = {
+      text: "Hi, I'm Ada 👋",
+      code: [],
+      tools: [],
+      reasoning: "",
+    };
+    const hello: Parameters<typeof thread> = [[asked], partial];
+    // The Soul is the last of what `thread` takes.
+    hello[14] = { name: "Ada", hue: "coral", shape: "pill" };
+    await thread(...hello);
+    const before = firstSaid();
+    showNext({
+      messages: [asked],
+      partial: { ...partial, text: `${partial.text}\n\nI write your quotes.` },
+      running: true,
+    });
+    const split = {
+      same: firstSaid() === before,
+      says: firstSaid()?.textContent,
+    };
+    showNext({
+      messages: [
+        asked,
+        {
+          id: 2,
+          role: "assistant",
+          text: `${partial.text}\n\nI write your quotes.`,
+          code: [],
+          tools: [],
+          end: "cancelled",
+          at: asked.at,
+        },
+      ],
+      partial: null,
+      running: false,
+    });
+
+    expect({
+      split,
+      heads: document.querySelectorAll('article [data-slot="soul-head"]')
+        .length,
+      stopped: document.querySelectorAll('[data-slot="message-stopped"]')
+        .length,
+    }).toStrictEqual({
+      split: { same: true, says: "Hi, I'm Ada 👋" },
+      heads: 0,
+      stopped: 1,
+    });
   });
 
   it("hides the work summary in a Soul's chat, while still showing what waits or failed", async () => {

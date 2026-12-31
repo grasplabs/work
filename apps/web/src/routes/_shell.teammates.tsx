@@ -5,9 +5,11 @@ import type {
   Request as OwnRequest,
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
+import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Button } from "@grasp-os/ui/components/button";
-import { PageHeader } from "@grasp-os/ui/components/page-header";
-import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
+import { Icon, PlusIcon, SearchIcon } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing } from "@grasp-os/ui/lib/utils";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -21,7 +23,7 @@ import type { Session } from "../core/core.ts";
 import { loadFromCore } from "../core/load-from-core.tsx";
 import { useCore } from "../core/use-core.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
-import { CalmPage, CalmSkeleton } from "../frame/calm-page.tsx";
+import { CalmSkeleton } from "../frame/calm-page.tsx";
 import { useFrameRead } from "../frame/frame-read.ts";
 import { usePagePanelShown } from "../frame/page-panel.tsx";
 import { NotFound, PageNotLoaded } from "../frame/page-states.tsx";
@@ -42,8 +44,11 @@ import { page as pageStyles } from "../teammates/page-styles.ts";
 import { listed, usePages } from "../teammates/pages.tsx";
 import type { Listed } from "../teammates/pages.tsx";
 import { Profile } from "../teammates/profile.tsx";
+import { ReadyPage } from "../teammates/ready-page.tsx";
 import { readySouls } from "../teammates/ready-souls.ts";
 import type { ReadySoulId } from "../teammates/ready-souls.ts";
+import { useToTake } from "../teammates/ready.ts";
+import type { Ready } from "../teammates/ready.ts";
 import { SearchField } from "../teammates/search-field.tsx";
 import { SoulPage } from "../teammates/soul-page.tsx";
 import {
@@ -56,7 +61,7 @@ import type { Person } from "../teammates/whom.ts";
 
 interface Search {
   /** With `item`, `work` is that one's work. */
-  view?: "company" | "new" | "work" | undefined;
+  view?: "company" | "new" | "ready" | "work" | undefined;
   /** The team whose people's Souls the company's page lists. */
   team?: string | undefined;
   for?: string | undefined;
@@ -68,7 +73,7 @@ interface Search {
 }
 const idOf = (prefix: string) =>
   z.string().regex(new RegExp(`^${prefix}_[a-f0-9-]{36}$`, "u"));
-const views = z.enum(["company", "new", "work"]);
+const views = z.enum(["company", "new", "ready", "work"]);
 const named = z.string().min(1);
 /**
  * What the address asks for, where a Soul it names comes first. A value it
@@ -96,7 +101,7 @@ const validateSearch = (search: Record<string, unknown>): Search => {
   };
 };
 
-/** With more Souls of their own than this a person looks for one, on a phone too. */
+/** With more Souls than this a person looks for one among their own, and among the company's on a phone too. */
 const MANY = 5;
 
 /** Which page of Teammates is read, and for whom. */
@@ -152,6 +157,28 @@ const teamsOfPeople = async (api: TeammatesApi): Promise<Teams> => {
     cursor = next;
   }
   return teams;
+};
+
+/** All of the person's own, however many pages they are: what they have isn't offered to them again. */
+const allMine = async (api: TeammatesApi): Promise<Listed<Public>> => {
+  const items: Public[] = [];
+  let cursor: string | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- each page names the next
+    const page = await listed(
+      api.list({
+        view: "mine",
+        limit: 100,
+        ...(cursor === undefined ? {} : { cursor }),
+      })
+    );
+    if (page.unread === true) {
+      return page;
+    }
+    items.push(...page.items);
+    cursor = page.next ?? undefined;
+  } while (cursor !== undefined);
+  return { items, next: null };
 };
 
 /** So many others stand on a Soul's page. */
@@ -245,17 +272,24 @@ const readView = async (
     return work ? await readWork(api, item) : await readOne(api, item, you);
   }
   if (view === "company") {
-    const [directory, teams] = await Promise.all([
+    const [directory, mine, teams] = await Promise.all([
       listed(api.list({ view: "directory", limit: 100 })),
+      allMine(api),
       teamsOfPeople(api),
     ]);
-    return { view, directory, teams } as const;
+    return { view, directory, mine, teams } as const;
   }
   if (view === "new") {
     // Only an admin makes one for someone else.
     const person =
       admin && owner !== undefined ? await personNamed(api, owner) : undefined;
     return { view, owner: person } as const;
+  }
+  if (view === "ready") {
+    return {
+      view,
+      mine: await allMine(api),
+    } as const;
   }
   const [mine, requests] = await Promise.all([
     listed(api.list({ view: "mine", limit: 100 })),
@@ -315,7 +349,8 @@ const useRequests = (first: Listed<OwnRequest>) =>
   usePages(
     first,
     ({ id }) => id,
-    async (api, cursor) => await api.requests({ cursor, limit: 20 }),
+    async ({ teammates }, cursor) =>
+      await teammates.requests({ cursor, limit: 20 }),
     <Trans>Show earlier requests</Trans>
   );
 
@@ -323,8 +358,8 @@ const useDirectory = (first: Listed<Public>) =>
   usePages(
     first,
     ({ teammateId }) => teammateId,
-    async (api, cursor) =>
-      await api.list({ view: "directory", cursor, limit: 100 })
+    async ({ teammates }, cursor) =>
+      await teammates.list({ view: "directory", cursor, limit: 100 })
   );
 
 /** What of the teammates' work waits on the person, as the frame last read it. */
@@ -335,7 +370,10 @@ const useWaiting = () => {
     (item) => item.kind === "teammateDraft"
   );
   const drafts = items.map(({ draft }) => draft);
-  return { feed, failed, items, drafts, moodOf: moodFrom(drafts) };
+  const unread =
+    failed || feed?.unread.some(({ part }) => part === "teammates") === true;
+  const more = feed?.teammateDrafts?.whole === false;
+  return { items, unread, more, drafts, moodOf: moodFrom(drafts) };
 };
 
 /** The work of one whose work isn't the person's to see: what they asked of it. */
@@ -542,11 +580,13 @@ const OpenWork = ({
 
 const Everyone = ({
   open,
+  ready,
   canCreate,
   you,
   sought,
 }: Pick<Reader, "you"> & {
   open: Open<"company">;
+  ready: readonly Ready[] | undefined;
   canCreate: boolean;
   sought: string;
 }) => {
@@ -559,6 +599,7 @@ const Everyone = ({
       moodOf={moodOf}
       more={directory.button}
       canGet={canCreate}
+      ready={ready}
       onTeam={(chosen) => {
         void navigate({
           to: "/teammates",
@@ -593,10 +634,11 @@ const First = ({
   const mine = usePages(
     open.mine,
     ({ teammateId }) => teammateId,
-    async (api, cursor) => await api.list({ view: "mine", cursor, limit: 100 })
+    async ({ teammates }, cursor) =>
+      await teammates.list({ view: "mine", cursor, limit: 100 })
   );
   const requests = useRequests(open.requests);
-  const { feed, failed, items, moodOf } = useWaiting();
+  const { items, unread, more, moodOf } = useWaiting();
   const own = new Set(mine.items.map(({ teammateId }) => teammateId));
   return (
     <Overview
@@ -605,22 +647,41 @@ const First = ({
       moodOf={moodOf}
       moreMine={mine.button}
       moreRequests={requests.button}
+      moreWaiting={more}
       requests={requests.items.filter(({ teammateId }) => !own.has(teammateId))}
       sought={sought}
-      waiting={{
-        items,
-        failed:
-          failed ||
-          feed?.unread.some(({ part }) => part === "teammates") === true,
-        more: feed?.teammateDrafts?.whole === false,
-      }}
+      unread={unread}
+      waiting={items}
       whole={mine.whole}
       you={you}
     />
   );
 };
 
-/** The first pages of Souls, each a pill under the one title. */
+const styles = stylex.create({
+  // The page as high as its card, so that the box on it stands in the middle.
+  high: { display: "grid", flexGrow: 1 },
+  controls: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: space["3"],
+    minHeight: size.controlDefault,
+    marginInlineStart: "auto",
+  },
+});
+
+/** How many Souls there are to look among on the page, and the ready-made ones there: none for whoever can't have one of their own. */
+const useChoice = (open: Open<"company" | "overview">, canCreate: boolean) => {
+  const toTake = useToTake(open.mine);
+  const company = open.view === "company";
+  const ready = company && canCreate ? toTake : [];
+  const { items } = company ? open.directory : open.mine;
+  return { ready, length: items.length + (ready?.length ?? 0) };
+};
+
+/** The first pages of Souls, each a pill in the one line over them. */
 const Views = ({
   open,
   canCreate,
@@ -634,66 +695,99 @@ const Views = ({
   // What is looked for in the one is nothing to the other.
   const [search, setSearch] = useState({ view: open.view, words: "" });
   const sought = search.view === open.view ? search.words : "";
+  /** The person asked for the field to look among their own. */
+  const [seeking, setSeeking] = useState(false);
   const phone = useNarrow();
   const company = open.view === "company";
-  const field = (
-    <SearchField
-      label={company ? t`Search Souls or people` : t`Search your Souls`}
-      onSeek={(words) => {
-        setSearch({ view: open.view, words });
-      }}
-      placeholder={t`Search`}
-      sought={sought}
-    />
-  );
-  const { length } = (company ? open.directory : open.mine).items;
+  const { ready, length } = useChoice(open, canCreate);
+  const many = length > MANY || sought !== "";
   // While something is looked for the field stays, also as the window gets narrow.
-  const seeks = phone ? length > MANY || sought !== "" : length > 0;
+  const seeks = company
+    ? many || (length > 0 && !phone)
+    : many && (seeking || sought !== "");
   return (
-    <CalmPage>
-      <PageHeader
-        // No empty row where there are none: the tabs would stand lower.
-        actions={
-          canCreate || (seeks && !phone) ? (
-            <>
-              {seeks && !phone ? (
-                <span {...stylex.props(pageStyles.search)}>{field}</span>
-              ) : null}
-              {canCreate ? (
-                <Button asChild>
-                  <Link search={{ view: "new" }} to="/teammates">
-                    <Icon icon={PlusIcon} />
-                    {t`New Soul`}
-                  </Link>
-                </Button>
-              ) : null}
-            </>
-          ) : undefined
-        }
-        style={calmPageStyles.heading}
-        title={t`Souls`}
-      />
+    <AppShellPage>
+      <h1 {...stylex.props(visuallyHidden)}>{t`Souls`}</h1>
       <PillTabs
         label={t`Souls`}
         onChange={(view) => {
+          setSeeking(false);
           void navigate({
             to: "/teammates",
             search: view === "overview" ? {} : { view },
           });
         }}
+        panelStyle={styles.high}
+        style={[calmPageStyles.tabs, seeks && calmPageStyles.tabsAlone]}
         tabs={[
           { value: "overview", label: t`My Souls` },
           { value: "company", label: t`Company` },
         ]}
+        trailing={
+          <div
+            {...stylex.props(
+              styles.controls,
+              seeks && calmPageStyles.underTabs
+            )}
+          >
+            {seeks ? (
+              <span
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) {
+                    setSeeking(false);
+                  }
+                }}
+                onFocus={() => {
+                  if (!company) {
+                    setSeeking(true);
+                  }
+                }}
+                {...stylex.props(pageStyles.search)}
+              >
+                <SearchField
+                  autoFocus={seeking}
+                  label={
+                    company ? t`Search Souls or people` : t`Search your Souls`
+                  }
+                  onSeek={(words) => {
+                    setSearch({ view: open.view, words });
+                  }}
+                  placeholder={t`Search`}
+                  sought={sought}
+                />
+              </span>
+            ) : null}
+            {!company && many && !seeks ? (
+              <Button
+                aria-label={t`Search your Souls`}
+                onClick={() => {
+                  setSeeking(true);
+                }}
+                size="icon"
+                variant="ghost"
+              >
+                <Icon icon={SearchIcon} />
+              </Button>
+            ) : null}
+            {company && canCreate ? (
+              <Button asChild>
+                <Link search={{ view: "new" }} to="/teammates">
+                  <Icon icon={PlusIcon} />
+                  {t`New Soul`}
+                </Link>
+              </Button>
+            ) : null}
+          </div>
+        }
         value={open.view}
+        wrap
       >
         <div {...stylex.props(pageStyles.view)}>
-          {/* On a phone there is no room beside the title, and few are found at a glance. */}
-          {phone && seeks ? field : null}
           {open.view === "company" ? (
             <Everyone
               canCreate={canCreate}
               open={open}
+              ready={ready}
               sought={sought}
               you={you}
             />
@@ -707,7 +801,7 @@ const Views = ({
           )}
         </div>
       </PillTabs>
-    </CalmPage>
+    </AppShellPage>
   );
 };
 
@@ -723,6 +817,10 @@ const Whole = ({ children }: { children: ReactNode }) => {
     </div>
   );
 };
+
+const AllReady = ({ open }: { open: Open<"ready"> }) => (
+  <ReadyPage ready={useToTake(open.mine)} />
+);
 
 const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
   const search = Route.useSearch();
@@ -766,6 +864,9 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
         />
       </Whole>
     );
+  }
+  if (open.view === "ready") {
+    return canCreate ? <AllReady open={open} /> : <Nowhere />;
   }
   return <Views canCreate={canCreate} open={open} you={you} />;
 };

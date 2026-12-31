@@ -270,6 +270,12 @@ export default defineConfig(({ command, isSsrBuild }) => {
           ]
         : []),
     ],
+    // Damsko's code colours (packages/ui, code-block-highlight.ts): plain ESM
+    // with no dependencies, its core and each language imported only as code
+    // in it is shown. Prebundled, a language found late makes the dev server
+    // bundle again and answer the imports under way with 504 (Outdated
+    // Optimize Dep), and the code stays plain until the page is loaded anew.
+    optimizeDeps: { exclude: ["@pierre/highlights"] },
     css: { lightningcss: keepLightDark },
     html: {
       // index.html's classic script, src/theme.js, which has to run before
