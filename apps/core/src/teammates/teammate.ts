@@ -264,6 +264,12 @@ const unwritten = {
 };
 const proofOf = ({ proof }: Draft): Proof | null =>
   proof === null ? null : stored<Proof>(proof, "object");
+// A lookup or personal mail is private to the original reply. Cleanup
+// keeps a record of each erased remark but removes its author and words.
+const reusableReply = (proof: Proof | null) =>
+  proof?.found === undefined &&
+  proof?.mailbox === undefined &&
+  proof?.asked?.some(({ by }) => by === null) !== true;
 /** All that has to stand for what was written to stand. */
 const restsOf = (proof: Proof | null) => [
   ...(proof?.pins ?? []),
@@ -838,8 +844,7 @@ export class Teammate extends CoreObject {
         const proof = proofOf(row);
         const out =
           row.state === "done" &&
-          proof?.found === undefined &&
-          proof?.mailbox === undefined &&
+          reusableReply(proof) &&
           this.#stillNoted(proof?.noted) &&
           !whose(row).some((id) => gone.has(id))
             ? wentOut(row, proof?.block ?? "")

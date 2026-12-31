@@ -168,13 +168,28 @@ describe("the last mails with who a teammate's reply goes to", slow, () => {
       "Fine.",
       `From: Nora <${work.to}>\nSubject: Terms\n\nHi,\n\nWhat did we agree?`
     );
+    const nameless = await answers(
+      "Fine.",
+      "From: Stranger\nSubject: Terms\n\nWhat did we agree?"
+    );
+    const several = await answers(
+      "Fine.",
+      "From: a@example.com, b@example.com\nSubject: Terms\n\nWhat did we agree?"
+    );
+    const repeated = await answers(
+      "Fine.",
+      "From: a@example.com\nFrom: b@example.com\nSubject: Terms\n\nWhat did we agree?"
+    );
     expect(
-      [named, from].map(({ card, told }) => [
+      [named, nameless, several, repeated, from].map(({ card, told }) => [
         told.includes("Heliodor"),
         /[\u{E0000}-\u{E007F}\u200B]|\\udb40/iu.test(told),
         card.mailsRead.length,
       ])
     ).toStrictEqual([
+      [false, false, 0],
+      [false, false, 0],
+      [false, false, 0],
       [false, false, 0],
       [true, false, 1],
     ]);

@@ -1744,16 +1744,19 @@ export const addressIn = (
   return more.length === 0 ? one : undefined;
 };
 
-/**
- * Whether `text` has `address` in it without its head saying the mail is from
- * it. Whoever wrote it may only name somebody else there.
- */
+/** A message with a sender must identify the target unambiguously.
+ * Without a sender, naming a third party does not prove they wrote it. */
 export const onlyNames = (text: string, address: string): boolean => {
   const target = address.trim().toLowerCase();
-  const sender = senderIn(newestIn(text));
-  return sender === undefined
-    ? addressesOf(text).includes(target)
-    : sender !== target;
+  const newest = newestIn(text);
+  const sender = senderIn(newest);
+  if (sender !== undefined) {
+    return sender !== target;
+  }
+  return (
+    headIn(newest.split(/\r?\n/u)).some((line) => fromLine.test(line)) ||
+    addressesOf(text).includes(target)
+  );
 };
 
 /** A sent message can still quote somebody else after its thread was cut. */

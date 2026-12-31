@@ -1881,7 +1881,7 @@ describe("Approving a teammate's reply to be sent", () => {
     expect(earlierIn(provider)?.at(-1)).toMatchObject({ reply: null });
   });
 
-  it("drops an earlier reply once a colleague who wrote a remark on it is erased, before clean-up", async () => {
+  it("drops an earlier reply once a colleague who wrote a remark on it is erased, before and after clean-up", async () => {
     const { api, backup, key, draft, box, alarm } = await fixture();
     const admin = await signedInApi(idp, "admin");
     const second = backup.api.teammates;
@@ -1915,6 +1915,20 @@ describe("Approving a teammate's reply to be sent", () => {
     expect(earlierIn(provider)).toStrictEqual([
       { request: work.task, reply: null },
     ]);
+    await cleanupTeammates(env, new Date());
+    await cleanupTeammates(env, new Date());
+    const after = await fakeProvider(answerFor("Can we call you?"));
+    const another = await api.assign({
+      ...now,
+      ...work,
+      task: "Could someone call?",
+      key: crypto.randomUUID(),
+    });
+    await reviewed(api, { ...now, draftId: another.draftId ?? "" });
+    expect(earlierIn(after)).toContainEqual({
+      request: work.task,
+      reply: null,
+    });
   });
 
   it("tells nobody what an erased colleague copied, before the clean-up either", async () => {
