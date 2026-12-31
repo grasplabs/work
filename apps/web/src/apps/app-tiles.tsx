@@ -47,6 +47,7 @@ import { useEffect, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { copyText } from "../copy.ts";
+import { useDrawnOnPage } from "../hooks/use-drawn.tsx";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { RemoveAppDialog, removesApp } from "./app-remove.tsx";
 import { buildsApp, sharesApp } from "./app-role.ts";
@@ -313,9 +314,11 @@ const watchCut = (element: HTMLElement, setCut: (cut: boolean) => void) => {
 const NameLink = ({
   overview,
   row,
+  onFocus,
 }: {
   overview: AppOverview;
   row: boolean;
+  onFocus: () => void;
 }) => {
   const { name, id } = overview.app;
   const [element, setElement] = useState<HTMLElement | null>(null);
@@ -331,6 +334,7 @@ const NameLink = ({
     <h3 {...stylex.props(styles.name, row ? styles.rowName : styles.tileName)}>
       <Link
         data-tile-link=""
+        onFocus={onFocus}
         params={{ app: id }}
         ref={setElement}
         title={cut ? name : undefined}
@@ -592,6 +596,9 @@ const PinButton = ({
   );
 };
 
+/** How many Apps are drawn at first, and with every step further down: whole rows of two to six tiles. */
+const step = 60;
+
 /** One App: a tile in the grid, a row in the list. */
 const AppTile = ({
   overview,
@@ -599,26 +606,44 @@ const AppTile = ({
   viewer,
   pinned,
   onPin,
+  at,
+  total,
+  onFocusAt,
 }: {
   overview: AppOverview;
   view: AppsView;
   viewer: Viewer;
   pinned: boolean;
-  onPin: () => void;
+  /** The same function on every draw, as `onFocusAt` is, so drawing more Apps draws none of the others again. */
+  onPin: (app: string) => void;
+  /** Its place among all the `total` Apps, from 0. */
+  at: number;
+  total: number;
+  /** Called as its link takes focus, so more is drawn before the keyboard reaches the end. */
+  onFocusAt: (at: number) => void;
 }) => {
   const { t } = useLingui();
-  const { name } = overview.app;
+  const { id, name } = overview.app;
+  const togglePin = () => {
+    onPin(id);
+  };
+  const onFocus = () => {
+    onFocusAt(at);
+  };
+  // Said by a screen reader where not all the Apps are drawn.
+  const place =
+    total > step ? { "aria-posinset": at + 1, "aria-setsize": total } : {};
   const words = {
     live: t({ message: "Published", context: "an App's status" }),
     draft: t`Draft`,
     archived: t({ message: "Archived", context: "an App put away" }),
   };
   const [open, setOpen] = useState(false);
-  const pin = <PinButton name={name} onPin={onPin} pinned={pinned} />;
+  const pin = <PinButton name={name} onPin={togglePin} pinned={pinned} />;
   const menu = (
     <AppMenu
       onOpenChange={setOpen}
-      onPin={onPin}
+      onPin={togglePin}
       open={open}
       overview={overview}
       pinned={pinned}
@@ -627,11 +652,11 @@ const AppTile = ({
   );
   if (view === "list") {
     return (
-      <article {...stylex.props(styles.row, tileMarker)}>
+      <article {...place} {...stylex.props(styles.row, tileMarker)}>
         <span aria-hidden="true" {...stylex.props(styles.small)}>
           <Mark overview={overview} />
         </span>
-        <NameLink overview={overview} row />
+        <NameLink onFocus={onFocus} overview={overview} row />
         <span {...stylex.props(styles.status)}>
           {words[statusOf(overview.app)]}
         </span>
@@ -649,11 +674,11 @@ const AppTile = ({
     );
   }
   return (
-    <article {...stylex.props(styles.tile, tileMarker)}>
+    <article {...place} {...stylex.props(styles.tile, tileMarker)}>
       <div aria-hidden="true" {...stylex.props(styles.ground)}>
         <Shown overview={overview} />
       </div>
-      <NameLink overview={overview} row={false} />
+      <NameLink onFocus={onFocus} overview={overview} row={false} />
       <span
         {...stylex.props(
           styles.control,
@@ -671,8 +696,9 @@ const AppTile = ({
 };
 
 /**
- * The Apps, pinned first, as tiles or rows; `empty` in their place, one
- * calm line, when there are none.
+ * The Apps, pinned first, as tiles or rows, the first `step` drawn and more
+ * as the reader nears their end; `empty` in their place, one calm line, when
+ * there are none.
  */
 export const AppTiles = ({
   apps,
@@ -689,25 +715,39 @@ export const AppTiles = ({
   onPin: (app: string) => void;
   empty: ReactNode;
 }) => {
+  const { drawn, mark, drawFor } = useDrawnOnPage("apps", apps.length, step);
+  // The App whose pin was pressed last. Unpinned, it may go back to past
+  // what is drawn, and takes the focus that is on it along.
+  const [moved, setMoved] = useState<string>();
+  const movedTo = apps.findIndex(({ app }) => app.id === moved);
+  if (movedTo >= drawn) {
+    drawFor(movedTo);
+  }
+  const pin = (app: string) => {
+    setMoved(app);
+    onPin(app);
+  };
   if (apps.length === 0) {
     return <div {...stylex.props(styles.room)}>{empty}</div>;
   }
   return (
     <div {...stylex.props(styles.room)}>
       <div {...stylex.props(view === "grid" ? styles.grid : styles.list)}>
-        {apps.map((overview) => (
+        {apps.slice(0, drawn).map((overview, at) => (
           <AppTile
+            at={at}
             key={overview.app.id}
-            onPin={() => {
-              onPin(overview.app.id);
-            }}
+            onFocusAt={drawFor}
+            onPin={pin}
             overview={overview}
             pinned={pinned.includes(overview.app.id)}
+            total={apps.length}
             view={view}
             viewer={viewer}
           />
         ))}
       </div>
+      {mark}
     </div>
   );
 };

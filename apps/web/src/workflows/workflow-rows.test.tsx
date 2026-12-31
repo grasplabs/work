@@ -11,8 +11,9 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { scrolledByHand } from "../testing/scrolled-by-hand.ts";
 import type { OverviewRow } from "./overview.ts";
 import { WorkflowRows } from "./workflow-rows.tsx";
 
@@ -114,6 +115,16 @@ const shown = async ({
   return router;
 };
 
+/** `count` workflows of `phase`, in order: "Live 001" first. */
+const many = (
+  count: number,
+  name: string,
+  phase: OverviewRow["phase"]
+): OverviewRow[] =>
+  Array.from({ length: count }, (_, at) =>
+    row(`${name} ${String(at + 1).padStart(3, "0")}`, { phase })
+  );
+
 /** A workflow's link: its title, stretched over its row. */
 const linkOf = (id: string): HTMLAnchorElement => {
   const link = document.querySelector<HTMLAnchorElement>(
@@ -148,6 +159,35 @@ const sectionOf = (title: string): HTMLElement | null =>
       )?.textContent === title
   ) ?? null;
 
+/** The workflows drawn in the section headed `title`: how many, the last one, and what its list is called. */
+const drawnIn = (title: string) => {
+  const links = [
+    ...(sectionOf(title)?.querySelectorAll("a[data-workflow-row]") ?? []),
+  ];
+  return {
+    drawn: links.length,
+    last: links.at(-1)?.textContent,
+    list:
+      sectionOf(title)?.querySelector("ul")?.getAttribute("aria-label") ?? null,
+  };
+};
+
+/** Types `value` into the search, as React hears a person type. */
+const search = (value: string): void => {
+  const field = document.querySelector<HTMLInputElement>(
+    'input[type="search"]'
+  );
+  act(() => {
+    if (field !== null) {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+};
+
 describe("the Workflows page", () => {
   afterEach(() => {
     act(() => {
@@ -155,6 +195,7 @@ describe("the Workflows page", () => {
     });
     root = undefined;
     document.body.innerHTML = "";
+    vi.unstubAllGlobals();
   });
 
   it("puts first what needs attention, each saying what is wrong, with the way straight to it", async () => {
@@ -345,6 +386,84 @@ describe("the Workflows page", () => {
 
     expect(document.querySelector('[role="tablist"]')).toBeNull();
     expect(sectionOf("Live")?.textContent).toContain("Archive");
+  });
+
+  it("draws many workflows of a phase a part at a time, the list saying how many there are", async () => {
+    const { reachEnd } = scrolledByHand();
+    await shown({
+      list: [...many(120, "Live", "running"), ...many(50, "Draft", "building")],
+    });
+    const opened = drawnIn("Live");
+    const drafts = drawnIn("Paused & drafts");
+    await reachEnd();
+    const further = drawnIn("Live");
+    await reachEnd();
+
+    expect({ opened, drafts, further, end: drawnIn("Live") }).toStrictEqual({
+      opened: { drawn: 50, last: "Live 050", list: "120 workflows" },
+      drafts: { drawn: 50, last: "Draft 050", list: null },
+      further: { drawn: 100, last: "Live 100", list: "120 workflows" },
+      end: { drawn: 120, last: "Live 120", list: "120 workflows" },
+    });
+  });
+
+  it("finds by search a workflow that isn't drawn yet", async () => {
+    scrolledByHand();
+    await shown({ list: many(120, "Live", "running") });
+    search("live 11");
+
+    expect(drawnIn("Live")).toStrictEqual({
+      drawn: 10,
+      last: "Live 119",
+      list: null,
+    });
+  });
+
+  it("draws more before the keyboard reaches the last workflow drawn", async () => {
+    scrolledByHand();
+    await shown({ list: many(120, "Live", "running") });
+    act(() => {
+      linkOf("wf-live 038").focus();
+    });
+    const before = drawnIn("Live").drawn;
+    act(() => {
+      linkOf("wf-live 045").focus();
+    });
+
+    expect({
+      before,
+      after: drawnIn("Live").drawn,
+      focus: document.activeElement?.textContent,
+    }).toStrictEqual({ before: 50, after: 100, focus: "Live 045" });
+  });
+
+  it("draws as many as were drawn when the person goes back to the page, and starts over on a new visit", async () => {
+    const { reachEnd } = scrolledByHand();
+    const router = await shown({ list: many(180, "Live", "running") });
+    await reachEnd();
+    await reachEnd();
+    const left = drawnIn("Live").drawn;
+    await act(async () => {
+      linkOf("wf-live 140").click();
+      await Promise.resolve();
+    });
+    const away = document.querySelectorAll("a[data-workflow-row]").length;
+    await act(async () => {
+      router.history.back();
+      await router.load();
+    });
+    const back = drawnIn("Live").drawn;
+    await act(async () => {
+      await router.navigate({ to: "/inbox" });
+      await router.navigate({ to: "/" });
+    });
+
+    expect({ left, away, back, anew: drawnIn("Live").drawn }).toStrictEqual({
+      left: 150,
+      away: 0,
+      back: 150,
+      anew: 50,
+    });
   });
 
   it("opens a workflow from its row", async () => {

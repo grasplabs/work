@@ -49,6 +49,7 @@ import type { ReactElement, ReactNode } from "react";
 import { formatDate, formatDayMonth } from "../format.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
+import { useDrawnOnPage } from "../hooks/use-drawn.tsx";
 import { stateOf } from "./overview.ts";
 import type {
   OverviewRow,
@@ -348,7 +349,23 @@ const RowEnd = ({ row, state }: { row: OverviewRow; state: WorkflowState }) => {
 };
 
 /** One workflow: its mark, its name, one line about it, and the way to what is wrong or its runs. Opens it. */
-const WorkflowItem = ({ row, admin }: { row: OverviewRow; admin: boolean }) => {
+const WorkflowItem = ({
+  row,
+  admin,
+  at,
+  onFocusAt,
+}: {
+  row: OverviewRow;
+  admin: boolean;
+  /** Its place in its section, from 0. */
+  at: number;
+  /**
+   * Called as its link takes focus, so more is drawn before the keyboard
+   * reaches the end. The same function on every draw, so drawing more rows
+   * draws none of the others again.
+   */
+  onFocusAt: (at: number) => void;
+}) => {
   const { i18n } = useLingui();
   const state = stateOf(row);
   const asks = row.phase === "needsYou";
@@ -356,6 +373,9 @@ const WorkflowItem = ({ row, admin }: { row: OverviewRow; admin: boolean }) => {
     <Item asChild showChevron={false} size="sm">
       <Link
         data-workflow-row={row.id}
+        onFocus={() => {
+          onFocusAt(at);
+        }}
         params={{ workflow: row.id }}
         // On the link, as its press lies over the whole row, the date too.
         title={
@@ -419,7 +439,13 @@ const filterDot = stylex.create({
   },
 });
 
-/** A phase's workflows: its heading in plain words over a Card of their rows. */
+/** How many of a phase's workflows are drawn at first, and with every step further down. */
+const step = 50;
+
+/**
+ * A phase's workflows: its heading in plain words over a Card of their rows,
+ * the first `step` drawn and more as the reader nears their end.
+ */
 const PhaseSection = ({
   phase,
   label,
@@ -431,19 +457,37 @@ const PhaseSection = ({
   rows: readonly OverviewRow[];
   admin: boolean;
 }) => {
+  const { t } = useLingui();
   const id = useId();
+  const total = rows.length;
+  const { drawn, mark, drawFor } = useDrawnOnPage(phase, total, step);
   // Paused and drafts: the card's edge alone, no lift.
   const quiet = phase === "building";
   return (
     <Section aria-labelledby={id}>
       <SectionHeader id={id} title={label} variant="group" />
       <Card padding="none" variant={quiet ? "outline" : "default"}>
-        <ItemGroup separated>
-          {rows.map((row) => (
-            <WorkflowItem admin={admin} key={row.id} row={row} />
+        <ItemGroup
+          // A screen reader counts the rows that are drawn: with more to come, the list says how many there are.
+          aria-label={
+            total > step
+              ? t`${plural(total, { one: "# workflow", other: "# workflows" })}`
+              : undefined
+          }
+          separated
+        >
+          {rows.slice(0, drawn).map((row, at) => (
+            <WorkflowItem
+              admin={admin}
+              at={at}
+              key={row.id}
+              onFocusAt={drawFor}
+              row={row}
+            />
           ))}
         </ItemGroup>
       </Card>
+      {mark}
     </Section>
   );
 };
