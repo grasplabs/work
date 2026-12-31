@@ -154,6 +154,8 @@ const styles = stylex.create({
     marginBlockStart: 0,
     transitionDelay: { default: `${GOES}ms`, [media.reducedMotion]: "0s" },
   },
+  // Nobody plays over a ready-made one: its chat is there from the start.
+  atOnce: { marginBlockStart: 0, transitionDuration: "0s" },
   said: {
     transitionProperty: "opacity",
     transitionDuration: { default: "450ms", [media.reducedMotion]: "0s" },
@@ -299,8 +301,8 @@ const WAITS = 3000;
 /** So long a birth may take, in ms, with all that was asked for before it: 14 s, and as much for a slow machine. */
 const LONGEST = 25_000;
 
-/** The film, and where it plays: nothing where it couldn't be loaded, and the words go on without. */
-const useFilm = (you: string) => {
+/** The film, and where it plays: nothing where it couldn't be loaded or isn't `played`, and the words go on without. */
+const useFilm = (you: string, played: boolean) => {
   const host = useRef<HTMLDivElement>(null);
   /** Only from its first picture on: before that it can't be asked anything. */
   const film = useRef<Making>(null);
@@ -350,6 +352,10 @@ const useFilm = (you: string) => {
     let scene: Making | undefined;
     const left = () => gone || over.current;
     const start = async () => {
+      if (!played) {
+        settled.resolve(null);
+        return;
+      }
       try {
         await load(plain, left, (made) => {
           scene = made;
@@ -367,7 +373,7 @@ const useFilm = (you: string) => {
       film.current = null;
       scene?.stop();
     };
-  }, [plain, settled]);
+  }, [plain, played, settled]);
   const ends = () => {
     over.current = true;
     film.current?.stop();
@@ -435,7 +441,6 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   const core = useCore();
   const page = useRef<HTMLDivElement>(null);
   const { failure, run } = useCoreAction();
-  const { host, film, there, night, reduced, ends, ready } = useFilm(you);
   /** One they took as it is comes before one they are making themselves, which stays for later. */
   // oxlint-disable-next-line react/hook-use-state -- where it is kept stays the same until it is there
   const [place] = useState(() =>
@@ -455,6 +460,10 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   >(told.answers.length === ALL ? "makes" : "asks");
   /** It was born: the night is over. */
   const [day, setDay] = useState(false);
+  const { host, film, there, night, reduced, ends, ready } = useFilm(
+    you,
+    told.ready === undefined
+  );
   const design = designOf(lookOf(told));
   // Core takes a while to write how it will work, and a connection that died
   // without a word would never answer.
@@ -545,7 +554,8 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
       }
     }
     setDay(true);
-    if (!reduced) {
+    // What a ready-made one says while it reads up is no talk to clear away.
+    if (!reduced && told.ready === undefined) {
       setPhase("fades");
       await after(FADES);
     }
@@ -645,20 +655,24 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   /** Up into its place over the chat, where its head is from then on. */
   const goUp = async (head: HTMLElement | null) => {
     const scene = film.current;
-    setPhase("up");
-    if (scene !== null && host.current && head && !reduced) {
-      try {
-        // Only its head goes up: that is all of it that stands there. In a
-        // tab nobody looks at there are no frames, and it is there without.
-        const home = await Promise.race([scene.home(), after(WAITS)]);
-        const last = home === true ? scene.places()?.soul : undefined;
-        if (last !== undefined) {
-          await flyUp(host.current, last, head, design.head.bare);
-        }
-      } catch {
-        // It is up there, whether or not anybody saw it go.
-      }
+    if (scene === null || !host.current || !head || reduced) {
+      setPhase("here");
+      ends();
+      return;
     }
+    setPhase("up");
+    try {
+      // Only its head goes up: that is all of it that stands there. In a
+      // tab nobody looks at there are no frames, and it is there without.
+      const home = await Promise.race([scene.home(), after(WAITS)]);
+      const last = home === true ? scene.places()?.soul : undefined;
+      if (last !== undefined) {
+        await flyUp(host.current, last, head, design.head.bare);
+      }
+    } catch {
+      // It is up there, whether or not anybody saw it go.
+    }
+    // The head takes over from the picture in the same frame.
     flushSync(() => {
       setPhase("here");
     });
@@ -910,11 +924,14 @@ const useSaid = (
   const failed = t`That didn’t work. Shall we try again?`;
   if (told.ready !== undefined) {
     // What it was told is ours, not theirs: that is never shown as said.
-    const words =
-      made === undefined
-        ? t`${name} knows the work already. One moment.`
-        : t`${name}, are you ready?`;
-    return [{ by: "stephen", words: phase === "asks" ? failed : words }];
+    return [
+      phase === "asks"
+        ? { by: "stephen", words: failed }
+        : {
+            by: "soul",
+            words: t`I’m reading up on your company first. One moment.`,
+          },
+    ];
   }
   const asks = (nth: number): Said => ({
     by: "stephen",
@@ -1046,18 +1063,30 @@ const Offers = ({
 
 /** Hello, and up it goes; from there on the chat is its own. */
 const useLeaving = (
-  { made, phase, goUp }: ReturnType<typeof useMaking>,
+  { told, made, job, phase, reduced, goUp }: ReturnType<typeof useMaking>,
   you: string,
   text: string
 ) => {
   const goOn = useOwnChat(you);
+  const greeting = useGreeting();
   const head = useRef<HTMLSpanElement>(null);
   const up = useEffectEvent(async (left: () => boolean) => {
-    await after(STAYS);
+    // Nobody was born where it was ready made: there is nothing to look at.
+    if (told.ready === undefined) {
+      await after(STAYS);
+    }
     if (!left()) {
       await goUp(head.current);
     }
   });
+  /** So long until its own chat takes over: nobody waited yet for the hello of one that was ready made. */
+  const hello = useEffectEvent(
+    () =>
+      450 +
+      (told.ready === undefined || reduced
+        ? 0
+        : spokenIn(greeting(told.answers[0] ?? "", job)))
+  );
   const go = useEffectEvent(async () => {
     if (made !== undefined) {
       await goOn(made, text);
@@ -1070,7 +1099,7 @@ const useLeaving = (
     let gone = false;
     const left = () => gone;
     const leave = async () => {
-      await after(450);
+      await after(hello());
       // Asked only now, with what they wrote until now.
       if (!gone) {
         await go();
@@ -1115,8 +1144,13 @@ const Bar = ({
         day={day}
         known={answers.length}
         name={answers[0] ?? ""}
-        phase={phase}
-        soul={lively.has(phase) || phase === "fades" ? lookOf(told) : undefined}
+        // One that is ready made is up there from the start.
+        phase={told.ready === undefined ? phase : "here"}
+        soul={
+          told.ready !== undefined || lively.has(phase) || phase === "fades"
+            ? lookOf(told)
+            : undefined
+        }
       />
     </ChatBar>
   );
@@ -1152,6 +1186,20 @@ const Rows = ({
       </MadeRows>
     </div>
   );
+};
+
+const Title = ({ told: { answers, ready } }: { told: Told }) => (
+  <h1 {...stylex.props(visuallyHidden)}>
+    {ready === undefined ? <Trans>New Soul</Trans> : answers[0]}
+  </h1>
+);
+
+/** What room the talk leaves over it, for whoever plays there. */
+const roomOver = ({ ready }: Told, phase: string) => {
+  if (ready !== undefined) {
+    return styles.atOnce;
+  }
+  return phase === "up" || phase === "here" ? styles.whole : undefined;
 };
 
 const Talk = ({
@@ -1239,6 +1287,8 @@ const Talk = ({
     ]);
   };
   const message = t`Message ${name}…`;
+  /** Whoever is written to is the Soul: from the start where it is ready made. */
+  const its = lives || told.ready !== undefined;
   // The box is named by the question only once that is asked: named earlier,
   // whoever goes by the name answers while nothing can be sent yet.
   const boxName = asks ? line : question.placeholder;
@@ -1248,9 +1298,7 @@ const Talk = ({
       ref={page}
       {...stylex.props(styles.page, pageStyles.foot, night && styles.night)}
     >
-      <h1 {...stylex.props(visuallyHidden)}>
-        <Trans>New Soul</Trans>
-      </h1>
+      <Title told={told} />
       <div
         ref={host}
         {...stylex.props(
@@ -1269,7 +1317,7 @@ const Talk = ({
           {...stylex.props(
             readingStyles.underPill,
             styles.talk,
-            (phase === "up" || phase === "here") && styles.whole
+            roomOver(told, phase)
           )}
         >
           <Standing>
@@ -1293,7 +1341,7 @@ const Talk = ({
           <Foot>
             <Composer
               busy={!asks}
-              label={lives ? message : boxName}
+              label={its ? message : boxName}
               onSend={(words) => {
                 if (asks) {
                   if (naming) {
@@ -1307,7 +1355,7 @@ const Talk = ({
                 write(asks ? upTo(words, naming ? NAME : WORDS) : words);
                 film.current?.key();
               }}
-              placeholder={lives ? message : question.placeholder}
+              placeholder={its ? message : question.placeholder}
               style={styles.box}
               text={text}
               unlit
