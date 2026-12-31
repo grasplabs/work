@@ -4158,6 +4158,7 @@ const talk = async (
   core?: {
     taking?: () => Promise<void>;
     models?: readonly string[];
+    efforts?: Record<string, ModelEfforts>;
     soul?: () => Promise<Soul>;
   }
 ) => {
@@ -5214,5 +5215,132 @@ describe("a chat with a Soul", () => {
       times[4],
     ]);
     expect(wordsOf(shown.at(-1) ?? document.body)).toBe("Today 12:01 AM");
+  });
+
+  it("keeps the model picker hidden in a healthy Soul chat, but offers it in an empty box after a cut-off answer that thought", async () => {
+    const efforts: Record<string, ModelEfforts> = {
+      "openai/gpt-5": { levels: ["low", "medium", "high"], default: "high" },
+    };
+
+    // Healthy Soul chat: hidden at rest and while typing.
+    await talk("soul-healthy", twoTurns.slice(0, 2), {}, { efforts });
+    const healthyEmpty = modelButton()?.getAttribute("aria-label") ?? null;
+    await act(async () => {
+      const editor = box();
+      if (editor !== null) {
+        typeInPrompt(editor, "Drafting");
+      }
+      await Promise.resolve();
+    });
+    const healthyTyped = modelButton()?.getAttribute("aria-label") ?? null;
+    await leaves();
+
+    // Cut-off Soul answer without thinking: no thinking hint, picker stays hidden.
+    await talk(
+      "soul-plain-cutoff",
+      [
+        message(1, "user"),
+        {
+          id: 2,
+          role: "assistant",
+          text: "Half",
+          code: [],
+          tools: [],
+          end: "cut_off",
+          at: "2026-11-01T08:01:00.000Z",
+        },
+      ],
+      { cutOff: true },
+      { efforts }
+    );
+    const plainCutOffWords = wordsOf(threadLog());
+    const plainCutOffPicker = modelButton()?.getAttribute("aria-label") ?? null;
+    await leaves();
+
+    // Cut-off Soul answer that thought: shows the lower-thinking hint and keeps
+    // the picker available in the empty box so thinking can be lowered before Continue.
+    const cutOff = await talk(
+      "soul-thought-cutoff",
+      [
+        message(1, "user"),
+        {
+          id: 2,
+          role: "assistant",
+          text: "Half",
+          code: [],
+          tools: [],
+          end: "cut_off",
+          reasoning: { text: "Thought hard.", ms: 6000 },
+          at: "2026-11-01T08:01:00.000Z",
+        },
+      ],
+      { cutOff: true },
+      { efforts }
+    );
+    const thoughtCutOffWords = wordsOf(threadLog());
+    const thoughtCutOffPicker =
+      modelButton()?.getAttribute("aria-label") ?? null;
+    await act(async () => {
+      modelButton()?.click();
+      await Promise.resolve();
+    });
+    const gpt5 = [
+      ...document.querySelectorAll('[data-slot="dropdown-menu-sub-trigger"]'),
+    ].find((each) => each.textContent?.startsWith("GPT-5"));
+    await act(async () => {
+      if (gpt5 instanceof HTMLElement) {
+        gpt5.click();
+      }
+      await Promise.resolve();
+    });
+    const low = [...document.querySelectorAll('[role="menuitemradio"]')].find(
+      (each) => each.textContent?.startsWith("Low")
+    );
+    await act(async () => {
+      if (low instanceof HTMLElement) {
+        low.click();
+      }
+      await Promise.resolve();
+    });
+    act(() => {
+      buttonNamed("Continue")?.click();
+    });
+    await settled();
+
+    // Once the follow-up finishes cleanly, the Soul chat hides the picker again.
+    act(() => {
+      cutOff.push({
+        ...answering([]),
+        partial: null,
+        running: false,
+        binding: withAda,
+        waits: { at: 1, waiting: [], more: {}, refused: [] },
+        messages: [message(3, "assistant")],
+        cutOff: false,
+      });
+    });
+    await settled();
+    const afterRecovered = modelButton()?.getAttribute("aria-label") ?? null;
+
+    expect({
+      healthyEmpty,
+      healthyTyped,
+      plainCutOffHint: plainCutOffWords.includes("lower thinking"),
+      plainCutOffPicker,
+      thoughtCutOffHint: thoughtCutOffWords.includes("lower thinking"),
+      thoughtCutOffPicker,
+      asked: cutOff.asked,
+      afterRecovered,
+    }).toStrictEqual({
+      healthyEmpty: null,
+      healthyTyped: null,
+      plainCutOffHint: false,
+      plainCutOffPicker: null,
+      thoughtCutOffHint: true,
+      thoughtCutOffPicker:
+        "Model: GPT-5, thinking high. Change model or thinking",
+      asked: ["continueTurn soul-thought-cutoff openai/gpt-5 low"],
+      afterRecovered: null,
+    });
   });
 });

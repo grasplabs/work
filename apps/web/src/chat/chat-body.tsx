@@ -434,9 +434,47 @@ const whileAsked = (
   retry: () => void
 ): (() => void) | undefined => (nothingWaits(view) ? retry : undefined);
 
+/**
+ * Whether the chat needs the model or thinking picker in an empty box: a
+ * failed model call, or a cut-off answer whose thinking can be lowered.
+ */
+const needsModelPicker = (chat: GlobalChat): boolean => {
+  if (
+    chat.modelsUnavailable !== undefined ||
+    chat.view.stopped?.code.startsWith("model.") === true
+  ) {
+    return true;
+  }
+  const last = chat.view.messages.findLast(
+    (message) => message.role === "assistant"
+  );
+  if (last?.end === "failed" && last.failure !== undefined) {
+    return true;
+  }
+  return (
+    last?.end === "cut_off" &&
+    last.reasoning !== undefined &&
+    showsThinking(chat.composer)
+  );
+};
+
+/**
+ * Whether the box offers a model picker: every regular chat once something is
+ * typed, and any chat (including a Soul's) while recovering from a failed
+ * model call or a cut-off answer whose thinking level can be lowered.
+ */
+const modelsIn = (
+  chat: GlobalChat
+): { showModel: boolean; onModel?: undefined } => {
+  const recover = needsModelPicker(chat);
+  return chat.soulId === undefined || recover
+    ? { showModel: recover }
+    : { showModel: false, onModel: undefined };
+};
+
 /** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
-const thinkingShownIn = ({ composer }: GlobalChat): boolean =>
-  showsThinking(composer);
+const thinkingShownIn = (chat: GlobalChat): boolean =>
+  showsThinking({ ...chat.composer, ...modelsIn(chat) });
 
 /** What waits for the chat's person (`useWaitingForYou`), as the chat's thread draws it. */
 const useForYou = ({
@@ -1101,40 +1139,6 @@ const usePlaceholder = ({
   return { label: placeholder, placeholder };
 };
 
-/** Whether the chat's last model call failed, so the person can switch to another model. */
-const modelFailed = ({ view }: GlobalChat): boolean => {
-  if (view.stopped?.code.startsWith("model.") === true) {
-    return true;
-  }
-  const last = view.messages.findLast(
-    (message) => message.role === "assistant"
-  );
-  return last?.end === "failed" && last.failure !== undefined;
-};
-
-/** Whether the last answer reached its length limit after thinking, so the person can lower thinking before going on. */
-const thinkingCutOff = (chat: GlobalChat): boolean => {
-  if (!thinkingShownIn(chat)) {
-    return false;
-  }
-  const last = chat.view.messages.findLast(
-    (message) => message.role === "assistant"
-  );
-  return last?.end === "cut_off" && last.reasoning !== undefined;
-};
-
-/** Which model a Soul thinks with is nothing to choose at each message, unless the one it has can't be called. */
-const modelsIn = (
-  chat: GlobalChat,
-  unavailable: boolean
-): { showModel: boolean; onModel?: undefined } => {
-  const failed = unavailable || modelFailed(chat);
-  if (chat.soulId !== undefined && !failed) {
-    return { showModel: false, onModel: undefined };
-  }
-  return { showModel: failed || thinkingCutOff(chat) };
-};
-
 const ActiveFooter = ({
   chat,
   listening,
@@ -1234,7 +1238,7 @@ const ActiveFooter = ({
         placeholder={placeholder}
         {...(answer === undefined ? {} : { answer })}
         unlit={chat.soul !== undefined}
-        {...modelsIn(chat, modelsUnavailable !== undefined)}
+        {...modelsIn(chat)}
       />
     </div>
   );
