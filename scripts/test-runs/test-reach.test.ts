@@ -29,11 +29,22 @@ interface Tree {
 }
 
 const manifest = z.object({
-  name: z.string(),
+  name: z.string().min(1),
   dependencies: z.record(z.string(), z.string()).default({}),
   devDependencies: z.record(z.string(), z.string()).default({}),
   peerDependencies: z.record(z.string(), z.string()).default({}),
 });
+
+const parseManifest = (
+  file: string,
+  text: string
+): z.infer<typeof manifest> => {
+  try {
+    return manifest.parse(JSON.parse(text));
+  } catch (error) {
+    throw new Error(`Could not read ${file}`, { cause: error });
+  }
+};
 
 /** Where a file is in one of the folders core never loads. */
 const isExcluded = (file: string): boolean =>
@@ -66,24 +77,21 @@ const excludedLoads = ({ files, read }: Tree): string[] => {
   const packages = new Map(
     [...files]
       .filter((file) => path.posix.basename(file) === "package.json")
-      .flatMap((file) => {
-        const parsed = manifest.safeParse(JSON.parse(read(file)));
-        if (!parsed.success) {
-          return [];
-        }
-        const { name, ...on } = parsed.data;
+      .map((file) => {
+        const { name, ...on } = parseManifest(file, read(file));
         const folder = `${path.posix.dirname(file)}/`;
         return [
-          [
-            name,
-            {
-              folder,
-              on: Object.values(on).flatMap((each) => Object.keys(each)),
-            },
-          ] as const,
-        ];
+          name,
+          {
+            folder,
+            on: Object.values(on).flatMap((each) => Object.keys(each)),
+          },
+        ] as const;
       })
   );
+  if (!packages.has("@grasp-os/core")) {
+    throw new Error("Could not find @grasp-os/core in the workspace manifests");
+  }
   const folders = [...packages.values()].map(({ folder }) => folder);
   const found = new Set<string>();
   const reachedFiles = new Set<string>();
@@ -235,13 +243,13 @@ describe(changedSince, () => {
       writeFileSync(path.join(repo, "apps/core/words.ts"), "export {};\n");
       git("init", "--quiet");
       git("add", ".");
-      git("commit", "--quiet", "--no-verify", "-m", "before");
+      git("commit", "--quiet", "-m", "before");
       renameSync(
         path.join(repo, "apps/core/words.ts"),
         path.join(repo, "apps/web/words.ts")
       );
       git("add", ".");
-      git("commit", "--quiet", "--no-verify", "-m", "after");
+      git("commit", "--quiet", "-m", "after");
 
       const changed = changedSince("HEAD^1", repo);
       expect(changed).toStrictEqual([
@@ -306,5 +314,32 @@ describe("the folders core never loads", () => {
         })
       )
     ).toStrictEqual(["apps/connect/test/words.ts: apps/web/src/words.ts"]);
+  });
+
+  it("cannot be checked when core's manifest is missing or renamed", () => {
+    const withoutCore: Tree = {
+      files: new Set(["apps/web/package.json"]),
+      read: () => '{ "name": "@grasp-os/web" }',
+    };
+    expect(() => excludedLoads(withoutCore)).toThrow(/@grasp-os\/core/u);
+    expect(() =>
+      excludedLoads(
+        treeWith({
+          "apps/core/package.json": '{ "name": "@grasp-os/other" }',
+        })
+      )
+    ).toThrow(/@grasp-os\/core/u);
+  });
+
+  it("cannot be checked when a workspace manifest is unreadable", () => {
+    expect(() =>
+      excludedLoads(treeWith({ "apps/core/package.json": "{}" }))
+    ).toThrow(/apps\/core\/package\.json/u);
+    expect(() =>
+      excludedLoads(treeWith({ "apps/core/package.json": "{" }))
+    ).toThrow(/apps\/core\/package\.json/u);
+    expect(() =>
+      excludedLoads(treeWith({ "apps/web/package.json": "{}" }))
+    ).toThrow(/apps\/web\/package\.json/u);
   });
 });
