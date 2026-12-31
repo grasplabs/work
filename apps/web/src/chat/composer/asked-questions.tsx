@@ -7,7 +7,7 @@ import * as stylex from "@stylexjs/stylex";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 
-import { ownGround } from "../over-log.tsx";
+import { groundToBox, ownGround } from "../over-log.tsx";
 import { AskOfferSaid } from "./ask-offer.tsx";
 import type { AskOffer } from "./ask-offer.tsx";
 import type { AskAnswer } from "./asked-questions-data.ts";
@@ -227,7 +227,7 @@ export const AskOrCompose = ({
     >
       <AskOfferSaid offer={hideOffer ? undefined : offer} />
       {bandless && subject?.scoped === true ? (
-        <div {...stylex.props(styles.scope, ownGround)}>
+        <div {...stylex.props(styles.scope, ownGround, groundToBox)}>
           {subject.line}
           {subject.more}
         </div>

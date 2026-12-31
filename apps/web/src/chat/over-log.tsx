@@ -127,6 +127,26 @@ export const ownGround = stylex.create({
   },
 }).ground;
 
+/**
+ * With `ownGround`, for a card as wide as the box, right over it: ground from
+ * its own round corners down to behind the box, so that no half words show in
+ * the gap between them.
+ */
+export const groundToBox = stylex.create({
+  under: {
+    position: "relative",
+    "::after": {
+      content: '""',
+      position: "absolute",
+      insetInline: 0,
+      insetBlockStart: `calc(100% - ${radius.xl})`,
+      insetBlockEnd: `calc(-1 * (${space["2"]} + ${HALF}))`,
+      zIndex: -1,
+      backgroundColor: colors.card,
+    },
+  },
+}).under;
+
 /** A thread as `children`, with its `foot`, the box, floating over it. */
 export const OverLog = ({
   foot,

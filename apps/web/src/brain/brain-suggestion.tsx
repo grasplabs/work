@@ -18,7 +18,7 @@ import { useEffect, useState, useRef } from "react";
 import type { RefObject } from "react";
 
 import { useChatRemovalRevision } from "../chat/list/chat-list.ts";
-import { takesPointer } from "../chat/over-log.tsx";
+import { groundToBox, ownGround } from "../chat/over-log.tsx";
 import { loadFromCore } from "../core/load-from-core.tsx";
 import { useCore } from "../core/use-core.ts";
 import { useTabShown } from "../hooks/use-tab-shown.ts";
@@ -63,11 +63,8 @@ const receiptOf = (userId: string, key: string) =>
   `grasp.brain.shown:${userId}:${key}`;
 
 const styles = stylex.create({
-  // In a chat it floats over the thread, as wide as the box under it: Item
-  // defaults to width 100%, which would add onto the side margins and run
-  // past the edge on phones.
+  // In a chat it floats over the thread, as wide as the box under it.
   overBox: {
-    width: "auto",
     marginInline: { default: space["4"], [media.maxSm]: space["3"] },
   },
 });
@@ -174,12 +171,7 @@ const SuggestionRow = ({
   const name =
     shown.routine === undefined ? undefined : titleOf(shown, i18n.locale);
   const row = (
-    <Item
-      size="xs"
-      {...(chatId === undefined
-        ? {}
-        : { style: styles.overBox, variant: "outline" })}
-    >
+    <Item size="xs">
       <ItemContent>
         <ItemDescription>
           <TextLink asChild>
@@ -237,7 +229,7 @@ const SuggestionRow = ({
   return chatId === undefined ? (
     row
   ) : (
-    <div {...stylex.props(takesPointer)}>{row}</div>
+    <div {...stylex.props(styles.overBox, ownGround, groundToBox)}>{row}</div>
   );
 };
 

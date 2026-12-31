@@ -19,7 +19,7 @@ import type { Session } from "../../core/core.ts";
 import { useCoreAction } from "../../core/use-core-action.ts";
 import { panelFoot } from "../../frame/panels/open-margin.stylex.ts";
 import { FailureLine } from "../failure-line.tsx";
-import { ownGround } from "../over-log.tsx";
+import { groundToBox, ownGround } from "../over-log.tsx";
 import { PauseNote, useAnswersPause } from "./answer-pause.tsx";
 
 // The brain's open questions in the brain's chat (GRA-531, GRA-936), as
@@ -41,9 +41,12 @@ const styles = stylex.create({
     flexShrink: 0,
     maxHeight: "12rem",
     overflowY: "auto",
-    marginInline: { default: panelFoot.room, [media.maxSm]: space["3"] },
     paddingInline: space["3"],
     paddingBlock: space["2"],
+  },
+  // As wide as the box under it.
+  overBox: {
+    marginInline: { default: panelFoot.room, [media.maxSm]: space["3"] },
   },
   inColumn: {
     marginInline: { default: space["4"], [media.maxSm]: space["3"] },
@@ -234,41 +237,48 @@ export const BrainQuestions = ({
     return true;
   };
   return (
-    <section
-      aria-label={t`Open questions`}
-      {...stylex.props(styles.section, inColumn && styles.inColumn, ownGround)}
+    <div
+      {...stylex.props(
+        styles.overBox,
+        inColumn && styles.inColumn,
+        ownGround,
+        groundToBox
+      )}
     >
-      <Text as="p" color="muted" size="xs" weight="medium">
-        <Trans>Open questions</Trans>
-      </Text>
-      <ul {...stylex.props(styles.list)}>
-        {open.map((gap) => (
-          <Question
-            busy={busy}
-            canAsk={isAdmin(identity.role)}
-            gap={gap}
-            key={gap.id}
-            pausedBy={pausedBy}
-            onAnswer={async (answer) =>
-              await change(
-                async (session) => await session.brain.answerGap(gap.id, answer)
-              )
-            }
-            onAsk={async () => {
-              await change(
-                async (session) => await session.brain.askAboutGap(gap.id)
-              );
-            }}
-            onClose={async () => {
-              await change(
-                async (session) => await session.brain.closeGap(gap.id)
-              );
-            }}
-          />
-        ))}
-      </ul>
-      {pause.held ? <PauseNote id={pauseId} /> : null}
-      <FailureLine>{failure}</FailureLine>
-    </section>
+      <section aria-label={t`Open questions`} {...stylex.props(styles.section)}>
+        <Text as="p" color="muted" size="xs" weight="medium">
+          <Trans>Open questions</Trans>
+        </Text>
+        <ul {...stylex.props(styles.list)}>
+          {open.map((gap) => (
+            <Question
+              busy={busy}
+              canAsk={isAdmin(identity.role)}
+              gap={gap}
+              key={gap.id}
+              pausedBy={pausedBy}
+              onAnswer={async (answer) =>
+                await change(
+                  async (session) =>
+                    await session.brain.answerGap(gap.id, answer)
+                )
+              }
+              onAsk={async () => {
+                await change(
+                  async (session) => await session.brain.askAboutGap(gap.id)
+                );
+              }}
+              onClose={async () => {
+                await change(
+                  async (session) => await session.brain.closeGap(gap.id)
+                );
+              }}
+            />
+          ))}
+        </ul>
+        {pause.held ? <PauseNote id={pauseId} /> : null}
+        <FailureLine>{failure}</FailureLine>
+      </section>
+    </div>
   );
 };
