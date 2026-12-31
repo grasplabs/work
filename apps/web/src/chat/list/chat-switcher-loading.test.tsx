@@ -281,4 +281,67 @@ describe("the chats window's code", () => {
       opened: true,
     });
   });
+
+  it("ignores an earlier load failing after the person gave up and tried again", async () => {
+    await shown();
+    press("⌘K");
+    press("Escape");
+    press("⌘K");
+    await ends(0, false);
+    await later(500);
+    const afterStale = failures();
+    await ends(1, true);
+
+    expect({
+      afterStale,
+      opened: opened(),
+      failures: failures(),
+    }).toStrictEqual({
+      afterStale: 0,
+      opened: true,
+      failures: 0,
+    });
+  });
+
+  it("says nothing when a load fails after leaving the frame while another page shows toasts", async () => {
+    await shown();
+    press("⌘K");
+    await act(async () => {
+      root?.render(
+        <I18nProvider i18n={i18n}>
+          <Toaster />
+        </I18nProvider>
+      );
+      await Promise.resolve();
+    });
+    await ends(0, false);
+    await later(500);
+
+    expect(failures()).toBe(0);
+  });
+
+  it("clears a failure toast before its time is up once the load ahead succeeds", async () => {
+    await shown();
+    await later();
+    press("⌘K");
+    await ends(1, false);
+    await later(500);
+    const failed = failures();
+    await ends(0, true);
+    await later(500);
+    const cleared = failures();
+    press("⌘K");
+
+    expect({
+      failed,
+      cleared,
+      after: failures(),
+      opened: opened(),
+    }).toStrictEqual({
+      failed: 1,
+      cleared: 0,
+      after: 0,
+      opened: true,
+    });
+  });
 });

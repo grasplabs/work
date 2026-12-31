@@ -1,7 +1,7 @@
 import type { AppShellSidebarProps } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { toast } from "@grasp-os/ui/components/toast";
 import { useLingui } from "@lingui/react/macro";
-import { useLocation } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import {
   createContext,
   use,
@@ -69,13 +69,23 @@ const useWindowCode = (
   const { t } = useLingui();
   const [code, setCode] = useState<{ Window: typeof ChatWindow }>();
   const waiting = asked && code === undefined;
+  const said = useRef<string>(undefined);
+  const unsayFailure = () => {
+    if (said.current !== undefined) {
+      toast.dismiss(said.current);
+      said.current = undefined;
+    }
+  };
+  const ready = (Window: typeof ChatWindow) => {
+    setCode({ Window });
+    unsayFailure();
+  };
   const loadAhead = useEffectEvent(async () => {
     if (waiting || code !== undefined) {
       return;
     }
     try {
-      const Window = await load();
-      setCode({ Window });
+      ready(await load());
     } catch {
       // Not needed yet: opening it loads it again.
     }
@@ -92,38 +102,37 @@ const useWindowCode = (
       stop?.();
     };
   }, []);
-  const said = useRef<string>(undefined);
-  const unsayFailure = () => {
-    if (said.current !== undefined) {
-      toast.dismiss(said.current);
-    }
-  };
-  // Nothing said once the person closed it again or went elsewhere, and what
-  // was said the last time goes.
+  // Nothing said once the person closed it again, went elsewhere, or left the
+  // frame, and what was said the last time goes.
   const sayFailure = useEffectEvent(() => {
-    if (waiting) {
-      onFailure();
-      unsayFailure();
-      said.current = toast.error(
-        t`Search didn't load. Try again, or reload the page.`
-      );
-    }
+    onFailure();
+    unsayFailure();
+    said.current = toast.error(
+      t`Search didn't load. Try again, or reload the page.`
+    );
   });
   const opens = useEffectEvent((Window: typeof ChatWindow) => {
-    setCode({ Window });
-    unsayFailure();
+    ready(Window);
   });
   useEffect(() => {
     if (!waiting) {
-      return;
+      return () => {
+        // Nothing started while not waiting.
+      };
     }
+    let current = true;
     void (async () => {
       try {
         opens(await load());
       } catch {
-        sayFailure();
+        if (current) {
+          sayFailure();
+        }
       }
     })();
+    return () => {
+      current = false;
+    };
   }, [load, waiting]);
   return { loaded: code?.Window, waiting };
 };
@@ -135,33 +144,36 @@ const useWindowCode = (
  * meant for the window, and go to the field in focus until it is there.
  */
 const useGoneElsewhere = (waiting: boolean, onElsewhere: () => void) => {
-  const heard = useEffectEvent((event: Event) => {
-    if (
-      waiting &&
-      !(event instanceof KeyboardEvent && event.key !== "Escape")
-    ) {
-      onElsewhere();
-    }
-  });
+  const router = useRouter();
+  const gone = useEffectEvent(onElsewhere);
   useEffect(() => {
+    if (!waiting) {
+      return () => {
+        // Nothing subscribed while not waiting.
+      };
+    }
     const hear = (event: Event) => {
-      heard(event);
+      if (!(event instanceof KeyboardEvent && event.key !== "Escape")) {
+        gone();
+      }
     };
+    const page = router.state.location.pathname;
+    const stopNavigation = router.subscribe(
+      "onBeforeNavigate",
+      ({ toLocation }) => {
+        if (toLocation.pathname !== page) {
+          gone();
+        }
+      }
+    );
     window.addEventListener("keydown", hear, { capture: true });
     window.addEventListener("pointerdown", hear, { capture: true });
     return () => {
+      stopNavigation();
       window.removeEventListener("keydown", hear, { capture: true });
       window.removeEventListener("pointerdown", hear, { capture: true });
     };
-  }, []);
-  const pathname = useLocation({ select: (location) => location.pathname });
-  const [page, setPage] = useState(pathname);
-  if (page !== pathname) {
-    setPage(pathname);
-    if (waiting) {
-      onElsewhere();
-    }
-  }
+  }, [router, waiting]);
 };
 
 /**
