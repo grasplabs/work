@@ -1032,7 +1032,10 @@ describe("what in a draft stands in nothing its writer was given", () => {
     "ja, dat klopt, dank je wel",
     "Ja, das ist richtig. Danke",
     "sí, está bien, gracias",
+    "¡Sí, correcto!",
     "Oui, c’est ça, merci",
+    "Oui, d’accord !",
+    "Oui, c’est exact\u202F!",
   ])("takes what a question proposed for the reviewer's after %j", (answer) => {
     const vouched = vouchedIn(
       `${proposedSum}: ${answer}\n${proposedDay}: ${answer}`
@@ -1065,9 +1068,11 @@ describe("what in a draft stands in nothing its writer was given", () => {
     "ja, wenn er heute zahlt",
     "richtig wäre weniger",
     "si paga hoy",
+    "¡Sí, si pagan hoy!",
     "vale solo para ella",
     "Si le client accepte",
     "oui, sous réserve",
+    "Oui ?",
   ])("takes only the answer for the reviewer's after %j", (answer) => {
     const vouched = vouchedIn(
       `${proposedSum}: ${answer}\n${proposedDay}: ${answer}`

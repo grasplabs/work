@@ -489,7 +489,7 @@ const politely =
   "please|thanks|thank you|graag|bedankt|dank je(?: wel)?|bitte|gerne?|danke|por favor|gracias|merci";
 /** An answer that says yes and nothing besides: any other word may be a condition, a correction or a no. */
 const onlyYes = new RegExp(
-  `^(?:${yes})(?:[\\s,.!]+(?:${yes}|${politely}))*[\\s.!]*$`,
+  `^¡?(?:${yes})(?:[\\s,.!]+¡?(?:${yes}|${politely}))*[\\s.!]*$`,
   "iu"
 );
 /**
