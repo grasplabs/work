@@ -17,7 +17,7 @@ type Writing = Pick<Reply, "id" | "documents" | "tools" | "code">;
 type Ended = Pick<Result, "id" | "callId" | "failed" | "wrote">;
 
 /** Titles are told apart as core does: whatever their capitals. */
-const titleKey = (title: string): string => title.trim().toLowerCase();
+export const titleKey = (title: string): string => title.trim().toLowerCase();
 
 /** Whether one of `calls` alone has the ID `callId`. */
 const once = (callId: string, calls: readonly { callId: string }[]): boolean =>

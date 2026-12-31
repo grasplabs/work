@@ -1,3 +1,4 @@
+import { FormulaError } from "./sheet-errors.ts";
 import type { SheetErrorCode } from "./sheet-errors.ts";
 import { daysOf, isSheetError } from "./sheet-formulas.ts";
 import type {
@@ -21,7 +22,7 @@ export type CountWork = (more: number) => void;
 /** The longest text a cell holds, in Excel: one joined past it would double with every row. */
 const longestText = 32_767;
 
-/** The longest condition with `*` or `?` in it, in Excel. */
+/** The longest text a condition or a lookup compares with, in Excel. */
 const longestPattern = 255;
 
 /** How many steps of comparing a text with a pattern take as long as reading one cell. */
@@ -31,6 +32,14 @@ const stepsPerRead = 4;
 type Plain = Exclude<SheetValue, SheetError>;
 
 const failed = (error: SheetErrorCode): SheetError => ({ error });
+
+/**
+ * Why a formula isn't worked out here though Excel would make something of
+ * it: thrown past any `IFERROR` round it, so it is told of and left out of
+ * the file, never shown as one thing here and another there.
+ */
+const unsupported = (why: string): FormulaError =>
+  new FormulaError("#VALUE!", why);
 
 /** A number with the noise of binary fractions off, as Excel keeps 15 digits. */
 const exact = (value: number): number => Number(value.toPrecision(15));
@@ -43,6 +52,10 @@ const difference = (one: number, two: number): number => {
     : exact(one) - exact(two);
 };
 
+const writtenNumber =
+  /^(?<digits>[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?)\s*(?<share>%)?$/iu;
+
+/** `value` as a number: a text as Excel reads it, a share or a day too. */
 const numberOf = (value: SheetValue): SheetError | number => {
   if (typeof value === "number") {
     return value;
@@ -54,9 +67,13 @@ const numberOf = (value: SheetValue): SheetError | number => {
     return value ? 1 : 0;
   }
   if (typeof value === "string") {
-    const text = value.trim();
-    return /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/iu.test(text)
-      ? Number(text)
+    const { digits, share } = writtenNumber.exec(value.trim())?.groups ?? {};
+    const read =
+      digits === undefined
+        ? daysOf(value.trim())
+        : Number(digits) / (share === undefined ? 1 : 100);
+    return read !== undefined && Number.isFinite(read)
+      ? read
       : failed("#VALUE!");
   }
   return value;
@@ -164,12 +181,26 @@ const namedBy = (words: string): boolean | number | undefined => {
   if (/^(?:true|false)$/iu.test(name)) {
     return name.toLowerCase() === "true";
   }
-  const share = name.endsWith("%");
-  const number = numberOf(share ? name.slice(0, -1) : name);
-  if (name !== "" && typeof number === "number") {
-    return share ? number / 100 : number;
+  const number = numberOf(name);
+  return typeof number === "number" ? number : undefined;
+};
+
+/** Whether a text is `words`, whatever its case, `*` in them any run and `?` any one character. */
+const isText = (
+  words: string,
+  count: CountWork
+): ((value: SheetValue) => boolean) => {
+  const pattern = words.toLowerCase();
+  if (pattern.length > longestPattern) {
+    throw unsupported(
+      `a text it compares with is longer than ${longestPattern} characters`
+    );
   }
-  return daysOf(name);
+  if (/~[*?~]/u.test(pattern)) {
+    throw unsupported('"~" before "*" or "?" is not known here');
+  }
+  return (value) =>
+    typeof value === "string" && isLike(value.toLowerCase(), pattern, count);
 };
 
 /** What a condition such as `">100"` or `"Open"` asks of a cell. */
@@ -200,19 +231,11 @@ const conditionOf = (
     };
   }
   if (sign === "=" || sign === "<>") {
-    const pattern = words.toLowerCase();
-    const wild = /[*?]/u.test(pattern);
-    if (wild && pattern.length > longestPattern) {
-      return () => false;
-    }
-    return (value) => {
-      const same =
-        pattern === ""
-          ? value === null || value === ""
-          : typeof value === "string" &&
-            isLike(value.toLowerCase(), pattern, count);
-      return same === (sign === "=");
-    };
+    const isSame =
+      words === ""
+        ? (value: SheetValue) => value === null || value === ""
+        : isText(words, count);
+    return (value) => isSame(value) === (sign === "=");
   }
   return (value) => typeof value === "string" && meets(compared(value, words));
 };
@@ -224,8 +247,13 @@ const rounded = (
   how: (value: number) => number
 ): SheetError | number => {
   const scale = 10 ** Math.max(-300, Math.min(300, Math.trunc(digits)));
-  const size = how(exact(Math.abs(value) * scale)) / scale;
-  return finite(value < 0 ? -size : size);
+  const scaled = exact(Math.abs(value) * scale);
+  if (!Number.isFinite(scaled)) {
+    // More digits than it has: it is round already.
+    return value;
+  }
+  const size = how(scaled) / scale;
+  return finite(value < 0 ? 0 - size : size);
 };
 
 /** The functions of one or two numbers. */
@@ -238,7 +266,7 @@ const ofNumbers: Record<
   MOD: (one, two) =>
     two === 0
       ? failed("#DIV/0!")
-      : exact(one - two * Math.floor(exact(one / two))),
+      : finite(exact(one - two * Math.floor(exact(one / two)))),
   POWER: (one, two) => finite(one ** two),
   ROUND: (one, two) => rounded(one, two, Math.round),
   ROUNDDOWN: (one, two) => rounded(one, two, Math.floor),
@@ -246,61 +274,81 @@ const ofNumbers: Record<
   SQRT: (one) => (one < 0 ? failed("#NUM!") : Math.sqrt(one)),
 };
 
-const sumOf = (values: readonly number[]): number => {
-  let sum = 0;
-  for (const value of values) {
-    sum += value;
-  }
-  return sum;
+/** What is kept of numbers while they are read one by one: never the numbers. */
+interface Tally {
+  count: number;
+  sum: number;
+  least: number;
+  most: number;
+}
+
+const nothingYet = (): Tally => ({
+  count: 0,
+  sum: 0,
+  least: Number.POSITIVE_INFINITY,
+  most: Number.NEGATIVE_INFINITY,
+});
+
+const add = (tally: Tally, value: number) => {
+  tally.count += 1;
+  tally.sum += value;
+  tally.least = Math.min(tally.least, value);
+  tally.most = Math.max(tally.most, value);
 };
 
-const averageOf = (values: readonly number[]): SheetError | number =>
-  values.length === 0
-    ? failed("#DIV/0!")
-    : finite(sumOf(values) / values.length);
+const sumOf = ({ sum }: Tally): SheetError | number => finite(sum);
 
-const inOrder = (values: readonly number[]): number[] =>
-  values.toSorted((one, two) => one - two);
+const averageOf = ({ count, sum }: Tally): SheetError | number =>
+  count === 0 ? failed("#DIV/0!") : finite(sum / count);
 
 /** The functions of all the numbers in their parts. */
-const ofMany: Record<
-  string,
-  (values: readonly number[]) => SheetError | number
-> = {
+const ofMany: Record<string, (tally: Tally) => SheetError | number> = {
   AVERAGE: averageOf,
-  MAX: (values) => inOrder(values).at(-1) ?? 0,
-  MEDIAN: (values) => {
-    const sorted = inOrder(values);
-    const above = sorted[Math.floor(sorted.length / 2)];
-    const below = sorted[Math.floor((sorted.length - 1) / 2)];
-    return above === undefined || below === undefined
-      ? failed("#NUM!")
-      : (above + below) / 2;
-  },
-  MIN: (values) => inOrder(values)[0] ?? 0,
-  SUM: (values) => finite(sumOf(values)),
+  MAX: ({ count, most }) => (count === 0 ? 0 : most),
+  MIN: ({ count, least }) => (count === 0 ? 0 : least),
+  SUM: sumOf,
+};
+
+/** The most numbers held at once, for what needs them all side by side. */
+const mostHeld = 100_000;
+
+const medianOf = (values: readonly number[]): SheetError | number => {
+  const sorted = values.toSorted((one, two) => one - two);
+  const above = sorted[Math.floor(sorted.length / 2)];
+  const below = sorted[Math.floor((sorted.length - 1) / 2)];
+  if (above === undefined || below === undefined) {
+    return failed("#NUM!");
+  }
+  const middle = (above + below) / 2;
+  // Two of the largest numbers add up to more than a number holds.
+  return Number.isFinite(middle) ? middle : above / 2 + below / 2;
 };
 
 type Parts = readonly FormulaNode[];
 
-/** The cells at `flags`' places that are numbers, or the first error among them. */
-const numbersAt = (
-  cells: readonly SheetValue[],
-  flags: readonly boolean[]
-): SheetError | number[] => {
-  const numbers: number[] = [];
-  for (const [index, cell] of cells.entries()) {
-    if (flags[index] === true) {
-      if (isSheetError(cell)) {
-        return cell;
-      }
-      if (typeof cell === "number") {
-        numbers.push(cell);
-      }
-    }
+/** Whether a part names cells, whose texts count for nothing, or is a value given itself. */
+const isRead = (kind: FormulaNode["kind"]): boolean =>
+  kind === "range" || kind === "cell";
+
+/** The cells a part names: a range, or a single cell as one. */
+type Area = Extract<FormulaNode, { kind: "range" }>;
+
+const areaOf = (part: FormulaNode | undefined): Area | undefined => {
+  if (part?.kind === "cell") {
+    return { kind: "range", from: part.at, to: part.at };
   }
-  return numbers;
+  return part?.kind === "range" ? part : undefined;
 };
+
+const isSameShape = (one: Area, other: Area): boolean =>
+  one.to.row - one.from.row === other.to.row - other.from.row &&
+  one.to.column - one.from.column === other.to.column - other.from.column;
+
+/** A range and what is asked of its cells. */
+interface Condition {
+  area: Area;
+  meets: (value: SheetValue) => boolean;
+}
 
 /** What `operator` makes of the values beside it. */
 const operated = (
@@ -332,19 +380,28 @@ const operated = (
     : two;
 };
 
+/** The numbers of `cells` times each other: what is no number counts as none. */
+const productOf = (cells: readonly SheetValue[]): SheetError | number => {
+  let product = 1;
+  for (const cell of cells) {
+    if (isSheetError(cell)) {
+      return cell;
+    }
+    product *= typeof cell === "number" ? cell : 0;
+  }
+  return finite(product);
+};
+
 /** Works formulas out, each cell they read given by `read`. */
 class Worker {
   readonly #read: ReadCell;
   readonly #count: CountWork;
   /** The functions that read their parts in a way of their own. */
   readonly #own: Record<string, (parts: Parts) => SheetValue> = {
-    AND: (parts) => this.#truths(parts, (values) => values.every(Boolean)),
-    AVERAGEIF: ([range, asked, summed]) =>
-      this.#summedWhere(summed ?? range, [range, asked], averageOf),
-    COUNT: (parts) =>
-      this.#cells(parts).filter((cell) => typeof cell === "number").length,
-    COUNTA: (parts) =>
-      this.#cells(parts).filter((cell) => cell !== null).length,
+    AND: (parts) => this.#truths(parts, ({ least }) => least === 1),
+    AVERAGEIF: (parts) => this.#talliedIf(parts, averageOf),
+    COUNT: (parts) => this.#counted(parts, (cell) => typeof cell === "number"),
+    COUNTA: (parts) => this.#counted(parts, (cell) => cell !== null),
     COUNTIF: (parts) => this.#countedWhere(parts),
     COUNTIFS: (parts) => this.#countedWhere(parts),
     IF: ([asked, then, otherwise]) => {
@@ -361,14 +418,23 @@ class Worker {
       const value = this.value(asked);
       return isSheetError(value) ? this.value(otherwise) : value;
     },
+    MEDIAN: (parts) => {
+      const held: number[] = [];
+      const error = this.#numbers(parts, (value) => {
+        if (held.length === mostHeld) {
+          this.#count(Number.POSITIVE_INFINITY);
+        }
+        held.push(value);
+      });
+      return error ?? medianOf(held);
+    },
     NOT: ([asked]) => {
       const truth = numberOf(this.value(asked));
       return typeof truth === "number" ? truth === 0 : truth;
     },
-    OR: (parts) => this.#truths(parts, (values) => values.some(Boolean)),
-    SUMIF: ([range, asked, summed]) =>
-      this.#summedWhere(summed ?? range, [range, asked], sumOf),
-    SUMIFS: ([summed, ...pairs]) => this.#summedWhere(summed, pairs, sumOf),
+    OR: (parts) => this.#truths(parts, ({ most }) => most === 1),
+    SUMIF: (parts) => this.#talliedIf(parts, sumOf),
+    SUMIFS: ([summed, ...pairs]) => this.#talliedWhere(summed, pairs, sumOf),
     SUMPRODUCT: (parts) => this.#products(parts),
     VLOOKUP: (parts) => this.#looked(parts),
   };
@@ -391,7 +457,7 @@ class Worker {
         return this.#read(part.at);
       }
       case "range": {
-        return failed("#VALUE!");
+        throw unsupported("a range stands where one value is wanted");
       }
       case "minus":
       case "percent": {
@@ -399,7 +465,8 @@ class Worker {
         if (typeof value !== "number") {
           return value;
         }
-        return part.kind === "minus" ? -value : value / 100;
+        // Never the zero below zero, which would show as "-0".
+        return part.kind === "minus" ? 0 - value : value / 100;
       }
       case "operator": {
         return operated(
@@ -424,8 +491,11 @@ class Worker {
     }
     const many = ofMany[name];
     if (many !== undefined) {
-      const numbers = this.#numbers(parts);
-      return Array.isArray(numbers) ? many(numbers) : numbers;
+      const tally = nothingYet();
+      const error = this.#numbers(parts, (value) => {
+        add(tally, value);
+      });
+      return error ?? many(tally);
     }
     const one = numberOf(this.value(parts[0]));
     const two = numberOf(this.value(parts[1]));
@@ -437,157 +507,262 @@ class Worker {
       : two;
   }
 
-  /** The cells of `parts`, row by row; a value given itself is one of them. */
-  #cells(parts: readonly (FormulaNode | undefined)[]): SheetValue[] {
-    const cells: SheetValue[] = [];
+  /**
+   * Tells `visit` of each cell of `parts`, row by row, a value given itself
+   * as one of them, until it gives an error. One by one, as a range may
+   * name far more cells than the sheet has.
+   */
+  #each(
+    parts: Parts,
+    visit: (cell: SheetValue, part: FormulaNode) => SheetError | undefined
+  ): SheetError | undefined {
     for (const part of parts) {
-      if (part?.kind === "range") {
+      if (part.kind === "range") {
         const { from, to } = part;
         for (let { row } = from; row <= to.row; row += 1) {
           for (let { column } = from; column <= to.column; column += 1) {
-            cells.push(this.#read({ tab: from.tab, row, column }));
+            const error = visit(
+              this.#read({ tab: from.tab, row, column }),
+              part
+            );
+            if (error !== undefined) {
+              return error;
+            }
           }
         }
       } else {
-        cells.push(this.value(part));
-      }
-    }
-    return cells;
-  }
-
-  /** The numbers in `parts`: of cells only what is a number, of a value given itself what reads as one. */
-  #numbers(parts: Parts): SheetError | number[] {
-    const numbers: number[] = [];
-    for (const part of parts) {
-      const ofCells = part.kind === "range" || part.kind === "cell";
-      for (const cell of this.#cells([part])) {
-        const value = ofCells ? cell : numberOf(cell);
-        if (isSheetError(value)) {
-          return value;
-        }
-        if (typeof value === "number") {
-          numbers.push(value);
+        const error = visit(this.value(part), part);
+        if (error !== undefined) {
+          return error;
         }
       }
     }
-    return numbers;
+    return undefined;
   }
 
-  /** Which cells of `pairs`, a range and its condition by turns, meet every condition. */
-  #meeting(
-    pairs: readonly (FormulaNode | undefined)[]
-  ): SheetError | boolean[] {
-    let met: boolean[] | undefined;
+  #counted(parts: Parts, counts: (cell: SheetValue) => boolean): number {
+    let count = 0;
+    this.#each(parts, (cell) => {
+      count += counts(cell) ? 1 : 0;
+    });
+    return count;
+  }
+
+  /** Tells `take` of the numbers in `parts`: of cells only what is a number, of a value given itself what reads as one. */
+  #numbers(
+    parts: Parts,
+    take: (value: number) => void
+  ): SheetError | undefined {
+    return this.#each(parts, (cell, { kind }) => {
+      const value = isRead(kind) ? cell : numberOf(cell);
+      if (typeof value === "number") {
+        take(value);
+      }
+      return isSheetError(value) ? value : undefined;
+    });
+  }
+
+  /** `pairs`, a range and its condition by turns: all of one shape. */
+  #conditions(pairs: Parts): Condition[] | SheetError {
+    const conditions: Condition[] = [];
     for (let at = 0; at < pairs.length; at += 2) {
-      if (pairs[at + 1] === undefined) {
-        return failed("#VALUE!");
+      const area = areaOf(pairs[at]);
+      const asked = pairs[at + 1];
+      if (area === undefined || asked === undefined) {
+        throw unsupported("each range needs its condition");
       }
-      const condition = this.value(pairs[at + 1]);
+      const condition = this.value(asked);
       if (isSheetError(condition)) {
         return condition;
       }
-      const meets = conditionOf(condition, this.#count);
-      const cells = this.#cells([pairs[at]]).map((cell) => meets(cell));
-      if (met !== undefined && met.length !== cells.length) {
+      if (!isSameShape(conditions[0]?.area ?? area, area)) {
         return failed("#VALUE!");
       }
-      met =
-        met?.map((before, index) => before && cells[index] === true) ?? cells;
+      conditions.push({ area, meets: conditionOf(condition, this.#count) });
     }
-    return met ?? [];
+    return conditions;
+  }
+
+  /** Tells `visit` of each place, from the first cell of a range, whose cells meet every one of `conditions`. */
+  #meeting(
+    conditions: readonly Condition[],
+    visit: (row: number, column: number) => SheetError | undefined
+  ): SheetError | undefined {
+    const [first] = conditions;
+    if (first === undefined) {
+      return undefined;
+    }
+    const { from, to } = first.area;
+    for (let row = 0; row <= to.row - from.row; row += 1) {
+      for (let column = 0; column <= to.column - from.column; column += 1) {
+        const error = conditions.every(({ area, meets }) =>
+          meets(this.#at(area, row, column))
+        )
+          ? visit(row, column)
+          : undefined;
+        if (error !== undefined) {
+          return error;
+        }
+      }
+    }
+    return undefined;
+  }
+
+  /** The cell `row` rows and `column` columns past the first of an area. */
+  #at({ from }: Area, row: number, column: number): SheetValue {
+    return this.#read({
+      tab: from.tab,
+      row: from.row + row,
+      column: from.column + column,
+    });
   }
 
   #countedWhere(pairs: Parts): SheetValue {
-    const met = this.#meeting(pairs);
-    return Array.isArray(met) ? met.filter(Boolean).length : met;
+    const conditions = this.#conditions(pairs);
+    if (!Array.isArray(conditions)) {
+      return conditions;
+    }
+    let count = 0;
+    this.#meeting(conditions, () => {
+      count += 1;
+    });
+    return count;
   }
 
-  #summedWhere(
-    summed: FormulaNode | undefined,
-    pairs: readonly (FormulaNode | undefined)[],
-    how: (values: readonly number[]) => SheetError | number
+  /** The one condition of `SUMIF` and `AVERAGEIF`, on the cells they add up or on others beside them. */
+  #talliedIf(
+    [range, asked, summed]: Parts,
+    how: (tally: Tally) => SheetError | number
   ): SheetValue {
-    const met = this.#meeting(pairs);
-    if (!Array.isArray(met)) {
-      return met;
+    const area = areaOf(range);
+    const added = areaOf(summed ?? range);
+    if (range === undefined || asked === undefined) {
+      throw unsupported("a range needs its condition");
     }
-    const cells = this.#cells([summed]);
-    if (cells.length !== met.length) {
+    // Excel stretches the second to the first, past what the formula names.
+    if (
+      area !== undefined &&
+      added !== undefined &&
+      !isSameShape(area, added)
+    ) {
+      throw unsupported("its two ranges need the same size");
+    }
+    return this.#talliedWhere(summed ?? range, [range, asked], how);
+  }
+
+  #talliedWhere(
+    summed: FormulaNode | undefined,
+    pairs: Parts,
+    how: (tally: Tally) => SheetError | number
+  ): SheetValue {
+    const area = areaOf(summed);
+    const conditions = this.#conditions(pairs);
+    if (!Array.isArray(conditions)) {
+      return conditions;
+    }
+    const [first] = conditions;
+    if (
+      area === undefined ||
+      first === undefined ||
+      !isSameShape(area, first.area)
+    ) {
       return failed("#VALUE!");
     }
-    const numbers = numbersAt(cells, met);
-    return Array.isArray(numbers) ? how(numbers) : numbers;
+    const tally = nothingYet();
+    const error = this.#meeting(conditions, (row, column) => {
+      const cell = this.#at(area, row, column);
+      if (typeof cell === "number") {
+        add(tally, cell);
+      }
+      return isSheetError(cell) ? cell : undefined;
+    });
+    return error ?? how(tally);
   }
 
   #products(parts: Parts): SheetValue {
-    const columns = parts.map((part) => this.#cells([part]));
-    const [first = []] = columns;
-    if (columns.some(({ length }) => length !== first.length)) {
+    const areas = parts.map((part) => areaOf(part));
+    const [first] = areas;
+    if (areas.every((area) => area === undefined)) {
+      return productOf(parts.map((part) => this.value(part)));
+    }
+    if (
+      first === undefined ||
+      !areas.every((area) => area !== undefined && isSameShape(first, area))
+    ) {
       return failed("#VALUE!");
     }
+    const { from, to } = first;
     let sum = 0;
-    for (const index of first.keys()) {
-      let product = 1;
-      for (const column of columns) {
-        const cell = column[index] ?? null;
-        if (isSheetError(cell)) {
-          return cell;
+    for (let row = 0; row <= to.row - from.row; row += 1) {
+      for (let column = 0; column <= to.column - from.column; column += 1) {
+        const product = productOf(
+          areas.map((area) =>
+            area === undefined ? null : this.#at(area, row, column)
+          )
+        );
+        if (typeof product !== "number") {
+          return product;
         }
-        product *= typeof cell === "number" ? cell : 0;
+        sum += product;
       }
-      sum += product;
     }
     return finite(sum);
   }
 
-  /** What `how` makes of the truths in `parts`: texts and empty cells of a range count for nothing. */
-  #truths(parts: Parts, how: (values: boolean[]) => boolean): SheetValue {
-    const values: boolean[] = [];
-    for (const part of parts) {
-      for (const cell of this.#cells([part])) {
-        if (
-          cell !== null &&
-          !(part.kind === "range" && typeof cell === "string")
-        ) {
-          const truth = numberOf(cell);
-          if (typeof truth !== "number") {
-            return truth;
-          }
-          values.push(truth !== 0);
-        }
+  /** What `how` makes of the truths in `parts`, each 1 or 0: texts and empty cells of a range count for nothing. */
+  #truths(parts: Parts, how: (tally: Tally) => boolean): SheetValue {
+    const tally = nothingYet();
+    const error = this.#each(parts, (cell, { kind }) => {
+      const counts =
+        cell !== null && !(isRead(kind) && typeof cell === "string");
+      const truth = counts ? numberOf(cell) : undefined;
+      if (typeof truth === "number") {
+        add(tally, truth === 0 ? 0 : 1);
       }
-    }
-    return values.length === 0 ? failed("#VALUE!") : how(values);
+      return typeof truth === "object" ? truth : undefined;
+    });
+    return error ?? (tally.count === 0 ? failed("#VALUE!") : how(tally));
   }
 
   /** The cell of a table's column in the first row that begins with a value. */
   #looked([key, table, column, near]: Parts): SheetValue {
-    const wanted = this.value(key);
+    const area = areaOf(table);
+    const nearly = near === undefined ? 1 : numberOf(this.value(near));
+    if (typeof nearly !== "number") {
+      return nearly;
+    }
+    // A near match is right only in a sorted table, which nobody checks.
+    if (area === undefined || nearly !== 0) {
+      throw unsupported(
+        "VLOOKUP looks in a range, and only for an exact match: end it with FALSE"
+      );
+    }
+    const wanted = this.value(key) ?? 0;
+    const at = numberOf(this.value(column));
     if (isSheetError(wanted)) {
       return wanted;
     }
-    const at = numberOf(this.value(column));
-    // Only the exact match: a near one is right only in a sorted table.
-    if (
-      table?.kind !== "range" ||
-      typeof at !== "number" ||
-      numberOf(this.value(near)) !== 0
-    ) {
+    if (typeof at !== "number") {
+      return at;
+    }
+    const { from, to } = area;
+    const found = from.column + Math.trunc(at) - 1;
+    if (found < from.column) {
       return failed("#VALUE!");
     }
-    const { from, to } = table;
-    const found = from.column + Math.trunc(at) - 1;
-    if (found < from.column || found > to.column) {
+    if (found > to.column) {
       return failed("#REF!");
     }
+    const isWanted =
+      typeof wanted === "string"
+        ? isText(wanted, this.#count)
+        : (cell: SheetValue) =>
+            cell !== null &&
+            !isSheetError(cell) &&
+            typeof cell === typeof wanted &&
+            compared(cell, wanted) === 0;
     for (let { row } = from; row <= to.row; row += 1) {
-      const cell = this.#read({ ...from, row });
-      if (
-        cell !== null &&
-        !isSheetError(cell) &&
-        typeof cell === typeof wanted &&
-        compared(cell, wanted) === 0
-      ) {
+      if (isWanted(this.#read({ ...from, row }))) {
         return this.#read({ tab: from.tab, row, column: found });
       }
     }

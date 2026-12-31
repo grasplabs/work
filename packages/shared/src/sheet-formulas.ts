@@ -273,9 +273,14 @@ class Reader {
     while (this.#sign("%") !== undefined) {
       node = { kind: "percent", of: node };
     }
-    return signs.filter((sign) => sign === "-").length % 2 === 1
+    const minuses = signs.filter((sign) => sign === "-").length;
+    if (minuses === 0) {
+      return node;
+    }
+    // Two cancel each other out, and still make a number of what isn't one.
+    return minuses % 2 === 1
       ? { kind: "minus", of: node }
-      : node;
+      : { kind: "minus", of: { kind: "minus", of: node } };
   }
 
   #inside(): FormulaNode {

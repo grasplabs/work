@@ -1,13 +1,8 @@
 import { isChatSheet } from "@grasp-os/shared/chat-task";
-import type {
-  ChatDocumentWritten,
-  ChatSheet,
-} from "@grasp-os/shared/chat-task";
-import { calculateSheet } from "@grasp-os/shared/sheets";
-import { slidesOf } from "@grasp-os/shared/slides";
+import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
 import { FileIcon, Icon, MonitorIcon, TableIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { focusRing } from "@grasp-os/ui/lib/styles";
+import { focusRingInset } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   font,
@@ -15,20 +10,18 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { useDocuments } from "../documents/reader.tsx";
 import { SaveButton } from "../documents/save-buttons.tsx";
-import { cellText } from "../documents/sheet-text.ts";
 import { formatsOf, isSlides } from "../documents/work-files.ts";
 import type { WorkFormat } from "../documents/work-files.ts";
 import { citable } from "../documents/written.ts";
 import type { FoundPages } from "../thread/web-citations.ts";
 
 // What the agent wrote for the person to keep, as one slim list under its
-// answer: a line each, with its title and what it comes to. A press on one
+// answer: a line each, with its title and the kind of file it is. A press on one
 // opens it over the whole window (documents/reader.tsx), and the mark at
 // its end saves it as the file it was asked for as.
 
@@ -89,7 +82,6 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
     color: colors.mutedForeground,
-    fontVariantNumeric: "tabular-nums",
   },
   // Over the whole row, under what saves it.
   open: {
@@ -126,25 +118,6 @@ const markOf = (
     : { icon: FileIcon, look: styles.text };
 };
 
-/** What a spreadsheet comes to: the last figure of its first tab, where that ends in a total. */
-const totalOf = ({ tabs }: ChatSheet, locale: string): string => {
-  const [first] = tabs;
-  if (first?.total !== true) {
-    return "";
-  }
-  const last = calculateSheet(tabs).values[0]?.at(-1) ?? [];
-  return (
-    first.columns
-      .flatMap((column, at) => {
-        const value = last[at] ?? null;
-        return typeof value === "number"
-          ? [cellText(value, column, locale)]
-          : [];
-      })
-      .at(-1) ?? ""
-  );
-};
-
 /** One document, on its line. */
 const DocumentRow = ({
   document,
@@ -153,23 +126,14 @@ const DocumentRow = ({
   document: ChatDocumentWritten;
   found: FoundPages;
 }) => {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const documents = useDocuments();
   const version = documents?.versionOf(document) ?? {
     document,
     found: citable(document, found),
   };
-  const { title, version: number = 1 } = document;
+  const { title } = document;
   const { icon, look } = markOf(document);
-  let about = "";
-  if (number > 1) {
-    about = t`Version ${number}`;
-  } else if (isChatSheet(document)) {
-    about = totalOf(document, i18n.locale);
-  } else if (isSlides(document)) {
-    const slides = slidesOf(document.markdown).length;
-    about = t`${plural(slides, { one: "# slide", other: "# slides" })}`;
-  }
   return (
     <section aria-label={t`Document: ${title}`} {...stylex.props(styles.row)}>
       <span aria-hidden="true" {...stylex.props(styles.mark, look)}>
@@ -177,7 +141,7 @@ const DocumentRow = ({
       </span>
       <span {...stylex.props(styles.title)}>{title}</span>
       <span {...stylex.props(styles.about)}>
-        {about === "" ? kinds[formatsOf(document)[0]] : about}
+        {kinds[formatsOf(document)[0]]}
       </span>
       <button
         aria-label={t`Open the document: ${title}`}
@@ -185,7 +149,7 @@ const DocumentRow = ({
           documents?.open(document);
         }}
         type="button"
-        {...stylex.props(styles.open, focusRing)}
+        {...stylex.props(styles.open, focusRingInset)}
       />
       <div {...stylex.props(styles.save)}>
         <SaveButton version={version} />

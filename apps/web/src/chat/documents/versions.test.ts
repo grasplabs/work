@@ -5,9 +5,10 @@ import type {
   ChatSheet,
   ChatWorkWritten,
 } from "@grasp-os/shared/chat-task";
+import type { SheetCell } from "@grasp-os/shared/sheets";
 import { describe, expect, it } from "vite-plus/test";
 
-import { cellChanges, plainLines } from "./changes.ts";
+import { cellChanges, comparedLines, plainLines } from "./changes.ts";
 import { documentsIn, versionsIn } from "./written.ts";
 
 type Reply = Extract<ChatMessage, { role: "assistant" }>;
@@ -145,6 +146,19 @@ describe("the versions of what an agent wrote", () => {
   });
 });
 
+const linked = (address: string) => `See [the plan](${address}).`;
+
+const total = (cell: SheetCell): ChatSheet => ({
+  title: "Budget",
+  tabs: [
+    {
+      name: "Costs",
+      columns: [{ name: "N", type: "money", currency: "EUR" }],
+      rows: [[1.001], [cell]],
+    },
+  ],
+});
+
 describe("what changed between two versions", () => {
   it("reads a document as its words, a line for each part", () => {
     expect(
@@ -152,6 +166,30 @@ describe("what changed between two versions", () => {
         "# Plan\n\nWe **start** [now](https://a.example).\n\n- One\n- Two\n\n| A | B |\n| - | - |\n| 1 | 2 |"
       )
     ).toBe("Plan\nWe start now.\n• One\n• Two\nA | B\n1 | 2");
+  });
+
+  it("says where a link leads, where only that changed", () => {
+    expect(
+      comparedLines(linked("https://a.example"), linked("https://b.example"))
+    ).toStrictEqual([
+      "See the plan.\nthe plan: https://a.example",
+      "See the plan.\nthe plan: https://b.example",
+    ]);
+    expect(
+      comparedLines(
+        "[A][x]\n\n[x]: https://a.example",
+        "[A](https://a.example)"
+      )
+    ).toStrictEqual(["A", "A"]);
+  });
+
+  it("names a formula that was replaced by what it came to, and a number its column rounds", () => {
+    expect(
+      cellChanges(total({ formula: "A2*2" }), total(2.002), "en")
+    ).toMatchObject([{ cell: "A3", before: "€2.00 (=A2*2)", after: "€2.00" }]);
+    expect(cellChanges(total(2.001), total(2.002), "en")).toMatchObject([
+      { cell: "A3", before: "2.001", after: "2.002" },
+    ]);
   });
 
   it("names the cells that show something else, also those a changed cell works through to", () => {

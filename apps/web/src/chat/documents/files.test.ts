@@ -96,6 +96,30 @@ describe("an Excel file of a spreadsheet", () => {
     }).toStrictEqual({ formulas: 4, text: true, escape: true });
   });
 
+  it("leaves out a formula that Excel would work out otherwise, and any number that is none", () => {
+    const text = inside(
+      xlsxOf(
+        {
+          title: "Look",
+          tabs: [
+            {
+              name: "One",
+              columns: [{ name: "A" }, { name: "B" }],
+              rows: [
+                [1e308, { formula: "VLOOKUP(1,A2:A3,1)" }],
+                [1e308, { formula: 'SUMIF(A2:A3,">0")' }],
+              ],
+            },
+          ],
+        },
+        "en"
+      )
+    ).text("xl/worksheets/sheet1.xml");
+    expect(text).not.toContain("VLOOKUP");
+    expect(text).not.toContain("Infinity");
+    expect(text).toContain("</f><v>#NUM!</v>");
+  });
+
   it("writes a formula that reads itself as an error Excel knows, and no formula", () => {
     const second = file.text("xl/worksheets/sheet2.xml");
     expect(second).toContain('t="e"><v>#REF!</v>');
@@ -284,6 +308,23 @@ Notes: Say <why>.
       script: false,
       openings: [true, false],
     });
+  });
+
+  it("keeps every table of a short slide, however it is written", async () => {
+    const file = await blobInside(
+      await pptxOf({
+        title: "Deck",
+        markdown:
+          "# Prices\n\nItem | Price\n:--- | ---:\nCedar | 90\n\n---\n\n# Next\n\nOne line.",
+        language: "en",
+      })
+    );
+    const [first, second] = [1, 2].map((at) =>
+      file.text(`ppt/slides/slide${at}.xml`)
+    );
+    expect(first).toContain("<a:tbl>");
+    expect(first).toContain("Cedar");
+    expect(second).toContain("0B5E4E");
   });
 });
 

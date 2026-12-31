@@ -59,7 +59,7 @@ describe("the card of what an agent wrote", () => {
     document.body.replaceChildren();
   });
 
-  it("is one list, a line for each with what it comes to, how it opens and how it is saved", () => {
+  it("is one list, a line for each with its kind of file, how it opens and how it is saved", () => {
     const host = document.createElement("div");
     document.body.append(host);
     act(() => {
@@ -85,15 +85,15 @@ describe("the card of what an agent wrote", () => {
       ])
     ).toStrictEqual([
       ["Plan", "Word", "Open the document: Plan", "Download as Word"],
-      ["Budget", "42", "Open the document: Budget", "Download as Excel"],
+      ["Budget", "Excel", "Open the document: Budget", "Download as Excel"],
       ["List", "CSV", "Open the document: List", "Download as CSV"],
       [
         "For the team",
-        "2 slides",
+        "PowerPoint",
         "Open the document: For the team",
         "Download as PowerPoint",
       ],
-      ["Letter", "Version 2", "Open the document: Letter", "Download as Word"],
+      ["Letter", "Word", "Open the document: Letter", "Download as Word"],
     ]);
   });
 });

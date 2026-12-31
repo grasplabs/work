@@ -2181,10 +2181,6 @@ msgstr "{skipped} skipped"
 msgid "{slide} of {count}"
 msgstr "{slide} of {count}"
 
-#: src/chat/cards/document-cards.tsx
-msgid "{slides, plural, one {# slide} other {# slides}}"
-msgstr "{slides, plural, one {# slide} other {# slides}}"
-
 #: src/frame/ui-words.tsx
 msgid "{source} → {target}"
 msgstr "{source} → {target}"
@@ -27812,6 +27808,10 @@ msgstr "The file's text couldn't be read. Check that it opens, then upload it ag
 msgid "The filter hides apps named “{asked}”: choose Any status."
 msgstr "The filter hides apps named “{asked}”: choose Any status."
 
+#: src/chat/documents/changes-view.tsx
+msgid "The first {cellsShown} of {count} changed cells."
+msgstr "The first {cellsShown} of {count} changed cells."
+
 #: src/workflows/people-field.tsx
 msgid "The first answer decides. Whoever a run is for can't answer it."
 msgstr "The first answer decides. Whoever a run is for can't answer it."
@@ -31733,7 +31733,6 @@ msgstr "Version"
 msgid "Version {later} is published. Track it to count its runs apart from version {linked}. You can do this once, and the figures so far stay as they are."
 msgstr "Version {later} is published. Track it to count its runs apart from version {linked}. You can do this once, and the figures so far stay as they are."
 
-#: src/chat/cards/document-cards.tsx
 #: src/chat/documents/reader.tsx
 msgid "Version {number}"
 msgstr "Version {number}"

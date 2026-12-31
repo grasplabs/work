@@ -95,6 +95,17 @@ describe("a sheet's formulas", () => {
     ["SQRT(POWER(3,2)+16)", 5],
     ["VLOOKUP(\"desk\",'Costs 2027'!A2:C5,2,FALSE)", 249.95],
     ["'Costs 2027'!D3-'Costs 2027'!D2", 15],
+    // Two minuses make a number of a truth or a text; a plus leaves it be.
+    ['SUM(--(1>0),--"10",---1)', 10],
+    ['+"a"', "a"],
+    ['"10%"+"2027-01-31"-"2027-01-30"', 1.1],
+    ["AND('Costs 2027'!A2,TRUE)", true],
+    ["OR('Costs 2027'!A2:A5,'Costs 2027'!C5)", false],
+    ["ROUND(1.5,400)", 1.5],
+    ["MEDIAN(1E308,1E308)", 1e308],
+    ["COUNT(1/0,2)", 1],
+    ["MAX('Costs 2027'!A2:A5)", 0],
+    ["SUMPRODUCT(2,3)", 6],
     ["MAX('Costs 2027'!B2:B5)-MIN('Costs 2027'!B2:B5)", 1199.9],
   ])("works out %s", (formula, value) => {
     const result = comesTo(formula);
@@ -109,6 +120,18 @@ describe("a sheet's formulas", () => {
 
   it.each([
     ["1/0", "#DIV/0!"],
+    ['--"ten"', "#VALUE!"],
+    ["1E308*10", "#NUM!"],
+    ["SUM(1E308,1E308)", "#NUM!"],
+    ["MOD(1E308,1E-308)", "#NUM!"],
+    ['1+"1E999"', "#VALUE!"],
+    // As many cells, in another shape.
+    ["SUMPRODUCT('Costs 2027'!A2:A3,'Costs 2027'!B2:C2)", "#VALUE!"],
+    ["SUMIFS('Costs 2027'!B2:B3,'Costs 2027'!B2:C2,1)", "#VALUE!"],
+    [
+      "COUNTIFS('Costs 2027'!B2:B3,\">0\",'Costs 2027'!B2:C2,\">0\")",
+      "#VALUE!",
+    ],
     ['1+"two"', "#VALUE!"],
     ["SUM(", "#NAME?"],
     ["1 2", "#NAME?"],
@@ -132,6 +155,69 @@ describe("a sheet's formulas", () => {
     [`1${"+1".repeat(formulaLimits.length)}`, "#NAME?"],
   ])("says what is off about %s", (formula, error) => {
     expect(comesTo(formula)).toStrictEqual({ value: { error }, problems: 1 });
+  });
+
+  it.each([
+    "VLOOKUP(\"desk\",'Costs 2027'!A2:C5,2,TRUE)",
+    "IFERROR(VLOOKUP(\"desk\",'Costs 2027'!A2:C5,2,1),0)",
+    "SUMIF('Costs 2027'!C2:C5,\">1\",'Costs 2027'!B2:B3)",
+    "SUM('Costs 2027'!B2:B5*2)",
+    "COUNTIF('Costs 2027'!A2:A5,\"~*\")",
+  ])(
+    "keeps no formula of %s, which Excel would work out otherwise",
+    (formula) => {
+      const { formulas, problems, values } = calculateSheet([
+        {
+          name: "Sum",
+          columns: [{ name: "Result" }, { name: "Valid" }],
+          rows: [[{ formula }, { formula: "1/0" }]],
+        },
+        numbers,
+      ]);
+      expect(values[0]?.[0]?.[0]).toStrictEqual({ error: "#VALUE!" });
+      expect([...(formulas[0]?.keys() ?? [])]).toStrictEqual(["B2"]);
+      expect(problems[0]?.problem).toContain("can't be used");
+    }
+  );
+
+  it("lets no sum past the largest number into another formula", () => {
+    const large = [[1e308], [1e308]];
+    const { values } = calculateSheet([
+      {
+        name: "Large",
+        columns: [{ name: "N", type: "number" }],
+        rows: [
+          ...large,
+          [{ formula: 'SUMIF(A2:A3,">0")' }],
+          [{ formula: "A4*0" }],
+          [{ formula: "IFERROR(A4,1)" }],
+        ],
+      },
+    ]);
+    expect(values[0]?.slice(2)).toStrictEqual([
+      [{ error: "#NUM!" }],
+      [{ error: "#NUM!" }],
+      [1],
+    ]);
+  });
+
+  it("reads millions of cells without holding them", () => {
+    const ranges = Array.from({ length: 70 }, () => "Held!A2:Z2001").join(",");
+    const rows: SheetCell[][] = Array.from({ length: 2000 }, () => [1]);
+    const of = (name: string) =>
+      calculateSheet([
+        { name: "Held", columns: [{ name: "N" }], rows },
+        {
+          name: "Sum",
+          columns: [{ name: "N" }],
+          rows: [[{ formula: `${name}(${ranges})` }]],
+        },
+      ]).values[1]?.[0]?.[0];
+    expect(["SUM", "COUNTA", "MAX"].map(of)).toStrictEqual([
+      140_000, 140_000, 1,
+    ]);
+    // The one that needs its numbers side by side.
+    expect(() => of("MEDIAN")).toThrow(SheetTooHeavyError);
   });
 
   it("keeps a text a text, and says where one looks like a formula", () => {
@@ -295,6 +381,9 @@ describe("a sheet's tabs", () => {
 
   it.each([
     ["a name Excel refuses", [{ ...tab, name: "a/b" }]],
+    ["a name with a character no file holds", [{ ...tab, name: "a\u0001" }]],
+    ["a name with half a character", [{ ...tab, name: "a\uD800" }]],
+    ["the name Excel keeps", [{ ...tab, name: "History" }]],
     ["two tabs of one name", [tab, { ...tab, name: "ONE" }]],
     ["a row wider than its columns", [{ ...tab, rows: [["x", "y"]] }]],
     ["no tab", []],

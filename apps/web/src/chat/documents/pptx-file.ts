@@ -1,4 +1,4 @@
-import { isTitleSlide, slidesOf } from "@grasp-os/shared/slides";
+import { slidesOf } from "@grasp-os/shared/slides";
 import { parseMarkdown } from "@grasp-os/ui/components/markdown";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import Presentation from "pptxgenjs";
@@ -7,6 +7,7 @@ import type { MarkdownNode } from "../markdown-words.ts";
 import { plainWordsOf } from "../markdown-words.ts";
 import { clean, definitionsOf, runsOf } from "./markdown-runs.ts";
 import type { Definitions, Run } from "./markdown-runs.ts";
+import { isTitleSlide } from "./title-slide.ts";
 
 // A PowerPoint file of the slides an agent wrote: text, lists and tables as
 // PowerPoint's own, to be changed there, and what the speaker says as the

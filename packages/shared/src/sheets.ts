@@ -69,8 +69,13 @@ const columnSchema = z.strictObject({
 
 export type SheetColumn = z.infer<typeof columnSchema>;
 
-/** Characters Excel takes in no tab's name. */
-const notInTabName = /[*/:?[\\\]]|^'|'$/u;
+/**
+ * What Excel takes in no tab's name, the one it keeps for itself among
+ * them, and what a file can't hold or would write otherwise: two names
+ * could then be one.
+ */
+const notInTabName =
+  /[*/:?[\\\]]|^'|'$|\p{Control}|\p{Surrogate}|[\uFFFE\uFFFF]|^history$/iu;
 
 const tabSchema = z
   .strictObject({
@@ -80,7 +85,8 @@ const tabSchema = z
       .min(1)
       .max(sheetLimits.tabNameLength)
       .refine((name) => !notInTabName.test(name), {
-        error: "A tab's name can't hold * / : ? [ \\ ] nor start or end with '",
+        error:
+          "A tab's name can't hold * / : ? [ \\ ] or a character nobody sees, start or end with ', or be History",
       }),
     columns: z.array(columnSchema).min(1).max(sheetLimits.columns),
     rows: z.array(z.array(sheetCellSchema)).max(sheetLimits.rows),
@@ -302,7 +308,12 @@ export const calculateSheet = (tabs: readonly SheetTab[]): SheetResult => {
             .filter(({ state }) => state !== "done")
         );
     });
-  const settle = (cell: FormulaCell, value: SheetValue) => {
+  const settle = (cell: FormulaCell, came: SheetValue) => {
+    // Nothing that is no number goes on into another formula or a file.
+    const value: SheetValue =
+      typeof came === "number" && !Number.isFinite(came)
+        ? { error: "#NUM!" }
+        : came;
     cell.state = "done";
     cell.value = value;
     const { tab, row, column } = cell.at;
@@ -310,8 +321,22 @@ export const calculateSheet = (tabs: readonly SheetTab[]): SheetResult => {
     if (inRow !== undefined) {
       inRow[column] = value;
     }
-    if (isSheetError(value)) {
+    if (isSheetError(value) && formulas[tab]?.has(cellName(cell.at)) === true) {
       tell(cell.at, `comes to ${value.error}: it ${cameTo[value.error]}`);
+    }
+  };
+
+  /** What `cell` comes to; one that Excel would work out and this doesn't is no formula of the file. */
+  const outcome = (cell: FormulaCell): SheetValue => {
+    try {
+      return workedOut(cell.node, read, count);
+    } catch (error) {
+      if (!(error instanceof FormulaError)) {
+        throw error;
+      }
+      formulas[cell.at.tab]?.delete(cellName(cell.at));
+      tell(cell.at, `can't be used: ${error.message}`);
+      return { error: error.code };
     }
   };
 
@@ -330,7 +355,7 @@ export const calculateSheet = (tabs: readonly SheetTab[]): SheetResult => {
           settle(cell, { error: "#CIRCULAR!" });
         } else if (waits.length === 0) {
           open.pop();
-          settle(cell, workedOut(cell.node, read, count));
+          settle(cell, outcome(cell));
         } else {
           // One by one: more than a call takes parts may wait.
           for (const each of new Set(waits)) {

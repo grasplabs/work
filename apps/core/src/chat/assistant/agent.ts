@@ -981,7 +981,12 @@ const promptSections: readonly {
   },
   {
     name: "documents",
-    text: ({ context }) => (context.channel === undefined ? documents : null),
+    // Handed a part of another chat's work, only its words go back there: a
+    // file it made would stay behind in this chat, where nobody looks.
+    text: ({ context }) =>
+      context.channel === undefined && context.asked !== true
+        ? documents
+        : null,
   },
 ];
 

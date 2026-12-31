@@ -34,7 +34,7 @@ import { ChangesView } from "./changes-view.tsx";
 import { SaveButtons } from "./save-buttons.tsx";
 import { isSlides } from "./work-files.ts";
 import { WorkView } from "./work-view.tsx";
-import { isSameVersion, versionsIn } from "./written.ts";
+import { isSameVersion, titleKey, versionsIn } from "./written.ts";
 import type { Version } from "./written.ts";
 
 // Where what an agent wrote is read whole: over the whole window, as a page
@@ -295,7 +295,7 @@ const Reading = ({
             </Text>
           )}
           {changesShown ? (
-            <ChangesView after={document} before={before.document} />
+            <ChangesView after={version} before={before} />
           ) : (
             <WorkView onTab={setTab} tab={tabShown} version={version} />
           )}
@@ -329,7 +329,8 @@ export const ChatDocuments = ({
   const reading =
     opened === undefined || versions === undefined ? undefined : (
       <Reading
-        key={opened.first.callId}
+        // Another document may have the same call ID.
+        key={`${opened.first.callId} ${titleKey(opened.first.title)}`}
         onPick={(picked) => {
           setOpened({
             first: opened.first,

@@ -1,4 +1,4 @@
-import type { ChatSheet, ChatWork } from "@grasp-os/shared/chat-task";
+import type { ChatSheet } from "@grasp-os/shared/chat-task";
 import { isChatSheet } from "@grasp-os/shared/chat-task";
 import { DiffViewer } from "@grasp-os/ui/components/diff-viewer";
 import {
@@ -12,7 +12,9 @@ import {
 import { Text } from "@grasp-os/ui/components/text";
 import { Trans, useLingui } from "@lingui/react/macro";
 
-import { cellChanges, plainLines } from "./changes.ts";
+import { withAddresses } from "../thread/web-citations.ts";
+import { cellChanges, comparedLines } from "./changes.ts";
+import type { Version } from "./written.ts";
 
 /** The most changed cells drawn. */
 const cellsShown = 200;
@@ -26,50 +28,65 @@ const Nothing = () => (
 const Cells = ({ before, after }: { before: ChatSheet; after: ChatSheet }) => {
   const { t, i18n } = useLingui();
   const changes = cellChanges(before, after, i18n.locale);
-  const many = after.tabs.length > 1;
+  const count = changes.length;
+  const named = new Set(
+    [...before.tabs, ...after.tabs].map(({ name }) => name)
+  );
+  const many = named.size > 1;
   return changes.length === 0 ? (
     <Nothing />
   ) : (
-    <Table aria-label={t`What changed`} density="compact">
-      <TableHeader>
-        <TableRow>
-          <TableHead>
-            <Trans>Cell</Trans>
-          </TableHead>
-          <TableHead align="end">
-            <Trans>Before</Trans>
-          </TableHead>
-          <TableHead align="end">
-            <Trans>Now</Trans>
-          </TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {changes
-          .slice(0, cellsShown)
-          .map(({ tab, cell, before: was, after: is }) => (
-            <TableRow key={`${tab}!${cell}`}>
-              <TableCell rowHeader>{many ? `${tab} ${cell}` : cell}</TableCell>
-              <TableCell align="end" wrap={was.length > 30}>
-                {was}
-              </TableCell>
-              <TableCell align="end" wrap={is.length > 30}>
-                {is}
-              </TableCell>
-            </TableRow>
-          ))}
-      </TableBody>
-    </Table>
+    <>
+      <Table aria-label={t`What changed`} density="compact">
+        <TableHeader>
+          <TableRow>
+            <TableHead>
+              <Trans>Cell</Trans>
+            </TableHead>
+            <TableHead align="end">
+              <Trans>Before</Trans>
+            </TableHead>
+            <TableHead align="end">
+              <Trans>Now</Trans>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {changes
+            .slice(0, cellsShown)
+            .map(({ tab, cell, before: was, after: is }) => (
+              <TableRow key={`${tab}!${cell}`}>
+                <TableCell rowHeader>
+                  {many ? `${tab} ${cell}` : cell}
+                </TableCell>
+                <TableCell align="end" wrap={was.length > 30}>
+                  {was}
+                </TableCell>
+                <TableCell align="end" wrap={is.length > 30}>
+                  {is}
+                </TableCell>
+              </TableRow>
+            ))}
+        </TableBody>
+      </Table>
+      {count > cellsShown ? (
+        <Text as="p" color="muted" size="sm">
+          <Trans>
+            The first {cellsShown} of {count} changed cells.
+          </Trans>
+        </Text>
+      ) : null}
+    </>
   );
 };
 
 /** What is different in `after`, of the version `before` it. */
 export const ChangesView = ({
-  before,
-  after,
+  before: { document: before, found: foundBefore },
+  after: { document: after, found },
 }: {
-  before: ChatWork;
-  after: ChatWork;
+  before: Version;
+  after: Version;
 }) => {
   const { t } = useLingui();
   if (isChatSheet(before) && isChatSheet(after)) {
@@ -82,8 +99,10 @@ export const ChangesView = ({
       </Text>
     );
   }
-  const was = plainLines(before.markdown);
-  const is = plainLines(after.markdown);
+  const [was, is] = comparedLines(
+    withAddresses(before.markdown, foundBefore.ids),
+    withAddresses(after.markdown, found.ids)
+  );
   return was === is ? (
     <Nothing />
   ) : (

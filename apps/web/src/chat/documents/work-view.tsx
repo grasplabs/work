@@ -1,7 +1,7 @@
 import type { ChatSheet } from "@grasp-os/shared/chat-task";
 import { isChatSheet } from "@grasp-os/shared/chat-task";
 import { calculateSheet } from "@grasp-os/shared/sheets";
-import { isTitleSlide, slidesOf } from "@grasp-os/shared/slides";
+import { slidesOf } from "@grasp-os/shared/slides";
 import type { Slide } from "@grasp-os/shared/slides";
 import { Markdown } from "@grasp-os/ui/components/markdown";
 import {
@@ -35,6 +35,7 @@ import { citedAnswer } from "../thread/web-citations.ts";
 import type { FoundPages } from "../thread/web-citations.ts";
 import { Citations } from "../thread/web-sources.tsx";
 import { cellText } from "./sheet-text.ts";
+import { isTitleSlide } from "./title-slide.ts";
 import { isSlides, openingOf } from "./work-files.ts";
 import type { Version } from "./written.ts";
 

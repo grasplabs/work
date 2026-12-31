@@ -1621,7 +1621,8 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     ...(agent.context.channel === undefined && !planning
       ? [
           ...(steps ? [showSteps] : []),
-          ...documentTools(agent.readLog),
+          // Not for another chat's part: only its words go back there.
+          ...(agent.context.asked === true ? [] : documentTools(agent.readLog)),
           proposeConnectAppTool(env, scope),
           requestSecret(env, scope, agent.canRequestSecret),
           connectChatSecret(env, scope),
