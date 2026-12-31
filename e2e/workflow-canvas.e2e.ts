@@ -193,11 +193,11 @@ test("a builder tries the example and sees each way a draft test can go, and onl
   // It runs at a press: its answers are one line, which claims no approval
   // before a test reaches it.
   const answers = testing.getByRole("button", {
-    name: /^Uses fixed sample answers/u,
+    name: /^Sample answers/u,
   });
   await expect(answers).toContainText("Urgent: Yes");
   await expect(answers).not.toContainText("Approved");
-  await testing.getByRole("button", { name: "Run example" }).click(pageRead);
+  await testing.getByRole("button", { name: "Run test" }).click(pageRead);
   await shows("The draft ran to its end", "Approved");
   await expect(approval).toContainText("Done");
   // A decline is an answer. Only a missed deadline needs attention.
@@ -222,7 +222,7 @@ test("a builder tries the example and sees each way a draft test can go, and onl
   await testing
     .getByLabel("Reply", { exact: true })
     .fill("We will reply tomorrow.");
-  await testing.getByRole("button", { name: "Run example" }).click(pageRead);
+  await testing.getByRole("button", { name: "Run test" }).click(pageRead);
   await shows("The draft ran to its end", "Urgent: No");
   await expect(
     testing.getByText("We will reply tomorrow.", { exact: true })

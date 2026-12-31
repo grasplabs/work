@@ -5,9 +5,9 @@ import {
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
-import type { DialogClose } from "@grasp-os/ui/components/dialog";
 import { PopoverClose } from "@grasp-os/ui/components/popover";
 import { useLingui } from "@lingui/react/macro";
+import type { ReactNode } from "react";
 
 // What a builder typed that the draft doesn't hold yet. Publish
 // (publish-popover.tsx) and a workflow's Test (workflows/test-draft.tsx)
@@ -32,8 +32,8 @@ export const UnsavedNote = ({
   Close = PopoverClose,
 }: {
   unsaved: Unsaved | undefined;
-  /** Closes what it stands in: DialogClose in a dialog. @default PopoverClose */
-  Close?: typeof PopoverClose | typeof DialogClose;
+  /** Closes what it stands in as its button is pressed: DialogClose in a dialog. @default PopoverClose */
+  Close?: (props: { asChild: true; children: ReactNode }) => ReactNode;
 }) => {
   const { t } = useLingui();
   return unsaved === undefined || unsaved.state === "saving" ? null : (

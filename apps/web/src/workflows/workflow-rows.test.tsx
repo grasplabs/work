@@ -290,7 +290,7 @@ describe("the Workflows page", () => {
     expect(sectionOf("Paused & drafts")?.textContent).toContain("Expenses");
     expect({
       archive:
-        /1 trigger can’t start it · On each email to archive, and 1 more · Ada Lovelace12 done/u.test(
+        /1 trigger can’t start it · On each email to archive, and 1 more · Ada Lovelace.+12 completed in 7 days$/u.test(
           rowText("wf-archive")
         ),
       expenses: rowText("wf-expenses").includes("Paused · Grace Hopper"),
@@ -356,13 +356,16 @@ describe("the Workflows page", () => {
     const tabs = [
       ...document.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
     ];
-    expect(tabs.map((tab) => tab.textContent)).toStrictEqual([
+    // Each with how many it holds.
+    expect(
+      tabs.map((tab) => tab.textContent.replace(/\d+$/u, " #"))
+    ).toStrictEqual([
       "All",
-      "Needs attention",
-      "Live",
-      "Paused & drafts",
+      "Needs attention #",
+      "Live #",
+      "Paused & drafts #",
     ]);
-    const running = tabs.find((tab) => tab.textContent === "Live");
+    const running = tabs.find((tab) => tab.textContent.startsWith("Live"));
     act(() => {
       running?.click();
     });

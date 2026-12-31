@@ -23,13 +23,13 @@ import * as stylex from "@stylexjs/stylex";
 import { createContext, use, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { humanized } from "../humanized.ts";
 import { CalculationField } from "./calculation-field.tsx";
 import {
   calculationIn,
   calculationText,
   newCalculation,
 } from "./calculations.ts";
-import { humanized } from "./canvas/step-words.ts";
 import { conditionIn } from "./conditions.ts";
 import { expressionOf } from "./draft-document.ts";
 import {

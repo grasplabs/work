@@ -17,6 +17,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import type { TriggerBlock } from "./overview.ts";
 import { BarStatus, PauseControl, WorkflowStatus } from "./workflow-status.tsx";
 
 // Pausing a workflow from General in its Settings, against core's
@@ -359,52 +360,132 @@ describe("pausing a workflow from its settings", () => {
   });
 });
 
-/** Where a workflow stands in words, live at `live` and shared with `who`, using `unapproved` things no admin approved. */
-const standing = (
-  live: number | null,
-  who: readonly string[],
-  unapproved = 0
-) => {
+/** How a workflow stands, as each test sets it: live, able to run, for a builder who is no admin. */
+interface Stood {
+  live: number | null;
+  paused?: boolean;
+  unapproved?: number;
+  blocked?: TriggerBlock;
+  builder?: boolean;
+  admin?: boolean;
+}
+
+/** Where a workflow stands: in words in its Settings, and in its bar, with where that leads. */
+const standing = async ({
+  live,
+  paused = false,
+  unapproved = 0,
+  blocked,
+  builder = true,
+  admin = false,
+}: Stood) => {
+  const stands = {
+    live,
+    paused,
+    unapproved,
+    blocked: blocked ?? null,
+    builder,
+    admin,
+  };
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => (
+        <>
+          <p>
+            <WorkflowStatus {...stands} />
+          </p>
+          <header>
+            <BarStatus {...stands} view="runs" workflow="wf-invoices" />
+          </header>
+        </>
+      ),
+    }),
+    history: createMemoryHistory(),
+  });
   const host = document.createElement("div");
   const shown = createRoot(host);
-  act(() => {
+  await act(async () => {
     shown.render(
       <I18nProvider i18n={i18n}>
-        <WorkflowStatus
-          admin={false}
-          blocked={null}
-          builder
-          live={live}
-          paused={false}
-          unapproved={unapproved}
-          who={who}
-        />
-        {" / "}
-        <BarStatus blocked={false} live={live} unapproved={unapproved} />
+        <RouterProvider router={router} />
       </I18nProvider>
     );
+    await router.load();
   });
-  const said = host.textContent;
+  // Its first words: the mark that stands for them in a narrow bar follows.
+  const bar = host.querySelector("header [data-slot=badge]");
+  const said = {
+    settings: host.querySelector("p")?.textContent,
+    bar: bar?.textContent,
+    leads: decodeURIComponent(bar?.getAttribute("href") ?? ""),
+  };
   act(() => {
     shown.unmount();
   });
   return said;
 };
 
-describe("where a workflow stands, to its builders", () => {
-  it("is a draft until a version is live, then not shared until it is, and never live while it waits for an approval", () => {
+describe("where a workflow stands", () => {
+  it("is a draft until a version is live, then live, whoever it is shared with", async () => {
     expect([
-      standing(null, []),
-      standing(null, ["Finance"]),
-      standing(1, []),
-      standing(1, ["Finance"]),
-      standing(1, ["Finance"], 2),
+      await standing({ live: null }),
+      await standing({ live: 1 }),
+      await standing({ live: null, builder: false }),
     ]).toStrictEqual([
-      "Draft / Draft",
-      "Draft / Draft",
-      "Not shared yet / Live",
-      "Finance uses it / Live",
-      "Can’t run until an admin approves what it uses / Needs approval",
+      { settings: "Draft", bar: "Draft", leads: "" },
+      { settings: "Live", bar: "Live", leads: "" },
+      { settings: "Not live yet", bar: "Draft", leads: "" },
+    ]);
+  });
+
+  it("says what keeps it from running, and its bar leads to where that is put right, over the view shown", async () => {
+    const schedule: TriggerBlock = { kind: "schedule", why: "waiting" };
+    expect([
+      await standing({ live: 1, paused: true, unapproved: 2 }),
+      await standing({ live: 1, unapproved: 2, blocked: schedule }),
+      await standing({ live: 1, blocked: schedule }),
+      await standing({ live: 1, blocked: schedule, admin: true }),
+      await standing({ live: 1, blocked: { kind: "email", why: "refused" } }),
+    ]).toStrictEqual([
+      {
+        settings: "Paused",
+        bar: "Paused",
+        leads: "/workflows/wf-invoices?view=settings",
+      },
+      {
+        settings: "Can’t run until an admin approves what it uses",
+        bar: "Needs approval",
+        leads: "/workflows/wf-invoices?view=runs&section=files",
+      },
+      {
+        settings: "Waiting for an admin to allow its schedule",
+        bar: "Schedule approval",
+        leads: "/workflows/wf-invoices?view=runs&section=triggers",
+      },
+      {
+        settings: "Waiting for an admin to allow its scheduleAllow it",
+        bar: "Schedule approval",
+        leads: "/inbox",
+      },
+      {
+        settings: "Its trigger can't start it",
+        bar: "Trigger blocked",
+        leads: "/workflows/wf-invoices?view=runs&section=triggers",
+      },
+    ]);
+  });
+
+  it("leads nowhere someone who only uses it can do nothing", async () => {
+    expect([
+      await standing({ live: 1, paused: true, builder: false }),
+      await standing({ live: 1, unapproved: 2, builder: false }),
+    ]).toStrictEqual([
+      { settings: "Paused", bar: "Paused", leads: "" },
+      {
+        settings: "Can’t run until an admin approves what it uses",
+        bar: "Needs approval",
+        leads: "",
+      },
     ]);
   });
 });

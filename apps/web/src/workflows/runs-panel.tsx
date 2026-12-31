@@ -43,10 +43,10 @@ import { useWaitingPages } from "./waiting-pages.ts";
 // A workflow's runs beside its canvas, in the frame's page panel
 // (frame/page-panel.tsx), as the concept has them: what waits on the
 // reader in the one approval shape (decisions/decision-card.tsx), then its
-// runs, newest first, each opening its own page (run-page.tsx). For its
-// builders, All runs opens Runs and tests, where the draft is tested too.
-// The page's bar holds the menu that shows and hides it (`WorkflowMenu`),
-// for anyone, as it is a sheet where the card is too narrow for it; the
+// runs, newest first, each opening its own page (run-page.tsx). For those
+// who don't build it: its builders have every run in a tab of its page
+// (traces.tsx). The page's bar holds the button that shows and hides it
+// (`ReaderActions`), as it is a sheet where the card is too narrow for it; the
 // button says how many answers wait, as the panel may be closed. Whether it
 // shows is the frame's to keep (frame/page-panel.tsx), so the button and
 // the panel never disagree. An answer given in it is said to a screen
@@ -142,17 +142,15 @@ const RunRow = ({
   );
 };
 
-/** Its runs, newest first; for a reader who sees only their own (`own`), said so when there are none. */
+/** The reader's runs, newest first. */
 const Runs = ({
   workflow,
   runs,
   names,
-  own,
 }: {
   workflow: string;
   runs: Loaded<WorkflowResourceRun[]>;
   names: Names;
-  own: boolean;
 }) => {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
@@ -161,7 +159,7 @@ const Runs = ({
     return <NotLoadedState heading="h3" page={runs} />;
   }
   if (runs.data.length === 0) {
-    return <NoRuns of={own ? "own" : "live"} />;
+    return <NoRuns of="own" />;
   }
   const shown = all ? runs.data : runs.data.slice(0, firstRuns);
   const more = runs.data.length - shown.length;
@@ -193,15 +191,13 @@ const Runs = ({
 
 /**
  * A workflow's runs beside its canvas, and the answers they wait for from
- * the reader; for its builders, a way to all of its runs and its tests.
+ * the reader.
  */
 export const WorkflowRunsPanel = ({
   workflow,
   runs,
   decisions,
   names,
-  builder,
-  onAllRuns,
   failure,
   onRetry,
 }: {
@@ -214,14 +210,9 @@ export const WorkflowRunsPanel = ({
   /** The answers its runs wait for that the reader may give, as read: the first page. */
   decisions: Loaded<DecisionPage>;
   names: Names;
-  builder: boolean;
-  /** Opens every run and the draft's tests: for its builders. */
-  onAllRuns: () => void;
 }) => {
   const { t } = useLingui();
   const router = useRouter();
-  // Keep the space gained by collapsing navigation available to the canvas.
-  const [recentOpen, setRecentOpen] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   const cards = useRef<HTMLDivElement>(null);
   const label = t({ message: "Runs", context: "a workflow's runs" });
@@ -267,14 +258,9 @@ export const WorkflowRunsPanel = ({
     void reread();
   };
   return (
-    <PagePanel
-      byRequest={builder}
-      label={label}
-      onOpenChange={builder ? setRecentOpen : undefined}
-      open={builder ? recentOpen : undefined}
-    >
+    <PagePanel label={label}>
       <SidePanel aria-label={label}>
-        {/* Its title only: on the canvas Recent runs in the menu closes it, and
+        {/* Its title only: on the canvas Recent runs in the bar closes it, and
           in its sheet the sheet's own close does, on the row the head keeps. */}
         <SidePanelHeader title={label} />
         <SidePanelContent>
@@ -311,32 +297,9 @@ export const WorkflowRunsPanel = ({
                 )}
               </SidePanelSection>
             ) : null}
-            <SidePanelSection
-              action={
-                builder ? (
-                  <Button
-                    // Runs and tests takes the page's place, and the panel,
-                    // its sheet too, goes with the page.
-                    onClick={onAllRuns}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    {t({
-                      message: "All runs",
-                      context: "opens every run of a workflow and its tests",
-                    })}
-                  </Button>
-                ) : null
-              }
-              title={t`Recent runs`}
-            >
+            <SidePanelSection title={t`Recent runs`}>
               <RunReadFailed failure={failure} retry={onRetry} />
-              <Runs
-                names={names}
-                own={!builder}
-                runs={runs}
-                workflow={workflow}
-              />
+              <Runs names={names} runs={runs} workflow={workflow} />
             </SidePanelSection>
           </div>
         </SidePanelContent>

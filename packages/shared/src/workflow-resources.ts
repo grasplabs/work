@@ -505,15 +505,22 @@ export const workflowParamsEditSchema = z
 
 /**
  * A parameter's configuration, as its members read it: its label, whether
- * it is sensitive, and its value, never a sensitive one's (`set` says
- * whether one is set).
+ * it is sensitive, and its value and its default, never a sensitive one's
+ * (`set` and `hasDefault` say whether there is one).
  */
 export interface WorkflowParamSetting {
   name: string;
   label: string;
   sensitive: boolean;
-  /** Whether a value is set; otherwise its default applies. */
+  /** Whether a value is set; otherwise its default applies, where it has one. */
   set: boolean;
+  /**
+   * Whether it can be left unset, and so be put back to its default. One
+   * that can't has to be set before the workflow can start.
+   */
+  hasDefault: boolean;
+  /** Its default, for a parameter that has one and isn't sensitive; null otherwise. */
+  defaultValue: unknown;
   /** The value set, for a parameter that isn't sensitive; null otherwise. */
   value: unknown;
   /** Its JSON Schema, as the current version seals it; null if unknown. */

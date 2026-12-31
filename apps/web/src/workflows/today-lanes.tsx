@@ -219,10 +219,10 @@ const styles = stylex.create({
     transform: "translateX(-50%)",
     whiteSpace: "nowrap",
   },
+  // Its end on the line's end, inside the section's edge, never past it.
   now: {
     position: "absolute",
     insetInlineEnd: 0,
-    transform: "translateX(50%)",
     whiteSpace: "nowrap",
     color: colors.foreground,
   },
@@ -566,6 +566,27 @@ const ListDot = ({
   );
 };
 
+/** What a narrow lane's dots stand for, with no hours under them: when its run was, or how many and the latest. */
+const LaneTimes = ({ lane }: { lane: Lane }) => {
+  const { t } = useLingui();
+  const latest = lane.runs.at(-1);
+  if (latest === undefined) {
+    return null;
+  }
+  const time = formatTime(latest.at);
+  const count = lane.runs.length;
+  return (
+    <Text as="span" color="muted" size="xs">
+      {count === 1
+        ? time
+        : t`${plural(count, {
+            one: `# run · latest ${time}`,
+            other: `# runs · latest ${time}`,
+          })}`}
+    </Text>
+  );
+};
+
 /** A lane as one line on a narrow page: its name, its last runs, and what waits. */
 const ListLane = ({
   lane,
@@ -592,6 +613,7 @@ const ListLane = ({
           run={run}
         />
       ))}
+      <LaneTimes lane={lane} />
     </span>
   </li>
 );

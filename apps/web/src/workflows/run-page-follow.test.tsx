@@ -361,6 +361,7 @@ const opened = async (run: WorkflowResourceRun): Promise<void> => {
     <RunPage
       admin={false}
       builder={role === "builder"}
+      labels={new Map()}
       name="Invoice intake"
       names={{ me: "ada", people: new Map() }}
       opened={run}
