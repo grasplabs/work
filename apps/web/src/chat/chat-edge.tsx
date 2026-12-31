@@ -1,3 +1,4 @@
+import { sidebarWrapperMarker } from "@grasp-os/ui/components/sidebar.stylex";
 import {
   colors,
   duration,
@@ -12,11 +13,14 @@ import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { frameVars } from "../frame/frame-vars.stylex.ts";
 import { shortcutLabel } from "../shortcuts.ts";
 import { useOpenChat } from "./chat-presence.ts";
 import { chatKey } from "./global-chat.tsx";
 
 const active = ":is(:hover, :focus-visible)";
+/** A studio's page (frame/studio-frame.tsx), whose bar ends on its card's edge. */
+const STUDIO = ":has([data-own-card])";
 const cardInnerRadius = `max(0px, calc(${radius.md} - ${size.hairline}))`;
 const cardEdgeOffset = {
   default: size.sidebarCardGap,
@@ -33,7 +37,17 @@ const gripTone = `light-dark(color-mix(in oklch, ${colors.foreground} 14%, trans
 const styles = stylex.create({
   trigger: {
     position: "fixed",
-    insetBlock: 0,
+    // Beside a studio's stage alone, from its top edge, never over the end
+    // of the bar above it, where Publish stands, however tall that bar is.
+    insetBlockStart: {
+      default: 0,
+      [media.lg]: {
+        default: 0,
+        [stylex.when.ancestor(STUDIO, sidebarWrapperMarker)]:
+          frameVars.stageTop,
+      },
+    },
+    insetBlockEnd: 0,
     insetInlineEnd: 0,
     // 6px inside the card + card border (lg+) + outer end shell gutter (13px at lg+,
     // 12px below lg): keeps the window's outer edge clickable while clearing 8px-inset
@@ -61,7 +75,15 @@ const styles = stylex.create({
   },
   // Feather-soft curved-edge paper-mist gradient flush with the card's inner end edge.
   mist: {
-    insetBlock: {
+    // On a studio's stage it starts just inside the stage's own line.
+    insetBlockStart: {
+      default: 0,
+      [media.lg]: {
+        default: `calc(${size.sidebarCardGap} + ${size.hairline})`,
+        [stylex.when.ancestor(STUDIO, sidebarWrapperMarker)]: size.hairline,
+      },
+    },
+    insetBlockEnd: {
       default: 0,
       [media.lg]: `calc(${size.sidebarCardGap} + ${size.hairline})`,
     },

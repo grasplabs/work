@@ -29,9 +29,9 @@ import { PlanList, planLines } from "./data-model-changes.tsx";
 // whoever wrote the draft says.
 
 /** What a changed file is part of: its group in the list. */
-export type FileGroup = "pages" | "functions" | "data" | "tests" | "other";
+type FileGroup = "pages" | "functions" | "data" | "tests" | "other";
 
-export const groupOrder: readonly FileGroup[] = [
+const groupOrder: readonly FileGroup[] = [
   "pages",
   "functions",
   "data",
@@ -52,7 +52,7 @@ const groupNames = {
  * generated from its definition, is its data model, the rest of its
  * server code its functions.
  */
-export const groupOf = (path: string): FileGroup => {
+const groupOf = (path: string): FileGroup => {
   if (path === "server/schema.ts") {
     return "data";
   }

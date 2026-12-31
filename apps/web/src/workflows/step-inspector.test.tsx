@@ -421,6 +421,17 @@ const buttonNamed = (name: string): HTMLButtonElement | undefined =>
   document.querySelector<HTMLButtonElement>(`button[aria-label='${name}']`) ??
   undefined;
 
+/** What the info mark about `label` says of it, as a screen reader hears it. */
+const infoOf = (label: string): string | undefined => {
+  const mark = buttonNamed(`More about ${label}`);
+  const ids = mark?.getAttribute("aria-describedby")?.split(" ") ?? [];
+  return mark === undefined
+    ? undefined
+    : ids
+        .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
+        .join(" ");
+};
+
 /** The unit a time is in, as its select says it. */
 const unit = (): string | undefined =>
   document.querySelector<HTMLSelectElement>("select[aria-label='Unit']")
@@ -1049,7 +1060,7 @@ describe("a panel of the canvas", () => {
 
   it("keeps a rule nobody can say in words as Grasp wrote it, beside the ones a person changes", async () => {
     const saved: Record<string, unknown>[] = [];
-    const formula = "args.customer.split(' ').length > 2";
+    const formula = "args.customer.length % 2 === 1";
     await shown(
       <Harness
         initial={updateStep(workflow, "/steps/1", {
@@ -1066,11 +1077,15 @@ describe("a panel of the canvas", () => {
 
     expect({
       opened,
-      shown: panel?.includes(formula),
+      formula: panel?.includes(formula),
+      about: infoOf("this rule"),
+      edit: buttonNamed(`Edit custom rule: ${formula}`)?.textContent,
       saved,
     }).toStrictEqual({
       opened: 0,
-      shown: true,
+      formula: true,
+      about: "Written as a formula. Edit it directly or ask Grasp in the chat.",
+      edit: "Edit",
       saved: [{ condition: { $expr: `!summarize.urgent && ${formula}` } }],
     });
   });
@@ -1129,7 +1144,7 @@ describe("a panel of the canvas", () => {
     await shown(
       <Harness
         initial={updateStep(choice, "/steps/1/else/0", {
-          condition: { $expr: "false" },
+          condition: { $expr: " false " },
         })}
         saved={saved}
         task={pathTask("larger", "Large", "/steps/1/else/0", [])}
@@ -1152,14 +1167,109 @@ describe("a panel of the canvas", () => {
     });
   });
 
+  it("says where a run goes when a Yes or No branch's rule doesn't hold, as rules and as a formula, but not without a rule nor on a named path", async () => {
+    const label = "Takes the Yes path when";
+    const says = () =>
+      [
+        label,
+        "Otherwise continues on No.",
+        "No rule yet, so every run takes the Yes path.",
+      ].filter((words) => document.body.textContent.includes(words));
+    await shown(
+      <Harness
+        initial={updateStep(workflow, "/steps/1", {
+          condition: { $expr: "summarize.urgent" },
+        })}
+        saved={[]}
+        task={taskOf("check", "if", 1)}
+      />
+    );
+    const rules = says();
+    await showFormula(label);
+    const formula = { value: fieldOf(label)?.value, says: says() };
+    await press("Show fields");
+    await press("Remove this rule");
+    const none = says();
+    await showFormula(label);
+    const noFormula = says();
+    /** What it says as `text` is typed over a rule, then as its fields. */
+    const typedOver = async (text: string) => {
+      await typeInto(fieldOf(label), "summarize.urgent");
+      const ruled = says();
+      await typeInto(fieldOf(label), text);
+      const typed = says();
+      await press("Show fields");
+      const fields = says();
+      await showFormula(label);
+      return { ruled, typed, fields };
+    };
+    const spaces = await typedOver("   ");
+    const always = await typedOver("true");
+    const padded = await typedOver(" true ");
+    await draw(
+      <I18nProvider i18n={i18n}>
+        <Harness
+          initial={updateStep(workflow, "/steps/1", {
+            condition: { $expr: " true " },
+          })}
+          key="padded"
+          saved={[]}
+          task={taskOf("check", "if", 1)}
+        />
+      </I18nProvider>
+    );
+    const opened = says();
+    await draw(
+      <I18nProvider i18n={i18n}>
+        <Harness
+          initial={choice}
+          key="path"
+          open={firstPathOf("check")}
+          saved={[]}
+          task={pathTask("check", "Small", "/steps/1", [])}
+        />
+      </I18nProvider>
+    );
+
+    const withoutRule = {
+      ruled: [label, "Otherwise continues on No."],
+      typed: [label],
+      fields: [label, "No rule yet, so every run takes the Yes path."],
+    };
+    expect({
+      rules,
+      formula,
+      none,
+      noFormula,
+      spaces,
+      always,
+      padded,
+      opened,
+      path: says(),
+    }).toStrictEqual({
+      rules: [label, "Otherwise continues on No."],
+      formula: {
+        value: "summarize.urgent",
+        says: [label, "Otherwise continues on No."],
+      },
+      none: [label, "No rule yet, so every run takes the Yes path."],
+      noFormula: [label],
+      spaces: withoutRule,
+      always: withoutRule,
+      padded: withoutRule,
+      opened: [label, "No rule yet, so every run takes the Yes path."],
+      path: [],
+    });
+  });
+
   it("shows a condition that doesn't read as its text, to put right by hand", async () => {
     const saved: Record<string, unknown>[] = [];
     await shown(<Harness saved={saved} task={taskOf("check", "if", 1)} />);
-    const rule = fieldOf("Goes to Yes when");
+    const rule = fieldOf("Takes the Yes path when");
     await typeInto(rule, "summarize.urgent == true");
     await leave(rule);
     // Its text stays under the caret until its builder asks for the rules.
-    const typing = fieldOf("Goes to Yes when")?.value;
+    const typing = fieldOf("Takes the Yes path when")?.value;
     await press("Show fields");
 
     expect({
@@ -1170,6 +1280,65 @@ describe("a panel of the canvas", () => {
       typing: "summarize.urgent == true",
       rules: true,
       saved: [{ condition: { $expr: "summarize.urgent == true" } }],
+    });
+  });
+
+  it("reads text that holds nothing but spaces as a rule, and changes a custom rule as its formula until its fields are asked for", async () => {
+    const saved: Record<string, unknown>[] = [];
+    const shownWith = async (formula: string) => {
+      await draw(
+        <I18nProvider i18n={i18n}>
+          <Harness
+            initial={updateStep(choice, "/steps/1/else/0", {
+              condition: { $expr: formula },
+            })}
+            key={formula}
+            saved={saved}
+            task={pathTask("larger", "Large", "/steps/1/else/0", [])}
+          />
+        </I18nProvider>
+      );
+    };
+    await shown(null);
+    await shownWith('args.customer.trim() === ""');
+    const empty = {
+      about: buttonNamed("Rule about: Customer") !== undefined,
+      op: buttonNamed("How Customer is compared: is empty") !== undefined,
+      custom: buttonNamed("More about this rule") !== undefined,
+    };
+
+    const formula =
+      'args.customer.startsWith("VIP_") || args.customer.length > 6';
+    await shownWith(formula);
+    const custom = {
+      // No part of it reads as a rule: it is one.
+      rules: document.querySelectorAll("button[aria-label='Remove this rule']")
+        .length,
+      formula: document.body.textContent.includes(formula),
+    };
+    await press(`Edit custom rule: ${formula}`);
+    const field = fieldOf("If no earlier path matches");
+    const editing = {
+      value: field?.value,
+      focused: document.activeElement === field,
+      caret: field?.selectionStart,
+    };
+    await typeInto(field, 'args.customer == "Acme"');
+    await leave(field);
+    await press("Show fields");
+
+    expect({
+      empty,
+      custom,
+      editing,
+      rules: buttonNamed("Rule about: Customer") !== undefined,
+      saved,
+    }).toStrictEqual({
+      empty: { about: true, op: true, custom: false },
+      custom: { rules: 1, formula: true },
+      editing: { value: formula, focused: true, caret: formula.length },
+      rules: true,
+      saved: [{ condition: { $expr: 'args.customer == "Acme"' } }],
     });
   });
 

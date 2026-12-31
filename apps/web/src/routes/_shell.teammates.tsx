@@ -315,7 +315,8 @@ const useRequests = (first: Listed<OwnRequest>) =>
   usePages(
     first,
     ({ id }) => id,
-    async (api, cursor) => await api.requests({ cursor, limit: 20 }),
+    async ({ teammates }, cursor) =>
+      await teammates.requests({ cursor, limit: 20 }),
     <Trans>Show earlier requests</Trans>
   );
 
@@ -323,8 +324,8 @@ const useDirectory = (first: Listed<Public>) =>
   usePages(
     first,
     ({ teammateId }) => teammateId,
-    async (api, cursor) =>
-      await api.list({ view: "directory", cursor, limit: 100 })
+    async ({ teammates }, cursor) =>
+      await teammates.list({ view: "directory", cursor, limit: 100 })
   );
 
 /** What of the teammates' work waits on the person, as the frame last read it. */
@@ -593,7 +594,8 @@ const First = ({
   const mine = usePages(
     open.mine,
     ({ teammateId }) => teammateId,
-    async (api, cursor) => await api.list({ view: "mine", cursor, limit: 100 })
+    async ({ teammates }, cursor) =>
+      await teammates.list({ view: "mine", cursor, limit: 100 })
   );
   const requests = useRequests(open.requests);
   const { feed, failed, items, moodOf } = useWaiting();

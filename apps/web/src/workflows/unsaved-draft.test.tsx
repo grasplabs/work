@@ -1128,7 +1128,7 @@ describe("a step changed on the way to Publish or Test", () => {
     }).toStrictEqual({
       theirs: {
         said: [
-          "“Goes to Yes when” changed while you were typing | You typed “800”.",
+          "“Takes the Yes path when” changed while you were typing | You typed “800”.",
         ],
         shown: "750",
         held: limit(750),
@@ -1188,7 +1188,7 @@ describe("a step changed on the way to Publish or Test", () => {
     }).toStrictEqual({
       afterRefused: {
         said: [
-          "“Goes to Yes when” changed while you were typing | You typed “800”.",
+          "“Takes the Yes path when” changed while you were typing | You typed “800”.",
         ],
         held: limit(750),
       },
@@ -1381,7 +1381,7 @@ describe("a step changed on the way to Publish or Test", () => {
         await typeInto(over(), "1750");
       },
       theirs: limit(900),
-      said: "“Goes to Yes when” changed while you were typing | You typed “1,750”.",
+      said: "“Takes the Yes path when” changed while you were typing | You typed “1,750”.",
     },
     {
       field: "no number",
@@ -1391,7 +1391,7 @@ describe("a step changed on the way to Publish or Test", () => {
         await typeInto(over(), "1,5");
       },
       theirs: limit(900),
-      said: "“Goes to Yes when” changed while you were typing | You typed “1,5”.",
+      said: "“Takes the Yes path when” changed while you were typing | You typed “1,5”.",
     },
     {
       field: "another rule",
@@ -1401,7 +1401,7 @@ describe("a step changed on the way to Publish or Test", () => {
         await typeInto(over(), "750");
       },
       theirs: { condition: { $expr: "args.total < 900" } },
-      said: `“Goes to Yes when” changed while you were typing | ${newest}`,
+      said: `“Takes the Yes path when” changed while you were typing | ${newest}`,
     },
     {
       field: "words",

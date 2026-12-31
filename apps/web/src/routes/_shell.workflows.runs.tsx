@@ -39,7 +39,6 @@ import { RunPanel } from "../workflows/run-panel.tsx";
 import type { OpenedRun } from "../workflows/run-panel.tsx";
 import { RunsList, RunsListLoading } from "../workflows/runs.tsx";
 import { TodayLanes } from "../workflows/today-lanes.tsx";
-import type { LaneProcesses } from "../workflows/today-lanes.tsx";
 
 // Workflow runs: the runs of every workflow the person has a role in, its
 // title alone in the bar's place (no crumbs: the sidebar names where it
@@ -399,11 +398,7 @@ const WorkflowRuns = () => {
         title={title}
       />
       {page.today.state === "ready" ? (
-        <TodayLanes
-          names={page.named.workflows}
-          processes={page.processes}
-          today={page.today.data}
-        />
+        <TodayLanes names={page.named.workflows} today={page.today.data} />
       ) : (
         <NotLoadedState page={page.today} />
       )}
@@ -453,25 +448,13 @@ export const Route = createFileRoute("/_shell/workflows/runs")({
     };
     // The count over the last days likewise: started now, taken once it settles.
     const activity = loadFromCore(core, readActivity);
-    const [today, resources, named] = await Promise.all([
+    const [today, named] = await Promise.all([
       loadFromCore(core, async (session) => await session.workflows.today()),
-      // The process each workflow serves, for its lane's mark: none shown
-      // where they can't be read.
-      loadFromCore(
-        core,
-        async (session) => await session.workflowResources.list()
-      ),
       // Who each run ran for and each workflow's name, for names only.
       loadFromCore(core, readWorkflowNames),
     ]);
-    const processes: LaneProcesses = new Map(
-      resources.state === "ready"
-        ? resources.data.map((workflow) => [workflow.id, workflow.process])
-        : []
-    );
     return {
       today,
-      processes,
       log,
       activity,
       named: named.state === "ready" ? named.data : noNames,

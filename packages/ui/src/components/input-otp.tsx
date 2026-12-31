@@ -134,10 +134,6 @@ const FORCED = media.forcedColors;
 const REDUCED = media.reducedMotion;
 
 const edge = `inset 0 0 0 1px ${colors.input}, ${shadow.inputShadow}`;
-// A browser without corner-shape (Safari, Firefox) draws the radius as a plain round corner, and
-// the squircle's radius would close a square into a circle: there a square takes the round corner
-// a squircle of that size looks like, about three tenths of its side.
-const ROUND = "@supports not (corner-shape: squircle)";
 
 const styles = stylex.create({
   root: {
@@ -215,19 +211,13 @@ const styles = stylex.create({
   },
   default: {
     width: sizes.controlDefault,
-    borderRadius: {
-      default: `min(${radius.xl}, calc(${sizes.controlDefault} / 2))`,
-      [ROUND]: `calc(${sizes.controlDefault} * 0.3)`,
-    },
+    borderRadius: `min(${radius.xl}, calc(${sizes.controlDefault} / 2))`,
     cornerShape: radius.shape,
     fontSize: font.textBase,
   },
   lg: {
     width: sizes.controlLg,
-    borderRadius: {
-      default: `min(${radius.xl}, calc(${sizes.controlLg} / 2))`,
-      [ROUND]: `calc(${sizes.controlLg} * 0.3)`,
-    },
+    borderRadius: `min(${radius.xl}, calc(${sizes.controlLg} / 2))`,
     cornerShape: radius.shape,
     fontSize: font.textLg,
   },

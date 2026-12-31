@@ -77,6 +77,7 @@ import { plural } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { linkAddress } from "../apps/app-own-link.tsx";
@@ -103,6 +104,8 @@ import {
   waitsForApproval,
 } from "../workflows/publish-facts.tsx";
 import type { PublishedWorkflow } from "../workflows/publish-facts.tsx";
+import { ConfirmChange } from "./draft-history.tsx";
+import type { Asked } from "./draft-history.tsx";
 import type { Publishable, Review } from "./publish-review.ts";
 import type { Shared } from "./share-dialog.tsx";
 import { memberNames, membersKnown } from "./sharing.tsx";
@@ -113,7 +116,9 @@ import type { DraftUnread } from "./use-draft.ts";
 // Publish, hanging off its button at the end of the bar of an App's
 // workspace and of a workflow's page (share-with-team.tsx), as Share hangs
 // off its own: where it stands, an App's address and who can open it, how
-// the check of its changes stands with what stops them, and Publish.
+// the check of its changes stands with what stops them, and Publish, with
+// Discard opposite once a live version is there to go back to: it asks first,
+// over the panel, which closes once they are gone.
 // Address and Who can open it each lead to their own dialog. Escape, a
 // press outside and its button close it, and a workflow's has Close, as
 // Share. On a phone a workflow's is a sheet along the bottom instead, as
@@ -199,6 +204,13 @@ const styles = stylex.create({
   },
   problem: { display: "grid", minWidth: 0 },
   where: { fontFamily: font.mono },
+  // Discard at the start of the foot, its word on the content's edge, and
+  // Publish at its end. In a phone's sheet the two share the foot's width.
+  discard: {
+    marginInlineStart: `calc(-1 * ${space[3]})`,
+    marginInlineEnd: "auto",
+  },
+  sheetDiscard: { marginInlineStart: 0 },
 });
 
 /** Whether publishing changes the App's records, as the popover says once. */
@@ -679,6 +691,70 @@ const PanelRows = ({
   );
 };
 
+/**
+ * Discards the draft's changes once the person confirms, over the panel:
+ * Cancel comes back to it, and so does a refusal, which it says. What is
+ * discarded is the draft as it was when they were asked (`Asked`), and the
+ * question goes once it can't be discarded any more. The question is drawn
+ * while the button isn't too, so focus goes from it to what is next to where
+ * the button was.
+ */
+const Discard = ({
+  revision,
+  offered,
+  disabled,
+  discarding,
+  sheet,
+  onDiscard,
+}: {
+  /** The draft's, as read last; none while it is read. */
+  revision: number | undefined;
+  /** Whether there are changes to discard, over a live version. */
+  offered: boolean;
+  disabled: boolean;
+  discarding: boolean;
+  sheet: boolean;
+  onDiscard: (confirmed: Asked) => void;
+}) => {
+  const { t } = useLingui();
+  const [asked, setAsked] = useState<Asked>();
+  const off = disabled || !offered || revision === undefined;
+  // Taken back for good: it isn't asked again by itself once it can be.
+  if (off && asked !== undefined) {
+    setAsked(undefined);
+  }
+  return (
+    <>
+      {offered ? (
+        <Button
+          disabled={off}
+          onClick={() => {
+            if (revision !== undefined) {
+              setAsked({ kind: "discard", revision });
+            }
+          }}
+          size="sm"
+          status={discarding ? "loading" : "idle"}
+          style={[styles.discard, sheet && styles.sheetDiscard]}
+          variant="ghost"
+        >
+          {t`Discard`}
+        </Button>
+      ) : null}
+      <ConfirmChange
+        asked={asked}
+        onCancel={() => {
+          setAsked(undefined);
+        }}
+        onConfirm={(confirmed) => {
+          setAsked(undefined);
+          onDiscard(confirmed);
+        }}
+      />
+    </>
+  );
+};
+
 /** What Publish takes from the bar. */
 interface PublishProps {
   /** Its triggers: the bar shows one at each width, and it hangs off that one. */
@@ -695,16 +771,24 @@ interface PublishProps {
   publishable: Publishable;
   /** The workflow, for what it says of one; none for an App. */
   workflow: PublishedWorkflow | undefined;
+  /** The draft's revision, as read last; none while there is none. */
+  revision: number | undefined;
   running: boolean;
   /** Whether a version is published as it is, with no changes to check (`versionToPublish`). */
   asIs: boolean;
   /** Whether its draft was read (`true`), is being read (`undefined`), or why it couldn't be. */
   draftRead: true | DraftUnread | undefined;
-  /** Why publishing didn't go through. */
+  /** Why publishing, or discarding, didn't go through. */
   failure: string | undefined;
   /** Whether it is being published. */
   busy: boolean;
   canPublish: boolean;
+  /** Whether its changes may be discarded now, where a live version is there to go back to. */
+  canDiscard: boolean;
+  /** Whether its changes are being discarded. */
+  discarding: boolean;
+  /** Discards them, once confirmed. */
+  onDiscard: (confirmed: Asked) => void;
   onLink: () => void;
   /** Reads its draft and whom it is shared with again, where they couldn't be read. */
   onReadAgain: () => void;
@@ -712,6 +796,58 @@ interface PublishProps {
   onFix: () => void;
   onPublish: () => void;
 }
+
+/** The foot, the same in either: Publish, and Discard opposite while a live version is there to go back to. */
+const PublishActions = ({
+  subject,
+  live,
+  revision,
+  sheet,
+  publishable: { changing },
+  busy,
+  canPublish,
+  canDiscard,
+  discarding,
+  onDiscard,
+  onPublish,
+}: Pick<
+  PublishProps,
+  | "publishable"
+  | "revision"
+  | "sheet"
+  | "busy"
+  | "canPublish"
+  | "canDiscard"
+  | "discarding"
+  | "onDiscard"
+  | "onPublish"
+> &
+  Pick<Shared, "subject" | "live">) => {
+  const { t } = useLingui();
+  const overLive = live !== null && changing;
+  return (
+    <>
+      <Discard
+        // Asked of one draft, it is never answered for another.
+        key={`${subject.kind}:${subject.id}`}
+        disabled={!canDiscard}
+        discarding={discarding}
+        offered={overLive}
+        onDiscard={onDiscard}
+        revision={revision}
+        sheet={sheet}
+      />
+      <Button
+        disabled={discarding || !(canPublish || busy)}
+        onClick={onPublish}
+        size="sm"
+        status={busy ? "loading" : "idle"}
+      >
+        {overLive ? t`Publish changes` : t`Publish`}
+      </Button>
+    </>
+  );
+};
 
 /** What it says under where it stands, the same in either. */
 const PublishRows = ({
@@ -813,12 +949,16 @@ export const PublishPopover = ({
   members,
   publishable,
   workflow,
+  revision,
   running,
   asIs,
   draftRead,
   failure,
   busy,
   canPublish,
+  canDiscard,
+  discarding,
+  onDiscard,
   onLink,
   onReadAgain,
   onShare,
@@ -869,15 +1009,20 @@ export const PublishPopover = ({
         <AlertTitle>{failure}</AlertTitle>
       </Alert>
     );
-  const publish = (
-    <Button
-      disabled={!(canPublish || busy)}
-      onClick={onPublish}
-      size="sm"
-      status={busy ? "loading" : "idle"}
-    >
-      {live !== null && changing ? t`Publish changes` : t`Publish`}
-    </Button>
+  const actions = (
+    <PublishActions
+      subject={shared.subject}
+      live={live}
+      revision={revision}
+      sheet={sheet}
+      publishable={publishable}
+      busy={busy}
+      canPublish={canPublish}
+      canDiscard={canDiscard}
+      discarding={discarding}
+      onDiscard={onDiscard}
+      onPublish={onPublish}
+    />
   );
   const rows = (
     <PublishRows
@@ -914,7 +1059,7 @@ export const PublishPopover = ({
         </DialogBody>
         <DialogFooter>
           {failed}
-          {publish}
+          {actions}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -933,7 +1078,7 @@ export const PublishPopover = ({
           foot={
             <>
               {failed}
-              <PopoverFooter>{publish}</PopoverFooter>
+              <PopoverFooter>{actions}</PopoverFooter>
             </>
           }
         >

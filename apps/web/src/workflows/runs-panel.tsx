@@ -1,4 +1,4 @@
-import type { DecisionView } from "@grasp-os/shared/decisions";
+import type { DecisionPage } from "@grasp-os/shared/decisions";
 import { workflowRunsListed } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { Badge } from "@grasp-os/ui/components/badge";
@@ -17,6 +17,7 @@ import {
   SidePanelHeader,
   SidePanelSection,
 } from "@grasp-os/ui/components/side-panel";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -37,6 +38,7 @@ import { NoRuns } from "./resource-runs.tsx";
 import { RunReadFailed, useRunPerson, useRunTitle } from "./run-detail.tsx";
 import { runStatusLabels, runToneOf } from "./run-status.ts";
 import { OlderRunsLink } from "./runs.tsx";
+import { useWaitingPages } from "./waiting-pages.ts";
 
 // A workflow's runs beside its canvas, in the frame's page panel
 // (frame/page-panel.tsx), as the concept has them: what waits on the
@@ -59,6 +61,8 @@ const styles = stylex.create({
   // One element round the panel's content, to find where focus goes on
   // in, laid out as the content's own.
   content: { display: "contents" },
+  // The way to more of what waits, under its cards, no wider than its words.
+  further: { display: "grid", rowGap: space["2"], justifyItems: "start" },
 });
 
 /** What a person uses in a card or a run: a link, a button, a comment's box. */
@@ -207,8 +211,8 @@ export const WorkflowRunsPanel = ({
   failure: string | undefined;
   /** Reads its runs again, and follows them anew. */
   onRetry: () => void;
-  /** The answers its runs wait for that the reader may give, as read. */
-  decisions: Loaded<readonly DecisionView[]>;
+  /** The answers its runs wait for that the reader may give, as read: the first page. */
+  decisions: Loaded<DecisionPage>;
   names: Names;
   builder: boolean;
   /** Opens every run and the draft's tests: for its builders. */
@@ -224,10 +228,8 @@ export const WorkflowRunsPanel = ({
   // The cards answered, gone at once: the outcome is said once, not read
   // again on the card while the page is read again.
   const [gone, setGone] = useState<readonly string[]>([]);
-  const waiting =
-    decisions.state === "ready"
-      ? decisions.data.filter(({ id }) => !gone.includes(id))
-      : [];
+  const { items, further } = useWaitingPages(workflow, decisions);
+  const waiting = items.filter(({ id }) => !gone.includes(id));
   // Why the page wasn't read again after an answer, for the read it left
   // standing: a read of the page since takes its place.
   const [unread, setUnread] = useState<{
@@ -288,7 +290,8 @@ export const WorkflowRunsPanel = ({
                 <NotLoadedState heading="h3" page={decisions} />
               </SidePanelSection>
             )}
-            {waiting.length > 0 ? (
+            {decisions.state === "ready" &&
+            (waiting.length > 0 || further !== null) ? (
               <SidePanelSection card={false} title={t`Waiting for you`}>
                 <div ref={cards} {...stylex.props(styles.content)}>
                   {waiting.map((decision) => (
@@ -303,6 +306,9 @@ export const WorkflowRunsPanel = ({
                     />
                   ))}
                 </div>
+                {further === null ? null : (
+                  <div {...stylex.props(styles.further)}>{further}</div>
+                )}
               </SidePanelSection>
             ) : null}
             <SidePanelSection

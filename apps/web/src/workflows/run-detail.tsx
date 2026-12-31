@@ -537,7 +537,8 @@ export const useFollowedRun = (
         if (ended(read)) {
           return { run: read, decision: null };
         }
-        const [asked] = await session.decisions.waiting(workflow, read.id);
+        const waiting = await session.decisions.waiting(workflow, read.id);
+        const [asked] = waiting.items;
         return {
           run: read,
           decision: asked ?? (await endedDecision(session, shown)),
