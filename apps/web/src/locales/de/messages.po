@@ -1777,10 +1777,6 @@ msgstr "{name} schreibt das, sobald das behoben ist."
 msgid "{name}, {when}"
 msgstr "{name}, {when}"
 
-#: src/teammates/creator.tsx
-msgid "{name}, are you ready?"
-msgstr "{name}, bereit?"
-
 #: src/apps/app-workspace.tsx
 msgid "{name}, as your team sees it"
 msgstr "{name}, wie Ihr Team es sieht"
