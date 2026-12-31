@@ -1,4 +1,4 @@
-import type { DecisionView } from "@grasp-os/shared/decisions";
+import type { DecisionPage } from "@grasp-os/shared/decisions";
 import type { DraftRead } from "@grasp-os/shared/drafts";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -304,7 +304,7 @@ interface WorkflowPageRead {
   state: Loaded<WorkflowState> | undefined;
   runs: Loaded<WorkflowResourceRun[]>;
   /** The answers its runs wait for that the reader may give. */
-  decisions: Loaded<DecisionView[]>;
+  decisions: Loaded<DecisionPage>;
   /** What starts it, where the reader manages its triggers. */
   triggers: Loaded<WorkflowTrigger[]> | undefined;
   /** What its live version asks of them. */
@@ -593,7 +593,7 @@ const BuilderViews = ({
   workflow: string;
   runs: Loaded<WorkflowResourceRun[]>;
   /** The answers its runs wait for that the reader may give. */
-  decisions: Loaded<DecisionView[]>;
+  decisions: Loaded<DecisionPage>;
   activity: Loaded<WorkflowActivity[]>;
   names: Names;
   /** The catalog, for the app each step acts in. */
@@ -934,7 +934,7 @@ const WorkflowResourceView = ({
           onShared={rereadShared}
           resource={resource}
           waiting={
-            going.decisions.state === "ready" ? going.decisions.data.length : 0
+            going.decisions.state === "ready" ? going.decisions.data.total : 0
           }
           latest={latest}
           worked={worked}
