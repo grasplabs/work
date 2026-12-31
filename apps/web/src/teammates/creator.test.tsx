@@ -10,7 +10,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
@@ -23,7 +23,11 @@ import {
 } from "vite-plus/test";
 
 import { typeInPrompt } from "../chat/test-typing.ts";
+import { tabOn } from "../testing/test-core.ts";
 import { Creator } from "./creator.tsx";
+import { readyPlace } from "./ready.ts";
+import type { Told } from "./told.ts";
+import { keep } from "./unsent-drafts.ts";
 
 // The talk in which a Soul is made, on a graphics card that takes everything
 // and draws nothing.
@@ -106,6 +110,72 @@ const saysAll = async () => {
   await says("About money");
 };
 
+interface MadeSoul {
+  teammateId: string;
+  name: string;
+  rights: readonly string[];
+}
+
+/** New Soul mounted in Strict Mode with `told` already kept under `place`. */
+const opensStrict = async (place: string, told: Told, safe = false) => {
+  const first = Promise.withResolvers<MadeSoul>();
+  const second = Promise.withResolvers<MadeSoul>();
+  const pending = [first, second];
+  const keys: string[] = [];
+  const get = vi.fn<
+    () => Promise<{
+      generation: number;
+      rights: readonly string[];
+      role: string;
+    }>
+  >(
+    async () =>
+      await Promise.resolve({
+        generation: 1,
+        rights: [],
+        role: "Answer my mail",
+      })
+  );
+  const core = tabOn({
+    teammates: {
+      create: async ({ key }: { key: string }) => {
+        keys.push(key);
+        const next = pending.shift();
+        if (next === undefined) {
+          throw new Error("unexpected create");
+        }
+        return await next.promise;
+      },
+      get,
+      suggest,
+    },
+  });
+  keep(core, place, told, safe);
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => <Creator owner={undefined} you="user_1" />,
+    }),
+    history: createMemoryHistory(),
+    context: { core },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <StrictMode>
+        <I18nProvider i18n={i18n}>
+          <SidebarProvider>
+            <RouterProvider router={router} />
+          </SidebarProvider>
+        </I18nProvider>
+      </StrictMode>
+    );
+    await router.load();
+  });
+  return { first, second, keys, get };
+};
+
 describe("making a Soul", () => {
   beforeEach(() => {
     openPage();
@@ -185,5 +255,69 @@ describe("making a Soul", () => {
     // The connection was checked for as long as core had something to answer.
     expect(keepAlive).toHaveBeenCalledOnce();
     expect(letsGo).toHaveBeenCalledOnce();
+  });
+
+  it("reads how a ready-made Soul starts and greets once when the page mounts twice", async () => {
+    const { first, second, keys, get } = await opensStrict(
+      readyPlace("user_1"),
+      {
+        answers: ["Mila", "Answer my mail", "Short and warm", "About money"],
+        ready: { role: "Customer questions", starter: "answers" },
+        key: "ready-key",
+      },
+      true
+    );
+
+    const soul: MadeSoul = { teammateId: "tm_1", name: "Mila", rights: [] };
+    first.resolve(soul);
+    await goes(90);
+    const afterFirst = {
+      reads: get.mock.calls.length,
+      waiting: page().includes(
+        "I’m reading up on your company first. One moment."
+      ),
+      greeted: page().includes("Hi, I’m Mila."),
+    };
+
+    second.resolve(soul);
+    await goes(10);
+
+    expect(keys).toStrictEqual(["ready-key", "ready-key"]);
+    expect(afterFirst).toStrictEqual({
+      reads: 0,
+      waiting: true,
+      greeted: false,
+    });
+    expect(get).toHaveBeenCalledOnce();
+    expect(page()).toContain("Hi, I’m Mila. What I do: Answer my mail.");
+  });
+
+  it("keeps a resumed Soul's hello when an earlier mount's answer comes in late", async () => {
+    const { first, second, keys, get } = await opensStrict("new user_1", {
+      answers: ["Mila", "Answer my mail", "Short and warm", "About money"],
+      key: "resumed-key",
+    });
+
+    const soul: MadeSoul = { teammateId: "tm_1", name: "Mila", rights: [] };
+    second.resolve(soul);
+    await goes(10);
+    const early = {
+      writing: page().includes(
+        "I’m writing down how Mila will work. One moment."
+      ),
+      greeted: page().includes("Hi, I’m Mila."),
+    };
+
+    await goes(90);
+    const greeted = page();
+
+    first.resolve(soul);
+    await goes(5);
+
+    expect(keys).toStrictEqual(["resumed-key", "resumed-key"]);
+    expect(early).toStrictEqual({ writing: true, greeted: false });
+    expect(greeted).toContain("Hi, I’m Mila. What I do: Answer my mail.");
+    expect(get).toHaveBeenCalledOnce();
+    expect(page()).toContain("Hi, I’m Mila. What I do: Answer my mail.");
   });
 });
