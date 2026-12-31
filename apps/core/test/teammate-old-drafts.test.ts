@@ -178,4 +178,43 @@ describe("the drafts of a teammate past their year", () => {
     await expect(clearOldDrafts(env, later())).resolves.toBe(0);
     await expect(listed()).resolves.toStrictEqual([]);
   });
+
+  it("keeps a reopened draft in the lists when its projection lags, and keeps human replies separate from workflow drafts", async () => {
+    const { soul, finished, held, listed } = await soulAtWork();
+    const reopened = await finished("reopen@example.com");
+    const human = await finished("anna@example.com");
+    const wf = [
+      await finished("anna@example.com"),
+      await finished("anna@example.com"),
+      await finished("anna@example.com"),
+    ];
+    await held();
+    // Simulate a reopened draft whose D1 projection hasn't synced yet, and three workflow drafts.
+    await runInDurableObject(soul, (_soul, { storage }) => {
+      storage.sql.exec(
+        "update drafts set state='review',settled_at=null,updated_at=?,sync_due=? where id=?",
+        Date.now() + keptMs,
+        Date.now() + keptMs,
+        reopened
+      );
+      for (const id of wf) {
+        storage.sql.exec(
+          "update messages set workflow='wf-1' where id=(select message_id from drafts where id=?)",
+          id
+        );
+      }
+    });
+
+    await expect(clearOldDrafts(env, later())).resolves.toBe(0);
+    const keep = [reopened, human, ...wf].toSorted();
+    await expect(listed()).resolves.toStrictEqual(keep);
+  });
+
+  it("does nothing when the clock is not past the retention window", async () => {
+    const { dismissed, held } = await soulAtWork();
+    const draftId = await dismissed("anna@example.com");
+    await expect(clearOldDrafts(env, new Date(0))).resolves.toBe(0);
+    await expect(clearOldDrafts(env, new Date(Number.NaN))).resolves.toBe(0);
+    await expect(held()).resolves.toStrictEqual([draftId]);
+  });
 });

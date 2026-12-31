@@ -22,29 +22,45 @@ export const keptMs = 365 * 86_400_000;
 export const keptEach = 3;
 /** How many are deleted in one transaction. */
 const batch = 50;
+/** How many rows are checked per page when unlisting from D1. */
+const unlistPage = 100;
 /** How many teammates delete at once. */
 const clearedAtOnce = 8;
 
 /** The settled drafts of `sql` whose time is up at `now`, a batch at a time. */
-export const oldDrafts = (sql: SqlStorage, now: number): string[] =>
-  sql
+export const oldDrafts = (
+  sql: SqlStorage,
+  now: number,
+  busy: readonly string[] = []
+): string[] => {
+  if (!Number.isFinite(now) || now <= keptMs) {
+    return [];
+  }
+  return sql
     .exec<{ id: string }>(
       // One counts as later only where both its request and its last change
-      // are, so that the latest stay by either order.
-      `select d.id from drafts d join threads t on t.id=d.thread_id
-      where (d.settled_at is not null)=1 and d.updated_at<=?1 and d.settled_at<=?1
+      // are, within the same contact, person, workflow and try/real bucket,
+      // so workflow drafts or self-tries never evict real replies.
+      `select d.id from drafts d join threads t on t.id=d.thread_id join messages m on m.id=d.message_id
+      where d.state in ('done','dismissed') and (d.settled_at is not null)=1 and d.updated_at<=?1 and d.settled_at<=?1
       and d.sync_due is null and d.mail_due is null and d.lesson is null
+      and d.id not in (select value from json_each(?2))
       and coalesce(json_extract(d.mail,'$.state'),'draft') in ('draft','refused','sent')
       and not exists(select 1 from drafts l,json_each(l.lesson,'$.from') f where l.lesson is not null and f.value=d.id)
       and (d.state='dismissed' or t.contact_hash is null or (
-        select count(*) from threads o join drafts n on n.thread_id=o.id
-        where o.contact_hash=t.contact_hash and n.state='done' and n.created_at>=d.created_at and (n.updated_at,n.id)>(d.updated_at,d.id)
+        select count(*) from threads o join drafts n on n.thread_id=o.id join messages nm on nm.id=n.message_id
+        where o.contact_hash=t.contact_hash and o.person_id is t.person_id and nm.workflow is m.workflow
+        and (nm.workflow is null and o.person_id is not null and o.person_id=nm.person_id)
+          =(m.workflow is null and t.person_id is not null and t.person_id=m.person_id)
+        and n.state='done' and n.created_at>=d.created_at and (n.updated_at,n.id)>(d.updated_at,d.id)
       )>=${keptEach})
       limit ${batch}`,
-      now - keptMs
+      now - keptMs,
+      JSON.stringify(busy)
     )
     .toArray()
     .map(({ id }) => id);
+};
 
 /** Deletes `ids`, each with the request it answers and its thread, once nothing else is in that. */
 export const deleteDrafts = (sql: SqlStorage, ids: string[]) => {
@@ -66,7 +82,8 @@ export const deleteDrafts = (sql: SqlStorage, ids: string[]) => {
 /**
  * Takes what `teammateId`'s object no longer has out of the lists of drafts
  * (`teammate_drafts`), of all past its time at `now`: also what a run before
- * this one deleted and then failed to take out.
+ * this one deleted and then failed to take out, without removing any draft
+ * still present in the object (such as one reopened before projection synced).
  */
 export const unlistOldDrafts = async (
   db: D1Database,
@@ -74,18 +91,47 @@ export const unlistOldDrafts = async (
   teammateId: string,
   now: number
 ) => {
-  const kept = sql
-    .exec<{ id: string }>(
-      "select id from drafts where (settled_at is not null)=1 and updated_at<=?",
-      now - keptMs
-    )
-    .toArray();
-  await db
-    .prepare(
-      "delete from teammate_drafts where teammate_id=? and state in ('dismissed','done') and updated_at<=? and draft_id not in (select value from json_each(?))"
-    )
-    .bind(teammateId, now - keptMs, JSON.stringify(kept.map(({ id }) => id)))
-    .run();
+  if (!Number.isFinite(now) || now <= keptMs) {
+    return;
+  }
+  const cutoff = now - keptMs;
+  let after = "";
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- paged cursor walk over D1
+    const { results } = await db
+      .prepare(
+        "select draft_id id from teammate_drafts where teammate_id=? and state in ('dismissed','done') and updated_at<=? and draft_id>? order by draft_id limit ?"
+      )
+      .bind(teammateId, cutoff, after, unlistPage)
+      .all<{ id: string }>();
+    if (results.length === 0) {
+      break;
+    }
+    const ids = results.map(({ id }) => id);
+    after = ids.at(-1) ?? after;
+    const present = new Set(
+      sql
+        .exec<{ id: string }>(
+          "select id from drafts where id in (select value from json_each(?))",
+          JSON.stringify(ids)
+        )
+        .toArray()
+        .map(({ id }) => id)
+    );
+    const gone = ids.filter((id) => !present.has(id));
+    if (gone.length > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- bounded delete per page
+      await db
+        .prepare(
+          "delete from teammate_drafts where teammate_id=? and state in ('dismissed','done') and updated_at<=? and draft_id in (select value from json_each(?))"
+        )
+        .bind(teammateId, cutoff, JSON.stringify(gone))
+        .run();
+    }
+    if (results.length < unlistPage) {
+      break;
+    }
+  }
 };
 
 /**
@@ -94,6 +140,9 @@ export const unlistOldDrafts = async (
  */
 export const clearOldDrafts = async (env: Env, at: Date): Promise<number> => {
   const now = at.getTime();
+  if (!Number.isFinite(now) || now <= keptMs) {
+    return 0;
+  }
   const { results } = await env.DB.prepare(
     "select id from teammates where state!='erased' and exists(select 1 from teammate_drafts d where d.teammate_id=teammates.id and d.state in ('dismissed','done') and d.updated_at<=?)"
   )

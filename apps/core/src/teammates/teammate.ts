@@ -4013,11 +4013,18 @@ export class Teammate extends CoreObject {
   /** Deletes what is past its time at `now` (`oldDrafts`), here and then in the lists. */
   async clearOld(now: number): Promise<void> {
     await this.#serial(async () => {
+      const [meta] = this.#sql
+        .exec<{ terminal: number }>("select terminal from meta")
+        .toArray();
+      if (!meta || meta.terminal) {
+        return;
+      }
+      const busy = [...this.#looks].map(({ draftId }) => draftId);
       let count = 0;
       for (
-        let ids = oldDrafts(this.#sql, now);
+        let ids = oldDrafts(this.#sql, now, busy);
         ids.length > 0;
-        ids = oldDrafts(this.#sql, now)
+        ids = oldDrafts(this.#sql, now, busy)
       ) {
         const batch = ids;
         this.ctx.storage.transactionSync(() => {
