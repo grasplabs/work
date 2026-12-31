@@ -138,6 +138,10 @@ const openers = () => [
   ),
 ];
 
+/** What the card says that `opener` opens. */
+const saidOn = (opener: HTMLElement | undefined) =>
+  opener?.closest("section")?.textContent ?? "";
+
 describe("work that takes a while, in its chat", () => {
   afterEach(() => {
     act(() => {
@@ -180,7 +184,7 @@ describe("work that takes a while, in its chat", () => {
       result(5, "call-2"),
       replies(6, "Take C."),
     ]);
-    const cards = openers().map((each) => each.textContent);
+    const cards = openers().map(saidOn);
     const saved: { name: string; text: Promise<string> }[] = [];
     let file: Blob | undefined;
     vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
@@ -216,7 +220,7 @@ describe("work that takes a while, in its chat", () => {
       cards: cards.length,
       starts: cards[0]?.includes("C is the cheapest."),
       whole: dialog?.textContent.includes("The end."),
-      // Its title heads it, and isn't said again under it.
+      // Its title names it and heads its page, and isn't said again under that.
       titles: dialog?.textContent.split("Suppliers compared").length,
       saved: await Promise.all(
         saved.map(async ({ name, text }) => [name, await text])
@@ -225,7 +229,7 @@ describe("work that takes a while, in its chat", () => {
       cards: 1,
       starts: true,
       whole: true,
-      titles: 2,
+      titles: 3,
       // A picture is a link there too: the file loads nothing by itself.
       saved: [["Suppliers-compared.md", `${latest}\n\n${picture}`]],
     });
@@ -252,7 +256,7 @@ describe("work that takes a while, in its chat", () => {
       replies(7, "Done."),
     ]);
     const [first, second] = openers();
-    expect(second?.textContent).toContain("The price of C");
+    expect(saidOn(second)).toContain("The price of C");
     await press(second);
     expect(reading()).toContain("It costs 12.");
     await press(
@@ -294,8 +298,8 @@ describe("work that takes a while, in its chat", () => {
         { callId: "1", title: "Cut off report", markdown: "Half of" },
       ]),
     ]);
-    expect(openers().map((each) => each.textContent)).toHaveLength(1);
-    expect(openers()[0]?.textContent).toContain("Suppliers compared");
+    expect(openers()).toHaveLength(1);
+    expect(saidOn(openers()[0])).toContain("Suppliers compared");
   });
 
   it("keeps showing a live working line after an answer is sent back", async () => {
@@ -336,8 +340,8 @@ describe("work that takes a while, in its chat", () => {
       ],
       true
     );
-    expect(openers().map((each) => each.textContent)).toHaveLength(1);
-    expect(openers()[0]?.textContent).toContain("Suppliers compared");
+    expect(openers()).toHaveLength(1);
+    expect(saidOn(openers()[0])).toContain("Suppliers compared");
 
     await thread([
       asked,

@@ -74,3 +74,16 @@ export const slidesOf = (markdown: string): Slide[] => {
     }))
     .filter(({ title, body, notes }) => title + body + notes !== "");
 };
+
+/**
+ * A slide that says a title and at most a line or two: the `at`th of all,
+ * where the first may say them as a list too.
+ */
+export const isTitleSlide = (
+  { title, body }: Pick<Slide, "title" | "body">,
+  at: number
+): boolean =>
+  title !== "" &&
+  body.length <= 160 &&
+  !/^\s*\|/mu.test(body) &&
+  (at === 0 || !/^\s*(?:[-*+]|\d+[.)])/mu.test(body));

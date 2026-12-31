@@ -50,7 +50,7 @@ import {
 import { jsonSchemaOf, taken } from "./task.ts";
 
 // What the agent writes for its person to keep or pass on: a document,
-// slides or a spreadsheet, shown as a card they open beside the chat and
+// slides or a spreadsheet, shown as a card they open in full and
 // save as a file (Word, PDF, PowerPoint, Excel). The call itself is the
 // document, and a change's result is what it left: neither is kept anywhere
 // but in the chat, so what erases the chat takes them with it, and the file
@@ -330,7 +330,7 @@ const wrote = (
       {
         type: "text" as const,
         text: [
-          `Written: version ${version}. The person sees it as a card, opens it beside the chat and saves it as a file.`,
+          `Written: version ${version}. The person sees it as a card, opens it in full and saves it as a file.`,
           ...holds,
         ].join("\n"),
       },

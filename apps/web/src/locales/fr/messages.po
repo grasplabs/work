@@ -1132,10 +1132,6 @@ msgstr "{label}, sur le site d’assistance de Grasp, dans un nouvel onglet"
 msgid "{label}, read-only"
 msgstr "{label}, en lecture seule"
 
-#: src/chat/cards/document-card.tsx
-msgid "{label}, version {number}"
-msgstr "{label}, version {number}"
-
 #. A label before its value, as in "Owner: Finance". Keep the colon where your language puts it.
 #: src/brain/brain-markdown.ts
 msgid "{label}:"
@@ -2188,6 +2184,10 @@ msgstr "{skipped} ignorés"
 #: src/frame/ui-words.tsx
 msgid "{slide} of {count}"
 msgstr "{slide} sur {count}"
+
+#: src/chat/cards/document-card.tsx
+msgid "{slides, plural, one {# slide} other {# slides}}"
+msgstr "{slides, plural, one {# diapositive} other {# diapositives}}"
 
 #: src/frame/ui-words.tsx
 msgid "{source} → {target}"
@@ -7478,6 +7478,7 @@ msgstr "Pointer, demander des congés et trouver des collègues"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/composer/mention-panel.tsx
+#: src/chat/documents/reader.tsx
 #: src/chat/picture-view.tsx
 #: src/connections/connection-list.tsx
 #: src/connections/connector-page/skills.tsx
@@ -9828,11 +9829,6 @@ msgstr "Ancrer à côté de la page"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
-msgid "Document"
-msgstr "Document"
-
-#: src/chat/cards/document-card.tsx
-msgctxt "what Grasp wrote for the person to keep"
 msgid "Document"
 msgstr "Document"
 
@@ -25399,10 +25395,6 @@ msgctxt "what a carousel's slide is"
 msgid "slide"
 msgstr "diapositive"
 
-#: src/chat/cards/document-card.tsx
-msgid "Slides"
-msgstr "Diapositives"
-
 #: src/settings/ai-providers.tsx
 msgid "Small-task model"
 msgstr "Modèle pour les petites tâches"
@@ -25873,10 +25865,6 @@ msgstr "Uniquement à l’oral, et enregistré : participer signifie que Grasp e
 #: src/connections/descriptions.ts
 msgid "Spot buying signals across your accounts"
 msgstr "Repérer les signaux d'achat de vos comptes"
-
-#: src/chat/cards/document-card.tsx
-msgid "Spreadsheet"
-msgstr "Feuille de calcul"
 
 #: src/teammates/look-picker.tsx
 msgctxt "a teammate's shape"
@@ -31745,6 +31733,7 @@ msgstr "Version"
 msgid "Version {later} is published. Track it to count its runs apart from version {linked}. You can do this once, and the figures so far stay as they are."
 msgstr "La version {later} est publiée. Suivez-la pour compter ses exécutions séparément de la version {linked}. Vous ne pouvez le faire qu’une fois, et les chiffres obtenus jusqu’ici restent tels quels."
 
+#: src/chat/cards/document-card.tsx
 #: src/chat/documents/reader.tsx
 msgid "Version {number}"
 msgstr "Version {number}"

@@ -1132,10 +1132,6 @@ msgstr "{label}, auf der Support-Seite von Grasp, in einem neuen Tab"
 msgid "{label}, read-only"
 msgstr "{label}, nur lesen"
 
-#: src/chat/cards/document-card.tsx
-msgid "{label}, version {number}"
-msgstr "{label}, Version {number}"
-
 #. A label before its value, as in "Owner: Finance". Keep the colon where your language puts it.
 #: src/brain/brain-markdown.ts
 msgid "{label}:"
@@ -2188,6 +2184,10 @@ msgstr "{skipped} übersprungen"
 #: src/frame/ui-words.tsx
 msgid "{slide} of {count}"
 msgstr "{slide} von {count}"
+
+#: src/chat/cards/document-card.tsx
+msgid "{slides, plural, one {# slide} other {# slides}}"
+msgstr "{slides, plural, one {# Folie} other {# Folien}}"
 
 #: src/frame/ui-words.tsx
 msgid "{source} → {target}"
@@ -7478,6 +7478,7 @@ msgstr "Einstempeln, Urlaub beantragen und Kollegen nachschlagen"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/composer/mention-panel.tsx
+#: src/chat/documents/reader.tsx
 #: src/chat/picture-view.tsx
 #: src/connections/connection-list.tsx
 #: src/connections/connector-page/skills.tsx
@@ -9828,11 +9829,6 @@ msgstr "Neben der Seite andocken"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
-msgid "Document"
-msgstr "Dokument"
-
-#: src/chat/cards/document-card.tsx
-msgctxt "what Grasp wrote for the person to keep"
 msgid "Document"
 msgstr "Dokument"
 
@@ -25399,10 +25395,6 @@ msgctxt "what a carousel's slide is"
 msgid "slide"
 msgstr "Folie"
 
-#: src/chat/cards/document-card.tsx
-msgid "Slides"
-msgstr "Folien"
-
 #: src/settings/ai-providers.tsx
 msgid "Small-task model"
 msgstr "Modell für kleine Aufgaben"
@@ -25873,10 +25865,6 @@ msgstr "Nur mündlich, und mit Aufnahme: Wenn du teilnimmst, nimmt Grasp das Ges
 #: src/connections/descriptions.ts
 msgid "Spot buying signals across your accounts"
 msgstr "Kaufsignale bei Ihren Accounts erkennen"
-
-#: src/chat/cards/document-card.tsx
-msgid "Spreadsheet"
-msgstr "Tabelle"
 
 #: src/teammates/look-picker.tsx
 msgctxt "a teammate's shape"
@@ -31745,6 +31733,7 @@ msgstr "Version"
 msgid "Version {later} is published. Track it to count its runs apart from version {linked}. You can do this once, and the figures so far stay as they are."
 msgstr "Version {later} ist veröffentlicht. Verfolgen Sie sie, um ihre Ausführungen getrennt von Version {linked} zu zählen. Das geht einmal, und die bisherigen Zahlen bleiben, wie sie sind."
 
+#: src/chat/cards/document-card.tsx
 #: src/chat/documents/reader.tsx
 msgid "Version {number}"
 msgstr "Version {number}"

@@ -17,7 +17,7 @@ import {
   TableIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -31,6 +31,8 @@ import type { Version } from "./written.ts";
 
 const styles = stylex.create({
   both: { display: "flex", alignItems: "center", gap: space["1"] },
+  // On a phone the mark says it alone, beside a title.
+  words: { display: { default: "inline", [media.maxSm]: "none" } },
 });
 
 const icons: Readonly<Record<WorkFormat, IconData>> = {
@@ -42,14 +44,8 @@ const icons: Readonly<Record<WorkFormat, IconData>> = {
   csv: TableIcon,
 };
 
-/** `tab` is the tab of a spreadsheet that shows, which a CSV file is of. */
-export const SaveButtons = ({
-  version,
-  tab = 0,
-}: {
-  version: Version;
-  tab?: number;
-}) => {
+/** What each file is saved by, and the saving of `version` as one; `tab` is the one of a spreadsheet that shows, which a CSV file is of. */
+const useSave = (version: Version, tab: number) => {
   const { t, i18n } = useLingui();
   const [saving, setSaving] = useState(false);
   const words: Readonly<Record<WorkFormat, string>> = {
@@ -69,10 +65,44 @@ export const SaveButtons = ({
     }
     setSaving(false);
   };
+  return { words, saving, save };
+};
+
+/** Saves the file that was asked for, by its mark alone: a card's. */
+export const SaveButton = ({ version }: { version: Version }) => {
+  const { words, saving, save } = useSave(version, 0);
+  const [first] = formatsOf(version.document);
+  return (
+    <Button
+      aria-label={words[first]}
+      disabled={saving}
+      onClick={() => {
+        void save(first);
+      }}
+      size="icon"
+      title={words[first]}
+      variant="ghost"
+    >
+      <Icon icon={DownloadIcon} />
+    </Button>
+  );
+};
+
+export const SaveButtons = ({
+  version,
+  tab = 0,
+}: {
+  version: Version;
+  /** The tab of a spreadsheet that shows. */
+  tab?: number;
+}) => {
+  const { t } = useLingui();
+  const { words, saving, save } = useSave(version, tab);
   const [first, ...others] = formatsOf(version.document);
   return (
     <div {...stylex.props(styles.both)}>
       <Button
+        aria-label={words[first]}
         disabled={saving}
         onClick={() => {
           void save(first);
@@ -81,7 +111,7 @@ export const SaveButtons = ({
         variant="outline"
       >
         <Icon icon={DownloadIcon} />
-        {words[first]}
+        <span {...stylex.props(styles.words)}>{words[first]}</span>
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

@@ -32,7 +32,7 @@ export const HomeAnswer = ({
   const found = webPagesOf(replies, results);
   const { text, citations } = citedAnswer(body, found, false);
   return (
-    <ChatDocuments messages={messages} over>
+    <ChatDocuments messages={messages}>
       <Citations value={citations}>
         <AnswerLinks>
           <Markdown headingLevel={3} live="off" size="sm">

@@ -271,6 +271,10 @@ Notes: Say <why>.
         .text("ppt/notesSlides/notesSlide2.xml")
         .includes("Say &lt;why&gt;."),
       script: file.names.some((name) => file.text(name).includes("javascript")),
+      // Only the slide that opens it stands on its own dark ground.
+      openings: [file.text("ppt/slides/slide1.xml"), second].map((slide) =>
+        slide.includes("0B5E4E")
+      ),
     }).toStrictEqual({
       broken: [],
       slides: 2,
@@ -278,6 +282,7 @@ Notes: Say <why>.
       settings: false,
       notes: true,
       script: false,
+      openings: [true, false],
     });
   });
 });

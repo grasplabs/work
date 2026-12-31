@@ -1,7 +1,8 @@
 import type { ChatSheet } from "@grasp-os/shared/chat-task";
 import { isChatSheet } from "@grasp-os/shared/chat-task";
 import { calculateSheet } from "@grasp-os/shared/sheets";
-import { slidesOf } from "@grasp-os/shared/slides";
+import { isTitleSlide, slidesOf } from "@grasp-os/shared/slides";
+import type { Slide } from "@grasp-os/shared/slides";
 import { Markdown } from "@grasp-os/ui/components/markdown";
 import {
   Table,
@@ -21,6 +22,7 @@ import { Text } from "@grasp-os/ui/components/text";
 import {
   colors,
   font,
+  media,
   radius,
   size,
   space,
@@ -48,14 +50,14 @@ const styles = stylex.create({
     padding: 0,
     listStyleType: "none",
   },
-  // As a slide stands, and taller where it holds more than fits so.
+  // As a slide stands, and taller where it holds more than fits so. Its
+  // words stand as large on it as they do shown.
   slide: {
     boxSizing: "border-box",
     display: "flex",
     flexDirection: "column",
     gap: space["2"],
     aspectRatio: "16 / 9",
-    minHeight: "fit-content",
     padding: space["6"],
     borderWidth: size.hairline,
     borderStyle: "solid",
@@ -65,7 +67,31 @@ const styles = stylex.create({
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
   },
-  opening: { justifyContent: "center" },
+  large: { zoom: { default: 1.5, [media.maxSm]: 1 } },
+  // On its own dark ground, whatever the page's.
+  opening: {
+    justifyContent: "center",
+    borderColor: "transparent",
+    backgroundColor: colors.brandPine,
+    colorScheme: "dark",
+  },
+  openingTitle: {
+    fontFamily: font.serif,
+    fontSize: font.headingMd,
+    lineHeight: font.headingMdLine,
+    fontWeight: font.weightNormal,
+    letterSpacing: font.trackingTitle,
+  },
+  document: { display: "grid", gap: space["5"], minWidth: 0 },
+  documentTitle: {
+    margin: 0,
+    fontFamily: font.serif,
+    fontSize: font.headingMd,
+    lineHeight: font.headingMdLine,
+    fontWeight: font.weightNormal,
+    letterSpacing: font.trackingTitle,
+    overflowWrap: "anywhere",
+  },
   title: {
     margin: 0,
     fontFamily: font.sans,
@@ -79,6 +105,7 @@ const styles = stylex.create({
   sheet: { display: "grid", gap: space["3"], minWidth: 0 },
 });
 
+/** The words of `children`, with the pages they cite. */
 const Words = ({
   children,
   found,
@@ -98,6 +125,60 @@ const Words = ({
   );
 };
 
+/** One slide, the `at`th of all, as it is shown. */
+export const SlideView = ({
+  slide,
+  at,
+  found,
+  large = false,
+}: {
+  slide: Omit<Slide, "notes">;
+  at: number;
+  found: FoundPages;
+  /** To be read from across the window. */
+  large?: boolean;
+}) => {
+  const { title, body } = slide;
+  const opening = isTitleSlide(slide, at);
+  return (
+    <div
+      {...stylex.props(
+        styles.slide,
+        opening && styles.opening,
+        large && styles.large
+      )}
+    >
+      {title === "" ? null : (
+        <h3 {...stylex.props(styles.title, opening && styles.openingTitle)}>
+          {title}
+        </h3>
+      )}
+      {body === "" ? null : <Words found={found}>{body}</Words>}
+    </div>
+  );
+};
+
+/** A document as its first page has it: its title over its words, where the file puts it there. */
+export const PageView = ({
+  title,
+  markdown,
+  found,
+}: {
+  title: string;
+  markdown: string;
+  found: FoundPages;
+}) => {
+  const { body, heading } = openingOf(title, markdown);
+  return (
+    <div {...stylex.props(styles.document)}>
+      {heading ? (
+        <h2 {...stylex.props(styles.documentTitle)}>{title}</h2>
+      ) : null}
+      <Words found={found}>{body}</Words>
+    </div>
+  );
+};
+
 const Slides = ({
   markdown,
   found,
@@ -110,14 +191,9 @@ const Slides = ({
     role="list"
     {...stylex.props(styles.slides)}
   >
-    {slidesOf(markdown).map(({ title, body, notes }, at) => (
+    {slidesOf(markdown).map(({ notes, ...slide }, at) => (
       <li key={at}>
-        <div {...stylex.props(styles.slide, body === "" && styles.opening)}>
-          {title === "" ? null : (
-            <h3 {...stylex.props(styles.title)}>{title}</h3>
-          )}
-          {body === "" ? null : <Words found={found}>{body}</Words>}
-        </div>
+        <SlideView at={at} found={found} large slide={slide} />
         {notes === "" ? null : (
           <div {...stylex.props(styles.notes)}>
             <Text as="p" color="muted" size="sm">
@@ -235,7 +311,7 @@ export const WorkView = ({
       {isSlides(document) ? (
         <Slides found={found} markdown={markdown} />
       ) : (
-        <Words found={found}>{openingOf(title, markdown).body}</Words>
+        <PageView found={found} markdown={markdown} title={title} />
       )}
     </div>
   );

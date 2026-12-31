@@ -1,5 +1,4 @@
-import { slidesOf } from "@grasp-os/shared/slides";
-import type { Slide } from "@grasp-os/shared/slides";
+import { isTitleSlide, slidesOf } from "@grasp-os/shared/slides";
 import { parseMarkdown } from "@grasp-os/ui/components/markdown";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import Presentation from "pptxgenjs";
@@ -22,6 +21,10 @@ const ink = "1A1A1A";
 const muted = "767672";
 const line = "C9C9C5";
 const ground = "F4F4F2";
+/** The ground of a title slide, as the page draws it (work-view.tsx), and the inks on it. */
+const pine = "0B5E4E";
+const white = "FFFFFF";
+const pale = "CFE3DD";
 const font = "Calibri";
 const mono = "Consolas";
 
@@ -365,10 +368,6 @@ const addParts = (
   }
 };
 
-/** A slide that says a title and at most a line or two: the first one, or one between two parts. */
-const isTitleSlide = ({ title, body }: Slide): boolean =>
-  title !== "" && body.length <= 160 && !/^\s*(?:[-*+|]|\d+[.)])/mu.test(body);
-
 /** A paragraph's own settings, where they stand after its first words. */
 const settingsLater = /(?<=<\/a:r>)<a:pPr[^>]*(?:\/>|>.*?<\/a:pPr>)/gsu;
 
@@ -408,7 +407,7 @@ export const pptxOf = async ({
   file.author = "";
   file.company = "";
   file.theme = { headFontFace: font, bodyFontFace: font };
-  for (const each of slidesOf(markdown)) {
+  for (const [at, each] of slidesOf(markdown).entries()) {
     const page = file.addSlide();
     const parts = partsOf(each.body);
     const words = {
@@ -421,9 +420,11 @@ export const pptxOf = async ({
     };
     // A title may hold emphasis, which PowerPoint gives no mark.
     const said = plainWordsOf(parseMarkdown(clean(each.title)));
-    if (isTitleSlide(each)) {
+    if (isTitleSlide(each, at)) {
+      page.background = { color: pine };
       page.addText(said, {
         ...words,
+        color: white,
         y: 2.1,
         h: 1.9,
         fontSize: said.length > 60 ? 36 : 44,
@@ -434,7 +435,7 @@ export const pptxOf = async ({
         parts.flatMap((part) =>
           part.kind === "lines" ? paragraphsOf(part.lines, 20) : []
         ),
-        { ...words, y: 4.2, h: 1.6, fontSize: 20, color: muted, valign: "top" }
+        { ...words, y: 4.2, h: 1.6, fontSize: 20, color: pale, valign: "top" }
       );
     } else {
       if (said !== "") {

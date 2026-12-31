@@ -31,7 +31,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
+import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import { usePageAway } from "./header-presence.tsx";
@@ -73,53 +73,8 @@ interface Claim {
   finalFocus: () => HTMLElement | null | undefined;
   /** The least the page's own column needs beside the panel, in pixels. */
   pageMinWidth: number;
-  /** How wide it would like to stand beside the page, in pixels: as wide as the page's column allows. */
-  wanted: number;
   change: (open: boolean) => void;
 }
-
-/**
- * What the page claims: usually one panel. Where two parts of it each have
- * one (who a chat is with, a document written in it), one is drawn, the one
- * opened last.
- */
-interface Claims {
-  all: readonly Claim[];
-  /** The page part that opened its panel last. */
-  latest?: string;
-}
-
-const isOpen = ({ open }: Claim): boolean => open !== false;
-
-/** `claims` with what `page` claims now, in its own place among them; without it where it gives it back. */
-const withClaim = (
-  { all, latest }: Claims,
-  page: string,
-  claim?: Claim
-): Claims => {
-  const before = all.find((each) => each.page === page);
-  if (claim === undefined) {
-    const left = all.filter((each) => each !== before);
-    return { all: left, ...(latest === undefined ? {} : { latest }) };
-  }
-  const opens = isOpen(claim) && (before === undefined || !isOpen(before));
-  const last = opens ? page : latest;
-  return {
-    all:
-      before === undefined
-        ? [...all, claim]
-        : all.map((each) => (each === before ? claim : each)),
-    ...(last === undefined ? {} : { latest: last }),
-  };
-};
-
-/** The claim that is drawn: the one opened last, and, once it is closed, on until another opens. */
-const drawnOf = ({ all, latest }: Claims): Claim | undefined => {
-  const last = all.find(({ page }) => page === latest);
-  return last !== undefined && isOpen(last)
-    ? last
-    : (all.find(isOpen) ?? last ?? all[0]);
-};
 
 /** The frame's seat: where the panel is drawn, how it stands there, and how a page claims it. */
 interface Seat {
@@ -129,9 +84,7 @@ interface Seat {
   shown: boolean;
   /** Shows or hides it, as the person asked: in the card or the sheet where the card is narrow. */
   show: (shown: boolean) => void;
-  claim: Dispatch<SetStateAction<Claims>>;
-  /** Whose claim is drawn. */
-  page: string | undefined;
+  claim: (claim?: Claim) => void;
   /** Whether the frame's chat button lies over the panel's top end: beside the page, while it is drawn. */
   underChatButton: boolean;
 }
@@ -192,10 +145,6 @@ const useWidth = (element: RefObject<HTMLElement | null>): Widths => {
 /** Whether the panel stands elsewhere than beside the page: beside it, on a card of `width`, the page would have less than `pageMinWidth`. */
 const isNarrow = (width: number, pageMinWidth: number): boolean =>
   width - PANEL_FIRST < pageMinWidth;
-
-/** How wide a panel stands beside the page: as it asked, as far as the page's column keeps its least. */
-const besideWidth = (card: number, { wanted, pageMinWidth }: Claim): number =>
-  Math.max(PANEL_FIRST, Math.min(wanted, card - pageMinWidth));
 
 /** What the frame last saw of the page's claim, to tell when it is asked open where the card is narrow. */
 interface Seen {
@@ -329,12 +278,13 @@ const styles = stylex.create({
     transitionDuration: { default: duration.open, [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.easeDrawer,
   },
-  placeOpen: (width: number) => ({ width: `${width}px` }),
+  placeOpen: { width: `${PANEL_FIRST}px` },
   // In the page's card, at its end, flush with its end and foot: a hairline
   // at its start, on the card's ground. As wide in a place still opening.
   panel: {
     boxSizing: "border-box",
     height: "100%",
+    width: `${PANEL_FIRST}px`,
     minHeight: 0,
     borderInlineStartWidth: size.hairline,
     borderInlineStartStyle: "solid",
@@ -344,7 +294,6 @@ const styles = stylex.create({
     },
     backgroundColor: colors.sidebarCard,
   },
-  panelWidth: (width: number) => ({ width: `${width}px` }),
   // The whole of the place the frame gives, so the panel lays itself out in it.
   host: { display: "grid", height: "100%", minHeight: 0 },
 });
@@ -440,16 +389,7 @@ const useSeat = (host: HTMLElement) => {
  * out again; on another page it is another place, which stands open from the
  * first.
  */
-const Beside = ({
-  open,
-  width,
-  children,
-}: {
-  open: boolean;
-  /** How wide it stands, in pixels. */
-  width: number;
-  children: ReactNode;
-}) => {
+const Beside = ({ open, children }: { open: boolean; children: ReactNode }) => {
   const reduced = useReducedMotion();
   const [stood, setStood] = useState(open);
   if (stood !== open && (open || reduced)) {
@@ -470,13 +410,10 @@ const Beside = ({
   return (
     <div
       inert={!open}
-      {...stylex.props(styles.place, open && styles.placeOpen(width))}
+      {...stylex.props(styles.place, open && styles.placeOpen)}
     >
       {open || stood ? (
-        <div
-          data-slot="app-shell-page-panel"
-          {...stylex.props(styles.panel, styles.panelWidth(width))}
-        >
+        <div data-slot="app-shell-page-panel" {...stylex.props(styles.panel)}>
           {children}
         </div>
       ) : null}
@@ -670,16 +607,7 @@ export const PageWithPanel = ({
   // oxlint-disable-next-line react/hook-use-state -- made once, never set
   const [host] = useState(createHost);
   const { seat, seated } = useSeat(host);
-  const [claims, setClaims] = useState<Claims>({ all: [] });
-  const claim = drawnOf(claims);
-  // The one it opened over is closed: closing this one brings nothing back.
-  useEffect(() => {
-    for (const other of claims.all) {
-      if (other !== claim && other.open === true) {
-        other.change(false);
-      }
-    }
-  }, [claims, claim]);
+  const [claim, setClaim] = useState<Claim>();
   // What the person last chose, kept from page to page.
   const [own, setOwn] = useState<boolean>();
   const { narrow, small, open, narrowOpen, ask } = usePlace(claim, width, own);
@@ -721,8 +649,7 @@ export const PageWithPanel = ({
         placement: narrow ? "sheet" : "beside",
         shown,
         show: setOpen,
-        claim: setClaims,
-        page: claim?.page,
+        claim: setClaim,
         underChatButton: chatToggle && !narrow,
       }}
     >
@@ -739,11 +666,7 @@ export const PageWithPanel = ({
           {children}
         </div>
         {claim === undefined || narrow ? null : (
-          <Beside
-            key={claims.all[0]?.page}
-            open={open}
-            width={besideWidth(width.card, claim)}
-          >
+          <Beside key={claim.page} open={open}>
             {seat}
           </Beside>
         )}
@@ -791,9 +714,6 @@ export const usePagePanelShown = (): {
     },
   };
 };
-
-/** Whether a frame seats a panel here: not in a chat docked beside a page, which is a panel itself. */
-export const useHasPagePanel = (): boolean => use(SeatContext) !== undefined;
 
 /**
  * A page panel's head: SidePanelHeader, whose close stays clear of the
@@ -900,8 +820,7 @@ const Shown = ({
  * the least the page's own column needs beside the panel, in pixels
  * (`PAGE_MIN_WIDTH` unless the page needs more): on a card narrower than
  * that and the panel, the panel takes the card, or is a sheet where the
- * window is that narrow too. `width` is how wide it would like to stand
- * beside the page, as far as the page keeps that room.
+ * window is that narrow too.
  */
 export const PagePanel = ({
   label,
@@ -910,7 +829,6 @@ export const PagePanel = ({
   finalFocus,
   onOpenChange,
   pageMinWidth = PAGE_MIN_WIDTH,
-  width = PANEL_FIRST,
   children,
 }: {
   label: string;
@@ -919,7 +837,6 @@ export const PagePanel = ({
   finalFocus?: () => HTMLElement | null | undefined;
   onOpenChange?: (open: boolean) => void;
   pageMinWidth?: number;
-  width?: number;
   children: ReactNode;
 }) => {
   const seat = use(SeatContext);
@@ -933,29 +850,26 @@ export const PagePanel = ({
     landing.current = finalFocus;
   }, [onOpenChange, finalFocus]);
   useEffect(() => {
-    claim?.((claims) =>
-      withClaim(claims, page, {
-        page,
-        label,
-        open,
-        byRequest,
-        finalFocus: () => landing.current?.(),
-        pageMinWidth,
-        wanted: width,
-        change: (next) => {
-          heard.current?.(next);
-        },
-      })
-    );
-  }, [claim, page, label, open, byRequest, pageMinWidth, width]);
+    claim?.({
+      page,
+      label,
+      open,
+      byRequest,
+      finalFocus: () => landing.current?.(),
+      pageMinWidth,
+      change: (next) => {
+        heard.current?.(next);
+      },
+    });
+  }, [claim, page, label, open, byRequest, pageMinWidth]);
   // Given back as the page leaves, and only then: not between two claims.
   useEffect(
     () => () => {
-      claim?.((claims) => withClaim(claims, page));
+      claim?.();
     },
-    [claim, page]
+    [claim]
   );
-  if (seat === undefined || seat.host === null || seat.page !== page) {
+  if (seat === undefined || seat.host === null) {
     return null;
   }
   // Drawn where the frame seats it, and told how it stands there: a

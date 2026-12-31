@@ -11,7 +11,7 @@ import { peopleIn } from "./people.ts";
 // What an agent writes for a person to keep: a document, a spreadsheet and
 // slides, each a card in the answer, saved as the Office file it is for,
 // which the page makes itself, under its own Content Security Policy
-// (csp.ts), and read beside the chat, where a change comes in as its next
+// (csp.ts), and read over the whole window, where a change is its next
 // version. What the files hold, whatever is written in them, is the unit
 // tests' (apps/web/src/chat/documents/files.test.ts); what a change may
 // touch is core's (apps/core/test/chat-documents.test.ts).
@@ -33,7 +33,7 @@ const saved = async (
   };
 };
 
-test("a person gets a document, a spreadsheet and slides, saves each as its file, and reads the change they asked for beside the chat", async ({
+test("a person gets a document, a spreadsheet and slides, saves each as its file, and reads the change they asked for", async ({
   pageOf,
 }) => {
   const { user } = peopleIn("chatDocuments");
@@ -76,23 +76,28 @@ test("a person gets a document, a spreadsheet and slides, saves each as its file
   );
   expect(slides.text).toContain("We open in Utrecht on 5 March");
 
-  // Open beside the chat, whose box stays in reach.
+  // Open over the whole window, and closed again to ask for a change.
+  const reader = page.getByRole("dialog", { name: documentsWritten.plan });
   await card(documentsWritten.plan)
     .getByRole("button", { name: "Open the document" })
     .click();
-  const reader = page.getByRole("complementary", {
-    name: documentsWritten.plan,
-  });
   await expect(reader.getByText("We open on 5 March 2027")).toBeVisible();
+  await reader.getByRole("button", { name: "Close" }).click();
+  await expect(reader).toBeHidden();
   await page
     .getByRole("textbox", { name: "Ask Grasp" })
     .fill("Make it a week later.");
   await page.getByRole("button", { name: "Send", exact: true }).click();
 
-  // The change comes in its place, and says what it changed.
-  await expect(reader.getByText("We open on 12 March 2027")).toBeVisible({
+  // The newest card opens the change, which says what it changed.
+  await expect(messages.getByText("Nothing else changed")).toBeVisible({
     timeout: 30_000,
   });
+  await card(documentsWritten.plan)
+    .last()
+    .getByRole("button", { name: "Open the document" })
+    .click();
+  await expect(reader.getByText("We open on 12 March 2027")).toBeVisible();
   await expect(reader.getByText(documentsWritten.changed)).toBeVisible();
   await reader.getByRole("button", { name: "What changed" }).click();
   await expect(reader.getByText("Removed: 5")).toBeVisible();
