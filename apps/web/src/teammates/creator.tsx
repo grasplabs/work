@@ -418,10 +418,16 @@ const useMaking = ({
     }
     return added;
   };
-  /** There, once core has it; `creating`, what core answers. */
-  const bear = async (creating: ReturnType<typeof create>) => {
+  /** There, once core has it; `creating`, what core answers; `left`, when nobody waits here any more. */
+  const bear = async (
+    creating: ReturnType<typeof create>,
+    left: () => boolean = () => false
+  ) => {
     const said = reduced ? undefined : after(spokenIn(writing(told)));
     const added = await creating;
+    if (left()) {
+      return;
+    }
     if (added === undefined) {
       setPhase("fails");
       return;
@@ -429,12 +435,21 @@ const useMaking = ({
     // Its chat opens with the same words: they are known before it speaks.
     const starts = soulStart(added.teammateId);
     const start = await starts.read(core);
+    if (left()) {
+      return;
+    }
     keepRead(core, starts, start);
     // However quick core was, what is being said is said to the end.
     await said;
+    if (left()) {
+      return;
+    }
     if (!reduced) {
       setPhase("fades");
       await after(FADES);
+      if (left()) {
+        return;
+      }
     }
     // Together: until its hello is there, nothing else takes the place of what was said last.
     setMade(added);
@@ -484,10 +499,7 @@ const useMaking = ({
   // One they pressed for, and left before core had answered: core makes one
   // Soul by a key, however often it is asked.
   const goOn = useEffectEvent(async (left: () => boolean) => {
-    const creating = ask();
-    if (!left()) {
-      await bear(creating);
-    }
+    await bear(ask(), left);
   });
   const unborn = useEffectEvent(() => phase === "makes");
   useEffect(() => {

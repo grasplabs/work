@@ -1886,6 +1886,7 @@ describe("teammates", () => {
         { why: "nowhere", shown: "5 working" },
         { why: "customer", shown: "Example Office Ltd" },
         { why: "price", shown: "9 euros" },
+        { why: "counted", shown: "13 January", from: "14 December" },
       ],
     });
     await open(core, at1);
@@ -1902,6 +1903,9 @@ describe("teammates", () => {
     );
     expect(pageText()).toContain(
       "No price list says this: 9 euros. Is it the price for this customer?"
+    );
+    expect(pageText()).toContain(
+      "13 January is counted from 14 December, a day only their mail gives. Is that day right?"
     );
     expect(pageText()).toContain(
       "A price in this quote is meant for Example Office Ltd. Is this mail really from them?"
