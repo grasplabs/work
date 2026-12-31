@@ -466,6 +466,39 @@ describe("the Workflows page", () => {
     });
   });
 
+  it("starts over from the first part on search, clearing an empty search, or a new visit while mounted", async () => {
+    const { reachEnd } = scrolledByHand();
+    const router = await shown({ list: many(180, "Live", "running") });
+    await reachEnd();
+    const scrolled = drawnIn("Live").drawn;
+    search("live");
+    const narrowed = drawnIn("Live").drawn;
+    await reachEnd();
+    search("no-such-workflow");
+    search("");
+    const cleared = drawnIn("Live").drawn;
+    await reachEnd();
+    const visitBefore = router.state.location.state.__TSR_key;
+    await act(async () => {
+      await router.navigate({ to: "/", hash: "fresh" });
+    });
+    const revisited = drawnIn("Live").drawn;
+
+    expect({
+      scrolled,
+      narrowed,
+      cleared,
+      revisited,
+      newVisit: router.state.location.state.__TSR_key !== visitBefore,
+    }).toStrictEqual({
+      scrolled: 100,
+      narrowed: 50,
+      cleared: 50,
+      revisited: 50,
+      newVisit: true,
+    });
+  });
+
   it("opens a workflow from its row", async () => {
     const router = await shown();
 

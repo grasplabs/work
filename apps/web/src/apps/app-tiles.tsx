@@ -82,6 +82,8 @@ const groundHover = `light-dark(${colors.accent}, color-mix(in oklch, ${colors.b
 
 const styles = stylex.create({
   room: { containerType: "inline-size", minWidth: 0 },
+  items: { listStyle: "none", margin: 0, padding: 0 },
+  item: { minWidth: 0 },
   grid: {
     display: "grid",
     gridTemplateColumns: {
@@ -652,46 +654,52 @@ const AppTile = ({
   );
   if (view === "list") {
     return (
-      <article {...place} {...stylex.props(styles.row, tileMarker)}>
-        <span aria-hidden="true" {...stylex.props(styles.small)}>
-          <Mark overview={overview} />
-        </span>
-        <NameLink onFocus={onFocus} overview={overview} row />
-        <span {...stylex.props(styles.status)}>
-          {words[statusOf(overview.app)]}
-        </span>
-        <span {...stylex.props(styles.rowControls)}>
-          <span
-            {...stylex.props(styles.control, (pinned || open) && styles.held)}
-          >
-            {pin}
+      <li {...place} {...stylex.props(styles.item)}>
+        <article {...stylex.props(styles.row, tileMarker)}>
+          <span aria-hidden="true" {...stylex.props(styles.small)}>
+            <Mark overview={overview} />
           </span>
-          <span {...stylex.props(styles.control, open && styles.held)}>
-            {menu}
+          <NameLink onFocus={onFocus} overview={overview} row />
+          <span {...stylex.props(styles.status)}>
+            {words[statusOf(overview.app)]}
           </span>
-        </span>
-      </article>
+          <span {...stylex.props(styles.rowControls)}>
+            <span
+              {...stylex.props(styles.control, (pinned || open) && styles.held)}
+            >
+              {pin}
+            </span>
+            <span {...stylex.props(styles.control, open && styles.held)}>
+              {menu}
+            </span>
+          </span>
+        </article>
+      </li>
     );
   }
   return (
-    <article {...place} {...stylex.props(styles.tile, tileMarker)}>
-      <div aria-hidden="true" {...stylex.props(styles.ground)}>
-        <Shown overview={overview} />
-      </div>
-      <NameLink onFocus={onFocus} overview={overview} row={false} />
-      <span
-        {...stylex.props(
-          styles.control,
-          styles.start,
-          (pinned || open) && styles.held
-        )}
-      >
-        {pin}
-      </span>
-      <span {...stylex.props(styles.control, styles.end, open && styles.held)}>
-        {menu}
-      </span>
-    </article>
+    <li {...place} {...stylex.props(styles.item)}>
+      <article {...stylex.props(styles.tile, tileMarker)}>
+        <div aria-hidden="true" {...stylex.props(styles.ground)}>
+          <Shown overview={overview} />
+        </div>
+        <NameLink onFocus={onFocus} overview={overview} row={false} />
+        <span
+          {...stylex.props(
+            styles.control,
+            styles.start,
+            (pinned || open) && styles.held
+          )}
+        >
+          {pin}
+        </span>
+        <span
+          {...stylex.props(styles.control, styles.end, open && styles.held)}
+        >
+          {menu}
+        </span>
+      </article>
+    </li>
   );
 };
 
@@ -707,6 +715,7 @@ export const AppTiles = ({
   pinned,
   onPin,
   empty,
+  scope,
 }: {
   apps: readonly AppOverview[];
   view: AppsView;
@@ -714,14 +723,25 @@ export const AppTiles = ({
   pinned: readonly string[];
   onPin: (app: string) => void;
   empty: ReactNode;
+  /** Changes on a new search, tab or filter, so the list starts over from the first part. */
+  scope?: string;
 }) => {
-  const { drawn, mark, drawFor } = useDrawnOnPage("apps", apps.length, step);
+  const { drawn, mark, drawFor } = useDrawnOnPage(
+    "apps",
+    apps.length,
+    step,
+    scope
+  );
   // The App whose pin was pressed last. Unpinned, it may go back to past
   // what is drawn, and takes the focus that is on it along.
   const [moved, setMoved] = useState<string>();
-  const movedTo = apps.findIndex(({ app }) => app.id === moved);
-  if (movedTo >= drawn) {
-    drawFor(movedTo);
+  const movedTo =
+    moved === undefined ? -1 : apps.findIndex(({ app }) => app.id === moved);
+  if (moved !== undefined) {
+    if (movedTo >= drawn) {
+      drawFor(movedTo);
+    }
+    setMoved(undefined);
   }
   const pin = (app: string) => {
     setMoved(app);
@@ -732,7 +752,14 @@ export const AppTiles = ({
   }
   return (
     <div {...stylex.props(styles.room)}>
-      <div {...stylex.props(view === "grid" ? styles.grid : styles.list)}>
+      <ul
+        // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+        role="list"
+        {...stylex.props(
+          styles.items,
+          view === "grid" ? styles.grid : styles.list
+        )}
+      >
         {apps.slice(0, drawn).map((overview, at) => (
           <AppTile
             at={at}
@@ -746,7 +773,7 @@ export const AppTiles = ({
             viewer={viewer}
           />
         ))}
-      </div>
+      </ul>
       {mark}
     </div>
   );

@@ -451,16 +451,19 @@ const PhaseSection = ({
   label,
   rows,
   admin,
+  scope,
 }: {
   phase: Phase;
   label: string;
   rows: readonly OverviewRow[];
   admin: boolean;
+  /** Changes on a new search or filter, so the section starts over from the first part. */
+  scope: string;
 }) => {
   const { t } = useLingui();
   const id = useId();
   const total = rows.length;
-  const { drawn, mark, drawFor } = useDrawnOnPage(phase, total, step);
+  const { drawn, mark, drawFor } = useDrawnOnPage(phase, total, step, scope);
   // Paused and drafts: the card's edge alone, no lift.
   const quiet = phase === "building";
   return (
@@ -525,6 +528,10 @@ export const WorkflowRows = ({
   const { t, i18n } = useLingui();
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
+  const [revision, setRevision] = useState(0);
+  const nextScope = () => {
+    setRevision((count) => count + 1);
+  };
 
   if (rows.length === 0) {
     return (
@@ -587,6 +594,7 @@ export const WorkflowRows = ({
           aria-label={t`Search workflows`}
           onValueChange={(value: string) => {
             setQuery(value);
+            nextScope();
           }}
           placeholder={t`Search workflows`}
           type="search"
@@ -608,6 +616,7 @@ export const WorkflowRows = ({
             label={group.label}
             phase={group.phase}
             rows={group.rows}
+            scope={String(revision)}
           />
         ))}
       </div>
@@ -634,7 +643,10 @@ export const WorkflowRows = ({
     <div>
       <PillTabs
         label={t`Filter workflows`}
-        onChange={setFilter}
+        onChange={(next) => {
+          setFilter(next);
+          nextScope();
+        }}
         style={page.filters}
         tabs={filters}
         trailing={search}

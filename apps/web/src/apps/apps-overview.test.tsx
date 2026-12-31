@@ -197,15 +197,20 @@ const places = (): Element[] => [
   ...document.querySelectorAll('[role="tabpanel"] article'),
 ];
 
-/** The Apps as drawn: how many, the last one, and the place among them all it says. */
+/** The Apps as drawn: how many, the last one, and the place among them all its list item says. */
 const drawnApps = () => {
   const last = places().at(-1);
+  const item = last?.closest("li");
   return {
     drawn: places().length,
     last: last?.querySelector("a")?.textContent,
-    place: ["aria-posinset", "aria-setsize"].map((name) =>
-      last?.getAttribute(name)
+    place: ["aria-posinset", "aria-setsize"].map(
+      (name) => item?.getAttribute(name) ?? null
     ),
+    onArticle: ["aria-posinset", "aria-setsize"].some(
+      (name) => last?.hasAttribute(name) === true
+    ),
+    listRole: last?.closest("ul")?.getAttribute("role") ?? null,
   };
 };
 
@@ -762,10 +767,34 @@ describe(AppsOverview, () => {
     await reachEnd();
 
     expect({ opened, further, asList, end: drawnApps() }).toStrictEqual({
-      opened: { drawn: 60, last: "App 060", place: ["60", "130"] },
-      further: { drawn: 120, last: "App 120", place: ["120", "130"] },
-      asList: { drawn: 120, last: "App 120", place: ["120", "130"] },
-      end: { drawn: 130, last: "App 130", place: ["130", "130"] },
+      opened: {
+        drawn: 60,
+        last: "App 060",
+        place: ["60", "130"],
+        onArticle: false,
+        listRole: "list",
+      },
+      further: {
+        drawn: 120,
+        last: "App 120",
+        place: ["120", "130"],
+        onArticle: false,
+        listRole: "list",
+      },
+      asList: {
+        drawn: 120,
+        last: "App 120",
+        place: ["120", "130"],
+        onArticle: false,
+        listRole: "list",
+      },
+      end: {
+        drawn: 130,
+        last: "App 130",
+        place: ["130", "130"],
+        onArticle: false,
+        listRole: "list",
+      },
     });
   });
 
@@ -777,6 +806,8 @@ describe(AppsOverview, () => {
       drawn: 60,
       last: "App 060",
       place: [null, null],
+      onArticle: false,
+      listRole: "list",
     });
   });
 
@@ -819,9 +850,21 @@ describe(AppsOverview, () => {
     await search("");
 
     expect({ before, gone, after: drawnApps() }).toStrictEqual({
-      before: { drawn: 60, last: "App 060", place: ["60", "131"] },
+      before: {
+        drawn: 60,
+        last: "App 060",
+        place: ["60", "131"],
+        onArticle: false,
+        listRole: "list",
+      },
       gone: [],
-      after: { drawn: 60, last: "App 060", place: ["60", "130"] },
+      after: {
+        drawn: 60,
+        last: "App 060",
+        place: ["60", "130"],
+        onArticle: false,
+        listRole: "list",
+      },
     });
   });
 
@@ -861,6 +904,31 @@ describe(AppsOverview, () => {
       now: names().indexOf("App 100"),
       focus: document.activeElement?.getAttribute("aria-label"),
     }).toStrictEqual({ first: "App 100", now: 99, focus: "Pin App 100" });
+
+    // A later search starts over from the first part, without the old unpin pulling it back down.
+    await search("app");
+    expect(places()).toHaveLength(60);
+  });
+
+  it("starts over from the first part when searching or changing filter after scrolling down", async () => {
+    const { reachEnd } = scrolledByHand();
+    await shown(many(130));
+    await reachEnd();
+    expect(places()).toHaveLength(120);
+
+    await search("app");
+    const searched = places().length;
+    await search("");
+    const cleared = places().length;
+    await reachEnd();
+    await filterBy("Published");
+    const filtered = places().length;
+
+    expect({ searched, cleared, filtered }).toStrictEqual({
+      searched: 60,
+      cleared: 60,
+      filtered: 60,
+    });
   });
 
   it("keeps the page for a new account, with the views, the search and New app, saying in one line there are no Apps", async () => {
