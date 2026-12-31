@@ -77,7 +77,7 @@ catalog:
   secretlint: 14.1.0
   # Reads the platform build's archive in the deploy, which takes it as
   # untrusted (scripts/deploy/platform-artifact.ts).
-  tar: 8.0.5
+  tar: 8.2.2
   typescript: 7.0.2
   ultracite: 7.12.0
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0
@@ -241,7 +241,7 @@ catalog:
   # What the Teams and Slack adapters send through, on the version they
   # resolve; core types its hook on their requests with it
   # (apps/core/src/channels/through-connect.ts).
-  axios: 1.20.0
+  axios: 1.23.0
 
   # Frontend
   "@base-ui/react": 1.8.0

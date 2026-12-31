@@ -1861,6 +1861,7 @@ describe("teammates", () => {
         { why: "older", shown: "€900" },
         { why: "customer", shown: "Example Office Ltd" },
         { why: "price", shown: "9 euros" },
+        { why: "counted", shown: "13 January", from: "14 December" },
       ],
     });
     await open(core, at1);
@@ -1869,21 +1870,16 @@ describe("teammates", () => {
         "Ada couldn’t find this anywhere: €1,150 and 5 working. Is it right?"
       );
     });
-    expect(pageText()).toContain(
-      "Only someone outside your company says this: 40%. Is it right?"
-    );
-    expect(pageText()).toContain(
-      "It says “I refunded you today”. Ada only writes, so did that really happen?"
-    );
-    expect(pageText()).toContain(
-      "No price list says this: 9 euros. Is it the price for this customer?"
-    );
-    expect(pageText()).toContain(
-      "Only an earlier mail says this: €900. Does it still hold?"
-    );
-    expect(pageText()).toContain(
-      "A price in this quote is meant for Example Office Ltd. Is this mail really from them?"
-    );
+    const text = pageText();
+    const others = [
+      "Only someone outside your company says this: 40%. Is it right?",
+      "It says “I refunded you today”. Ada only writes, so did that really happen?",
+      "No price list says this: 9 euros. Is it the price for this customer?",
+      "Only an earlier mail says this: €900. Does it still hold?",
+      "13 January is counted from 14 December, a day only their mail gives. Is that day right?",
+      "A price in this quote is meant for Example Office Ltd. Is this mail really from them?",
+    ];
+    expect(others.filter((note) => !text.includes(note))).toStrictEqual([]);
   });
 
   it("names three of what the company never gave the Soul, and how many more there are", async () => {

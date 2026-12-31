@@ -75,6 +75,13 @@ export const useFactNotes = (
       t`Only an earlier mail says this: ${items}. Does it still hold?`
     );
   }
+  for (const { why, shown, from } of found) {
+    if (why === "counted" && from !== undefined) {
+      notes.push(
+        t`${shown} is counted from ${from}, a day only their mail gives. Is that day right?`
+      );
+    }
+  }
   const prices = shownFor("price");
   if (prices.length > 0) {
     const items = firstFew(prices);
