@@ -1,7 +1,7 @@
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import { Markdown } from "@grasp-os/ui/components/markdown";
 
-import { DocumentCard } from "../chat/cards/document-card.tsx";
+import { DocumentCards } from "../chat/cards/document-cards.tsx";
 import { ChatDocuments } from "../chat/documents/reader.tsx";
 import { documentsIn } from "../chat/documents/written.ts";
 import { answerParts } from "../chat/thread/answer-parts.ts";
@@ -40,9 +40,7 @@ export const HomeAnswer = ({
           </Markdown>
         </AnswerLinks>
       </Citations>
-      {documentsIn(replies, results).map((document) => (
-        <DocumentCard document={document} found={found} key={document.title} />
-      ))}
+      <DocumentCards documents={documentsIn(replies, results)} found={found} />
     </ChatDocuments>
   );
 };

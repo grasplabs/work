@@ -34,7 +34,7 @@ import type { ThreadAppPlan } from "../cards/app-plan-card.tsx";
 import { ThreadPlan } from "../cards/build-progress.tsx";
 import type { ThreadBuild } from "../cards/build-progress.tsx";
 import { ConnectorProposalCard } from "../cards/connector-proposal-card.tsx";
-import { DocumentCard } from "../cards/document-card.tsx";
+import { DocumentCards } from "../cards/document-cards.tsx";
 import { NoteCard } from "../cards/note-card.tsx";
 import { ReplyCard } from "../cards/reply-card.tsx";
 import { SavedMemoryLine } from "../cards/saved-memory.tsx";
@@ -484,11 +484,11 @@ const AnswerBody = ({
       {replies.map((reply) => (
         <AnswerAfter context={context} key={reply.id} reply={reply} />
       ))}
-      {documents.map((document) => (
-        <MessageAfter key={document.title}>
-          <DocumentCard document={document} found={found} />
+      {documents.length === 0 ? null : (
+        <MessageAfter>
+          <DocumentCards documents={documents} found={found} />
         </MessageAfter>
-      ))}
+      )}
     </div>
   );
 };

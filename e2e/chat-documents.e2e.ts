@@ -9,7 +9,7 @@ import { documentsWritten, modelScripts } from "./model-scripts.ts";
 import { peopleIn } from "./people.ts";
 
 // What an agent writes for a person to keep: a document, a spreadsheet and
-// slides, each a card in the answer, saved as the Office file it is for,
+// slides, each a line of the card under the answer, saved as the Office file it is for,
 // which the page makes itself, under its own Content Security Policy
 // (csp.ts), and read over the whole window, where a change is its next
 // version. What the files hold, whatever is written in them, is the unit

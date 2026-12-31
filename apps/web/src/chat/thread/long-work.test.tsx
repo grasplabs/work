@@ -218,7 +218,7 @@ describe("work that takes a while, in its chat", () => {
     });
     expect({
       cards: cards.length,
-      starts: cards[0]?.includes("C is the cheapest."),
+      named: cards[0]?.includes("Suppliers compared"),
       whole: dialog?.textContent.includes("The end."),
       // Its title names it and heads its page, and isn't said again under that.
       titles: dialog?.textContent.split("Suppliers compared").length,
@@ -227,7 +227,7 @@ describe("work that takes a while, in its chat", () => {
       ),
     }).toStrictEqual({
       cards: 1,
-      starts: true,
+      named: true,
       whole: true,
       titles: 3,
       // A picture is a link there too: the file loads nothing by itself.
@@ -256,8 +256,8 @@ describe("work that takes a while, in its chat", () => {
       replies(7, "Done."),
     ]);
     const [first, second] = openers();
-    expect(saidOn(second)).toContain("The price of C");
     await press(second);
+    expect(reading()).toContain("The price of C");
     expect(reading()).toContain("It costs 12.");
     await press(
       [

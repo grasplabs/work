@@ -2185,7 +2185,7 @@ msgstr "{skipped} übersprungen"
 msgid "{slide} of {count}"
 msgstr "{slide} von {count}"
 
-#: src/chat/cards/document-card.tsx
+#: src/chat/cards/document-cards.tsx
 msgid "{slides, plural, one {# slide} other {# slides}}"
 msgstr "{slides, plural, one {# Folie} other {# Folien}}"
 
@@ -9832,7 +9832,7 @@ msgctxt "a source of the Brain"
 msgid "Document"
 msgstr "Dokument"
 
-#: src/chat/cards/document-card.tsx
+#: src/chat/cards/document-cards.tsx
 msgid "Document: {title}"
 msgstr "Dokument: {title}"
 
@@ -19832,7 +19832,7 @@ msgstr "Freigabe öffnen"
 msgid "Open the connection"
 msgstr "Verbindung öffnen"
 
-#: src/chat/cards/document-card.tsx
+#: src/chat/cards/document-cards.tsx
 msgid "Open the document: {title}"
 msgstr "Das Dokument öffnen: {title}"
 
@@ -31733,7 +31733,7 @@ msgstr "Version"
 msgid "Version {later} is published. Track it to count its runs apart from version {linked}. You can do this once, and the figures so far stay as they are."
 msgstr "Version {later} ist veröffentlicht. Verfolgen Sie sie, um ihre Ausführungen getrennt von Version {linked} zu zählen. Das geht einmal, und die bisherigen Zahlen bleiben, wie sie sind."
 
-#: src/chat/cards/document-card.tsx
+#: src/chat/cards/document-cards.tsx
 #: src/chat/documents/reader.tsx
 msgid "Version {number}"
 msgstr "Version {number}"

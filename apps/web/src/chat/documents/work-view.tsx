@@ -58,6 +58,7 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: space["2"],
     aspectRatio: "16 / 9",
+    zoom: { default: 1.5, [media.maxSm]: 1 },
     padding: space["6"],
     borderWidth: size.hairline,
     borderStyle: "solid",
@@ -67,7 +68,6 @@ const styles = stylex.create({
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
   },
-  large: { zoom: { default: 1.5, [media.maxSm]: 1 } },
   // On its own dark ground, whatever the page's.
   opening: {
     justifyContent: "center",
@@ -126,28 +126,19 @@ const Words = ({
 };
 
 /** One slide, the `at`th of all, as it is shown. */
-export const SlideView = ({
+const SlideView = ({
   slide,
   at,
   found,
-  large = false,
 }: {
   slide: Omit<Slide, "notes">;
   at: number;
   found: FoundPages;
-  /** To be read from across the window. */
-  large?: boolean;
 }) => {
   const { title, body } = slide;
   const opening = isTitleSlide(slide, at);
   return (
-    <div
-      {...stylex.props(
-        styles.slide,
-        opening && styles.opening,
-        large && styles.large
-      )}
-    >
+    <div {...stylex.props(styles.slide, opening && styles.opening)}>
       {title === "" ? null : (
         <h3 {...stylex.props(styles.title, opening && styles.openingTitle)}>
           {title}
@@ -158,8 +149,8 @@ export const SlideView = ({
   );
 };
 
-/** A document as its first page has it: its title over its words, where the file puts it there. */
-export const PageView = ({
+/** A document as its page has it: its title over its words, where the file puts it there. */
+const PageView = ({
   title,
   markdown,
   found,
@@ -193,7 +184,7 @@ const Slides = ({
   >
     {slidesOf(markdown).map(({ notes, ...slide }, at) => (
       <li key={at}>
-        <SlideView at={at} found={found} large slide={slide} />
+        <SlideView at={at} found={found} slide={slide} />
         {notes === "" ? null : (
           <div {...stylex.props(styles.notes)}>
             <Text as="p" color="muted" size="sm">
