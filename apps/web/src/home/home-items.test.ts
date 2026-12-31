@@ -8,6 +8,7 @@ import type {
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Directory } from "../directory.ts";
+import { countOpenHomeItems, homeItemsOf } from "./home-items.ts";
 import {
   appMessage,
   at,
@@ -15,8 +16,7 @@ import {
   chatOfAda,
   heldAction,
   heldWrite,
-} from "./home-fixtures.ts";
-import { countOpenHomeItems, homeItemsOf } from "./home-items.ts";
+} from "./test-fixtures.ts";
 
 // Home's items from core's feed of what waits: each on the body its kind
 // takes, whatever vendor it is about; what waits now, urgent first and

@@ -7,21 +7,19 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { loadRelease } from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
-import { applyVersionSchema } from "../src/app-schema.ts";
-import { appFor } from "../src/apps.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
+import { applyVersionSchema } from "../src/apps/versions/schema.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/permissions/permissions.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { standInBinding } from "./apps.ts";
@@ -41,9 +39,10 @@ import type { AppFrame } from "./page-frames.ts";
 import { liveStatus } from "./runs.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
+import { rolesOf } from "./workflow-calls.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// A page's typed `send` (spec 10.4.6; page-workflows.ts, and the run
+// A page's typed `send` (spec 10.4.6; apps/pages/workflows.ts, and the run
 // inbox it admits to, workflows/run-events.ts) through the real host, from
 // its threat model: only a run the page shows takes a send, through an
 // event its release declares, with data its contract takes, under the
@@ -171,18 +170,6 @@ const signedIn = async (role: Role) => {
 };
 
 type Person = Awaited<ReturnType<typeof signedIn>>;
-
-/** What `by` may hand a permission request: their App and resource roles. */
-const rolesOf = (by: Identity) => ({
-  app: async (named: string, role: "user" | "builder") =>
-    await appFor(env, by, named, role),
-  resource: async (
-    ref: Parameters<typeof requireResourceRole>[2],
-    needed: Parameters<typeof requireResourceRole>[3]
-  ) => {
-    await requireResourceRole(env, by, ref, needed);
-  },
-});
 
 /**
  * The reference to `alias` as `@server/_generated/api` generates it from

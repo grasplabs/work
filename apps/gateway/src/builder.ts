@@ -1,20 +1,19 @@
-import {
-  answerLengthHeader,
-  requestOf,
-  versionHeader,
-} from "@grasp-os/builder/protocol";
+import { answerLengthHeader, requestOf } from "@grasp-os/builder/protocol";
 import type { BuilderRequest } from "@grasp-os/builder/protocol";
 import { builderLimits } from "@grasp-os/builder/settings";
-import { clientIdPattern } from "@grasp-os/shared/client-secrets";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { readAtMost } from "@grasp-os/shared/http";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
+import { builderVersionHeader } from "@grasp-os/shared/packages";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { cacheableHeader } from "./builder-instance.ts";
 import type { BuilderInstance } from "./builder-instance.ts";
-import { streamAndSave } from "./saved-stream.ts";
+import { inEu } from "./jurisdiction.ts";
+import type { JurisdictionEnv } from "./jurisdiction.ts";
+import { organizationOf } from "./organization.ts";
+import { keptIn, streamAndSave } from "./saved-stream.ts";
 
 // The gateway's package builder: the one program that bundles an App's
 // approved npm packages (packages/builder), in a container. A hosted
@@ -56,27 +55,14 @@ import { streamAndSave } from "./saved-stream.ts";
 // header reaches core. Which organization built it first is never kept.
 
 /** What the package builder binds. */
-interface BuilderEnv {
+interface BuilderEnv extends JurisdictionEnv {
   BUILDERS: DurableObjectNamespace<BuilderInstance>;
   BUILD_LIMIT: RateLimit;
   /** The package store's bucket (package-store.ts), which keeps each build's answer too (above). */
   PACKAGES: R2Bucket;
   /** The hash of the builder's image, its Dockerfile and context (deploy-platform). */
   BUILDER_VERSION?: string;
-  /** "none" where workerd has no jurisdictions (the tests, as for mail-quota.ts). */
-  DURABLE_OBJECT_JURISDICTION?: string;
 }
-
-/** The organization a binding's props name, or undefined for none. */
-const organizationOf = (props: unknown): string | undefined => {
-  const organization: unknown =
-    typeof props === "object" && props !== null
-      ? Reflect.get(props, "organization")
-      : undefined;
-  return typeof organization === "string" && clientIdPattern.test(organization)
-    ? organization
-    : undefined;
-};
 
 const errorResponse = (status: number, error: string): Response =>
   Response.json({ error }, { status });
@@ -169,12 +155,12 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
       return read;
     }
     const { key } = read;
-    const kept = await this.kept(key);
+    const kept = await keptIn(this.env.PACKAGES, key);
     if (kept !== null) {
       return new Response(kept.body, {
         headers: {
           "content-type": "application/octet-stream",
-          [versionHeader]: version,
+          [builderVersionHeader]: version,
         },
       });
     }
@@ -185,10 +171,7 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
       log.warn("gateway.build_limited", { organization });
       return unavailableResponse(429);
     }
-    const builders =
-      this.env.DURABLE_OBJECT_JURISDICTION === "none"
-        ? this.env.BUILDERS
-        : this.env.BUILDERS.jurisdiction("eu");
+    const builders = inEu(this.env, this.env.BUILDERS);
     let answer: Response;
     try {
       answer = await builders.get(builders.newUniqueId()).fetch(
@@ -231,16 +214,7 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
     );
     passed.headers.delete(cacheableHeader);
     passed.headers.delete(answerLengthHeader);
-    passed.headers.set(versionHeader, version);
+    passed.headers.set(builderVersionHeader, version);
     return passed;
-  }
-
-  /** The answer kept under `key`, or null for none, or a bucket that fails now: the build is made again. */
-  private async kept(key: string): Promise<R2ObjectBody | null> {
-    try {
-      return await this.env.PACKAGES.get(key);
-    } catch {
-      return null;
-    }
   }
 }

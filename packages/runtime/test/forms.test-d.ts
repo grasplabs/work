@@ -43,9 +43,14 @@ export const useChecks = (): void => {
     GraspForm<{ body?: string; title: string }, Id<"notes">>
   >();
   expectTypeOf(create.submit()).toEqualTypeOf<Promise<Id<"notes">>>();
-  expectTypeOf<TextFieldName<{ body?: string; title: string }>>().toEqualTypeOf<
-    "body" | "title"
-  >();
+  expectTypeOf<
+    TextFieldName<{
+      body?: string;
+      summary?: string | null;
+      title: string;
+      words: number;
+    }>
+  >().toEqualTypeOf<"body" | "summary" | "title">();
   // A form has no record to reload.
   expectTypeOf(create).not.toHaveProperty("reload");
   // @ts-expect-error -- a value of the wrong type

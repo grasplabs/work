@@ -13,9 +13,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { deleteStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
-import { StoreHost } from "../src/store-host.ts";
+import { deleteStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
 import { builder, commit, newStore, objectOf } from "./notes-stores.ts";
 import {
   accessedManifest,
@@ -24,7 +24,7 @@ import {
   newRecordId,
 } from "./store-schemas.ts";
 
-// A search index through the life of its store (store-search.ts): a
+// A search index through the life of its store (data-stores/search.ts): a
 // search's pages go on after a write to its table from their record's
 // relevance as it is now, and expire when that record goes; a record's old text leaves the store's pages in
 // the same write as its change or deletion; a cascade and a migration's
@@ -327,7 +327,7 @@ describe("a search index's text", () => {
     const { schemaHash } = await store.applySchema(applied(v1));
     await insert(store, schemaHash, "secret plans");
     await inHost(store, async (host) => {
-      await host.sweepReceipts(new Date(Date.now() + 31 * dayMs));
+      await host.receipts.sweep(new Date(Date.now() + 31 * dayMs));
     });
     await deleteStore(env, builder, store.id);
     await inHost(store, async (host) => {

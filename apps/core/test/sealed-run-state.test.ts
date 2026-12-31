@@ -12,9 +12,9 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { resetWorkflowState } from "../src/workflow-state.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
 import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";
+import { resetWorkflowState } from "../src/workflows/state.ts";
 import { allEvents } from "./audit-events.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
@@ -35,7 +35,7 @@ import {
 import type { Engine, Sealed, Tries } from "./sealed-run-harness.ts";
 
 // What a sealed run keeps between its workflow's runs (sealed-run.ts,
-// workflow-state.ts), from its threat model: state the build didn't seal
+// workflows/state.ts), from its threat model: state the build didn't seal
 // (a key more or less, a literal changed, a sensitive parameter, a record
 // of another shape); a write by an attempt that failed, or a round its
 // retry ran again; a write by an attempt that lost its lease after its
@@ -102,7 +102,7 @@ const stateEvents = async (runId: string) => {
   };
 };
 
-/** The receipts of run `runId`'s state writes (workflow-state.ts). */
+/** The receipts of run `runId`'s state writes (workflows/state.ts). */
 const receiptsOf = async (runId: string): Promise<number> => {
   const row = await env.DB.prepare(
     "SELECT count(*) AS n FROM workflow_state_writes WHERE run_id = ?"

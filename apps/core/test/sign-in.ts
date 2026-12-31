@@ -15,10 +15,10 @@ import { env } from "cloudflare:workers";
 import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { workspace } from "../src/durable-objects.ts";
 import worker from "../src/index.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { sessionRecheckMs } from "../src/session-check.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
+import { sessionRecheckMs } from "../src/rpc/session-check.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";
 import type { Claims, Idp } from "./idp.ts";
 import { closeWhenTestEnds, untilAnswered } from "./open-sockets.ts";
@@ -317,7 +317,7 @@ export const letSessionRecheckPass = (): Disposable => {
 
 /**
  * Waits until `count` connections of `userId`'s hold their socket to the
- * person's object (person-connections.ts): what tells them their session
+ * person's object (rpc/person-connections.ts): what tells them their session
  * may have ended.
  */
 export const untilConnected = async (
@@ -501,7 +501,7 @@ export const firstVersion = async (
  * The audit events from core the log appended while `run` ran, in log
  * order. The outboxes are drained before and after, so earlier events
  * aren't counted and this run's are all in. A staff member's access
- * entries (`staff.accessed`, core's staff-audit.ts), which come with each
+ * entries (`staff.accessed`, core's audit/staff-audit.ts), which come with each
  * of their calls, are left out unless `staffAccesses` asks for them: their
  * own tests read them (staff-audit.test.ts), and every other test reads
  * what the call itself recorded.
@@ -529,7 +529,7 @@ const uniqueWordLetters = 10;
  * A word no other test's text holds, for the Brain to find: "w" and a
  * fixed number of random letters, a to z (26^10 of them). With digits it
  * would be an ID whenever it held a letter and two of them (brain
- * exact.ts), found as written rather than as a word, so how it is found
+ * exact-match.ts), found as written rather than as a word, so how it is found
  * and ranked would turn on the draw.
  */
 export const uniqueWord = () =>

@@ -10,10 +10,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appFor } from "../src/apps.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
+import { appFor } from "../src/apps/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import {
   erasePersonShared,
   eraseSource,
@@ -22,33 +21,35 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { brainVersionRead } from "../src/history-access.ts";
-import { MembersRpc } from "../src/members.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
+import { brainVersionRead } from "../src/chat/assistant/history-access.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { MembersRpc } from "../src/organization/members.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { workflowDraft } from "../src/workflow-editor.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
-import {
-  readWorkflowState,
-  resetWorkflowState,
-} from "../src/workflow-state.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   candidateRunFor,
   startCandidateRun,
   sweepCandidateRuns,
 } from "../src/workflows/candidate-runs.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { workflowDraft } from "../src/workflows/editor.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import {
+  readWorkflowState,
+  resetWorkflowState,
+} from "../src/workflows/state.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import { allEvents } from "./audit-events.ts";
+import { chatIn } from "./contexts.ts";
 import { runDailyTasks } from "./maintenance.ts";
 import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
@@ -336,7 +337,7 @@ const nextRunReads = async (by: Member, id: string) => {
  * Key `kept` of workflow `workflowId`'s state set to `value` by a run a
  * real chat of `personId`'s started, having read version 1 of `source`:
  * the run's pin of it, as such a start pins what its chat read
- * (workflow-starts.ts), kept past its details as a key keeps it. The run's
+ * (workflows/starts.ts), kept past its details as a key keeps it. The run's
  * ID.
  */
 const keptFromChat = async (
@@ -348,10 +349,7 @@ const keptFromChat = async (
   const runId = crypto.randomUUID();
   const workspaceId = personalWorkspaceId(personId);
   const agentId = `agent-${unique()}`;
-  const chat = await workspace(env, workspaceId).createChat(
-    "Questions",
-    personId
-  );
+  const chat = await chatIn(workspace(env, workspaceId), "Questions", personId);
   await env.DB.batch([
     env.DB.prepare(
       "INSERT INTO workflow_state (workflow_resource_id, key, value, run_id, updated_at) VALUES (?, 'kept', ?, ?, ?)"

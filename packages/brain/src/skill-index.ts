@@ -12,7 +12,11 @@ import type {
 } from "./contract.ts";
 import { fileKeyOf } from "./files.ts";
 import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
-import { homeMetaFrom, meets, skillNeedsFrom } from "./skill-needs.ts";
+import {
+  homeMetaFrom,
+  meetsSkillNeeds,
+  skillNeedsFrom,
+} from "./skill-needs.ts";
 import { skillFrontmatterOf, skillsSelectedMax } from "./skills.ts";
 import { cosineOf, fineOf } from "./vectors.ts";
 import { indexSkillWords } from "./word-index.ts";
@@ -302,7 +306,7 @@ export const selectSkillCards = (
     const home = homeMetaFrom(
       row.home === null ? undefined : JSON.parse(row.home)
     );
-    if (!home || home.only || !needs || !meets(held, needs)) {
+    if (!home || home.only || !needs || !meetsSkillNeeds(held, needs)) {
       continue;
     }
     if (title !== row.title) {

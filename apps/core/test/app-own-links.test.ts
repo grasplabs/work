@@ -1,13 +1,13 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { setAppLink } from "../src/app-own-links.ts";
-import { findApp } from "../src/apps.ts";
+import { findApp } from "../src/apps/apps.ts";
+import { setAppLink } from "../src/apps/own-links.ts";
 import { published, racingDb } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
-// An App's own link (app-own-links.ts). These tests start from its threat
+// An App's own link (apps/own-links.ts). These tests start from its threat
 // model: someone opening through a link an App they may not use, or one
 // that isn't live; a link standing for one of the workspace's pages;
 // two Apps with one link; a link changed by someone who doesn't build the
@@ -130,7 +130,7 @@ describe("an App's link", () => {
     await builder.api.apps.archive(other);
     const ofArchived = await outcome(builder.api.apps.setLink(other, null));
     // Removed, an App no longer holds its link.
-    await builder.api.apps.remove(other);
+    await builder.api.apps.delete(other);
     await builder.api.apps.setLink(app, link);
     const freed = await opening(user, link);
 

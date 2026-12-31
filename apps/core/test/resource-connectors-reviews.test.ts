@@ -5,10 +5,10 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { reviewAppBindings } from "../src/bindings/resource-bindings.ts";
+import { confirmPendingAction } from "../src/connections/held-actions/pending-actions.ts";
 import { permissions as permissionRows } from "../src/db/core/schema.ts";
-import { confirmPendingAction } from "../src/pending-actions.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { reviewAppBindings } from "../src/resource-bindings.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";

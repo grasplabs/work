@@ -1,6 +1,6 @@
 /**
- * Sending as a client's own bot (src/channels.ts), Teams first: core's chat
- * adapters hand connect each request, built with a placeholder credential,
+ * Sending as a client's own bot (src/network/channels.ts), Teams first: core's
+ * chat adapters hand connect each request, built with a placeholder credential,
  * and connect sends it on as the bot, or refuses it.
  *
  * The ways it can fail come first: a request sent anywhere but the
@@ -13,7 +13,7 @@ import {
   channelAnswer,
   channelCredentialPlaceholder,
   channelHeader,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/channel-requests";
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 

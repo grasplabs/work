@@ -22,24 +22,24 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
 import { formatList } from "../format.ts";
 import { useSkeletonReveal } from "../frame/delayed-skeleton.ts";
 import { organizationRenamed } from "../frame/organization-name.tsx";
 import { initials } from "../frame/person-menu.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import { IdentityCard } from "./identity-card.tsx";
 import type { IdentityCardFact } from "./identity-card.tsx";
+import { useOrganizationLogo } from "./organization-logo.ts";
 import { OwnWords } from "./section.tsx";
-import { useOrganizationLogo } from "./workspace-name.tsx";
 
-// The organization's card, at the head of Settings › Workspace, on the
+// The organization's card, at the head of Settings › Company, on the
 // library's Identity card: a cover across the top, the logo over its lower
 // edge, the name beside it in the serif with Edit after it, and the facts the
 // deployment decides as small tags.
 //
 // The logo is the well itself: a press or a dropped picture saves it
-// (workspace-name.tsx), and the well says what went wrong with it. Edit opens the name in a Dialog, saved with Save or Enter; core's
+// (organization-logo.ts), and the well says what went wrong with it. Edit opens the name in a Dialog, saved with Save or Enter; core's
 // reason for refusing it shows under the field. Someone who is not one of the organization's
 // admins sees it all, and changes nothing.
 
@@ -68,7 +68,7 @@ export const OrgCardLoading = ({ canChange }: { canChange: boolean }) => {
         {...(canChange
           ? { action: <span {...stylex.props(waits.pencil)} /> }
           : {})}
-        aria-label={t`Organization`}
+        aria-label={t`Company`}
         cover
         loading
         mark={<WaitingWell />}
@@ -106,11 +106,11 @@ const RenameForm = ({ name, onDone }: { name: string; onDone: () => void }) => {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{t`Organization name`}</DialogTitle>
+        <DialogTitle>{t`Company name`}</DialogTitle>
       </DialogHeader>
       <DialogBody>
         <Form
-          aria-label={t`Organization name`}
+          aria-label={t`Company name`}
           id={formId}
           onSubmit={(event) => {
             event.preventDefault();
@@ -127,7 +127,7 @@ const RenameForm = ({ name, onDone }: { name: string; onDone: () => void }) => {
               required
               value={draft}
             />
-            <FieldError match="valueMissing">{t`Enter a name for the organization.`}</FieldError>
+            <FieldError match="valueMissing">{t`Enter a name for the company.`}</FieldError>
             {failure === undefined ? null : (
               <FieldError match>{failure}</FieldError>
             )}
@@ -185,13 +185,15 @@ export const OrgCard = ({
   if (domains !== "") {
     facts.push({ id: "domains", icon: MailIcon, label: domains });
   }
-  facts.push({ id: "region", icon: GlobeIcon, label: t`European Union` });
+  if (organization.dataRegion === "eu") {
+    facts.push({ id: "region", icon: GlobeIcon, label: t`European Union` });
+  }
   return (
     <IdentityCard
       {...(canChange
         ? { action: <RenameOrganization name={organization.name} /> }
         : {})}
-      aria-label={t`Organization`}
+      aria-label={t`Company`}
       cover
       facts={facts}
       mark={

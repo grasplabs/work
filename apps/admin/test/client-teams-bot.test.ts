@@ -23,19 +23,15 @@ import { targetClient } from "../../deployer/src/rollout/targets.ts";
 import { mockAccess } from "../../deployer/test/access.ts";
 import type { AccountState } from "../../deployer/test/cloudflare-api-kit.ts";
 import { clientScripts } from "../../deployer/test/grasp-account.ts";
-import {
-  deployPlaced,
-  livePlacedClient,
-  placedRelease,
-  scriptsOf,
-} from "../../deployer/test/placed.ts";
+import { deployPlaced } from "../../deployer/test/placed.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
 import { setTeamsBotFn } from "../src/admin/deployer-acts.ts";
 import {
   fetchClientSetup,
-  fetchTeamsPackageFn,
+  fetchTeamsPackage,
 } from "../src/admin/deployer-reads.ts";
 import { mockCloudflare } from "./cloudflare.ts";
+import { liveClient } from "./live-client.ts";
 import { callServerFn } from "./pages.ts";
 import manifestSchema from "./teams-manifest-v1.19.schema.json" with { type: "json" };
 
@@ -58,23 +54,6 @@ const newBot = () => ({
 /** The day `days` from today, as Entra shows it. */
 const inDays = (days: number): string =>
   new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
-
-/** A live placed client in a destination of its own, running a new release as its operation made it. */
-const liveClient = async (name: string) => {
-  const release = await placedRelease("feat(connect): its bot");
-  const clientId = `client-${crypto.randomUUID().slice(0, 8)}`;
-  const { account } = await livePlacedClient(cloudflare, release, {
-    id: clientId,
-    name,
-    signIn: null,
-  });
-  return {
-    clientId,
-    account,
-    releaseId: release,
-    scripts: await scriptsOf(clientId),
-  };
-};
 
 /** Runs client `clientId`'s release again, as applying its settings does. */
 const redeploy = async (clientId: string, releaseId: string) => {
@@ -144,7 +123,7 @@ const botEventsOf = async (clientId: string) =>
 /** Client `clientId`'s package, as staff download it, unzipped. */
 const downloaded = async (clientId: string) => {
   const download = await callServerFn(
-    fetchTeamsPackageFn,
+    fetchTeamsPackage,
     { clientId },
     { email: staff.email }
   );
@@ -186,8 +165,8 @@ describe("a client's Teams bot", () => {
   });
 
   it("reaches the client's own connect and core at its next deploy, and no other client's; one without a bot deploys without one", async () => {
-    const acme = await liveClient("Acme Logistics");
-    const other = await liveClient("Other Company");
+    const acme = await liveClient(cloudflare, "Acme Logistics");
+    const other = await liveClient(cloudflare, "Other Company");
     const bot = newBot();
 
     await setTeamsBot(env, staff, { clientId: acme.clientId, bot });
@@ -228,7 +207,7 @@ describe("a client's Teams bot", () => {
   });
 
   it("leaves the client's Workers at the deploy after it's taken away", async () => {
-    const acme = await liveClient("Acme Logistics");
+    const acme = await liveClient(cloudflare, "Acme Logistics");
     await setTeamsBot(env, staff, { clientId: acme.clientId, bot: newBot() });
     await redeploy(acme.clientId, acme.releaseId);
     const removed = await setTeamsBot(env, staff, {
@@ -246,8 +225,8 @@ describe("a client's Teams bot", () => {
   });
 
   it("makes a package Microsoft's v1.19 schema takes, naming that client's bot and name and nothing else", async () => {
-    const acme = await liveClient("Acme Logistics");
-    const other = await liveClient("Other Company");
+    const acme = await liveClient(cloudflare, "Acme Logistics");
+    const other = await liveClient(cloudflare, "Other Company");
     const bot = newBot();
     const otherBot = newBot();
     await setTeamsBot(env, staff, { clientId: acme.clientId, bot });
@@ -321,17 +300,17 @@ describe("a client's Teams bot", () => {
   });
 
   it("is the same file for the same bot each time, and none for a client without one", async () => {
-    const acme = await liveClient("Acme Logistics");
-    const without = await liveClient("No Bot Yet");
+    const acme = await liveClient(cloudflare, "Acme Logistics");
+    const without = await liveClient(cloudflare, "No Bot Yet");
     await setTeamsBot(env, staff, { clientId: acme.clientId, bot: newBot() });
 
     const first = await callServerFn(
-      fetchTeamsPackageFn,
+      fetchTeamsPackage,
       { clientId: acme.clientId },
       { email: staff.email }
     );
     const second = await callServerFn(
-      fetchTeamsPackageFn,
+      fetchTeamsPackage,
       { clientId: acme.clientId },
       { email: staff.email }
     );
@@ -343,7 +322,7 @@ describe("a client's Teams bot", () => {
   });
 
   it("reads for its Setup how many days its bot's secret has left, negative once it expired", async () => {
-    const acme = await liveClient("Acme Logistics");
+    const acme = await liveClient(cloudflare, "Acme Logistics");
     /** What the Setup reads once the secret expires on `day`. */
     const daysLeftWith = async (day: string): Promise<number | null> => {
       await callServerFn(
@@ -368,7 +347,7 @@ describe("a client's Teams bot", () => {
   });
 
   it("is set only by staff Access vouches for, refused when it isn't a bot, and audited only when it changes", async () => {
-    const acme = await liveClient("Acme Logistics");
+    const acme = await liveClient(cloudflare, "Acme Logistics");
     const bot = newBot();
     const change = { clientId: acme.clientId, bot };
 
@@ -383,7 +362,7 @@ describe("a client's Teams bot", () => {
     ).rejects.toThrow("The server function answered 403");
     await expect(
       callServerFn(
-        fetchTeamsPackageFn,
+        fetchTeamsPackage,
         { clientId: acme.clientId },
         {
           email: null,

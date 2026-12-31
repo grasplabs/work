@@ -313,7 +313,7 @@ export const storeSecretName = (name: string, stage: Stage): string =>
 
 /**
  * The Workers for Platforms dispatch namespace of `stage`'s clients: the
- * one its router and deployer bind (`DISPATCHER`), the deployer placing
+ * one its router and deployer bind (`CLIENT_DISPATCHER`), the deployer placing
  * clients in it.
  */
 export const clientsNamespace = (stage: Stage): string =>
@@ -330,24 +330,6 @@ export const stageOfNamespace = (namespace: unknown): Stage | undefined =>
  */
 export const stageNamed = (value: unknown): Stage | undefined =>
   stages.find((stage) => stage === value);
-
-/**
- * The longest name Cloudflare takes for a Worker, a D1 database, an R2
- * bucket, a KV namespace's title it shows in full, a Workflow and a
- * dispatch namespace alike.
- */
-export const maxResourceName = 63;
-
-/**
- * A name every one of those takes: lowercase letters, digits and `-`,
- * starting and ending with a letter or digit (R2's rule, the strictest),
- * at least 3 characters.
- */
-export const resourceNamePattern = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u;
-
-/** Whether `name` is one Cloudflare takes for every kind of resource above. */
-export const isResourceName = (name: string): boolean =>
-  name.length <= maxResourceName && resourceNamePattern.test(name);
 
 /** How long a placement's deployment id is (the deployer generates it). */
 export const deploymentIdLength = 10;

@@ -15,15 +15,11 @@ import {
   brainReportPath,
 } from "@grasp-os/shared/brain-report";
 import { channelPlatformOf } from "@grasp-os/shared/channels";
-import { webIconPath } from "@grasp-os/shared/chat";
-import {
-  connectionCallbackPath,
-  connectorClientMetadataPath,
-} from "@grasp-os/shared/connect";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
+import { connectorClientMetadataPath } from "@grasp-os/shared/connectors";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { eventSourceTokenAt } from "@grasp-os/shared/event-source-path";
-import { interviewHearPath } from "@grasp-os/shared/interview-hear";
 import { interviewLeavePath } from "@grasp-os/shared/interview-leave";
 import { mailIngressPath } from "@grasp-os/shared/mail-ingress";
 import { onboardingSummaryPath } from "@grasp-os/shared/onboarding-summary";
@@ -32,17 +28,13 @@ import {
   connectVersionPath,
   provisionProbePath,
 } from "@grasp-os/shared/provision-probe";
+import { boundedBytes } from "@grasp-os/shared/request-body";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
+import { webIconPath } from "@grasp-os/shared/web-sources";
 
-import { adminCommandResponse } from "./admin-command.ts";
-import { adminDeckResponse } from "./admin-deck.ts";
-import { adminKickoffResponse } from "./admin-kickoff.ts";
-import { adminSnapshotResponse } from "./admin-snapshot.ts";
-import { adminSummaryResponse } from "./admin-summary.ts";
-import { aiStatusReportResponse } from "./ai-status-report.ts";
-import { appHostResponse } from "./app-hosts.ts";
-import { appPictureResponse } from "./app-pictures.ts";
-import { auditExportResponse } from "./audit-rpc.ts";
+import { appAddressResponse } from "./apps/pages/address-route.ts";
+import { appPictureResponse } from "./apps/pictures.ts";
+import { auditExportResponse } from "./audit/rpc.ts";
 import { authBasePath } from "./auth/auth.ts";
 import { handleAuthRequest } from "./auth/routes.ts";
 import {
@@ -55,29 +47,35 @@ import {
   brainErasureResponse,
   brainReportResponse,
 } from "./brain/report-routes.ts";
-import { chatFileResponse } from "./chat-file-route.ts";
+import { chatFileResponse } from "./chat/file-route.ts";
 import {
-  catalogLogoResponse,
   clientMetadataResponse,
   handleConnectionCallback,
+} from "./connections/callback.ts";
+import {
+  catalogLogoResponse,
   isCatalogLogoPath,
-} from "./connections.ts";
-import { errorReportResponse } from "./error-reports.ts";
-import { errorResponse } from "./errors.ts";
-import { frontendResponse } from "./frontend.ts";
+} from "./connections/catalog-logos.ts";
+import { errorReportResponse } from "./http/error-reports.ts";
+import { errorResponse } from "./http/errors.ts";
+import { frontendResponse } from "./http/frontend.ts";
+import { webIconResponse } from "./http/web-icons.ts";
 import { mailIngressResponse } from "./mail-ingress.ts";
-import { hearResponse } from "./onboarding/hear.ts";
 import { leaveResponse } from "./onboarding/leave.ts";
 import { speechResponse } from "./onboarding/speech.ts";
 import { onboardingSummaryResponse } from "./onboarding/summary.ts";
 import { transcriptionResponse } from "./onboarding/transcription.ts";
-import { logoResponse } from "./organization-logo.ts";
+import { logoResponse } from "./organization/logo.ts";
 import {
   connectVersionResponse,
   provisionProbeResponse,
 } from "./provision-probe.ts";
-import { boundedBytes } from "./request-body.ts";
-import { webIconResponse } from "./web-icons.ts";
+import { aiStatusReportResponse } from "./staff/ai-status-report.ts";
+import { adminCommandResponse } from "./staff/command.ts";
+import { adminDeckResponse } from "./staff/deck.ts";
+import { adminKickoffResponse } from "./staff/kickoff.ts";
+import { adminSnapshotResponse } from "./staff/snapshot.ts";
+import { adminSummaryResponse } from "./staff/summary.ts";
 import {
   runFileResponse,
   runFileRouteOf,
@@ -129,11 +127,9 @@ const authResponse = async (
  * An interview's plain routes, beside its calls over core's connection
  * (src/onboarding/interview-rpc.ts), each reading the session of the
  * account it belongs to (interview-caller.ts): its lines are said at the
- * speech endpoint, also for an admin signed in (src/onboarding/speech.ts);
- * what they say is written down over a WebSocket, which also takes a
- * member's dictation (src/onboarding/transcription.ts), or from a
- * recording (src/onboarding/hear.ts); and the page's farewell
- * (src/onboarding/leave.ts).
+ * speech endpoint, also for an admin signed in (src/onboarding/speech.ts),
+ * and the page's farewell (src/onboarding/leave.ts). And a member's
+ * dictation, written down over a WebSocket (src/onboarding/transcription.ts).
  */
 const voiceResponse = async (
   pathname: string,
@@ -147,9 +143,6 @@ const voiceResponse = async (
   }
   if (pathname === transcriptionPath) {
     return transcriptionResponse(request, env, requestId, ctx);
-  }
-  if (pathname === interviewHearPath) {
-    return await hearResponse(request, env, requestId);
   }
   if (pathname === interviewLeavePath) {
     return await leaveResponse(request, env, requestId);
@@ -193,7 +186,7 @@ const connectionRouteResponse = async (
 /**
  * A run's finished file, downloaded from its run sheet; `undefined` for
  * any other path. A frame's own requests of its App go to the App's
- * address (app-hosts.ts).
+ * address (apps/pages/address-route.ts).
  */
 const appCallResponse = async (
   pathname: string,
@@ -268,7 +261,7 @@ const adminSignedHandlers: ReadonlyMap<
 
 /**
  * The answer to a webhook core takes, if `pathname` is one's: a chat
- * platform's (src/channels/door.ts), which only the platform's own signed
+ * platform's (src/channels/webhook.ts), which only the platform's own signed
  * requests get through, or an event source's deliveries
  * (src/workflows/source-events.ts), which only those signed with its
  * secret get through.
@@ -282,7 +275,7 @@ const webhookResponse = async (
 ): Promise<Response | undefined> => {
   const platform = channelPlatformOf(pathname);
   if (platform !== undefined) {
-    const { channelResponse } = await import("./channels/door.ts");
+    const { channelResponse } = await import("./channels/webhook.ts");
     return await channelResponse(request, env, platform, requestId, ctx);
   }
   const token = eventSourceTokenAt(pathname);
@@ -306,10 +299,10 @@ export const route = async (
 ): Promise<Response> => {
   const { pathname } = url;
   // An App's own address answers only what an App's frame asks
-  // (app-hosts.ts), and nothing of Grasp's; nor does anything else on or
-  // under the Apps' domain.
+  // (apps/pages/address-route.ts), and nothing of Grasp's; nor does anything
+  // else on or under the Apps' domain.
   if (app) {
-    return await appHostResponse(env, request, url, requestId);
+    return await appAddressResponse(env, request, url, requestId);
   }
   if (pathname === "/health") {
     // The version answering, where there is version metadata: the admin's

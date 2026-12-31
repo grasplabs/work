@@ -1,19 +1,19 @@
 import { brainOf } from "@grasp-os/brain/contract";
-import { chatFilePath } from "@grasp-os/shared/chat";
+import { chatFilePath } from "@grasp-os/shared/chat-files";
 import { guestRole } from "@grasp-os/shared/roles";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { withheldResult } from "../src/agent.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { addSource, eraseSource } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { captureGroupOf } from "../src/brain/origins.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   codeResults,
   codeStep,
@@ -71,6 +71,7 @@ import {
   idp as connectorIdp,
   mailerDefinition,
 } from "./resource-connectors-harness.ts";
+import { person as directPerson } from "./sealed-apps.ts";
 import { outcome, routed, signedInApi } from "./sign-in.ts";
 import { storedGrant, storedTrigger } from "./stored-grants.ts";
 import {
@@ -79,10 +80,9 @@ import {
   post,
   reached,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 import { newTeam } from "./teams.ts";
 import { connectionOwnerOutage } from "./test-env.ts";
-import { person as directPerson } from "./workflow-calls.ts";
 
 // What a chat holds beyond its words, end to end: what it read, which an
 // erasure takes back; the files its person attached; the chat itself,
@@ -452,7 +452,7 @@ describe("a chat's files and the chat itself", slow, () => {
       files: await keptFiles(ann),
     };
 
-    await ann.api.chats.remove(chatId);
+    await ann.api.chats.delete(chatId);
     await vi.waitFor(
       async () => {
         await expect(keptFiles(ann)).resolves.toBe(0);
@@ -483,7 +483,7 @@ describe("a chat's files and the chat itself", slow, () => {
     const hits = await ann.api.chats.search(topic);
     const found = hits.map(({ chat }) => chat.id);
 
-    await ann.api.chats.remove(chatId);
+    await ann.api.chats.delete(chatId);
     await vi.waitFor(
       () => {
         expect([first.ended(), second.ended()]).toStrictEqual([true, true]);
@@ -1451,7 +1451,7 @@ export const known = action({
 
       // A question of no word runs no recall, so the chat has read nothing
       // from outside before the App's action, which runs rather than wait
-      // for the person (private-reads.ts).
+      // for the person (chat/private-reads.ts).
       await question("?");
 
       const known: unknown = expect.objectContaining({

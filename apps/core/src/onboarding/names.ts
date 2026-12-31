@@ -1,5 +1,5 @@
 // Whether a line holds a colleague's name, for what the next interview is
-// told of a piece of work (told-work.ts): a line that does is left out
+// told of a piece of work (known-work.ts): a line that does is left out
 // whole. It is strict on purpose, and so loses lines that hold an ordinary
 // word someone is also called ("will", "price"): a told line lost costs
 // the interviewer one hint, a name kept points at a colleague. That is why

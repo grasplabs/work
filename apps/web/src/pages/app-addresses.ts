@@ -5,11 +5,11 @@ import { pageFrameForgotten, pageSignedOutPath } from "@grasp-os/shared/pages";
 // its workers' caches) and core keeps its cookie. Signing out forgets
 // them all (`forgetAppAddresses`), once the session has ended: each
 // address is framed once more, at its page that forgets (core's
-// app-hosts.ts), which clears what the address kept and its cookie, and
-// says so. An App's address also forgets before its
-// next open by a session that isn't the one it kept things for (core's
-// page-frame.ts): that covers a session that merely lapsed, and what a
-// browser didn't clear on the answer (WebKit's `localStorage`), so
+// apps/pages/address-route.ts), which clears what the address kept and its
+// cookie, and says so. An App's address also forgets before its next open by
+// a session that isn't the one it kept things for (core's
+// apps/pages/frame/document.ts): that covers a session that merely lapsed,
+// and what a browser didn't clear on the answer (WebKit's `localStorage`), so
 // nothing an App kept reaches whoever uses the browser next.
 
 /** Where this browser keeps them, on Grasp's own origin. */

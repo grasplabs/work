@@ -12,6 +12,8 @@
  * name alone.
  */
 import "@tanstack/react-start/server-only";
+import { toBase64 } from "@grasp-os/shared/encoding";
+import { readAtMost } from "@grasp-os/shared/http";
 import { deckBrands } from "@grasp-os/shared/opportunity-deck";
 import type { OpportunityDeck } from "@grasp-os/shared/opportunity-deck";
 import geistCommon from "@grasp-os/ui/styles/fonts/geist-common.woff2?inline";
@@ -212,24 +214,22 @@ const hunterLogo = async (domain: string): Promise<string | null> => {
         signal: AbortSignal.timeout(5000),
       }
     );
+    const body: ReadableStream<Uint8Array> | null = response.body;
     const type = response.headers.get("content-type") ?? "";
     if (
       !response.ok ||
+      body === null ||
       !/^image\/(?:png|jpeg|webp|avif|svg\+xml|gif)$/u.test(
         type.split(";")[0] ?? ""
       )
     ) {
+      await body?.cancel();
       return null;
     }
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength === 0 || bytes.byteLength > logoMaxBytes) {
-      return null;
-    }
-    let binary = "";
-    for (const byte of bytes) {
-      binary += String.fromCodePoint(byte);
-    }
-    return `data:${type.split(";")[0]};base64,${btoa(binary)}`;
+    const bytes = await readAtMost(body, logoMaxBytes);
+    return bytes === undefined || bytes.byteLength === 0
+      ? null
+      : `data:${type.split(";")[0]};base64,${toBase64(bytes)}`;
   } catch {
     return null;
   }

@@ -1,18 +1,19 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-import { clientInternals } from "../client-core.ts";
+import { clientInternals } from "../client/client-core.ts";
 import type {
   CallArguments,
   GraspClient,
   StreamReference,
   SubmitOptions,
-} from "../client-core.ts";
-import { clientError, GraspError } from "../client-error.ts";
+} from "../client/client-core.ts";
+import { clientError, GraspError } from "../client/client-error.ts";
+import { referenceName } from "../functions/function-references.ts";
 import type {
   ProgressOf,
   FunctionReturn,
   Streaming,
-} from "../function-references.ts";
+} from "../functions/function-references.ts";
 import { useClient } from "./provider.ts";
 
 /**
@@ -220,7 +221,12 @@ export const useStream = <Reference extends StreamReference>(
     stream: new StreamRun(),
   }));
   let current = bound;
-  if (bound.client !== client || bound.reference !== reference) {
+  // By its name, as every other hook knows a reference: one made anew on
+  // each render is the same action.
+  if (
+    bound.client !== client ||
+    referenceName(bound.reference) !== referenceName(reference)
+  ) {
     current = { client, reference, stream: new StreamRun() };
     setBound(current);
   }

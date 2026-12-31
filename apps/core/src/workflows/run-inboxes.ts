@@ -14,9 +14,9 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { runInboxes } from "../db/core/schema.ts";
 import { value } from "../db/insert-where.ts";
-import { derivedHmacKey } from "../derived-keys.ts";
-import { mailInbox } from "../mail.ts";
-import { resolveCatalogKeys } from "../workflow-catalog.ts";
+import { macBytesOf } from "../platform/derived-keys.ts";
+import { mailInbox } from "../platform/mail.ts";
+import { resolveCatalogKeys } from "./catalog.ts";
 import type { CallingRun } from "./resource-authority.ts";
 
 // A run's inboxes (GRA-1560): where outsiders send its events, for an
@@ -32,7 +32,7 @@ import type { CallingRun } from "./resource-authority.ts";
 // model, written before the code, and how each is closed:
 //
 // - Guessing an inbox. A token is 128 bits of an HMAC under a key of
-//   core's own (`derivedHmacKey`, from the deployment's auth secret), of
+//   core's own (`macBytesOf`, from the deployment's auth secret), of
 //   the run, the binding and its generation: nobody without that key can
 //   make one, and no two runs or bindings share one.
 // - A token leaking from core's database, its backups or its exports. It
@@ -51,7 +51,7 @@ import type { CallingRun } from "./resource-authority.ts";
 //   takes mail after that, until the run's details go, but the run takes
 //   no new event (below). Who may send
 //   is the contract's to say (`ingress`), and the admin approving the
-//   binding is told (binding-requests.ts). Each reply is
+//   binding is told (bindings/requests.ts). Each reply is
 //   audited with its run and binding, and fills only its binding's share
 //   of the run's inbox (`inbox:<alias>`), never an App page's. The From
 //   header is a claim: a reply carries what Email Routing found of SPF,
@@ -111,13 +111,12 @@ const tokenOf = async (
   runId: string,
   binding: string
 ): Promise<string> => {
-  const key = await derivedHmacKey(env, tokenPurpose, ["sign"]);
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(`${runId}\n${binding}\n${tokenGeneration}`)
+  const mac = await macBytesOf(
+    env,
+    tokenPurpose,
+    `${runId}\n${binding}\n${tokenGeneration}`
   );
-  return toBase32(new Uint8Array(mac, 0, tokenTagBytes));
+  return toBase32(mac.subarray(0, tokenTagBytes));
 };
 
 /** The reply address with `token`, at `inbox`. */

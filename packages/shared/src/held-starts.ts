@@ -1,7 +1,7 @@
 import type { Json } from "./json.ts";
 
 // Starts of independent workflows a chat's agent asked for, held until
-// the person it acts for confirms them in Grasp (core's held-starts.ts):
+// the person it acts for confirms them in Grasp (core's chat/held/starts.ts):
 // a change an agent makes waits for its person, as its writes to outside
 // systems do. Only that person sees and decides theirs.
 

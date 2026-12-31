@@ -4,15 +4,13 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { approveBinding } from "../src/binding-approvals.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { runEngine } from "../src/workflows/engine.ts";
-import {
-  projectResourceRun,
-  repairResourceStarts,
-  repairResourceTerminations,
-  settleResourceControls,
-} from "../src/workflows/resource-runs.ts";
+import { settleResourceControls } from "../src/workflows/resource-run-controls.ts";
+import { repairResourceStarts } from "../src/workflows/resource-run-starts.ts";
+import { repairResourceTerminations } from "../src/workflows/resource-run-stops.ts";
+import { projectResourceRun } from "../src/workflows/resource-runs.ts";
 import { admitRunEvent } from "../src/workflows/run-events.ts";
 import { grantReviewed } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
@@ -47,21 +45,22 @@ import { descriptorOf } from "./workflow-calls.ts";
 
 // Pausing, resuming and cancelling an independent JSON workflow's run from
 // an App's page, as the host admits each request with a durable receipt
-// and settles it from the engine's own fenced word (page-workflows.ts,
-// workflows/resource-runs.ts). The everyday paths (receipts answered again
-// under their key, joins, conflicts, a cancel superseding a pause, the
-// repair applying a stalled one, other people's and other Apps' runs) are
-// in page-typed-workflows.test.ts. What could still go wrong, tried
-// below: a pause that stops time; a pause of a run still starting that
-// ends the run, gets lost, or outlives a start given up; a resume judged
-// by a row that lags behind the engine; a control of a run the engine has
-// ended; a pause delivered late undoing a newer resume; a receipt settled
-// from a stale read or a late notification rather than the engine's
-// fence; a receipt of a run that has ended sent to the engine anyway; a
-// control verb the host doesn't know admitted; and receipts that never
-// settle crowding a live run's out of the repair. Runs are real, on the
-// engine. Moved elsewhere, not dropped: a cancelled run's calls refused
-// from the cancel on, and never coming back: covered by GRA-1460's tests.
+// and settles it from the engine's own fenced word (apps/pages/workflows.ts,
+// workflows/resource-run-controls.ts). The everyday paths (receipts answered
+// again under their key, joins, conflicts, a cancel superseding a pause, the
+// repair applying a stalled one, other people's and other Apps' runs) are in
+// page-typed-workflows.test.ts. What could still go wrong, tried below: a
+// pause that stops time; a pause of a run still starting that ends the run,
+// gets lost, or outlives a start given up; a resume judged by a row that lags
+// behind the engine; a control of a run the engine has ended; a pause
+// delivered late undoing a newer resume; a receipt settled from a stale read
+// or a late notification rather than the engine's fence; a receipt of a run
+// that has ended sent to the engine anyway; a control verb the host doesn't
+// know admitted; and receipts that never settle crowding a live run's out of
+// the repair. Runs are real, on the engine. Moved elsewhere, not dropped: a
+// cancelled run going on or coming back
+// (workflow-resource-run-bounds.test.ts,
+// page-typed-workflows-failures.test.ts).
 
 const idp = mockIdp();
 

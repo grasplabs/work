@@ -42,7 +42,7 @@ export const storedGrant = async (
 /**
  * A trigger of `kind` stored as it is, as `storedGrant` stores a grant:
  * on no workflow of its own, for the walk of what a workflow its grant
- * starts holds (app-provenance.ts). Returns its ID.
+ * starts holds (apps/provenance.ts). Returns its ID.
  */
 export const storedTrigger = async (
   kind: "connector" | "webhook" | "schedule" | "email"

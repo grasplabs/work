@@ -1,6 +1,6 @@
 import { decisionErrors } from "@grasp-os/shared/decisions";
 import type { DecisionView } from "@grasp-os/shared/decisions";
-import type { Identity, SignInOption } from "@grasp-os/shared/rpc";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Link } from "@grasp-os/ui/components/link";
@@ -9,13 +9,21 @@ import { Icon } from "@grasp-os/ui/lib/icons";
 import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createFileRoute, Link as RouterLink } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  redirect,
+  Link as RouterLink,
+} from "@tanstack/react-router";
+import type { ParsedLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { loadCoreStatus, readWithin } from "../core-connection.ts";
-import type { CoreConnection } from "../core-connection.ts";
-import { CoreTimeoutError } from "../core.ts";
-import { failureText } from "../error-words.ts";
+import { loadCoreStatus, readWithin } from "../core/core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { CoreTimeoutError } from "../core/core.ts";
+import { notLoadedText } from "../core/load-from-core.tsx";
+import { DecisionCard } from "../decisions/decision-card.tsx";
+import { decisionSource } from "../decisions/decision-source.ts";
+import { failureText } from "../errors/error-words.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import type { Crumb } from "../frame/crumb.tsx";
@@ -23,19 +31,18 @@ import { frameReadsIn } from "../frame/frame-entered.ts";
 import { GraspMark } from "../frame/grasp-mark.ts";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { NotFound } from "../frame/page-states.tsx";
-import { DecisionCard } from "../inbox/decision-card.tsx";
-import { decisionSource } from "../inbox/decision-source.ts";
-import { notLoadedText } from "../load-from-core.tsx";
-import { signInErrorSearch } from "../sign-in-errors.ts";
-import { SignInOptions } from "../sign-in-options.tsx";
+import {
+  returnPathFrom,
+  signInErrorSearch,
+} from "../sign-in/sign-in-errors.ts";
 
 // Where a decision link leads (`/decisions/<id>`), from notifications, the
 // runs log or mail. Opening it answers nothing (threat model R8): the
 // person signs in, sees what is asked, and answers with a button. Core
 // checks on every call that they may answer; this page only shows what
 // core says. Someone signed in sees it in the app's frame; anyone else
-// on a page of its own, asked to sign in. The card is
-// inbox/decision-card.tsx.
+// signs in first and comes back here. The card is
+// decisions/decision-card.tsx.
 
 const styles = stylex.create({
   // A page of its own: the mark and what it says, in the middle.
@@ -70,7 +77,6 @@ const Failure = ({ children }: { children: string }) => (
 
 type DecisionPage =
   | { state: "offline"; slow?: true }
-  | { state: "signed-out"; signInOptions: SignInOption[] }
   | { state: "missing"; identity: Identity }
   | { state: "refused"; identity: Identity; message: string }
   | { state: "not-yours"; identity: Identity }
@@ -78,14 +84,28 @@ type DecisionPage =
 
 const loadDecision = async (
   core: CoreConnection,
-  decision: string
+  decision: string,
+  location: ParsedLocation
 ): Promise<DecisionPage> => {
-  const { connected, signInOptions, identity } = await loadCoreStatus(core);
+  const { connected, identity } = await loadCoreStatus(core);
   if (!connected) {
     return { state: "offline" };
   }
   if (identity === undefined) {
-    return { state: "signed-out", signInOptions };
+    // As the shell's pages do (_shell.tsx): back here once signed in.
+    // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
+    throw redirect({
+      to: "/sign-in",
+      search: {
+        returnTo: returnPathFrom(location.pathname, location.searchStr),
+        ...signInErrorSearch(location.search),
+      },
+    });
+  }
+  // A guest reaches the Apps shared with them alone (routes/guest.tsx).
+  if (identity.guest === true) {
+    // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
+    throw redirect({ to: "/guest", replace: true });
   }
   // Beside the decision, what the frame shows from its first paint.
   const framed = frameReadsIn(core, identity);
@@ -115,7 +135,7 @@ const loadDecision = async (
   }
 };
 
-/** A page of its own, for someone not signed in or when core is away. */
+/** A page of its own, when core is away. */
 const OnItsOwn = ({ children }: { children: ReactNode }) => (
   <main {...stylex.props(styles.alone)}>
     <Icon icon={GraspMark} label="Grasp" />
@@ -146,7 +166,6 @@ const DecisionInFrame = ({
 
 const Decision = () => {
   const page = Route.useLoaderData();
-  const { error } = Route.useSearch();
   const { core } = Route.useRouteContext();
   const { t, i18n } = useLingui();
   if (page.state === "offline") {
@@ -154,22 +173,6 @@ const Decision = () => {
       <OnItsOwn>
         <Heading level={1}>{t`Decision`}</Heading>
         <Failure>{notLoadedText(page, i18n) ?? ""}</Failure>
-      </OnItsOwn>
-    );
-  }
-  if (page.state === "signed-out") {
-    return (
-      <OnItsOwn>
-        <Heading level={1}>{t`Sign in to answer`}</Heading>
-        <Text color="muted">
-          {t`Only the people this decision is from can answer it.`}
-        </Text>
-        <SignInOptions
-          error={error}
-          options={page.signInOptions}
-          // Back to this page, without an earlier error.
-          returnTo={window.location.pathname}
-        />
       </OnItsOwn>
     );
   }
@@ -232,6 +235,6 @@ export const Route = createFileRoute("/decisions/$decision")({
   // A refused sign-in comes back as `error=<code>`.
   validateSearch: (search: Record<string, unknown>): { error?: string } =>
     signInErrorSearch(search),
-  loader: async ({ context: { core }, params }) =>
-    await loadDecision(core, params.decision),
+  loader: async ({ context: { core }, params, location }) =>
+    await loadDecision(core, params.decision, location),
 });

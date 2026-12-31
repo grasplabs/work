@@ -1,7 +1,8 @@
-import type { ChatFileType } from "./chat.ts";
-import type { CompanyToolClass, ToolClassAudience } from "./connect.ts";
+import type { ChatFileType } from "./chat-files.ts";
+import type { CompanyToolClass } from "./company-tool-classes.ts";
 import type { ModelRole } from "./deployment-config.ts";
 import type { AppClassAudience } from "./stephen-reach.ts";
+import type { ToolClassAudience } from "./tool-classes.ts";
 
 // Historical records only. Chat runs as the platform assistant, independently
 // of these records, including the first agent (which need not have a row).
@@ -144,5 +145,5 @@ export interface AgentsApi {
   agent: (agentId: string) => Promise<AgentDetails>;
   ownAgents: () => Promise<Agent[]>;
   agentDocuments: (agentId: string) => Promise<AgentDocument[]>;
-  removeAgentDocument: (agentId: string, documentId: string) => Promise<void>;
+  deleteAgentDocument: (agentId: string, documentId: string) => Promise<void>;
 }

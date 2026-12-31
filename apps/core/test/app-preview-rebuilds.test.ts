@@ -12,10 +12,12 @@ import {
   tookTooLong,
   tooLargeToBuild,
 } from "../../../packages/builder/src/settings.ts";
-import { GateStore } from "../src/app-gate.ts";
-import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { callDraftOn } from "../src/draft-runs.ts";
-import type { DraftState } from "../src/draft-store.ts";
+import { eraseOwedDrafts } from "../src/apps/drafts/erasures.ts";
+import { GateStore } from "../src/apps/drafts/gate.ts";
+import { PreviewResults } from "../src/apps/drafts/preview-results.ts";
+import { callDraftOn } from "../src/apps/drafts/runs.ts";
+import type { DraftState } from "../src/apps/drafts/store.ts";
+import { frameKey } from "../src/apps/pages/frame/staged.ts";
 import { packageTypesKept } from "../src/packages/build.ts";
 import { builderBackoffMs } from "../src/packages/builder-backoff.ts";
 import {
@@ -23,8 +25,6 @@ import {
   packageFilesKeepMs,
   packageFilesVouchMs,
 } from "../src/packages/files.ts";
-import { frameKey } from "../src/page-frame.ts";
-import { PreviewResults } from "../src/preview-results.ts";
 import { withFiles } from "./app-definitions.ts";
 import {
   answer,
@@ -2126,7 +2126,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{size}</p> });
           await apps.archive(app);
           // Answers while the build is held: past a while, the rest is the
           // clock's.
-          await apps.remove(app);
+          await apps.delete(app);
           sandbox.release();
           await writing;
         });

@@ -19,8 +19,8 @@
  * keys that support rotation also get the previous generation's value: core accepts the
  * previous router secret while every router isolate moves to the new one,
  * and the admin's calls signed from the previous admin call secret,
- * connect checks capabilities signed with the previous key, and its cron
- * seals tokens again under the new vault key. Connect's previous vault
+ * connect checks capabilities signed with the previous key, and its clock
+ * seals what it keeps again under the new vault key. Connect's previous vault
  * key stays after the window (`keptAfterWindow`). Rotating also changes
  * `BETTER_AUTH_SECRET`, which has no previous value: everyone is signed
  * out and signs in again. Core's `ERASURE_KEY` alone never rotates
@@ -41,8 +41,8 @@ import { secretsFingerprint } from "./upload.ts";
 
 /**
  * How long after a rotation went live a Worker still gets the previous
- * generation's keys: long enough for connect's cron to seal every token
- * again.
+ * generation's keys: long enough for connect's clock to seal all it
+ * keeps again.
  */
 export const rotationWindowMs = 7 * 24 * 60 * 60 * 1000;
 
@@ -93,7 +93,9 @@ type DerivedSecret = {
     }
 );
 
-/** Core's router secret (core's src/router-secret.ts): 64 hex characters. */
+/**
+ * Core's router secret (core's src/http/router-secret.ts): 64 hex characters.
+ */
 const routerSecret: DerivedSecret = {
   name: "ROUTER_SECRET",
   purpose: "router",
@@ -104,7 +106,7 @@ const routerSecret: DerivedSecret = {
 
 /**
  * What the admin's calls to core are signed from (core's
- * src/console-signed.ts, `adminSigned`), and nothing else: 64 hex
+ * src/http/console-signed.ts, `adminAsked`), and nothing else: 64 hex
  * characters. Under `ADMIN_KEY`, so the admin signs its calls without
  * `CLIENT_KEY`, which every other secret of core's derives from.
  */
@@ -126,7 +128,7 @@ const authSecret: DerivedSecret = {
 
 /**
  * What core keys the hashes that keep erased people out with (core's
- * src/erased-people.ts): 64 hex characters. A hash of an address the
+ * src/auth/erased-people.ts): 64 hex characters. A hash of an address the
  * erasure deleted can't be made again under a new key, so a rotation that
  * changed it would let every erased person in again: it never rotates.
  */
@@ -151,11 +153,11 @@ const capabilityKey = (previous?: string): DerivedSecret => ({
 });
 
 /**
- * Connect's vault key (connect's src/vault.ts): 32 bytes, base64. Its
- * previous value stays after the rotation's window: tokens, flows and
- * owed revokes may still be sealed under it if connect's cron's reseal
- * fell behind, and dropping it would leave them unreadable for good. It
- * goes once connect can confirm nothing is sealed under it.
+ * Connect's vault key (connect's src/credentials/vault.ts): 32 bytes, base64.
+ * Its previous value stays after the rotation's window: what connect's clock
+ * seals again may still be sealed under it if the clock fell behind, and
+ * dropping it would leave that unreadable for good. It goes once
+ * connect can confirm nothing is sealed under it.
  */
 const tokenEncryptionKey: DerivedSecret = {
   name: "TOKEN_ENCRYPTION_KEY",
@@ -303,9 +305,6 @@ export const derivedWorkerSecrets = async (
   }
   return values;
 };
-
-/** The apps each client has derived secrets for. */
-export const derivedSecretApps: readonly string[] = Object.keys(derivedSecrets);
 
 /**
  * Every secret the Worker `app` runs with: its derived ones for the client

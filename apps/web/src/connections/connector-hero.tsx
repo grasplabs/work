@@ -15,11 +15,11 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { useAskInChat } from "../chat/global-chat.tsx";
-import { useMarkTint } from "./app/mark-tint.ts";
 import { brands, isBrand } from "./brands.ts";
+import { isTurnedOff } from "./connector-facts.ts";
+import { useMarkTint } from "./connector-page/mark-tint.ts";
 import { promptsOf } from "./connector-prompts.ts";
-import { isTurnedOff } from "./integration-facts.ts";
-import type { Integration } from "./integrations.ts";
+import type { Connector } from "./connectors.ts";
 import { logoGround } from "./logo-ground.ts";
 
 // The light at the top of a connector's page: three questions to ask of it, each a pane of frosted
@@ -39,7 +39,6 @@ const brandTints: Readonly<Record<string, string>> = {
   canva: "#00c4cc",
   blitz: "#0055fe",
   lemlist: "#316bff",
-  hubspot: "#ff7a59",
 };
 
 /** The quiet grey useMarkTint gives a mark with no colour of its own: a wash of it would be flat. */
@@ -205,14 +204,14 @@ const styles = stylex.create({
 
 /** The connector's mark at 18px, beside its name in a question: its served logo, its brand's, or its first letter. */
 const MiniMark = ({
-  integration,
+  connector,
 }: {
-  integration: Pick<Integration, "id" | "name" | "logo">;
+  connector: Pick<Connector, "id" | "name" | "logo">;
 }) => {
   // The address that didn't load, not that one didn't: a question of the
   // same words stays mounted from one connector's page to the next.
   const [missing, setMissing] = useState<string>();
-  const { logo } = integration;
+  const { logo } = connector;
   if (logo !== null && logo !== missing) {
     return (
       <span aria-hidden="true" {...stylex.props(styles.mini)}>
@@ -231,10 +230,8 @@ const MiniMark = ({
   return (
     <BrandIcon
       decorative
-      {...(isBrand(integration.id)
-        ? { logo: brands[integration.id].logo }
-        : {})}
-      name={integration.name}
+      {...(isBrand(connector.id) ? { logo: brands[connector.id].logo } : {})}
+      name={connector.name}
       size="xs"
       tile={false}
     />
@@ -243,23 +240,23 @@ const MiniMark = ({
 
 /** One question: a pill that starts it in the chat, or its words where there is no chat to start it in. */
 const Question = ({
-  integration,
+  connector,
   question,
   tint,
   ask,
 }: {
-  integration: Pick<Integration, "id" | "name" | "logo">;
+  connector: Pick<Connector, "id" | "name" | "logo">;
   question: string;
   /** The wash's colour, which the chip takes a breath of. */
   tint: string;
   ask: ((question: string) => void) | undefined;
 }) => {
   const [lit, setLit] = useState(false);
-  const app = integration.name;
+  const app = connector.name;
   const words = (
     <span {...stylex.props(styles.words)}>
       <span {...stylex.props(styles.name(tint))}>
-        <MiniMark integration={integration} />
+        <MiniMark connector={connector} />
         {app}
       </span>
       {question}
@@ -305,13 +302,13 @@ const Question = ({
  * the page. Core resolves the connector key against the person's catalog when sent.
  */
 const useAskAbout = (
-  integration: Pick<Integration, "key" | "name" | "logo">
+  connector: Pick<Connector, "key" | "name" | "logo">
 ): ((question: string) => void) | undefined => {
   const ask = useAskInChat();
   if (ask === undefined) {
     return undefined;
   }
-  const { key, name } = integration;
+  const { key, name } = connector;
   return (question) => {
     ask(`@${name} ${question}`, question, [
       {
@@ -319,21 +316,19 @@ const useAskAbout = (
         id: key,
         label: name,
         trigger: "@",
-        hasLogo: integration.logo !== null,
+        hasLogo: connector.logo !== null,
       },
     ]);
   };
 };
 
 /** The colour of a connector's wash: its brand's, else its logo's, else Grasp's pine. */
-const useTintOf = (integration: Pick<Integration, "id" | "logo">): string => {
-  const brand = Object.hasOwn(brandTints, integration.id)
-    ? brandTints[integration.id]
+const useTintOf = (connector: Pick<Connector, "id" | "logo">): string => {
+  const brand = Object.hasOwn(brandTints, connector.id)
+    ? brandTints[connector.id]
     : undefined;
   const read = useMarkTint(
-    brand === undefined && integration.logo !== null
-      ? integration.logo
-      : undefined
+    brand === undefined && connector.logo !== null ? connector.logo : undefined
   );
   if (brand !== undefined) {
     return brand;
@@ -345,16 +340,12 @@ const useTintOf = (integration: Pick<Integration, "id" | "logo">): string => {
  * The hero of a connector's page: three questions to ask of it on a wash of its colour, words
  * alone while it is turned off, as no chat could use it.
  */
-export const ConnectorHero = ({
-  integration,
-}: {
-  integration: Integration;
-}) => {
+export const ConnectorHero = ({ connector }: { connector: Connector }) => {
   const { t, i18n } = useLingui();
-  const ask = useAskAbout(integration);
-  const tint = useTintOf(integration);
-  const questions = promptsOf(integration).map((each) => i18n._(each));
-  const app = integration.name;
+  const ask = useAskAbout(connector);
+  const tint = useTintOf(connector);
+  const questions = promptsOf(connector).map((each) => i18n._(each));
+  const app = connector.name;
   return (
     <section
       aria-label={t`Ask Grasp with ${app}`}
@@ -364,8 +355,8 @@ export const ConnectorHero = ({
         {questions.map((question) => (
           <li key={question}>
             <Question
-              ask={isTurnedOff(integration) ? undefined : ask}
-              integration={integration}
+              ask={isTurnedOff(connector) ? undefined : ask}
+              connector={connector}
               question={question}
               tint={tint}
             />

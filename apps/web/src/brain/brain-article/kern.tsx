@@ -27,7 +27,7 @@ import { ClaimBasis } from "../aggregate.tsx";
 import { summaryFacts } from "../article-kern.ts";
 import type { Kern, StatementRow } from "../article-kern.ts";
 import { KindDot } from "../brain-chips.tsx";
-import { given, isTeamClaim, kindLabel, statementWords } from "../brain.ts";
+import { given, isTeamClaim, kindLabel } from "../brain.ts";
 import type { Note } from "../brain.ts";
 import { KindLabel } from "../statement-kind.tsx";
 
@@ -168,14 +168,9 @@ export const NoteHeader = ({
       <div {...stylex.props(styles.titleRow)}>
         {logo}
         <Heading level={1} size="lg">
-          {note.kind === "statement"
-            ? statementWords(note.id, note.title)
-            : note.title}
+          {note.title}
         </Heading>
       </div>
-      {note.kind === "statement" && isTeamClaim(note.id) ? (
-        <ClaimBasis statementId={note.id} />
-      ) : null}
       <ul {...stylex.props(styles.facts)}>
         <Fact mark={<KindDot kind={note.kind} />}>
           {i18n._(kindLabel[note.kind])}

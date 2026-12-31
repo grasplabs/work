@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { addSource, eraseSource } from "../src/brain/index.ts";
 import type { SourceReaders } from "../src/brain/index.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import {
   codeStep,
   model,
@@ -83,7 +83,10 @@ const answeredWith = async (tab: Tab, text: string): Promise<void> => {
   );
 };
 
-/** The second check of a memory (agent-remember.ts) answers that it is theirs. */
+/**
+ * The second check of a memory (chat/assistant/remember.ts) answers that it is
+ * theirs.
+ */
 const theirs = says(JSON.stringify({ theirs: true }));
 
 /** The model keeps the person's wish for answers in Dutch, quoting it. */

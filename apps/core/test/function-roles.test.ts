@@ -8,22 +8,22 @@ import {
 import { serverModule } from "@grasp-os/runtime/server";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import type { AppId } from "@grasp-os/shared/ids";
-import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { functionRoles } from "../src/app-access.ts";
-import { createApp } from "../src/apps.ts";
+import { functionRoles } from "../src/apps/access.ts";
+import { createApp } from "../src/apps/apps.ts";
+import { hostFunctionCall } from "../src/apps/functions/host.ts";
+import type { Runner } from "../src/apps/functions/invocation.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
 import { appMembers } from "../src/db/core/schema.ts";
-import { hostFunctionCall } from "../src/function-host.ts";
-import type { Runner } from "../src/function-host.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { published } from "./apps.ts";
+import { person } from "./sealed-apps.ts";
 import { applied } from "./store-schemas.ts";
 
 // The App's roles, as the function host applies them to tables its
@@ -93,20 +93,6 @@ const { manifest } = inspectApp(teamApp);
 
 const defaultRun: Runner = async (path, args, channel) =>
   await runFunction(teamApp, path, args, channel);
-
-/** A person of the organization in `role`, as their session has them. */
-const person = async (role: Role): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return { userId, role, teams: [], staff: false };
-};
 
 interface Team {
   readonly owner: Acting;

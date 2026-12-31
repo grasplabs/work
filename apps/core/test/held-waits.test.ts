@@ -8,18 +8,18 @@ import type {
   ChatStop,
   ChatWaits,
 } from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { withheldResult } from "../src/agent.ts";
-import type { ShownBody } from "../src/chat-messages.ts";
-import { memberOf } from "../src/connections.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
+import type { ShownBody } from "../src/chat/messages.ts";
 import {
   confirmPendingAction,
   declinePendingAction,
-} from "../src/pending-actions.ts";
+} from "../src/connections/held-actions/pending-actions.ts";
+import { memberOf } from "../src/connections/person.ts";
 import {
   askIn,
   chatObjectOf,
@@ -47,9 +47,10 @@ import {
 } from "./agent-chat.ts";
 import { refusalsIn, runRecords } from "./agent-code-runs.ts";
 import { requestGranted } from "./apps.ts";
-import { waitsOf } from "./chat-follow.ts";
+import { actionsIn, followedChat, stepIn, waitsOf } from "./chat-follow.ts";
 import { submitsUnder, withHostedHarness } from "./chat-harness-host.ts";
 import type { HostGates, HostedHarness } from "./chat-harness-host.ts";
+import { chatIn } from "./contexts.ts";
 import { declineUnreachable, heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
@@ -60,7 +61,7 @@ import { outcome as settledOutcome, signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 // A change a chat's code holds for its person parks the run that held it
-// (src/held-steps.ts `heldWaits`): the round ends on a task of pi's that
+// (src/chat/held/steps.ts `heldWaits`): the round ends on a task of pi's that
 // sleeps on their decision, and the same run goes on once connect says
 // what became of it, the agent reading it first. These tests start from
 // the ways it can fail: the run goes on before the decision, or never;
@@ -222,7 +223,10 @@ const withdrawsQueued = (batches: readonly (readonly StorageWrite[])[]) =>
     )
   );
 
-/** Whether `chatId`'s person's list shows it working (workspace.ts `running:<chat>`). */
+/**
+ * Whether `chatId`'s person's list shows it working (chat/workspace.ts
+ * `running:<chat>`).
+ */
 const listedRunning = async (chat: SetUp["chat"]): Promise<boolean> =>
   (await runInDurableObject(chat.stub, (_instance, state) =>
     state.storage.kv.get(`running:${chat.chat.id}`)
@@ -254,7 +258,7 @@ const waitsOn = (hosted: HostedHarness): string | null =>
 
 /**
  * The task that waits on a held write in the chat `hosted` hosts, as pi
- * keeps it (held-steps.ts `grasp.held-waits`): its state and checkpoint.
+ * keeps it (chat/held/steps.ts `grasp.held-waits`): its state and checkpoint.
  */
 const waitTaskIn = (hosted: HostedHarness) =>
   hosted.sql
@@ -993,6 +997,56 @@ const declinedForGood = {
 /** How often `part` stands in `body`, a request's JSON. */
 const timesIn = (body: string, part: string): number =>
   body.split(JSON.stringify(part).slice(1, -1)).length - 1;
+
+describe("the card of a change a page is sent", setUpTime, () => {
+  it("comes with what connect holds of it, however long connect takes, and holds nothing else back", async () => {
+    const { person, chat } = await setUp([], sendStep, says("Sent."));
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    const gate = { open: false };
+    const restore = await setObjectEnv(object, {
+      CONNECT: connectBefore("listPendingActions", async () => {
+        while (!gate.open) {
+          // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+          await scheduler.wait(10);
+        }
+      }),
+    });
+    onTestFinished(async () => {
+      gate.open = true;
+      await restore();
+    });
+    await chat.ask("Send Ben the mail.");
+    const page = await followedChat(object, person.userId);
+    const sent = () => page.frames.flatMap(({ waits }) => waits ?? []);
+    // The rest goes out without it, once it was waited for a while.
+    await vi.waitFor(
+      () => {
+        expect(sent().at(-1)?.refused).toStrictEqual([
+          { kind: "step", stop: null },
+          { kind: "action", stop: null },
+        ]);
+      },
+      { timeout: 30_000, interval: 50 }
+    );
+    gate.open = true;
+    await vi.waitFor(
+      () => {
+        expect(sent().at(-1)?.refused).toStrictEqual([]);
+      },
+      { timeout: 30_000, interval: 50 }
+    );
+
+    expect(
+      sent().map((waits) => [
+        stepIn(waits)?.calls.length ?? 0,
+        actionsIn(waits).length,
+      ])
+    ).toStrictEqual([
+      [0, 0],
+      [1, 1],
+    ]);
+  });
+});
 
 describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
   it("reads as waiting for its person, not working, for the whole wait: its watchdog lets it wait, and its record leaves the wait out", async () => {
@@ -3447,7 +3501,7 @@ describe(
       expect({
         card:
           "refused" in read
-            ? read.refused.code
+            ? read.refused?.code
             : read.found.map(({ action }) => action),
         pressed,
         waiting: await heldIds(person),
@@ -3499,7 +3553,7 @@ describe(
       await chat.ask("Send Ben the mail.");
       const held = await waitingOne(person, chat.chat.id);
       // Another chat of theirs, whose script read nothing.
-      const other = await chat.stub.createChat("Questions", person.userId);
+      const other = await chatIn(chat.stub, "Questions", person.userId);
       await askIn(chat.stub, other.id, { text: "Send Ben another.", model });
       const otherHeld = await waitingOne(person, other.id);
       await revokedAs(admin, readA);
@@ -3531,7 +3585,7 @@ describe(
       const restore = await setObjectEnv(
         chatObjectOf(chat.stub, chat.chat.id),
         {
-          CONNECT: connectFailing("connectionOwners", Number.POSITIVE_INFINITY)
+          CONNECT: connectFailing("connectionAccess", Number.POSITIVE_INFINITY)
             .CONNECT,
         }
       );
@@ -4355,7 +4409,8 @@ describe("a chat whose change waits, in its person's list", setUpTime, () => {
     // A stub of its own each time: one a restart broke answers nothing.
     const object = () => chatObjectOf(chat.stub, chat.chat.id);
     // What six opens a reset cut short leave, then a restart: the alarm
-    // that wakes it gives the turn up (agent-conversation.ts `#giveUp`).
+    // that wakes it gives the turn up (chat/assistant/conversation.ts
+    // `#giveUp`).
     await runInDurableObject(object(), async (_instance, state) => {
       state.storage.kv.put("failedOpens", 6);
       await state.storage.setAlarm(Date.now());

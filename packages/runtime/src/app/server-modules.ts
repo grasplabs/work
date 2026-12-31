@@ -1,7 +1,7 @@
 import { appPathSegmentPattern } from "@grasp-os/shared/app-limits";
 
-import { isUnderGeneratedServerFolder } from "./codegen-contracts.ts";
-import type { FunctionKind, Visibility } from "./server-function.ts";
+import type { FunctionKind, Visibility } from "./functions/server-function.ts";
+import { isUnderGeneratedServerFolder } from "./generate/codegen-contracts.ts";
 
 // An App's server modules and the functions their syntax declares, read
 // from a syntax tree alone (ESTree, as oxc's parser gives it), never by
@@ -14,7 +14,7 @@ import type { FunctionKind, Visibility } from "./server-function.ts";
 // perhaps wrapped in parentheses or a type (`satisfies`, `as`, `!`). One
 // registered any other way (an alias of a builder, a wrapper, a
 // re-export) isn't read here, and a seal refuses it by name (core's
-// app-releases.ts).
+// apps/versions/sealing.ts).
 
 /** Where an App's schema is: generated from its definition, no module of functions. */
 const schemaPath = "server/schema.ts";

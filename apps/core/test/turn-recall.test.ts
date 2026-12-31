@@ -25,9 +25,7 @@ import {
   tagged,
   taggedShown,
 } from "../../../packages/shared/test/tagged-text.ts";
-import { chatAgentId, recordRunReads } from "../src/agent-scope.ts";
-import { withheldResult } from "../src/agent.ts";
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addAs,
   addSource,
@@ -47,23 +45,26 @@ import type {
 } from "../src/brain/index.ts";
 import { captureGroupOf } from "../src/brain/origins.ts";
 import { forModel, turnRecallMethod } from "../src/brain/search.ts";
-import type { ChannelPlace } from "../src/channels/door.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import type { ChannelPlace } from "../src/channels/webhook-steps.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
+import { encodeBrainPin } from "../src/chat/assistant/history-access.ts";
+import { chatAgentId, recordRunReads } from "../src/chat/assistant/scope.ts";
+import {
+  analysisPurpose,
+  recallTimeoutReason,
+  turnRecallBudget,
+  analysisWaitMs,
+} from "../src/chat/assistant/turn-recall.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { Workspace } from "../src/chat/workspace.ts";
 import {
   chatAudiences,
   connectionAudiences,
   teamMembers,
   teams,
 } from "../src/db/core/schema.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { encodeBrainPin } from "../src/history-access.ts";
-import { channelWorkspaceId } from "../src/personal-workspace.ts";
-import {
-  analysisPurpose,
-  recallTimeoutReason,
-  turnRecallBudget,
-  analysisWaitMs,
-} from "../src/turn-recall.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { channelWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   askDeclining,
   askIn,
@@ -93,6 +94,8 @@ import { answering, withListing, withEnv } from "./chat-env-faults.ts";
 import type { Call } from "./chat-env-faults.ts";
 import { heldCallsOf } from "./chat-follow.ts";
 import { heldMail, sendMailCode } from "./chat-scenarios.ts";
+import { consoleLines } from "./console-lines.ts";
+import { chatIn } from "./contexts.ts";
 import { conversationSearch } from "./conversation-search.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
@@ -108,7 +111,7 @@ import { turnRecordsOf } from "./model-usage.ts";
 import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
 import { withRecallClock } from "./recall-clock.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
-import { conversationTurn, newGroup } from "./teams-door.ts";
+import { conversationTurn, newGroup } from "./teams-webhook.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 // The recall before a chat's question, from the Brain, with its analysis
@@ -322,7 +325,10 @@ const stringsIn = (value: unknown): string[] => {
   return [];
 };
 
-/** A question's recall part, as chat-agent.ts `questionContent` writes it. */
+/**
+ * A question's recall part, as chat/assistant/chat-agent.ts `questionContent`
+ * writes it.
+ */
 const recallPart =
   /^<recall run="(?<run>[^"\s]+)">\n(?<text>[\s\S]*)\n<\/recall>$/u;
 
@@ -1187,6 +1193,185 @@ describe("the recall before a chat's question", setUpTime, () => {
     }).toStrictEqual({ past500: true, found: true });
   });
 
+  /** A mail longer than a search takes. */
+  const longMail = Array.from(
+    { length: 120 },
+    (_, i) => `Pallet${i} leaves dock${i} tomorrow.`
+  ).join(" ");
+  const signature =
+    "Ana Peeters | Sales\nT +32 3 555 01 99 | M +32 470 55 01 88\nhttps://example.com";
+
+  const pasted: [place: string, message: (ask: string) => string][] = [
+    ["under it", (ask) => `${longMail}\n\n${ask}`],
+    [
+      "under it, before a long goodbye",
+      (ask) =>
+        `${longMail}\n\n${ask}\nThanks a lot in advance, and have a great weekend, best, Ruth`,
+    ],
+    [
+      "above it, when it ends in a signature and a long link",
+      (ask) =>
+        `${ask}\n\n${longMail}\n${signature}/unsubscribe/news-letter/a1-b2-c3-d4-e5-f6-g7-h8-i9-j10`,
+    ],
+    [
+      "above it in a chatty sentence, when it ends in a signature",
+      (ask) =>
+        `Hi! I just received this mail from our supplier, could you please check something quickly for me: ${ask}\n\n${longMail}\n${signature}`,
+    ],
+    [
+      "above it, when it ends in a file's bytes",
+      (ask) => `${ask}\n\n${longMail}\n${"QUJD".repeat(750)}`,
+    ],
+  ];
+
+  it.each(pasted)(
+    "finds by words alone what is asked with a pasted mail longer than a search takes, %s",
+    async (_place, message) => {
+      const customer = word();
+      const chat = await recallingChat(says("Until March."));
+      await added(
+        `Storage for ${customer} is free until March`,
+        owner(chat.personId)
+      );
+
+      await chat.ask(message(`What did we agree with ${customer}?`));
+
+      expect(longMail.length).toBeGreaterThan(2000);
+      expect(recallIn(chat.provider.requests[0]?.body)).toContain(
+        `Storage for ${customer} is free until March`
+      );
+    }
+  );
+
+  it.each(pasted)(
+    "searches a pasted mail in a chat others share by what is asked with it, for what everyone may read alone, %s",
+    async (_place, message) => {
+      const person = await signedInWithRole(idp, "user");
+      const [customer, own, company] = [word(), word(), word()];
+      await added(`Storage for ${customer} costs ${own}`, owner(person.userId));
+      await temporaryCompanyUpload(`Storage for ${customer} ends ${company}`);
+      const provider = await fakeProvider(says("Noted."));
+
+      await conversationTurn(
+        person.userId,
+        message(`What did we agree with ${customer}?`),
+        {
+          kind: "group",
+          audience: { members: [person.userId], outsiders: false },
+        }
+      );
+
+      const sent = JSON.stringify(provider.requests.map(({ body }) => body));
+      expect({
+        company: sent.includes(company),
+        own: sent.includes(own),
+      }).toStrictEqual({ company: true, own: false });
+    }
+  );
+
+  it("says what it didn't find of a long message's opening and of its closing", async () => {
+    const [contract, order] = ["KX", "PO"].map(
+      (kind) => `${kind}-${crypto.randomUUID().slice(0, 8)}`
+    );
+    const chat = await recallingChat(says("Nothing on either."));
+
+    await chat.ask(
+      `What did we agree on ${contract}?\n\n${longMail}\nOrder ${order}`
+    );
+
+    expect(handedIn(chat.provider.requests[0]?.body).notFound).toStrictEqual(
+      expect.arrayContaining([contract, order])
+    );
+  });
+
+  it.each([
+    ["fails", async () => await Promise.reject(new Error("No answer"))],
+    ["never answers", async () => await Promise.withResolvers<never>().promise],
+    [
+      "runs just after another source changed",
+      async () => {
+        const source = await temporaryCompanyUpload("The gate is green");
+        await temporaryCompanyUpload("The gate is blue", source);
+      },
+    ],
+  ])(
+    "keeps what a long message's opening found when the search by its closing %s",
+    async (_how, beforeClosing) => {
+      const customer = word();
+      const chat = await recallingChat(says("Until March."));
+      const fact = `Storage for ${customer} is free until March`;
+      await added(fact, owner(chat.personId));
+      const message = `What did we agree with ${customer}?\n\n${longMail}\n${signature}`;
+      let closings = 0;
+      await withEnv(
+        chat,
+        {
+          BRAIN_STORE: answering(
+            env.BRAIN_STORE,
+            "find",
+            async (own, req, ...rest) => {
+              if (
+                typeof req === "object" &&
+                req !== null &&
+                "question" in req &&
+                typeof req.question === "string" &&
+                !message.startsWith(req.question)
+              ) {
+                closings += 1;
+                await beforeClosing();
+              }
+              return await own(req, ...rest);
+            }
+          ),
+        },
+        async () => await chat.ask(message)
+      );
+
+      expect(closings).toBeGreaterThan(0);
+      expect(recallIn(chat.provider.requests[0]?.body)).toContain(fact);
+    }
+  );
+
+  it.each([
+    ["above", (ends: string, ask: string) => `${ask}\n\n${longMail}\n${ends}`],
+    ["under", (ends: string, ask: string) => `${ends}\n${longMail}\n\n${ask}`],
+  ])(
+    "finds what is asked %s a long mail when many sources match its other end",
+    async (_place, message) => {
+      const person = await signedInWithRole(idp, "user");
+      const [customer, company, sender] = [word(), word(), word()];
+      const [contract, order] = ["KX", "PO"].map(
+        (kind) => `${kind}-${crypto.randomUUID().slice(0, 8)}`
+      );
+      const filler = "and the crane comes later than we planned ".repeat(8);
+      await temporaryCompanyUpload(
+        `Storage for ${customer} ends ${company} ${filler}`
+      );
+      await Promise.all(
+        Array.from({ length: 10 }, async (_, i) => {
+          await temporaryCompanyUpload(`Call ${i} with ${sender} ${filler}`);
+          await temporaryCompanyUpload(`Note ${i} on ${contract} ${filler}`);
+          await temporaryCompanyUpload(`Bill ${i} for ${order} ${filler}`);
+        })
+      );
+      const provider = await fakeProvider(says("Noted."));
+      await conversationTurn(
+        person.userId,
+        message(
+          `${sender}, contract ${contract}, order ${order}`,
+          `What did we agree with ${customer}?`
+        ),
+        {
+          kind: "group",
+          audience: { members: [person.userId], outsiders: false },
+        }
+      );
+
+      const sent = JSON.stringify(provider.requests.map(({ body }) => body));
+      expect(sent).toContain(company);
+    }
+  );
+
   it("shows the model every character the evidence it recalls hides, once, as a run's result does", async () => {
     const invoice = word();
     // An order spelt in tag characters: nobody sees it, a model reads it.
@@ -2046,30 +2231,20 @@ describe("the recall before a chat's question", setUpTime, () => {
     );
     chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
-    const logged = [
-      vi.spyOn(console, "log"),
-      vi.spyOn(console, "warn"),
-      vi.spyOn(console, "error"),
-    ];
-    try {
-      chat.provider.analysisReplies.push({
-        status: 500,
-        errorType: "api_error",
-      });
-      await chat.ask(`What about ${secret} closes?`);
-      chat.provider.analysisReplies.push(analysed(`${secret}\u0000`));
-      await chat.ask(`And ${secret} again?`);
-      const lines = JSON.stringify(logged.map((spy) => spy.mock.calls));
-      expect({
-        secret: lines.includes(secret),
-        failed: lines.includes("chat.recall_analysis_failed"),
-        unusable: lines.includes("chat.recall_analysis_unusable"),
-      }).toStrictEqual({ secret: false, failed: true, unusable: true });
-    } finally {
-      for (const spy of logged) {
-        spy.mockRestore();
-      }
-    }
+    const written = consoleLines();
+    chat.provider.analysisReplies.push({
+      status: 500,
+      errorType: "api_error",
+    });
+    await chat.ask(`What about ${secret} closes?`);
+    chat.provider.analysisReplies.push(analysed(`${secret}\u0000`));
+    await chat.ask(`And ${secret} again?`);
+    const lines = JSON.stringify(written);
+    expect({
+      secret: lines.includes(secret),
+      failed: lines.includes("chat.recall_analysis_failed"),
+      unusable: lines.includes("chat.recall_analysis_unusable"),
+    }).toStrictEqual({ secret: false, failed: true, unusable: true });
   });
 });
 
@@ -2263,6 +2438,64 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
     });
   });
 
+  it("keeps what a late search found when the names of the Souls asked never come", async () => {
+    const depot = word();
+    const fact = `Depot ${depot} opens at seven`;
+    const chat = await recallingChat(says("I can't say."));
+    await added(fact, owner(chat.personId), {
+      producer: "chat",
+      id: `${chat.personId}/${crypto.randomUUID()}/1`,
+    });
+    const real: unknown = Reflect.get(Workspace.prototype, "teammatesOf");
+    Reflect.set(
+      Workspace.prototype,
+      "teammatesOf",
+      async () => await Promise.withResolvers<never>().promise
+    );
+    onTestFinished(() => {
+      Reflect.set(Workspace.prototype, "teammatesOf", real);
+    });
+
+    // On a held clock the search leaves 150 of its 3,000 ms, less than names
+    // may take. Once the hand-over is done, the first wait to end must be the
+    // one for names, not the recall's own.
+    let late: number | undefined;
+    await withRecallClock(
+      async () =>
+        await withEnv(
+          chat,
+          {
+            BRAIN_STORE: answering(
+              env.BRAIN_STORE,
+              "find",
+              async (own, ...rest) => {
+                const found = await own(...rest);
+                late ??= Date.now() + 2850;
+                vi.setSystemTime(late);
+                return found;
+              }
+            ),
+            AUDIT_LOG: answering(
+              env.AUDIT_LOG,
+              "append",
+              async (own, events) => {
+                const kept = await own(events);
+                if (holdsRecalled(events)) {
+                  vi.advanceTimersToNextTimer();
+                }
+                return kept;
+              }
+            ),
+          },
+          async () => await chat.ask(`When does depot ${depot} open?`)
+        )
+    );
+
+    const recalled = recallIn(chat.provider.requests[0]?.body);
+    expect(recalled).toContain(fact);
+    expect(recalled).toContain("not known now");
+  });
+
   it("cancels a late decision and lets the answer model explicitly request evidence", async () => {
     const depot = word();
     const question = `When does depot ${depot} open?`;
@@ -2446,7 +2679,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     /** A new chat of the person's, asked the question. */
     const own = async () =>
       await sentFor(async () => {
-        const chat = await stub.createChat("Questions", person.userId);
+        const chat = await chatIn(stub, "Questions", person.userId);
         await askIn(stub, chat.id, { text: question, model });
       });
     /** A chat of the person's others share, with `outsiders` in it or not. */
@@ -4326,9 +4559,8 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     const incidental = "Parking is available near the station.";
     const readers = owner(chat.personId);
     const source = await added(incidental, readers);
-    const own = personalBrainOf(
-      inJurisdiction(env, env.BRAIN_STORE),
-      chat.personId
+    const own = inJurisdiction(env, env.BRAIN_STORE).getByName(
+      `person:${chat.personId}`
     );
     await meantAs(own, source, 1, question);
     const subject = word();
@@ -4763,6 +4995,53 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     expect(answer).toContain(title);
     expect(answer).toContain(text);
     expect(answer).toContain("record:");
+  });
+
+  it("gives code passages alone, and names searchBrain for the memory code didn't get", async () => {
+    const question = word();
+    const fact = `${question} can give notice until 30 November.`;
+    await remembered("company", fact);
+    const chat = await recallingChat(
+      codeStep(
+        `return await tools.brainRecall(${JSON.stringify({ question, budget: { tokens: 800 } })});`
+      ),
+      toolStep("searchBrain", { question }),
+      says("Found it.")
+    );
+    await chat.ask("Who should I call today?");
+
+    const [first, afterCode, afterSearch] = chat.provider.requests.map(
+      ({ body }) => JSON.stringify(body)
+    );
+    const [fromCode] = await codeResults(chat.stub, chat.chat.id);
+    expect(first).toContain("Passages only, never memories");
+    expect(returnedOf(fromCode?.text)).toMatchObject({ notFound: [question] });
+    expect(afterCode).not.toContain(fact);
+    expect(afterSearch).toContain(fact);
+  });
+
+  it("leaves a document only its person may read out of code's passages, which searchBrain finds", async () => {
+    const question = word();
+    const chat = await recallingChat(
+      codeStep(
+        `return await tools.brainRecall(${JSON.stringify({ question, budget: { tokens: 800 } })});`
+      ),
+      toolStep("searchBrain", { question }),
+      says("Found it.")
+    );
+    const text = `${question} closes in the second week of June.`;
+    await added(text, owner(chat.personId));
+    await chat.ask("Who should I call today?");
+    const [, afterCode, afterSearch] = chat.provider.requests.map(({ body }) =>
+      JSON.stringify(body)
+    );
+    const [fromCode] = await codeResults(chat.stub, chat.chat.id);
+    expect(returnedOf(fromCode?.text)).toMatchObject({
+      items: [],
+      notFound: [question],
+    });
+    expect(afterCode).not.toContain(text);
+    expect(afterSearch).toContain(text);
   });
 
   it("leaves incidental team memories for explicit search while keeping company and personal answers", async () => {
@@ -5447,7 +5726,7 @@ const unrankedNamesake = async (teamStatus?: string) => {
 };
 
 // Memories a recall handed over, read again on every later request
-// (history-access.ts `brainMemoryRead`), as a passage is: withheld once
+// (chat/assistant/history-access.ts), as a passage is: withheld once
 // the person may no longer read it or its writer retired it; kept when a
 // newer memory replaced it (a correction, a source's newer version
 // extracted again), as an older version of a source stays readable. From

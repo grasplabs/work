@@ -1,7 +1,7 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { nativeConnector } from "../src/bundled-connectors.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
 import { outcome } from "./connect.ts";
 
 // Which JSON Schemas connect confirms are a native action's (GRA-982): what

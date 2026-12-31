@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { sealDraftRelease } from "../src/app-releases.ts";
+import { sealDraftRelease } from "../src/apps/versions/sealing.ts";
 import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
@@ -39,19 +39,19 @@ import { signedInApi } from "./sign-in.ts";
 
 // A person's preview taking each write of an App's draft in the frame
 // they have open, its build pushed on the draft's watch (spec 19.2.1,
-// drafts-rpc.ts): the page as one module for
+// apps/drafts/rpc.ts): the page as one module for
 // React Fast Refresh, built without staging a frame or sealing anything
 // when only pages changed. The ways it can fail, from the threat model
-// in core's page-frame.ts: the frame handed another App's module, or
-// another revision's; someone who doesn't build the App getting the
-// draft's code; the policy of a production frame loosened to take
-// updates; a write of a page throwing away what the preview's store
-// holds, or sealing the draft again; a frame kept on the last version
-// that worked losing its server calls and live data; a preview opened
-// by someone who doesn't build the App; builds started for every page; and a write
-// the seal does read taken for one it doesn't; a frame's live data lost,
-// or told the App is gone, as the draft's server code changes; and a
-// frame stuck while the draft's server code doesn't build.
+// in core's apps/pages/frame/staging.ts: the frame handed another App's
+// module, or another revision's; someone who doesn't build the App getting
+// the draft's code; the policy of a production frame loosened to take
+// updates; a write of a page throwing away what the preview's store holds, or
+// sealing the draft again; a frame kept on the last version that worked
+// losing its server calls and live data; a preview opened by someone who
+// doesn't build the App; builds started for every page; and a write the seal
+// does read taken for one it doesn't; a frame's live data lost, or told the
+// App is gone, as the draft's server code changes; and a frame stuck while
+// the draft's server code doesn't build.
 
 const idp = mockIdp();
 const { setUp } = previewDraftsOf(idp);

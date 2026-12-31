@@ -14,7 +14,7 @@ import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { z } from "zod";
 
-import { companyGroup, personReaderOf } from "./readers.ts";
+import { companyGroup, readerMemberOf } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
 import {
   changeSchema,
@@ -30,12 +30,12 @@ import { checked, idSchema, whileNotRestoring } from "./validation.ts";
 // and an agent's), each a source of its own under `instructions:`, kept
 // whole and versioned, never indexed, so recall never returns one. Who
 // may read each in the Brain: a person's file, and the file of an agent
-// of their own (agents.ts), that person, in their own store alone
+// of their own (agents/agents.ts), that person, in their own store alone
 // (`keptIn`; the shared store refuses it); an App's, the App's group,
 // which core puts in a reader only once they passed the builder check;
 // the company's and the company's agents', the company. Which of them
 // reaches which chat or run, and who may write each, is
-// instruction-files.ts's rule; the functions here only name them for the
+// skills/instruction-files.ts's rule; the functions here only name them for the
 // Brain.
 
 /** An App's group: only for a reader who builds the App. */
@@ -92,7 +92,7 @@ export type InstructionFile = z.infer<typeof placedFileSchema>;
 /**
  * `input` as an instruction file named on the wire, checked whole:
  * refused with `permission.invalid` when it isn't one, an owner among
- * what it names. For instruction-files.ts, which checks who may write a
+ * what it names. For skills/instruction-files.ts, which checks who may write a
  * file, and places an agent's, before it is added.
  */
 export const instructionFileOf = (
@@ -175,8 +175,8 @@ export interface InstructionFileVersion {
  * export, refused with `brain.restoring`, to be made again later.
  * `change` is as `addSource`'s.
  *
- * For instruction-files.ts only, which checks who may write `file` first:
- * nothing here does.
+ * For skills/instruction-files.ts only, which checks who may write `file`
+ * first: nothing here does.
  */
 export const addInstructionFile = async (
   env: BrainEnv,
@@ -228,13 +228,12 @@ const instructionFilesSchema = z.array(placedFileSchema).max(currentReadMax);
  * file and their own agents', the company's and its agents', and the App
  * `builtApp`'s, never another person's, another person's agent's or
  * another App's. A file never written is left out.
- * Refused once they are no longer a member.
+ * Refused once they are no longer a member, as read now: a caller may have
+ * asked connect since it last read them.
  *
- * For instruction-files.ts, which picks the files a context gets and
+ * For skills/instruction-files.ts, which picks the files a context gets and
  * passes `builtApp` only once they passed its builder check: that is
- * taken here on the caller's word, so no other code may pass it. And for
- * agent-app-access.ts, which reads an agent's file, never an App's, for
- * someone who may change the agent, as instruction-files.ts lets them.
+ * taken here on the caller's word, so no other code may pass it.
  * (Exported only because core's Brain contract is reachable from this
  * file alone.)
  */
@@ -247,10 +246,9 @@ export const readInstructionFilesAs = async (
   const files = checked(instructionFilesSchema, wanted);
   const app =
     builtApp === undefined ? undefined : checked(instructionIdSchema, builtApp);
-  // An instruction file is never a team's, so its reader is the person,
-  // the company and the App they build, if any: not the teams core counts
-  // them in.
-  const { person } = await personReaderOf(env, personId);
+  // An instruction file is never a team's or a connection's, so its reader
+  // is the person, the company and the App they build, if any.
+  const { userId: person } = await readerMemberOf(env, personId);
   const groups =
     app === undefined ? [companyGroup] : [companyGroup, appGroup(app)];
   const reader = { person, groups };

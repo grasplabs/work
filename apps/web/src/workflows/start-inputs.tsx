@@ -5,10 +5,9 @@ import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
+import { fieldLabel } from "../components/json-fields.tsx";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
-import { FactRow } from "../frame/setting-row.tsx";
-import { GroupLine, SettingsGroup } from "../frame/settings-group.tsx";
-import { fieldLabel } from "../inbox/json-fields.tsx";
+import { FactRow, GroupLine, SettingsGroup } from "../settings/section.tsx";
 import { asksOf } from "./trigger-inputs.ts";
 import type { Ask } from "./trigger-inputs.ts";
 
@@ -185,6 +184,7 @@ export const StartInputs = ({
     : t`It isn't published yet.`;
   return (
     <SettingsGroup
+      flush
       info={t`What a run is given as it starts, by hand or by a trigger, as its live version asks for it.`}
       title={t`Inputs`}
     >

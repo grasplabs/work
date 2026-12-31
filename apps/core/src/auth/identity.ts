@@ -1,6 +1,6 @@
 import type { AgentProposer } from "@grasp-os/shared/apps";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { roleSchema } from "@grasp-os/shared/roles";
+import { roleErrors, roleSchema } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -15,10 +15,14 @@ import {
   users,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { authFor, currentMembership, organizationId } from "./auth.ts";
+import { authFor } from "./auth.ts";
 import { providerIds, signInConfig } from "./config.ts";
 import { isGuestNow } from "./guest-codes.ts";
-import { staffNow } from "./membership-sql.ts";
+import {
+  currentMembership,
+  organizationId,
+  staffNow,
+} from "./membership-sql.ts";
 
 /**
  * A member's reads as `memberOf` makes them, for one batch with others,
@@ -121,8 +125,9 @@ export const teamsOf = async (
 export type Member = Pick<Identity, "userId" | "role" | "teams" | "staff">;
 
 /**
- * Who acts: a member, or the chat's agent acting for one (agent-builds.ts)
- * with their role and rights, as `actor`, the audit log's name for it.
+ * Who acts: a member, or the chat's agent acting for one
+ * (chat/assistant/builds.ts) with their role and rights, as `actor`, the audit
+ * log's name for it.
  */
 export type Acting = Member & {
   actor?: AuditActor;
@@ -161,6 +166,24 @@ export const memberOf = async (
     memberReads(env, db, userId)
   );
   return memberFrom(userId, membership, memberTeams);
+};
+
+/**
+ * `by` with the role and teams they have now, for whoever goes on after
+ * something slow (a build, its tests) on a right read before it;
+ * `role.forbidden` once they have no current membership. The write itself
+ * still holds the right (membership-sql.ts, `buildsNow`): this refuses
+ * before anything is changed, and says why a write was refused.
+ */
+export const actingNow = async <By extends Member>(
+  env: Pick<Env, "DB" | "SIGN_IN">,
+  by: By
+): Promise<By> => {
+  const now = await memberOf(env, by.userId);
+  if (now === undefined) {
+    throw roleErrors.create("role.forbidden");
+  }
+  return { ...by, role: now.role, teams: now.teams };
 };
 
 /** `nameableRole` of `member`, as `memberOf` or `membersAmong` reads them. */
@@ -233,9 +256,9 @@ export const membersAmong = async (
 
 /**
  * Who `userId` is now as someone an App may act for after their call
- * (a committed mutation's notification, app-notifications.ts): a member
- * (`memberOf`), or a guest (guest-access.ts), an App's user in no team.
- * `undefined` for neither. What they may do in the App is then
+ * (a committed mutation's notification, apps/notifications.ts): a member
+ * (`memberOf`), or a guest (organization/guest-access.ts), an App's user in no
+ * team. `undefined` for neither. What they may do in the App is then
  * `functionRoles`' to decide, as for their call itself.
  */
 export const appUserOf = async (
@@ -276,8 +299,8 @@ export interface ReadSession {
  * So is a guest's (roles.ts `guestRole`): their membership makes no member
  * of them, so every route that asks who a request comes from, the ones
  * added later included, answers a guest as nobody signed in. What is
- * open to guests is named in one place (guest-access.ts), which alone
- * reads their identity (`guestIdentity`).
+ * open to guests is named in one place (organization/guest-access.ts), which
+ * alone reads their identity (`guestIdentity`).
  */
 const sessionIdentity = (
   session: ReadSession,
@@ -304,7 +327,7 @@ const sessionIdentity = (
  * marked `guest`. `undefined` for anyone else, a member, Grasp staff and
  * an interview's session among them, and once they are no guest
  * (removed). Only what a guest's session may reach asks this
- * (guest-access.ts): everything else answers a guest as nobody.
+ * (organization/guest-access.ts): everything else answers a guest as nobody.
  */
 const guestIdentity = (
   session: ReadSession,
@@ -410,7 +433,7 @@ export const signedInSession = async (
   }: {
     /**
      * Whether a guest's session counts, as their identity (`guestIdentity`):
-     * only for what guest-access.ts opens to guests.
+     * only for what organization/guest-access.ts opens to guests.
      */
     guests?: boolean;
     /**

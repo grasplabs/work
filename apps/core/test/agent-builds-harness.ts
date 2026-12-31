@@ -4,7 +4,7 @@ import { appErrors } from "@grasp-os/shared/apps";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { draftOf } from "../src/app-drafted.ts";
+import { draftOf } from "../src/apps/drafts/drafted.ts";
 import { chatOf, setObjectEnv, toolStep, returnedOf } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { testApp } from "./app-definitions.ts";

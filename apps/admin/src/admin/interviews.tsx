@@ -18,9 +18,6 @@
  * credential, which core never sends.
  */
 import type { AdminLink } from "@grasp-os/shared/admin-snapshot";
-import type { Funnel } from "@grasp-os/shared/admin/admin-interviews";
-import { funnelOf, talkedByDay } from "@grasp-os/shared/admin/admin-interviews";
-import { organizationOf } from "@grasp-os/shared/admin/admin-organization";
 import {
   dateOn,
   listenDays,
@@ -67,6 +64,9 @@ import { useState } from "react";
 
 import { ActionRows } from "./action-rows.tsx";
 import type { ActionColumn } from "./action-rows.tsx";
+import type { Funnel } from "./admin-interviews.ts";
+import { funnelOf, talkedByDay } from "./admin-interviews.ts";
+import { orgChartOf } from "./admin-organization.ts";
 import { Choice } from "./choice.tsx";
 import { CommandMenu } from "./command-menu.tsx";
 import { CommandButton } from "./commands.tsx";
@@ -80,6 +80,7 @@ import {
 } from "./people-filter.ts";
 import type { PersonShow } from "./people-filter.ts";
 import { countTick } from "./run-charts.tsx";
+import { matches } from "./search-words.ts";
 import { interviewDay } from "./standing.ts";
 import { NoTeams, OneTeam, TeamList } from "./teams.tsx";
 import { formatDate, interviewPhaseWords, linkWords } from "./words.ts";
@@ -314,7 +315,7 @@ export const InterviewTeams = ({
   /** Each person's title, by their id, as the company's list has it. */
   titles: ReadonlyMap<string, string>;
 }) => {
-  const chart = organizationOf(view);
+  const chart = orgChartOf(view);
   const open = chart.teams.find((each) => each.view.team.id === team);
   if (open !== undefined) {
     return (
@@ -322,7 +323,7 @@ export const InterviewTeams = ({
     );
   }
   if (chart.teams.length === 0) {
-    return <NoTeams view={view} />;
+    return <NoTeams />;
   }
   const funnel = funnelOf(view);
   // The links close at the end of the plan's last day, counting its first as day 0.
@@ -645,18 +646,14 @@ export const InterviewPeople = ({
       .map((team) => ({ value: team.team.id, label: team.team.name })),
   ];
   const team = teams.has(filter.team ?? "") ? filter.team : undefined;
-  const wanted = query.trim().toLowerCase();
   const shown = view.people.filter(
     (each) =>
       showsPerson(filter.show, each, factsOf(each)) &&
       (team === undefined || each.person.team === team) &&
-      (wanted === "" ||
-        each.person.name.toLowerCase().includes(wanted) ||
-        (teams.get(each.person.team)?.team.name.toLowerCase() ?? "").includes(
-          wanted
-        ))
+      matches(query, [each.person.name, teams.get(each.person.team)?.team.name])
   );
-  const narrowed = filter.show !== "all" || team !== undefined || wanted !== "";
+  const narrowed =
+    filter.show !== "all" || team !== undefined || query.trim() !== "";
   const clear = () => {
     setQuery("");
     onFilterChange({ show: "all", team: undefined });

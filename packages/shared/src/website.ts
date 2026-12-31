@@ -1,6 +1,6 @@
 import { parse } from "tldts";
 
-import { websiteHostOf } from "./connect.ts";
+import { websiteHostOf } from "./connectors.ts";
 import { isIpLiteral } from "./private-hosts.ts";
 
 /**
@@ -14,7 +14,7 @@ import { isIpLiteral } from "./private-hosts.ts";
  * underscore, which no name anyone can register has (RFC 1123 §2.1) and a
  * key may (`sk_live_….io`).
  *
- * Apart from `connect.ts`, which the frontend loads, for the size of the
+ * Apart from `connectors.ts`, which the frontend loads, for the size of the
  * list.
  */
 export const recordedHostOf = (website: string): string | undefined => {

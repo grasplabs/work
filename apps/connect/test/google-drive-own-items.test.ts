@@ -12,11 +12,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeConnector } from "../src/bundled-connectors.ts";
-import { eventServer } from "../src/connectors.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
+import { eventServer } from "../src/connectors/connectors.ts";
 import { connections, eventSources } from "../src/db/schema.ts";
-import { McpError } from "../src/mcp.ts";
-import { recordHash, syncIndex } from "../src/sync-index.ts";
+import { McpError } from "../src/mcp/mcp.ts";
+import { recordHash, syncIndex } from "../src/sync/sync-index.ts";
 import {
   connectAccount,
   mailboxAccount,
@@ -62,8 +62,6 @@ import { callTool, outputOf } from "./tool-calls.ts";
 // for the tenant, or "anyone with the link" for anyone; a page whose
 // folders don't fit in its requests giving readers it couldn't work out;
 // and a change of its sharing alone, or an un-share, never reaching core.
-// What it says of each case is pinned to what the native sync it replaced
-// said of it, but where it differs on purpose (own-drive-items.ts).
 //
 // Drive answers only a token that holds a scope its reference pages list
 // for the call (google-scopes.ts), so a sync that needs more than Read
@@ -692,7 +690,7 @@ describe("a person's own Drive as the Brain's items", () => {
       const listed = await exports.default.listConnections(person);
       return listed.map(({ status }) => status);
     };
-    // The Brain's poll weighs no class as on (events.ts
+    // The Brain's poll weighs no class as on (sync/brain-sources.ts
     // `syncBrainSources`): refused, it fails as any poll does.
     const polled = await refusalOf(id, "listing", null);
     const afterPoll = await statuses();
@@ -805,7 +803,7 @@ const versionsAndReaders = (records: readonly KeptRecord[] = []) =>
   );
 
 describe("who each file of a person's own Drive is shared with", () => {
-  it("names the readers the native sync named, case by case, but where it works them out where the native sync couldn't, or leaves out what it can't list", async () => {
+  it("names each file's readers, and none where it can't work them out", async () => {
     const { id: connectionId, reader } = await connected();
     const colleague = "colleague@acme.test";
     const me = { kind: "account", id: reader };
@@ -1015,15 +1013,12 @@ describe("who each file of a person's own Drive is shared with", () => {
       "in-their-limited": [me, them],
       // A chain that doesn't reach the root, a folder the account can't
       // see, one that comes back on itself, a file in no folder or in one
-      // named "", and no permissions at all: no readers, as the native
-      // sync gave none.
+      // named "", and no permissions at all: no readers.
       "under-their-top": null,
       "in-hidden": null,
-      // Shared on itself, it is the colleague's under any folder, where
-      // the native sync gave none for a folder it couldn't read.
+      // Shared on itself, it is the colleague's under any folder.
       "shared-on-itself-in-hidden": [me, them],
-      // A folder its listing leaves out: none rather than a guess, where
-      // the native sync read it by its ID.
+      // A folder its listing leaves out: none rather than a guess.
       "in-unlisted": null,
       "in-a-loop": null,
       "in-two-folders": null,

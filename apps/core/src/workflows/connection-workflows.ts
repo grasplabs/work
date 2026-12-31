@@ -7,19 +7,19 @@ import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Member } from "../auth/identity.ts";
-import { servesRecordedBinding } from "../binding-approvals.ts";
+import { servesRecordedBinding } from "../bindings/approvals.ts";
 import {
-  sdkResourceBindings,
+  resourceBindings,
   bindingApprovals,
   workflowResources,
 } from "../db/core/schema.ts";
-import { listWorkflowResources } from "../workflow-resources.ts";
+import { listWorkflowResources } from "./resources.ts";
 import { connectionsOfPermissions } from "./step-apps.ts";
 
-// Which independent workflows use each connection, for Integrations: each
+// Which independent workflows use each connection, for Connectors: each
 // whose current version declares a connector binding that an active
 // approval serves through the workflow's own active permission on it, as
-// Grasp's admin reads what workflows need (admin-integrations.ts). Only the
+// Grasp's admin reads what workflows need (staff/integrations.ts). Only the
 // workflows the person can open (`listWorkflowResources`).
 
 /** A binding the current version of a live workflow declares, with its approval's target, if any. */
@@ -43,24 +43,21 @@ export const connectorBindingsOf = async (
     .select({
       workflowId: workflowResources.id,
       workflowName: workflowResources.name,
-      alias: sdkResourceBindings.alias,
+      alias: resourceBindings.alias,
       target: bindingApprovals.target,
     })
-    .from(sdkResourceBindings)
+    .from(resourceBindings)
     .innerJoin(
       workflowResources,
       and(
-        eq(sdkResourceBindings.resourceId, workflowResources.id),
-        eq(
-          sdkResourceBindings.resourceVersion,
-          workflowResources.currentVersion
-        )
+        eq(resourceBindings.resourceId, workflowResources.id),
+        eq(resourceBindings.resourceVersion, workflowResources.currentVersion)
       )
     )
     .leftJoin(bindingApprovals, servesRecordedBinding("workflow"))
     .where(
       and(
-        eq(sdkResourceBindings.kind, "connector"),
+        eq(resourceBindings.kind, "connector"),
         isNull(workflowResources.deletedAt)
       )
     );

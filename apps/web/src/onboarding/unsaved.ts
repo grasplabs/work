@@ -1,12 +1,12 @@
 import type { LinkToSend, OnboardingView } from "@grasp-os/shared/onboarding";
 
 import { heldAmong, unchangedFrom } from "./send-plan.ts";
+import { aiDraft, orgDraft, planDraft } from "./setup-drafts.ts";
 import type { AiReadiness } from "./setup.ts";
-import { aiDraft, orgDraft, planDraft } from "./visit.ts";
 
 // Whether the setup holds a change its admin made on a step and core
-// doesn't have yet, read from the drafts the steps keep (visit.ts) against
-// what core has, whichever step is on screen. While it does, the setup
+// doesn't have yet, read from the drafts the steps keep (setup-drafts.ts)
+// against what core has, whichever step is on screen. While it does, the setup
 // offers no way straight past it to its end: that way saves nothing, and
 // the draft would show the change later as if it were saved.
 

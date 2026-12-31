@@ -15,13 +15,13 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import type { Session } from "../core.ts";
-import { ErrorText } from "../error-text.tsx";
-import { useCoreAction } from "../use-core-action.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 
 // An instruction file, as someone who may change it edits it: what every
-// chat it applies to starts with (core's instruction-files.ts). Saved
+// chat it applies to starts with (core's skills/instruction-files.ts). Saved
 // whole as the file's next version when they press Save, after the
 // version they started from, so it never overwrites a save they didn't
 // see; the one before stays as its history. Emptied, it loads nowhere. Core decides who may read and save each file; a

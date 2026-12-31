@@ -12,7 +12,7 @@ import type {
 import { plural, t } from "@lingui/core/macro";
 
 import { eventNameOf } from "../connections/event-names.ts";
-import { codeText } from "../error-words.ts";
+import { codeText } from "../errors/error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { brainSourceOf, heardOf } from "./home-item-text.ts";
 import type { Heard } from "./home-item-text.ts";
@@ -69,7 +69,7 @@ const stoppedBody = (
     return t`The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day.`;
   }
   // No change to the connection helps the next four. The first two are
-  // the sync card's words (error-words.ts `sync.service_off`,
+  // the sync card's words (errors/error-words.ts `sync.service_off`,
   // `sync.org_blocked`), one message each in the catalog.
   if (reason === "service_off") {
     return t`This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support.`;

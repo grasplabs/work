@@ -7,7 +7,6 @@ import type {
   EventSource,
   EventSourcesApi,
 } from "@grasp-os/shared/event-sources";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import {
   createExecutionContext,
@@ -18,16 +17,20 @@ import { Webhook } from "standardwebhooks";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { grantPermission, listPermissions } from "../src/permissions.ts";
+import {
+  grantPermission,
+  listPermissions,
+} from "../src/permissions/permissions.ts";
 import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
 import { sweepSourceDeliveries } from "../src/workflows/source-deliveries.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
+import { person } from "./sealed-apps.ts";
 import { openRpc, outcome, routed, signedInApi, unique } from "./sign-in.ts";
 import { idleStep, publishAs } from "./workflow-publishing.ts";
 
-// Event sources and the webhook triggers on them (event-sources.ts,
+// Event sources and the webhook triggers on them (workflows/event-sources.ts,
 // workflows/source-events.ts), from their threat model: a delivery that
 // isn't signed with the source's secret, one replayed past its window,
 // one too large or not an event, one before an admin granted a trigger
@@ -41,28 +44,6 @@ import { idleStep, publishAs } from "./workflow-publishing.ts";
 // sender's are.
 
 const idp = mockIdp();
-
-/** An admin, straight in the database, to grant triggers their starts. */
-const deciding = async (): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, 'Admin', ?, 1, ?, ?)"
-    ).bind(userId, `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, 'admin', ?)"
-    ).bind(crypto.randomUUID(), userId, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Admin",
-    role: "admin",
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 /** A workflow taking an invoice's number and amount, answering the number. */
 const definitionOf = (): string =>
@@ -96,7 +77,7 @@ const triggerOn = async (
   { type = "invoice.paid", grant = true } = {}
 ) => {
   const builder = await signedInApi(idp, "builder");
-  const by = await deciding();
+  const by = await person("admin");
   const { id, name } = await builder.api.workflowResources.create(
     `hook-${unique()}`
   );
@@ -126,7 +107,7 @@ const triggerOn = async (
  * events for a wait reached later (event-waits.ts), a day each.
  */
 const waitedOn = async (source: string, workflow: string): Promise<void> => {
-  const by = await deciding();
+  const by = await person("admin");
   await env.DB.prepare(
     "INSERT INTO binding_approvals (id, subject_type, subject_id, alias, kind, contract_id, declaration_hash, target, reviewed_version, status, approved_by, approved_at) VALUES (?, 'workflow', ?, 'payments', 'event', 'acme/payments@1', 'f', ?, 1, 'active', ?, ?)"
   )
@@ -262,7 +243,7 @@ const racedAt = (at: RegExp, first: () => Promise<unknown>, nth = 1): Env => {
   return { ...env, DB };
 };
 
-/** The statement that admits a trigger's start (workflow-starts.ts). */
+/** The statement that admits a trigger's start (workflows/starts.ts). */
 const admitting = /trigger_resources AS live/u;
 
 /** An event's body: an invoice paid, of `type` unless given. */
@@ -407,7 +388,7 @@ describe("an event source", () => {
     }).toStrictEqual({
       waited: {
         statuses: [202, 409, 409],
-        code: "webhook.delivery_conflict",
+        code: "event_source.delivery_conflict",
         paid: [{ invoice: "INV-1", amount: 120 }],
         voided: [],
       },
@@ -1230,7 +1211,7 @@ describe("what an event source received", () => {
       storedBeforeSweep: ['{"invoice":"INV-1","amount":120}'],
       storedAfterSweep: [null],
       weekOld: { deliveries: [], next: null },
-      readWeekOld: "webhook.delivery_unavailable",
+      readWeekOld: "event_source.delivery_not_found",
       activityWeekOld: {
         lastEventAt: null,
         acceptedLastDay: 0,
@@ -1267,10 +1248,10 @@ describe("what an event source received", () => {
     expect({ listed: theirs?.type, refused, reads }).toStrictEqual({
       listed: "invoice.paid",
       refused: {
-        underAnother: "webhook.delivery_unavailable",
-        noSuchDelivery: "webhook.delivery_unavailable",
-        noSuchSource: "webhook.source_unavailable",
-        noSuchPage: "webhook.page_invalid",
+        underAnother: "event_source.delivery_not_found",
+        noSuchDelivery: "event_source.delivery_not_found",
+        noSuchSource: "event_source.not_found",
+        noSuchPage: "event_source.page_invalid",
       },
       reads: [],
     });
@@ -1368,11 +1349,11 @@ describe("what an event source received", () => {
       payload: { invoice: marker, amount: 3 },
       listed: [{ same: true, marked: true }],
       invalid: {
-        noType: "webhook.test_invalid",
-        notAType: "webhook.test_invalid",
-        more: "webhook.test_invalid",
-        oversized: "webhook.test_invalid",
-        noSuchSource: "webhook.source_unavailable",
+        noType: "event_source.test_invalid",
+        notAType: "event_source.test_invalid",
+        more: "event_source.test_invalid",
+        oversized: "event_source.test_invalid",
+        noSuchSource: "event_source.not_found",
       },
       started: [[], [], []],
       kept: 0,
@@ -1531,8 +1512,8 @@ describe("what an event source received", () => {
       },
       statuses: [401, 401],
       stored: { deliveries: [], counts: [] },
-      listing: "webhook.source_unavailable",
-      refusals: "webhook.source_unavailable",
+      listing: "event_source.not_found",
+      refusals: "event_source.not_found",
     });
   });
 

@@ -2,21 +2,15 @@ import { isRecord } from "@grasp-os/shared/json";
 
 import { calculationIn } from "./calculations.ts";
 import { namesApart, recordName } from "./canvas/step-words.ts";
-import { readablesAt } from "./readable-data.ts";
+import { stepAncestors, stepRecordsOf, stepWithId } from "./draft-document.ts";
+import { expressionShape, templateReads } from "./expression-reads.ts";
+import { readablesAt, readDocument } from "./readable-data.ts";
 import type { Readable, ReadableSource } from "./readable-data.ts";
 import { shapeOfSchema } from "./sample-values.ts";
 import type { SampleShape } from "./sample-values.ts";
+import { emailReplyContract } from "./step-bindings.ts";
 import { noneCalled } from "./test-calls.ts";
 import type { Called } from "./test-calls.ts";
-import {
-  documentOf,
-  emailReplyContract,
-  expressionShape,
-  stepAncestors,
-  stepRecordsOf,
-  stepWithId,
-  templateReads,
-} from "./workflow-edit.ts";
 
 // The data a step's controls offer where it stands: what readable-data.ts
 // lists, with what a control needs to write a read that passes core's typed
@@ -363,14 +357,6 @@ const draftOutput = {
   required: ["id", "url"],
 };
 
-const readDocument = (source: string): JsonRecord | undefined => {
-  try {
-    return documentOf(source);
-  } catch {
-    return undefined;
-  }
-};
-
 /** What `value`, which a step prepares, is as a descriptor, and whether it may be missing; `before` is what it could read. */
 const preparedType = (
   value: unknown,
@@ -484,10 +470,11 @@ const stepItems = (
 /**
  * What the fields of step `stepId` may read, for its controls; the
  * workflow's result with `null`. With `inside`, as a loop's own rule reads
- * it for each item. `called` says what the calls before it answer.
+ * it for each item. `called` says what the calls before it answer. `source`
+ * is the draft's text, or its document for who asks of many steps.
  */
 export const stepDataAt = (
-  source: string,
+  source: string | JsonRecord,
   stepId: string | null,
   inside = false,
   called: Called = noneCalled
@@ -499,7 +486,7 @@ export const stepDataAt = (
   const loops = (stepId === null ? [] : stepAncestors(document, stepId, inside))
     .filter((step) => step.type === "forEach")
     .toReversed();
-  const readables: Readable[] = readablesAt(source, stepId);
+  const readables: Readable[] = readablesAt(document, stepId);
   if (inside && !readables.some((each) => each.source.kind === "item")) {
     readables.push({
       source: { kind: "item" },
@@ -533,7 +520,7 @@ export const stepDataAt = (
       const read =
         loop === undefined || typeof list !== "string"
           ? undefined
-          : stepDataAt(source, String(loop.id), false, called).find(
+          : stepDataAt(document, String(loop.id), false, called).find(
               (item) => item.expression === list || item.also.includes(list)
             );
       const type = isRecord(read?.type) ? read.type.item : undefined;

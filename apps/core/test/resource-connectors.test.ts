@@ -5,12 +5,15 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import {
+  sealGraceMs,
+  sweepReleases,
+} from "../src/apps/versions/release-retention.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
+import { confirmPendingAction } from "../src/connections/held-actions/pending-actions.ts";
 import { bindingApprovals } from "../src/db/core/schema.ts";
-import { confirmPendingAction } from "../src/pending-actions.ts";
-import { sealGraceMs, sweepReleases } from "../src/release-retention.ts";
 import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { inboxHeld } from "./held-in-connect.ts";
@@ -102,8 +105,8 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       expect.arrayContaining([
         "SEARCH binding_approvals USING INDEX binding_approvals_subject_idx (subject_type=? AND subject_id=?)",
         "SEARCH binding_approvals USING INDEX binding_approvals_declaration_idx (subject_type=? AND subject_id=? AND alias=? AND kind=? AND contract_id=? AND declaration_hash=?)",
-        "SEARCH requested USING INDEX sqlite_autoindex_sdk_release_manifests_1 (app_id=? AND version=?)",
-        "SEARCH reviewed USING INDEX sqlite_autoindex_sdk_release_manifests_1 (app_id=? AND version=?)",
+        "SEARCH requested USING INDEX sqlite_autoindex_release_manifests_1 (app_id=? AND version=?)",
+        "SEARCH reviewed USING INDEX sqlite_autoindex_release_manifests_1 (app_id=? AND version=?)",
       ])
     );
   });

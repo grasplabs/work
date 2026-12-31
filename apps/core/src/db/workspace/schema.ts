@@ -3,10 +3,8 @@ import type { AuditActor } from "@grasp-os/shared/audit";
  * Workspace Durable Object SQLite: chats, agent state, and its person's
  * email preferences. Migrates itself on first wake-up after a release.
  */
-import type {
-  CompanyToolClass,
-  ConnectionPerson,
-} from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import type { ChatId } from "@grasp-os/shared/ids";
 import type { RoutineDays } from "@grasp-os/shared/routines";
 import { chatAboutKinds } from "@grasp-os/shared/subject";
@@ -21,6 +19,8 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+
+export { auditOutbox } from "../object-outbox.ts";
 
 export const chats = sqliteTable(
   "chats",
@@ -37,7 +37,7 @@ export const chats = sqliteTable(
       .default(sql`0`),
     /**
      * It handed its model or its code something only its person may read
-     * (private-reads.ts): from then on, for good, what its agent writes
+     * (chat/private-reads.ts): from then on, for good, what its agent writes
      * where others read waits for the person to confirm it.
      */
     privateRead: integer("private_read", { mode: "boolean" })
@@ -49,29 +49,23 @@ export const chats = sqliteTable(
      */
     personId: text("person_id").notNull(),
     /**
-     * What the chat was started to make (`ChatMake`): an App or a workflow,
+     * What the chat was started to make (`KeptChatMake`): an App or a workflow,
      * or an agent; null for any other chat. Kept for good, so a reload
      * offers what it came for. A kind no longer made from a chat is read as
      * none (`makeOf`).
      */
     makeKind: text("make_kind"),
-    /**
-     * For a chat started to make an agent: the classes of tools its person
-     * switched on for that agent before they started it, as a JSON array
-     * (`ChatMake`'s `toolClasses`). Null for any other chat.
-     */
+    /** Kept from chats that once set up an agent, no longer read: the classes of tools switched on for it. */
     makeToolClasses: text("make_tool_classes", {
       mode: "json",
     }).$type<CompanyToolClass[]>(),
     /**
-     * The agent a chat started to make one made (agent-setup.ts), whole, the
-     * only one its tools change; null until it is made.
+     * The agent a past setup chat made, if any; nothing writes it any more.
      */
     madeAgentId: text("made_agent_id"),
     /**
-     * The agent such a chat is making, kept before that agent exists and
-     * until it is whole: one still here when the chat makes one again was
-     * cut off, and is deleted first. Null while it makes none.
+     * The agent a past setup chat was still making when it was cut off, if
+     * any; nothing reads or writes it any more.
      */
     makingAgentId: text("making_agent_id"),
     /**
@@ -147,7 +141,7 @@ export const chats = sqliteTable(
 
 /**
  * The ID of every chat deleted here, kept for good: an ID is taken once in
- * this object (workspace.ts, `createChat`), so a page that names a new
+ * this object (chat/workspace.ts, `startChat`), so a page that names a new
  * chat (`ChatStart`) never names one under a deleted chat's ID, and
  * nothing still kept of that chat under its ref (its revoked grants, its
  * draft checkpoints, what its runs read, its turns' records, its audit
@@ -175,18 +169,6 @@ export const keptEventPayloads = sqliteTable(
   },
   (table) => [index("kept_event_payloads_expires").on(table.expiresAt)]
 );
-
-/**
- * Audit events of changes to this object's chats (made, renamed, deleted,
- * started to fix a failed run), each stored in the same transaction as its
- * change, until the object has
- * delivered it to the audit log (`drainObjectOutbox` in audit-outbox.ts).
- */
-export const auditOutbox = sqliteTable("audit_outbox", {
-  id: text().primaryKey(),
-  event: text().notNull(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-});
 
 /**
  * The keys the person's page gave what it asked for once (`ChatsApi.create`,
@@ -236,7 +218,7 @@ export const chatDeletes = sqliteTable("chat_deletes", {
 });
 
 /**
- * The name of each row of the person's search index (chat-search-index.ts,
+ * The name of each row of the person's search index (chat/search-index.ts,
  * the FTS5 table `chat_search`, which holds no text): the chat and the
  * message whose words it indexes, so a chat's rows go with it.
  */
@@ -256,7 +238,7 @@ export const chatSearchRows = sqliteTable(
  * What the person whose workspace this is chose for their Home
  * (@grasp-os/shared/home-preferences): one row, or none before their
  * first save. Only a personal workspace keeps one (`homePreferences` in
- * workspace.ts). `version` counts the saves: each names the one it
+ * home/store.ts). `version` counts the saves: each names the one it
  * replaces, compared in the write itself, so a stale window never
  * overwrites a newer choice. The connections are read again against what
  * the person can use whenever the row is read.
@@ -283,7 +265,7 @@ export const homePreferences = sqliteTable(
 );
 
 /**
- * The Home brief of the person whose workspace this is (home-brief.ts):
+ * The Home brief of the person whose workspace this is (home/brief.ts):
  * one row, or none before they first ask for one. Only a personal
  * workspace keeps one, for that person alone. `claim` is the run making
  * the next one, taken with `claimed_at` in the same statement that finds
@@ -336,7 +318,7 @@ export const homeSources = sqliteTable(
 );
 
 /**
- * Per-thread triage cache for this person's Home brief (home-brief.ts):
+ * Per-thread triage cache for this person's Home brief (home/brief.ts):
  * avoids re-sending unchanged mail threads to the small model on repeated
  * "Look again" or background auto-refresh runs. Each row is keyed by the
  * thread's stable brief key (`mail:...`), stores a fingerprint of its latest
@@ -365,12 +347,12 @@ export const homeBriefThreads = sqliteTable(
 
 /**
  * What was prepared for the mail cards of this person's Home brief
- * (home-drafts.ts), by the card's key. `state` says which state of the card
+ * (home/drafts.ts), by the card's key. `state` says which state of the card
  * it is for (`homeCardStateOf`): once the thread or what it needs changed,
  * it no longer counts. `claim` is the run preparing it, which lapses
  * (`homeCardClaimMs`), so no card is prepared twice at once. `failed_at` is
  * when a run last failed to prepare this state by itself, so the next takes
- * the cards behind it first (home-auto-refresh.ts). Kept while the card is
+ * the cards behind it first (home/auto-refresh.ts). Kept while the card is
  * in the brief, and erased with it.
  */
 export const homeCards = sqliteTable(
@@ -381,7 +363,7 @@ export const homeCards = sqliteTable(
     claim: text(),
     claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
     failedAt: integer("failed_at", { mode: "timestamp_ms" }),
-    /** JSON: `KeptPrepared` (home-brief-cache.ts). */
+    /** JSON: `KeptPrepared` (home/brief-cache.ts). */
     prepared: text(),
     /**
      * Counts the sends that surely failed: a send's idempotency key names
@@ -399,11 +381,12 @@ export const homeCards = sqliteTable(
 
 /**
  * What this person's Home spent on models on one of the company's days, in
- * millionths of a US dollar at list prices (home-spend.ts): one row a day,
- * the days before it deleted as the next is written.
+ * millionths of a US dollar at list prices (home/spend.ts): one row a day,
+ * and one for what their own Souls wrote there (`soulsShareOf`), the days
+ * before it deleted as the next is written.
  */
 export const homeSpend = sqliteTable("home_spend", {
-  /** `YYYY-MM-DD`, in the company's time zone. */
+  /** `YYYY-MM-DD`, in the company's time zone; with ` souls` behind it, that day's of their Souls. */
   day: text().primaryKey(),
   microDollars: integer("micro_dollars").notNull(),
 });
@@ -421,7 +404,7 @@ export interface RoutineClaim {
   goesOn?: true;
 }
 
-/** Why a routine couldn't ask when it was due, the last of `inARow` times. */
+/** Why a routine couldn't ask when it was due, the last of `inARow` times; 0 where it was tried while off. */
 export interface RoutineRefusal {
   code: string;
   /** When it was last tried. */
@@ -429,13 +412,19 @@ export interface RoutineRefusal {
   inARow: number;
 }
 
-/** This person's routines (routines.ts): what each asks which of their Souls, and when. */
+/**
+ * This person's routines (chat/routines.ts): what each asks which of their
+ * Souls, and when.
+ */
 export const routines = sqliteTable("routines", {
   id: text().primaryKey(),
   teammateId: text("teammate_id").$type<Key["teammateId"]>().notNull(),
   name: text().notNull(),
   task: text().notNull(),
-  /** Of `task`, the words its person typed themselves (routines.ts `typedInTask`). */
+  /**
+   * Of `task`, the words its person typed themselves (chat/routines.ts
+   * `typedInTask`).
+   */
   typed: text().notNull().default(""),
   days: text().$type<RoutineDays>().notNull(),
   /** Local time in `time_zone`, `08:00`. */
@@ -449,4 +438,6 @@ export const routines = sqliteTable("routines", {
   refused: text({ mode: "json" }).$type<RoutineRefusal>(),
   /** The chat it last asked in. */
   chatId: text("chat_id").$type<ChatId>(),
+  /** The one it asked in before that. */
+  beforeChatId: text("before_chat_id").$type<ChatId>(),
 });

@@ -15,8 +15,8 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { useCore } from "../use-core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { useCore } from "../core/use-core.ts";
 
 // Home while nothing waits: the person's Souls lie in one heap round Stephen.
 // As the last card goes they come in with their hands up; as something new

@@ -142,13 +142,44 @@ const charsetOf = (part: Part): string => {
   );
 };
 
-/** Text of a part's bytes, in its charset (UTF-8 if unknown). */
-export const textOf = (part: Part, bytes: Uint8Array): string => {
+/**
+ * The encodings whose bytes can be UTF-8 too, each with a byte that text
+ * in UTF-8 never holds: the escape that starts ISO-2022-JP's switches, and
+ * the zero beside every Latin letter in UTF-16.
+ */
+const marks: ReadonlyMap<string, number> = new Map([
+  ["iso-2022-jp", 0x1b],
+  ["utf-16le", 0],
+  ["utf-16be", 0],
+]);
+
+/** What reads `charset`, or UTF-8 for one the runtime doesn't know. */
+const decoderOf = (charset: string): TextDecoder => {
   try {
-    return new TextDecoder(charsetOf(part)).decode(bytes);
+    return new TextDecoder(charset);
   } catch {
-    return new TextDecoder().decode(bytes);
+    return new TextDecoder();
   }
+};
+
+/**
+ * Text of a body part's bytes. Gmail hands a body over in UTF-8 whatever
+ * charset its `Content-Type` still names, so that charset is only for
+ * bytes that aren't UTF-8, or that carry its encoding's mark (`marks`).
+ */
+export const textOf = (part: Part, bytes: Uint8Array): string => {
+  const named = decoderOf(charsetOf(part));
+  const mark = marks.get(named.encoding);
+  if (mark === undefined || !bytes.includes(mark)) {
+    try {
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(
+        bytes
+      );
+    } catch {
+      // Not UTF-8: in the charset it names.
+    }
+  }
+  return named.decode(bytes);
 };
 
 /**

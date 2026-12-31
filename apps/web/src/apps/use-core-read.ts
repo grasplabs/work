@@ -1,9 +1,9 @@
 import { useEffect, useEffectEvent, useState } from "react";
 
-import type { Session } from "../core.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
+import type { Session } from "../core/core.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 
 /**
  * `useCoreRead`, whether what it gives is the read for `key` itself

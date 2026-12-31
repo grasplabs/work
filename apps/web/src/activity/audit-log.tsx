@@ -70,12 +70,12 @@ import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { listedOrNone, personName, readDirectory } from "../directory.ts";
 import type { Directory } from "../directory.ts";
 import { formatDay, formatNumber } from "../format.ts";
 import { RowAlert } from "../settings/section.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { actorIcon, actorOf, entryWords } from "./audit-entry.ts";
 import { EventInspector } from "./audit-event.tsx";
 import { actionWordList, actionWords, isActionFamily } from "./audit-words.ts";
@@ -184,7 +184,7 @@ export const exportHref = (
   const params = new URLSearchParams();
   params.set("format", format);
   if (archive) {
-    // With what retention archived, in the chain's order (`AuditApi.export`).
+    // With what retention archived, in the chain's order (`auditExportPath`).
     params.set("archive", "1");
   }
   for (const [name, value] of Object.entries(filter)) {
@@ -845,7 +845,7 @@ const LogExport = ({
               </div>
             </RadioGroup>
             {format === "json" ? (
-              // What the filters don't narrow (core's `AuditApi.export`):
+              // What the filters don't narrow (`auditExportPath`):
               // the calls of unknown outcome as the export ends, and the
               // filter as core ran it, which names staff accounts by ID.
               <Text size="sm">

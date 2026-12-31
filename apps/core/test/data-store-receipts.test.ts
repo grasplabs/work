@@ -10,18 +10,18 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
 import {
   defaultMaxAttempts,
   UnconfirmedDeliveryError,
-} from "../src/outbox-delivery.ts";
+} from "../src/platform/outbox-delivery.ts";
 import type {
   OutboxConsumer,
   OutboxConsumers,
   OutboxEntry,
-} from "../src/outbox-delivery.ts";
-import { StoreHost } from "../src/store-host.ts";
+} from "../src/platform/outbox-delivery.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { gatedConsumer } from "./gated-consumer.ts";
 import { seedResourceRun } from "./runs.ts";
@@ -41,9 +41,9 @@ const builder: Acting = {
   staff: false,
 };
 
-// A business store's receipts and outbox (data-store.ts), from the threat
-// model in its header: what a mutation's attempts rely on to commit once,
-// never late or stale, and to tell others what they committed exactly
+// A data store's receipts and outbox (data-stores/data-store.ts), from the
+// threat model in its header: what a mutation's attempts rely on to commit
+// once, never late or stale, and to tell others what they committed exactly
 // once. Each test makes stores of its own.
 
 const dayMs = 24 * 60 * 60 * 1000;
@@ -438,7 +438,7 @@ describe("receipts", () => {
 /** Sweeps `store`'s receipts as at `days` from now. */
 const sweep = async (store: OpenStore, days: number) => {
   await inHost(store, async (host) => {
-    await host.sweepReceipts(new Date(Date.now() + days * dayMs));
+    await host.receipts.sweep(new Date(Date.now() + days * dayMs));
   });
 };
 
@@ -641,7 +641,7 @@ describe("outbox", () => {
     };
     const drain = async (at: number) => {
       await inHost(store, async (host) => {
-        await host.drainOutbox(
+        await host.outbox.drain(
           { "workflow.start": flaky },
           { now: new Date(at) }
         );
@@ -686,8 +686,8 @@ describe("outbox", () => {
     };
     await inHost(store, async (host) => {
       await Promise.all([
-        host.drainOutbox({ "workflow.start": slow }),
-        host.drainOutbox({ "workflow.start": slow }),
+        host.outbox.drain({ "workflow.start": slow }),
+        host.outbox.drain({ "workflow.start": slow }),
       ]);
     });
     expect(taken.toSorted()).toStrictEqual([
@@ -725,7 +725,7 @@ describe("outbox", () => {
     const drains: Promise<void>[] = [];
     try {
       await inHost(store, async (host) => {
-        const firstDrain = host.drainOutbox(
+        const firstDrain = host.outbox.drain(
           { "workflow.start": first.consumer },
           { timeoutMs }
         );
@@ -745,7 +745,7 @@ describe("outbox", () => {
         await vi.advanceTimersByTimeAsync(timeoutMs - 1);
         // Another drain starts meanwhile, and is handing over the first
         // entry it finds due when the first drain's hand-over runs out.
-        const secondDrain = host.drainOutbox(
+        const secondDrain = host.outbox.drain(
           { "workflow.start": second.consumer },
           { timeoutMs }
         );
@@ -788,7 +788,7 @@ describe("outbox", () => {
     const taken: OutboxEntry[] = [];
     const refused = await inHost(store, async (host) => {
       try {
-        await host.drainOutbox(
+        await host.outbox.drain(
           { "workflow.start": taker(taken) },
           { timeoutMs: 0 }
         );
@@ -828,16 +828,16 @@ describe("outbox", () => {
     };
     await inHost(store, async (host) => {
       const consumers = { "workflow.start": consumer };
-      await host.drainOutbox(consumers, { maxAttempts: 1 });
+      await host.outbox.drain(consumers, { maxAttempts: 1 });
       // A release without the consumer cannot discard a saved refusal.
-      await host.drainOutbox(
+      await host.outbox.drain(
         {},
         {
           maxAttempts: 1,
           now: new Date(Date.now() + dayMs),
         }
       );
-      await host.drainOutbox(consumers, {
+      await host.outbox.drain(consumers, {
         maxAttempts: 1,
         now: new Date(Date.now() + 2 * dayMs),
       });
@@ -869,7 +869,7 @@ describe("outbox", () => {
       for (let attempt = 0; attempt < defaultMaxAttempts; attempt += 1) {
         // One drain after the other, each past the last one's backoff.
         // oxlint-disable-next-line no-await-in-loop -- see above
-        await host.drainOutbox(
+        await host.outbox.drain(
           { "workflow.start": refusing },
           { now: new Date(Date.now() + attempt * 2 * 60 * 60 * 1000) }
         );
@@ -895,7 +895,7 @@ describe("outbox", () => {
     const seen: string[] = [];
     // The object dies after the hand-over, before the drain settles it.
     await runInDurableObject(objectOf(store), async (_instance, state) => {
-      await new StoreHost(state, env).drainOutbox(
+      await new StoreHost(state, env).outbox.drain(
         {
           "workflow.start": async ({ id, rememberRefusal }) => {
             seen.push(id);
@@ -916,7 +916,7 @@ describe("outbox", () => {
     // doesn't count as a failed attempt.
     const taken: OutboxEntry[] = [];
     await inHost(store, async (host) => {
-      await host.drainOutbox(
+      await host.outbox.drain(
         { "workflow.start": taker(taken) },
         { now: new Date(Date.now() + 2 * 1000 + 1) }
       );
@@ -943,7 +943,7 @@ describe("outbox", () => {
     await inHost(store, async (host) => {
       let handedOver = false;
       // A slow drain whose hand-over outlives its lease, then fails.
-      const slow = host.drainOutbox(
+      const slow = host.outbox.drain(
         {
           "workflow.start": async () => {
             handedOver = true;
@@ -960,7 +960,7 @@ describe("outbox", () => {
         await scheduler.wait(5);
       }
       // Another drain, past the slow one's lease, takes it over.
-      await host.drainOutbox(
+      await host.outbox.drain(
         { "workflow.start": taker([]) },
         { now: new Date(Date.now() + 60_000) }
       );
@@ -1025,7 +1025,7 @@ describe("alarm", () => {
       for (let attempt = 1; attempt < defaultMaxAttempts; attempt += 1) {
         // One drain after the other, each past the last one's backoff.
         // oxlint-disable-next-line no-await-in-loop -- see above
-        await host.drainOutbox(
+        await host.outbox.drain(
           {},
           { now: new Date(Date.now() + attempt * 2 * 60 * 60 * 1000) }
         );
@@ -1059,9 +1059,9 @@ describe("alarm", () => {
     const taken: OutboxEntry[] = [];
     await inHost(store, async (host) => {
       // A release without the consumer (a rollback, say)...
-      await host.drainOutbox({});
+      await host.outbox.drain({});
       // ...then the consumer is back.
-      await host.drainOutbox(
+      await host.outbox.drain(
         { "workflow.start": taker(taken) },
         { now: new Date(Date.now() + dayMs) }
       );
@@ -1088,7 +1088,7 @@ describe("alarm", () => {
       );
       // Delivered, so nothing keeps the receipt.
       await inHost(store, async (host) => {
-        await host.drainOutbox({ "workflow.start": taker([]) });
+        await host.outbox.drain({ "workflow.start": taker([]) });
       });
       const rows = await rowsOf(store, "sdk_change_outbox");
       return rows.map(({ id }) => String(id));
@@ -1096,8 +1096,8 @@ describe("alarm", () => {
 
     const first = await commitOnce();
     await inHost(store, async (host) => {
-      await host.sweepReceipts(new Date(Date.now() + 31 * dayMs));
-      await host.sweepReceipts(new Date(Date.now() + 62 * dayMs));
+      await host.receipts.sweep(new Date(Date.now() + 31 * dayMs));
+      await host.receipts.sweep(new Date(Date.now() + 62 * dayMs));
     });
     await expect(rowsOf(store, "sdk_mutation_receipts")).resolves.toHaveLength(
       0
@@ -1174,7 +1174,7 @@ describe("alarm", () => {
       );
     });
     await inHost(store, async (host) => {
-      await host.sweepReceipts(new Date());
+      await host.receipts.sweep(new Date());
     });
     const left = await rowsOf(store, "sdk_mutation_receipts");
     expect(left).toHaveLength(1);
@@ -1201,7 +1201,7 @@ describe("alarm", () => {
     });
     const taken: OutboxEntry[] = [];
     await inHost(store, async (host) => {
-      await host.drainOutbox({ "workflow.start": taker(taken) });
+      await host.outbox.drain({ "workflow.start": taker(taken) });
     });
     const entries = await rowsOf(store, "sdk_change_outbox");
     expect(entries.map(({ undeliverable }) => undeliverable)).toStrictEqual([

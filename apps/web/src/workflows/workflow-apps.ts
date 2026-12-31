@@ -2,11 +2,11 @@ import type { BindingApproval } from "@grasp-os/shared/binding-approvals";
 import type { WorkflowVersionBinding } from "@grasp-os/shared/workflow-resources";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
 
-import type { Integration } from "../connections/integrations.ts";
+import type { Connector } from "../connections/connectors.ts";
 
 // The apps an independent workflow works in, from its connector bindings:
 // those an active approval serves through a connection (core's
-// `workflows.byConnection`, as Integrations reads it), each with how it
+// `workflows.byConnection`, as Connectors reads it), each with how it
 // stands, and those its current version declares that no approval serves
 // yet, by alias and the catalog contract it names.
 
@@ -18,8 +18,8 @@ export interface UnconnectedApp {
 }
 
 export interface WorkflowApps {
-  /** The apps whose connections serve it, as Integrations lists them. */
-  connected: Integration[];
+  /** The apps whose connections serve it, as Connectors lists them. */
+  connected: Connector[];
   /** What its current version needs that no connection serves yet. */
   unconnected: UnconnectedApp[];
 }
@@ -27,7 +27,7 @@ export interface WorkflowApps {
 /**
  * The approval among `approvals` that serves `binding` of version `version`,
  * by the rule core starts a run by (`approvalServing` in its
- * binding-approvals.ts): of the same declaration, and a connection's only
+ * bindings/approvals.ts): of the same declaration, and a connection's only
  * for the very version it was reviewed for.
  */
 export const servingApproval = <Approval extends BindingApproval>(
@@ -46,20 +46,20 @@ export const servingApproval = <Approval extends BindingApproval>(
   );
 
 /**
- * The apps workflow `workflow` works in: the integrations whose
+ * The apps workflow `workflow` works in: the connectors whose
  * connections serve it, and the connector bindings of `currentVersion`
  * that no active approval for that version serves.
  */
 export const workflowAppsOf = ({
   workflow,
-  integrations,
+  connectors,
   uses,
   currentVersion,
   bindings,
   approvals,
 }: {
   workflow: string;
-  integrations: readonly Integration[];
+  connectors: readonly Connector[];
   uses: readonly ConnectionWorkflows[];
   currentVersion: number | null;
   bindings: readonly WorkflowVersionBinding[];
@@ -74,9 +74,9 @@ export const workflowAppsOf = ({
       )
       .map(({ connectionId }) => connectionId)
   );
-  const connected = integrations.flatMap((integration) => {
-    const own = integration.connections.filter(({ id }) => serving.has(id));
-    return own.length === 0 ? [] : [{ ...integration, connections: own }];
+  const connected = connectors.flatMap((connector) => {
+    const own = connector.connections.filter(({ id }) => serving.has(id));
+    return own.length === 0 ? [] : [{ ...connector, connections: own }];
   });
   const served = new Set(
     approvals

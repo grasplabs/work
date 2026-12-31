@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { callAppFunction } from "../../src/app-functions.ts";
+import { callAppFunction } from "../../src/apps/functions/functions.ts";
 import { commitDefined } from "../apps.ts";
 import { isolationFiles } from "../isolation-app.ts";
 import { makeLive } from "../live-version.ts";
@@ -9,10 +9,10 @@ import { appWith, seal } from "../sealed-apps.ts";
 import type { Fixture } from "../sealed-apps.ts";
 
 // What an App's code keeps in module state on-prem, where each call runs
-// in a sandbox session on its release's kept process (release-runner.ts,
-// scripts/workerd-sandbox.ts): the next call of the same release may find
-// it, as calls of one kind share one isolate in core's Loader on
-// Cloudflare (app-invocation-isolation.test.ts); another release's or
+// in a sandbox session on its release's kept process
+// (apps/functions/release-runner.ts, packages/sandbox): the next call of the
+// same release may find it, as calls of one kind share one isolate in core's
+// Loader on Cloudflare (app-invocation-isolation.test.ts); another release's or
 // another App's never does. The guide tells builders to count on neither.
 // `SANDBOX_HOST` is bound to the sandbox supervisor this project starts.
 

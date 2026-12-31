@@ -23,6 +23,7 @@ import * as stylex from "@stylexjs/stylex";
 
 import { Attention } from "./marks.tsx";
 import { PartNote } from "./page-part.tsx";
+import { capitalized } from "./words.ts";
 
 const styles = stylex.create({
   // Each binding it waits on, a line each.
@@ -49,7 +50,7 @@ export const appName = ({
     provider
       .split(/[_-]/u)
       .filter((word) => word !== "")
-      .map((word) => `${word.slice(0, 1).toUpperCase()}${word.slice(1)}`)
+      .map((word) => capitalized(word))
       .join(" ")
   );
 };

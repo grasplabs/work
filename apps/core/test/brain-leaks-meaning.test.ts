@@ -6,6 +6,7 @@ import {
 import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { putVectorsIn } from "../../../packages/brain/test/vectors-in.ts";
 import {
   brainWorkOverview,
   eraseSource,
@@ -40,20 +41,17 @@ import {
 import type { Finding } from "./brain-leaks-harness.ts";
 import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
 import type { StoreCopy } from "./brain-store-copy.ts";
-import {
-  chatCodeRecallProbe,
-  recallFixture,
-  markedDay,
-  markedDayAsked,
-  textOf,
-} from "./brain-surfaces.ts";
-import type { Answer, Probe, Probing } from "./brain-surfaces.ts";
+import { markedDay, markedDayAsked } from "./brain-surfaces/asked.ts";
+import { textOf } from "./brain-surfaces/probe.ts";
+import type { Answer, Probe, Probing } from "./brain-surfaces/probe.ts";
+import { recallFixture } from "./brain-surfaces/recall-fixture.ts";
+import { chatCodeRecallProbe } from "./brain-surfaces/recall.ts";
 import { brainWorkForgotten, brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { meantAs } from "./meaning-vectors.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { signedInWithRole, unique } from "./sign-in.ts";
-import { watched as teamsWatched } from "./teams-door.ts";
+import { watched as teamsWatched } from "./teams-webhook.ts";
 
 // The marker test (brain-leaks.test.ts), by meaning: answers that
 // depend on a question's meaning, held to the same answers before anything
@@ -172,7 +170,7 @@ describe("leak comparisons between different questions", () => {
 });
 
 describe(
-  "the new Brain leaks nothing to a reader without access",
+  "the Brain leaks nothing to a reader without access",
   { timeout: 120_000 },
   () => {
     /** The shared store before any test of this file added to it: empty. */
@@ -212,7 +210,7 @@ describe(
         access: { kind: "audience", group: "company" },
         text: "Harbour equipment.",
       });
-      await store.putVectors({
+      await putVectorsIn(store, {
         model: codes,
         vectors: [
           {
@@ -229,7 +227,7 @@ describe(
           "\n\n"
         ),
       });
-      await store.putVectors({
+      await putVectorsIn(store, {
         model: codes,
         vectors: Array.from({ length: 256 }, (_, position) => ({
           chunk: { source: "upload:team", version: 1, position },

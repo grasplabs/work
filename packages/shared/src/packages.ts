@@ -9,7 +9,7 @@ import {
 } from "./dependencies.ts";
 import { sha256Hex } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
-import { appIdSchema } from "./ids.ts";
+import { sha256Schema, appIdSchema } from "./ids.ts";
 import { canonicalJson } from "./json.ts";
 
 // npm packages as the registry has them. Core asks connect for a
@@ -257,10 +257,10 @@ export const resolveMaxUnifyPasses = 8;
  * The most an App's server code takes of its approved packages' files
  * together: each runs in the App's server isolate, which the Worker
  * Loader is handed as text (core reads it as the Loader asks for the
- * isolate's modules, server-packages.ts `loadPackages`), and which parses it within
- * the second a Worker's start has, in an isolate of 128 MB beside the
- * App's own code and the text core holds as it hands it over. On-prem
- * the text goes to the sandbox in one message with the App's modules,
+ * isolate's modules, apps/versions/server-packages.ts `loadPackages`), and
+ * which parses it within the second a Worker's start has, in an isolate of 128
+ * MB beside the App's own code and the text core holds as it hands it over.
+ * On-prem the text goes to the sandbox in one message with the App's modules,
  * which the supervisor takes up to 14 MiB of for a call
  * (rpc-target.ts `browserMessageSize`). Past it, the package builder
  * refuses each entry asked for, naming the package that is past it alone
@@ -388,7 +388,7 @@ export const tooManyEntriesSentence = `The App imports more than ${packageBuildE
 const appOwnArtifacts = 1024;
 
 /**
- * The most artifacts one release names (`releaseManifestSchema`): the
+ * The most artifacts one release names (`appVersionManifestSchema`): the
  * App's own and the files of both its builds of packages, its server
  * code's and its pages', each at most `packageBuildFiles`, so a build
  * that previews and passes the check never fails at publish for its
@@ -874,7 +874,8 @@ export const packageFileName = (entry: string): string =>
  */
 export const packageBuilderContract = 7;
 
-export const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
+/** The header each answer names the version of the builder that made it in. */
+export const builderVersionHeader = "x-builder-version";
 
 /**
  * What a file of an approved package's build may be, by its extension,

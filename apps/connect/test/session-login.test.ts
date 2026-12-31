@@ -1,5 +1,5 @@
 import { egressHeader } from "@grasp-os/runtime/connector";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { toBase64Url } from "@grasp-os/shared/encoding";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -7,11 +7,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { endRun, openRun } from "../src/call-writes.ts";
-import { bearer } from "../src/credential.ts";
+import { endRun, openRun } from "../src/calls/call-writes.ts";
+import { bearer } from "../src/credentials/credential.ts";
+import { connectorCredentialFor } from "../src/credentials/tokens.ts";
 import { connections, connectionTokens } from "../src/db/schema.ts";
-import type { EgressProps } from "../src/egress.ts";
-import { connectorCredentialFor } from "../src/tokens.ts";
+import type { EgressProps } from "../src/network/egress.ts";
 import { companyLogin, systemOfItsOwn } from "./company-network-fake.ts";
 import {
   agentFor,

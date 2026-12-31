@@ -4,8 +4,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { withheldResult } from "../src/agent.ts";
-import { piTablePrefix } from "../src/chat-entries.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
+import { piTablePrefix } from "../src/chat/entries.ts";
 import {
   chatObjectOf,
   codeResults,

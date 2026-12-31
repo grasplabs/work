@@ -5,7 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
-import { ErrorText } from "../error-text.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { pressOver } from "./press.ts";
 import { TypedWord, WordPair } from "./sentence.tsx";
 import {

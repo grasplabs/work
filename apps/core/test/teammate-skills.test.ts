@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource } from "../src/brain/index.ts";
-import { teammateObject } from "../src/durable-objects.ts";
+import { teammateObject } from "../src/platform/durable-objects.ts";
 import { newTeam } from "./admin-teams.ts";
 import { newSource } from "./brain-leaks-harness.ts";
 import { answering, withEnv } from "./chat-env-faults.ts";
@@ -38,7 +38,7 @@ const approved = async (
   const { version } = await owner.api.skills.save(text);
   const share = await owner.api.skills.share(name, version, audience);
   await admin.api.skills.approve(share.id);
-  await owner.api.skills.remove(name);
+  await owner.api.skills.delete(name);
 };
 
 /** A teammate of `owner`, and what it writes on a task once the model answers. */

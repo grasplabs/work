@@ -7,6 +7,7 @@ import {
   eventIds,
   meetingIds,
   plantedInstruction,
+  reviewTranscripts,
   transcriptIds,
 } from "./fixtures/graph-teams.ts";
 import { ceo } from "./fixtures/graph.ts";
@@ -276,11 +277,45 @@ describe("the Microsoft 365 connector's meeting tools", () => {
     expect(later).toHaveProperty("transcripts.length", 1);
   });
 
+  it("say when a series was too long to search whole, with the parts it did find", async () => {
+    const connection = await connected();
+    // The earlier occurrence's is listed first, the later one's last.
+    const others = Array.from({ length: 40 }, (_, at) => ({
+      id: `other-${at}`,
+      meetingId: meetingIds.review,
+      createdDateTime: "2026-01-07T09:01:12.000Z",
+    }));
+    reviewTranscripts.splice(1, 0, ...others);
+    try {
+      const [earlier, later] = [
+        await outputOf(
+          call(connection, transcriptTool, { event: eventIds.reviewEarlier })
+        ),
+        await outputOf(
+          call(connection, transcriptTool, { event: eventIds.review })
+        ),
+      ];
+      expect({ earlier, later }).toMatchObject({
+        earlier: {
+          incomplete: true,
+          transcripts: [{ id: transcriptIds.reviewEarlier }],
+        },
+        later: { incomplete: true, transcripts: [] },
+      });
+    } finally {
+      reviewTranscripts.splice(1, others.length);
+    }
+  });
+
   it("give no transcript for a meeting never transcribed", async () => {
     const connection = await connected();
     await expect(
       outputOf(call(connection, transcriptTool, { event: eventIds.standup }))
-    ).resolves.toMatchObject({ id: meetingIds.standup, transcripts: [] });
+    ).resolves.toMatchObject({
+      id: meetingIds.standup,
+      incomplete: false,
+      transcripts: [],
+    });
   });
 
   it("tell a request connect's egress refused from one Graph refused", async () => {

@@ -1,16 +1,19 @@
 import { FormApi } from "@tanstack/react-form";
 import { describe, expect, it } from "vite-plus/test";
 
-import { clientInternals, GraspClient } from "../src/app/client-core.ts";
-import { GraspError } from "../src/app/client-error.ts";
-import type { ClientTransport } from "../src/app/client-transport.ts";
-import { bindForm } from "../src/app/form-binding.ts";
-import type { FormBinding } from "../src/app/form-binding.ts";
-import type { FormApiOf, FormOptionsInput } from "../src/app/form-types.ts";
+import { clientInternals, GraspClient } from "../src/app/client/client-core.ts";
+import { GraspError } from "../src/app/client/client-error.ts";
+import type { ClientTransport } from "../src/app/client/client-transport.ts";
+import { bindForm } from "../src/app/forms/form-binding.ts";
+import type { FormBinding } from "../src/app/forms/form-binding.ts";
+import type {
+  FormApiOf,
+  FormOptionsInput,
+} from "../src/app/forms/form-types.ts";
 import { v } from "../src/app/index.ts";
 import type { Id } from "../src/app/index.ts";
-import { readWorkflowReference } from "../src/app/workflow-reference-read.ts";
-import { respondToDecision } from "../src/app/workflow-respond.ts";
+import { readWorkflowReference } from "../src/app/react/workflow-reference-read.ts";
+import { respondToDecision } from "../src/app/react/workflow-respond.ts";
 import { functions } from "./notes/.grasp/functions.ts";
 import { api, workflows } from "./notes/server/_generated/api.ts";
 
@@ -494,6 +497,31 @@ describe("a form editing a record", () => {
     expect(sent.map(({ input }) => input)).toStrictEqual([
       { id: record._id, title: "Edited" },
       { id: record._id, title: "Before", body: "More notes" },
+    ]);
+  });
+
+  it("leaves out what a reset emptied, so one form creates record after record", async () => {
+    const { client, sent } = host(() => ({ value: record }));
+    const { binding, form } = formOf(client, api.notes.update, {
+      defaultValues: { id: record._id },
+    });
+    form.setFieldValue("title", "First");
+    form.setFieldValue("body", "Notes");
+    await binding.submit();
+    binding.reset();
+    form.setFieldValue("title", "Second");
+    await binding.submit();
+    // Emptied by the person, not a reset: sent.
+    form.setFieldValue("title", "Third");
+    form.setFieldValue("body", "More notes");
+    await binding.submit();
+    form.setFieldValue("body", undefined);
+    await binding.submit();
+    expect(sent.map(({ input }) => input)).toStrictEqual([
+      { id: record._id, title: "First", body: "Notes" },
+      { id: record._id, title: "Second" },
+      { id: record._id, title: "Third", body: "More notes" },
+      { id: record._id, body: "" },
     ]);
   });
 

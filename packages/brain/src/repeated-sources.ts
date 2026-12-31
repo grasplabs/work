@@ -41,7 +41,9 @@ coded AS (
     row_number() OVER (PARTITION BY e.file ORDER BY e.added_at DESC, e.source DESC, v.model DESC) AS copy
   FROM appearances AS e
   JOIN chunks AS c ON c.version_row = e.row AND c.position = 0
-  JOIN vector_codes AS v ON v.chunk = c.row AND v.reader_set = e.reader_set
+  -- The plus keeps SQLite to the chunk's own code: by the set alone it
+  -- would walk every code the person has, once for each request.
+  JOIN vector_codes AS v ON v.chunk = c.row AND +v.reader_set = e.reader_set
   JOIN vector_models AS m ON m.id = v.model
   WHERE NOT EXISTS (SELECT 1 FROM chunks WHERE version_row = e.row AND position = 1)
     AND length(c.text) >= 20
@@ -196,19 +198,26 @@ export const procedureSamples = (
     .filter(({ opening }) => substantive(opening));
 };
 
-/** The caller takes bounded pages and releases the cursor on the first match. */
+/**
+ * The caller takes bounded pages and releases the cursor on the first
+ * match. Nothing more once the store is `erased` whole: its cursor is gone
+ * with its database.
+ */
 export class RepeatedSources extends RpcTarget {
   readonly #rows?: SqlStorageCursor<
     RepeatedSource & Record<string, SqlStorageValue>
   >;
   readonly #openings?: Map<string, string>;
+  readonly #erased: () => boolean;
 
   constructor(
+    erased: () => boolean,
     sql?: SqlStorage,
     request?: RepeatedSourcesRequest,
     withheld?: ReadonlySet<string>
   ) {
     super();
+    this.#erased = erased;
     if (sql && request) {
       const bindings = [
         request.prefix,
@@ -226,6 +235,9 @@ export class RepeatedSources extends RpcTarget {
   }
 
   next(): RepeatedSource[] {
+    if (this.#erased()) {
+      return [];
+    }
     const page: RepeatedSource[] = [];
     while (page.length < listPageMax) {
       const row = this.#rows?.next().value;
@@ -243,6 +255,8 @@ export class RepeatedSources extends RpcTarget {
   }
 
   [Symbol.dispose](): void {
-    this.#rows?.close();
+    if (!this.#erased()) {
+      this.#rows?.close();
+    }
   }
 }

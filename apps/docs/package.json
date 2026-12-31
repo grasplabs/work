@@ -16,6 +16,7 @@
     "@grasp-os/runtime": "workspace:*",
     "@grasp-os/sdk": "workspace:*",
     "@grasp-os/shared": "workspace:*",
+    "@grasp-os/workflow-schema": "workspace:*",
     "@tanstack/react-router": "catalog:",
     "@types/mdast": "catalog:",
     "@types/react": "catalog:",

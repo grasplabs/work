@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
 import type { Json } from "./json.ts";
+import { oneLineText } from "./one-line-text.ts";
 import type { PermissionStatus } from "./permissions.ts";
 import { workflowEventTypeSchema } from "./workflow-resources.ts";
 
@@ -9,10 +10,10 @@ import { workflowEventTypeSchema } from "./workflow-resources.ts";
 // deployment. An admin creates one per sender ("Stripe", "Shop system")
 // and gets one URL and one secret; core checks every delivery's signature
 // and turns it into a typed event (`payment.paid`), which triggers start
-// workflows on. Who may do what, and why, is in core's event-sources.ts;
-// how a delivery is taken, in core's workflows/source-events.ts; what is
-// kept of one for its admins to see, and for how long, in core's
-// workflows/source-deliveries.ts.
+// workflows on. Who may do what, and why, is in core's
+// workflows/event-sources.ts; how a delivery is taken, in core's
+// workflows/source-events.ts; what is kept of one for its admins to see, and
+// for how long, in core's workflows/source-deliveries.ts.
 
 /** A source's name, as its admin gives it: one line, 1 to 80 characters. */
 export const eventSourceNameSchema = z
@@ -20,8 +21,7 @@ export const eventSourceNameSchema = z
   .trim()
   .min(1)
   .max(80)
-  // oxlint-disable-next-line no-control-regex -- control characters are what it refuses
-  .regex(/^[^\u0000-\u001F\u007F]*$/u, "One line");
+  .regex(oneLineText, "One line");
 
 /** A new source: its name. */
 export const eventSourceCreateSchema = z.strictObject({
@@ -124,20 +124,20 @@ export const sourceEventSchema = z.looseObject({
 
 /** Why a source refused a delivery or a change, as whoever asked is told. */
 export const eventSourceErrors = defineErrorFamily({
-  "webhook.signature_invalid":
+  "event_source.signature_invalid":
     "This delivery isn't signed with the source's secret as Standard Webhooks signs one (webhook-id, webhook-timestamp, webhook-signature), or its timestamp is more than five minutes from now.",
-  "webhook.body_invalid":
+  "event_source.body_invalid":
     'A delivery\'s body is one JSON object of at most 64 KiB, with the event\'s "type" and its "data".',
-  "webhook.delivery_conflict":
+  "event_source.delivery_conflict":
     "This webhook-id was delivered before with another event. A retry sends the same event; a new event takes a new webhook-id.",
-  "webhook.busy":
+  "event_source.busy":
     "A workflow this event starts has started as many runs as it may this hour, or couldn't start one now. Try again later.",
-  "webhook.source_invalid":
+  "event_source.invalid":
     "This webhook can't be added. Check its name and try again.",
-  "webhook.source_unavailable": "This webhook no longer exists.",
-  "webhook.delivery_unavailable": "This delivery is no longer kept.",
-  "webhook.page_invalid": "That isn't a page of a source's deliveries.",
-  "webhook.test_invalid":
+  "event_source.not_found": "This webhook no longer exists.",
+  "event_source.delivery_not_found": "This delivery is no longer kept.",
+  "event_source.page_invalid": "That isn't a page of a source's deliveries.",
+  "event_source.test_invalid":
     'A test event has a "type" and "data", of at most 64 KiB together.',
 });
 

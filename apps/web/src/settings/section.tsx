@@ -1,4 +1,8 @@
-import { Alert } from "@grasp-os/ui/components/alert";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
 import type { AlertVariant } from "@grasp-os/ui/components/alert";
 import { Card, CardContent, CardFooter } from "@grasp-os/ui/components/card";
 import {
@@ -20,11 +24,11 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
-import { droppedChangeText } from "../core-dropped-error.ts";
-import { isFileGone } from "../error-reports.ts";
+import { droppedChangeText } from "../core/core-dropped-error.ts";
+import { isFileGone } from "../errors/error-reports.ts";
+import { useRouteErrorReason } from "../errors/route-error-reason.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
 import { ErrorState } from "../frame/page-states.tsx";
-import { useRouteErrorReason } from "../route-error-reason.ts";
 
 // Settings' own small parts, composed of Damsko's: a Settings page is its
 // name as the page's one header (the layout draws it), then a group per
@@ -34,6 +38,7 @@ import { useRouteErrorReason } from "../route-error-reason.ts";
 // RowAlert here), or ReadOnlyRow for a value nobody changes
 // (read-only-row.tsx). Then what Damsko has no part for:
 // - SettingsStack: a section's fields and facts, one under the other.
+// - GroupLine: the one line of a group that has no rows.
 // - RowNote: a row's line, or why its action failed.
 // - TitleLine: an Item's title with a quieter detail beside it.
 // - OwnWords: a part's own words in one place, over the catalogue's
@@ -106,6 +111,16 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
     fontWeight: font.weightMedium,
+    color: colors.mutedForeground,
+  },
+  // One calm line on a card that has no rows.
+  line: {
+    margin: 0,
+    paddingBlock: space["3"],
+    paddingInline: space.tableCellInline,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
     color: colors.mutedForeground,
   },
   alertRow: {
@@ -232,6 +247,12 @@ const statusOf: Record<SettingRowState, FieldStatusValue> = {
   failed: "error",
 };
 
+/** The words a row says of its save, translated. */
+export const useSaveWords = () => {
+  const { t } = useLingui();
+  return { failed: t`Couldn't save. Your change is kept.` };
+};
+
 /** A setting: its name and help at the start, its control on the rows' shared end edge. */
 export const SettingRow = ({
   label,
@@ -239,7 +260,7 @@ export const SettingRow = ({
   info,
   infoLabel,
   error,
-  status = "idle",
+  status,
   onRetry,
   failed,
   children,
@@ -249,12 +270,12 @@ export const SettingRow = ({
   /** One short line on what it does. */
   help?: string;
   /** More about it behind an info mark. */
-  info?: string;
+  info?: string | undefined;
   /** The info mark's name for a screen reader. */
   infoLabel?: string;
   /** Why its last change did not save: an alert across the row, under it. */
-  error?: string;
-  /** A row that saves on change: where the save is. */
+  error?: string | undefined;
+  /** A row that saves on change: where the save is, at rest too, so a screen reader hears it change. */
   status?: SettingRowState;
   /** Try again, after a failed save. */
   onRetry?: () => void;
@@ -285,7 +306,7 @@ export const SettingRow = ({
         )}
       </FieldContent>
       {children}
-      {status === "idle" ? null : (
+      {status === undefined ? null : (
         <FieldStatus
           status={statusOf[status]}
           {...(onRetry === undefined ? {} : { onRetry })}
@@ -317,7 +338,7 @@ export const FactRow = ({
 }: {
   label: string;
   help?: string;
-  info?: string;
+  info?: string | undefined;
   children: ReactNode;
 }) => {
   const { t } = useLingui();
@@ -359,16 +380,27 @@ export const NamedRows = ({
   );
 };
 
+/** The one line a flush group shows where it has no rows: what to do. */
+export const GroupLine = ({ children }: { children: string }) => (
+  <p {...stylex.props(styles.line)}>{children}</p>
+);
+
 /** Something to know about a card's rows, a failure or a warning, as a row of its own. */
 export const RowAlert = ({
   variant = "default",
+  title,
   children,
 }: {
   variant?: AlertVariant;
+  /** Whom or what it is about, where the sentence may not say. */
+  title?: string;
   children: string;
 }) => (
   <div {...stylex.props(styles.alertRow)}>
-    <Alert variant={variant}>{children}</Alert>
+    <Alert variant={variant}>
+      {title === undefined ? null : <AlertTitle>{title}</AlertTitle>}
+      <AlertDescription>{children}</AlertDescription>
+    </Alert>
   </div>
 );
 

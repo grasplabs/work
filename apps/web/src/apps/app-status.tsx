@@ -12,14 +12,14 @@ import {
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import { useCoreAction } from "../use-core-action.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 
 // Where an App (core's App) is in its life, and its builders moving it,
 // in plain words (its badge is every subject's: drafts/status-badge.tsx);
 // and Archive or Restore to put it away or take it back. A new App opens only
 // for its builders, and its triggers don't fire, until it is shared. Core decides who may move
-// it (app-status.ts); a refusal shows under the buttons.
+// it (apps/status.ts); a refusal shows under the buttons.
 
 /** Where an App is: core keeps only `archived` and its live version. */
 type AppStatus = "draft" | "live" | "archived";

@@ -11,7 +11,7 @@ import {
 import { decode } from "@grasp-os/workerflow/codec";
 import { z } from "zod";
 
-import { heldBy, outsideHeld } from "../app-provenance.ts";
+import { heldBy, outsideHeld } from "../apps/provenance.ts";
 import { runEngine } from "./engine.ts";
 import { acceptedEventData, pinnedEventDataOf } from "./event-contracts.ts";
 import {
@@ -24,7 +24,7 @@ import {
 import type { StoredEvent } from "./event-envelopes.ts";
 import { quotaLimits } from "./quotas.ts";
 import { callingRunOf, requireCallAuthority } from "./resource-authority.ts";
-import { runOf } from "./resource-runs.ts";
+import { runOf } from "./resource-run-rows.ts";
 import { markOutsideData, stageEventPins } from "./run-evidence.ts";
 import type { EventEvidence } from "./run-evidence.ts";
 
@@ -201,7 +201,8 @@ type DeliveredAs = Pick<
  * or not: a delivery sent again after its answer was lost, whatever came
  * since (the run ended, the authority it was sent on went). The same key
  * with another type, subject or data is `workflow.event_conflict`, as the
- * inbox answers a live run. It admits nothing.
+ * inbox answers a live run. It admits nothing, but wakes a run whose wake
+ * for it was lost, as sending it again would.
  */
 export const acceptedEvent = async (
   env: Env,
@@ -347,9 +348,10 @@ export const admitRunEvent = async (
     throw error;
   }
   const data = acceptedEventData(descriptor, event.data);
-  // A run its lineage's age has passed can take no more steps: an event
-  // it would never take isn't accepted. An independent run is its
-  // lineage's root.
+  // A run past its age can take no more steps: an event it would never
+  // take isn't accepted. By its own start: one a trigger started late in a
+  // lineage may take an event its next step is then refused for, by the
+  // lineage's age (`workflow.lineage_limit`).
   if (Date.now() - row.createdAt.getTime() >= quotaLimits(env).workflowAgeMs) {
     throw workflowResourceErrors.create("workflow.event_refused");
   }

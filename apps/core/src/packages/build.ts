@@ -23,6 +23,7 @@ import type {
   PackageTypesHead,
   PackageTypesLock,
 } from "@grasp-os/shared/packages";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import { waitUntil } from "cloudflare:workers";
@@ -30,18 +31,17 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed } from "../audit-outbox.ts";
-import type { OutboxEnv } from "../audit-outbox.ts";
 import {
   cacheKeyOf,
   forgetCache,
   readCache,
   writeCache,
-} from "../build-cache.ts";
-import type { CacheEnv } from "../build-cache.ts";
+} from "../apps/versions/build-cache.ts";
+import type { CacheEnv } from "../apps/versions/build-cache.ts";
+import { auditedBatch, outboxed } from "../audit/outbox.ts";
+import type { OutboxEnv } from "../audit/outbox.ts";
 import { packageTypes } from "../db/core/schema.ts";
-import { brokeOnTheWay, objectNamed } from "../durable-objects.ts";
-import { jsonOf } from "../request-body.ts";
+import { brokeOnTheWay, objectNamed } from "../platform/durable-objects.ts";
 import {
   approvedLock,
   auditMalware,
@@ -107,7 +107,7 @@ export type PackageBuildEnv = BuilderEnv &
 //   App's modules are its release's, never built again; a draft's build
 //   that the builder refuses or can't answer fails that build alone, with
 //   why for the agent, and the App's preview keeps its last working
-//   build (app-preview.ts).
+//   build (apps/drafts/preview.ts).
 // - A build started by a call that ends before it does (a call over core's
 //   Worker's `/rpc` ends with its connection): every build runs in the
 //   App's own object (`bundleInObject`), which outlives whoever asks. An
@@ -214,10 +214,10 @@ const keptAnswer = async (
 
 /**
  * The App's approved packages as they are now, as a verdict and an
- * inspection are keyed by them (app-gate.ts `GateStore.verdict`,
- * app-inspection.ts `inspectionKey`): the graph of its latest approval,
- * which an approval changes and a revocation of it changes back, with the
- * version of the package builder that builds it (`versionFor`; `unread`
+ * inspection are keyed by them (apps/drafts/gate.ts `GateStore.verdict`,
+ * apps/versions/inspection.ts `inspectionKey`): the graph of its latest
+ * approval, which an approval changes and a revocation of it changes back, with
+ * the version of the package builder that builds it (`versionFor`; `unread`
  * where it can't be read now, so no verdict kept by a version is used),
  * so a builder's release checks the draft again, never answering what
  * the one before refused or passed; null for none.
@@ -242,7 +242,7 @@ export const currentApproval = async (
  * build and never waits for its types; and when it was last checked
  * explicitly (`checkedAt`, ms), before which no final refusal kept is
  * answered: it is asked again. Only ever in an App's object
- * (app-preview.ts), which outlives what it starts; a new object holds
+ * (apps/drafts/preview.ts), which outlives what it starts; a new object holds
  * none.
  */
 export interface PackageWork {
@@ -262,8 +262,8 @@ export const newPackageWork = (): PackageWork => ({
 });
 
 /**
- * An explicit ask (app-preview.ts `checked`, asked): every final refusal
- * kept before it asked again by the next build or types of the App, as
+ * An explicit ask (apps/drafts/preview.ts `checked`, asked): every final
+ * refusal kept before it asked again by the next build or types of the App, as
  * the agent may have changed what the builder sees since.
  */
 export const checkedExplicitly = (work: PackageWork): void => {
@@ -382,7 +382,7 @@ const coveringBuild = async (
 /**
  * Each entry of `imports` (lock `lock`'s, graph `graphHash`) built for
  * `target`, down to what is taken of it, by the package builder of
- * version `version`, in an App's object (app-preview.ts
+ * version `version`, in an App's object (apps/drafts/preview.ts
  * `packageModules`): the manifest of its files, as the builder answered
  * it, every file it names kept by its SHA-256 (builder.ts
  * `builtByBuilder`), and the manifest kept last, in the build cache under
@@ -454,7 +454,7 @@ export const bundlePackages = async (
 
 /**
  * `bundlePackages` in App `app`'s object, wherever it is asked from: in
- * process within the object's own work (durable-objects.ts
+ * process within the object's own work (platform/durable-objects.ts
  * `objectNamed`), through its stub otherwise, so a build outlives a call
  * that ends first, and is asked once per change however many ask. An
  * object that resets or goes as it builds (`brokeOnTheWay`) is the
@@ -658,8 +658,8 @@ export const appPackageModules = async (
 
 /**
  * Forgets the manifests kept under `keys`, each the very key a build read
- * it by (`appPackageModules`, builds.ts `WithManifest`): for a stage, a
- * seal or a call that found a file one names gone (files.ts
+ * it by (`appPackageModules`, apps/versions/builds.ts `WithManifest`): for a
+ * stage, a seal or a call that found a file one names gone (files.ts
  * `PackageFileGoneError`), so the next build asks the builder again,
  * which puts its files again. Logged, never thrown.
  */
@@ -946,9 +946,9 @@ const typesHandedOf = async (
  * (`PackageTypesHanded`), should a check run. Their preparation started
  * in the App's object where they aren't kept, or their blob isn't as
  * their head names it (`preparePackageTypes`), should their start at the
- * approval not have made them (app-preview.ts `packagesApproved`). A
+ * approval not have made them (apps/drafts/preview.ts `packagesApproved`). A
  * check never waits for types: handed none, it checks as one of an App
- * without them does (its verdict marked `typesLater`, app-gate.ts). A
+ * without them does (its verdict marked `typesLater`, apps/drafts/gate.ts). A
  * release's seal alone waits (`waited`), and is refused for now without
  * them.
  */
@@ -973,7 +973,7 @@ export interface PackageTypesNow {
 
 /**
  * Has App `app`'s object make graph `graphHash`'s package types ready
- * (app-preview.ts `prepareTypes`), which outlives whoever asks. Logged,
+ * (apps/drafts/preview.ts `prepareTypes`), which outlives whoever asks. Logged,
  * never thrown: for `waitUntil`.
  */
 const prepareTypesInObject = async (

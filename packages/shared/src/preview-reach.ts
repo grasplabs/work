@@ -1,6 +1,6 @@
 // What an App's preview of its draft can't reach: it runs on a store of
 // test data and reads sample mail and calendars, with no connection, Brain
-// or model bound (core's draft-runs.ts, sample-resources.ts).
+// or model bound (core's apps/drafts/runs.ts, apps/drafts/sample-resources.ts).
 
 /** The preview's own limits, which nothing lifts but publishing. */
 const limits: ReadonlySet<unknown> = new Set([

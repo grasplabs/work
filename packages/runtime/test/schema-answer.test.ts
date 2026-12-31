@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { defineSchema } from "../src/app/define-schema.ts";
-import { defineTable } from "../src/app/define-table.ts";
 import { schemaManifest } from "../src/app/host.ts";
-import { readSchemaAnswers } from "../src/app/schema-answer.ts";
+import { defineSchema } from "../src/app/schema/define-schema.ts";
+import { defineTable } from "../src/app/schema/define-table.ts";
+import { readSchemaAnswers } from "../src/app/schema/schema-answer.ts";
 import { v } from "../src/common/values.ts";
 
 // An App's answers, as `defineApp({ answers })` and a manifest read back check
@@ -23,6 +23,20 @@ const schema = schemaManifest(
 /** Refuses with `message`, as `app` does. */
 const refuse = (message: string): never => {
   throw new Error(message);
+};
+
+/** Whether an App's answers may hold `value`. */
+const accepts = (value: unknown): boolean => {
+  try {
+    readSchemaAnswers(
+      [{ table: "notes", field: "size", value }],
+      schema,
+      refuse
+    );
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 describe("an App's answers", () => {
@@ -50,6 +64,18 @@ describe("an App's answers", () => {
       ],
     ] as const) {
       expect(() => readSchemaAnswers(answers, schema, refuse)).toThrow(message);
+    }
+  });
+
+  test("nest no deeper than a record's field may", () => {
+    const nested = (depth: number): unknown =>
+      depth === 0 ? 1 : [nested(depth - 1)];
+    for (let depth = 1; depth <= 70; depth += 1) {
+      expect({ depth, accepted: accepts(nested(depth)) }).toStrictEqual({
+        depth,
+        accepted:
+          v.json()["~standard"].validate(nested(depth)).issues === undefined,
+      });
     }
   });
 });

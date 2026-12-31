@@ -275,13 +275,11 @@ describe("what an organization's use costs at Cloudflare's list prices", () => {
       partial: estimate.partial,
       // Only the scripts were read: 2 × $0.02 × 7/30.
       total: Math.round(estimate.total * 1e6) / 1e6,
-      perMonth: Math.round(estimate.perMonth * 1e6) / 1e6,
     }).toStrictEqual({
       requests: null,
       workers: { dollars: 0.009333, partial: true },
       partial: true,
       total: 0.009333,
-      perMonth: 0.04,
     });
   });
 });

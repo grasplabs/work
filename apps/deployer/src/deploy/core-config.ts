@@ -5,10 +5,10 @@
  * the client's one inbound address (`organizationInbox`), and
  * `RUNTIME_PROFILE`, `cloudflare`: every client runs on Cloudflare, which
  * enforces Code Mode's CPU limit, so its run records say so (core's
- * src/code-mode.ts), and `APPS_ORIGIN`, where its Apps' addresses are
- * (`appsOriginOf`). Derived on every deploy, so each one keeps them. And
- * the check every deploy makes of the config it is about to set before it
- * changes anything (`checkDeployedConfig`).
+ * src/chat/assistant/code-mode.ts), and `APPS_ORIGIN`, where its Apps'
+ * addresses are (`appsOriginOf`). Derived on every deploy, so each one keeps
+ * them. And the check every deploy makes of the config it is about to set
+ * before it changes anything (`checkDeployedConfig`).
  */
 import {
   adminUnreachable,
@@ -35,14 +35,14 @@ import { DeployError } from "./errors.ts";
  * the isolates Code Mode and a client's connectors load have their CPU
  * limit enforced. Not a setting: a client can't make its run records
  * claim otherwise, nor have its connect run client connectors without it
- * (connect's src/client-connectors.ts).
+ * (connect's src/connectors/client-connectors.ts).
  */
 export const clientRuntimeProfile = "cloudflare";
 
 /**
  * Grasp's own Google Workspace, by its primary domain: its people sign in
  * as Grasp's staff wherever the organization lets them (core's
- * src/staff-access.ts, a setting of its own, not this config), as core
+ * src/auth/staff-access.ts, a setting of its own, not this config), as core
  * checks the `hd` of their Google ID token against it.
  */
 const graspWorkspace = "joingrasp.com";

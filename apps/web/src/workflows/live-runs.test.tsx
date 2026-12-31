@@ -34,8 +34,8 @@ import {
   vi,
 } from "vite-plus/test";
 
+import type { Loaded } from "../core/load-from-core.tsx";
 import { PageWithPanel } from "../frame/page-panel.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { useLiveRuns } from "./live-runs.ts";
 import { WorkflowRunsPanel } from "./runs-panel.tsx";
 import { WorkflowMenu } from "./workflow-menu.tsx";

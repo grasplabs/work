@@ -5,11 +5,12 @@ import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-// Core's release bundles itself (apps/core/bundle.ts) as Wrangler bundles a
-// Worker: with the esbuild, unenv and Cloudflare unenv preset Wrangler runs,
-// pinned in the catalog beside it. A Wrangler bump that moves one of them
-// and leaves the catalog behind would bundle core with another toolchain
-// than every other Worker's, unnoticed until something differs in a client.
+// Core's release bundles itself (apps/core/build-steps/bundle.ts) as Wrangler
+// bundles a Worker: with the esbuild, unenv and Cloudflare unenv preset
+// Wrangler runs, pinned in the catalog beside it. A Wrangler bump that moves
+// one of them and leaves the catalog behind would bundle core with another
+// toolchain than every other Worker's, unnoticed until something differs in a
+// client.
 
 const core = createRequire(
   path.join(import.meta.dirname, "../../apps/core/package.json")

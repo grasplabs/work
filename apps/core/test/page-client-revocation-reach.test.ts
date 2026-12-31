@@ -1,16 +1,16 @@
 import type { AppVersionPush } from "@grasp-os/shared/pages";
-import { guestRole } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { personOf } from "../src/connections.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { personOf } from "../src/connections/person.ts";
 import { newTeam } from "./admin-teams.ts";
 import { testApp, withFiles, withoutDefinition } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { grantReviewed, outlook, requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { connectMicrosoft, signInShared } from "./brain-sync-world.ts";
+import { signedInGuest } from "./guests.ts";
 import { heldClock } from "./held-clock.ts";
 import { appConnection } from "./mail-connection.ts";
 import { notesFiles, notesSpec, referenceTo } from "./notes-client-app.ts";
@@ -54,11 +54,11 @@ import { ended, published, started as runStarted } from "./workflow-calls.ts";
 // the clock held (held-clock.ts), so what clears it is the change's
 // revocation, never a session reading running out: a team its owner or an
 // admin leaves (what a Brain grant recalled of the team, rows a table's
-// team rule shows), the one way a team left revokes (access-revocations.ts
-// `teamLeftRevocations`), kept for the clock when nothing can be told at
-// once; a shared connection narrowed or erased, a personal or shared
-// connection disconnected or needing sign-in, a lost race that narrows
-// nothing; and a grant of a source those it is
+// team rule shows), the one way a team left revokes
+// (permissions/access-revocations.ts `teamLeftRevocations`), kept for the clock
+// when nothing can be told at once; a shared connection narrowed or erased, a
+// personal or shared connection disconnected or needing sign-in, a lost race
+// that narrows nothing; and a grant of a source those it is
 // shared with can't read. Unsharing, roles and removals:
 // page-client-revocation*.test.ts.
 
@@ -211,18 +211,10 @@ const memberFollows = async (opened: Opened) => {
   return await followedList(opened, frame);
 };
 
-/** Someone made a guest, the opened App shared with them, following its notes. */
+/** A guest the opened App is shared with, following its notes. */
 const guestFollows = async (opened: Opened) => {
-  const guest = await personApi("user");
-  await env.DB.batch([
-    env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?").bind(
-      guestRole,
-      guest.userId
-    ),
-    env.DB.prepare("UPDATE users SET name = '' WHERE id = ?").bind(
-      guest.userId
-    ),
-  ]);
+  const guest = await signedInGuest(idp);
+  const { core } = await openRpc(guest.session);
   await opened.builder.api.apps.members.add(opened.app, {
     type: "person",
     id: guest.userId,
@@ -230,7 +222,7 @@ const guestFollows = async (opened: Opened) => {
   });
   return await followedList(
     opened,
-    await enteredFrame(await guest.api.pages.open(opened.app))
+    await enteredFrame(await core.authenticate().pages.open(opened.app))
   );
 };
 

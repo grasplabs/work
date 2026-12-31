@@ -8,13 +8,13 @@
 import { compilerVersion } from "@grasp-os/compiler";
 import { mcpConnectorSource } from "@grasp-os/compiler/connector-source";
 import { classByRules, mcpServerKey } from "@grasp-os/runtime/connector";
-import type { ToolChoice } from "@grasp-os/shared/connect";
+import type { ToolChoice } from "@grasp-os/shared/connector-tools";
 import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
-import { classesOn } from "../src/tool-classes.ts";
+import { nativeToolClasses } from "../src/connections/native-connectors.gen.ts";
+import { classesOn } from "../src/connections/tool-classes.ts";
 import {
   appServerKeyHeader,
   appServerUrl,
@@ -280,6 +280,15 @@ export const serverControls = (
       body: JSON.stringify({ release: true }),
     });
   },
+  /** Holds each of the next `calls` calls until `release`. */
+  holds: async (calls: number) => {
+    await providers().fetch(mailControlUrl(name), {
+      method: "POST",
+      body: JSON.stringify({
+        plan: Array.from({ length: calls }, () => "slow"),
+      }),
+    });
+  },
   /** What the mail server did: calls that reached `mail.send`, mail sent. */
   did: async () => {
     const response = await providers().fetch(mailControlUrl(name));
@@ -430,7 +439,7 @@ const listRunsOut = async (id: string): Promise<void> => {
  * gate a chat's agent goes by for a connector, which no pointer or class
  * switch narrows. The server answers its next calls as `plan` says (then
  * sends mail) and tells what it did. A shared one is for nobody, as one no
- * admin chose an audience for (connection-audiences.ts), unless `audience`
+ * admin chose an audience for (connections/audiences.ts), unless `audience`
  * is everyone in the company or one team.
  */
 export const appConnection = async (

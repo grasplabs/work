@@ -5,20 +5,21 @@
 
 /**
  * Where a frame's document, handed its key by Grasp's page, enters its
- * App's address: core sets the frame's cookie there (core's app-hosts.ts).
+ * App's address: core sets the frame's cookie there (core's
+ * apps/pages/address-route.ts).
  */
 export const pageEnterPath = "/_grasp/enter";
 
 /**
  * Where a frame's document, once it forgot what the address kept for
  * someone else, finishes entering its App's address: core sets the
- * frame's cookie only there (core's app-hosts.ts).
+ * frame's cookie only there (core's apps/pages/address-route.ts).
  */
 export const pageEnteredPath = "/_grasp/entered";
 
 /**
  * The WebRTC interfaces that open a peer connection: the one way out of a
- * page's frame its policy doesn't close (core's security-headers.ts).
+ * page's frame its policy doesn't close (core's http/security-headers.ts).
  * The compiler refuses them in a page (no-peer-connections), and the
  * frame's bootstrap takes them away before the page's code runs (core's
  * frame/bootstrap.ts).
@@ -80,8 +81,8 @@ export const pageFrameReady = "grasp:page-ready";
  * card picture, three (the third that picture's: the web app's
  * page-picture.ts), whose clock then stands at {@link pictureMoment}.
  * The frame's document holds the page's code already (core's
- * page-frame.ts), for the build its address named; it starts only if
- * `artifact` is that build.
+ * apps/pages/frame/document.ts), for the build its address named; it starts
+ * only if `artifact` is that build.
  */
 export const pageFrameMessage = "grasp:page";
 
@@ -95,8 +96,8 @@ export const pictureMoment = Date.UTC(2026, 2, 16, 9, 30);
  * What the page asks a frame after a `load` of it (a link to a part of the
  * document fires one in WebKit): `{ type, load }`. Only the frame's own
  * document, still the one the page started, answers, with
- * `pageFramePong` and the same `load` (core's page-frame.ts); a frame sent
- * to another document doesn't, and the page stops it.
+ * `pageFramePong` and the same `load` (core's apps/pages/frame/document.ts);
+ * a frame sent to another document doesn't, and the page stops it.
  */
 export const pageFramePing = "grasp:page-ping";
 
@@ -106,7 +107,7 @@ export const pageFramePong = "grasp:page-pong";
 /**
  * What a frame's document tells the page, `{ type, load }`, when its App's
  * address didn't let it in with the key the page handed it (core's
- * app-hosts.ts): a key past its minute, as in a tab long in the
+ * apps/pages/address-route.ts): a key past its minute, as in a tab long in the
  * background, a person who may no longer open the App, or a failure. The
  * page stops the frame at once, and the person may try again.
  */
@@ -115,6 +116,6 @@ export const pageFrameNotEntered = "grasp:page-not-entered";
 /**
  * What an App's address's page that forgets tells the page, once it
  * forgot what the address kept, or held nothing to forget (core's
- * app-hosts.ts).
+ * apps/pages/address-route.ts).
  */
 export const pageFrameForgotten = "grasp:app-forgotten";

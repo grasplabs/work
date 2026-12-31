@@ -1,15 +1,15 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import { chatMakeLimits } from "@grasp-os/shared/chat";
-import type { ChatSoul } from "@grasp-os/shared/chat";
+import { chatMakeLimits } from "@grasp-os/shared/chat-plans";
+import type { ChatSoul } from "@grasp-os/shared/chat-plans";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { AgentConversation } from "../src/agent-conversation.ts";
-import { soulsIn } from "../src/chat-teammate.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { AgentConversation } from "../src/chat/assistant/conversation.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { soulsIn } from "../src/chat/teammate.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import {
   chatObjectOf,
   codeStep,
@@ -39,8 +39,8 @@ import { guardNetwork } from "./network-guard.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { setup } from "./teammate-review.ts";
 
-// A Soul made by asking for one in a chat (src/agent-propose-soul.ts, whose
-// threats these hold), from what the model calls to what its person has.
+// A Soul made by asking for one in a chat (src/chat/assistant/propose-soul.ts,
+// whose threats these hold), from what the model calls to what its person has.
 
 const idp = mockIdp();
 guardNetwork();
@@ -412,6 +412,7 @@ describe("a Soul proposed in a chat", slow, () => {
     await fakeProvider(
       proposes({ name: "F".repeat(61) }),
       proposes({ outsideMail: "off" }),
+      proposes({ name: "Klootzak" }),
       says("I couldn't.")
     );
     const { chatId, tab, makes } = await proposedTo(ann);
@@ -421,8 +422,14 @@ describe("a Soul proposed in a chat", slow, () => {
     expect(results).toMatchObject([
       { tool: "proposeSoul", isError: true },
       { tool: "proposeSoul", isError: true },
+      { tool: "proposeSoul", isError: true },
     ]);
-    expect(results[0]?.text).toContain("at most 60 characters");
+    expect(
+      [results[0], results[2]].map((result) => result?.text)
+    ).toStrictEqual([
+      expect.stringContaining("at most 60 characters"),
+      expect.stringContaining("is a swear word"),
+    ]);
     expect(shownIn(tab)).toStrictEqual([]);
     await expect(outcome(makes(refused?.id ?? 0))).resolves.toBe(
       "teammate.conflict"
@@ -531,7 +538,7 @@ const asksOne = (label: string, times = 1) =>
   });
 
 describe("a chat started to get a Soul", slow, () => {
-  it("asks one thing at a time and four in all, and is told so until there is one", async () => {
+  it("asks one thing in all, and is told how to get to a Soul until there is one", async () => {
     const ann = await member(idp);
     const { chats } = ann.api;
     const asked = Array.from({ length: chatMakeLimits.soulQuestions });

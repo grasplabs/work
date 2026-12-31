@@ -5,13 +5,14 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { adminDatabase } from "../../deployer/src/db/act.ts";
 import { clients } from "../../deployer/src/db/schema.ts";
 import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
-import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import {
   setStoreSecret,
   useStoreSecrets,
 } from "../../deployer/test/secrets-store.ts";
-import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
-import { fetchClientGrid } from "../src/admin/deployer-reads.ts";
+import {
+  fetchClientSetup,
+  fetchClientGrid,
+} from "../src/admin/deployer-reads.ts";
 import type { Billing } from "../src/billing/billing.ts";
 import { setStripeCustomerFn } from "../src/billing/functions.ts";
 import type { ClientAdmin } from "../src/clients/admin.ts";
@@ -22,6 +23,7 @@ import {
 import { adminDatabase as adminOwnDatabase } from "../src/db/act.ts";
 import { auditEvents, orgLinks } from "../src/db/schema.ts";
 import { mockCloudflare } from "./cloudflare.ts";
+import { liveClient } from "./live-client.ts";
 import { callServerFn } from "./pages.ts";
 import { daysFrom, fakeStripe } from "./stripe-fake.ts";
 
@@ -57,20 +59,6 @@ const eachTest = ({ withKey }: { withKey: boolean }): void => {
       );
     }
   });
-};
-
-/** An active client running a new release, as a deploy made it live, whose core answers an empty snapshot. */
-const liveClient = async () => {
-  const release = await placedRelease("feat(core): billing");
-  const clientId = `client-${crypto.randomUUID().slice(0, 8)}`;
-  const name = `Noordkade ${clientId}`;
-  const { core } = await livePlacedClient(cloudflare, release, {
-    id: clientId,
-    name,
-    signIn: null,
-  });
-  core.admin = emptyAdminSnapshot("Noordkade");
-  return clientId;
 };
 
 /** Links `clientId` to Stripe customer `customerId` (null unlinks), as staff do on its Billing. */
@@ -217,7 +205,7 @@ describe("an organization's billing, with Stripe's key", () => {
   eachTest({ withKey: true });
 
   it("reads a linked company's customer, how it pays, what it paid last and its next invoice, all paid", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const customerId = "cus_NoordkadePaid1";
     const { held, renews, paidAt } = paying(customerId);
     stripe.customers.set(customerId, held);
@@ -274,7 +262,7 @@ describe("an organization's billing, with Stripe's key", () => {
   });
 
   it("reads an invoice past its due date as overdue, with the day it was due", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const customerId = "cus_NoordkadeLate1";
     const { held, due } = late(customerId);
     stripe.customers.set(customerId, held);
@@ -308,8 +296,47 @@ describe("an organization's billing, with Stripe's key", () => {
     });
   });
 
+  it("counts an open invoice older than the latest it shows", async () => {
+    const { clientId } = await liveClient(cloudflare);
+    const customerId = "cus_NoordkadeOldOpen1";
+    const { held, due } = late(customerId);
+    const [open, paidOne] = held.invoices;
+    stripe.customers.set(customerId, {
+      ...held,
+      invoices: [
+        ...Array.from({ length: 24 }, (_, at) => ({
+          ...paidOne,
+          id: `in_paid_${at}`,
+          number: `NK-1${at}`,
+        })),
+        { ...open, created: daysFrom(now, -400) },
+      ],
+    });
+
+    await link(clientId, customerId);
+    const billing = await billingOf(clientId);
+
+    expect(
+      billing?.state === "read"
+        ? {
+            shown: billing.account.invoices.length,
+            paid: billing.account.invoices.every(
+              ({ status }) => status === "paid"
+            ),
+            open: billing.account.open,
+            overdue: billing.account.overdue,
+          }
+        : billing
+    ).toStrictEqual({
+      shown: 24,
+      paid: true,
+      open: { count: 1, amount: [euros(1815)] },
+      overdue: { count: 1, amount: [euros(1815)], since: dayOf(due) },
+    });
+  });
+
   it("never shows another customer's invoices, whatever Stripe's server answers", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const customerId = "cus_NoordkadeOwn1";
     const { held } = paying(customerId);
     const other = late("cus_SomeoneElse1").held;
@@ -333,7 +360,7 @@ describe("an organization's billing, with Stripe's key", () => {
   });
 
   it("only reads Stripe, and only the customer it is linked to", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const customerId = "cus_NoordkadeTools1";
     stripe.customers.set(customerId, late(customerId).held);
 
@@ -348,12 +375,13 @@ describe("an organization's billing, with Stripe's key", () => {
       asked: [
         `/customers/${customerId}?expand[]=subscriptions`,
         `/invoices?customer=${customerId}&limit=24`,
+        `/invoices?status=open&limit=100&customer=${customerId}`,
       ],
     });
   });
 
   it("never sends Stripe's key, or what Stripe holds beyond what the page shows, to the browser", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const customerId = "cus_NoordkadeBrowser1";
     stripe.customers.set(customerId, paying(customerId).held);
     await link(clientId, customerId);
@@ -380,7 +408,7 @@ describe("an organization's billing, with Stripe's key", () => {
   });
 
   it("says Stripe has no such customer for one linked by an id Stripe doesn't have", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const customerId = "cus_NoordkadeGone1";
 
     await link(clientId, customerId);
@@ -395,7 +423,7 @@ describe("an organization's billing, with Stripe's key", () => {
   });
 
   it("reads a company not linked yet as such, and asks Stripe nothing for it", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
 
     const billing = await billingOf(clientId);
 
@@ -406,7 +434,7 @@ describe("an organization's billing, with Stripe's key", () => {
   });
 
   it("links only by a customer's id, audits each change, and unlinks", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const customerId = "cus_NoordkadeLink1";
 
     const byName = await link(clientId, "Noordkade B.V.");
@@ -432,6 +460,12 @@ describe("an organization's billing, with Stripe's key", () => {
       .from(orgLinks)
       .where(eq(orgLinks.clientId, clientId));
 
+    const setup = await callServerFn(
+      fetchClientSetup,
+      { clientId },
+      { email: staff.email }
+    );
+
     expect({
       byName,
       linked,
@@ -440,6 +474,12 @@ describe("an organization's billing, with Stripe's key", () => {
       unknown,
       events,
       kept: row?.customerId,
+      // The page's history has them, the newest first, before what the
+      // deployer recorded of it.
+      history: setup?.history
+        .slice(0, 2)
+        .map(({ action, actor, target }) => ({ action, actor, target })),
+      deployers: (setup?.history.length ?? 0) > 2,
     }).toStrictEqual({
       byName: { changed: null, refused: "customer_id_invalid" },
       linked: { changed: true, refused: null },
@@ -451,6 +491,12 @@ describe("an organization's billing, with Stripe's key", () => {
         { actor: staff.email, target: null },
       ],
       kept: null,
+      history: [null, customerId].map((target) => ({
+        action: "client.stripe_customer",
+        actor: staff.email,
+        target,
+      })),
+      deployers: true,
     });
   });
 });
@@ -460,7 +506,7 @@ describe("an organization's billing, without Stripe's key", () => {
   eachTest({ withKey: false });
 
   it("reads Stripe as not connected, keeps the customer it is linked to, and asks Stripe nothing", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const customerId = "cus_NoordkadeNoKey1";
     stripe.customers.set(customerId, late(customerId).held);
 

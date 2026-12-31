@@ -8,7 +8,7 @@ import {
   stephenRequestQuestions,
   stephenRequestTopics,
 } from "../db/core/schema.ts";
-import { defaultModelOf, modelSettings, models } from "../models.ts";
+import { defaultModelOf, modelSettings, models } from "../models/models.ts";
 
 // Sorting one of Stephen's requests into the company's topics, and naming
 // the question it was in Grasp's own wording, through the model gateway as

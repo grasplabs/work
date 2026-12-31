@@ -3,58 +3,40 @@ import {
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { maxFailedStarts } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { pauseWorkflow, resumeWorkflow } from "../src/workflow-pause.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { pauseWorkflow, resumeWorkflow } from "../src/workflows/pause.ts";
 import {
   createWorkflowResource,
   getWorkflowResource,
-} from "../src/workflow-resources.ts";
+} from "../src/workflows/resources.ts";
+import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import {
   admitWorkflowStart,
   decideWorkflowStart,
   startWorkflow,
-} from "../src/workflow-starts.ts";
-import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
+} from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import { allEvents } from "./audit-events.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// An independent workflow's pause (workflow-pause.ts), from its
+// An independent workflow's pause (workflows/pause.ts), from its
 // threat model: a paused workflow starts nothing, from people or
 // triggers, a start decided before the pause included, and its schedules
 // skip without stopping; users change nothing. Each test
 // makes its own people and workflows.
-
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 /**
  * A workflow `owner` created and published `versions` times, shared with

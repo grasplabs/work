@@ -1,4 +1,5 @@
 import {
+  approvalOf,
   approvedFactsSchema,
   interviewErrors,
   interviewFeedbackSchema,
@@ -30,12 +31,12 @@ import type {
 import { log } from "@grasp-os/shared/log";
 import type { z } from "zod";
 
-import { CoreRpcTarget } from "../rpc-target.ts";
+import { organizationName } from "../organization/company-name.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
 import { eraseOwedOfPersonQuietly } from "./brain-bridge.ts";
 import { sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
 import type { LinkActed, LinkAnswer, LinkCaller } from "./store.ts";
-import { companyName } from "./team-map.ts";
 import { closeVoice, openVoice } from "./voice.ts";
 
 // Everyone's own interview (`@grasp-os/shared/interview-links`): the
@@ -66,7 +67,7 @@ import { closeVoice, openVoice } from "./voice.ts";
 //   with them, and their link answers as one that never was (L10).
 // - A lost device (L9): nothing to do; they sign in on another one. Staff
 //   give a new start from Grasp's admin when an interview went wrong
-//   (admin-command.ts).
+//   (staff/command.ts).
 // - Floods (L11): the router limits the connection's upgrades
 //   (`RPC_RATE_LIMIT`) and the farewells (`INTERVIEW_RATE_LIMIT`), each
 //   connection counts its calls before anything is looked up
@@ -84,7 +85,7 @@ import { closeVoice, openVoice } from "./voice.ts";
 //
 // - Recording or a model before they agreed to take part (T1): `participate`
 //   keeps the notice they read, its purpose and audience; every turn, story
-//   and live transcription is refused without it (the store's
+//   and live conversation is refused without it (the store's
 //   `#participating`).
 // - An edited fact keeping its approval (T2): `approve` names each fact's
 //   revision, a hash of exactly what was read back and kept; only a fact
@@ -145,7 +146,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
   }
 
   /**
-   * Who calls, read again for each call: `interview.limited` past the
+   * Who calls, read again for each call: `interview.rate_limited` past the
    * connection's calls (`connectionCallsPerMinute`), before anything is
    * looked up; `interview.sign_in` for nobody who may.
    */
@@ -157,7 +158,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
     }
     this.#calls.made += 1;
     if (this.#calls.made > connectionCallsPerMinute) {
-      throw interviewErrors.create("interview.limited");
+      throw interviewErrors.create("interview.rate_limited");
     }
     const caller = await sessionCaller(this.#env, this.#headers);
     if (caller === undefined) {
@@ -167,7 +168,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
   }
 
   /**
-   * What a call of their own took out of their interview leaves the new
+   * What a call of their own took out of their interview leaves the
    * Brain in the same call, and what it added goes in: the store says
    * whose interview it is, and the teams whose claims they backed before
    * it (`LinkWork`), only to whoever holds it, so anyone else's call does
@@ -192,18 +193,38 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
     );
     // The company's name, which the start screen names: only for the
     // interview's own account, as everything else the session holds.
-    return { ...session, company: await companyName(this.#env) };
+    return { ...session, company: await organizationName(this.#env) };
   }
 
   async save(save: InterviewSave): Promise<InterviewSaved> {
     const { account } = await this.#caller();
-    const { version, progress, page } = parsed(interviewSaveSchema, save);
+    const {
+      version,
+      progress,
+      page,
+      agreed = [],
+    } = parsed(interviewSaveSchema, save);
     const result = await onboardingStore(this.#env).saveInterview(
       account,
       version,
       progress,
       page
     );
+    await this.#settled(result);
+    const saved = valueOf(result);
+    // Of a save it refused, nothing is approved.
+    const facts = saved.saved ? await approvalOf(progress, agreed) : [];
+    if (facts.length > 0) {
+      await this.#approved(account, facts);
+    }
+    return saved;
+  }
+
+  async #approved(
+    account: string,
+    facts: ApprovedFact[]
+  ): Promise<InterviewApproval> {
+    const result = await onboardingStore(this.#env).approve(account, facts);
     await this.#settled(result);
     return valueOf(result);
   }
@@ -228,10 +249,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
 
   async approve(facts: ApprovedFact[]): Promise<InterviewApproval> {
     const { account } = await this.#caller();
-    const approved = parsed(approvedFactsSchema, facts);
-    const result = await onboardingStore(this.#env).approve(account, approved);
-    await this.#settled(result);
-    return valueOf(result);
+    return await this.#approved(account, parsed(approvedFactsSchema, facts));
   }
 
   async withdraw(): Promise<InterviewWithdrawal> {

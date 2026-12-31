@@ -526,6 +526,13 @@ export const contentBytes = (
   utf8Bytes(JSON.stringify(content)) +
   (about === undefined ? 0 : utf8Bytes(JSON.stringify(about)));
 
+/**
+ * What a file of `size` bytes takes at most as content without `headers`
+ * (`contentBytes`): its base64, and a kilobyte for its keys and its type.
+ */
+export const fileContentBytes = (size: number): number =>
+  Math.ceil(size / 3) * 4 + 1024;
+
 const textContent = v.object({ type: v.literal("text"), text: v.string() });
 
 const fileContent = v.object({
@@ -535,9 +542,14 @@ const fileContent = v.object({
   headers: v.string().optional(),
 });
 
-/** Base64 with its padding, as shared/sync.ts `syncContentSchema` reads it. */
-const base64Text =
-  /^(?:[0-9a-zA-Z+/]{4})*(?:[0-9a-zA-Z+/]{2}==|[0-9a-zA-Z+/]{3}=)?$/u;
+/**
+ * Whether `text` is base64 with its padding, as shared/sync.ts
+ * `syncContentSchema` reads it. The length is checked apart: a pattern that
+ * repeats a group of four overflows the regex engine's stack on a file of
+ * a few megabytes, and throws.
+ */
+const isBase64 = (text: string): boolean =>
+  text.length % 4 === 0 && /^[0-9a-zA-Z+/]*={0,2}$/u.test(text);
 
 /**
  * `raw` as one content of shared/sync.ts `syncContentSchema`, which
@@ -552,7 +564,7 @@ const contentIn = (raw: unknown): SyncContent | null => {
     fits(fileContent, raw) &&
     isRecord(raw) &&
     typeof raw.base64 === "string" &&
-    base64Text.test(raw.base64) &&
+    isBase64(raw.base64) &&
     (raw.headers === undefined || raw.contentType === "text/html")
   ) {
     return {

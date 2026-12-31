@@ -8,20 +8,24 @@ import {
 } from "@grasp-os/shared/ids";
 import type { PermissionId, StoreId } from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
-import { sealRelease } from "../src/app-releases.ts";
-import { appFor, createApp } from "../src/apps.ts";
+import { createApp } from "../src/apps/apps.ts";
+import { admitCall } from "../src/apps/functions/call-admission.ts";
+import type { AdmittedCall } from "../src/apps/functions/call-admission.ts";
+import {
+  callAppFunction,
+  callPageFunction,
+} from "../src/apps/functions/functions.ts";
+import { sealRelease } from "../src/apps/versions/sealing.ts";
 import { teamsOf } from "../src/auth/identity.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
-import { admitCall } from "../src/call-admission.ts";
-import type { AdmittedCall } from "../src/call-admission.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TableSpec } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
@@ -30,24 +34,14 @@ import { makeLive } from "./live-version.ts";
 import type { person } from "./sealed-apps.ts";
 import { appWith } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
+import { rolesOf } from "./workflow-calls.ts";
 
 // An App whose code remembers and forgets in the Brain (GRA-1883), as
-// brain-writes-code.test.ts and the leak harness (brain-surfaces.ts)
+// brain-writes-code.test.ts and the leak harness (brain-surfaces/)
 // build and call it: sealed and current, its Brain declaration bound to
 // its own grant, called as a page, an agent or Code Mode would.
 
 export type Member = Awaited<ReturnType<typeof person>>;
-
-export const rolesOf = (by: Identity) => ({
-  app: async (named: string, role: "user" | "builder") =>
-    await appFor(env, by, named, role),
-  resource: async (
-    ref: Parameters<typeof requireResourceRole>[2],
-    needed: Parameters<typeof requireResourceRole>[3]
-  ) => {
-    await requireResourceRole(env, by, ref, needed);
-  },
-});
 
 /** A team of `members`, as core keeps one: its ID. */
 export const teamOf = async (...members: Member[]): Promise<string> => {
@@ -149,7 +143,7 @@ export const sealedAppOf = async (
     /**
      * Whether it has a store. Without, it is as production makes an App
      * with no tables: created and sealed, and never given a store
-     * (app-releases.ts binds none to a release without tables).
+     * (apps/versions/sealing.ts binds none to a release without tables).
      */
     store?: boolean;
   } = {}
@@ -271,7 +265,7 @@ export const onPage = async (
   input: unknown,
   { key, on = env }: { key?: string; on?: Env } = {}
 ): Promise<unknown> => {
-  // Admitted first, as a page's call is (page-calls.ts): someone without
+  // Admitted first, as a page's call is (apps/pages/calls.ts): someone without
   // the App is refused there.
   let admitted: AdmittedCall;
   try {
@@ -306,13 +300,14 @@ export const byAgent = async (
     app.app,
     requestOf(operation, input),
     codeMode ? "code_mode" : "agent",
-    Date.now() + 60_000,
-    undefined,
-    codeMode ? `session-${unique()}` : undefined,
     {
-      agentId: agentIdSchema.parse(crypto.randomUUID()),
-      workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
-      chatId: chatIdSchema.parse(crypto.randomUUID()),
+      deadline: Date.now() + 60_000,
+      ...(codeMode ? { parentSession: `session-${unique()}` } : {}),
+      agent: {
+        agentId: agentIdSchema.parse(crypto.randomUUID()),
+        workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
+        chatId: chatIdSchema.parse(crypto.randomUUID()),
+      },
     }
   );
   return answerOf(result);

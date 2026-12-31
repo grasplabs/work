@@ -1,13 +1,13 @@
 import { appErrors } from "@grasp-os/shared/apps";
 import type {
+  AppBindingsReview,
   BindingApproval,
   BindingApprovalInput,
   BindingSubject,
+  DeclaredResource,
 } from "@grasp-os/shared/binding-approvals";
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import {
   appIdSchema,
   connectionIdSchema,
@@ -75,7 +75,42 @@ const permissionOf = (overrides: Partial<Permission>): Permission => ({
   ...overrides,
 });
 
-const makeSession = (initialPermissions: Permission[] = []) => {
+/** The App's `mail`, lost to the approval `id`. */
+const mailServedBy = (id: string): DeclaredResource => ({
+  alias: "mail",
+  kind: "connector",
+  contract: "google-workspace.gmail.users.messages@1",
+  actions: ["list", "get"],
+  operations: [],
+  maxOutputTokens: null,
+  state: "grant_lost",
+  approval: {
+    id,
+    subject: { type: "app", id: "app-1" },
+    alias: "mail",
+    kind: "connector",
+    contractId: "google-workspace.gmail.users.messages@1",
+    declarationHash: "hash",
+    fingerprint: "fp",
+    target: {
+      kind: "connector",
+      permissionId: permissionIdSchema.parse("perm-lost"),
+      contract: "google-workspace.gmail.users.messages@1",
+    },
+    reviewedVersion: 1,
+    status: "active",
+    approvedBy: "user-admin",
+    approvedAt: "2026-11-02T09:00:00.000Z",
+    revokedBy: null,
+    revokedAt: null,
+    label: { connection: null, teams: null },
+  },
+});
+
+const makeSession = (
+  initialPermissions: Permission[] = [],
+  approval: string | null = null
+) => {
   const permissions = [...initialPermissions];
   const calls: {
     requests: PermissionRequest[];
@@ -125,6 +160,14 @@ const makeSession = (initialPermissions: Permission[] = []) => {
       },
     },
     bindingApprovals: {
+      // What the App's `mail` is served by now, if anything.
+      review: async (app: string): Promise<AppBindingsReview> =>
+        await Promise.resolve({
+          app: appIdSchema.parse(app),
+          version: 1,
+          resources: approval === null ? [] : [mailServedBy(approval)],
+          undeclared: [],
+        }),
       approve: async (
         subject: BindingSubject,
         input: BindingApprovalInput
@@ -167,7 +210,7 @@ describe("parseConnectorContract and tool mapping", () => {
       family: "gmail.users.messages",
       iconId: "google",
       label: "Google Workspace",
-      integrationKey: "native:google",
+      connectorKey: "native:google",
     });
     expect(microsoft).toStrictEqual({
       contract: "microsoft-365.mail.messages@1",
@@ -176,7 +219,7 @@ describe("parseConnectorContract and tool mapping", () => {
       family: "mail.messages",
       iconId: "microsoft",
       label: "Microsoft 365",
-      integrationKey: "native:microsoft",
+      connectorKey: "native:microsoft",
     });
     expect(
       google === null
@@ -199,7 +242,7 @@ describe("parseConnectorContract and tool mapping", () => {
         family: mcp.family,
         iconId: mcp.iconId,
         label: mcp.label,
-        integrationKey: mcp.integrationKey,
+        connectorKey: mcp.connectorKey,
         tools: toolNamesForContract(mcp, ["list_issues"]),
       },
       urlMcp: urlMcp && {
@@ -221,7 +264,7 @@ describe("parseConnectorContract and tool mapping", () => {
         family: null,
         iconId: "linear",
         label: "Linear",
-        integrationKey: "connector:linear",
+        connectorKey: "connector:linear",
         tools: ["list_issues"],
       },
       urlMcp: {
@@ -331,7 +374,7 @@ describe("eligibleConnections and nextBindingName", () => {
 
 describe("1-click admin connect and builder request flows", () => {
   it("requests, grants, and approves a connector binding in one flow when no permission exists", async () => {
-    const { session, calls } = makeSession();
+    const { session, calls } = makeSession([], "approval-lost");
     await connectConnectorResource(session, {
       appId: "app-1",
       version: 2,
@@ -339,6 +382,7 @@ describe("1-click admin connect and builder request flows", () => {
       contract: "google-workspace.gmail.users.messages@1",
       actions: ["list", "get"],
       connectionId: "connection-1",
+      approval: "approval-lost",
     });
 
     expect(calls).toStrictEqual({
@@ -361,7 +405,8 @@ describe("1-click admin connect and builder request flows", () => {
               permissionId: "perm-1",
               contract: "google-workspace.gmail.users.messages@1",
             },
-            reviewed: { version: 2 },
+            // Only over the one the page showed, never over a newer.
+            reviewed: { version: 2, approval: "approval-lost" },
           },
         },
       ],
@@ -386,6 +431,7 @@ describe("1-click admin connect and builder request flows", () => {
       contract: "google-workspace.gmail.users.messages@1",
       actions: ["list", "get"],
       connectionId: "connection-1",
+      approval: null,
     });
 
     expect(calls.requests).toStrictEqual([]);
@@ -412,6 +458,7 @@ describe("1-click admin connect and builder request flows", () => {
       contract: "google-workspace.gmail.users.messages@1",
       actions: ["list"],
       connectionId: "connection-1",
+      approval: null,
     });
 
     const widerRequested = permissionOf({
@@ -428,6 +475,7 @@ describe("1-click admin connect and builder request flows", () => {
       contract: "google-workspace.gmail.users.messages@1",
       actions: ["list"],
       connectionId: "connection-1",
+      approval: null,
     });
 
     expect({
@@ -463,6 +511,7 @@ describe("1-click admin connect and builder request flows", () => {
       appId: "app-1",
       version: 1,
       alias: "brain",
+      approval: null,
     });
 
     expect({
@@ -509,8 +558,26 @@ describe("1-click admin connect and builder request flows", () => {
         contract: "google-workspace.gmail.users.messages@1",
         actions: ["list"],
         connectionId: "connection-1",
+        approval: null,
       })
     ).rejects.toThrow("Another version of this App was published");
+  });
+
+  it("grants nothing once another than the shown approval serves the binding", async () => {
+    const { session, calls } = makeSession([], "approval-newer");
+
+    await expect(
+      connectConnectorResource(session, {
+        appId: "app-1",
+        version: 1,
+        alias: "mail",
+        contract: "google-workspace.gmail.users.messages@1",
+        actions: ["list"],
+        connectionId: "connection-1",
+        approval: null,
+      })
+    ).rejects.toThrow("Someone else changed this at the same time.");
+    expect(calls).toStrictEqual({ requests: [], grants: [], approvals: [] });
   });
 
   it("connects a Brain resource in one flow", async () => {
@@ -519,6 +586,7 @@ describe("1-click admin connect and builder request flows", () => {
       appId: "app-1",
       version: 1,
       alias: "brain",
+      approval: null,
     });
 
     expect(calls).toStrictEqual({
@@ -537,7 +605,7 @@ describe("1-click admin connect and builder request flows", () => {
           input: {
             alias: "brain",
             target: { kind: "brain", permissionId: "perm-1" },
-            reviewed: { version: 1 },
+            reviewed: { version: 1, approval: null },
           },
         },
       ],

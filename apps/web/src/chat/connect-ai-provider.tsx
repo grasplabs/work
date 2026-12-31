@@ -3,7 +3,7 @@ import { KeyIcon } from "@grasp-os/ui/lib/icons";
 import { Trans } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 
-import { useAdmin } from "../use-admin.ts";
+import { useAdmin } from "../hooks/use-admin.ts";
 import { ChatNote } from "./note.tsx";
 
 // What an answer shows while the organization has no AI provider to call:

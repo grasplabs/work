@@ -1,8 +1,6 @@
 import { provenanceSchema } from "@grasp-os/runtime/connector";
 import { describe, expect, it } from "vite-plus/test";
 
-import { eventId, messageId, pdfAttachmentId } from "./fixtures/graph.ts";
-
 // The IDs connectors name what they read by (`provenance`), at the lengths
 // their providers really give them, against the connector kit's bound on
 // one: a read whose provenance passes it fails as a result the connector
@@ -20,23 +18,13 @@ const gmailAttachment = "18c3d4e5f6a70b21/0.1";
 const fits = (id: string): boolean => provenanceSchema.safeParse([id]).success;
 
 describe("a read's provenance at its provider's real lengths", () => {
-  it("fits the bound for each ID a connector names, and the tests' Graph IDs are as long as Graph's", () => {
+  it("fits the bound for each ID a connector names", () => {
     expect({
       graph: [graphMessage, graphAttachment].map(fits),
       gmailAttachment: fits(gmailAttachment),
-      fixtures: [
-        messageId("invoices@acme.test", 1),
-        eventId("invoices@acme.test", 1),
-        pdfAttachmentId,
-      ].map((id) => id.length),
     }).toStrictEqual({
       graph: [true, true],
       gmailAttachment: true,
-      fixtures: [
-        graphMessage.length,
-        graphMessage.length,
-        graphAttachment.length,
-      ],
     });
   });
 });

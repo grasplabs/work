@@ -7,8 +7,8 @@ import { LogBar, LogRecords, readLog } from "../activity/audit-log.tsx";
 import type { LogFilter } from "../activity/audit-log.tsx";
 import { logSearchOf } from "../activity/log-search.ts";
 import type { LogSearch } from "../activity/log-search.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 import { RetentionRows } from "../settings/audit-archive.tsx";
 import {
   ChainBroken,

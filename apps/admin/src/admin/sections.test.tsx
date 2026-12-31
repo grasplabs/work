@@ -20,7 +20,7 @@ import { orgSections, sectionTo, sectionWords } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
 import { formatDate } from "./words.ts";
 
-// An organization's integrations, workflows and members, and its sections
+// An organization's connectors, workflows and members, and its sections
 // when its core didn't answer or it was offboarded, as the Worker answers
 // them (test/client-admins.test.ts reads them).
 
@@ -46,7 +46,7 @@ const sectionAnswers: Answers = {
   fetchProvisioningProgress: null,
   fetchClientAiStatus: null,
   fetchMonitoring: null,
-  fetchOrganizationTrail: [],
+  fetchOrganizationAdded: null,
   fetchBrainReport: null,
 };
 
@@ -62,39 +62,18 @@ const openAt = async (client: GridRow, admin: ClientAdmin | null, path = "") =>
 const openAcme = async (path: string, snapshot: AdminSnapshot) =>
   await openAt(acme, answeredAdmin({ client: acme, snapshot }), path);
 
-/** Past its sign-in: its directory is in, every team's lead named. */
-const signedIn = (snapshot: AdminSnapshot): AdminSnapshot => ({
-  ...snapshot,
-  roster: {
-    teams: [{ id: "sales", name: "Sales", lead: "lea", does: "", off: false }],
-    people: [
-      {
-        id: "lea",
-        name: "Lea Lund",
-        email: "",
-        team: "sales",
-        title: "",
-        away: false,
-      },
-    ],
-  },
-});
-
-/** What an Integrations section says, part by part. */
-const integrationsOf = (root: Element) => {
+/** What a Connectors section says, part by part. */
+const connectorsOf = (root: Element) => {
   const main = root.querySelector("main")?.textContent ?? "";
   const headings = new Set(
     [...root.querySelectorAll("main h2")].map((heading) => heading.textContent)
   );
   return {
-    nothing: headings.has("Nothing connected yet"),
-    waits: main.includes("Waiting on the organization admin."),
-    notReported: headings.has("Connections are not reported"),
+    notRead: headings.has("Connections couldn’t be read"),
     asked: headings.has("Requested from Grasp"),
     source: main.includes(
       "Connected apps and missing workflow connectors: not available from this workspace yet."
     ),
-    toCome: main.includes("This section isn’t in the admin yet."),
   };
 };
 
@@ -205,46 +184,29 @@ const expected = (state: string[]) => ({
   state,
 });
 
-describe("an organization's integrations, workflows and members", () => {
+describe("an organization's connectors, workflows and members", () => {
   beforeAll(loadOrganizationPages, loadMs);
 
-  it.each([
-    {
-      when: "before it signed in",
-      snapshot: emptyAdminSnapshot("Before"),
-      says: { nothing: true, waits: true, notReported: false },
-    },
-    {
-      when: "once it signed in",
-      snapshot: signedIn(emptyAdminSnapshot("Signed")),
-      says: { nothing: false, waits: false, notReported: true },
-    },
-  ])(
-    "shows nothing connected before a company signed in, and that core doesn't report its connections once it has ($when), with the apps it asked Grasp for either way",
-    async ({ snapshot, says }) => {
-      const { container } = await openAcme("/connectors", {
-        ...snapshot,
-        asked: [{ id: "asked-1", name: "Exact Online", askedAt: daysAgo(2) }],
-      });
+  it("says when a company's core couldn't read its connections, with the apps it asked Grasp for", async () => {
+    const { container } = await openAcme("/connectors", {
+      ...emptyAdminSnapshot("Acme"),
+      asked: [{ id: "asked-1", name: "Exact Online", askedAt: daysAgo(2) }],
+    });
 
-      expect(
-        container.querySelector(
-          'main a[href="/organizations/acme/setup?tab=releases"]'
-        )?.textContent
-      ).toBe(says.notReported ? "Check release in Setup" : undefined);
-      expect(integrationsOf(container)).toStrictEqual({
-        ...says,
-        asked: true,
-        source: true,
-        toCome: false,
-      });
-    }
-  );
+    expect(connectorsOf(container)).toStrictEqual({
+      notRead: true,
+      asked: true,
+      source: true,
+    });
+  });
 
   const crmSync = { id: "workflow-crm", name: "CRM sync" };
-  /** As core sends it once a workflow's HubSpot was disconnected. */
+  /**
+   * As core sends it once a workflow's HubSpot was disconnected, of a
+   * company whose staff list isn't in.
+   */
   const disconnected: AdminSnapshot = {
-    ...signedIn(emptyAdminSnapshot("Acme")),
+    ...emptyAdminSnapshot("Acme"),
     integrations: {
       connected: [
         {
@@ -282,8 +244,8 @@ describe("an organization's integrations, workflows and members", () => {
   };
 
   it("shows what a company connected, and the app a workflow is bound to that isn't connected any more", async () => {
-    const integrations = await openAcme("/connectors", disconnected);
-    const page = integrations.main();
+    const connectors = await openAcme("/connectors", disconnected);
+    const page = connectors.main();
 
     expect({
       drive: page.includes("29 Nov 2026, by Anna de Vries"),
@@ -350,19 +312,16 @@ describe("an organization's integrations, workflows and members", () => {
     expect({
       anna: memberOf(closed.container, "Anna de Vries"),
       ben: memberOf(closed.container, "Ben Okafor").includes("Builder"),
-      // No contract is known, so only the seats taken are counted.
-      seats: memberFigureOf(closed.container, "Seats taken"),
+      members: memberFigureOf(closed.container, "Members"),
       // A row writes to the member.
       writes: closed.container
         .querySelector('main a[aria-label="Write to Anna de Vries"]')
         ?.getAttribute("href"),
-      toCome: closed.main().includes("This section isn’t in the admin yet."),
     }).toStrictEqual({
       anna: ["anna@acme.test", `Ready since ${joined}`, "Admin"],
       ben: true,
-      seats: ["2", "No contract known yet"],
+      members: ["2"],
       writes: "mailto:anna@acme.test",
-      toCome: false,
     });
   });
 

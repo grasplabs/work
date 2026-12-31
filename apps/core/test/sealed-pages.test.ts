@@ -1,4 +1,4 @@
-import { releaseManifestSchema } from "@grasp-os/shared/app-releases";
+import { appVersionManifestSchema } from "@grasp-os/shared/app-releases";
 import {
   sha256Hex,
   sha256HexOfBytes,
@@ -16,22 +16,22 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { moduleCheckMs } from "../src/app-hosts.ts";
+import { versionFiles } from "../src/apps/apps.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { moduleCheckMs } from "../src/apps/pages/address-route.ts";
+import { versionPages } from "../src/apps/versions/builds.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
 import {
   heldManifest,
   loadRelease,
   sealedPages,
   versionManifest,
-} from "../src/app-releases.ts";
-import { versionFiles } from "../src/apps.ts";
+} from "../src/apps/versions/releases.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { versionPages } from "../src/builds.ts";
-import { appVersions, sdkReleaseManifests } from "../src/db/core/schema.ts";
-import { appHost } from "../src/durable-objects.ts";
+import { appVersions, releaseManifests } from "../src/db/core/schema.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { revokeRelease } from "../src/release-retention.ts";
+import { appObject } from "../src/platform/durable-objects.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import {
@@ -67,9 +67,9 @@ import {
 import { signedInApi } from "./sign-in.ts";
 
 // A page of a published version opens from the bytes its release sealed
-// (app-releases.ts, `sealedPages`): built while the candidate is built,
-// its hashes in the candidate's report, never compiled when someone opens
-// it, and refused, not built, when the sealed bytes are missing.
+// (apps/versions/releases.ts, `sealedPages`): built while the candidate is
+// built, its hashes in the candidate's report, never compiled when someone
+// opens it, and refused, not built, when the sealed bytes are missing.
 
 const idp = mockIdp();
 
@@ -610,7 +610,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     // Asked for again at once, with nothing kept of who asks or where they
     // stand, and every request the person may make of the App's pages spent.
     pastModuleChecks();
-    const host = appHost(env, appIdSchema.parse(app));
+    const host = appObject(env, appIdSchema.parse(app));
     for (let spent = 0; spent <= platformLimits.browserRequestBurst;) {
       // oxlint-disable-next-line no-await-in-loop -- until none is left
       spent = (await host.admitRequest(builder.userId)) ? spent + 1 : Infinity;
@@ -645,7 +645,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     const reads: string[] = [];
     const { prepare } = { prepare: env.DB.prepare.bind(env.DB) };
     Reflect.set(env.DB, "prepare", (query: string) => {
-      if (/from "sdk_artifacts"/u.test(query)) {
+      if (/from "sealed_artifacts"/u.test(query)) {
         reads.push(query);
       }
       return prepare(query);
@@ -668,6 +668,44 @@ export const Route = createFileRoute("/")({ component: Desk });
     }).toStrictEqual({ loaded: 200, files: count + 1, reads: 1, staged: 0 });
   });
 
+  it("looks up whose address a frame's is for its document and its entry, for none of the files it loads, and again for one once that moment is past", async () => {
+    const { builder, app } = await releasedWithParts(6);
+    let lookups = 0;
+    const prepare = env.DB.prepare.bind(env.DB);
+    Reflect.set(env.DB, "prepare", (query: string) => {
+      lookups += Number(query.includes('from "app_addresses"'));
+      return prepare(query);
+    });
+    onTestFinished(() => {
+      Reflect.set(env.DB, "prepare", prepare);
+    });
+    const opened = await builder.api.pages.open(app);
+    // Naming its address takes a read of its own, before any ask.
+    const atOpen = lookups;
+    const loaded = await loadFrame(opened);
+    const packages = Object.keys(loaded?.packages ?? {});
+    const statuses = async (some: readonly string[]) =>
+      await Promise.all(
+        some.map(async (file) => {
+          const response = await fromFrame(file, loaded?.cookie ?? "");
+          await response.body?.cancel();
+          return response.status;
+        })
+      );
+    // Each served, not refused: a refusal would take no lookup either.
+    const kept = await statuses(packages);
+    const loading = lookups - atOpen;
+    pastModuleChecks();
+    const later = await statuses(packages.slice(0, 1));
+
+    expect({
+      files: packages.length > 6,
+      served: [...new Set([...kept, ...later])],
+      loading,
+      later: lookups - atOpen - loading,
+    }).toStrictEqual({ files: true, served: [200], loading: 3, later: 1 });
+  });
+
   it("answers a published frame's ask for a file of its packages at a generation its release's artifact no longer has with a 404, and names the one it has at the next open", async () => {
     const { builder, app } = await releasedWithParts(1);
     const frame = await loadFrame(await builder.api.pages.open(app));
@@ -681,7 +719,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     const stored = await env.FILES.get(before);
     const bytes = await stored?.arrayBuffer();
     await env.DB.prepare(
-      "UPDATE sdk_artifacts SET generation = lower(hex(randomblob(16))) WHERE sha256 = ?"
+      "UPDATE sealed_artifacts SET generation = lower(hex(randomblob(16))) WHERE sha256 = ?"
     )
       .bind(sha256)
       .run();
@@ -983,7 +1021,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     await makeLive(env, await gone.builder.api.whoami(), gone.app, version);
     await sweptAway(gone.id, 1);
     await gone.builder.api.apps.archive(gone.app);
-    await gone.builder.api.apps.remove(gone.app);
+    await gone.builder.api.apps.delete(gone.app);
 
     const frame = await loadFrame(await kept.builder.api.pages.open(kept.app));
     // Each shared kit file read back through the release that names it:
@@ -1153,7 +1191,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     // The release records another graph too, as its server code's or its
     // tests' is, which no approval in force names: revoked as malware.
     await env.DB.prepare(
-      "UPDATE sdk_release_manifests SET package_graphs = json_insert(package_graphs, '$[#]', ?) WHERE app_id = ?"
+      "UPDATE release_manifests SET package_graphs = json_insert(package_graphs, '$[#]', ?) WHERE app_id = ?"
     )
       .bind("f".repeat(64), app)
       .run();
@@ -1454,7 +1492,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
   });
 
-  it("says its draft's read that an outdated version is live, publishes the unchanged draft of it, sealing the same source, and no other unchanged draft", async () => {
+  it("says its draft's read that an outdated version is live, publishes the unchanged draft of it, sealing the same source, and no other unchanged draft, nor says so of a revoked one", async () => {
     const { builder, app, id } = await published(withHello);
     const subject = { kind: "app", id: app } as const;
     const publishUnchanged = async () => {
@@ -1476,6 +1514,14 @@ export const Route = createFileRoute("/")({ component: Desk });
       versionFiles(env, id, 1),
       versionFiles(env, id, republished.version),
     ]);
+    const again = await failure(publishUnchanged);
+    const againRead = await outdated();
+    await revokeRelease(
+      env,
+      await actingPerson("admin"),
+      { app: id, version: republished.version },
+      "Leaks data"
+    );
 
     expect({
       current,
@@ -1486,8 +1532,9 @@ export const Route = createFileRoute("/")({ component: Desk });
       // Its frame is served, and every module it loads.
       opens:
         frame !== null && !Object.values(frame.modules).includes("Not found"),
-      again: await failure(publishUnchanged),
-      againRead: await outdated(),
+      again,
+      againRead,
+      revokedRead: await outdated(),
     }).toStrictEqual({
       current: "draft.empty",
       currentRead: false,
@@ -1497,6 +1544,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       opens: true,
       again: "draft.empty",
       againRead: false,
+      revokedRead: false,
     });
   });
 
@@ -1587,20 +1635,20 @@ export const Route = createFileRoute("/orders/$id")({ component: Order });
     const { id } = await published();
     const [row] = await drizzle(env.DB)
       .select()
-      .from(sdkReleaseManifests)
-      .where(eq(sdkReleaseManifests.appId, id));
+      .from(releaseManifests)
+      .where(eq(releaseManifests.appId, id));
     if (row === undefined) {
       throw new Error("Expected sealed release manifest");
     }
     // As the previous format sealed it: no pages, its hash checking out.
-    const { pages: _pages, ...previous } = releaseManifestSchema.parse(
+    const { pages: _pages, ...previous } = appVersionManifestSchema.parse(
       JSON.parse(row.manifest)
     );
     const text = canonicalText({ ...previous, formatVersion: 12 });
     await drizzle(env.DB)
-      .update(sdkReleaseManifests)
+      .update(releaseManifests)
       .set({ manifest: text, manifestHash: await sha256Hex(text) })
-      .where(eq(sdkReleaseManifests.appId, id));
+      .where(eq(releaseManifests.appId, id));
 
     await expect(
       failure(async () => await loadRelease(env, id, 1))

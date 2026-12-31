@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { calledByApp } from "../src/app/console-origin.ts";
+import { calledByApp } from "../src/app/page/console-origin.ts";
 
 // Whose code called `console.error` in a page's frame: the App's (a
 // problem that fails a draft's check) or the kit's, such as React's
@@ -11,7 +11,7 @@ import { calledByApp } from "../src/app/console-origin.ts";
 // or a stack the runtime can't read taken for the kit's.
 
 // The App's own address, where its frame loads the kit's files and its
-// own modules (core's page-frame.ts).
+// own modules (core's apps/pages/frame/document.ts).
 const origin = "https://k3j9x2mq7avn4qz8-acme.graspusercontent.com";
 const kit = `${origin}/_kit`;
 const appDirectory = `${origin}/_app/${"d".repeat(64)}/`;

@@ -10,7 +10,7 @@ import {
   keepAuditEvent,
   keepEvent,
   uuidFromHash,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 
 // A Brain write as the audit log keeps it (a person's own memories,
 // brain/memory-actions.ts; an App's code's, brain/app-write-gate.ts): its attempt,
@@ -121,7 +121,9 @@ export const inHostBrainWords = (error: unknown): unknown =>
  * call: a disconnected stub cannot recover. Never repeat the attempt
  * audit or replay a multi-step operation around the write.
  */
-export const landed = async <T>(write: () => Promise<T>): Promise<T> => {
+export const retryLostReply = async <T>(
+  write: () => Promise<T>
+): Promise<T> => {
   try {
     return await write();
   } catch (error) {

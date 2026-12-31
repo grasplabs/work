@@ -4,7 +4,7 @@
  * `vitest`), with the pages' own rules on pages and their components
  * (src/page-rules.ts), and its oxfmt config, as Grasp's isolate runs them (src/ultracite.ts, with
  * oxlint and oxfmt compiled to WebAssembly) and as an exported App's own
- * oxlint and oxfmt read them (scripts/package-definition-lib.ts). Worked
+ * oxlint and oxfmt read them (scripts/package-definition/package-definition-lib.ts). Worked
  * out once, when the compiler is built, into `#ultracite-config`: the
  * isolate only reads it.
  */
@@ -112,8 +112,8 @@ export const sdkTestOverride = () => {
  * order, then the SDK's test blocks (`sdkTestOverride`) and the pages'
  * own rules (`pageOverride`); less `leftOut`, and
  * the presets' `ignorePatterns`, which pick files (Grasp picks what it
- * lints itself: save-builds.ts `lintedFiles`). Only the overrides for
- * TypeScript: Astro's pages have their own.
+ * lints itself: apps/drafts/check-builds.ts `lintedFiles`). Only the overrides
+ * for TypeScript: Astro's pages have their own.
  */
 const ultraciteLint = (): LintConfig => {
   const presets = Object.values(ultracitePresets);

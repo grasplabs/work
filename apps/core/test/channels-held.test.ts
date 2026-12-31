@@ -1,4 +1,4 @@
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import {
   codeSubjectSchema,
   heldContextSchema,
@@ -7,7 +7,6 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import {
   cancelAction,
   confirmAction,
@@ -16,6 +15,7 @@ import {
 import { viewOf } from "../src/channels/held.ts";
 import { toolsIn } from "../src/channels/stephen-requests.ts";
 import { say } from "../src/channels/words.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { codeStep, conversationIn, says, toolStep } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { declineUnreachable, heldFor, inboxHeld } from "./held-in-connect.ts";
@@ -24,6 +24,7 @@ import { appConnection } from "./mail-connection.ts";
 import { fakeProvider, stephenRequestCalls } from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
+import { carriedOn, pressOn } from "./teams-press.ts";
 import {
   failsOnce,
   handOver,
@@ -39,9 +40,8 @@ import {
   teamsHeldTillRestart,
   throttles,
   watched,
-} from "./teams-door.ts";
-import type { TeamsPerson } from "./teams-door.ts";
-import { carriedOn, pressOn } from "./teams-press.ts";
+} from "./teams-webhook.ts";
+import type { TeamsPerson } from "./teams-webhook.ts";
 
 // A Teams turn's held write on its card (src/channels/held.ts, answer.ts,
 // cards.tsx `heldWritesCard`): what the person sees before anything
@@ -216,7 +216,10 @@ const mailing = async (
   return { person, mail };
 };
 
-/** The own object of `person`'s direct message in Teams (channel-conversation.ts). */
+/**
+ * The own object of `person`'s direct message in Teams
+ * (channels/conversation.ts).
+ */
 const conversationObject = async (person: {
   userId: string;
   teams: TeamsPerson;
@@ -305,7 +308,7 @@ const count = (all: readonly string[], text: string): number =>
 const saying = (text: string, code: string) => ({ ...codeStep(code), text });
 
 /**
- * What Teams message `messageId`'s request keeps (stephen-requests.ts):
+ * What Teams message `messageId`'s request keeps (channels/stephen-requests.ts):
  * its kind, its outcome, and how many mail sends it names.
  */
 const requestOf = async (messageId: string) => {
@@ -471,7 +474,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     // Nothing read mail this turn: no check line.
     expect(card).not.toContain(say("checkMail", "en"));
     // Cancel decides it: the turn that hears so follows, and its answer
-    // after the card, posted once it ends (answer.ts `postReply`).
+    // after the card, posted once it ends (channels/conversation.ts).
     const { sent } = await reached(person.teams.conversation);
     const cardId = sent.find(({ activity }) =>
       JSON.stringify(activity).includes(confirmAction)
@@ -965,7 +968,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     );
     await lastCard(person.teams.conversation);
 
-    const deleted = await person.api.channelAccounts.forgetConversations();
+    const deleted = await person.api.channelAccounts.deleteConversations();
 
     expect({
       deleted,
@@ -1263,7 +1266,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
         statement: "Prefers sushi",
         quote: "I prefer sushi",
       }),
-      // The second check of what it saves (agent-remember.ts): theirs.
+      // The second check of what it saves (chat/assistant/remember.ts): theirs.
       says(JSON.stringify({ theirs: true })),
       says("Not sent. Noted that you prefer sushi."),
     ]);
@@ -1545,7 +1548,7 @@ const uncheckedTillGivenUp = async () => {
     "CONNECT",
     new Proxy(connect, {
       get: (target, name): unknown => {
-        if (name === "connectionOwners") {
+        if (name === "connectionAccess") {
           return async (): Promise<never> => {
             await Promise.resolve();
             throw new Error("Connect is out of reach");
@@ -1618,7 +1621,7 @@ describe(
         "CONNECT",
         new Proxy(connect, {
           get: (target, name): unknown => {
-            if (name === "connectionOwners") {
+            if (name === "connectionAccess") {
               return async (): Promise<never> => {
                 await Promise.resolve();
                 out.asked += 1;

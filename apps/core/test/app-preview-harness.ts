@@ -1,19 +1,20 @@
 import { definitionText } from "@grasp-os/runtime/definition";
-import { shownAt } from "@grasp-os/shared/chat";
-import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/chat";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
+import { shownAt } from "@grasp-os/shared/previews";
+import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/previews";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
+import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
+import { frameKey, previewScope } from "../src/apps/pages/frame/staged.ts";
+import { deleteExpired } from "../src/apps/pages/frame/staging.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { deleteExpired, frameKey, previewFrame } from "../src/page-frame.ts";
 import { sourceParts } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { release } from "./apps.ts";
@@ -87,8 +88,8 @@ export const deskSaying = (word: string): string =>
 /**
  * Writes `changes` into the draft of `app` over version `base`, at its
  * revision now, as the agent of `person`'s chat for the App writes it,
- * the build of the preview it starts (drafts.ts `preparePreview`) left
- * running. Answers the revision written.
+ * the build of the preview it starts (apps/drafts/drafts.ts `preparePreview`)
+ * left running. Answers the revision written.
  */
 export const writeDraftNow = async (
   person: Person,
@@ -116,8 +117,8 @@ export const writeDraftNow = async (
 
 /**
  * `writeDraftNow` while a test holds the build it starts: the write's wait
- * for that build (builds.ts `withinBuildWait`) cut to a moment, through the
- * build wait's own setting, so it answers the build as still being
+ * for that build (apps/versions/builds.ts `withinBuildWait`) cut to a moment,
+ * through the build wait's own setting, so it answers the build as still being
  * checked at once rather than after the whole wait.
  */
 export const writeDraftWhileHeld = async (
@@ -561,7 +562,7 @@ export const alarmOf = async (
 
 /** The modules staged in `app`'s preview's scope, by address. */
 export const stagedModules = async (app: AppId): Promise<string[]> => {
-  const { scope } = await previewFrame(app, "", { updates: true });
+  const scope = await previewScope(app);
   const prefix = `page-modules/${scope}/`;
   const listed = await env.FILES.list({ prefix });
   return listed.objects
@@ -587,7 +588,7 @@ export const atClock = async <T>(
 };
 
 /**
- * Runs the clock's sweep of staged frames (page-frame.ts
+ * Runs the clock's sweep of staged frames (apps/pages/frame/staging.ts
  * `sweepPageFrames`) over everything it reads, as of `at`.
  */
 export const sweptAllAt = async (at: Date): Promise<void> => {
@@ -671,7 +672,7 @@ export const unreachableDeletes = {
 
 /**
  * A pass of `app`'s preview, and what runs after it: a second ask waits
- * for the first pass's deletes (app-preview.ts `#deleteLetGo`).
+ * for the first pass's deletes (apps/drafts/preview.ts `#deleteDue`).
  */
 export const passed = async (app: AppId): Promise<void> => {
   await previewOf(app).prepare();

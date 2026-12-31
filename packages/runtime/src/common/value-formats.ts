@@ -85,7 +85,7 @@ const loneSurrogate = /\p{Cs}/u;
  * custom-method separators (`;`, `:`), a percent sign (so it isn't decoded
  * a second time), a backslash, and controls.
  */
-export const forbiddenInValue = String.raw`/\\?#%;:\u0000-\u001F\u007F`;
+const forbiddenInValue = String.raw`/\\?#%;:\u0000-\u001F\u007F`;
 
 /** A path parameter's value, decoded: text with none of `forbiddenInValue`. */
 export const segmentValuePattern = new RegExp(`^[^${forbiddenInValue}]+$`, "u");

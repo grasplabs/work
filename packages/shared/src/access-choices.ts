@@ -4,14 +4,14 @@ import type { DataModelRule, DataModelTable } from "./data-model.ts";
 // Who can see and who can change a table's records, as one answer each,
 // mapped exactly onto the definition's access (a mode and its row rules,
 // `setAccess`) and back, as the App's store enforces it (core's
-// store-host.ts): reading takes the read mode and the read rules; writing
+// data-stores/host.ts): reading takes the read mode and the read rules; writing
 // takes the write mode, the read rules, and the write rules (the read
 // rules again where it has none), and never the read mode. So:
 //
 // - who changes is read from all that writing takes (`enforcedChange`),
 //   never from the write direction alone;
-// - who changes is never offered wider than who sees (`within`), and an
-//   answer is saved so the write direction alone enforces it;
+// - who changes is never offered wider than who sees (`reachesNoFurther`), and
+//   an answer is saved so the write direction alone enforces it;
 // - a change of who sees keeps who changes as it was enforced, or narrows
 //   it to the new answer, and never widens it.
 //
@@ -57,7 +57,7 @@ const keyOf = (rules: readonly DataModelRule[]): string =>
   JSON.stringify(rules);
 
 /** Who sees a table's records. */
-export const seeing = (table: DataModelTable): Direction => ({
+export const whoSees = (table: DataModelTable): Direction => ({
   mode: table.access.read,
   rules: table.access.rows.read,
 });
@@ -165,7 +165,10 @@ export const choiceKey = (choice: AccessChoice): string =>
  * Whether answer `inner` reaches no further than `outer`: the same, or
  * nobody, or anything within everyone.
  */
-export const within = (inner: AccessChoice, outer: AccessChoice): boolean =>
+export const reachesNoFurther = (
+  inner: AccessChoice,
+  outer: AccessChoice
+): boolean =>
   inner.kind === "nobody" ||
   outer.kind === "everyone" ||
   (inner.kind !== "code" && choiceKey(inner) === choiceKey(outer));
@@ -196,7 +199,8 @@ export const choicesFor = (table: DataModelTable): Answer[] => [
 export const changeChoices = (
   table: DataModelTable,
   see: AccessChoice
-): Answer[] => choicesFor(table).filter((answer) => within(answer, see));
+): Answer[] =>
+  choicesFor(table).filter((answer) => reachesNoFurther(answer, see));
 
 /**
  * Who changes, kept as `enforced` under who now sees (`see`, its read
@@ -212,10 +216,10 @@ const keptChange = (
 ): Direction => {
   const answer = changeAnswer(enforced);
   if (answer.kind !== "code") {
-    if (within(answer, see)) {
+    if (reachesNoFurther(answer, see)) {
       return directionOf(answer);
     }
-    return see.kind !== "code" && within(see, answer)
+    return see.kind !== "code" && reachesNoFurther(see, answer)
       ? directionOf(see)
       : directionOf({ kind: "nobody" });
   }
@@ -251,12 +255,12 @@ export const accessAfter = (
   table: DataModelTable,
   { read, write }: { read?: Answer; write?: Answer }
 ): Access => {
-  const seen = read === undefined ? seeing(table) : directionOf(read);
+  const seen = read === undefined ? whoSees(table) : directionOf(read);
   const see = read ?? seeAnswer(seen);
   let changed: Direction;
   if (write !== undefined) {
     // An answer wider than who sees narrows to it.
-    changed = within(write, see)
+    changed = reachesNoFurther(write, see)
       ? directionOf(write)
       : directionOf(see.kind === "code" ? { kind: "nobody" } : see);
   } else if (read === undefined) {

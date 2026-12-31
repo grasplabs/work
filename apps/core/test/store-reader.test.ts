@@ -8,10 +8,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
-import { queryMaxReruns } from "../src/call-limits.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
-import { readConsistently, StoreReader } from "../src/store-reader.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { readConsistently, StoreReader } from "../src/data-stores/reader.ts";
+import { queryMaxReruns } from "../src/sandbox/call-limits.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import {
   accessedManifest,

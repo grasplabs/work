@@ -1,5 +1,5 @@
 import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
-import { urlConnectorIdSchema } from "@grasp-os/shared/connect";
+import { urlConnectorIdSchema } from "@grasp-os/shared/connectors";
 import {
   BrainIcon,
   Icon,
@@ -24,14 +24,14 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import { formatDayMonth } from "../format.ts";
-import type { AppTool } from "./app/model.ts";
-import { standingOf } from "./app/permissions-model.ts";
-import { allowsReads, asksFirst } from "./app/tools.ts";
-import { useAppIntegrationWords } from "./app/words.ts";
 import type { ChosenTools } from "./connection-tools.tsx";
+import type { ConnectorTool } from "./connector-page/model.ts";
+import { standingOf } from "./connector-page/permissions-model.ts";
+import { allowsReads, asksFirst } from "./connector-page/tools.ts";
+import { useConnectorWords } from "./connector-page/words.ts";
+import { connectsPersonally } from "./connectors.ts";
+import type { Connector } from "./connectors.ts";
 import { groupLabel } from "./groups.ts";
-import { connectsPersonally } from "./integrations.ts";
-import type { Integration } from "./integrations.ts";
 
 // What a connector's page says of it under what it is for: a quiet strip of the few facts that
 // earn their place, each a muted icon, a small label and one line. How Grasp may use it (once it
@@ -127,10 +127,10 @@ const styles = stylex.create({
 const useBrainSync = () => {
   const { t } = useLingui();
   return (
-    integration: Integration,
+    connector: Connector,
     sources: readonly BrainConnectedSource[]
   ): string => {
-    const ids = new Set(integration.connections.map(({ id }) => id));
+    const ids = new Set(connector.connections.map(({ id }) => id));
     const kept = sources.filter(({ connectionId }) => ids.has(connectionId));
     if (kept.length === 0) {
       return t({
@@ -159,10 +159,10 @@ const useBrainSync = () => {
  */
 const useSourceWord = () => {
   const { t } = useLingui();
-  return (integration: Integration): string => {
+  return (connector: Connector): string => {
     if (
-      integration.source === "connector" &&
-      urlConnectorIdSchema.safeParse(integration.id).success
+      connector.source === "connector" &&
+      urlConnectorIdSchema.safeParse(connector.id).success
     ) {
       return t({
         message: "Custom MCP server",
@@ -182,11 +182,11 @@ const useSourceWord = () => {
  */
 const useAccessWords = () => {
   const { t } = useLingui();
-  return (integration: Integration, userId: string): string => {
-    const own = integration.connections.some(
+  return (connector: Connector, userId: string): string => {
+    const own = connector.connections.some(
       ({ scope, ownerUserId }) => scope === "personal" && ownerUserId === userId
     );
-    const shared = integration.connections.some(
+    const shared = connector.connections.some(
       ({ scope }) => scope === "shared"
     );
     if (own) {
@@ -194,7 +194,7 @@ const useAccessWords = () => {
         ? t`Personal and company-wide`
         : t`Personal, connected by you`;
     }
-    if (shared || !connectsPersonally(integration)) {
+    if (shared || !connectsPersonally(connector)) {
       return t`Company-wide, connected by an admin`;
     }
     return t`Personal or company-wide`;
@@ -203,20 +203,28 @@ const useAccessWords = () => {
 
 /**
  * The facts the quiet line under a connector's name gives: where it comes
- * from, and its kind. What it reaches is said once, in what it is for.
+ * from, its kind, and the one region whose accounts it takes. What it
+ * reaches is said once, in what it is for.
  */
 export const useConnectorMeta = () => {
-  const { i18n } = useLingui();
+  const { i18n, t } = useLingui();
   const sourceOf = useSourceWord();
-  return (integration: Integration): string[] => [
-    sourceOf(integration),
-    i18n._(groupLabel[integration.group]),
+  return (connector: Connector): string[] => [
+    sourceOf(connector),
+    i18n._(groupLabel[connector.group]),
+    ...(connector.region === undefined
+      ? []
+      : [
+          { EU: t`EU accounts only`, US: t`US accounts only` }[
+            connector.region
+          ],
+        ]),
   ];
 };
 
 /** The few facts about a connector worth a glance, in a strip under what it is for. */
 export const ConnectorFacts = ({
-  integration,
+  connector,
   tools,
   connected,
   chosen,
@@ -224,9 +232,9 @@ export const ConnectorFacts = ({
   settingsLink,
   userId,
 }: {
-  integration: Integration;
+  connector: Connector;
   /** Its tools, once read: what they do, before it is connected. */
-  tools: readonly AppTool[] | undefined;
+  tools: readonly ConnectorTool[] | undefined;
   connected: boolean;
   /**
    * Once it is connected, the tools whose choices are the app's (its only
@@ -242,14 +250,14 @@ export const ConnectorFacts = ({
   userId: string;
 }) => {
   const { t } = useLingui();
-  const words = useAppIntegrationWords();
+  const words = useConnectorWords();
   const syncOf = useBrainSync();
   const accessOf = useAccessWords();
   const listed = tools ?? [];
   const readsOnly = listed.length > 0 && !listed.some(asksFirst);
   const asksAlways = listed.length > 0 && listed.every(asksFirst);
   // What runs on its own and what asks first, of tools of which some ask.
-  const asksLine = (of: readonly AppTool[], reads: boolean): string => {
+  const asksLine = (of: readonly ConnectorTool[], reads: boolean): string => {
     if (of.some((tool) => tool.paid === true)) {
       return reads
         ? t`Reads run on their own · changes and anything that costs money ask first`
@@ -316,7 +324,7 @@ export const ConnectorFacts = ({
     {
       term: t({ message: "Access", context: "who an app's connection is for" }),
       icon: UsersIcon,
-      value: accessOf(integration, userId),
+      value: accessOf(connector, userId),
     },
     ...(brain === undefined
       ? []
@@ -324,10 +332,10 @@ export const ConnectorFacts = ({
           {
             term: t`Brain sync`,
             icon: BrainIcon,
-            value: syncOf(integration, brain),
+            value: syncOf(connector, brain),
           },
         ]),
-    ...(integration.signInHost === undefined
+    ...(connector.signInHost === undefined
       ? []
       : [
           {
@@ -336,7 +344,7 @@ export const ConnectorFacts = ({
               context: "where an app signs people in",
             }),
             icon: LockIcon,
-            value: integration.signInHost,
+            value: connector.signInHost,
           },
         ]),
   ];

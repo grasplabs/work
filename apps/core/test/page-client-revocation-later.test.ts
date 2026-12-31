@@ -2,10 +2,10 @@ import { querySubscriptionLimits } from "@grasp-os/shared/pages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { appFollowUrl } from "../src/app-followers.ts";
-import { appHost } from "../src/durable-objects.ts";
-import { appFollowWaitMs } from "../src/query-subscriptions.ts";
-import { reopenJitter } from "../src/upstream.ts";
+import { appFollowUrl } from "../src/apps/followers.ts";
+import { appFollowWaitMs } from "../src/apps/pages/query-subscriptions.ts";
+import { appObject } from "../src/platform/durable-objects.ts";
+import { reopenJitter } from "../src/rpc/upstream.ts";
 import { newTeam } from "./admin-teams.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { apiOf, referenceTo } from "./notes-client-app.ts";
@@ -69,7 +69,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const follower = await followedList(opened, frame, flaky.env);
 
     flaky.fail();
-    await appHost(env, opened.app).accessRevoked([member.userId]);
+    await appObject(env, opened.app).accessRevoked([member.userId]);
 
     await expect(whenLetGo(follower)).resolves.toStrictEqual({
       last: "internal.unexpected",
@@ -106,7 +106,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
       // While this App's query is read, the other App's host tells the
       // connection to look again: only the other App's queries look.
       await expect(
-        appHost(env, other.app).accessRevoked([member.userId])
+        appObject(env, other.app).accessRevoked([member.userId])
       ).resolves.toBe(1);
       await scheduler.wait(500);
       reads.release();
@@ -131,7 +131,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const demotedFrame = await enteredFrame(
       await demoted.api.pages.open(opened.app)
     );
-    // The pause before core opens the socket again (upstream.ts), its
+    // The pause before core opens the socket again (rpc/upstream.ts), its
     // jitter's draw fixed at none: the test waits on no draw.
     const { draw } = reopenJitter;
     reopenJitter.draw = () => 0;
@@ -259,7 +259,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const opened = await openedApp();
     const { frame, member } = await memberOf(opened);
     const follower = await followedList(opened, frame);
-    const host = appHost(env, opened.app);
+    const host = appObject(env, opened.app);
     /** Another socket of the member's to the host, as another tab's. */
     const fill = async (): Promise<void> => {
       const answer = await host.fetch(appFollowUrl(member.userId), {
@@ -322,7 +322,7 @@ describe("live queries when access is revoked", { timeout: 180_000 }, () => {
     const follower = await followedList(opened, frame, flaky.env);
 
     flaky.fail();
-    await appHost(env, opened.app).accessRevoked([member.userId]);
+    await appObject(env, opened.app).accessRevoked([member.userId]);
 
     await expect(whenLetGo(follower)).resolves.toStrictEqual({
       last: "internal.unexpected",

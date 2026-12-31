@@ -2,7 +2,7 @@ import type { ErasureCursor, RemovedPerson } from "@grasp-os/shared/members";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { erasurePageSize } from "../src/person-erasure.ts";
+import { erasurePageSize } from "../src/organization/erasure/person-erasure.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
@@ -12,7 +12,7 @@ import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 //   people they removed are listed with where each erasure stands, and
 //   nobody still a member;
 // - anyone but an admin reading the list or erasing: a builder. Grasp's
-//   staff are admins here, on record as staff (staff-access.test.ts).
+//   staff read it as admins do, and never erase (staff-access.test.ts).
 
 const idp = mockIdp();
 

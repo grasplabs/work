@@ -4,12 +4,12 @@ import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { useMinute } from "../use-minute.ts";
+import { useMinute } from "../hooks/use-minute.ts";
 import { cardStyles } from "./home-card-styles.ts";
 import type { HomeItem } from "./home-items.ts";
-import { layout } from "./home-mail-styles.ts";
-import { mailTime } from "./home-mail-words.ts";
 import { ItemBadge } from "./home-source-badge.tsx";
+import { mailTime } from "./mail/mail-words.ts";
+import { layout } from "./tray-styles.ts";
 
 // The head of a card that is no mail, drawn as a mail's is (`WhoLine`): its
 // source's logo, what to do, and under it whose it is, with when it came in

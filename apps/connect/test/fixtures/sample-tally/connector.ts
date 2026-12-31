@@ -5,7 +5,7 @@
  * whether its operation declares them or not. Generated, from the repo's
  * root, with:
  *
- *   node scripts/connector-openapi.ts apps/connect/test/fixtures/sample-tally \
+ *   node scripts/connectors/connector-openapi.ts apps/connect/test/fixtures/sample-tally \
  *     https://docs.sample-tally.test/openapi.yaml \
  *     --file apps/connect/test/fixtures/sample-tally/openapi.yaml \
  *     --reach company --methods GET \

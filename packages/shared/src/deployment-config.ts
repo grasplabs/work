@@ -55,7 +55,8 @@ const googleWorkspaceSchema = z.object({
  *
  * Every release names the shape its core reads (its manifest's
  * `coreConfigShape`), and the admin sends a config only to a release that
- * reads exactly the shape it writes (apps/deployer/src/hosting/operation.ts):
+ * reads exactly the shape it writes
+ * (apps/deployer/src/hosting/operation/start.ts):
  * an older release waits for a deploy of one at the admin's shape, a newer
  * one for the admin to be updated to its shape. So an admin that bumps it
  * goes out when no operation is in flight and a release at the new shape
@@ -129,7 +130,7 @@ export const signInConfigSchema = z
      * How Grasp's staff sign in here, with Google: through Grasp's OAuth
      * app, the people of its Workspace (pinned by its primary domain,
      * `hd`). Whether they may is the organization's own setting, not this
-     * config (core's staff-access.ts). Absent, nobody signs in as staff.
+     * config (core's auth/staff-access.ts). Absent, nobody signs in as staff.
      */
     staff: googleWorkspaceSchema.optional(),
   })
@@ -174,7 +175,7 @@ export const unreachableAdmins = ({
     return domain === undefined || !domains.includes(domain);
   });
 
-// Model roles (core's src/models.ts)
+// Model roles (core's src/models/models.ts)
 
 /**
  * What core's own features ask the gateway for, rather than a model:
@@ -186,7 +187,7 @@ export const unreachableAdmins = ({
 export const modelRoles = ["quick", "careful"] as const;
 export type ModelRole = (typeof modelRoles)[number];
 
-// MAIL_FROM (core's src/mail.ts)
+// MAIL_FROM (core's src/platform/mail.ts)
 
 /**
  * `MAIL_FROM`: who the mail core sends is from, `"<name>" <<address>>`:
@@ -208,7 +209,7 @@ export const mailFromSchema = z.strictObject({
 });
 export type MailFrom = z.infer<typeof mailFromSchema>;
 
-// MAIL_INBOX (core's src/mail.ts)
+// MAIL_INBOX (core's src/platform/mail.ts)
 
 /**
  * `MAIL_INBOX`: the one address the organization receives mail at, its

@@ -11,7 +11,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import {
   addSource,
   changeSourceReaders,
@@ -20,18 +19,22 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { readableSources, brainVersionRead } from "../src/history-access.ts";
-import worker from "../src/index.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   claimConnectedTokens,
-  heldPrincipalsOf,
+  claimHeldPrincipals,
   keepSignInAddress,
   rememberPersonalAccount,
   readerGroupQueriesPerTick,
   readerGroupRequestsPerTick,
-} from "../src/source-readers.ts";
+} from "../src/brain/source-readers.ts";
+import {
+  readableSources,
+  brainVersionRead,
+} from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import worker from "../src/index.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { says } from "./agent-chat.ts";
 import { objectsHolding, tablesHolding } from "./brain-traces.ts";
 import {
@@ -64,7 +67,7 @@ import {
   whoami,
   withSignIn,
 } from "./sign-in.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 // Readers copied from where an item lives (GRA-1761; the threat model is
@@ -122,7 +125,7 @@ const backFromProvider = async (
 };
 
 /**
- * `who` connects their own Google account, as the Integrations page and
+ * `who` connects their own Google account, as the Connectors page and
  * Google's consent do: Google's verified address for it is theirs. The
  * reader its file lists name it by, and its connection's ID.
  */
@@ -173,7 +176,7 @@ const disconnect = async (
   await core.authenticate().connections.disconnect(connectionId);
 };
 
-/** `who` connects their own Microsoft account, as the Integrations page and Entra's consent do. */
+/** `who` connects their own Microsoft account, as the Connectors page and Entra's consent do. */
 const connectedMicrosoft = async (
   who: { session: string; oid: string },
   coreEnv: Env = env
@@ -1959,7 +1962,7 @@ describe("readers copied from the source", () => {
   // Every write naming a person, or an address or account of theirs,
   // computed before their erasure began and run after it: none lands.
   // One each, the same shape: the write's inputs, then the erasure, then
-  // the write (source-readers.ts `erasureBegan`).
+  // the write (auth/membership-sql.ts `erasureBegan`).
 
   it(
     "claims no token for an erased person by the accounts a connection callback read before",
@@ -1987,7 +1990,7 @@ describe("readers copied from the source", () => {
       await erasedBy(admin, alice);
       // A list copied since names her account: its token, nobody's.
       await sharedItem(uniqueWord(), readersOf(alice.account));
-      await heldPrincipalsOf(env, alice.userId, {
+      await claimHeldPrincipals(env, alice.userId, {
         signIns: [],
         connected: read,
         directory: [],
@@ -2958,7 +2961,7 @@ describe("the groups of a suspended member", () => {
   );
 
   it(
-    "are read nothing of for a guest (GRA-2235), who is never someone in the company",
+    "are read nothing of for a guest, who is never someone in the company",
     setUpTime,
     async () => {
       const bob = await microsoftMember();

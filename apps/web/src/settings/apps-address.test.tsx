@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { AppsAddressView } from "./apps-address.tsx";
 
-// Settings › Workspace › Address for Apps, on an install on its own
+// Settings › Company › Address for Apps, on an install on its own
 // premises: where its Apps open, read-only, and a warning where none is
 // set up or where the Apps share Grasp's site.
 

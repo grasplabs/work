@@ -4,8 +4,8 @@ import { z } from "zod";
 // place it goes out from, through a transport (`MailTransport`). The
 // gateway runs it for every hosted organization (apps/gateway, its `Mail`
 // entrypoint). It takes a mail as core hands it over (`EMAIL.send`, core's
-// src/mail.ts) and answers as Cloudflare's `send_email` binding does: the
-// message id, or an error whose `code` is one of Email Sending's
+// src/platform/mail.ts) and answers as Cloudflare's `send_email` binding does:
+// the message id, or an error whose `code` is one of Email Sending's
 // (`E_…`), which core's mail outbox sorts into tried again or failed. What
 // it holds a mail to, whoever asked:
 //

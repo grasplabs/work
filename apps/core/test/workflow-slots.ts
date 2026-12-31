@@ -4,13 +4,13 @@ import { vi } from "vite-plus/test";
 import { z } from "zod";
 
 import type { Acting } from "../src/auth/identity.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
 import { admitAttempt } from "../src/workflows/quotas.ts";
 import type {
   AttemptAdmission,
   AttemptOwner,
 } from "../src/workflows/quotas.ts";
-import { workflowOwnerOf } from "../src/workflows/resource-runs.ts";
+import { workflowOwnerOf } from "../src/workflows/resource-run-rows.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { definitionOf } from "./json-workflow-apps.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { runObject, sleeping } from "./runs.ts";

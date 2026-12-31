@@ -1,20 +1,20 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { RemoteCodemodeSandbox } from "@earendil-works/pi-codemode/portable";
 import type { StorageWrite, TaskRecord } from "@earendil-works/pi-durable";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { apisFor } from "../src/agent-apis.ts";
-import { callableBy } from "../src/agent-capabilities.ts";
-import { scriptCallOf } from "../src/agent-tools.ts";
-import { optionsRefused } from "../src/agent.ts";
-import { codeLimits, sourceHash } from "../src/code-mode.ts";
+import { optionsRefused } from "../src/chat/assistant/agent.ts";
+import { apisFor } from "../src/chat/assistant/apis.ts";
+import { codeLimits } from "../src/chat/assistant/code-mode.ts";
+import { scriptCallOf } from "../src/chat/assistant/tools.ts";
+import { forgettingSettledCalls } from "../src/chat/held/settled-calls.ts";
 import {
   codemodeRemote,
   exchangeRefusals,
 } from "../src/codemode/sandbox-host.ts";
-import { forgettingSettledCalls } from "../src/settled-calls.ts";
 import {
   chatObjectOf,
   codeResults,
@@ -67,8 +67,8 @@ const chatKeeps = async (
 
 /**
  * `sql`, skipping the blanking pi's storage does after a commit that
- * settled a script (settled-calls.ts) while `skip` says so, as a restart
- * between that commit and the blanking does.
+ * settled a script (chat/held/settled-calls.ts) while `skip` says so, as a
+ * restart between that commit and the blanking does.
  */
 const blankingSkipped =
   (skip: () => boolean) =>
@@ -140,18 +140,33 @@ describe("a chat's script", () => {
 
     expect(readResult(result?.text).returned).toStrictEqual(
       // A person's own chat in Grasp, in a turn that builds nothing.
-      apisFor({
-        shared: false,
-        builds: false,
-
-        channel: false,
-      })
-        .flatMap(({ capabilities }) =>
-          capabilities
-            .filter((each) => callableBy(each, "code"))
-            .map(({ name }) => name)
-        )
-        .toSorted()
+      [
+        "appsCall",
+        "appsFiles",
+        "appsList",
+        "appsVersions",
+        "brainFindEntities",
+        "brainGaps",
+        "brainGetEntity",
+        "brainRecall",
+        "brainWhoKnows",
+        "chatFiles",
+        "chatInfo",
+        "chatReadFile",
+        "connectionsAvailable",
+        "connectionsCall",
+        "connectionsDescribe",
+        "connectionsList",
+        "connectionsSearch",
+        "requestConnection",
+        "skillsRead",
+        "skillsSelect",
+        "workflowsAskable",
+        "workflowsIndependent",
+        "workflowsIndependentRuns",
+        "workflowsOffer",
+        "workflowsStart",
+      ]
     );
   });
 
@@ -423,8 +438,8 @@ describe("a chat's script", () => {
     const object = chatObjectOf(chat.stub, chat.chat.id);
     /**
      * How many of pi's tasks of a script's calls keep the marker in the
-     * arguments they were given, where settled-calls.ts blanks them: a pi
-     * that keeps them elsewhere fails this test, rather than switch the
+     * arguments they were given, where chat/held/settled-calls.ts blanks them:
+     * a pi that keeps them elsewhere fails this test, rather than switch the
      * blanking off unseen.
      */
     const given = async (): Promise<number> =>
@@ -555,14 +570,15 @@ describe("a chat's script", () => {
         );
         const before = given();
         // An open before found every task up to it settled: the open of
-        // pi's storage below looks at none of them (settled-calls.ts).
+        // pi's storage below looks at none of them
+        // (chat/held/settled-calls.ts).
         hosted.kv.put("settled-calls-from", id + 1);
         const stored: unknown = JSON.parse(record);
         // SAFETY: pi's own record of the call, as it stored it, settled.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
         const task = stored as TaskRecord<JsonValue, JsonValue, JsonValue>;
         // The commit that settles that call, alone, through pi's storage as
-        // the chat's object opens it (settled-calls.ts).
+        // the chat's object opens it (chat/held/settled-calls.ts).
         const settling = forgettingSettledCalls(
           {
             commit: async (batches: readonly (readonly StorageWrite[])[]) => {
@@ -623,7 +639,7 @@ describe("a chat's script", () => {
       refused: true,
       told: true,
       ran: "ran",
-      hashes: [await sourceHash(`// ${stepDescription}\n${written}`)],
+      hashes: [await sha256Hex(`// ${stepDescription}\n${written}`)],
     });
   });
 

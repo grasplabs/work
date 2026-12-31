@@ -1,12 +1,12 @@
 // What this browser keeps of an admin's setup (routes/setup.tsx), by
-// account: how far they went, the message they wrote to their employees
-// and what they settled, and the lines said on its steps
-// (step-voice.tsx). Their own words, left on a computer others may use:
+// account: how far they went, the message they wrote to their employees,
+// and the lines said on its steps (step-voice.tsx). Their own words, left on a computer others may use:
 // forgotten when they sign out here or elsewhere, are removed, or someone
-// else signs in (core-connection.ts `end`); a session that merely ran out
+// else signs in (core/core-connection.ts `end`); a session that merely ran out
 // keeps them for its person, and anyone else's sign-in forgets them.
 
-import { forgetStoredUnder, goes, writesTyped } from "../stored.ts";
+import { storeOverStills } from "../souls/kept-stills.ts";
+import { forgetStoredUnder, keyGoes, writesTyped } from "../stored.ts";
 import type { Whose } from "../stored.ts";
 
 /** Where a kept setup's key starts: its account's id follows. */
@@ -27,16 +27,13 @@ export const writeKept = (key: string, value: unknown): void => {
   if (!writesTyped()) {
     return;
   }
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Storage refused, or full: kept only while the page is open.
-  }
+  // Storage refused, or full: kept only while the page is open.
+  storeOverStills(key, JSON.stringify(value));
 };
 
 /** Forgets the setups this browser keeps of the accounts `whose` names. */
 export const forgetKeptSetups = (whose?: Whose): void => {
-  const forgets = goes(
+  const forgets = keyGoes(
     whose,
     (key, userId) => key === keptKey(userId) || key === keptLinesKey(userId)
   );

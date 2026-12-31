@@ -241,6 +241,27 @@ describe("the OAuth relay", () => {
     ]);
   });
 
+  it("takes a state signed with the next generation's secret, which a rotated core holds before the map takes it, and with none further on", async () => {
+    const [next, further] = await Promise.all(
+      [2, 3].map(async (generation) => {
+        const state = await connectionState("acme", "s7ate", {
+          secret: await secretOf("acme", generation),
+        });
+        return await get(
+          `${relay}/callback/connections?${query({ code: "c", state })}`
+        );
+      })
+    );
+
+    expect({
+      next: next?.headers.get("location"),
+      further: [further?.status, further?.headers.get("location")],
+    }).toStrictEqual({
+      next: "https://acme.joingrasp.app/api/connections/callback?code=c&state=s7ate",
+      further: [400, null],
+    });
+  });
+
   it("sends a callback replayed past its time nowhere, and one replayed in time only to the same client again", async () => {
     const old = await connectionState("acme", "s7ate", {
       at: Date.now() - (relayMaxAgeS + 1) * 1000,
@@ -290,7 +311,7 @@ describe("the OAuth relay", () => {
 
     // As the admin's offboarding unroutes it; the router's cache of the
     // map then runs out (30 s).
-    await env.HOSTS.delete("hooli.joingrasp.app");
+    await env.ROUTER_HOSTS.delete("hooli.joingrasp.app");
     vi.setSystemTime(Date.now() + 31_000);
     const after = await get(url);
 
@@ -384,8 +405,8 @@ describe("the OAuth relay", () => {
       statuses: responses.map(({ status }) => status),
       cores: cores.received.length,
     }).toStrictEqual({ statuses: [404, 404], cores: 0 });
-    await env.HOSTS.delete(relayHost);
-    await env.HOSTS.delete("auth.elsewhere.test");
+    await env.ROUTER_HOSTS.delete(relayHost);
+    await env.ROUTER_HOSTS.delete("auth.elsewhere.test");
   });
 
   it("builds where it sends the browser from the state alone, never the Host it was asked at", async () => {

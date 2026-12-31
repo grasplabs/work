@@ -4,9 +4,7 @@ import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { addSource } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   appRead,
   audienceCut,
@@ -18,11 +16,13 @@ import {
   parseBrainPin,
   readableSources,
   skillReads,
-  untrustedBrainTextForWeb,
+  untrustedBrainText,
   webRead,
-} from "../src/history-access.ts";
-import type { Pin } from "../src/history-access.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+} from "../src/chat/assistant/history-access.ts";
+import type { Pin } from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { newTeam, leaveTeam } from "./teams.ts";
@@ -282,7 +282,7 @@ describe("Brain history pins", () => {
 
     expect({
       outside: outsideReadOf(pin),
-      untrusted: untrustedBrainTextForWeb(pin),
+      untrusted: untrustedBrainText(pin),
       companyWide: await brainReadsAreCompanyWide(env, userId, [pin]),
       readable: checked.readable,
       erased: await erasedSources(env, userId, [pin]),

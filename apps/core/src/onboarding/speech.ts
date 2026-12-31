@@ -2,14 +2,14 @@ import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
-import type { CodedError } from "@grasp-os/shared/errors";
 import { shownWordsOf, spokenOf } from "@grasp-os/shared/interview-speech";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
+import { boundedText, jsonOf } from "@grasp-os/shared/request-body";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import {
   speechErrors,
-  speechRequestMaxBytes,
+  maxSpeechRequestBytes,
   speechRequestSchema,
   speechStreamMime,
 } from "@grasp-os/shared/voice";
@@ -20,25 +20,29 @@ import type {
 } from "@grasp-os/shared/voice";
 import { z } from "zod";
 
+import { auditStaffRoute } from "../audit/staff-audit.ts";
 import { signInConfig } from "../auth/config.ts";
 import { identify } from "../auth/identity.ts";
-import { errorResponse } from "../errors.ts";
-import { models } from "../models.ts";
-import { platformAi } from "../platform-ai.ts";
-import { boundedText, jsonOf } from "../request-body.ts";
-import { keepLine, keptLine, storedKeyOf } from "../speech-cache.ts";
-import type { SpokenKey } from "../speech-cache.ts";
-import { platformSpeech, speechModel } from "../speech.ts";
-import { auditStaffRoute } from "../staff-audit.ts";
+import { errorResponse } from "../http/errors.ts";
+import { platformAi } from "../models/platform-ai.ts";
+import { voiceModels } from "../models/voice/gateway.ts";
+import {
+  keepLine,
+  keptLine,
+  storedKeyOf,
+} from "../models/voice/speech-cache.ts";
+import type { SpokenKey } from "../models/voice/speech-cache.ts";
+import { platformSpeech, speechModel } from "../models/voice/speech.ts";
 import { fromOwnSite, interviewCaller } from "./interview-caller.ts";
 import {
   interviewHeaders,
   interviewRefusal,
   noCallerRefusal,
+  refused,
 } from "./interview-responses.ts";
 import { onboardingStore } from "./store-stub.ts";
 import { adminWho } from "./store.ts";
-import type { Took } from "./store.ts";
+import type { Took } from "./usage.ts";
 
 // `POST /api/speech` (`@grasp-os/shared/voice`): a line of the onboarding
 // said out loud, with when each of its words is said, so the page lights
@@ -60,10 +64,11 @@ import type { Took } from "./store.ts";
 //   system, never in anyone's name, as the interview's turns are; the
 //   onboarding's own count, which only staff read, has it by purpose.
 // - Run up the bill: a line is at most `maxSpeechChars`; a line said
-//   before is answered from the cache, for nothing (speech-cache.ts); each
-//   interview and each admin has seconds of voice a day (`voiceBudgets`);
-//   the router limits the endpoint per address, the store counts calls per
-//   interview, and the gateway's budgets hold too.
+//   before is answered from the cache, for nothing
+//   (models/voice/speech-cache.ts); each interview and each admin has seconds
+//   of voice a day (`voiceBudgets`); the router limits the endpoint per
+//   address, the store counts calls per interview, and the gateway's budgets
+//   hold too.
 // - Say a line in a tone Stephen may not use: the only direction a line
 //   takes is one of `voiceTags`, none of them sad, and a line with a
 //   bracket of its own is refused, so no direction is slipped in.
@@ -95,18 +100,6 @@ const answered = (body: string): Response =>
     headers: { ...interviewHeaders, "content-type": "application/json" },
   });
 
-const refused = (
-  status: number,
-  error: CodedError,
-  requestId: string
-): Response => {
-  const response = errorResponse(status, error, requestId);
-  for (const [name, value] of Object.entries(interviewHeaders)) {
-    response.headers.set(name, value);
-  }
-  return response;
-};
-
 /** The gateway's refusals, as the page is told them. */
 const gatewayRefusals: Partial<
   Record<
@@ -134,9 +127,9 @@ const failed = (error: unknown, requestId: string): Response => {
 const requestOf = async (request: Request) => {
   const length = Number(request.headers.get("content-length") ?? 0);
   const raw =
-    length > speechRequestMaxBytes
+    length > maxSpeechRequestBytes
       ? undefined
-      : await boundedText(request.body, speechRequestMaxBytes);
+      : await boundedText(request.body, maxSpeechRequestBytes);
   const parsed = speechRequestSchema.safeParse(
     raw === undefined ? undefined : jsonOf(raw)
   );
@@ -196,7 +189,7 @@ const forAdmin = async (
   if (person === undefined) {
     return refused(401, authErrors.create("auth.unauthenticated"), requestId);
   }
-  // A staff member's view is in the client's audit log (staff-audit.ts).
+  // A staff member's view is in the client's audit log (audit/staff-audit.ts).
   await auditStaffRoute(env, person, "onboarding.speech");
   if (!isAdmin(person.role)) {
     return refused(403, roleErrors.create("role.forbidden"), requestId);
@@ -338,7 +331,7 @@ const say = async ({
   const model = speechModel;
   // Stephen speaks as the agent does, in an interview and to the admin alike, its voice as its
   // dashboard sets it now (read from the agent); the voice fixed in code when it can't be read.
-  const agentVoice = await models(env).agentVoice(
+  const agentVoice = await voiceModels(env).agentVoice(
     `${platformAi.agent.provider}/${platformAi.agent.id}`
   );
   const voice = agentVoice ?? platformAi.speech.voice;
@@ -360,7 +353,11 @@ const say = async ({
   // Only a new line costs anything, so only a new line counts against a
   // budget.
   if (listener.said >= listener.budget) {
-    return refused(429, speechErrors.create("speech.limited"), requestId);
+    return refused(
+      429,
+      speechErrors.create("speech.allowance_used"),
+      requestId
+    );
   }
   let said: Awaited<ReturnType<ReturnType<typeof platformSpeech>["speak"]>>;
   try {

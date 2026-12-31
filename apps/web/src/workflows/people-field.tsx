@@ -20,13 +20,14 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRef } from "react";
 
-import { useFocusLanding } from "../focus-landing.ts";
 import {
   PeopleTeamsPicker,
   subjectKey,
 } from "../people/people-teams-picker.tsx";
 import type { PeopleAndTeams } from "../people/people-teams-picker.tsx";
+import { isExpressionNode, parsedExpression } from "./expression-reads.ts";
 import { AddButton, RemoveButton } from "./field-parts.tsx";
+import { useFocusLanding } from "./focus-landing.ts";
 import { DataPicker } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
 import {
@@ -39,7 +40,6 @@ import { RunReadFailed } from "./run-detail.tsx";
 import { Word } from "./sentence.tsx";
 import { dataOf } from "./step-data.ts";
 import type { StepData } from "./step-data.ts";
-import { isExpressionNode, parsedExpression } from "./workflow-edit.ts";
 
 // Who a step asks, picked from the organization's people, teams and roles
 // and kept as a decision names them (`person:<id>`, `team:<id>`,

@@ -12,15 +12,15 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
 import {
   candidateRunFor,
   startCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import { appOf, testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp, requestGranted } from "./apps.ts";
@@ -840,7 +840,7 @@ export const create = mutation({
     await admin.api.permissions.revoke(revoked.grant);
     const removed = await waitingRun();
     await removed.builder.api.apps.archive(removed.app);
-    await removed.builder.api.apps.remove(removed.app);
+    await removed.builder.api.apps.delete(removed.app);
 
     expect({
       revoked: await resumed(revoked.runId, revoked.create),

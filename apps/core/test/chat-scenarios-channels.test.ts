@@ -2,12 +2,20 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { AgentConversation } from "../src/agent-conversation.ts";
 import { say } from "../src/channels/words.ts";
+import { AgentConversation } from "../src/chat/assistant/conversation.ts";
 import { codeStep, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
+import {
+  carriedOn,
+  carriedOnWith,
+  heldTurn,
+  mailOf,
+  pressOn,
+  waitingOf,
+} from "./teams-press.ts";
 import {
   handOver,
   member,
@@ -21,15 +29,7 @@ import {
   teamsConversationOf,
   teamsHeldTillRestart,
   watched,
-} from "./teams-door.ts";
-import {
-  carriedOn,
-  carriedOnWith,
-  heldTurn,
-  mailOf,
-  pressOn,
-  waitingOf,
-} from "./teams-press.ts";
+} from "./teams-webhook.ts";
 
 // A person's conversation with the assistant in Teams, end to end, as its
 // person and the outside systems see it: the posts Teams was sent, the
@@ -77,7 +77,9 @@ const restarted = async (stub: DurableObjectStub): Promise<void> => {
   });
 };
 
-/** How Teams message `messageId`'s request ended (stephen-requests.ts). */
+/**
+ * How Teams message `messageId`'s request ended (channels/stephen-requests.ts).
+ */
 const requestOutcome = async (messageId: string) =>
   await env.DB.prepare("SELECT outcome FROM stephen_requests WHERE id = ?")
     .bind(`teams:${messageId}`)
@@ -286,7 +288,7 @@ describe("a person's conversation in Teams", slow, () => {
     );
     const [before] = await threadsOf(person.userId);
 
-    await person.api.channelAccounts.forgetConversations();
+    await person.api.channelAccounts.deleteConversations();
     await post(messageFrom(person.teams, { text: "What is my codeword?" }));
 
     const [after] = await threadsOf(person.userId);

@@ -6,6 +6,7 @@ import type {
 
 import { endsRun } from "./canvas-layout.ts";
 import type { CanvasLayout, PlacedBranch } from "./canvas-layout.ts";
+import { everyTask } from "./step-words.ts";
 
 // The way a test's run took through the canvas, as far as its trace and the
 // steps' structure prove it; what they don't prove isn't shown. `layout`
@@ -69,10 +70,6 @@ const leavesTrace = (task: DiagramTask): boolean =>
 /** Whether a list can't have run to its end with no trace in it. */
 const isDisproven = (tasks: Tasks): boolean =>
   tasks.some((task) => endsRun(task) || (!task.guarded && leavesTrace(task)));
-
-/** Every task of `tasks`, nested ones too. */
-const everyTask = (tasks: Tasks): DiagramTask[] =>
-  tasks.flatMap((task) => [task, ...listsOf(task).flatMap(everyTask)]);
 
 export const testPathOf = (
   layout: CanvasLayout,

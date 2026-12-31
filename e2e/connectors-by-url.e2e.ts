@@ -172,7 +172,7 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
   await person.getByRole("button", { name: /^Issues \d+ tools$/u }).click();
   await expect(
     person
-      .locator('[data-slot="app-tool"]')
+      .locator('[data-slot="connector-tool"]')
       .filter({ hasText: "List issues" })
       .getByRole("button", { name: "Blocked for your company" })
   ).toBeVisible();

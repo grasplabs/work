@@ -2,7 +2,7 @@ import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useEffect, useEffectEvent } from "react";
 import type { RefObject } from "react";
 
-import { atRest, homeMoved } from "./home-moves.ts";
+import { atRest, homeMoved } from "./home-press-guard.ts";
 
 /** The box that scrolls an element: Home's own pane, never the frame round it. */
 export const paneOf = (element: HTMLElement): HTMLElement | undefined => {

@@ -15,7 +15,6 @@ import {
   exampleList,
   StaffListError,
   staffListOf,
-  withLeadsFrom,
   withSaved,
 } from "./staff-list.ts";
 
@@ -23,8 +22,7 @@ import {
 // a roster core takes.
 
 const leadName = (list: ReturnType<typeof staffListOf>): string | undefined =>
-  list.roster.people.find((person) => person.id === list.roster.teams[0]?.lead)
-    ?.name;
+  list.people.find((person) => person.id === list.teams[0]?.lead)?.name;
 
 /** Someone in a directory, as connect reads them. */
 const inDirectory = (
@@ -75,6 +73,34 @@ describe("a staff list as rows", () => {
     ]);
   });
 
+  it("keeps a quote amid a cell's words, and everyone after it", () => {
+    expect(
+      csvRows('Name,Team\nJan 12" Jansen,Sales\nLisa,Sales\nTim "TJ" Bos,Ops')
+    ).toStrictEqual([
+      ["Name", "Team"],
+      ['Jan 12" Jansen', "Sales"],
+      ["Lisa", "Sales"],
+      ['Tim "TJ" Bos', "Ops"],
+    ]);
+  });
+
+  it("refuses a file with a cell whose quotes never close, or close too soon, rather than leave out who comes after it", () => {
+    expect(() => csvRows('Name,Team\n"Jan,Sales\nLisa,Sales\n')).toThrow(
+      "Quote Not Closed"
+    );
+    expect(() => csvRows('Name,Team\n"TJ" Bos,Sales\nLisa,Sales\n')).toThrow(
+      "Invalid Closing Quote"
+    );
+  });
+
+  it("reads rows of any length, whichever way their lines end", () => {
+    expect(csvRows("Name,Team\rLisa\r\nTim,Ops,extra\n,,\n")).toStrictEqual([
+      ["Name", "Team"],
+      ["Lisa"],
+      ["Tim", "Ops", "extra"],
+    ]);
+  });
+
   it("tells the separator from the rows, not a title line above the headings", () => {
     expect(
       csvRows(
@@ -108,25 +134,19 @@ describe("the teams and people in a staff list", () => {
       ],
       "Overig"
     );
-    expect(list.roster.teams.map((team) => team.name)).toStrictEqual([
+    expect(list.teams.map((team) => team.name)).toStrictEqual([
       "Klantenservice",
       "Overig",
     ]);
     expect(
-      list.roster.people.map((person) => [
-        person.name,
-        person.email,
-        person.title,
-      ])
+      list.people.map((person) => [person.name, person.email, person.title])
     ).toStrictEqual([
       ["Daan Bakker", "daan@rivierdal.nl", "Teamleider klantenservice"],
       ["Lisa Jansen", "lisa@rivierdal.nl", "Medewerker"],
       ["Anne Visser", "anne@rivierdal.nl", "Directeur"],
     ]);
-    expect(list.skipped).toBe(1);
     // The lead by their job, when nothing else says it.
     expect(leadName(list)).toBe("Daan Bakker");
-    expect(list.leadsFrom).toBe("title");
   });
 
   it("takes the lead the list names, before anything else", () => {
@@ -139,7 +159,6 @@ describe("the teams and people in a staff list", () => {
       "Other"
     );
     expect(leadName(list)).toBe("Daan Bakker");
-    expect(list.leadsFrom).toBe("column");
   });
 
   it("takes every lead the list marks in a team, the first first", () => {
@@ -152,9 +171,9 @@ describe("the teams and people in a staff list", () => {
       ],
       "Other"
     );
-    const [team] = list.roster.teams;
+    const [team] = list.teams;
     const nameOf = (id: string | null | undefined) =>
-      list.roster.people.find((person) => person.id === id)?.name;
+      list.people.find((person) => person.id === id)?.name;
     expect({
       lead: nameOf(team?.lead),
       others: team?.coLeads?.map(nameOf),
@@ -172,7 +191,6 @@ describe("the teams and people in a staff list", () => {
       "Other"
     );
     expect(leadName(list)).toBe("Mark de Vries");
-    expect(list.leadsFrom).toBe("manager");
   });
 
   it('reads a "leidinggevende" column as a name, or as a yes', () => {
@@ -206,10 +224,9 @@ describe("the teams and people in a staff list", () => {
       ],
       "Other"
     );
-    expect(list.roster.people).toHaveLength(2);
-    expect(list.roster.people[1]?.email).toBe("");
-    expect(list.roster.teams[0]?.lead).toBeNull();
-    expect(list.leadsFrom).toBe("none");
+    expect(list.people).toHaveLength(2);
+    expect(list.people[1]?.email).toBe("");
+    expect(list.teams[0]?.lead).toBeNull();
   });
 
   it("keeps teams whose names come to the same id apart, with ids that stay put", () => {
@@ -224,22 +241,20 @@ describe("the teams and people in a staff list", () => {
       ["Fay", "Ops"],
     ];
     const list = staffListOf(rows, "Other");
-    expect(list.roster.teams.map((team) => [team.id, team.name])).toStrictEqual(
-      [
-        ["t-sales-north", "Sales / North"],
-        ["t-sales-north-2", "Sales - North"],
-        ["t-customer-service-and-claims-handling", `${long} region`],
-        ["t-customer-service-and-claims-handling-2", `${long} and east`],
-        ["t-ops", "Ops"],
-      ]
-    );
+    expect(list.teams.map((team) => [team.id, team.name])).toStrictEqual([
+      ["t-sales-north", "Sales / North"],
+      ["t-sales-north-2", "Sales - North"],
+      ["t-customer-service-and-claims-handling", `${long} region`],
+      ["t-customer-service-and-claims-handling-2", `${long} and east`],
+      ["t-ops", "Ops"],
+    ]);
     // Names that only differ in case are one team.
-    expect(
-      list.roster.people.find((person) => person.name === "Cas")?.team
-    ).toBe("t-sales-north");
-    expect(rosterSchema.safeParse(list.roster).success).toBeTruthy();
+    expect(list.people.find((person) => person.name === "Cas")?.team).toBe(
+      "t-sales-north"
+    );
+    expect(rosterSchema.safeParse(list).success).toBeTruthy();
     // Read again, every team and person has the id it had.
-    expect(staffListOf(rows, "Other").roster).toStrictEqual(list.roster);
+    expect(staffListOf(rows, "Other")).toStrictEqual(list);
   });
 
   it("tells people apart by name and team where their email address is no email address", () => {
@@ -254,14 +269,14 @@ describe("the teams and people in a staff list", () => {
       "Other"
     );
     expect(
-      list.roster.people.map((person) => [person.name, person.email])
+      list.people.map((person) => [person.name, person.email])
     ).toStrictEqual([
       ["Lisa Jansen", ""],
       ["Tim de Groot", ""],
       ["Anne Visser", ""],
       ["Anne Visser", ""],
     ]);
-    expect(rosterSchema.safeParse(list.roster).success).toBeTruthy();
+    expect(rosterSchema.safeParse(list).success).toBeTruthy();
   });
 
   it("is refused with more people or teams than an onboarding takes", () => {
@@ -284,7 +299,7 @@ describe("the teams and people in a staff list", () => {
       staffListOf(
         [["Name", "Email", "Team"], ...people.slice(0, onboardingPeopleMax)],
         "Other"
-      ).roster.people
+      ).people
     ).toHaveLength(onboardingPeopleMax);
   });
 
@@ -305,9 +320,8 @@ describe("the teams and people in a staff list", () => {
 
   it("reads its own example, as a roster core takes", () => {
     const list = staffListOf(csvRows(exampleList), "Other");
-    expect(list.roster.people).toHaveLength(2);
-    expect(list.leadsFrom).toBe("column");
-    expect(rosterSchema.safeParse(list.roster).success).toBeTruthy();
+    expect(list.people).toHaveLength(2);
+    expect(rosterSchema.safeParse(list).success).toBeTruthy();
   });
 });
 
@@ -322,7 +336,7 @@ describe("a staff list shared again", () => {
     ["Ona Smit", "ona@x.test", "Ops", ""],
     ["Kim Bos", "kim@x.test", "Board", ""],
   ];
-  const first = staffListOf(rows, "Other").roster;
+  const first = staffListOf(rows, "Other");
   const idOf = (name: string): string =>
     first.people.find((person) => person.name === name)?.id ?? "";
   const teamOf = (name: string): string =>
@@ -345,8 +359,10 @@ describe("a staff list shared again", () => {
 
   it("keeps who takes part, who is away, the leads picked and what a team does", () => {
     const again = withSaved(
-      staffListOf([...rows, ["Noor Jansen", "noor@x.test", "Ops", ""]], "Other")
-        .roster,
+      staffListOf(
+        [...rows, ["Noor Jansen", "noor@x.test", "Ops", ""]],
+        "Other"
+      ),
       saved
     );
     expect(
@@ -378,7 +394,7 @@ describe("a staff list shared again", () => {
     const moved = rows.map((row) =>
       row[0] === "Sam Visser" ? ["Sam Visser", "sam@x.test", "Ops", ""] : row
     );
-    const again = withSaved(staffListOf(moved, "Other").roster, saved);
+    const again = withSaved(staffListOf(moved, "Other"), saved);
     expect(
       again.teams.find((team) => team.id === membersId(teamOf("Sales")))?.lead
     ).toBe(idOf("Lea Bakker"));
@@ -394,7 +410,7 @@ describe("a staff list shared again", () => {
         ["Ada Bos", "ada@x.test", decomposed, ""],
       ],
       "Other"
-    ).roster;
+    );
     const savedCafe: Roster = rosterSchema.parse({
       teams: [{ id: "members-cafe", name: composed, lead: null, off: true }],
       people: [{ id: "ada", name: "Ada Bos", team: "members-cafe" }],
@@ -418,7 +434,7 @@ describe("a staff list shared again", () => {
         ["Bo Kok", "bo@x.test", "Sales", ""],
       ],
       "Other"
-    ).roster;
+    );
     const again = withSaved(read, savedRevenue);
     const teamOfPerson = (name: string) =>
       again.people.find((person) => person.name === name)?.team;
@@ -439,7 +455,7 @@ describe("a staff list shared again", () => {
   });
 
   it("keeps the team for people without one under its own id in every language, and never as a saved team of its name", () => {
-    const english = staffListOf(rowsOf(""), "Other").roster;
+    const english = staffListOf(rowsOf(""), "Other");
     // Saved in English, read again in Dutch; and a saved team that took
     // the name the list gives it, from before it had an id of its own.
     const savedOther: Roster = rosterSchema.parse({
@@ -449,15 +465,12 @@ describe("a staff list shared again", () => {
       ],
       people: [{ id: "ada", name: "Ada Bos", team: "members-other" }],
     });
-    const dutch = withSaved(
-      staffListOf(rowsOf(""), "Overig").roster,
-      savedOther
-    );
+    const dutch = withSaved(staffListOf(rowsOf(""), "Overig"), savedOther);
     expect({
       english: teamOfBo(english),
       dutch: teamOfBo(dutch),
       // Named as the team for people without one: that team.
-      named: teamOfBo(staffListOf(rowsOf("other"), "Other").roster)?.id,
+      named: teamOfBo(staffListOf(rowsOf("other"), "Other"))?.id,
     }).toStrictEqual({
       english: {
         id: noTeamId,
@@ -484,12 +497,13 @@ describe("the teams and people in a directory", () => {
         inDirectory("daan", {
           name: "Daan Bakker",
           department: "Customer service",
-          title: "Head of customer service",
           manager: "ceo",
         }),
         inDirectory("lisa", {
           name: "Lisa Jansen",
           department: "Customer service",
+          // Leads by her job, but nobody reports to her.
+          title: "Team lead",
           manager: "daan",
         }),
         // Google names a manager by their email address.
@@ -508,21 +522,19 @@ describe("the teams and people in a directory", () => {
       ],
       "Other"
     );
-    const teams = list.roster.teams.map(({ name, lead }) => ({
+    const teams = list.teams.map(({ name, lead }) => ({
       name,
-      lead: list.roster.people.find((person) => person.id === lead)?.name,
-      people: list.roster.people
+      lead: list.people.find((person) => person.id === lead)?.name,
+      people: list.people
         .filter(
           (person) =>
-            list.roster.teams.find((team) => team.name === name)?.id ===
-            person.team
+            list.teams.find((team) => team.name === name)?.id === person.team
         )
         .map((person) => person.name),
     }));
     expect({
       teams,
-      leadsFrom: list.leadsFrom,
-      taken: rosterSchema.safeParse(list.roster).success,
+      taken: rosterSchema.safeParse(list).success,
     }).toStrictEqual({
       teams: [
         {
@@ -533,7 +545,6 @@ describe("the teams and people in a directory", () => {
         { name: "Other", lead: "Eva Visser", people: ["Eva Visser"] },
         { name: "Finance", lead: "Sofia Garcia", people: ["Sofia Garcia"] },
       ],
-      leadsFrom: "manager",
       taken: true,
     });
   });
@@ -565,7 +576,7 @@ describe("the teams and people in a directory", () => {
       ],
       "Other"
     );
-    expect(fromDirectory.roster).toStrictEqual(fromList.roster);
+    expect(fromDirectory).toStrictEqual(fromList);
   });
 
   it("is refused with nobody in it, or more people than an onboarding takes", () => {
@@ -579,97 +590,6 @@ describe("the teams and people in a directory", () => {
     expect(() => directoryListOf(tooMany, "Other")).toThrow(
       new StaffListError("large")
     );
-  });
-});
-
-describe("the leads from the HR platform", () => {
-  it("come before the leads the roster had, while what the admin set stays: a team switched off, someone away, a lead where the platform names none", () => {
-    // From the directory: one manager for all, so its leads were guessed by job.
-    const before = directoryListOf(
-      [
-        inDirectory("daan", {
-          name: "Daan Bakker",
-          department: "Customer service",
-        }),
-        inDirectory("lisa", {
-          name: "Lisa Jansen",
-          department: "Customer service",
-          title: "Team lead",
-        }),
-        inDirectory("sofia", { name: "Sofia Garcia", department: "Finance" }),
-        inDirectory("joost", { name: "Joost Smit", department: "Finance" }),
-      ],
-      "Other"
-    ).roster;
-    const [service, finance] = before.teams;
-    // As core keeps it: under the members' teams' ids (GRA-2055).
-    const saved: Roster = {
-      teams: before.teams.map((team) =>
-        team.id === finance?.id
-          ? {
-              ...team,
-              id: membersId(team.id),
-              lead:
-                before.people.find(({ name }) => name === "Joost Smit")?.id ??
-                null,
-              off: true,
-            }
-          : { ...team, id: membersId(team.id) }
-      ),
-      people: before.people.map((person) => ({
-        ...person,
-        team: membersId(person.team),
-        away: person.name === "Lisa Jansen",
-      })),
-    };
-    // HiBob knows who reports to whom in customer service, not in finance.
-    const fromHr = directoryListOf(
-      [
-        inDirectory("1", {
-          name: "Daan Bakker",
-          email: "daan@acme.test",
-          department: "Customer service",
-        }),
-        inDirectory("2", {
-          name: "Lisa Jansen",
-          email: "lisa@acme.test",
-          department: "Customer service",
-          manager: "1",
-        }),
-        inDirectory("3", {
-          name: "Sofia Garcia",
-          email: "sofia@acme.test",
-          department: "Finance",
-        }),
-        inDirectory("4", {
-          name: "Joost Smit",
-          email: "joost@acme.test",
-          department: "Finance",
-        }),
-      ],
-      "Other"
-    ).roster;
-    const merged = withLeadsFrom(fromHr, saved);
-    const nameOf = (id: string | null) =>
-      merged.people.find((person) => person.id === id)?.name;
-    expect({
-      teams: merged.teams.map((team) => ({
-        id: team.id,
-        lead: nameOf(team.lead),
-        off: team.off,
-      })),
-      away: merged.people
-        .filter((person) => person.away)
-        .map((person) => person.name),
-      taken: rosterSchema.safeParse(merged).success,
-    }).toStrictEqual({
-      teams: [
-        { id: membersId(service?.id ?? ""), lead: "Daan Bakker", off: false },
-        { id: membersId(finance?.id ?? ""), lead: "Joost Smit", off: true },
-      ],
-      away: ["Lisa Jansen"],
-      taken: true,
-    });
   });
 });
 
@@ -689,7 +609,7 @@ describe("a list added to the roster", () => {
           "name,email,team\nDaan Bakker,daan@acme.test,Sales\nLisa Jansen,lisa@acme.test,Support"
         ),
         "Other"
-      ).roster
+      )
     );
     const added = addedTo(
       staffListOf(
@@ -697,7 +617,7 @@ describe("a list added to the roster", () => {
           "name,email,team,title\nDaan Bakker,DAAN@acme.test,Sales,Team lead\nNoor de Vries,noor@acme.example,Finance,"
         ),
         "Other"
-      ).roster,
+      ),
       saved
     );
     expect({
@@ -756,7 +676,7 @@ describe("a list added to the roster", () => {
           "name,email,team,title\nNoor de Vries,Noor@Acme.test,Finance,Team lead\nLotte Jansen,lotte@acme.test,Finance,"
         ),
         "Other"
-      ).roster,
+      ),
       saved
     );
     expect({
@@ -786,7 +706,7 @@ describe("a list added to the roster", () => {
           "name,email,team\nDaan Bakker,daan@acme.test,Sales\nLisa Jansen,lisa@acme.test,Sales\nSem Visser,sem@acme.test,Sales"
         ),
         "Other"
-      ).roster
+      )
     );
     const idOf = (name: string) =>
       saved.people.find((person) => person.name === name)?.id ?? "";
@@ -802,7 +722,7 @@ describe("a list added to the roster", () => {
       staffListOf(
         csvRows("name,email,team\nNoor de Vries,noor@acme.test,Sales"),
         "Other"
-      ).roster,
+      ),
       picked
     );
     const nameOf = (id: string | null | undefined) =>
@@ -823,14 +743,14 @@ describe("a list added to the roster", () => {
       staffListOf(
         csvRows(`name,email,team\n${many(0, onboardingPeopleMax)}`),
         "Other"
-      ).roster
+      )
     );
     expect(() =>
       addedTo(
         staffListOf(
           csvRows(`name,email,team\n${many(onboardingPeopleMax, 1)}`),
           "Other"
-        ).roster,
+        ),
         saved
       )
     ).toThrow(StaffListError);

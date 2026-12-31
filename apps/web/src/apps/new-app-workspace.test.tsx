@@ -29,20 +29,20 @@ import {
 import { ChatConversation, ChatFooter } from "../chat/chat-body.tsx";
 import { newAppSlot } from "../chat/chat-subject.ts";
 import { ChatToggle } from "../chat/chat-toggle.tsx";
-import { draftFor } from "../chat/drafts.ts";
+import { draftFor } from "../chat/composer/drafts.ts";
 import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { Route as apps } from "../routes/_shell.apps.index.tsx";
 import { Route as newApp } from "../routes/_shell.apps.new.tsx";
-import { withSessionOn } from "../test-core.ts";
-import { wordsOf } from "../test-words.ts";
+import { withSessionOn } from "../testing/test-core.ts";
+import { wordsOf } from "../testing/test-words.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 await Promise.all([
   apps.options.component?.preload?.(),
   newApp.options.component?.preload?.(),
   // What the page and its chat load on their own, so no test waits on it.
-  import("../chat/thread.tsx"),
+  import("../chat/thread/thread.tsx"),
   import("./app-plan-view.tsx"),
 ]);
 
@@ -207,29 +207,54 @@ const promptBox = () => {
 
 const at = "2026-11-11T09:01:00.000Z";
 
-/** The agent's reply that proposes an App by call `callId`, its plan saying `words`. */
-const proposed = (id: number, callId: string, words: string): ChatMessage => ({
-  id,
-  role: "assistant",
-  text: "",
-  code: [],
-  tools: [],
-  planned: {
+/**
+ * The agent's reply that proposes an App by call `callId`, its plan saying
+ * `words`, and that call's result, with the app core found the plan needs.
+ */
+const proposed = (
+  id: number,
+  callId: string,
+  words: string
+): [ChatMessage, ChatMessage] => [
+  {
+    id,
+    role: "assistant",
+    text: "",
+    code: [],
+    tools: [],
+    planned: {
+      callId,
+      parts: [
+        {
+          kind: "app",
+          name: "Quotes",
+          does: "Tracks quotes.",
+          needs: ["Outlook"],
+        },
+      ],
+      who: "Sales",
+      markdown: `## What you'll get\n\n${words}`,
+    },
+    end: "done",
+    at,
+  },
+  {
+    id: id + 1,
+    role: "result",
     callId,
-    parts: [
+    text: "Proposed.",
+    failed: false,
+    at,
+    planNeeds: [
       {
-        kind: "app",
-        name: "Quotes",
-        does: "Tracks quotes.",
-        needs: [{ source: "native", provider: "microsoft", name: "Outlook" }],
+        source: "native",
+        provider: "microsoft",
+        name: "Outlook",
+        parts: ["app"],
       },
     ],
-    who: "Sales",
-    markdown: `## What you'll get\n\n${words}`,
   },
-  end: "done",
-  at,
-});
+];
 
 /** What the person said. */
 const asked = (
@@ -458,7 +483,7 @@ describe("New app", () => {
 
   it("opens a plan by itself full size beside its chat, each revision too, and the canvas again on Back until Review", async () => {
     const { update } = await show("/apps/new?chat=existing", "builder");
-    await holds(update, [proposed(1, "plan-1", "Oldest quotes first.")]);
+    await holds(update, [...proposed(1, "plan-1", "Oldest quotes first.")]);
     const came = await planOpened();
     await press("Back");
     const back = { plan: planView(), page: wordsOf(document.body) };
@@ -466,9 +491,9 @@ describe("New app", () => {
     const again = await planOpened();
     await press("Back");
     await holds(update, [
-      proposed(1, "plan-1", "Oldest quotes first."),
-      asked(2, "Newest first."),
-      proposed(3, "plan-2", "Newest quotes first."),
+      ...proposed(1, "plan-1", "Oldest quotes first."),
+      asked(3, "Newest first."),
+      ...proposed(4, "plan-2", "Newest quotes first."),
     ]);
     const revised = await planOpened();
 
@@ -508,7 +533,7 @@ describe("New app", () => {
 
   it("keeps a plan closed by Back closed as its chat works and stops again", async () => {
     const { update } = await show("/apps/new?chat=existing", "builder");
-    const messages = [proposed(1, "plan-1", "Oldest quotes first.")];
+    const messages = [...proposed(1, "plan-1", "Oldest quotes first.")];
     await holds(update, messages);
     await planOpened();
     await press("Back");
@@ -531,16 +556,16 @@ describe("New app", () => {
     };
     // Its plan waits no more: the person said something since.
     const movedOn = [
-      proposed(1, "plan-2", "Newest quotes first."),
-      asked(2, "Let me think."),
+      ...proposed(1, "plan-2", "Newest quotes first."),
+      asked(3, "Let me think."),
     ];
-    await holds(update, [proposed(1, "plan-1", "Oldest quotes first.")]);
+    await holds(update, [...proposed(1, "plan-1", "Oldest quotes first.")]);
     await planOpened();
     await turnTo("second");
     await holds(update, movedOn);
     const straight = planView();
     await turnTo("third");
-    await holds(update, [proposed(1, "plan-3", "Biggest quotes first.")]);
+    await holds(update, [...proposed(1, "plan-3", "Biggest quotes first.")]);
     await planOpened();
     await turnTo();
     const fresh = planView();
@@ -562,7 +587,7 @@ describe("New app", () => {
 
   it("asks the plan's chat to revise it by a comment on words picked in the plan, quoted", async () => {
     const { sent, update } = await show("/apps/new?chat=existing", "builder");
-    await holds(update, [proposed(1, "plan-1", "Oldest quotes first.")]);
+    await holds(update, [...proposed(1, "plan-1", "Oldest quotes first.")]);
     const plan = await planOpened();
     const words = [...plan.querySelectorAll("p")].find(
       (each) => each.textContent === "Oldest quotes first."
@@ -619,7 +644,7 @@ describe("New app", () => {
         : matchMedia(query)
     );
     const { update } = await show("/apps/new?chat=existing", "builder");
-    await holds(update, [proposed(1, "plan-1", "Oldest quotes first.")]);
+    await holds(update, [...proposed(1, "plan-1", "Oldest quotes first.")]);
     await planOpened();
     const reviewing = panel();
     await press("Back");
@@ -636,7 +661,7 @@ describe("New app", () => {
   it("opens no plan the tool refused, nor one that is built", async () => {
     const { update } = await show("/apps/new?chat=existing", "builder");
     await holds(update, [
-      proposed(1, "plan-1", "Oldest quotes first."),
+      proposed(1, "plan-1", "Oldest quotes first.")[0],
       {
         id: 2,
         role: "result",
@@ -648,8 +673,8 @@ describe("New app", () => {
     ]);
     const refused = planView();
     await holds(update, [
-      proposed(1, "plan-1", "Oldest quotes first."),
-      asked(2, "Build it", { built: { plan: "plan-1" } }),
+      ...proposed(1, "plan-1", "Oldest quotes first."),
+      asked(3, "Build it", { built: { plan: "plan-1" } }),
     ]);
 
     expect({ refused, built: planView() }).toStrictEqual({

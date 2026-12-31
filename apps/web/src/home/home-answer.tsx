@@ -1,11 +1,11 @@
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import { Markdown } from "@grasp-os/ui/components/markdown";
 
-import { answerParts } from "../chat/answer-parts.ts";
-import { AnswerLinks } from "../chat/answer-words.tsx";
-import { DocumentCard, documentsIn } from "../chat/document-card.tsx";
-import { citedAnswer, webPagesOf } from "../chat/web-citations.ts";
-import { Citations } from "../chat/web-sources.tsx";
+import { DocumentCard, documentsIn } from "../chat/cards/document-card.tsx";
+import { answerParts } from "../chat/thread/answer-parts.ts";
+import { AnswerLinks } from "../chat/thread/answer-words.tsx";
+import { citedAnswer, webPagesOf } from "../chat/thread/web-citations.ts";
+import { Citations } from "../chat/thread/web-sources.tsx";
 
 // A Soul's answer read on a card, with the chat's own hands: its words
 // without what it said between its steps, the pages it cites, its links and

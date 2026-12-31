@@ -1,4 +1,3 @@
-import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -11,36 +10,23 @@ import {
   workflowStartReceipts,
   workflowRunFiles,
 } from "../src/db/core/schema.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { workflowActivity, workflowFiles } from "../src/workflow-own.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { workflowActivity, workflowFiles } from "../src/workflows/own.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { planOf, recordedQueries } from "./query-plans.ts";
 import { seedResourceRun } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// A workflow's own files and activity (src/workflow-own.ts), as its page
+// A workflow's own files and activity (src/workflows/own.ts), as its page
 // reads them. These tests start from the ways they can fail: someone with
 // no role in the workflow learning of it; a run's files reaching someone
 // its results aren't shown to; a user seeing others' runs in the
 // activity. What the workflow's runs, bindings and permissions
 // are is set up as core keeps them, as their own tests make them.
-
-/** A member of the organization in `role`, as their session has them. */
-const person = async (role: Role): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return { userId, role, teams: [], staff: false };
-};
 
 /** A workflow Ada builds, published once, which Uma uses. */
 const greeting = async () => {

@@ -3,14 +3,15 @@ import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { GraspError } from "../src/app/client-error.ts";
+import { GraspError } from "../src/app/client/client-error.ts";
 import {
+  describe as describeProblem,
   fallbackOf,
   isPreviewOutdated,
   PageBoundary,
   reportProblems,
   reportTo,
-} from "../src/app/page-problems.ts";
+} from "../src/app/page/page-problems.ts";
 
 // What a frame's page reports to its App's error log as it runs
 // (page-problems.ts), in a real browser: a module the browser couldn't
@@ -104,6 +105,29 @@ describe("a frame's page reporting what went wrong as it runs", () => {
     expect(reported).toStrictEqual([
       { kind: "rejection", message: "parts is not a function" },
     ]);
+  });
+
+  it("reports an error whose message or stack a library set to something other than text", () => {
+    const odd = Object.assign(new Error("Placeholder"), {
+      message: { reason: "quota" },
+      stack: 7,
+    });
+    const unreadable = Object.assign(new Error("Placeholder"), {
+      message: {
+        toString: () => {
+          throw new Error("Not text.");
+        },
+      },
+    });
+
+    expect(describeProblem(odd)).toStrictEqual({
+      message: "[object Object]",
+      stack: undefined,
+    });
+    expect(describeProblem(unreadable)).toStrictEqual({
+      message: "(an error that can't be shown)",
+      stack: undefined,
+    });
   });
 
   it("says only as a warning what a preview can't reach, however the App's code lets it through", () => {

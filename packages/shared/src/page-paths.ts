@@ -1,7 +1,7 @@
 // Which page an address is at, decided one way everywhere: the frontend's
 // boot and preload scripts (apps/web boot-preload.ts, locale-preload.ts,
 // main.tsx, page-parts.ts) and core's headers for the page
-// (content-security-policy.ts, apps/core frontend.ts). Imports nothing:
+// (content-security-policy.ts, apps/core http/frontend.ts). Imports nothing:
 // the frontend's entry, which every page loads, reads it.
 
 /**

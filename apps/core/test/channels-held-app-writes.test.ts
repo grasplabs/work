@@ -3,17 +3,17 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import type { Release } from "../src/app-releases.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
-import { inTeams } from "../src/channels/inert.ts";
+import { inTeams } from "../src/channels/inert-text.ts";
 import { say } from "../src/channels/words.ts";
-import { piTablePrefix } from "../src/chat-entries.ts";
-import { heldOutcomes } from "../src/chat-held-calls.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { heldStartMs } from "../src/held-starts.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { piTablePrefix } from "../src/chat/entries.ts";
+import { heldOutcomes } from "../src/chat/held/calls.ts";
+import { heldStartMs } from "../src/chat/held/starts.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   askIn,
   codeStep,
@@ -27,6 +27,7 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { heldCallsOf } from "./chat-follow.ts";
+import { chatIn } from "./contexts.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
@@ -58,13 +59,13 @@ import {
   teamsConversationOf,
   teamsPerson,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
 // A write to an App held in a Teams direct message (GRA-1929): once the
 // chat recalled something only its person may read, its write to an App
 // waits for them, on the turn's card of held writes there (channels/
 // held.ts, cards.tsx), and a press decides it through the same path
-// Grasp's own chat does (held-app-calls.ts). Through the real door, as
+// Grasp's own chat does (chat/held/app-calls.ts). Through the real door, as
 // Teams posts a message and a press, with the real Workspace, Brain, App
 // and connect behind it; the model provider is the fake. The ways it can
 // fail come first, from the threat model on the issue: someone else's
@@ -756,7 +757,8 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
       );
       const depot = word();
       await ownSource(held.person.userId, `Depot ${depot} opens at nine.`);
-      const web = await held.ownWorkspace.createChat(
+      const web = await chatIn(
+        held.ownWorkspace,
         "Questions",
         held.person.userId
       );
@@ -870,6 +872,15 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
       await heldAt(first, now - heldStartMs - 1);
       await heldAt(second, secondAt);
       await runDurableObjectAlarm(held.ownChat);
+      // The lapse's own audit event is due sooner, until it is delivered.
+      await vi.waitFor(async () => {
+        await runDurableObjectAlarm(held.ownChat);
+        const alarm = await runInDurableObject(
+          held.ownChat,
+          async (_instance, state) => await state.storage.getAlarm()
+        );
+        expect(alarm).toBeGreaterThan(now + hourMs);
+      });
       const afterFirst = await runInDurableObject(
         held.ownChat,
         async (_instance, state) => ({

@@ -1,18 +1,26 @@
-import { toolClassOf } from "@grasp-os/shared/connect";
-import type {
-  ConnectionScope,
-  ToolClass,
-  ToolReach,
-} from "@grasp-os/shared/connect";
+import type { ConnectionScope } from "@grasp-os/shared/connections";
+import type { ToolReach } from "@grasp-os/shared/connector-specs";
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
+import { toolClassOf } from "@grasp-os/shared/tool-classes";
+import type { ToolClass } from "@grasp-os/shared/tool-classes";
 
+import {
+  allProperties,
+  composedSchemas,
+  isJsonArray,
+  offeredValues,
+  referenced,
+  topProperties,
+} from "./input-schema.ts";
+import type { Property } from "./input-schema.ts";
+import { allWordsOf, plainName, readingsOf, wordsOf } from "./name-words.ts";
 import { isVersion, withoutFormat } from "./names.ts";
 import { parameterSegment } from "./protocol.ts";
 
 // The rules that class a tool by what it is: its name and its input's
 // property names. The same rules class every tool an MCP server lists
-// (connect's tool-rules.ts) and check every tool a connector declares
+// (connect's calls/tool-rules.ts) and check every tool a connector declares
 // (`declarationProblem`, run by the manifest's schema at build and at
 // load), so a declaration never claims less than the rules find.
 //
@@ -36,10 +44,10 @@ import { parameterSegment } from "./protocol.ts";
 //   or writes what people said. Anything else reaches what its connection
 //   holds: the person's own, or the company's.
 // - A call whose input names a web address, by a property's name or by a
-//   value (`webAddressesIn`), may send it to whoever that address names:
+//   value (web-addresses.ts), may send it to whoever that address names:
 //   connect holds such a read of a remote server by a chat's agent for its
 //   person, in every chat, unless they typed the address (connect's
-//   call.ts `visitsOf`). It stays a read: its class, and so who may call
+//   calls/call.ts `visitsOf`). It stays a read: its class, and so who may call
 //   it, doesn't change.
 // - A declared tool's routes are read too: the author picks its name, but
 //   not the vendor's paths, and egress holds it to them (GRA-2356). A
@@ -564,46 +572,8 @@ const timeFormats: ReadonlySet<string> = new Set([
   "time",
 ]);
 
-/** A name in plain printable ASCII, which the rules can read by words. */
-const plainName = /^[ -~]*$/u;
-
 /** The prefixes that undo or repeat a change: `unhide`, `deregister`. */
 const changePrefixes: readonly string[] = ["dis", "de", "re", "un"];
-
-/**
- * A name's words, lowercase: split at anything not a letter or digit, at
- * camelCase, and at the end of an acronym (`HTTPDelete`), keeping an
- * acronym's plural whole (`getACLs`, `URLs`).
- */
-const wordsOf = (name: string): string[] =>
-  name
-    .replaceAll(/(?<lower>[a-z0-9])(?<upper>[A-Z])/gu, "$<lower> $<upper>")
-    .replaceAll(
-      /(?<run>[A-Z])(?<word>[A-Z](?!s(?![a-z]))[a-z])/gu,
-      "$<run> $<word>"
-    )
-    .toLowerCase()
-    .split(/[^a-z0-9]+/u)
-    .filter((word) => word !== "");
-
-/**
- * How the rules read a name, a path's piece, an input's property or a
- * value by its words (`wordsOf`): as written, and lowercase, as a vendor
- * may read it in any case (`cReate`, `sEnd`, `nOtifyPolicy` are `c reate`,
- * `s end`, `n otify policy` as written, and `create`, `send`,
- * `notifypolicy` lowercase). Every rule reads words through it. One that
- * finds what makes a class higher finds it in either reading; one that
- * lets a class be lower (a name that reads, a draft, a custom method
- * that only reads) finds that in the reading as written, and a word of
- * either reading that makes it higher undoes it.
- */
-const readingsOf = (text: string): [written: string[], lowercase: string[]] => [
-  wordsOf(text),
-  wordsOf(text.toLowerCase()),
-];
-
-/** The words of both of `text`'s readings (`readingsOf`). */
-const allWordsOf = (text: string): string[] => readingsOf(text).flat();
 
 /** Whether `word` is one of `words`, or one after a prefix (`resend`). */
 const isOneOf = (words: ReadonlySet<string>, word: string): boolean =>
@@ -1081,14 +1051,6 @@ const writesToSaid = ({ method, path }: RuledRoute): boolean => {
     .some((noun) => saidWords.has(noun) || (inChat && chatOnlyWords.has(noun)));
 };
 
-/** A property's name and its schema, as a schema's `properties` hold it. */
-type Property = [name: string, schema: Json | undefined];
-
-/** Whether `value` is a JSON array (`Array.isArray` says only `any[]`). */
-export const isJsonArray = (
-  value: Json | undefined
-): value is readonly Json[] => Array.isArray(value);
-
 /**
  * Whether an input property names a record's owner by its id (`owner_id`,
  * `OwnerId`, `hubspot_owner_id`, `owner_ids`): a change that takes one
@@ -1105,148 +1067,6 @@ const namesOwner = ([property]: Property): boolean =>
         word === "owner" && ["id", "ids"].includes(words[index + 1] ?? "")
     )
   );
-
-/**
- * Every property `schema` declares, at any depth and under any keyword
- * (`$defs` and tuples too), with its schema: the entries of every
- * `properties` object in it, and of every `patternProperties`, whose
- * pattern names its properties (`^recipient`). Reading too many only ever
- * makes a tool count as reaching others. An `additionalProperties` map's
- * keys are values the caller picks, as any value is, and aren't read.
- * Walked with a stack of its own; a server's schema was checked for depth
- * and size when its list was read.
- */
-const allProperties = (schema: Json): Property[] => {
-  const found: Property[] = [];
-  const pending: Json[] = [schema];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    if (isJsonArray(next)) {
-      pending.push(...next);
-    } else if (isRecord(next)) {
-      for (const named of [next.properties, next.patternProperties]) {
-        if (isRecord(named)) {
-          found.push(...Object.entries(named));
-        }
-      }
-      for (const value of Object.values(next)) {
-        if (value !== undefined) {
-          pending.push(value);
-        }
-      }
-    }
-  }
-  return found;
-};
-
-/**
- * What a schema's `$ref` names within `root`, the input's schema: a
- * JSON Pointer in the root's own document (`#/$defs/x`,
- * `#/properties/status`, RFC 6901, percent-decoded as a URI fragment), or
- * undefined for any other, an anchor (`#Flag`) included.
- */
-const referenced = (root: Json, ref: Json | undefined): Json | undefined => {
-  if (typeof ref !== "string" || !(ref === "#" || ref.startsWith("#/"))) {
-    return undefined;
-  }
-  let tokens: string[];
-  try {
-    tokens = decodeURIComponent(ref.slice(1)).split("/").slice(1);
-  } catch {
-    return undefined;
-  }
-  let at: Json | undefined = root;
-  for (const token of tokens) {
-    const key = token.replaceAll("~1", "/").replaceAll("~0", "~");
-    if (isJsonArray(at)) {
-      at = /^(?:0|[1-9]\d*)$/u.test(key) ? at[Number(key)] : undefined;
-    } else if (isRecord(at) && Object.hasOwn(at, key)) {
-      at = at[key];
-    } else {
-      return undefined;
-    }
-  }
-  return at;
-};
-
-/**
- * The properties an input's schema `root` declares itself, not those
- * within them: its own `properties` and `patternProperties`, and those of
- * the schemas it is made
- * of (`allOf`, `anyOf`, `oneOf`, a `$ref`'s within it), as a generator
- * writes an input (`{$ref: "#/$defs/Input"}`). Each schema is read once,
- * so a `$ref` that names one it is in ends.
- */
-export const topProperties = (root: Json): Property[] => {
-  const found: Property[] = [];
-  const read = new Set<Json>();
-  const pending: Json[] = [root];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    if (!isRecord(next) || read.has(next)) {
-      continue;
-    }
-    read.add(next);
-    for (const named of [next.properties, next.patternProperties]) {
-      if (isRecord(named)) {
-        found.push(...Object.entries(named));
-      }
-    }
-    for (const members of [next.allOf, next.anyOf, next.oneOf]) {
-      if (isJsonArray(members)) {
-        pending.push(...members);
-      }
-    }
-    const named = referenced(root, next.$ref);
-    if (named !== undefined) {
-      pending.push(named);
-    }
-  }
-  return found;
-};
-
-/**
- * The values a property's `schema` offers, within the input's `root`:
- * its `enum` and `const`, and those of the schemas it is made of
- * (`allOf`, `anyOf`, `oneOf`, a `$ref`'s) and of its `items` and
- * `prefixItems`, as a
- * generator writes a choice (`{const: "send"}`, `anyOf: [{enum: [...]},
- * {type: "null"}]`). Not those of a property within it, which says what
- * a part of it is. Each schema is read once, so a `$ref` loop ends.
- */
-export const offeredValues = (schema: Json | undefined, root: Json): Json[] => {
-  const values: Json[] = [];
-  const read = new Set<Json>();
-  const pending: Json[] = schema === undefined ? [] : [schema];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    if (!isRecord(next) || read.has(next)) {
-      continue;
-    }
-    read.add(next);
-    if (isJsonArray(next.enum)) {
-      values.push(...next.enum);
-    }
-    if (next.const !== undefined) {
-      values.push(next.const);
-    }
-    for (const members of [next.allOf, next.anyOf, next.oneOf]) {
-      if (isJsonArray(members)) {
-        pending.push(...members);
-      }
-    }
-    const named = referenced(root, next.$ref);
-    if (named !== undefined) {
-      pending.push(named);
-    }
-    if (isJsonArray(next.items)) {
-      pending.push(...next.items);
-    } else if (next.items !== undefined) {
-      pending.push(next.items);
-    }
-    if (isJsonArray(next.prefixItems)) {
-      pending.push(...next.prefixItems);
-    }
-  }
-  return values;
-};
 
 /**
  * Values that say a draft is to be sent, in the past (`["draft",
@@ -1280,37 +1100,6 @@ const offersSending = (root: Json): boolean =>
         )
     )
   );
-
-/**
- * The names of the input's own properties: at its top, at the top
- * of every schema it is composed of (`anyOf`, `oneOf`, `allOf`), and at
- * the top of the root's definition a `$ref` there names (JSON Pointer,
- * RFC 6901).
- */
-export const topNames = (schema: Json): string[] => {
-  const found: string[] = [];
-  const pending: Json[] = [schema];
-  const seen = new Set<Json>();
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    if (!isRecord(next) || seen.has(next)) {
-      continue;
-    }
-    seen.add(next);
-    if (isRecord(next.properties)) {
-      found.push(...Object.keys(next.properties));
-    }
-    for (const members of [next.anyOf, next.oneOf, next.allOf]) {
-      if (isJsonArray(members)) {
-        pending.push(...members);
-      }
-    }
-    const definition = referenced(schema, next.$ref);
-    if (definition !== undefined) {
-      pending.push(definition);
-    }
-  }
-  return found;
-};
 
 /**
  * Whether a property's value can name nobody: its schema says it is a
@@ -1417,7 +1206,8 @@ const saysFlag = (
  * (`allOf`, `anyOf`, `oneOf`, a `$ref`'s), says its value may be a flag
  * (`saysFlag`). `clean` holds every schema already read whose own and
  * composed schemas say none, so the properties of one input read each
- * schema once: a read that finds none has read all it is made of.
+ * schema once: a read that finds none has read all it is made of. One
+ * that finds a flag ends in the middle, so `clean` is of no use after it.
  */
 const mentionsFlag = (
   schema: Json | undefined,
@@ -1425,23 +1215,9 @@ const mentionsFlag = (
   clean: Set<Json>,
   flags: ReadonlySet<Json>
 ): boolean => {
-  const pending: Json[] = schema === undefined ? [] : [schema];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    if (!isRecord(next) || clean.has(next)) {
-      continue;
-    }
-    if (saysFlag(next, flags)) {
+  for (const at of composedSchemas(schema, root, clean)) {
+    if (saysFlag(at, flags)) {
       return true;
-    }
-    clean.add(next);
-    for (const members of [next.anyOf, next.oneOf, next.allOf]) {
-      if (isJsonArray(members)) {
-        pending.push(...members);
-      }
-    }
-    const named = referenced(root, next.$ref);
-    if (named !== undefined) {
-      pending.push(named);
     }
   }
   return false;
@@ -1521,83 +1297,6 @@ const namesPeople = (
   });
 };
 
-/**
- * Input property words, matched where a word starts (`websiteUrl`,
- * `site_id`, `URLs`), that say its value is a web address.
- */
-const webAddressWords: readonly string[] = [
-  "domain",
-  "endpoint",
-  "host",
-  "href",
-  "link",
-  "site",
-  "uri",
-  "url",
-  "website",
-];
-
-/**
- * Whether an input property's name says its value is a web address. A
- * name outside plain ASCII can't be read by words, so it counts as one.
- */
-const namesWebAddress = (name: string): boolean =>
-  !plainName.test(name) ||
-  allWordsOf(name).some((word) =>
-    webAddressWords.some((start) => word.startsWith(start))
-  );
-
-/**
- * What a URL parser drops from a string before it reads it: tab, CR and LF
- * anywhere, and any C0 control or space at either end.
- */
-const droppedByUrlParsers =
-  // oxlint-disable-next-line no-control-regex -- the parser's own set
-  /[\t\r\n]|^[\u0000- ]+|[\u0000- ]+$/gu;
-
-/**
- * Where a web address starts: a scheme a fetch follows (`http`, `https`,
- * `ws`, `wss`, `ftp`, any case, with or without its slashes, which a URL
- * parser adds) where a scheme can start, or `www.` where a host can.
- */
-const webAddressStart = /(?<![A-Za-z0-9+.-])(?:(?:https?|wss?|ftp):|www\.)/iu;
-
-/**
- * The web addresses a call's input names, each once. One rule: a string
- * value under a property named for an address (`namesWebAddress`, at any
- * depth), or one with an address start anywhere in it, is one address,
- * the whole value as a URL parser takes it (`droppedByUrlParsers`): only
- * a value that is exactly an address the person typed is theirs, never
- * a piece cut from it, as parsers disagree on where an address ends. Not
- * found: a bare host (`attacker.example/?d=…`) in a field named for
- * something else, an address percent-encoded or spelled out in words, and
- * what a browsing tool makes of free text; such a tool nearly always takes
- * a `url` too, which is found. Walked with a stack of its own: the input
- * was checked for size where it came in.
- */
-export const webAddressesIn = (input: Json): string[] => {
-  const found = new Set<string>();
-  const pending: [Json, boolean][] = [[input, false]];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const [at, named] = next;
-    if (typeof at === "string") {
-      const address = at.replaceAll(droppedByUrlParsers, "");
-      if (address !== "" && (named || webAddressStart.test(address))) {
-        found.add(address);
-      }
-    } else if (isJsonArray(at)) {
-      pending.push(...at.map((each): [Json, boolean] => [each, named]));
-    } else if (isRecord(at)) {
-      for (const [key, each] of Object.entries(at)) {
-        if (each !== undefined) {
-          pending.push([each, named || namesWebAddress(key)]);
-        }
-      }
-    }
-  }
-  return [...found];
-};
-
 /** What the rules find in a tool's name and input schema. */
 interface Findings {
   /** Its name leads with a verb that reads. */
@@ -1637,18 +1336,16 @@ interface Findings {
  * Read only for a native connector's own declaration, and safe only
  * because of two things outside the rules. Connect holds a native mail
  * tool's resource argument to its person's own mailbox or one pointed at
- * for them on every chat call (connect's mailboxes.ts), and an App's or a
- * workflow's to the one its permission names. And `mail` and `resource`
- * come only from the manifests of the native connectors bundled in the
- * release: an MCP server's or a URL connection's tool has no
- * resource argument (connect's mcp-connectors.ts), and is classed by
+ * for them on every chat call (connect's calls/mailboxes.ts), and an App's or a
+ * workflow's to the one its permission names. And connect takes `mail`
+ * only from the native connectors bundled in the release: it refuses a
+ * client's connector that declares it (its connectors/client-connectors.ts
+ * `rulesBroken`), and an MCP server's or a URL connection's tool has no
+ * resource argument (connect's mcp/mcp-connectors.ts), and is classed by
  * `classByRules`, which reads neither. `mail` is a declaration, never
  * checked against what the tool does: a native tool that called a
  * group's members its mailbox would pass, so a review of the connector is
- * what holds that. `declarationProblem` runs on every
- * manifest it reads: before connectors written by clients exist
- * (GRA-1378), these exemptions must be decided by where a manifest came
- * from (bundled in the release), not by what it declares.
+ * what holds that.
  */
 export interface DeclaredMail {
   mailbox: string;

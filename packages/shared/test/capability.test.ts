@@ -182,9 +182,33 @@ describe("capabilities", () => {
       { ...signed, classesOn: [] },
       now
     );
+    // A calendar given for its free and busy times never gives an event.
+    const opened = {
+      connectionId: call.connectionId,
+      action: "calendar.calendars.primary.events.get",
+      input: { eventId: "event-1" },
+    };
+    const openedContext = {
+      ...context,
+      inputHash: await calendarInputHash(opened),
+    };
+    const event = await signCapability(
+      key,
+      holder,
+      {
+        ...signed,
+        ...opened,
+        origin: { permissionId: "consent-1", context: openedContext },
+        context: openedContext,
+      },
+      now
+    );
     expect({
       lifetime: valid.exp - valid.iat,
       changed,
+      event: await refusal(
+        async () => await verifyCapability([key], event, opened, now)
+      ),
       off: await refusal(
         async () => await verifyCapability([key], denied, call, now)
       ),
@@ -193,6 +217,7 @@ describe("capabilities", () => {
     }).toStrictEqual({
       lifetime: 30_000,
       changed: "scope",
+      event: "scope",
       off: "scope",
       paired: false,
     });

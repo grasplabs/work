@@ -9,20 +9,52 @@ import type { ThemeId, ThemeMode } from "@grasp-os/ui/components/theme-toggle";
 // canvas drawings follow: `grasp-theme` is the choice applied last, which
 // it reads before first paint.
 
-/** The choice theme.js applies. */
-const appliedKey = "grasp-theme";
+// The theme's colours and the accent are kept in the same way, each under
+// a key of its own.
 
-const personKey = (userId: string): string => `grasp-theme:${userId}`;
+/**
+ * One choice of how Grasp looks, kept under `key`: what a person chose in
+ * this browser (`unchosen` until they do), and the choice theme.js applies.
+ */
+const choiceOf = <Choice extends string>(
+  key: string,
+  isChoice: (kept: unknown) => kept is Choice,
+  unchosen: Choice
+) => {
+  const keep = (at: string, choice: Choice): void => {
+    try {
+      localStorage.setItem(at, choice);
+    } catch {
+      // Storage blocked: theme.js shows the unchosen, whatever is chosen.
+    }
+  };
+  const read = (userId: string): Choice => {
+    try {
+      const kept = localStorage.getItem(`${key}:${userId}`);
+      return isChoice(kept) ? kept : unchosen;
+    } catch {
+      return unchosen;
+    }
+  };
+  /** Has theme.js apply `choice` now, and on the next load before first paint. */
+  const apply = (choice: Choice): void => {
+    keep(key, choice);
+    document.dispatchEvent(new Event("grasp-theme"));
+  };
+  const choose = (userId: string, choice: Choice): void => {
+    keep(`${key}:${userId}`, choice);
+    apply(choice);
+  };
+  return { read, apply, choose };
+};
+
+const mode = choiceOf<ThemeMode>("grasp-theme", isThemeMode, "system");
 
 /** The theme `userId` chose in this browser; the system's until they choose. */
-export const readTheme = (userId: string): ThemeMode => {
-  try {
-    const kept = localStorage.getItem(personKey(userId));
-    return isThemeMode(kept) ? kept : "system";
-  } catch {
-    return "system";
-  }
-};
+export const readTheme = mode.read;
+
+/** Keeps a theme as a person's choice in this browser, and applies it. */
+export const chooseTheme = mode.choose;
 
 /**
  * Calls `onChange` when a choice may have changed: made here (the
@@ -48,9 +80,9 @@ const darkScheme = (): MediaQueryList | undefined =>
  * the system's scheme when they haven't chosen one (matching theme.js).
  */
 export const resolvedTheme = (userId: string): "light" | "dark" => {
-  const mode = readTheme(userId);
-  if (mode === "light" || mode === "dark") {
-    return mode;
+  const chosen = readTheme(userId);
+  if (chosen === "light" || chosen === "dark") {
+    return chosen;
   }
   return darkScheme()?.matches === true ? "dark" : "light";
 };
@@ -69,71 +101,22 @@ export const onResolvedThemeChange = (onChange: () => void): (() => void) => {
   };
 };
 
-/** Has theme.js apply `theme` now, and on the next load before first paint. */
-export const applyTheme = (theme: ThemeMode): void => {
-  try {
-    localStorage.setItem(appliedKey, theme);
-  } catch {
-    // Storage blocked: theme.js follows the system.
-  }
-  document.dispatchEvent(new Event("grasp-theme"));
-};
-
-/** Keeps `theme` as `userId`'s choice in this browser, and applies it. */
-export const chooseTheme = (userId: string, theme: ThemeMode): void => {
-  try {
-    localStorage.setItem(personKey(userId), theme);
-  } catch {
-    // Storage blocked: theme.js follows the system whatever is chosen.
-  }
-  applyTheme(theme);
-};
-
 // The theme's colours (Damsko's themes: Evergreen, Pine, Paper), chosen in
-// Settings › Appearance, kept beside the mode in the same way: one entry
-// per person, and `grasp-theme-id`, the one applied last, which theme.js
-// puts on the root as `data-theme` before first paint.
+// Settings › Appearance; theme.js puts them on the root as `data-theme`.
 
-/** The colours theme.js applies. */
-const appliedIdKey = "grasp-theme-id";
-
-const personIdKey = (userId: string): string => `grasp-theme-id:${userId}`;
+const colours = choiceOf<ThemeId>("grasp-theme-id", isThemeId, "evergreen");
 
 /** The colours `userId` chose in this browser; Evergreen until they choose. */
-export const readThemeId = (userId: string): ThemeId => {
-  try {
-    const kept = localStorage.getItem(personIdKey(userId));
-    return isThemeId(kept) ? kept : "evergreen";
-  } catch {
-    return "evergreen";
-  }
-};
+export const readThemeId = colours.read;
 
-/** Has theme.js apply the colours `id` now, and on the next load before first paint. */
-export const applyThemeId = (id: ThemeId): void => {
-  try {
-    localStorage.setItem(appliedIdKey, id);
-  } catch {
-    // Storage blocked: theme.js shows Evergreen.
-  }
-  document.dispatchEvent(new Event("grasp-theme"));
-};
-
-/** Keeps `id` as `userId`'s colours in this browser, and applies them. */
-export const chooseThemeId = (userId: string, id: ThemeId): void => {
-  try {
-    localStorage.setItem(personIdKey(userId), id);
-  } catch {
-    // Storage blocked: theme.js shows Evergreen whatever is chosen.
-  }
-  applyThemeId(id);
-};
+/** Keeps colours as a person's in this browser, and applies them. */
+export const chooseThemeId = colours.choose;
 
 // The accent: the colour of what acts and what is chosen (buttons, focus
 // rings, checks, the person's own chat bubbles), over any theme's, chosen
-// in Settings › Appearance and kept as the theme's colours are. "default"
-// is no accent: each theme keeps its own. theme.js puts any other on the
-// root as `data-accent`, which Damsko's themes.css reads.
+// in Settings › Appearance. "default" is no accent: each theme keeps its
+// own. theme.js puts any other on the root as `data-accent`, which
+// Damsko's themes.css reads.
 
 export const accentIds = [
   "default",
@@ -146,37 +129,24 @@ export const accentIds = [
 ] as const;
 export type AccentId = (typeof accentIds)[number];
 
-/** The accent theme.js applies. */
-const appliedAccentKey = "grasp-accent";
-
-const personAccentKey = (userId: string): string => `grasp-accent:${userId}`;
+const accent = choiceOf<AccentId>(
+  "grasp-accent",
+  (kept): kept is AccentId => accentIds.some((id) => id === kept),
+  "default"
+);
 
 /** The accent `userId` chose in this browser; the theme's own until they choose. */
-export const readAccent = (userId: string): AccentId => {
-  try {
-    const kept = localStorage.getItem(personAccentKey(userId));
-    return accentIds.find((id) => id === kept) ?? "default";
-  } catch {
-    return "default";
-  }
-};
+export const readAccent = accent.read;
 
-/** Has theme.js apply `accent` now, and on the next load before first paint. */
-export const applyAccent = (accent: AccentId): void => {
-  try {
-    localStorage.setItem(appliedAccentKey, accent);
-  } catch {
-    // Storage blocked: theme.js keeps the theme's own.
-  }
-  document.dispatchEvent(new Event("grasp-theme"));
-};
+/** Keeps an accent as a person's in this browser, and applies it. */
+export const chooseAccent = accent.choose;
 
-/** Keeps `accent` as `userId`'s in this browser, and applies it. */
-export const chooseAccent = (userId: string, accent: AccentId): void => {
-  try {
-    localStorage.setItem(personAccentKey(userId), accent);
-  } catch {
-    // Storage blocked: theme.js keeps the theme's own whatever is chosen.
-  }
-  applyAccent(accent);
+/**
+ * Applies all `userId` chose: what theme.js painted first was the choice
+ * of whoever was here last.
+ */
+export const applyChoicesOf = (userId: string): void => {
+  mode.apply(mode.read(userId));
+  colours.apply(colours.read(userId));
+  accent.apply(accent.read(userId));
 };

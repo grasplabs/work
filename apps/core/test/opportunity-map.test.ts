@@ -8,17 +8,17 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import deckFixture from "../../admin/test/opportunity-deck.fixture.json";
+import { platformAi } from "../src/models/platform-ai.ts";
 import {
   deckSourcesFor,
   makeOpportunityDeck,
 } from "../src/onboarding/opportunity-deck.ts";
 import type { DeckOutcome } from "../src/onboarding/opportunity-deck.ts";
 import {
-  mapInputOf,
+  readMapInput,
   writeOpportunityMap,
 } from "../src/onboarding/opportunity-map.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { platformAi } from "../src/platform-ai.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { erasuresFailing } from "./brain-erasures-failing.ts";
 import { platformMistralKey, platformOpenAiKey } from "./connect-providers.ts";
@@ -197,7 +197,7 @@ const staff: Identity = {
 
 /** The map written for Grasp's staff, as the deck's maker writes it. */
 const mapForStaff = async (): Promise<OpportunityMapResult> => {
-  const input = await mapInputOf(env, staff);
+  const input = await readMapInput(env, staff);
   return typeof input === "string"
     ? { status: "too_early", reason: input }
     : await writeOpportunityMap(env, input, actorOf(staff));
@@ -599,7 +599,10 @@ const keptCurrent = async (): Promise<void> => {
   );
 };
 
-/** Whether the deck kept is shown, read as the admin reads it (src/admin-deck.ts). */
+/**
+ * Whether the deck kept is shown, read as the admin reads it
+ * (src/staff/deck.ts).
+ */
 const shown = async (): Promise<boolean> => {
   const { deck } = await onboardingStore(env).deckView(
     await deckSourcesFor(env, staff.email)
@@ -957,7 +960,7 @@ describe(
       const { api } = await signedInApi(idp, "admin");
       const all = await api.opportunities.list();
       const opportunity = all.find(({ hoursPerWeek }) => hoursPerWeek !== null);
-      const input = await mapInputOf(env, staff);
+      const input = await readMapInput(env, staff);
       const outcomes: DeckOutcome[] = [];
       await mapWith(deckReplies(listed.map(({ id }) => id)), async () => {
         outcomes.push(

@@ -1,3 +1,4 @@
+import type { ChatUpdate } from "@grasp-os/shared/chat";
 import {
   chatFileMaxBytes,
   chatFilePath,
@@ -5,8 +6,8 @@ import {
   chatFilesPerQuestionMax,
   chatPictureMaxBytes,
   chatPictureMaxPixels,
-} from "@grasp-os/shared/chat";
-import type { ChatToolEvent, ChatUpdate } from "@grasp-os/shared/chat";
+} from "@grasp-os/shared/chat-files";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
@@ -14,9 +15,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { picturesPerRequestMaxBytes } from "../src/chat-agent.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { picturesPerRequestMaxBytes } from "../src/chat/assistant/chat-agent.ts";
+import { withFileText } from "../src/chat/files.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import {
   codeResults,
   codeStep,
@@ -233,7 +235,10 @@ const imagesIn = (body: unknown): [string, string][] => {
   );
 };
 
-/** What the bucket keeps of `person`'s files, of every chat (chat-file-store.ts). */
+/**
+ * What the bucket keeps of `person`'s files, of every chat
+ * (chat/file-store.ts).
+ */
 const keptInBucket = async ({ userId }: Person) => {
   const listed = await env.FILES.list({
     prefix: `chat-files/${personalWorkspaceId(userId)}/`,
@@ -687,7 +692,7 @@ describe("files attached to a question", slow, () => {
     } as const;
 
     // As core hands both over once each found no file for the key and
-    // read its bytes (chats-rpc.ts): the chat's object begins one.
+    // read its bytes (chat/rpc.ts): the chat's object begins one.
     const object = chatSession(env, {
       workspaceId: personalWorkspaceId(ann.userId),
       chatId: chatIdSchema.parse(chat.id),
@@ -745,7 +750,7 @@ describe("files attached to a question", slow, () => {
     await settled(ann, second.id);
     const [readElsewhere] = await codeResults(objectOf(ann), second.id);
     const before = await keptFiles(ann);
-    await ann.api.chats.remove(first.id);
+    await ann.api.chats.delete(first.id);
     await vi.waitFor(
       async () => {
         await expect(keptFiles(ann)).resolves.toBe(0);
@@ -957,7 +962,7 @@ describe("pictures attached to a question", slow, () => {
     await ann.api.chats.removeFile(chat.id, unsent.id);
     const afterRemoved = await keptPictureBytes(ann);
     const before = await served(chatFilePath(chat.id, carried.id), ann.session);
-    await ann.api.chats.remove(chat.id);
+    await ann.api.chats.delete(chat.id);
     // Its object erases the chat by itself, its files with it.
     await vi.waitFor(
       async () => {
@@ -1115,6 +1120,50 @@ describe("pictures attached to a question", slow, () => {
     } finally {
       gate.released = Number.POSITIVE_INFINITY;
       env.FILES = files;
+    }
+  });
+});
+
+describe("connection file answers", () => {
+  it("refuses oversized PDFs and skips non-documents without decoding the whole base64 payload", async () => {
+    const oversizedChars = Math.ceil((chatFileMaxBytes + 3) / 3) * 4;
+    const pdfPrefix = btoa("%PDF-1.4\n");
+    const bigPdf = {
+      encoding: "base64",
+      content: `${pdfPrefix}${"A".repeat(oversizedChars - pdfPrefix.length)}`,
+    };
+    const zipPrefix = btoa("PK\u0003\u0004\u0014\u0000");
+    const bigZip = {
+      encoding: "base64",
+      content: `${zipPrefix}${"A".repeat(oversizedChars - zipPrefix.length)}`,
+    };
+    const pngAnswer = {
+      encoding: "base64",
+      content: btoa(String.fromCodePoint(...realPng)),
+    };
+    const decodedSizes: number[] = [];
+    const realAtob = globalThis.atob;
+    const spy = vi.spyOn(globalThis, "atob").mockImplementation((input) => {
+      decodedSizes.push(input.length);
+      return realAtob(input);
+    });
+    try {
+      const pdfOutcome = await outcome(withFileText(env, { output: bigPdf }));
+      const zipOutcome = await withFileText(env, { output: bigZip });
+      const pngOutcome = await withFileText(env, { output: pngAnswer });
+      expect({
+        pdfOutcome,
+        zipSame: zipOutcome === bigZip,
+        pngSame: pngOutcome === pngAnswer,
+        maxDecodedChars: Math.max(0, ...decodedSizes),
+      }).toStrictEqual({
+        pdfOutcome: "upload.too_large",
+        zipSame: true,
+        pngSame: true,
+        maxDecodedChars: 8,
+      });
+    } finally {
+      spy.mockRestore();
     }
   });
 });

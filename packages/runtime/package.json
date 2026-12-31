@@ -5,8 +5,8 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": [
-    "./src/app/hardening.ts",
-    "./src/app/preview-refresh.ts"
+    "./src/app/isolate/hardening.ts",
+    "./src/app/page/preview-refresh.ts"
   ],
   "imports": {
     "#oxc-parse": {
@@ -39,6 +39,7 @@
     "./connector": "./src/connector/connector.ts",
     "./connector/names": "./src/connector/names.ts",
     "./connector/declared": "./src/connector/declared.ts",
+    "./connector/fixtures": "./src/connector/fixtures.ts",
     "./connector/formats": "./src/connector/formats.ts",
     "./connector/mail-addresses": "./src/connector/mail-addresses.ts"
   },

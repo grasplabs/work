@@ -1,10 +1,11 @@
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { toast } from "@grasp-os/ui/components/toast";
+import { nothing } from "@grasp-os/ui/lib/utils";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import { changeFailureText } from "../core-dropped-error.ts";
-import { useCore } from "../use-core.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import { useCore } from "../core/use-core.ts";
 
 // "Look again": asks core to make the person's Home brief anew
 // (`home.makeBrief`) and reloads Home once done. If another tab or run is
@@ -55,19 +56,30 @@ export const useLookAgain = (making: boolean) => {
   const router = useRouter();
   const [asking, setAsking] = useState(false);
   useEffect(() => {
+    if (!making || asking) {
+      return nothing;
+    }
     let gone = false;
-    let settled = false;
-    const check = () => {
-      void (async () => {
-        const still = await isMaking(core);
-        if (gone || settled || still === undefined || still) {
-          return;
-        }
-        settled = true;
+    let busy = false;
+    const check = async () => {
+      // Nobody waits for it in a hidden tab, and out of core's reach a call
+      // would only cut short the pause before the connection tries again.
+      if (
+        busy ||
+        document.visibilityState !== "visible" ||
+        core.reach !== "reachable"
+      ) {
+        return;
+      }
+      busy = true;
+      if ((await isMaking(core)) === false && !gone) {
         await router.invalidate({ sync: true });
-      })();
+      }
+      busy = false;
     };
-    const timer = making && !asking ? setInterval(check, pollMs) : undefined;
+    const timer = setInterval(() => {
+      void check();
+    }, pollMs);
     return () => {
       gone = true;
       clearInterval(timer);

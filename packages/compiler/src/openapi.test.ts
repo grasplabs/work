@@ -1,5 +1,6 @@
 import { v } from "@grasp-os/runtime/app";
-import { specListSchema } from "@grasp-os/shared/connect";
+import { specListSchema } from "@grasp-os/shared/connector-specs";
+import type { SpecList } from "@grasp-os/shared/connector-specs";
 import { parseSync } from "oxc-parser";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -171,6 +172,18 @@ const specText = (
     ...extra,
   });
 
+/** A schema that builds on `Base` with a field `name` of its own. */
+const onBase = (name: string) => ({
+  allOf: [
+    { $ref: "#/components/schemas/Base" },
+    {
+      type: "object",
+      required: [name],
+      properties: { [name]: { type: "string" } },
+    },
+  ],
+});
+
 const operation = (
   summary: unknown,
   path: string,
@@ -240,6 +253,13 @@ const queryParameter = (name: string, description?: string) => ({
   schema: { type: "string" },
 });
 
+/** A query parameter of the schema given. */
+const typedQuery = (name: string, schema: unknown) => ({
+  name,
+  in: "query",
+  schema,
+});
+
 const schemeSigningIn = async (scheme: unknown, scopes: string[] = []) => {
   const spec = await readSpec(
     specText(
@@ -256,6 +276,16 @@ const schemeSigningIn = async (scheme: unknown, scopes: string[] = []) => {
     url
   );
   return spec.auth;
+};
+
+/** How many tools a one-operation spec makes under `security`, and what it skips. */
+const skippedFor = async (security: unknown[], scheme: string) => {
+  const spec = await readSpec(
+    specText(operation("List things", "/things", { security })),
+    url,
+    { scheme }
+  );
+  return { tools: spec.operations.length, skipped: spec.skipped };
 };
 
 describe("a spec as tools", () => {
@@ -509,6 +539,193 @@ describe("a spec as tools", () => {
     );
   });
 
+  it("takes a number-or-string parameter as the whole number its integer format makes it, else as text, and leaves any other union as it is", async () => {
+    const wholeOrText = {
+      type: ["integer", "string"],
+      pattern: "^-?(?:0|[1-9]\\d*)$",
+      format: "int32",
+    };
+    const text = specText(
+      operation("Things", "/things/{id}", {
+        parameters: [
+          { name: "id", in: "path", required: true, schema: wholeOrText },
+          { name: "parentId", in: "query", schema: wholeOrText },
+          { name: "code", in: "query", schema: { type: ["number", "string"] } },
+          {
+            name: "nullable",
+            in: "query",
+            schema: { type: ["integer", "string", "null"], format: "int64" },
+          },
+          {
+            name: "amount",
+            in: "query",
+            schema: { type: ["integer", "number"] },
+          },
+          {
+            name: "size",
+            in: "query",
+            schema: { oneOf: [{ type: "integer" }, { type: "number" }] },
+          },
+        ],
+        responses: ok({ type: "object", properties: {} }),
+      })
+    );
+    const [spec, { source }] = await Promise.all([
+      readSpec(text, url),
+      generateConnector(text, url),
+    ]);
+    const args = spec.operations[0]?.args;
+    expect({
+      fields: args?.kind === "object" ? args.fields : undefined,
+      skipped: spec.skipped,
+      written: source.includes("id: v.number().integer(),"),
+    }).toStrictEqual({
+      fields: {
+        id: v.number().integer().descriptor,
+        parentId: v.number().integer().optional().descriptor,
+        code: v.string().optional().descriptor,
+      },
+      skipped: [],
+      written: true,
+    });
+  });
+
+  it("reads a number-or-string parameter the same however the reader reaches its members, by the format its number is read with, and keeps the string's", async () => {
+    const int32 = { type: "integer", format: "int32" };
+    const text = specText(
+      operation("Things", "/things/{id}", {
+        parameters: [
+          {
+            name: "id",
+            in: "path",
+            required: true,
+            schema: { oneOf: [int32, { type: "string" }] },
+          },
+          typedQuery("anyOf", {
+            anyOf: [{ type: "string" }, { type: "integer", format: "int64" }],
+          }),
+          typedQuery("allOf", {
+            allOf: [{ type: ["integer", "string"] }, { format: "int32" }],
+          }),
+          // A description hung on the integer, as a `$ref` would be.
+          typedQuery("described", {
+            oneOf: [
+              { allOf: [int32], description: "The record's number." },
+              { type: "string" },
+            ],
+          }),
+          typedQuery("wrapped", {
+            oneOf: [{ anyOf: [int32] }, { type: "string" }],
+          }),
+          typedQuery("wrappedUnion", {
+            anyOf: [{ type: ["integer", "string"], format: "int64" }],
+          }),
+          typedQuery("referred", {
+            oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "string" }],
+          }),
+          // Beside the alternatives, which the reader doesn't read: text.
+          typedQuery("beside", {
+            format: "int32",
+            oneOf: [{ type: "integer" }, { type: "string" }],
+          }),
+          typedQuery("dated", {
+            oneOf: [{ type: "integer" }, { type: "string", format: "date" }],
+          }),
+          typedQuery("fraction", {
+            oneOf: [{ type: "number", format: "int32" }, { type: "string" }],
+          }),
+          typedQuery("three", {
+            oneOf: [int32, { type: "number" }, { type: "string" }],
+          }),
+          typedQuery("threeTypes", {
+            type: ["integer", "number", "string"],
+            format: "int32",
+          }),
+        ],
+        responses: ok({ type: "object", properties: {} }),
+      }),
+      {
+        components: {
+          schemas: { Id: int32 },
+          securitySchemes: {
+            api_key: { type: "apiKey", name: "x-api-token", in: "header" },
+          },
+        },
+        security: [{ api_key: [] }],
+      }
+    );
+    const spec = await readSpec(text, url);
+    const args = spec.operations[0]?.args;
+    const whole = v.number().integer().optional().descriptor;
+    expect({
+      fields: args?.kind === "object" ? args.fields : undefined,
+      skipped: spec.skipped,
+    }).toStrictEqual({
+      fields: {
+        id: v.number().integer().descriptor,
+        anyOf: whole,
+        allOf: whole,
+        described: whole,
+        wrapped: whole,
+        wrappedUnion: whole,
+        referred: whole,
+        beside: v.string().optional().descriptor,
+        dated: v.string().date().optional().descriptor,
+        fraction: v.string().optional().descriptor,
+      },
+      skipped: [],
+    });
+  });
+
+  it("asks for no scope a requirement lists under a scheme that isn't OAuth 2.0, which names roles", async () => {
+    const spec = await readSpec(
+      specText(
+        operation("List things", "/things", {
+          security: [{ api_key: ["Vendor.Attributes.AuthAttribute"] }],
+        })
+      ),
+      url,
+      { scheme: "api_key" }
+    );
+    expect({
+      tools: spec.operations.map(({ name, scopes }) => [name, scopes]),
+      skipped: spec.skipped,
+      auth: spec.auth,
+    }).toStrictEqual({
+      tools: [["things.list", []]],
+      skipped: [],
+      auth: { kind: "apiKey", header: "x-api-token" },
+    });
+  });
+
+  it("still skips an operation that needs an OAuth 2.0 scope its sign-in doesn't declare, or two sign-ins at once", async () => {
+    expect([
+      await skippedFor([{ oauth2: ["things:everything"] }], "oauth2"),
+      await skippedFor([{ api_key: [], oauth2: [] }], "api_key"),
+    ]).toStrictEqual([
+      {
+        tools: 0,
+        skipped: [
+          {
+            method: "GET",
+            path: "/things",
+            reason: "It needs a scope its sign-in doesn't declare.",
+          },
+        ],
+      },
+      {
+        tools: 0,
+        skipped: [
+          {
+            method: "GET",
+            path: "/things",
+            reason: "It needs a sign-in the connector doesn't use.",
+          },
+        ],
+      },
+    ]);
+  });
+
   it("signs in with the scheme the connector picks, and refuses one it can't", async () => {
     const text = specText(pipedrivePaths, {
       security: [{ oauth2: [] }, { api_key: [] }],
@@ -620,6 +837,73 @@ describe("a spec as tools", () => {
     expect(statements(source)).toStrictEqual(
       sourceStatements.toSpliced(4, 1, "VariableDeclaration")
     );
+  });
+
+  it("requires the list in an answer it reads as one, and not null, whatever the spec says, for pages counted and read by offset alike, and reads it as it is", async () => {
+    const text = specText({
+      "/deals": {
+        get: {
+          parameters: [
+            queryParameter("sheet"),
+            { name: "offset", in: "query", schema: { type: "integer" } },
+            { name: "limit", in: "query", schema: { type: "integer" } },
+          ],
+          responses: ok({
+            type: "object",
+            properties: {
+              entries: { type: ["array", "null"], items: Deal },
+              total: { type: "integer" },
+            },
+          }),
+        },
+      },
+      // Paged by its own cursor, not by what the connector says of its
+      // lists: a list it may leave out is read as none.
+      "/notes": {
+        get: {
+          responses: ok({
+            type: "object",
+            properties: {
+              notes: { type: "array", items: { type: "string" } },
+              next_cursor: { type: "string" },
+            },
+          }),
+        },
+      },
+    });
+    const read = async (list: SpecList) => {
+      const { spec, source } = await generateConnector(text, url, { list });
+      const answer = spec.operations[0]?.answer;
+      return {
+        fields:
+          answer?.kind === "object"
+            ? Object.entries(answer.fields).map(
+                ([name, { presence, nullable }]) => [name, presence, nullable]
+              )
+            : undefined,
+        written: [
+          'entries: v.array(items["deals.list"]),',
+          "items: answer.notes ?? [],",
+        ].map((line) => source.includes(line)),
+        fallbacks: source.split("?? []").length - 1,
+      };
+    };
+    const expected = {
+      fields: [
+        ["entries", "required", false],
+        ["total", "optional", false],
+      ],
+      written: [true, true],
+      fallbacks: 1,
+    };
+    const [pages, offsets] = await Promise.all([
+      read({ items: "entries", page: "sheet" }),
+      read({ items: "entries", offset: "offset", limit: "limit", most: 50 }),
+    ]);
+    expect({ pages, offsets }).toStrictEqual({
+      pages: expected,
+      offsets: expected,
+    });
   });
 
   it("counts pages in text or a number, and in nothing that only names one or turns one on", async () => {
@@ -1219,6 +1503,114 @@ describe("a spec as tools", () => {
         ["status", "string"],
         ["label", "string"],
         ["choice", "union"],
+      ],
+    });
+  });
+
+  it("types an object two of whose allOf members build on the same schema, one they share, and never one that holds itself", async () => {
+    const base = {
+      allOf: [
+        {
+          type: "object",
+          required: ["id"],
+          properties: { id: { type: "string" } },
+        },
+      ],
+    };
+    const spec = await readSpec(
+      specText(
+        {
+          "/deals": {
+            get: {
+              operationId: "listDeals",
+              responses: ok({
+                type: "object",
+                properties: {
+                  shared: { allOf: [onBase("name"), onBase("date")] },
+                  circular: { $ref: "#/components/schemas/Circular" },
+                },
+              }),
+            },
+          },
+        },
+        {
+          security: [],
+          components: {
+            schemas: {
+              Base: base,
+              Circular: {
+                allOf: [
+                  { $ref: "#/components/schemas/Circular" },
+                  { type: "string" },
+                ],
+              },
+            },
+          },
+        }
+      ),
+      url
+    );
+    const [get] = spec.operations;
+    const fields = get?.returns.kind === "object" ? get.returns.fields : {};
+    expect({
+      shared:
+        fields.shared?.kind === "object" && Object.keys(fields.shared.fields),
+      circular: fields.circular?.kind,
+    }).toStrictEqual({ shared: ["id", "name", "date"], circular: "record" });
+  });
+
+  it("keeps an operation whose request is built from schemas that share a base, their required fields required", async () => {
+    const spec = await readSpec(
+      specText(
+        {
+          "/deals": {
+            post: {
+              requestBody: {
+                required: true,
+                content: {
+                  "application/json": {
+                    schema: { allOf: [onBase("name"), onBase("date")] },
+                  },
+                },
+              },
+              responses: ok({ type: "object", properties: {} }),
+            },
+          },
+        },
+        {
+          security: [],
+          components: {
+            schemas: {
+              Base: {
+                allOf: [
+                  {
+                    type: "object",
+                    required: ["id"],
+                    properties: { id: { type: "string" } },
+                  },
+                ],
+              },
+            },
+          },
+        }
+      ),
+      url
+    );
+    const [create] = spec.operations;
+    expect({
+      skipped: spec.skipped,
+      fields:
+        create?.args.kind === "object" &&
+        Object.entries(create.args.fields).map(([name, field]) => [
+          name,
+          field.presence,
+        ]),
+    }).toStrictEqual({
+      skipped: [],
+      fields: [
+        ["id", "required"],
+        ["name", "required"],
+        ["date", "required"],
       ],
     });
   });

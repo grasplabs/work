@@ -87,6 +87,10 @@ const failSecond = async (query: string) => {
   return await Promise.resolve({});
 };
 
+/** Which end of a long message (`pasted`) a search asks. */
+const endOf = (question: string) =>
+  question.startsWith("delivery") ? "opening" : "closing";
+
 describe("standalone Brain client", () => {
   it("plans a question and packs shared, personal and passage-only searches in Node", async () => {
     const outcomes: RecallOutcome[] = [];
@@ -398,6 +402,88 @@ describe("standalone Brain client", () => {
     expect(checked).toStrictEqual([[["record"], ["run"]]]);
     expect(result.pack.items.map((item) => item.source)).toStrictEqual([
       "shipment",
+    ]);
+  });
+
+  /** A long message, whose opening and closing are searched apart. */
+  const pasted = {
+    ...literal,
+    question: `delivery ${"crane ".repeat(400)}regards`,
+  };
+
+  it.each([
+    ["once", ["1", "2", "2"], ["opening", "closing"]],
+    ["again", ["1", "2", "3"], ["opening"]],
+  ])(
+    "keeps what a long message's opening finds when the store changes %s",
+    async (_how, epochs, sources) => {
+      const searches: string[] = [];
+      const shared = handle(({ question }) => {
+        const epoch = epochs[searches.length] ?? "late";
+        searches.push(endOf(question));
+        return {
+          ...found(endOf(question)),
+          snapshot: { epoch, revocable: false, revocableKeys: [] },
+        };
+      });
+      const { pack } = await searched(createBrainClient({ shared }), pasted);
+      expect(searches).toStrictEqual(["opening", "closing", "opening"]);
+      expect(pack.items.map(({ source }) => source)).toStrictEqual(sources);
+    }
+  );
+
+  it.each([
+    ["still", true, ["opening", "closing"]],
+    ["no longer", false, ["opening"]],
+  ])(
+    "rechecks what a long message's closing found when it may %s be read",
+    async (_how, allowed, sources) => {
+      const shared = handle(({ question }) => ({
+        ...found(endOf(question)),
+        snapshot: {
+          epoch: "stable",
+          revocable: true,
+          revocableKeys: [endOf(question)],
+        },
+      }));
+      const checked: string[][] = [];
+      const client = createBrainClient({
+        shared,
+        stillAllowed: async (records) => {
+          checked.push(records);
+          return await Promise.resolve(checked.length > 1 && allowed);
+        },
+      });
+      const { pack } = await searched(client, pasted);
+      expect(checked).toStrictEqual([["opening"], ["closing"]]);
+      expect(pack.items.map(({ source }) => source)).toStrictEqual(sources);
+    }
+  );
+
+  it("searches a long message's opening again as who the person is now", async () => {
+    const readers: [string, string[]][] = [];
+    const shared = handle(({ question, reader: { groups } }) => {
+      readers.push([endOf(question), groups]);
+      return found(endOf(question));
+    });
+    const { pack } = await searched(createBrainClient({ shared }), {
+      ...pasted,
+      scope: vi
+        .fn<() => Promise<RecallScope>>()
+        .mockResolvedValueOnce({ reader, company })
+        .mockResolvedValueOnce({
+          reader: { ...reader, groups: ["company"] },
+          company,
+        }),
+    });
+    expect(readers).toStrictEqual([
+      ["opening", ["company", "team"]],
+      ["closing", ["company"]],
+      ["opening", ["company"]],
+    ]);
+    expect(pack.items.map(({ source }) => source)).toStrictEqual([
+      "opening",
+      "closing",
     ]);
   });
 

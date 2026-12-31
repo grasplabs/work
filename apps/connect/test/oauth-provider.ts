@@ -10,6 +10,7 @@ import { toBase64Url } from "@grasp-os/shared/encoding";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 
 import { acmeTenant, clients } from "./provider-config.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 export type ProviderName = Exclude<
   keyof typeof clients,
@@ -131,7 +132,10 @@ const s256 = async (verifier: string): Promise<string> =>
 const oauthError = (error: string, status = 400): Response =>
   Response.json({ error, error_description: "Refused" }, { status });
 
-/** Where connect reads an account's own addresses (account-addresses.ts). */
+/**
+ * Where connect reads an account's own addresses
+ * (connectors/account-addresses.ts).
+ */
 export const profileUrls: ReadonlySet<string> = new Set([
   "https://graph.microsoft.com/v1.0/me",
   "https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs",
@@ -243,16 +247,7 @@ export const fakeProviders = () => {
    */
   const profileOf = async (request: Request): Promise<Response> => {
     if (state.profile !== undefined) {
-      const answered = await state.profile();
-      const location = answered.headers.get("location");
-      // As fetch does, unless asked not to: it follows a redirect, its
-      // headers (the bearer token too) along.
-      return answered.status >= 300 &&
-        answered.status < 400 &&
-        location !== null &&
-        request.redirect !== "manual"
-        ? await globalThis.fetch(location, { headers: request.headers })
-        : answered;
+      return await asFetchAnswers(request, state.profile);
     }
     const token = (request.headers.get("authorization") ?? "").replace(
       "Bearer ",

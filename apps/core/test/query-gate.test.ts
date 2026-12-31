@@ -4,14 +4,15 @@ import { RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { QuerySubscriptions } from "../src/query-subscriptions.ts";
-import type { Reader } from "../src/query-subscriptions.ts";
+import { QuerySubscriptions } from "../src/apps/pages/query-subscriptions.ts";
+import type { Reader } from "../src/apps/pages/query-subscriptions.ts";
 
-// The gate every push of a live query passes (query-subscriptions.ts), with
-// who reads injected: a session reading that changes while the gate reads
-// the person's role must never let a push out under the older one. Here the
-// reading narrows (a role taken away) while the gate looks at the access,
-// as a reading that ran out and was read again would.
+// The gate every push of a live query passes
+// (apps/pages/query-subscriptions.ts), with who reads injected: a session
+// reading that changes while the gate reads the person's role must never let a
+// push out under the older one. Here the reading narrows (a role taken away)
+// while the gate looks at the access, as a reading that ran out and was read
+// again would.
 
 /** Someone the queries are read for, with the roles they read under. */
 interface Person extends Reader {

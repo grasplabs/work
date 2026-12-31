@@ -5,8 +5,8 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { installShippedSkills } from "../src/brain/skill-selection.ts";
-import { chatSession } from "../src/durable-objects.ts";
-import { shippedSkills } from "../src/shipped-skills.ts";
+import { shippedSkills } from "../src/builtins/shipped-skills.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import {
   askIn,
   chatObjectOf,
@@ -16,6 +16,7 @@ import {
   toolStep,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { addedSharedFile, saveInstructions } from "./instruction-saves.ts";
 import { signedInApi, unique } from "./sign-in.ts";
@@ -159,7 +160,7 @@ describe("a chat's instructions", setUpTime, () => {
         stub,
         provider,
       } = await chatOf(personId, says("Hi."));
-      const chat = await stub.createChat("About the App", personId);
+      const chat = await chatIn(stub, "About the App", personId);
       if (onApp) {
         // Ben's too, though he couldn't start one about it: the turn checks
         // who builds it whatever the chat is about.
@@ -218,7 +219,7 @@ describe("a chat's instructions", setUpTime, () => {
       ada.userId,
       ...Array.from({ length: 3 }, () => says("Noted."))
     );
-    const chat = await stub.createChat("Work", ada.userId);
+    const chat = await chatIn(stub, "Work", ada.userId);
     const held = async () => {
       await askIn(stub, chat.id, { text: "Hi.", model });
       const system = systemOf(provider.requests.at(-1)?.body);
@@ -257,7 +258,7 @@ describe("a chat's instructions", setUpTime, () => {
       stub,
       provider,
     } = await chatOf(owner.userId, says("Noted."), says("Noted."));
-    const chat = await stub.createChat("Work", owner.userId);
+    const chat = await chatIn(stub, "Work", owner.userId);
     await boundTo({ workspaceId, chatId: chat.id }, owner.userId, {
       kind: "app",
       id: appId,
@@ -269,7 +270,7 @@ describe("a chat's instructions", setUpTime, () => {
 
     const before = await asked();
     await owner.api.apps.archive(appId);
-    await owner.api.apps.remove(appId);
+    await owner.api.apps.delete(appId);
 
     expect({ before, removed: await asked() }).toStrictEqual({
       before: true,

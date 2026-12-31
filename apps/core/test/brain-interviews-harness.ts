@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { drainObjectOutbox } from "../src/audit-outbox.ts";
+import { drainObjectOutbox } from "../src/audit/outbox.ts";
 import {
   addSource,
   listSourcesAs,
@@ -14,10 +14,10 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import { settleOnboardingBrain } from "../src/onboarding/brain-bridge.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { createIdp } from "./fake-idp.ts";
 import { accountOf, answering, answeringWith } from "./interview-link.ts";
 import { objectIn } from "./loaded-object.ts";
@@ -32,6 +32,7 @@ import {
   ticketsReply,
   told,
   zendeskClaim,
+  turnOf,
 } from "./onboarding-team.ts";
 import type { Ids, Key, rosterOf } from "./onboarding-team.ts";
 import { acmeTenant } from "./sign-in-config.ts";
@@ -43,7 +44,7 @@ import {
   withSignIn,
 } from "./sign-in.ts";
 
-// Each interview in the new Brain, readable by the person interviewed
+// Each interview in the Brain, readable by the person interviewed
 // alone (GRA-1790), and the team claims of how they work, from the first
 // who told it (GRA-1987),
 // readable by their team (GRA-1741): from the threat model on GRA-1790.
@@ -412,7 +413,7 @@ export const claimsOf = async (userId: string) => {
 };
 
 /**
- * Core's clock, as it runs every minute: what the onboarding owes the new
+ * Core's clock, as it runs every minute: what the onboarding owes the
  * Brain settled (erasures, then interviews to add), and the hand-overs of
  * team claims taken to the Brain.
  */
@@ -535,24 +536,9 @@ export const promptsHold = (
 ) => requests.some(({ body }) => JSON.stringify(body).includes(word));
 
 /** The piece of work `person`'s interview asks them about, in their team's language. */
-export const askedOf = async (person: string): Promise<string | undefined> => {
-  const context = await onboardingStore(env).contextOf(person);
-  return context?.work;
-};
-
-/** What a turn of `person`'s interview knows already (`TurnContext.known`). */
-export const knownTo = async (person: string): Promise<string> => {
-  const context = await onboardingStore(env).contextOf(person);
-  return context?.known ?? "";
-};
-
-/** What the tickets' drawing left open, as staff read it; null without a drawing. */
-export const openOfTickets = async (
-  teamId: string
-): Promise<string[] | null> => {
-  const pieces = await onboardingStore(env).teamWorks(teamId);
-  const tickets = pieces.find(({ name }) => name === "handling new tickets");
-  return tickets?.drawn?.open ?? null;
+export const askedOf = async (person: string): Promise<string> => {
+  const context = await turnOf(person);
+  return context.work;
 };
 
 /** The names of a team's pieces of work, as Grasp's staff read them. */

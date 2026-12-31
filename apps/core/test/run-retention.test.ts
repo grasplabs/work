@@ -6,23 +6,24 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import {
   answerDecision,
   confirmDecision,
   decisionFor,
   reviewDecision,
 } from "../src/decisions/decisions.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { writeWorkflowState } from "../src/workflow-state.ts";
 import { aiWaitStarted } from "../src/workflows/ai-waits.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   startDetailsPerSweep,
   sweepRunDetails,
   sweepWorkflowStartDetails,
 } from "../src/workflows/retention.ts";
+import { writeWorkflowState } from "../src/workflows/state.ts";
+import { racingDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import {
   definitionOf,
@@ -40,7 +41,6 @@ import {
 import type { Person } from "./json-workflow-apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
 import { runDailyTasks } from "./maintenance.ts";
-import { racingDb } from "./racing-db.ts";
 import { runObject, sleeping, stopped, woken } from "./runs.ts";
 import { unique } from "./sign-in.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
@@ -67,14 +67,13 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 // What App runs' retention alone does (the engine instance of a cancel it
 // couldn't terminate; a row marked after its receipts in two batches) has
 // no JSON counterpart: a JSON run's cancel ends its row only as the engine
-// confirms, or owes the engine its termination (resource-runs.ts), and its
-// details go in one batch. Covered elsewhere for JSON runs:
+// confirms, or owes the engine its termination (resource-run-stops.ts), and
+// its details go in one batch. Covered elsewhere for JSON runs:
 // workflow-resource-runs.test.ts (a live run's receipt kept),
-// workflow-resource-run-quotas.test.ts (attempt receipts removed, one
-// still held settled), workflow-resource-run-clock.test.ts (reads past
-// retention, swept or not) and workflow-bindings.test.ts (a swept start sent again is the
-// same start). The sweep found by an index with nothing read whole:
-// covered by GRA-1460's tests.
+// workflow-resource-run-quotas.test.ts (attempt receipts removed, one still
+// held settled), workflow-resource-run-clock.test.ts (reads past retention,
+// swept or not) and workflow-bindings.test.ts (a swept start sent again is
+// the same start).
 
 const idp = mockIdp();
 const { signedIn } = jsonWorkflowAppsOf(idp);

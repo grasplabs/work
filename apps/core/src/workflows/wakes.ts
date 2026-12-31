@@ -4,7 +4,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { keepAuditEvent } from "../audit-outbox.ts";
+import { keepAuditEvent } from "../audit/outbox.ts";
 import { workflowRunWakes } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { rowsPerAlarm, runDue } from "./clock-batch.ts";
@@ -19,7 +19,7 @@ import { runEngine } from "./engine.ts";
 //   moment the decision is recorded: its row is written in the same D1
 //   batch as a decision's answer, so no answer stands without it; a wake
 //   that finds nothing decided costs the run steps of its own, outside its
-//   allowance, only on a decision's wait (host.ts, `uncountedWaitStep`).
+//   allowance, only on a decision's wait (step-waits.ts, `uncountedWaits`).
 // - A wake the engine will never take (the run's inbox full, say) is
 //   given up at once, and one that can't get through at all after a
 //   bounded number of tries: both logged as errors, the run's timed

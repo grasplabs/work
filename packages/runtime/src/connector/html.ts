@@ -4,9 +4,9 @@ import type { DefaultTreeAdapterTypes, TreeAdapter } from "parse5";
 import { ToolError } from "./server.ts";
 
 // HTML read as a browser reads it, for a connector that reads a vendor's
-// HTML (a notebook page, a chat message): parse5, the HTML standard's own
-// parsing algorithm, so no markup passes for text and no text hides in
-// markup.
+// HTML (a notebook page, a chat message) and for core's Home (an
+// invitation, a mail signature): parse5, the HTML standard's own parsing
+// algorithm, so no markup passes for text and no text hides in markup.
 
 /** An HTML document's tree, as `readHtml` builds it. */
 export type HtmlDocument = DefaultTreeAdapterTypes.Document;
@@ -23,7 +23,7 @@ type ParentNode = DefaultTreeAdapterTypes.ParentNode;
  * The namespace of HTML's own elements: any other element of an HTML tree
  * is a drawing's (SVG) or a formula's (MathML). Typed as an element's
  * namespace: inferred, its declaration would name parse5's `html`, which
- * the connector SDK's type chunks (the compiler's build.ts) don't carry.
+ * the connector SDK's type chunks (the compiler's build-kit-types.ts) don't carry.
  */
 export const htmlNamespace: HtmlElement["namespaceURI"] = htmlSpec.NS.HTML;
 
@@ -52,6 +52,7 @@ const maxElements = (html: string): number => html.length + 16;
  * linear in the HTML's length. One tag of thousands of attributes still
  * costs parse5's tokenizer their number squared, before any tree sees it:
  * that is left to the connector isolate's CPU limit, which ends the call.
+ * Core bounds the HTML's length before it reads it.
  */
 const boundedTree = (
   html: string

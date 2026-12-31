@@ -12,9 +12,11 @@ import { z } from "zod";
 import {
   auth,
   brainItem,
+  contentBytes,
   defineConnector,
   droppedEventsMetaKey,
   droppedIdsMetaKey,
+  fileContentBytes,
   maxEventDataBytes,
   syncContentMethod,
   syncContentResultSchemaOf,
@@ -22,6 +24,7 @@ import {
   syncPageLimits,
   syncPollResultSchemaOf,
   sync,
+  toBase64,
   tool,
   v,
 } from "../../src/connector/connector.ts";
@@ -32,6 +35,7 @@ import type {
   ConnectorEvent,
   OwnReader,
 } from "../../src/connector/connector.ts";
+import { maxReadBytes } from "../../src/connector/content.ts";
 import { connectorManifestSchema } from "../../src/connector/manifest.ts";
 import { mcpRequest, throughEgress } from "./mcp-request.ts";
 
@@ -881,6 +885,18 @@ describe("a Brain item's content", () => {
     });
   });
 
+  it("answers a file as large as a connector reads", async () => {
+    const content = {
+      type: "file",
+      contentType: "application/pdf",
+      base64: toBase64(new Uint8Array(maxReadBytes)),
+    };
+    const { result } = await contentOf(answering([{ id: "a", content }]), [
+      "a",
+    ]);
+    expect(result?.contents).toStrictEqual([{ id: "a", content }]);
+  });
+
   it("keeps a page's content bytes: the first alone past them answered with none, at the version or moved as said, the rest past them left out", async () => {
     const half = "x".repeat(syncPageLimits.contentBytes / 2);
     const whole = "x".repeat(syncPageLimits.contentBytes + 1);
@@ -929,6 +945,16 @@ describe("a Brain item's content", () => {
         .parse(rest)
         .contents.map(({ id }) => id)
     ).toStrictEqual(["a"]);
+  });
+
+  it("never takes more for a file than its size alone says", () => {
+    const bytes = 100;
+    const largest = contentBytes({
+      type: "file",
+      contentType: "x".repeat(syncItemLimits.contentTypeLength),
+      base64: toBase64(new Uint8Array(bytes)),
+    });
+    expect(fileContentBytes(bytes)).toBeGreaterThanOrEqual(largest);
   });
 
   it("is answered by no sync without it", async () => {

@@ -62,7 +62,10 @@ const readIn = (said: string, pattern: RegExp): string => {
   return found;
 };
 
-/** The App a question is about, as the note beside it names it (core's agent.ts). */
+/**
+ * The App a question is about, as the note beside it names it (core's
+ * chat/assistant/agent.ts).
+ */
 const ownApp = /about the App .*? \((?<found>[^)\s]+)\): /u;
 
 /**
@@ -89,7 +92,7 @@ const writesTally = (
 
 /**
  * A docs page's title, as `readDocs` reads the page's Markdown (core's
- * agent-docs.ts): in its frontmatter, which the guides in the system
+ * chat/assistant/docs.ts): in its frontmatter, which the guides in the system
  * prompt leave out.
  */
 const docsPage = /^title: (?<found>.+)$/mu;
@@ -111,7 +114,8 @@ const codeOf = withoutDefinition;
 
 /**
  * The workflow a chat's question is about, asked beside, or just made by
- * Build it, as core's note names it (core's agent.ts, the web's chat-subject.ts).
+ * Build it, as core's note names it (core's chat/assistant/agent.ts, the web's
+ * chat-subject.ts).
  */
 const besideWorkflow = /the workflow ".*?" \((?<found>[^)\s]+)\)/u;
 
@@ -724,10 +728,10 @@ const textOf = (content: unknown): string => {
 
 /**
  * The person's own words in a question's `content`: its first part, as
- * core puts them first (core's chat-agent.ts, `questionContent`). The
- * parts after them are core's: notes on what the question is about, and
- * what the recall before it found in the Brain, which can quote the same
- * person's other chats, other tests' among them.
+ * core puts them first (core's chat/assistant/chat-agent.ts,
+ * `questionContent`). The parts after them are core's: notes on what the
+ * question is about, and what the recall before it found in the Brain, which
+ * can quote the same person's other chats, other tests' among them.
  */
 const wordsOf = (content: unknown): string => {
   if (typeof content === "string") {
@@ -745,7 +749,10 @@ const scriptOf = (words: string): ModelScript | undefined =>
     .filter(({ opener }) => words.includes(opener))
     .toSorted((a, b) => b.opener.length - a.opener.length)[0];
 
-/** How core's request for an App card's sample records begins its instructions (core's app-picture-samples.ts). */
+/**
+ * How core's request for an App card's sample records begins its instructions
+ * (core's apps/picture-samples.ts).
+ */
 const pictureOpening = "You write sample data for a picture of a business app";
 
 /**
@@ -769,7 +776,7 @@ export const pictureSamples = (body: unknown): Answer | undefined =>
 export const scriptedAnswer = (body: unknown): Answer | undefined => {
   if (
     JSON.stringify(body)?.includes(
-      "Write one concise, courteous plain-text email for a human to review"
+      "Write one plain-text email as the best colleague at this company would"
     )
   ) {
     return says(
@@ -782,6 +789,24 @@ export const scriptedAnswer = (body: unknown): Answer | undefined => {
         lines: [],
         uncounted: [],
         noReplyReason: null,
+      })
+    );
+  }
+
+  if (JSON.stringify(body)?.includes("You set up a new Soul")) {
+    return says(
+      JSON.stringify({
+        role: "Customer questions",
+        starter: "answers",
+        playbook: [
+          "I answer customer questions. Quotes I leave to others.",
+          "- Write short and friendly.",
+          "- Ask me first when a date is asked for. Meanwhile answer the rest.",
+          "## Use when somebody wants to change their subscription",
+          "1. Ask which subscription it is.",
+          "## Good to know",
+          "- Which subscriptions there are:",
+        ].join("\n"),
       })
     );
   }

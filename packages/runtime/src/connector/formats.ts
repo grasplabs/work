@@ -1,5 +1,5 @@
 // `@grasp-os/runtime/connector/formats`: the readers of standard formats a
-// connector may use (the surface `@grasp-os/sdk/connector/formats`
+// connector, or core, may use (the surface `@grasp-os/sdk/connector/formats`
 // re-exports), with the parsers they read them with. An entry of its own,
 // apart from `./connector.ts`, so only a connector that imports it carries
 // them into its isolate.

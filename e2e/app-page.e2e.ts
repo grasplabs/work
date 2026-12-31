@@ -335,7 +335,7 @@ test("a builder renames an App and says what it is for in its settings, archives
     timeout: 20_000,
   });
 
-  // Its integrations, under Connections: none yet for a new App, which its
+  // Its connectors, under Connections: none yet for a new App, which its
   // builder adds to.
   await page
     .getByRole("navigation", { name: "Settings sections" })
@@ -344,12 +344,12 @@ test("a builder renames an App and says what it is for in its settings, archives
   await expect(page).toHaveURL(
     new RegExp(`/apps/${app}/settings\\?section=connections$`, "u")
   );
-  const integrations = page.getByRole("region", {
+  const connectors = page.getByRole("region", {
     name: "Connectors it needs",
   });
-  await expect(integrations.getByText("No connectors yet.")).toBeVisible();
+  await expect(connectors.getByText("No connectors yet.")).toBeVisible();
   await expect(
-    integrations.getByRole("button", { name: "Add a connector" })
+    connectors.getByRole("button", { name: "Add a connector" })
   ).toBeVisible();
 
   // Someone it isn't shared with reads nothing of it.

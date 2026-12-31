@@ -2,7 +2,7 @@
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { withSessionOn } from "../test-core.ts";
+import { withSessionOn } from "../testing/test-core.ts";
 import { takeCardPicture } from "./card-picture.ts";
 import type { TakePicture } from "./card-picture.ts";
 import { takePicture } from "./page-picture.ts";

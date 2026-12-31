@@ -11,9 +11,9 @@ import { askerOf, brainEvalSet, leaksOf, mayRead, passagesOf } from "./set.ts";
 // everything the asker may read, against the model answering from the
 // Brain's recall pack. Pure: what both arms send, and the most a question
 // can cost, read alike by the run in workerd
-// (test/brain-eval-model.test.ts) and by the script that plans it and
+// (evals/brain-model.eval.ts) and by the script that plans it and
 // says what it would cost before anything is spent
-// (scripts/brain-eval-model.ts).
+// (scripts/evals/brain-eval-model.ts).
 //
 // "Everything" is every source the asker may read, newest first (the
 // set's order: later is newer), each whole, until the next no longer

@@ -1,5 +1,5 @@
-import { seeded } from "../../seeded.ts";
 import { LIGHT } from "./layout.ts";
+import { seeded } from "./seeded-random.ts";
 
 // The neurons an answer's thinking card prints, from one set of
 // designs (grasplabs/prototype `lib/neuron-library.ts`): `DESIGNS` of each

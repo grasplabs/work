@@ -11,10 +11,13 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { accessOf, invocationName } from "../src/action-invocation.ts";
-import type { FunctionRequest } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
+import {
+  accessOf,
+  invocationName,
+} from "../src/apps/functions/action-invocation.ts";
+import type { FunctionRequest } from "../src/apps/functions/functions.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
@@ -157,6 +160,17 @@ export const huge = action({
     return "sent";
   },
 });
+
+// A return as large as an action's may be: past a page's once it is wrapped.
+export const long = action({
+  args: {},
+  returns: v.string(),
+  stream: v.object({ step: v.number() }),
+  handler: async (ctx) => {
+    await ctx.emit({ step: 1 });
+    return "x".repeat(262_130);
+  },
+});
 `,
     "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 import { useStream } from "@grasp-os/sdk/app/react";
@@ -239,6 +253,10 @@ export const apiOf = (release: Release) => ({
   wrong: streamTo<Record<never, never>, null, { text: string }>(
     release,
     "writer.wrong"
+  ),
+  long: streamTo<Record<never, never>, string, { step: number }>(
+    release,
+    "writer.long"
   ),
   huge: streamTo<Record<never, never>, string, { text: string }>(
     release,
