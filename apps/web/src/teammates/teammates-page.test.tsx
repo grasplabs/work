@@ -1959,7 +1959,7 @@ describe("teammates", () => {
     await press("Write it with this");
     await until(() => {
       expect(redrafts).toMatchObject([
-        { instruction: "whether we pay the taxi: Yes, with the receipt" },
+        { instruction: "whether we pay the taxi?: Yes, with the receipt" },
       ]);
     });
   });

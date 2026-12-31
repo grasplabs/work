@@ -481,6 +481,31 @@ const comesOff =
 /** Refuses what is said with it, and is no "invoice no. 12". */
 const refuses =
   /(?<!\p{L})(?:no(?!\.)|(?:can)?not|\p{L}+n['’]t|never|without|niet|nooit|geen|zonder|nicht|nie|kein\p{L}{0,2}|ohne|nunca|sin|ning(?:ún|una)|tampoco|pas|jamais|sans|aucune?)(?!\p{L})/iu;
+/** An answer that only says yes, in five languages, with a few words more at most: "yes, that's right". One with a "but" or a figure says something else. */
+const agrees =
+  /^(?:yes|yep|yeah|correct|right|ok(?:ay)?|sure|ja|jawohl|klopt|juist|akkoord|genau|stimmt|richtig|sí|si|correcto|vale|oui|exact|d['’]accord)(?!\p{L})/iu;
+const turns =
+  /(?<!\p{L})(?:but|except|unless|maar|behalve|tenzij|aber|außer|pero|salvo|mais|sauf)(?!\p{L})|\d/iu;
+/**
+ * What a reviewer vouches for in `remark`. An answer to one of a draft's
+ * questions comes with the question before it, a line each ("Is it 30 days?:
+ * no, 14", the page's open-questions.tsx), and a question may propose a
+ * figure of the customer's: that is the reviewer's word only where they said
+ * no more than yes to it.
+ */
+export const vouchedIn = (remark: string): string =>
+  remark
+    .split("\n")
+    .map((line) => {
+      const end = line.lastIndexOf("?: ");
+      const answer = line.slice(end + 3).trim();
+      return end === -1 ||
+        (agrees.test(answer) && !refuses.test(answer) && !turns.test(answer))
+        ? line
+        : answer;
+    })
+    .join("\n");
+
 /** What a reviewer takes off in each part of `remark`, the lower amount of "285 euros less 30": "add 30 euros", "no 30 euros off" and "30 euros off?" take off nothing. */
 const takenOffIn = (remark: string): number[] =>
   seen(remark)

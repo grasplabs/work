@@ -56,6 +56,7 @@ import {
   currencyWord,
   percentWord,
   unfoundedIn,
+  vouchedIn,
 } from "./draft-facts.ts";
 import type { Given } from "./draft-facts.ts";
 import { knowledgeRules } from "./knowledge-rules.ts";
@@ -741,33 +742,39 @@ const givenIn = (
     timesUntil: string | null;
     today: string;
   }
-): Given => ({
-  // Not its earlier reply: what it made up then is no fact now, and what a
-  // customer said is still theirs. Of one a reviewer rewrote, what they added,
-  // without what only an outsider says: they may have put back an old text.
-  ours: [
+): Given => {
+  // The writer reads a question with its answer; only the answer vouches.
+  const remarks = [
     ...earlier,
-    ...addedIn(toldBy(evidence, true), added),
-    instruction,
-    setup.role,
-    playbookFilledIn(cleanTeammateText(setup.playbook)),
-    skill?.text,
-    ...noted.map(({ text }) => text),
-    ...toldBy(evidence, false),
-    ...saidIn(files.filter((file) => file.added)),
-  ].filter((text) => typeof text === "string"),
-  remarks: instruction === undefined ? earlier : [...earlier, instruction],
-  mail: [subject, task],
-  files: saidIn(files.filter((file) => !file.added)),
-  outside: [...toldBy(evidence, true), ...(note === undefined ? [] : [note])],
-  app: found === null ? [] : [linesOf(found)],
-  around: [
-    ...(to === null ? [] : [to]),
-    ...(timesUntil === null ? [] : [timesUntil]),
-    ...slots.map(({ local }) => local),
-  ],
-  today,
-});
+    ...(instruction === undefined ? [] : [instruction]),
+  ].map(vouchedIn);
+  return {
+    // Not its earlier reply: what it made up then is no fact now, and what a
+    // customer said is still theirs. Of one a reviewer rewrote, what they added,
+    // without what only an outsider says: they may have put back an old text.
+    ours: [
+      ...remarks,
+      ...addedIn(toldBy(evidence, true), added),
+      setup.role,
+      playbookFilledIn(cleanTeammateText(setup.playbook)),
+      skill?.text,
+      ...noted.map(({ text }) => text),
+      ...toldBy(evidence, false),
+      ...saidIn(files.filter((file) => file.added)),
+    ].filter((text) => typeof text === "string"),
+    remarks,
+    mail: [subject, task],
+    files: saidIn(files.filter((file) => !file.added)),
+    outside: [...toldBy(evidence, true), ...(note === undefined ? [] : [note])],
+    app: found === null ? [] : [linesOf(found)],
+    around: [
+      ...(to === null ? [] : [to]),
+      ...(timesUntil === null ? [] : [timesUntil]),
+      ...slots.map(({ local }) => local),
+    ],
+    today,
+  };
+};
 /** What of `notes` stands in nothing the writer was given. */
 const nowhereIn = (notes: Note[]) =>
   notes.flatMap(({ why, shown }) => (why === "nowhere" ? [shown] : []));
