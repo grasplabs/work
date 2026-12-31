@@ -379,6 +379,7 @@ describe("a Soul's hello", () => {
     "Hi, I'm Pip 👋\n\n",
     "Hi, I'm Pip.\n\nI draft your quotes.",
     "# Ready 🎉\n\nThe quote is done.",
+    "**Done** ✅\n\nThe quote is done.",
     "- Done ✅\n\nThe quote is done.",
     `${"A long first paragraph that is no hello. ".repeat(3)}🎉\n\nMore.`,
   ])("stays one message in %j", (text) => {

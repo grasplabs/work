@@ -346,6 +346,12 @@ const lineFor = async (
   return line;
 };
 
+/** The bubble a Soul's head stands beside. */
+const besideHead = () =>
+  document
+    .querySelector('article [data-slot="speaker"]')
+    ?.parentElement?.querySelector('[data-slot="bubble"]');
+
 /**
  * What the stopped answer holds: its words, and each Stopped a screen reader
  * is told (it is never shown).
@@ -2557,6 +2563,56 @@ describe(ChatThread, () => {
       said: ["Hi", "Hi, I'm Ada 👋", "I write your quotes."],
       // The question's own, and the answer's once.
       actions: 2,
+    });
+  });
+
+  it("leaves a Soul's hello and head where they stood as more comes, and says once that it was stopped", async () => {
+    const partial: ChatPartial = {
+      text: "Hi, I'm Ada 👋",
+      code: [],
+      tools: [],
+      reasoning: "",
+    };
+    const hello: Parameters<typeof thread> = [[asked], partial];
+    // The Soul is the last of what `thread` takes.
+    hello[14] = { name: "Ada", hue: "coral", shape: "pill" };
+    await thread(...hello);
+    const before = besideHead();
+    showNext({
+      messages: [asked],
+      partial: { ...partial, text: `${partial.text}\n\nI write your quotes.` },
+      running: true,
+    });
+    const split = {
+      same: besideHead() === before,
+      says: besideHead()?.textContent,
+    };
+    showNext({
+      messages: [
+        asked,
+        {
+          id: 2,
+          role: "assistant",
+          text: `${partial.text}\n\nI write your quotes.`,
+          code: [],
+          tools: [],
+          end: "cancelled",
+          at: asked.at,
+        },
+      ],
+      partial: null,
+      running: false,
+    });
+
+    expect({
+      split,
+      heads: document.querySelectorAll('article [data-slot="speaker"]').length,
+      stopped: document.querySelectorAll('[data-slot="message-stopped"]')
+        .length,
+    }).toStrictEqual({
+      split: { same: true, says: "Hi, I'm Ada 👋" },
+      heads: 1,
+      stopped: 1,
     });
   });
 
