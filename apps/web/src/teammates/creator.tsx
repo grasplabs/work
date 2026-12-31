@@ -134,7 +134,6 @@ const styles = stylex.create({
     overflowX: { default: null, [low]: "auto" },
     scrollbarWidth: "none",
   },
-  offer: { flexShrink: 0 },
   add: { alignItems: "center", gap: space["3"] },
   // They come later than the question over them: what was said glides up for them, and never jumps.
   glides: (delay: string) => ({

@@ -339,9 +339,6 @@ const ChatsPage = () => {
   );
 };
 
-/** The person's own mailbox, as core lists it. */
-const mailbox = { provider: "google", scope: "personal", status: "active" };
-
 /** How core answers, where a test says otherwise. */
 interface Answers {
   /** Asking for an App's own chats. */
@@ -354,8 +351,6 @@ interface Answers {
   teammate?: (input: { teammateId: string }) => Promise<unknown>;
   /** What its playbook says. */
   playbook?: () => Promise<string>;
-  /** The connections core lists. */
-  connected?: readonly unknown[] | undefined;
   /** What core's list has of a chat. */
   summary?: (chatId: string) => Promise<ChatSummary>;
   /** What waits on the person, as Home last read it. */
@@ -371,7 +366,6 @@ const opened = async (
     following,
     teammate,
     playbook = async () => await Promise.resolve("Be kind."),
-    connected = [],
     summary = async (id) => await Promise.resolve(summaryOf(id)),
     waits,
   }: Answers = {}
@@ -439,7 +433,7 @@ const opened = async (
       connections: {
         agent: async (id: string) =>
           await Promise.resolve({ id, name: "Scout" }),
-        list: async () => await Promise.resolve(connected),
+        list: async () => await Promise.resolve([]),
         catalog: async () => await Promise.resolve({ entries: [] }),
       },
     }),
@@ -1056,7 +1050,6 @@ describe("what Grasp's chat is about", () => {
     {
       who: "its first chat as its playbook has it, before anything else",
       rights: ["playbook"],
-      connected: [mailbox],
       playbook:
         "I answer customers.\n## Use when an order is late\n## First chat\nI write the answers to your customers.\n- Which orders are late?\n- Write that an order is late",
       says: "I write the answers to your customers.",

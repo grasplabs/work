@@ -147,14 +147,18 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await page.emulateMedia({ reducedMotion: null });
   // It goes on in Ada's own chat, and what was said to make it is gone.
   await expect(page).toHaveURL(/chats\//u, { timeout: 30_000 });
-  await expect(field("Message Ada…")).toBeVisible();
+  const message = field("Message Ada…");
+  await expect(message).toBeVisible();
   await expect(main.getByText("Short and friendly")).toBeHidden();
-  // What to begin with is what its own playbook is for.
-  await expect(
-    main.getByRole("button", {
-      name: "Show me what you’d write when somebody wants to change their subscription",
-    })
-  ).toBeVisible();
+  // Ada opens with its greeting and the box ready to type a first message.
+  await expect(main.getByText("Hi, I’m Ada 👋")).toBeVisible();
+  await expect(main.getByText("I answer customer questions.")).toBeVisible();
+  await message.fill("Can you help with a subscription transfer?");
+  await expect(message).toHaveText(
+    "Can you help with a subscription transfer?"
+  );
+  await message.fill("");
+  await expect(message).toHaveText("");
   // Behind its name: what it does, how it works, and the way to its own page.
   await press("About Ada");
   await expect(page.getByText("When a date is asked for").last()).toBeVisible();
