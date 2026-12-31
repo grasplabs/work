@@ -834,6 +834,9 @@ const surePricesIn = (
   const beside = cells.flatMap((cell) =>
     /\d/u.test(cell) ? [] : marksIn(cell)
   );
+  const isWeighed = cells.some(
+    (cell) => !/\d/u.test(cell) && alsoWeight.test(cell)
+  );
   const isAlone = cells.filter((cell) => /\d/u.test(cell)).length === 1;
   return cells.flatMap((cell, column) => {
     const over = heads.flatMap(({ cells: { [column]: head = "" } }) =>
@@ -848,7 +851,7 @@ const surePricesIn = (
       .filter(({ shown }) => !alsoWeight.test(shown))
       .map((price) => ({ value: price.value, all: [...marks, price] }));
     const bare =
-      isPrice && /^\d+(?:[.,]\d+)*$/u.test(cell)
+      isPrice && !isWeighed && /^\d+(?:[.,]\d+)*$/u.test(cell)
         ? [{ value: cell, all: marks }]
         : [];
     return [...named, ...bare].map(({ value, all }) => {

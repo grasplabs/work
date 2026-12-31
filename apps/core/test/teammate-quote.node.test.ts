@@ -290,6 +290,7 @@ describe(quote, () => {
       "Desk;;12.50",
     ],
     ["Product;Price", "Harbour Cargo;3,490 GBP", "Desk;12.50 pounds"],
+    ["Price list 2027", "Harbour Cargo;GBP;3,490", "Desk weight;pounds;12.50"],
     ["Product;Price", "Harbour Cargo;3,490 EUR", "Desk;12.50 USD"],
   ])(
     "asks about a price that can be read in two ways: %s / %s / %j",
@@ -326,6 +327,7 @@ describe(quote, () => {
       "Desk;129.00 EUR\nBell;15 USD",
     ],
     ["Product;Price EUR", "Harbour Cargo;3,490", "Desk;129.00"],
+    ["Price list 2027", "Harbour Cargo;GBP;3,490", "Desk;GBP;12.50"],
     ["Product;Cost", "Harbour Cargo;3,490 EUR", "Desk;49 EUR"],
     ["Product;Price", "Harbour Cargo;$3,490", "Desk;$12.50"],
   ])(
@@ -341,7 +343,8 @@ describe(quote, () => {
             row,
             name: "Harbour Cargo",
             price: "3,490",
-            currency: row.includes("$") ? "USD" : "EUR",
+            currency:
+              /GBP/u.exec(row)?.[0] ?? (row.includes("$") ? "USD" : "EUR"),
           }),
         ],
         [file(`${head}\n${row}\n${others}`)]
