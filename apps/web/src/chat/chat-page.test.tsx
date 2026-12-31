@@ -2468,7 +2468,10 @@ describe("a chat's own page", () => {
       { open: true, thread: true },
     ]);
     await chat.answer();
-    expect(threadLog().textContent).toContain("Answer 4");
+    // It was waited for: its words come one after the other.
+    await vi.waitFor(() => {
+      expect(threadLog().textContent).toContain("Answer 4");
+    });
     expect(chat.markRead).toHaveBeenLastCalledWith("early", 4);
   });
 
