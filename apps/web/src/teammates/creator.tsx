@@ -403,6 +403,11 @@ const useMaking = ({
       ...(owner.userId === you ? {} : { ownerId: owner.userId }),
     };
   };
+  /** What is kept at this place now. */
+  const keptNow = (): Told | undefined =>
+    // SAFETY: nothing else is ever kept there.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    keptAs(core, place) as Told | undefined;
   const create = async (all: Told): Promise<Creation> => {
     let creation: Creation;
     try {
@@ -418,9 +423,7 @@ const useMaking = ({
     }
     // What they said is kept until there is a Soul of it. Another may have been
     // begun meanwhile: that one stays as it is.
-    // SAFETY: nothing else is ever kept there.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    const now = keptAs(core, place) as Told | undefined;
+    const now = keptNow();
     if (now?.key === all.key) {
       if (creation.added === undefined) {
         setKept({ ...now, asked: "fails" }, untouched(now));
@@ -531,6 +534,14 @@ const useMaking = ({
   // nothing is known of that any more: core makes one Soul by a key, however
   // often it is asked.
   const goOn = useEffectEvent(async (left: () => boolean) => {
+    const now = keptNow();
+    // It may have failed after this page read it and before the effect ran:
+    // leave trying again to the person.
+    if (now?.key === told.key && now.asked === "fails") {
+      setTold(now);
+      setPhase("fails");
+      return;
+    }
     await bear(ask(), left);
   });
   const unborn = useEffectEvent(() => phase === "makes");

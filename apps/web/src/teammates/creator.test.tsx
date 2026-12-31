@@ -10,7 +10,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, StrictMode } from "react";
+import { act, StrictMode, useEffectEvent, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
@@ -28,7 +28,7 @@ import { Creator } from "./creator.tsx";
 import type { ReadySoulId } from "./ready-souls.ts";
 import { readyPlace } from "./told.ts";
 import type { Told } from "./told.ts";
-import { keep } from "./unsent-drafts.ts";
+import { keep, keptAs } from "./unsent-drafts.ts";
 
 // The talk in which a Soul is made, on a graphics card that takes everything
 // and draws nothing.
@@ -126,8 +126,22 @@ interface MadeSoul {
   rights: readonly string[];
 }
 
+/** Runs `run` after render and before passive effects. */
+const BeforePassive = ({ run }: { run: () => void }) => {
+  const once = useEffectEvent(run);
+  useLayoutEffect(() => {
+    once();
+  }, []);
+  return null;
+};
+
 /** New Soul mounted in Strict Mode with `told` already kept under `place`. */
-const opensStrict = async (place: string, told: Told, ready?: ReadySoulId) => {
+const opensStrict = async (
+  place: string,
+  told: Told,
+  ready?: ReadySoulId,
+  beforePassive?: (core: ReturnType<typeof tabOn>) => void
+) => {
   const making = Promise.withResolvers<MadeSoul>();
   const keys: string[] = [];
   const get = vi.fn<
@@ -157,7 +171,18 @@ const opensStrict = async (place: string, told: Told, ready?: ReadySoulId) => {
   keep(core, place, told);
   const router = createRouter({
     routeTree: createRootRoute({
-      component: () => <Creator owner={undefined} ready={ready} you="user_1" />,
+      component: () => (
+        <>
+          <Creator owner={undefined} ready={ready} you="user_1" />
+          {beforePassive === undefined ? null : (
+            <BeforePassive
+              run={() => {
+                beforePassive(core);
+              }}
+            />
+          )}
+        </>
+      ),
     }),
     history: createMemoryHistory(),
     context: { core },
@@ -177,7 +202,7 @@ const opensStrict = async (place: string, told: Told, ready?: ReadySoulId) => {
     );
     await router.load();
   });
-  return { making, keys, get };
+  return { making, keys, get, core };
 };
 
 describe("making a Soul", () => {
@@ -337,4 +362,42 @@ describe("making a Soul", () => {
       expect(get).not.toHaveBeenCalled();
     }
   );
+
+  it("leaves trying again to the person when a pending creation fails before the page resumes it", async () => {
+    const place = "new user_1";
+    const told: Told = {
+      answers: ["Mila", "Answer my mail", "Short and warm", "About money"],
+      asked: "waits",
+      key: "failed-key",
+    };
+    const { making, keys, get, core } = await opensStrict(
+      place,
+      told,
+      undefined,
+      (tab) => {
+        keep(tab, place, { ...told, asked: "fails" });
+      }
+    );
+
+    const before = {
+      keys: [...keys],
+      kept: keptAs(core, place),
+      failed: page().includes("That didn’t work. Shall we try again?"),
+      retry: page().includes("Try again"),
+    };
+
+    await press("Try again");
+    making.resolve({ teammateId: "tm_1", name: "Mila", rights: [] });
+    await goes(90, () => page().includes("What I do: Answer my mail."));
+
+    expect(before).toStrictEqual({
+      keys: [],
+      kept: { ...told, asked: "fails" },
+      failed: true,
+      retry: true,
+    });
+    expect(keys).toStrictEqual(["failed-key"]);
+    expect(get).toHaveBeenCalledOnce();
+    expect(page()).toContain("Hi, I’m Mila 👋What I do: Answer my mail.");
+  });
 });
