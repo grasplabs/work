@@ -1749,10 +1749,6 @@ msgstr "{name} lo escribirá en cuanto se resuelva."
 msgid "{name}, {when}"
 msgstr "{name}, {when}"
 
-#: src/teammates/creator.tsx
-msgid "{name}, are you ready?"
-msgstr "{name}, ¿todo listo?"
-
 #: src/apps/app-workspace.tsx
 msgid "{name}, as your team sees it"
 msgstr "{name}, como lo ve tu equipo"

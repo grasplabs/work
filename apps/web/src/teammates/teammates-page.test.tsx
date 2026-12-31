@@ -853,6 +853,12 @@ const say = async (asked: string, words: string) => {
     await Promise.resolve();
   });
 };
+/** On a clock of the test's own, so many ms go by. */
+const passes = async (ms: number) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
 /** The person wants nothing to move: what they say is there at once. */
 const wantStillness = () => {
   vi.spyOn(window, "matchMedia").mockImplementation((query) =>
@@ -3915,6 +3921,46 @@ describe("teammates", () => {
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
   });
 
+  it.each([
+    { core: "slow to say how it starts", takes: 3000 },
+    { core: "quicker than that is said", takes: 0 },
+  ])(
+    "says what it is doing until its hello comes, with core $core",
+    async ({ takes }) => {
+      vi.useFakeTimers();
+      const core = fakeCore();
+      core.teammates.playbook = async () => {
+        const known = Promise.withResolvers<null>();
+        globalThis.setTimeout(known.resolve, takes, null);
+        await known.promise;
+        return listOf([{ version: 1, body: "Be kind.", createdAt: at }]);
+      };
+      core.teammates.create = async ({ name }) =>
+        await Promise.resolve({ ...profile, name });
+      await open(core, "?view=new");
+      await say(asksName, "Mila");
+      await passes(4000);
+      await say(asksWhat, "Answer my mail");
+      await passes(4000);
+      await say(asksWay, "Short and warm");
+      await passes(4000);
+      await say(
+        "One last thing. When should Mila ask you first?",
+        "About money"
+      );
+      // The light grows, and all of it is said, or core is waited for.
+      await passes(600 + Math.max(takes, 630));
+      const writes = "I’m writing down how Mila will work. One moment.";
+      expect(pageText()).toContain(writes);
+      // It fades, and only then is the hello there.
+      await passes(450);
+      expect(pageText()).toContain(writes);
+      await passes(100);
+      expect(pageText()).toContain("Hi, I’m Mila.");
+      expect(pageText()).not.toContain(writes);
+    }
+  );
+
   it("asks on about what was said, with answers to pick from, once it is clear what the Soul is for", async () => {
     wantStillness();
     const core = fakeCore();
@@ -4204,10 +4250,6 @@ describe("teammates", () => {
     await say("One last thing. When should Mila ask you first?", "About money");
     await until(() => {
       expect(pageText()).toContain("Hi, I’m Mila.");
-    });
-    // It was looked at, and is over the chat now.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2600);
     });
     await typeFor("Message Mila…", "Good morning");
     await until(() => {
