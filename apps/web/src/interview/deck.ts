@@ -40,7 +40,7 @@ type CardPlace = "waits" | "now" | "kept" | "out";
 
 export interface DeckCard extends InterviewCard {
   place: CardPlace;
-  /** Every fact this card stood for, including any detached when its title was edited. */
+  /** Every fact this card stands for in the current editing round, including any detached before it is kept. */
   had: string[];
   /** Its title is theirs: they put it right. */
   named: boolean;
@@ -161,9 +161,13 @@ type Dealt = Omit<DeckCard, "feels"> & Partial<Pick<DeckCard, "feels">>;
 const again = (
   card: InterviewCard,
   was: DeckCard,
-  said: Set<string>
+  said: Set<string>,
+  reassigned: ReadonlySet<string>
 ): Dealt => {
-  const facts = both(was.facts, card.facts);
+  const facts = both(
+    was.facts.filter((id) => !reassigned.has(id)),
+    card.facts
+  );
   const rewritten = writtenOf(facts) !== was.agreedTo;
   const more = card.said.some((sentence) => !was.said.includes(sentence));
   const dropped = was.said.some((sentence) => !said.has(sentence));
@@ -175,7 +179,7 @@ const again = (
       card.said
     ).slice(0, cardLimits.said),
     facts,
-    had: both(was.had, card.facts),
+    had: facts,
     feels: was.feels,
     named: was.named && !rewritten,
     place: same ? "kept" : "waits",
@@ -195,7 +199,7 @@ const carriedOn = (cards: InterviewCard[], before: DeckCard[]): Dealt[] => {
     before.flatMap((card) => (card.place === "out" ? card.said : []))
   );
   const kept = new Set(before.filter(({ place }) => place === "kept"));
-  const next = cards.flatMap((made): Dealt[] => {
+  const next = cards.flatMap((made, at): Dealt[] => {
     const card = {
       ...made,
       said: made.said.filter((sentence) => !out.has(sentence)),
@@ -220,7 +224,10 @@ const carriedOn = (cards: InterviewCard[], before: DeckCard[]): Dealt[] => {
       ];
     }
     kept.delete(was);
-    return [again(card, was, said)];
+    const reassigned = new Set(
+      cards.flatMap((other, otherAt) => (otherAt === at ? [] : other.facts))
+    );
+    return [again(card, was, said, reassigned)];
   });
   const still = [...kept].filter(
     (card) =>
@@ -313,7 +320,14 @@ const settle = (place: "kept" | "out"): void => {
     ...deck,
     cards: dealt(
       deck.cards.map((card, each) =>
-        each === at ? { ...card, place, agreedTo: writtenOf(card.facts) } : card
+        each === at
+          ? {
+              ...card,
+              had: place === "kept" ? card.facts : card.had,
+              place,
+              agreedTo: writtenOf(card.facts),
+            }
+          : card
       )
     ),
   });

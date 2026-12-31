@@ -696,6 +696,61 @@ describe("the cards at the end of the talk", () => {
     expect(outNow()).toStrictEqual(["f1", "f2"]);
   });
 
+  it("leaves a detached note on its own card when the edited card comes back", async () => {
+    let cards = [waiting];
+    await dealt(
+      async () => await Promise.resolve(cards),
+      talked([buyer, mail], "The buyer answers late.")
+    );
+    act(() => {
+      titleCard("Waiting for the planner");
+      keepCard();
+    });
+    const extra = fact("f4", "You call the planner.");
+    cards = [
+      { ...waiting, title: "Waiting for the planner", facts: ["f1", "f4"] },
+      { title: "Weekly mail", said: ["I mail on Fridays."], facts: ["f2"] },
+    ];
+    await act(async () => {
+      update((now) => ({
+        ...now,
+        lines: [...now.lines, { from: "person", text: "I mail on Fridays." }],
+        facts: [...now.facts, extra],
+      }));
+      void makeDeck();
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    act(leaveCardOut);
+
+    expect(outNow()).toStrictEqual(["f1", "f4"]);
+  });
+
+  it("leaves a note reassigned to another card alone when the reissued card is left out", async () => {
+    let cards = [waiting];
+    await dealt(
+      async () => await Promise.resolve(cards),
+      talked([buyer, mail], "The buyer answers late.")
+    );
+    act(keepCard);
+    const extra = fact("f4", "You call the buyer.");
+    cards = [
+      { ...waiting, facts: ["f1", "f4"] },
+      { title: "Weekly mail", said: ["I mail on Fridays."], facts: ["f2"] },
+    ];
+    await act(async () => {
+      update((now) => ({
+        ...now,
+        lines: [...now.lines, { from: "person", text: "I mail on Fridays." }],
+        facts: [...now.facts, extra],
+      }));
+      void makeDeck();
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    act(leaveCardOut);
+
+    expect(outNow()).toStrictEqual(["f1", "f4"]);
+  });
+
   it("keep Something's missing available after picking a card or choosing None until Finish", async () => {
     await dealt(
       async () => await Promise.resolve([waiting, listing]),
