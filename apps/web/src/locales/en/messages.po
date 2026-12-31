@@ -2407,6 +2407,10 @@ msgstr "{total, plural, one {# interview finished so far.} other {# interviews f
 msgid "{total, plural, one {# reply sent} other {All # replies sent}}"
 msgstr "{total, plural, one {# reply sent} other {All # replies sent}}"
 
+#: src/workflows/workflow-rows.tsx
+msgid "{total, plural, one {# workflow} other {# workflows}}"
+msgstr "{total, plural, one {# workflow} other {# workflows}}"
+
 #: src/frame/ui-words.tsx
 msgid "{total, plural, one {Ran # test} other {Ran # tests}}"
 msgstr "{total, plural, one {Ran # test} other {Ran # tests}}"
