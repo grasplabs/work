@@ -1814,6 +1814,109 @@ describe("Approving a teammate's reply to be sent", () => {
     });
   });
 
+  it("drops an earlier reply once a fact it rested on is forgotten, and refuses to copy a dependent reply", async () => {
+    const { api, key, box, alarm } = await fixture();
+    const fact = "Nora gets 20% off walnut tables.";
+    await api.tell({
+      teammateId: key.teammateId,
+      about: work.to,
+      says: fact,
+      replaces: null,
+    });
+    const firstReply = "You get 20% off the walnut table.";
+    const provider = await fakeProvider(
+      answerFor(firstReply),
+      answerFor("Noted, 20% off."),
+      answerFor("Standard pricing applies.")
+    );
+    const first = await api.assign({
+      ...key,
+      ...work,
+      task: "Do I have a walnut discount?",
+      key: crypto.randomUUID(),
+    });
+    const firstCard = await reviewed(api, {
+      ...key,
+      draftId: first.draftId ?? "",
+    });
+    advance(await api.approveSend(press(firstCard, box)));
+    await alarm();
+    vi.useRealTimers();
+
+    // Second reply carries forward the fact dependency from the first reply.
+    const carried = await api.assign({
+      ...key,
+      ...work,
+      task: "Does that still apply today?",
+      key: crypto.randomUUID(),
+    });
+    const carriedDraft = { ...key, draftId: carried.draftId ?? "" };
+    const carriedCard = await reviewed(api, carriedDraft);
+    expect(earlierIn(provider)?.[0]).toMatchObject({ reply: firstReply });
+
+    // Forget the fact: third reply must not reuse the first reply, and the carried second reply cannot be copied.
+    await api.tell({
+      teammateId: key.teammateId,
+      about: work.to,
+      says: null,
+      replaces: fact,
+    });
+    await expect(
+      outcome(
+        api.copyDraft({
+          ...decision(carriedCard),
+          seenCopy: null,
+          body: carriedCard.body ?? "",
+        })
+      )
+    ).resolves.toBe("teammate.conflict");
+
+    const third = await api.assign({
+      ...key,
+      ...work,
+      task: "And for a second table?",
+      key: crypto.randomUUID(),
+    });
+    await reviewed(api, { ...key, draftId: third.draftId ?? "" });
+    expect(earlierIn(provider)?.at(-1)).toMatchObject({ reply: null });
+  });
+
+  it("drops an earlier reply once a colleague who wrote a remark on it is erased, before clean-up", async () => {
+    const { api, backup, key, draft, box, alarm } = await fixture();
+    const admin = await signedInApi(idp, "admin");
+    const second = backup.api.teammates;
+    await fakeProvider(
+      answerFor("With Julia's remark included."),
+      answerFor("Fresh reply.")
+    );
+    const before = await api.draft(draft);
+    await second.redraft({
+      ...decision(before),
+      instruction: "Tell them Julia approves the sample.",
+    });
+    const redrafted = await reviewed(api, draft);
+    advance(await api.approveSend(press(redrafted, box)));
+    await alarm();
+    vi.useRealTimers();
+
+    await admin.api.members.remove(backup.userId);
+    await admin.api.members.erase(backup.userId, String(backup.person.name));
+    const { generation } = await api.get({ teammateId: key.teammateId });
+    const now = { teammateId: key.teammateId, generation };
+    const provider = await fakeProvider(answerFor("How can we help?"));
+    const next = await api.assign({
+      ...now,
+      ...work,
+      task: "Any update on the sample?",
+      key: crypto.randomUUID(),
+    });
+    await reviewed(api, { ...now, draftId: next.draftId ?? "" });
+
+    expect(earlierIn(provider)).toStrictEqual([
+      { request: work.task, reply: null },
+    ]);
+  });
+
   it("tells nobody what an erased colleague copied, before the clean-up either", async () => {
     const { owner, api, backup, key, draft, card, stub } = await fixture();
     const admin = await signedInApi(idp, "admin");

@@ -442,6 +442,7 @@ export interface Earlier {
   /** The reply as they read it, where one went out, and all it rests on. */
   reply: string | null;
   pins: Pin[];
+  noted: string[];
   /** Who handed the request in. */
   author: string | null;
   /** Whose access or words are in the reply. */
@@ -925,7 +926,7 @@ const earlierFor = async (env: Env, work: Writing, zone: string) => {
   const known = history.map((mail, i) =>
     states[i] === "current" && mail.pins.length <= restsMost
       ? mail
-      : { ...mail, reply: null, pins: [], people: [] }
+      : { ...mail, reply: null, pins: [], noted: [], people: [] }
   );
   return {
     told: [
@@ -967,6 +968,7 @@ const earlierFor = async (env: Env, work: Writing, zone: string) => {
           ]
     ),
     claims: known.flatMap(({ claims }) => claims),
+    noted: [...known.flatMap((mail) => mail.noted), ...(previous?.noted ?? [])],
     rests: uniquePins([
       ...known.flatMap(({ pins }) => pins),
       ...(previous?.rests ?? []),
@@ -1108,10 +1110,13 @@ const effectiveWork = async (
 };
 
 /** What a reply rests on beside its pins: whose text it goes on from, and the facts its writer was told. */
-const restingOn = ({ noted }: Writing, readers: string[]) => ({
-  readers: [...new Set([...readers, ...noted.map(({ by }) => by)])],
-  ...(noted.length > 0 && { noted: noted.map(({ id }) => id) }),
-});
+const restingOn = ({ noted }: Writing, before: Before) => {
+  const ids = [...new Set([...before.noted, ...noted.map(({ id }) => id)])];
+  return {
+    readers: [...new Set([...before.readers, ...noted.map(({ by }) => by)])],
+    ...(ids.length > 0 && { noted: ids }),
+  };
+};
 export const writeDraft = async (env: Env, work: Writing) => {
   const { reader, setup, files, noted, check } = work;
   const question = questionOf(work);
@@ -1329,7 +1334,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
     bookVersion: work.bookVersion,
     role: setup.role,
     reader,
-    ...restingOn(work, before.readers),
+    ...restingOn(work, before),
     ...given,
   };
   return {

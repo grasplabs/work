@@ -617,7 +617,8 @@ const askCheckOf = (raw: string | null): AskCheck | null => {
   }
   return {
     asks,
-    pins: proof.pins,
+    pins: restsOf(proof),
+    mailbox: proof.mailbox?.person ?? null,
     found: proof.found?.workflow ?? null,
     readers: behind(proof),
   };
@@ -827,19 +828,21 @@ export class Teammate extends CoreObject {
         draft.created_at
       )
       .toArray();
-    const whose = (row: Draft) => [...editorsOf(row), ...writtenBy(row)];
+    const whose = (row: Draft) => [...wroteOf(row), row.copied_by];
     const gone = await this.#gone(
       ...rows.flatMap((row) => [row.author, ...whose(row)])
     );
     return rows
       .filter(({ author }) => !gone.has(author))
       .map((row) => {
+        const proof = proofOf(row);
         const out =
           row.state === "done" &&
-          proofOf(row)?.found === undefined &&
-          proofOf(row)?.mailbox === undefined &&
+          proof?.found === undefined &&
+          proof?.mailbox === undefined &&
+          this.#stillNoted(proof?.noted) &&
           !whose(row).some((id) => gone.has(id))
-            ? wentOut(row, proofOf(row)?.block ?? "")
+            ? wentOut(row, proof?.block ?? "")
             : undefined;
         return {
           at: row.created_at,
@@ -853,7 +856,8 @@ export class Teammate extends CoreObject {
             ),
           ],
           reply: out?.text ?? null,
-          pins: out === undefined ? [] : restsOf(proofOf(row)),
+          pins: out === undefined ? [] : restsOf(proof),
+          noted: out === undefined ? [] : (proof?.noted ?? []),
           author: row.author,
           people: out === undefined ? [] : whose(row),
         };
@@ -1335,7 +1339,7 @@ export class Teammate extends CoreObject {
     const state = await verifyCompanyEvidence(
       this.env,
       owner,
-      replies.flatMap((each) => proofOf(each)?.pins ?? [])
+      replies.flatMap((each) => restsOf(proofOf(each)))
     );
     if (state === "erased") {
       refuse("not_found");
@@ -1949,6 +1953,11 @@ export class Teammate extends CoreObject {
       }
       const noted = known.filter((fact) => !row.gone.has(fact.by));
       const history = await this.#history(draft);
+      const factIds = [
+        ...noted.map((fact) => fact.id),
+        ...history.flatMap((earlier) => earlier.noted),
+      ];
+      const mailbox = this.#mailboxFor(draft, row, by);
       // All whose words are used now: one erased while this is written stops it,
       // and the next try starts without theirs.
       const told = [
@@ -1972,9 +1981,10 @@ export class Teammate extends CoreObject {
         if (
           // Erased or forgotten while this is written: the next try starts without it.
           current.gone.size > 0 ||
-          !this.#stillNoted(noted.map((fact) => fact.id)) ||
+          !this.#stillNoted(factIds) ||
           current.owner_id !== reader ||
-          (soleOnly === true && current.backup_id !== row.backup_id) ||
+          ((soleOnly === true || mailbox !== undefined) &&
+            current.backup_id !== row.backup_id) ||
           current.role !== row.role ||
           !this.#underWay(draft, signal) ||
           !this.#stands(book.version)
@@ -2010,7 +2020,7 @@ export class Teammate extends CoreObject {
         audience: draft.audience,
         files: this.#files(draft),
         history,
-        mailbox: this.#mailboxFor(draft, row, by),
+        mailbox,
         suggestTimes: draft.suggest_times === 1,
         // A workflow that asks for a draft hands over what it found itself.
         lookUp:

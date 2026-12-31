@@ -1,6 +1,6 @@
 import type { ConnectionId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { onlyNames } from "@grasp-os/shared/pasted-mail";
+import { onlyNames, quotesAnother } from "@grasp-os/shared/pasted-mail";
 import { cleanTeammateText } from "@grasp-os/shared/teammates";
 
 import { memberOf } from "../auth/identity.ts";
@@ -61,9 +61,10 @@ const personOf = async (env: Env, personId: string) => {
 export const lastMailsWith = async (
   env: Env,
   personId: string,
-  address: string,
+  contact: string,
   task: string
 ): Promise<MailboxLook> => {
+  const address = contact.trim().toLowerCase();
   const started = Date.now();
   const until = new Date();
   const from = new Date(started - windowMs);
@@ -118,7 +119,11 @@ export const lastMailsWith = async (
               mail !== null &&
               !mail.passedOn &&
               // Their address in it: most likely their own mail, under a line no cut knows.
-              !(mail.yours && mail.text.toLowerCase().includes(address)) &&
+              !(
+                mail.yours &&
+                (mail.text.toLowerCase().includes(address) ||
+                  quotesAnother(mail.text, own))
+              ) &&
               words.length > 0 &&
               !asked.includes(` ${words.join(" ")} `)
             ) {

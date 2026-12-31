@@ -1748,8 +1748,17 @@ export const addressIn = (
  * Whether `text` has `address` in it without its head saying the mail is from
  * it. Whoever wrote it may only name somebody else there.
  */
-export const onlyNames = (text: string, address: string): boolean =>
-  addressesOf(text).includes(address) && senderIn(newestIn(text)) !== address;
+export const onlyNames = (text: string, address: string): boolean => {
+  const target = address.trim().toLowerCase();
+  const sender = senderIn(newestIn(text));
+  return sender === undefined
+    ? addressesOf(text).includes(target)
+    : sender !== target;
+};
+
+/** A sent message can still quote somebody else after its thread was cut. */
+export const quotesAnother = (text: string, own: ReadonlySet<string>) =>
+  holdsMail(text) || addressesOf(text).some((each) => !own.has(each));
 
 /** What the newest message is about, in one short line. */
 export const subjectFrom = (text: string): string => {
