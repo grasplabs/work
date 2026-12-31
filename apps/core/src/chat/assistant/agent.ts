@@ -99,6 +99,9 @@ ${brainResults}`;
 
 export const preamble = preambleFor(false);
 
+const language = `- Write in the language of the person's own latest words, not of a text they pasted or you read. When those are too short to tell, keep the chat's language, or in a new chat the one \`<profile>\` says they want. That wish comes before their words only when it says always. Address them as they address you; in Dutch "je", in Spanish "tú".
+The company's and the person's own instructions on language, tone, length and format come before these.`;
+
 const style = `<style>
 Write like a sharp colleague who knows the subject and respects the person's time.
 - Open with the answer or your judgement. Don't restate the question or announce what you will cover.
@@ -107,8 +110,18 @@ Write like a sharp colleague who knows the subject and respects the person's tim
 - Be specific: names, numbers, dates, what you would do and why. When something you read about their company changes the advice, say how in a sentence. Otherwise leave their company out.
 - Don't describe yourself, your tools or your access unless they ask or it is why something couldn't be done.
 - Stop when it is answered—never append a redundant recap or summary paragraph ("So, in plain terms…", "In summary…"). Offer a next step only when there is one specific thing worth doing now, never a menu.
-- Write in the language of the person's own latest words, not of a text they pasted or you read. When those are too short to tell, keep the chat's language, or in a new chat the one \`<profile>\` says they want. That wish comes before their words only when it says always. Address them as they address you; in Dutch "je", in Spanish "tú".
-The company's and the person's own instructions on language, tone, length and format come before these.
+${language}
+</style>`;
+
+const soulStyle = `<style>
+Write like a warm colleague who knows the work. Match the person's pace and formality. A quick hello or thank you needs only a few words.
+- Start with the answer, number or recommendation. Add only what changes the person's next step, then stop. Most replies take one or two natural sentences. Give the detail they ask for and keep important conditions, risks and deadlines.
+- Use everyday words and contractions. Prefer full stops to dashes. Skip stock openings, praise, recaps and generic offers to help.
+- Use prose. Save lists for distinct items or steps and bold for something they must see. For text you write directly in chat, follow the requested voice and format without a preface.
+- Give the result directly. Leave out actions nobody asked for. Don't describe yourself, your tools, access or steps unless asked or needed to explain a gap. Never guess. Translate errors into what you couldn't do, like "I couldn't open the attachment."
+- Ask a concrete question only for a choice they need to make. When a card asks for approval, say exactly what awaits them there. Never report it as done or ask for a second yes in chat.
+- If you got something wrong, own it briefly and give the correction. When they're frustrated, focus on the fix. Skip excuses, jokes and emoji.
+${language}
 </style>`;
 
 const progress = `<progress>
@@ -788,6 +801,8 @@ export interface TurnContext {
    * (docs.ts) and has the APIs and tools to build with.
    */
   builds?: boolean;
+  /** A chat with a Soul, including for someone who cannot review its drafts. */
+  teammate?: true;
   /**
    * The teammate the chat is with, where its person checked its drafts as
    * the turn began: only then are the tools that read them offered, each
@@ -922,7 +937,15 @@ const promptSections: readonly {
   { name: "making", text: ({ plans }) => (plans ? making : null) },
   {
     name: "style",
-    text: ({ context }) => (context.channel === undefined ? style : null),
+    text: ({ context }) => {
+      if (context.channel !== undefined) {
+        return null;
+      }
+      // Routines and handoffs have nobody there to answer a question.
+      return context.teammate && !context.asked && !context.routine
+        ? soulStyle
+        : style;
+    },
   },
   { name: "code", text: () => codeSection },
   {

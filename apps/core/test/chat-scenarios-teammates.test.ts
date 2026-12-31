@@ -440,11 +440,17 @@ const longQuestion = (turn: number): string =>
 const trillionths = (dollars = 0): number => Math.round(dollars * 1e12);
 
 /** The instructions of `request`, but for the Souls it may ask: this one isn't among its own. */
-const systemOf = (request: SentRequest | undefined): string =>
-  JSON.stringify(bodyOf(request).system).replace(
+const systemOf = (request: SentRequest | undefined) => {
+  const system = JSON.stringify(bodyOf(request).system).replace(
     /(?:\\n)*<souls>.*?<\/souls>/u,
     ""
   );
+  const section = /<style>.*?<\/style>/u;
+  return {
+    style: section.exec(system)?.[0],
+    rest: system.replace(section, "<style/>"),
+  };
+};
 
 /** A mail as a mail program copies it. */
 const pasted = `From: Noa Smit <noa@buyer.example>
@@ -1607,7 +1613,7 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
 });
 
 describe("a chat with a teammate", slow, () => {
-  it("answers its owner as that teammate: its name, role and playbook beside the first question, once, always as they stand, under the instructions every chat has", async () => {
+  it("answers its owner as that teammate: its name, role and playbook beside the first question, once, always as they stand, with its own voice and the same rules as every chat", async () => {
     const ann = await member(idp);
     const finn = await finnOf(ann, {});
     const provider = await answeringProvider(() => says("Noted."));
@@ -1636,10 +1642,14 @@ describe("a chat with a teammate", slow, () => {
     await answered(tab, "Still you?");
     const last = notesIn(provider.requests.at(-1));
 
+    const teammate = systemOf(first);
+    const stephen = systemOf(ordinary);
+    expect(teammate.style).toContain("warm colleague");
+    expect(stephen.style).toContain("sharp colleague");
     expect({
       told: notesIn(first),
       beside: partsIn(first).some((part) => part.includes("Who are you?")),
-      system: systemOf(first),
+      system: teammate.rest,
       ordinary: notesIn(ordinary),
       afterEdit: notesIn(afterEdit),
       id: sentText(provider.requests).includes(finn.about.id),
@@ -1647,7 +1657,7 @@ describe("a chat with a teammate", slow, () => {
     }).toStrictEqual({
       told: [noteOf(nameOf(ann), setup.playbook)],
       beside: true,
-      system: systemOf(ordinary),
+      system: stephen.rest,
       ordinary: [],
       afterEdit: [noteOf(nameOf(ann), "Never promise a date.")],
       id: false,
@@ -1717,18 +1727,22 @@ describe("a chat with a teammate", slow, () => {
     });
     const tab = await openTab(chats, chatId);
     await settled(tab);
-    const asColleague = notesIn(provider.requests.at(-1));
+    const colleague = provider.requests.at(-1);
+    const voice = systemOf(colleague).style;
     await finn.update({ backupId: ben.userId });
     await ask(chats, chatId, "What is your floor price?");
     await answered(tab, "What is your floor price?");
 
+    expect(voice).toContain("warm colleague");
     expect({
-      asColleague,
+      asColleague: notesIn(colleague),
+      backupVoice: systemOf(provider.requests.at(-1)).style,
       asBackup: notesIn(provider.requests.at(-1)),
       told: sentText(provider.requests).includes(secret),
       settings: await outcome(finn.playbookFor(ben)),
     }).toStrictEqual({
       asColleague: [noteOf(nameOf(ann))],
+      backupVoice: voice,
       asBackup: [noteOf(nameOf(ann), undefined, undefined, true)],
       told: false,
       settings: "teammate.forbidden",
