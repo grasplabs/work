@@ -389,6 +389,7 @@ const fakeCore = () => {
       return { canCreate: true };
     },
     suggest: async () => await Promise.resolve(null),
+    alike: async () => await Promise.resolve(null),
     list: async ({ view }) => {
       await called("list");
       return listOf(view === "mine" ? [ada] : [ada, finn]);
@@ -3909,6 +3910,40 @@ describe("teammates", () => {
       expect(pageText()).toContain("Hi, I’m Mila.");
     });
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
+  });
+
+  it("says whose Soul does the work already, before it asks on, and leads there", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const compared: Input<"alike">[] = [];
+    core.teammates.alike = async (input) => {
+      compared.push(input);
+      return await Promise.resolve(finn);
+    };
+    const { address } = await open(core, "?view=new", undefined, {
+      chats: { listForSubject: async () => await Promise.resolve([]) },
+    });
+    await say(asksName, "Mila");
+    await say(asksWhat, "Questions from customers");
+    await until(() => {
+      expect(pageText()).toContain(
+        `${finn.ownerName} already has Finn for this.`
+      );
+    });
+    // Whoever it is stands there too, with what it does and whose it is.
+    expect(pageText()).toContain(
+      `Finn${finn.shared?.description}${finn.ownerName}`
+    );
+    expect(compared).toStrictEqual([{ what: "Questions from customers" }]);
+    // Theirs to make all the same: the next question stands there.
+    expect(boxFor(asksWay)).not.toBeNull();
+    await act(async () => {
+      document.querySelector<HTMLElement>("[data-soul-row] a")?.click();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(address()).toMatch(/^\/chats\//u);
+    });
   });
 
   it("asks on about what was said, with answers to pick from, once it is clear what the Soul is for", async () => {

@@ -1936,6 +1936,10 @@ msgstr "{owner} puede responder"
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} añade los horarios"
 
+#: src/teammates/creator.tsx
+msgid "{ownerName} already has {name} for this. You can ask {name}, or carry on and make your own."
+msgstr "{ownerName} ya tiene a {name} para esto. Puedes preguntarle a {name}, o seguir y crear el tuyo."
+
 #: src/chat/cards/reply-card.tsx
 #: src/teammates/profile.tsx
 msgid "{ownerName} will check it."
@@ -28415,6 +28419,10 @@ msgstr "Aún no hay flujos de trabajo que vincular."
 msgid "There is a team with this name already."
 msgstr "Ya hay un equipo con este nombre."
 
+#: src/teammates/creator.tsx
+msgid "There is already {name} for this. You can ask {name}, or carry on and make your own."
+msgstr "Ya está {name} para esto. Puedes preguntarle a {name}, o seguir y crear el tuyo."
+
 #: src/workflows/step-fields.tsx
 msgid "There is no list yet. Add one to the trigger, or a step before this one that gives a list."
 msgstr "Aún no hay ninguna lista. Añade una al disparador o, antes de este paso, otro que devuelva una lista."
@@ -34063,6 +34071,10 @@ msgstr "Ti"
 msgid "You agreed to an interview without recording. New calls require recording. Ask for a new invitation to take part."
 msgstr "Aceptaste una entrevista sin grabación. Las llamadas nuevas requieren grabación. Pide otra invitación para participar."
 
+#: src/teammates/creator.tsx
+msgid "You already have {name} for this. You can go to {name}, or carry on here."
+msgstr "Ya tienes a {name} para esto. Puedes ir a {name}, o seguir aquí."
+
 #: src/errors/error-words.ts
 msgid "You already have 20 topics to leave out. Remove one in Home preferences first."
 msgstr "Ya tienes 20 temas en No mostrarme. Quita uno primero en Preferencias de Inicio."
@@ -35101,6 +35113,7 @@ msgstr "Tu mapa de trabajo"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/composer/mentions.tsx
+#: src/teammates/soul-cards.tsx
 msgid "Yours"
 msgstr "Tuyos"
 
