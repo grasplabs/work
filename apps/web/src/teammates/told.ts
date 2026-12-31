@@ -15,11 +15,11 @@ export interface Told {
   fitting?: Readonly<Record<number, { question: string }>>;
   /** All that was said, but for what was said to them last: that follows from the rest. */
   talk: readonly Line[];
-  /** How the last turn changed setup, or a conversational reply that leaves the same question open. */
+  /** How the last turn changed setup, or what leaves the same question open: a conversational `reply`, or words nobody could read (`missed`), which are written down once they are sent again as they are. */
   heard?:
+    | { missed: string }
     | { reply: string }
     | "changed"
-    | "missed"
     | "nonsense"
     | "noted"
     | "renamed"
@@ -28,8 +28,6 @@ export interface Told {
     | "sentence"
     | "wished"
     | undefined;
-  /** The words nobody could tell, where `heard` is `missed`: sent once more as they are, they are written down. */
-  missed?: string | undefined;
   /** What they still want different, once all of that is known. */
   wishes?: readonly string[];
   /** The job of one that was ready made, and what it says of itself; none where somebody said it in their own words. */

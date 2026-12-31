@@ -221,15 +221,29 @@ describe(unheard, () => {
     const asked = told({ answers: ["Bodien"] });
     const once = unheard(asked, words);
 
-    expect(once).toStrictEqual({ ...asked, heard: "missed", missed: words });
+    expect(once).toStrictEqual({ ...asked, heard: { missed: words } });
     expect(unheard(once, "Quotes")).toStrictEqual({
       ...once,
-      missed: "Quotes",
+      heard: { missed: "Quotes" },
     });
     expect(unheard(once, words)).toMatchObject({
       answers: ["Bodien", words],
       heard: undefined,
     });
+    // Nothing usable came back: the same, and a remark in between starts anew.
+    const twice = understood(once, words, heard());
+    const between = understood(once, "haha", heard({ question: "😄" }));
+    expect([
+      understood(asked, words, heard()),
+      twice,
+      between,
+      understood(between, words, heard()),
+    ]).toMatchObject([
+      { answers: ["Bodien"], heard: { missed: words } },
+      { answers: ["Bodien", words], heard: undefined },
+      { answers: ["Bodien"], heard: { reply: "😄" } },
+      { answers: ["Bodien"], heard: { missed: words } },
+    ]);
     expect(unheard(unheard(told(), words), words)).toMatchObject({
       heard: "noted",
       wishes: [words],

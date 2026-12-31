@@ -4036,23 +4036,26 @@ describe("teammates", () => {
     };
     await open(core, "?view=new");
     await say(asksName, "Bo");
-    let prompt = "Bo it is. What should Bo do for you?";
-    const clarify = async (words: string) => {
+    const job = "Bo it is. What should Bo do for you?";
+    const way = "Hoe pakt Ida een klacht aan?";
+    /** Says `words`, no answer: what was asked stays the name of the box. */
+    const clarify = async (prompt: string, words: string) => {
       const reply = replies.get(words) ?? "";
       await say(prompt, words);
       await until(() => {
         expect(pageText()).toContain(reply);
       });
       expect(buttonsNamed("Add to my Souls")).toHaveLength(0);
-      prompt = reply;
     };
-    await clarify("ida");
-    await clarify("wed");
-    await clarify("aeefafsd");
-    await say(prompt, "noem haar Ida, ze beantwoordt klantvragen");
-    prompt = "Hoe pakt Ida een klacht aan?";
-    await clarify("haha");
-    await say(prompt, "Kort en aardig");
+    await clarify(job, "ida");
+    await clarify(job, "wed");
+    await clarify(job, "aeefafsd");
+    await say(job, "noem haar Ida, ze beantwoordt klantvragen");
+    await until(() => {
+      expect(boxFor(way)).not.toBeNull();
+    });
+    await clarify(way, "haha");
+    await say(way, "Kort en aardig");
     await say("One last thing. When should Ida ask you first?", "Altijd");
     await addSoul();
     await until(() => {
@@ -4061,6 +4064,10 @@ describe("teammates", () => {
     expect(
       turns.slice(0, 4).map(({ name, what }) => [name, what])
     ).toStrictEqual(Array.from({ length: 4 }, () => ["Bo", undefined]));
+    // A short answer after a remark goes with the question it is for.
+    expect(
+      turns.find(({ said: words }) => words === "Kort en aardig")?.asked
+    ).toBe(`${way} 😄`);
     expect(made[0]).toMatchObject({
       name: "Ida",
       role: "ze beantwoordt klantvragen",

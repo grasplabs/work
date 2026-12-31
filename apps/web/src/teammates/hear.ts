@@ -64,12 +64,16 @@ export const answeredBy = (told: Told, words: string): Told => {
     : { ...told, wishes: [...(told.wishes ?? []), words], heard: "wished" };
 };
 
+/** Whether `words` are what nobody could make out last. */
+export const isMissed = ({ heard }: Told, words: string): boolean =>
+  typeof heard === "object" && "missed" in heard && heard.missed === words;
+
 /** `told`, with `words` nobody could make out in time. They may take something back, such as its name, so they are asked for once more; the same words again are written down as they are. */
 export const unheard = (told: Told, words: string): Told => {
-  if (told.heard !== "missed" || told.missed !== words) {
-    return { ...told, heard: "missed", missed: words };
+  if (!isMissed(told, words)) {
+    return { ...told, heard: { missed: words } };
   }
-  const next = answeredBy({ ...told, missed: undefined }, words);
+  const next = answeredBy(told, words);
   return next.heard === "wished" ? { ...next, heard: "noted" } : next;
 };
 
@@ -120,11 +124,9 @@ export const understood = (
     suggested.answer === null &&
     Object.keys(suggested.changes).length === 0
   ) {
-    return {
-      ...told,
-      heard:
-        suggested.question === null ? "missed" : { reply: suggested.question },
-    };
+    return suggested.question === null
+      ? unheard(told, words)
+      : { ...told, heard: { reply: suggested.question } };
   }
   const [called, ...rest] = told.answers;
   if (called === undefined) {

@@ -44,7 +44,7 @@ import { useCore } from "../core/use-core.ts";
 import { keepRead } from "../frame/frame-read.ts";
 import { PillHead } from "../souls/pill-head.tsx";
 import { lineIn, NAME, nameIn, upTo, WORDS, wordsIn } from "./answers.ts";
-import { answeredBy, understood, unheard } from "./hear.ts";
+import { answeredBy, isMissed, understood, unheard } from "./hear.ts";
 import { look } from "./look-styles.ts";
 import { page as pageStyles } from "./page-styles.ts";
 import { Failed } from "./parts.tsx";
@@ -577,11 +577,11 @@ const useMaking = ({
       listen(
         words,
         [
-          ...spoken.map((one) => one.words),
-          // Asked for once more, they still answer what was asked before.
-          ...(told.heard === "missed" && told.answers.length < ALL
+          // After a remark, or asked for once more, they still answer this.
+          ...(typeof told.heard === "object" && told.answers.length < ALL
             ? [question]
             : []),
+          ...spoken.map((one) => one.words),
         ].join(" ")
       ),
       reduced ? undefined : after(GROWS),
@@ -598,7 +598,7 @@ const useMaking = ({
     const next = heard
       ? understood(before, words, heard)
       : unheard(before, words);
-    const missed = next.heard === "missed";
+    const missed = isMissed(next, words);
     if (!missed && flight.restored && keptAs(core, unsaidAt(place)) === words) {
       keep(core, unsaidAt(place));
     }
@@ -663,14 +663,10 @@ const useQuestions = (
   return ({
     answers,
     fitting,
-    heard,
   }: Told): {
     line: string;
     placeholder: string;
   } => {
-    if (typeof heard === "object") {
-      return { line: heard.reply, placeholder: t`Tell Stephen` };
-    }
     const [name = "", ...rest] = answers;
     if (name === "") {
       return {
@@ -776,15 +772,14 @@ const useReply = () => {
     all: boolean
   ): string[] => {
     if (typeof heard === "object") {
-      return [heard.reply];
+      return [
+        "reply" in heard
+          ? heard.reply
+          : t`Sorry, I didn’t get that. Can you send it once more? If I still don’t get it, I’ll write it down the way you said it.`,
+      ];
     }
     if (isNameTrouble(heard)) {
       return [no(heard)];
-    }
-    if (heard === "missed") {
-      return [
-        t`Sorry, I didn’t get that. Can you send it once more? If I still don’t get it, I’ll write it down the way you said it.`,
-      ];
     }
     if (ready !== undefined) {
       if (heard !== undefined) {

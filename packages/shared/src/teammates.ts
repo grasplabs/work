@@ -305,7 +305,7 @@ export const teammateInputs = {
     way: playbook.optional(),
     /** As `way`. */
     when: playbook.optional(),
-    /** What was said to them last, such as the question they answer. */
+    /** What was said to them last, such as the question they answer; that question first, where only a remark came after it. */
     asked: teammateText(1000),
     said: playbook,
     /** All that is asked is known: no question is to come. */
@@ -700,8 +700,10 @@ export interface TeammatesApi {
    * What a person `said` last about the Soul they are making: whether it
    * answers what was `asked`, or takes back something they told before, its
    * name above all. And the next question: how it does its work or, once they
-   * said so (`way`), when it asks them first. Null where nobody can tell, or
-   * not in time: then it is an answer.
+   * said so (`way`), when it asks them first. With no answer and no change the
+   * step stays open, and the question is a reply to what they said. Null where
+   * nobody can tell, or not in time: then they are asked for the same words
+   * once more, and only those sent again as they are count as the answer.
    */
   suggest: (input: Input<"suggest">) => Promise<Suggested | null>;
   /**
