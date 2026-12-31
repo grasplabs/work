@@ -1237,7 +1237,6 @@ describe(
         ];
         await withRecallClock(async () => await direct.ask(each.depot));
         const greeting = chats.provider.requests.length;
-        chats.provider.analysisReplies.push(recallDecision("skip"));
         await withRecallClock(async () => await followUp.ask("Hello!"));
         const question = chats.provider.requests.length;
         chats.provider.analysisReplies.push(
@@ -1332,7 +1331,7 @@ describe(
           unlikeTwin: [],
           status: statusSurfaces,
           hidden: [],
-          analysed: 3,
+          analysed: 2,
           truncated: false,
           both: {
             contested: [
@@ -1346,7 +1345,7 @@ describe(
           unlikeTwin: [],
           status: statusSurfaces,
           hidden: [],
-          analysed: 3,
+          analysed: 2,
           truncated: false,
           both: { contested: [], page: [], truncated: false },
         },
