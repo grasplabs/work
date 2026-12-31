@@ -585,12 +585,14 @@ export const createStickToBottom = ({
       // told only after it: a part that took another's place left the log short for a moment, and
       // the browser moved it up.
       const scrolled = () => {
-        // A step on the way to the very top; there, or moved down by anything else, it is over.
+        // A step on the way to the very top; there, moved down by anything else, or too long after
+        // the last one, it is over.
         if (toTop !== undefined) {
           const top = element.scrollTop;
+          const at = performance.now();
           toTop =
-            top > 0 && top <= toTop.from
-              ? { from: top, at: performance.now() }
+            top > 0 && top <= toTop.from && at - toTop.at < ON_THE_WAY
+              ? { from: top, at }
               : undefined;
         }
         // Reading back, a scroll that is not the follower's own hold (the reader's, a page's own

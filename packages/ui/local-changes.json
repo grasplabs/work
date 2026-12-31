@@ -481,7 +481,7 @@
   },
   {
     "path": "src/lib/stick-to-bottom.ts",
-    "reason": "Home (and Cmd+ArrowUp) reaches the top of a long log: the row in view is not held while the browser glides there, as each hold ended the glide on the way.",
+    "reason": "Home (and Cmd+ArrowUp) reaches the first of the messages loaded so far: the row in view is not held while the browser glides there, as each hold ended the glide on the way. Older messages that load on the way still end it.",
     "since": "2026-12-31"
   },
   {

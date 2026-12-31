@@ -129,6 +129,15 @@ describe("the way to the top of a long chat", () => {
     expect(log.scrollTop).toBe(1150);
   });
 
+  it("is over a second after a key that scrolled nothing, however the log is scrolled then", async () => {
+    key("Home");
+    await setTimeout(1200);
+    await steps(900);
+    await measured(2, 250);
+
+    expect(log.scrollTop).toBe(1050);
+  });
+
   it.each([
     ["a wheel", new WheelEvent("wheel", { deltaY: 1 })],
     ["a finger", new TouchEvent("touchstart")],
