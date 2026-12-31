@@ -4336,6 +4336,87 @@ describe("teammates", () => {
     });
   });
 
+  it("rejoins a pending answer on leave and quick return with type-ahead, and never resurrects a discarded draft", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const first = Promise.withResolvers<Suggested>();
+    const second = Promise.withResolvers<Suggested>();
+    const quoteWay = "What does a good quote always say?";
+    const quoteWhen = "When should Mila ask about a quote?";
+    let reads = 0;
+    core.teammates.suggest = async ({ said: words }) => {
+      reads += 1;
+      if (words === "Quotes") {
+        return await first.promise;
+      }
+      if (words === "Short and warm") {
+        return await second.promise;
+      }
+      return await Promise.resolve(null);
+    };
+    const { go } = await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await say(asksWhat, "Quotes");
+
+    // Type ahead, then leave and quickly return before core answers for "Quotes".
+    await typeFor("Tell Stephen", "Short and warm");
+    await go("");
+    await go("?view=new");
+    const whileWaiting = {
+      reads,
+      box: boxFor("Tell Stephen")?.textContent,
+    };
+    await act(async () => {
+      first.resolve({ question: quoteWay, changes: {}, answer: "Quotes" });
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(boxFor(quoteWay)).not.toBeNull();
+    });
+    const afterResolve = {
+      reads,
+      box: boxFor(quoteWay)?.textContent,
+    };
+
+    // Submit the type-ahead, type ahead again, leave, discard the draft, and resolve late.
+    await act(async () => {
+      boxFor(quoteWay)?.closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    await typeFor("Tell Stephen", "Above 500 euros");
+    await go("");
+    await until(() => {
+      expect(buttonsNamed("Throw away")).toHaveLength(1);
+    });
+    await press("Throw away");
+    await go("?view=new");
+    await act(async () => {
+      second.resolve({
+        question: quoteWhen,
+        changes: {},
+        answer: "Short and warm",
+      });
+      await Promise.resolve();
+    });
+    const afterDiscard = {
+      top: top(),
+      box: boxFor(asksName)?.textContent,
+    };
+    await go("");
+
+    expect({
+      whileWaiting,
+      afterResolve,
+      afterDiscard,
+      resurrected: pageText().includes("Not finished yet"),
+    }).toStrictEqual({
+      whileWaiting: { reads: 1, box: "Short and warm" },
+      afterResolve: { reads: 1, box: "Short and warm" },
+      afterDiscard: { top: "New Soul", box: "" },
+      resurrected: false,
+    });
+  });
+
   it("attributes a refused rename of a ready-made Soul to Stephen, then lets the Soul speak again", async () => {
     wantStillness();
     const core = fakeCore();

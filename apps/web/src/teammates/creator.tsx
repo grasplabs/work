@@ -314,16 +314,35 @@ const untouched = ({ ready, talk }: Told): boolean =>
 /** The longest playbook core takes. */
 const PLAYBOOK = 20_000;
 
-/** Bumps whenever a draft is opened, sent or cleared, so an earlier in-flight read can't overwrite it. */
-const stamps = new WeakMap<CoreConnection, Map<string, number>>();
-const stampOf = (core: CoreConnection, place: string): number =>
-  stamps.get(core)?.get(place) ?? 0;
-const bump = (core: CoreConnection, place: string): number => {
-  const byPlace = stamps.get(core) ?? new Map<string, number>();
-  stamps.set(core, byPlace);
-  const next = (byPlace.get(place) ?? 0) + 1;
-  byPlace.set(place, next);
-  return next;
+/** An in-flight `suggest` read for a draft, kept per connection so reopening with separate type-ahead rejoins it. */
+interface Flight {
+  /** What `keptAs(core, place)` held when this turn began (detects Throw away). */
+  base: unknown;
+  /** The talk with the submitted words already shown, before core answers. */
+  before: Told;
+  /** The submitted words, restored to an empty box if they leave before core answers. */
+  words: string;
+  /** Whether unmount put `words` back in the box to be edited on reopen. */
+  restored: boolean;
+  /** Settles to the final `Told` once core answers, or `null` if superseded or discarded. */
+  done: Promise<Told | null>;
+}
+
+const flights = new WeakMap<CoreConnection, Map<string, Flight>>();
+const flightOf = (core: CoreConnection, place: string): Flight | undefined =>
+  flights.get(core)?.get(place);
+const setFlight = (
+  core: CoreConnection,
+  place: string,
+  flight: Flight | undefined
+): void => {
+  const byPlace = flights.get(core) ?? new Map<string, Flight>();
+  flights.set(core, byPlace);
+  if (flight === undefined) {
+    byPlace.delete(place);
+  } else {
+    byPlace.set(place, flight);
+  }
 };
 
 const useMaking = ({
@@ -346,10 +365,21 @@ const useMaking = ({
       : readyPlace(owner.userId, taken);
   const soul = useReady([]).find(({ id }) => id === taken);
   const [kept, setKept] = useKept<Told>(place);
+  // Rejoin an in-flight read when separate type-ahead kept its words out of the box.
+  // oxlint-disable-next-line react/hook-use-state -- only checked when opening the draft
+  const [joining] = useState(() => {
+    const active = flightOf(core, place);
+    return active !== undefined &&
+      !active.restored &&
+      keptAs(core, place) === active.base
+      ? active
+      : undefined;
+  });
   // oxlint-disable-next-line react/hook-use-state -- whether they came back to it stays the same
-  const [resumed] = useState(kept !== undefined);
+  const [resumed] = useState(kept !== undefined || joining !== undefined);
   const [told, setTold] = useState<Told>(
     () =>
+      joining?.before ??
       kept ??
       (soul === undefined
         ? { answers: [], talk: [], key: crypto.randomUUID() }
@@ -361,6 +391,9 @@ const useMaking = ({
   const [phase, setPhase] = useState<
     "asks" | "fades" | "fails" | "hears" | "lives" | "makes" | "offers"
   >(() => {
+    if (joining !== undefined) {
+      return "hears";
+    }
     if (told.answers.length < ALL) {
       return "asks";
     }
@@ -455,16 +488,33 @@ const useMaking = ({
     setPhase("lives");
   };
   const live = useRef(true);
-  /** Submitted words waiting on core; restored to the box only if they leave with it empty. */
-  const pending = useRef<{ words: string; restored: boolean } | undefined>(
-    undefined
-  );
+  /** Advances the mounted page to `next`. */
+  const show = (next: Told) => {
+    setTold(next);
+    setPhase(next.answers.length === ALL ? "offers" : "asks");
+  };
+  const onDone = useEffectEvent((next: Told) => {
+    show(next);
+  });
   useLayoutEffect(() => {
     live.current = true;
-    bump(core, place);
+    let gone = false;
+    const active = flightOf(core, place);
+    if (joining !== undefined && active === joining) {
+      const wait = async () => {
+        const next = await active.done;
+        if (!gone && next !== null) {
+          onDone(next);
+        }
+      };
+      void wait();
+    } else if (active !== undefined) {
+      setFlight(core, place, undefined);
+    }
     return () => {
+      gone = true;
       live.current = false;
-      const inFlight = pending.current;
+      const inFlight = flightOf(core, place);
       if (
         inFlight !== undefined &&
         keptAs(core, unsaidAt(place)) === undefined
@@ -473,11 +523,10 @@ const useMaking = ({
         keep(core, unsaidAt(place), inFlight.words);
       }
     };
-  }, [core, place]);
+  }, [core, joining, place]);
   /** Core has it from here on, also where nobody stays to see it born. */
   const ask = async (spoken: readonly Line[]) => {
-    pending.current = undefined;
-    bump(core, place);
+    setFlight(core, place, undefined);
     const all: Told = {
       ...told,
       talk: [...told.talk, ...spoken],
@@ -518,11 +567,6 @@ const useMaking = ({
     );
     return answer.state === "ready" ? answer.data : null;
   };
-  /** Advances the mounted page to `next`. */
-  const show = (next: Told) => {
-    setTold(next);
-    setPhase(next.answers.length === ALL ? "offers" : "asks");
-  };
   /** They say `words` to what was `spoken` last. */
   const tell = async (words: string, spoken: readonly Line[]) => {
     const naming = told.answers.length === 0;
@@ -537,7 +581,7 @@ const useMaking = ({
         show(answer);
         return;
       }
-      const mine = bump(core, place);
+      setFlight(core, place, undefined);
       keep(core, place, answer);
       flushSync(() => {
         setPhase("hears");
@@ -546,15 +590,25 @@ const useMaking = ({
       if (!reduced) {
         await after(GROWS);
       }
-      if (live.current && stampOf(core, place) === mine) {
+      if (
+        live.current &&
+        keptAs(core, place) === answer &&
+        flightOf(core, place) === undefined
+      ) {
         show(answer);
       }
       return;
     }
     const base = keptAs(core, place);
-    const mine = bump(core, place);
-    const flight = { words, restored: false };
-    pending.current = flight;
+    const done = Promise.withResolvers<Told | null>();
+    const flight: Flight = {
+      base,
+      before,
+      words,
+      restored: false,
+      done: done.promise,
+    };
+    setFlight(core, place, flight);
     flushSync(() => {
       setPhase("hears");
       setTold(before);
@@ -563,13 +617,15 @@ const useMaking = ({
       Promise.race([listen(words, spoken), after(THINKS)]),
       reduced ? undefined : after(GROWS),
     ]);
-    if (pending.current === flight) {
-      pending.current = undefined;
-    }
-    // Whoever reopened the draft or threw it away wins.
-    if (stampOf(core, place) !== mine || keptAs(core, place) !== base) {
+    // Whoever reopened with an empty box, started over or threw it away wins.
+    if (flightOf(core, place) !== flight || keptAs(core, place) !== base) {
+      if (flightOf(core, place) === flight) {
+        setFlight(core, place, undefined);
+      }
+      done.resolve(null);
       return;
     }
+    setFlight(core, place, undefined);
     const next = heard ? understood(before, words, heard) : answer;
     if (flight.restored && keptAs(core, unsaidAt(place)) === words) {
       keep(core, unsaidAt(place));
@@ -577,6 +633,7 @@ const useMaking = ({
     if (next.answers.length > 0) {
       keep(core, place, next);
     }
+    done.resolve(next);
     if (live.current) {
       show(next);
     }
@@ -603,8 +660,7 @@ const useMaking = ({
     };
   }, []);
   const forget = () => {
-    pending.current = undefined;
-    bump(core, place);
+    setFlight(core, place, undefined);
     setKept(undefined);
     keep(core, unsaidAt(place));
   };
