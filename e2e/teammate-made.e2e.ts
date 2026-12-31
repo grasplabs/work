@@ -150,8 +150,13 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
     main.getByText("Answers customer questions", { exact: true })
   ).toBeHidden();
   // Ada opens with its greeting and the box ready to type a first message.
-  await expect(main.getByText("Hi, I’m Ada 👋")).toBeVisible();
-  await expect(main.getByText("I answer customer questions.")).toBeVisible();
+  // During the entrance animation a second copy is hidden from readers.
+  const greeting = main.getByRole("region", { name: "Ada", exact: true });
+  const spoken = greeting.locator(':not([aria-hidden="true"])');
+  await expect(greeting.getByText("Hi, I’m Ada 👋").and(spoken)).toBeVisible();
+  await expect(
+    greeting.getByText("I answer customer questions.").and(spoken)
+  ).toBeVisible();
   await message.fill("Can you help with a subscription transfer?");
   await expect(message).toHaveText(
     "Can you help with a subscription transfer?"

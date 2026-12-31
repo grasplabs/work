@@ -831,11 +831,13 @@ const Offers = ({
   const [name = ""] = answers;
   if (phase === "lives" && made?.rights.includes("assign") === false) {
     return (
-      <Button asChild size="sm" variant="secondary">
-        <Link search={{ item: made.teammateId }} to="/teammates">
-          <Trans>See what {name} can do</Trans>
-        </Link>
-      </Button>
+      <div {...stylex.props(styles.offers, ringInsetMarker)}>
+        <Button asChild size="sm" variant="secondary">
+          <Link search={{ item: made.teammateId }} to="/teammates">
+            <Trans>See what {name} can do</Trans>
+          </Link>
+        </Button>
+      </div>
     );
   }
   if (phase === "offers") {
