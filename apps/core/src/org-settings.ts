@@ -336,9 +336,9 @@ export class OrgSettingsRpc extends CoreRpcTarget implements OrgSettingsApi {
       // Loaded at its first use: a scan of the buckets, rarely asked for.
       const { storageOf } = await import("./org-storage.ts");
       const summary = await storageOf(this.#env);
-      // Re-check before returning: a role change or staff switch-off during
-      // the scan drops the cached reading (identity-changes.ts), so someone
-      // who lost access mid-scan gets the plain refusal, not the totals.
+      // A demotion during the scan must count even if the notification
+      // that drops the cached role has not reached this connection yet.
+      this.#check.forget?.();
       await withPerson(this.#check, requireReader);
       return summary;
     });

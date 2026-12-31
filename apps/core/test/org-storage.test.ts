@@ -15,7 +15,6 @@ import { stagedAttachmentKey } from "../src/workflows/kept-email.ts";
 import { runFilesPrefix } from "../src/workflows/run-files.ts";
 import { mockIdp } from "./idp.ts";
 import {
-  letSessionRecheckPass,
   openRpc,
   outcome,
   signedIn,
@@ -229,7 +228,6 @@ describe("the organization's storage", () => {
     const scan = api.orgSettings.storage();
     await inScan.promise;
     await other.api.members.setRole(demoted.userId, "user");
-    using _clock = letSessionRecheckPass();
     resume.resolve(true);
 
     await expect(outcome(scan)).resolves.toBe("role.forbidden");
