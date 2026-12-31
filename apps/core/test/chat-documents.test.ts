@@ -1,5 +1,6 @@
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
@@ -7,8 +8,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { organizationId } from "../src/auth/membership-sql.ts";
 import { addSource, eraseSource } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
-import { codeStep, says, toolStep } from "./agent-chat.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
+import { codeStep, says, setObjectEnv, toolStep } from "./agent-chat.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import {
   answered,
@@ -22,10 +25,11 @@ import {
 } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
-import { fakeProvider } from "./model-provider.ts";
+import { chooseOwnAi, fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
 import { word } from "./notes-app.ts";
+import { testBinding } from "./test-env.ts";
 
 // What the agent writes for its person, from the page's question to what it
 // reads back. The ways it can fail: a change alters what nobody asked it to,
@@ -190,6 +194,55 @@ describe("a document written in a chat", slow, () => {
     expect(
       versionsOf(tab.messages()).map(({ version }) => version)
     ).toStrictEqual([1]);
+  });
+
+  it("cites a page an earlier answer found, by its address", async () => {
+    const ann = await member(idp);
+    const cites = "Rain, says [the forecast](w1).";
+    const { chatId, tab } = await chatWith(ann, "?", says("Hello."));
+    await fakeProvider(
+      toolStep("webSearch", { queries: ["Rotterdam weather"] }),
+      says("Rain."),
+      toolStep("writeDocument", { ...offer, markdown: cites }),
+      says("Written."),
+      toolStep("changeDocument", {
+        title: offer.title,
+        changed: "How much",
+        edits: [{ find: "Rain", replace: "Much rain" }],
+      }),
+      says("Changed.")
+    );
+    await chooseOwnAi();
+    const restore = await setObjectEnv(
+      chatSession(env, {
+        workspaceId: personalWorkspaceId(ann.userId),
+        chatId: chatIdSchema.parse(chatId),
+      }),
+      {
+        RUNTIME_PROFILE: "cloudflare",
+        CONNECT: testBinding("SEARCH_CONNECT"),
+      }
+    );
+    try {
+      for (const question of ["Rotterdam weather?", "Write it.", "More."]) {
+        // oxlint-disable-next-line no-await-in-loop -- one question after another
+        await ask(ann.api.chats, chatId, question);
+        // oxlint-disable-next-line no-await-in-loop -- one question after another
+        await answered(tab, question);
+      }
+    } finally {
+      await restore();
+    }
+    const results = tab
+      .messages()
+      .filter((message) => message.role === "result");
+    const page = results
+      .flatMap(({ webSources = [] }) => webSources)
+      .find(({ id }) => id === "w1");
+    expect(page?.url).toMatch(/^https:/u);
+    expect(
+      results.flatMap(({ wrote }) => (wrote === undefined ? [] : [wrote.cited]))
+    ).toStrictEqual([[page], [page]]);
   });
 
   it("can't be read or changed once the chat may no longer read what it was written from", async () => {

@@ -70,6 +70,8 @@ export interface Formula {
 export const formulaLimits = {
   length: 1000,
   depth: 40,
+  /** The longest text in one, in Excel. */
+  text: 255,
   reads: 10_000_000,
   /** The last row and column one may name: past what a sheet here holds. */
   row: 5000,
@@ -293,10 +295,14 @@ class Reader {
       return { kind: "value", value: Number(token.text) };
     }
     if (token?.kind === "text") {
-      return {
-        kind: "value",
-        value: token.text.slice(1, -1).replaceAll('""', '"'),
-      };
+      const value = token.text.slice(1, -1).replaceAll('""', '"');
+      if (value.length > formulaLimits.text) {
+        throw new FormulaError(
+          "#VALUE!",
+          `a text in it is longer than ${formulaLimits.text} characters: put it in a cell of its own`
+        );
+      }
+      return { kind: "value", value };
     }
     if (token?.kind === "cell") {
       return this.#cells(token.text);
@@ -410,7 +416,10 @@ class Reader {
   }
 }
 
-/** Names written as Excel stores them: functions and cells in capitals, a tab's name as it is. */
+/**
+ * Names written as Excel stores them: functions and cells in capitals, and
+ * a tab's name in quotes, without which Excel reads one such as Q1 as a cell.
+ */
 const written = ({ kind, text }: Token): string => {
   if (kind === "name") {
     return text.toUpperCase();
@@ -419,7 +428,12 @@ const written = ({ kind, text }: Token): string => {
     return text;
   }
   const end = text.lastIndexOf("!") + 1;
-  return text.slice(0, end) + text.slice(end).toUpperCase();
+  const cell = text.slice(end).toUpperCase();
+  if (end === 0) {
+    return cell;
+  }
+  const tab = text.slice(0, end - 1);
+  return `${tab.startsWith("'") ? tab : `'${tab}'`}!${cell}`;
 };
 
 /**

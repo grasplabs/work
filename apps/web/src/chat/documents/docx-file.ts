@@ -89,21 +89,22 @@ const checkOf = (done: boolean): Run => ({ text: done ? "☑ " : "☐ " });
 
 /** Where a paragraph stands: in a list by its mark, or under one, or in a quote. */
 const standing = ({ depth, quoted, item }: Place): IParagraphOptions => {
-  if (quoted) {
-    return {
-      indent: { left: step * (depth + 1) },
-      border: {
-        left: { style: BorderStyle.SINGLE, size: 12, space: 8, color: line },
-      },
-    };
-  }
+  const border: IParagraphOptions = quoted
+    ? {
+        border: {
+          left: { style: BorderStyle.SINGLE, size: 12, space: 8, color: line },
+        },
+      }
+    : {};
   if (item !== undefined) {
     return {
+      ...border,
       numbering: { ...item, level: Math.min(depth - 1, deepest) },
       spacing: { after: 60 },
     };
   }
-  return depth > 0 ? { indent: { left: step * depth } } : {};
+  const steps = depth + (quoted ? 1 : 0);
+  return steps > 0 ? { ...border, indent: { left: step * steps } } : border;
 };
 
 const paragraph = (

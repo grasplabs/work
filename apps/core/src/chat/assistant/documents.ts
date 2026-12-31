@@ -35,6 +35,8 @@ import {
 import type { SheetValue } from "@grasp-os/shared/sheet-formulas";
 import { calculateSheet, SheetTooHeavyError } from "@grasp-os/shared/sheets";
 import { slidesOf } from "@grasp-os/shared/slides";
+import { webSourceSchema } from "@grasp-os/shared/web-sources";
+import type { WebSource } from "@grasp-os/shared/web-sources";
 import { z } from "zod";
 
 import { resultLimits } from "./code-mode.ts";
@@ -175,6 +177,47 @@ const earlier = async (
   return undefined;
 };
 
+const foundSchema = z.object({ webSources: z.array(webSourceSchema) });
+
+/**
+ * The web pages `work` cites by the short IDs the chat's searches gave them
+ * ("w1"), from its log: they may be of an answer long before, which the
+ * page hasn't loaded. No ID is given twice in a chat (web.ts).
+ */
+const citedIn = async (
+  readLog: ReadLog,
+  work: ChatWork,
+  context: Context
+): Promise<WebSource[]> => {
+  const sought = new Set(
+    isChatSheet(work) ? [] : work.markdown.match(/\bw[1-9]\d*\b/gu)
+  );
+  const cited: WebSource[] = [];
+  let cursor: Cursor | undefined;
+  for (let page = 0; page < pagesBack && sought.size > 0; page += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- newest first, until found
+    const { items, next } = await readLog(cursor, context);
+    for (const message of items.flatMap(({ model }) => model ?? [])) {
+      const found =
+        message.role === "toolResult" &&
+        !message.isError &&
+        (message.toolName === "webSearch" || message.toolName === "openPage")
+          ? foundSchema.safeParse(message.details).data
+          : undefined;
+      for (const source of found?.webSources ?? []) {
+        if (source.id !== undefined && sought.delete(source.id)) {
+          cited.push(source);
+        }
+      }
+    }
+    if (next === undefined) {
+      break;
+    }
+    cursor = next;
+  }
+  return cited;
+};
+
 /** What was written under `title`, to change or read; throws, in words for the agent, where it can't be. */
 const toWorkOn = async (
   readLog: ReadLog,
@@ -258,11 +301,17 @@ const sheetSaid = (sheet: ChatSheet): string[] => {
   ];
 };
 
-/** The result of writing `work` as version `version`; `whole` for a change, whose call doesn't hold it. */
-const wrote = (work: ChatWork, version: number, whole: boolean) => {
-  const details: JsonRepresentation<ChatWorkWritten> = whole
-    ? { version, work }
-    : { version };
+/** The result of writing `work`: `whole` for a change, whose call doesn't hold it. */
+const wrote = (
+  work: ChatWork,
+  { version, cited }: { version: number; cited: WebSource[] },
+  whole: boolean
+) => {
+  const details: JsonRepresentation<ChatWorkWritten> = {
+    version,
+    ...(whole ? { work } : {}),
+    ...(cited.length === 0 ? {} : { cited }),
+  };
   let holds: string[] = [];
   try {
     if (isChatSheet(work)) {
@@ -295,9 +344,13 @@ const readChars = 20_000;
 
 /** The tools that write, change and read again what the agent writes in the chat whose log `readLog` reads. */
 export const documentTools = (readLog: ReadLog): ToolRegistration[] => {
-  const nextVersion = async (title: string, context: Context) => {
-    const before = await earlier(readLog, title, context);
-    return (before?.version ?? 0) + 1;
+  /** Which version `work`, written whole, is, and what it cites. */
+  const placed = async (work: ChatWork, context: Context) => {
+    const before = await earlier(readLog, work.title, context);
+    return {
+      version: (before?.version ?? 0) + 1,
+      cited: await citedIn(readLog, work, context),
+    };
   };
   return [
     defineTool({
@@ -311,7 +364,7 @@ export const documentTools = (readLog: ReadLog): ToolRegistration[] => {
       prepareArguments: (args) =>
         taken(writeDocumentName, chatDocumentSchema, args),
       execute: async (document, _api, context) =>
-        wrote(document, await nextVersion(document.title, context), false),
+        wrote(document, await placed(document, context), false),
     }),
     defineTool({
       name: writeSheetName,
@@ -321,7 +374,7 @@ export const documentTools = (readLog: ReadLog): ToolRegistration[] => {
       parameters: sheetParameters(),
       prepareArguments: (args) => taken(writeSheetName, chatSheetSchema, args),
       execute: async (sheet, _api, context) =>
-        wrote(sheet, await nextVersion(sheet.title, context), false),
+        wrote(sheet, await placed(sheet, context), false),
     }),
     defineTool({
       name: changeDocumentName,
@@ -339,7 +392,9 @@ export const documentTools = (readLog: ReadLog): ToolRegistration[] => {
           context
         );
         try {
-          return wrote(changedWork(work, change), version + 1, true);
+          const changed = changedWork(work, change);
+          const cited = await citedIn(readLog, changed, context);
+          return wrote(changed, { version: version + 1, cited }, true);
         } catch (error) {
           if (error instanceof ChatChangeError) {
             throw new TypeError(`Nothing was changed. ${error.message}`, {

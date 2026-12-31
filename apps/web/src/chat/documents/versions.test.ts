@@ -118,6 +118,24 @@ describe("the versions of what an agent wrote", () => {
     expect(documentsIn(replies, results)).toStrictEqual([]);
   });
 
+  it("cites a page of an answer before, which the page may not have loaded", () => {
+    const page = { id: "w1", url: "https://a.example/x", host: "a.example" };
+    const [versions = []] = versionsIn([
+      reply(5),
+      ended(6, "b", {
+        wrote: {
+          version: 2,
+          work: { title: "Plan", markdown: "Up [1](w1).", changed: "It" },
+          cited: [{ ...page, title: "X" }],
+        },
+      }),
+    ]);
+    expect([...(versions[0]?.found.ids ?? [])]).toStrictEqual([
+      ["w1", page.url],
+    ]);
+    expect(versions[0]?.found.pages.get(page.url)?.title).toBe("X");
+  });
+
   it("says only the last version of a title as an answer's own", () => {
     const written = documentsIn(
       [reply(1, [plan("a", "One.")]), reply(3, [plan("b", "Two.")])],

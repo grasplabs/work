@@ -332,7 +332,10 @@ export const calculateSheet = (tabs: readonly SheetTab[]): SheetResult => {
           open.pop();
           settle(cell, workedOut(cell.node, read, count));
         } else {
-          open.push(...waits);
+          // One by one: more than a call takes parts may wait.
+          for (const each of new Set(waits)) {
+            open.push(each);
+          }
         }
       }
     }

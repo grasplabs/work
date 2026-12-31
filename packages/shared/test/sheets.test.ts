@@ -75,6 +75,10 @@ describe("a sheet's formulas", () => {
       "SUMIFS('Costs 2027'!B2:B5,'Costs 2027'!A2:A5,\"Desk*\",'Costs 2027'!C2:C5,\"<5\")",
       249.95,
     ],
+    ["SUMIF('Costs 2027'!D2:D5,\">=2027-02-01\",'Costs 2027'!C2:C5)", 12],
+    ["COUNTIF('Costs 2027'!D2:D5,\"2027-02-15\")", 1],
+    ['COUNTIF(B2,"=20%")', 1],
+    ["COUNTIF('Costs 2027'!A2:A5,TRUE)", 0],
     ["AVERAGEIF('Costs 2027'!C2:C5,\">0\")", 5],
     ["COUNTIFS('Costs 2027'!C2:C5,\">0\",'Costs 2027'!C2:C5,\"<10\")", 2],
     ['IF(1>2,"yes","no")', "no"],
@@ -124,6 +128,7 @@ describe("a sheet's formulas", () => {
     ["[other.xlsx]Sheet1!A1", "#NAME?"],
     ["constructor(1)", "#NAME?"],
     [`${"(".repeat(60)}1${")".repeat(60)}`, "#NAME?"],
+    [`"${"a".repeat(256)}"`, "#VALUE!"],
     [`1${"+1".repeat(formulaLimits.length)}`, "#NAME?"],
   ])("says what is off about %s", (formula, error) => {
     expect(comesTo(formula)).toStrictEqual({ value: { error }, problems: 1 });
@@ -166,6 +171,57 @@ describe("a sheet's formulas", () => {
       "A4",
     ]);
     expect(values[0]?.[3]).toStrictEqual([2]);
+  });
+
+  it("counts a truth and a number written as text as Excel does", () => {
+    const { values } = calculateSheet([
+      {
+        name: "Mixed",
+        columns: [{ name: "Held" }, { name: "Counted" }],
+        rows: [
+          [true, { formula: "COUNTIF(A2:A5,TRUE)" }],
+          [false, { formula: "COUNTIF(A2:A5,5)" }],
+          ["5", { formula: 'COUNTIF(A2:A5,">4")' }],
+          [5, { formula: 'COUNTIF(A2:A5,"<>5")' }],
+        ],
+      },
+    ]);
+    expect(values[0]?.map(([, counted]) => counted)).toStrictEqual([
+      1, 2, 1, 2,
+    ]);
+  });
+
+  it("writes a tab's name in quotes, as Excel reads Q1 as a cell", () => {
+    const columns = [{ name: "N", type: "number" as const }];
+    const { values, formulas, problems } = calculateSheet([
+      { name: "Q1", columns, rows: [[2]] },
+      { name: "It's", columns, rows: [[3]] },
+      {
+        name: "Year",
+        columns,
+        rows: [[{ formula: "q1!a2+'It''s'!A2" }]],
+      },
+    ]);
+    expect({
+      value: values[2]?.[0]?.[0],
+      written: formulas[2]?.get("A2"),
+      problems,
+    }).toStrictEqual({ value: 5, written: "'q1'!A2+'It''s'!A2", problems: [] });
+  });
+
+  it("works through more waiting formulas than one call takes parts", () => {
+    const cells = Array.from({ length: 1990 }, () =>
+      Array.from({ length: 9 }, () => ({ formula: "1" }))
+    );
+    const all = Array.from({ length: 8 }, () => "A3:I1992").join(",");
+    const { values } = calculateSheet([
+      {
+        name: "Wide",
+        columns: Array.from({ length: 9 }, (_, at) => ({ name: `C${at}` })),
+        rows: [[{ formula: `SUM(${all})` }], ...cells],
+      },
+    ]);
+    expect(values[0]?.[0]?.[0]).toBe(1990 * 9 * 8);
   });
 
   it("stops at more cells than one sheet may read", () => {

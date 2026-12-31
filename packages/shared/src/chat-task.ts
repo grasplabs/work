@@ -3,6 +3,8 @@ import { z } from "zod";
 import { cellAt } from "./sheet-formulas.ts";
 import { sheetCellSchema, sheetLimits, sheetTabsSchema } from "./sheets.ts";
 import { slidesOf } from "./slides.ts";
+import type { WebSource } from "./web-sources.ts";
+import { webSourceSchema } from "./web-sources.ts";
 
 /** The bounds of the steps a turn shows of its work (`showSteps`). */
 export const chatStepsLimits = { steps: 12, textLength: 120 } as const;
@@ -263,12 +265,14 @@ export const changedWork = (work: ChatWork, change: ChatChange): ChatWork => {
 };
 
 /**
- * Which writing of its title a call was (1 for the first in the chat) and,
+ * Which writing of its title a call was (1 for the first in the chat), the
+ * web pages it cites by their short IDs, whenever the chat found them, and,
  * for a change, the whole of what it left: as its result says it.
  */
 export const chatWorkWrittenSchema = z.strictObject({
   version: z.int().positive(),
   work: chatWorkSchema.optional(),
+  cited: z.array(webSourceSchema).optional(),
 });
 
 export type ChatWorkWritten = z.infer<typeof chatWorkWrittenSchema>;
@@ -277,6 +281,7 @@ export type ChatWorkWritten = z.infer<typeof chatWorkWrittenSchema>;
 export type ChatDocumentWritten = ChatWork & {
   /** The call that wrote it: each revision is a call of its own. */
   callId: string;
-  /** Known once the call's result is. */
+  /** Known once the call's result is, as is what it cites. */
   version?: number;
+  cited?: WebSource[];
 };

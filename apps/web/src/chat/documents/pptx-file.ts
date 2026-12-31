@@ -307,7 +307,16 @@ const tableOf = (
       const runs = cell === undefined ? [] : runsOf(cell, definitions);
       const place = align?.[column];
       return {
-        text: runs.map((run) => textOf(run, row === 0 ? { bold: true } : {})),
+        text: cut(runs).flatMap((words, nth, lines) =>
+          (words.length === 0 ? [{ text: " " }] : words).map((run, at, all) =>
+            textOf(run, {
+              ...(row === 0 ? { bold: true } : {}),
+              ...(at === all.length - 1 && nth < lines.length - 1
+                ? { breakLine: true }
+                : {}),
+            })
+          )
+        ),
         options: {
           ...(place === "right" || place === "center" ? { align: place } : {}),
           ...(row === 0 ? { fill: { color: ground } } : {}),

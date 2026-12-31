@@ -41,9 +41,9 @@ const writesIn = (
       if (failed || !once(callId, own)) {
         return [];
       }
-      const version = wrote === undefined ? {} : { version: wrote.version };
-      if (wrote?.work !== undefined) {
-        return [{ ...wrote.work, callId, ...version }];
+      const { work, ...version } = wrote ?? {};
+      if (work !== undefined) {
+        return [{ ...work, callId, ...version }];
       }
       const document = documents.find((each) => each.callId === callId);
       return document === undefined || !once(callId, called)
@@ -70,35 +70,24 @@ export interface Version {
   found: FoundPages;
 }
 
-/** How often `text` names the page of short ID `id`. */
-const namings = (text: string, id: string): number =>
-  text.split(new RegExp(String.raw`\b${id}\b`, "u")).length - 1;
-
-const markdownOf = ({ document }: Version): string =>
-  "markdown" in document ? document.markdown : "";
-
-/**
- * The pages a changed document may cite: those of the version before, whose
- * citations it keeps, and those its own answer found. The short IDs count
- * anew in each answer: one that is another page in both is the earlier
- * one's, unless the change named it once more, which then says neither.
- */
-const carried = (before: Version, now: Version): FoundPages => {
-  const ids = new Map(now.found.ids);
-  for (const [id, url] of before.found.ids) {
-    const other = ids.get(id);
-    if (
-      other === undefined ||
-      other === url ||
-      namings(markdownOf(now), id) <= namings(markdownOf(before), id)
-    ) {
-      ids.set(id, url);
-    } else {
-      ids.delete(id);
-    }
-  }
-  return { pages: new Map([...now.found.pages, ...before.found.pages]), ids };
-};
+/** The pages `document` may cite: those its own answer `found`, and any found before that it names. */
+export const citable = (
+  { cited = [] }: ChatDocumentWritten,
+  found: FoundPages
+): FoundPages => ({
+  pages: new Map([
+    ...cited
+      .filter(({ url }) => url.startsWith("https://"))
+      .map((page) => [page.url, page] as const),
+    ...found.pages,
+  ]),
+  ids: new Map([
+    ...found.ids,
+    ...cited.flatMap(({ id, url }) =>
+      id !== undefined && url.startsWith("https://") ? [[id, url] as const] : []
+    ),
+  ]),
+});
 
 /** Every document of a chat's `messages`, each with all its versions there, oldest first. */
 export const versionsIn = (messages: readonly ChatMessage[]): Version[][] => {
@@ -109,21 +98,10 @@ export const versionsIn = (messages: readonly ChatMessage[]): Version[][] => {
     const writes = writesIn(replies, results);
     if (writes.length > 0) {
       const found = webPagesOf(replies, results);
-      const changes = new Set(
-        results
-          .filter(({ wrote }) => wrote?.work !== undefined)
-          .map(({ callId }) => callId)
-      );
       for (const document of writes) {
         const key = titleKey(document.title);
         const versions = all.get(key) ?? [];
-        const before = versions.at(-1);
-        const version = { document, found };
-        versions.push(
-          before === undefined || !changes.has(document.callId)
-            ? version
-            : { document, found: carried(before, version) }
-        );
+        versions.push({ document, found: citable(document, found) });
         all.set(key, versions);
       }
     }

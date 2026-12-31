@@ -1,5 +1,5 @@
 import type { SheetErrorCode } from "./sheet-errors.ts";
-import { isSheetError } from "./sheet-formulas.ts";
+import { daysOf, isSheetError } from "./sheet-formulas.ts";
 import type {
   CellPlace,
   FormulaNode,
@@ -31,6 +31,14 @@ const failed = (error: SheetErrorCode): SheetError => ({ error });
 
 /** A number with the noise of binary fractions off, as Excel keeps 15 digits. */
 const exact = (value: number): number => Number(value.toPrecision(15));
+
+/** How two numbers compare in Excel's 15 digits; only near ones need those worked out. */
+const difference = (one: number, two: number): number => {
+  const apart = one - two;
+  return Math.abs(apart) > Math.abs(one) * 1e-13
+    ? apart
+    : exact(one) - exact(two);
+};
 
 const numberOf = (value: SheetValue): SheetError | number => {
   if (typeof value === "number") {
@@ -82,7 +90,7 @@ const compared = (left: Plain, right: Plain): number => {
     return kinds.indexOf(typeof one) - kinds.indexOf(typeof two);
   }
   if (typeof one === "number" && typeof two === "number") {
-    return exact(one) - exact(two);
+    return difference(one, two);
   }
   const first = textOf(one).toLowerCase();
   const second = textOf(two).toLowerCase();
@@ -140,6 +148,20 @@ const isLike = (text: string, pattern: string): boolean => {
 
 const conditionPattern = /^(?<sign><=|>=|<>|[<=>])?(?<words>.*)$/su;
 
+/** What a condition's words name that isn't a text: a number, a share, a day or a truth. */
+const namedBy = (words: string): boolean | number | undefined => {
+  const name = words.trim();
+  if (/^(?:true|false)$/iu.test(name)) {
+    return name.toLowerCase() === "true";
+  }
+  const share = name.endsWith("%");
+  const number = numberOf(share ? name.slice(0, -1) : name);
+  if (name !== "" && typeof number === "number") {
+    return share ? number / 100 : number;
+  }
+  return daysOf(name);
+};
+
 /** What a condition such as `">100"` or `"Open"` asks of a cell. */
 const conditionOf = (
   condition: Plain,
@@ -148,12 +170,24 @@ const conditionOf = (
   const { sign = "=", words = "" } =
     conditionPattern.exec(textOf(condition))?.groups ?? {};
   const meets = orders[sign] ?? (() => false);
-  const wanted = words.trim() === "" ? undefined : numberOf(words);
-  if (typeof wanted === "number") {
+  const wanted = namedBy(words);
+  if (typeof wanted === "boolean") {
     return (value) =>
-      typeof value === "number"
-        ? meets(exact(value) - exact(wanted))
+      typeof value === "boolean"
+        ? meets(Number(value) - Number(wanted))
         : sign === "<>";
+  }
+  if (typeof wanted === "number") {
+    return (value) => {
+      // A text that reads as the number is the same, but never more or less.
+      const number =
+        typeof value === "string" && (sign === "=" || sign === "<>")
+          ? namedBy(value)
+          : value;
+      return typeof number === "number"
+        ? meets(difference(number, wanted))
+        : sign === "<>";
+    };
   }
   if (sign === "=" || sign === "<>") {
     const pattern = words.toLowerCase();

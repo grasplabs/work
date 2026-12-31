@@ -12,6 +12,7 @@ import { useDocuments } from "../documents/reader.tsx";
 import { SaveButtons } from "../documents/save-buttons.tsx";
 import { cellText } from "../documents/sheet-text.ts";
 import { isSlides, openingOf } from "../documents/work-files.ts";
+import { citable } from "../documents/written.ts";
 import type { Version } from "../documents/written.ts";
 import { citedAnswer, linesOf } from "../thread/web-citations.ts";
 import type { FoundPages } from "../thread/web-citations.ts";
@@ -66,7 +67,10 @@ export const DocumentCard = ({
 }) => {
   const { t, i18n } = useLingui();
   const documents = useDocuments();
-  const version = documents?.versionOf(document) ?? { document, found };
+  const version = documents?.versionOf(document) ?? {
+    document,
+    found: citable(document, found),
+  };
   const { title, changed, version: number = 1 } = document;
   let icon = FileIcon;
   let label = t({
