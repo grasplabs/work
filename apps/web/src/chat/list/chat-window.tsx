@@ -434,12 +434,15 @@ const isRowAction = (value: string): value is RowAction =>
  */
 const useChatItems = ({
   shown,
+  typed,
   onOpen,
   onNew,
   onDialog,
   onRenamed,
 }: {
   shown: boolean;
+  /** What was typed for the search before the window could take it. */
+  typed: string;
   onOpen: (chatId: string) => void;
   /** Where the list offers a new chat. */
   onNew?: () => void;
@@ -466,11 +469,11 @@ const useChatItems = ({
   const listing = useListed();
   const { failure, run } = useCoreAction();
   const [readWhenShown, setReadWhenShown] = useState(false);
-  // Each time it shows: no search, and the chats in the list, not the archived.
+  // Each time it shows: no search but what was typed for it already, and the chats in the list, not the archived.
   if (shown !== readWhenShown) {
     setReadWhenShown(shown);
     if (shown) {
-      setSearch("");
+      setSearch(typed);
       if (leftAt === undefined) {
         setArchived(false);
       }
@@ -478,6 +481,14 @@ const useChatItems = ({
       setLeftAt(undefined);
     }
   }
+  const searchTyped = useEffectEvent(() => {
+    said.search(typed);
+  });
+  useEffect(() => {
+    if (shown) {
+      searchTyped();
+    }
+  }, [shown]);
   const readArchived = useEffectEvent(() => {
     listing.archived.reload();
   });
@@ -658,9 +669,12 @@ const useChatItems = ({
 /** The window and what it shows, while it is open. */
 export const ChatWindow = ({
   open,
+  typed,
   onOpenChange,
 }: {
   open: boolean;
+  /** What was typed for the search while this window's code loaded. */
+  typed: string;
   onOpenChange: (open: boolean) => void;
 }) => {
   const { t } = useLingui();
@@ -670,6 +684,7 @@ export const ChatWindow = ({
   const { command, empty, failure, searchComplete, dialogs, label } =
     useChatItems({
       shown: open,
+      typed,
       onNew: () => {
         onOpenChange(false);
         goToChat();

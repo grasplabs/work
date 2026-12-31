@@ -23802,6 +23802,10 @@ msgstr "Search data"
 msgid "Search data…"
 msgstr "Search data…"
 
+#: src/chat/list/chat-switcher.tsx
+msgid "Search didn't load. Try again, or reload the page."
+msgstr "Search didn't load. Try again, or reload the page."
+
 #: src/chat/list/search-short-line.tsx
 msgid "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
 msgstr "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
