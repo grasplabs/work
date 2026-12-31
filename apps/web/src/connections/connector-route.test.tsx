@@ -36,7 +36,13 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vite-plus/test";
 
 import { Route } from "../routes/_shell.connectors.$connector.tsx";
 import { Route as ListRoute } from "../routes/_shell.connectors.index.tsx";
@@ -743,6 +749,17 @@ const shown = async (
     await settled();
   };
   return disconnected;
+};
+
+/** Types `text` in `box` as one key does, with React left to its own time. */
+const typeIn = (box: HTMLInputElement, text: string): void => {
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
+  Reflect.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value"
+  )?.set?.call(box, text);
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 };
 
 /** The part of the page that lists the access to remove by hand, if it shows. */
@@ -1696,6 +1713,54 @@ describe("the Connectors pages, back from a sign-in", () => {
       },
       pillsLeft: { sections: ["Chat"], nothing: false },
       searched: ["Search results"],
+    });
+  });
+
+  it("keeps each letter of a search in the box at once and lists what it finds once for letters typed in a row, never by the last search in another kind", async () => {
+    await shown("/connectors", [], person(), kindsCatalog);
+    const box = document.querySelector<HTMLInputElement>(
+      "input[aria-label='Search connectors']"
+    );
+    const count = document.querySelector("output");
+    if (box === null || count === null) {
+      throw new Error("No search on the page");
+    }
+    /** What a screen reader hears, in turn: how many the list shows. */
+    const said: string[] = [];
+    const heard = new MutationObserver(() => {
+      said.push(count.textContent);
+    });
+    heard.observe(count, {
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    onTestFinished(() => {
+      heard.disconnect();
+    });
+    const inBox: string[] = [];
+    for (const typed of ["p", "pi", "pip", "pipe"]) {
+      typeIn(box, typed);
+      // The address follows, with no time left to draw the list before the next letter.
+      for (let turn = 0; turn < 50; turn += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one turn after another
+        await Promise.resolve();
+      }
+      inBox.push(box.value);
+    }
+    await settled();
+    const found = { said: [...said], sections: sections() };
+    said.length = 0;
+    await goTo?.("/connectors?group=Chat");
+
+    expect({
+      inBox,
+      found,
+      kind: { said, sections: sections(), box: box.value },
+    }).toStrictEqual({
+      inBox: ["p", "pi", "pip", "pipe"],
+      found: { said: ["1 connector shown"], sections: ["Search results"] },
+      kind: { said: [""], sections: ["Chat"], box: "" },
     });
   });
 
