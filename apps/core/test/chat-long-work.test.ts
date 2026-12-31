@@ -76,10 +76,10 @@ const comparison = {
 };
 
 /** How often request `sent` tells the model that its last two steps are open. */
-const sentOn = (sent: SentRequest | undefined): number =>
+const sentOn = (sent: SentRequest | undefined, onForm = true): number =>
   sent === undefined
     ? 0
-    : sentText([sent]).split(stepsOpenText([2, 3])).length - 1;
+    : sentText([sent]).split(stepsOpenText([2, 3], onForm)).length - 1;
 
 /** Of each message, what the page shows of the work. */
 const workOf = (messages: readonly ChatMessage[]) =>
@@ -135,7 +135,7 @@ describe("work that takes a while", slow, () => {
             ? (message.documents ?? []).map(({ markdown }) => markdown)
             : []
         ),
-      sentOn: provider.requests.map(sentOn),
+      sentOn: provider.requests.map((sent) => sentOn(sent)),
     }).toStrictEqual({
       work: [0, 1, comparison.title, 3],
       last: { role: "assistant", text: "C is the cheapest.", end: "done" },
@@ -238,6 +238,47 @@ describe("work that takes a while", slow, () => {
         )
     ).toBeTruthy();
     expect(provider.requests).toHaveLength(2);
+  });
+
+  it("has a Soul ask in words what it can't decide with steps open, its question shown once that step waits", async () => {
+    const ann = await member(idp);
+    const { teammateId } = await ann.api.teammates.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const question = "Which matters more, price or speed?";
+    const provider = await fakeProvider(
+      steps(1),
+      // Asked with its steps open, it is sent on, and told how to ask here.
+      says(question),
+      steps(1, true),
+      says(question),
+      steps(3),
+      says("C, then.")
+    );
+    const chatId = await startChat(ann.api.chats, "Compare our suppliers.", {
+      about: { kind: "teammate", id: teammateId },
+    });
+    const tab = await openTab(ann.api.chats, chatId);
+    await settled(tab);
+    // The first time it asked is there without its words.
+    const asked = tab
+      .shown()
+      .filter(({ role, text }) => role === "assistant" && text !== "");
+    await ask(ann.api.chats, chatId, "Price.");
+    await answered(tab, "Price.");
+
+    expect(asked).toStrictEqual([
+      { role: "assistant", text: question, end: "done" },
+    ]);
+    expect(tab.shown().at(-1)).toStrictEqual({
+      role: "assistant",
+      text: "C, then.",
+      end: "done",
+    });
+    expect(
+      provider.requests.slice(0, 4).map((sent) => sentOn(sent, false))
+    ).toStrictEqual([0, 0, 1, 1]);
   });
 
   it.each([

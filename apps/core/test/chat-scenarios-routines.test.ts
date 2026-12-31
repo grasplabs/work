@@ -1353,7 +1353,7 @@ describe("a routine", slow, () => {
     );
   });
 
-  it("asks its person nothing while they are away and does the work, and may ask once they are there", async () => {
+  it("asks its person nothing while they are away and does the work, and asks in words once they are there", async () => {
     const ann = await member(idp);
     const provider = await fakeProvider(
       toolStep("askQuestions", {
@@ -1366,7 +1366,7 @@ describe("a routine", slow, () => {
         ],
       }),
       says("Two new orders, in yours."),
-      says("And one in ours.")
+      says("Ours for all of you, or for sales alone?")
     );
     const { chats } = await routineOf(ann);
     await own(ann).askRoutines(Date.now() + 2 * day);
@@ -1384,15 +1384,17 @@ describe("a routine", slow, () => {
     expect({
       news,
       answer,
+      question: tab.shown().at(-1)?.text,
       refused: refused?.isError,
       away: offered(provider.requests[0]).includes("askQuestions"),
       there: offered(provider.requests[asked]).includes("askQuestions"),
     }).toMatchObject({
       news: { state: "done" },
       answer: "Two new orders, in yours.",
+      question: "Ours for all of you, or for sales alone?",
       refused: true,
       away: false,
-      there: true,
+      there: false,
     });
   });
 

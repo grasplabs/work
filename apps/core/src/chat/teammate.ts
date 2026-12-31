@@ -65,15 +65,6 @@ export const soulsIn = (
     : {};
 
 /**
- * Whether a turn's chat is with a teammate (`TurnContext.talks`), which asks
- * in words, as a colleague would, never on a form with answers to press.
- */
-export const talksIn = (
-  teammate: ChatTeammate | undefined
-): Pick<TurnContext, "talks"> =>
-  teammate === undefined ? {} : { talks: true };
-
-/**
  * What a turn keeps of `teammate`, whom its chat is with
  * (`TurnContext.reviews`): its ID, where its person checks its drafts and
  * the answer reaches them alone (`personal`).

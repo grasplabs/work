@@ -90,10 +90,15 @@ export const writeDocument = defineTool({
 /**
  * What the model is told when it answers with steps still `open`, by their
  * place in its list: never their words, which may say what it read, and
- * would stay here once that is withheld.
+ * would stay here once that is withheld. Without a form to ask on
+ * (`onForm`), it asks in its answer, which only a step marked `waits` lets
+ * through.
  */
-export const stepsOpenText = (open: readonly number[]): string =>
-  `Steps of your list are still open (${open.join(", ")}), so the person hasn't got your last response. Do them now. One that waits for their yes: show the list again with \`waits\` on it. What only they can decide, ask with askQuestions. One you can't do: take it off the list, and say in your answer that you couldn't and why. Then answer again, whole. Grasp tells you this, not the person.`;
+export const stepsOpenText = (
+  open: readonly number[],
+  onForm: boolean
+): string =>
+  `Steps of your list are still open (${open.join(", ")}), so the person hasn't got your last response. Do them now. One that waits for their yes: show the list again with \`waits\` on it. ${onForm ? "What only they can decide, ask with askQuestions." : "What only they can decide: show the list again with `waits` on its step, then ask it in the words of your answer."} One you can't do: take it off the list, and say in your answer that you couldn't and why. Then answer again, whole. Grasp tells you this, not the person.`;
 
 /**
  * The steps still open in the list the turn showed last, by their place in

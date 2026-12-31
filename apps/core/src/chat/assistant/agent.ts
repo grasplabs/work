@@ -811,11 +811,6 @@ export interface TurnContext {
   helpers?: readonly SoulNamed[];
   /** Whether another chat of the person's asked this turn: it asks nobody anything. */
   asked?: true;
-  /**
-   * Whether the chat is with a teammate, which asks in words alone: it isn't
-   * offered `askQuestions` (chat/teammate.ts `talksIn`).
-   */
-  talks?: true;
   /** Whether the chat worked on an App or a workflow before (chat/work.ts). */
   worked?: boolean;
   /**

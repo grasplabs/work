@@ -316,10 +316,10 @@ describe("a chat with a Soul its person left", slow, () => {
     });
   });
 
-  it("says that it asks something, though its person looked, until they answered", async () => {
+  it("shows a question it asks in words as its answer, and its next one once its person replied", async () => {
     const ann = await member(idp);
     const paused = pausedReply(says("The first, then."), 4);
-    await fakeProvider(asksBack, paused.reply);
+    await fakeProvider(says("The first or the second?"), paused.reply);
     const chatId = await asksAndLeaves(ann, await soulOf(ann));
     const asked = await told(ann);
     await looksAt(ann, chatId);
@@ -333,8 +333,8 @@ describe("a chat with a Soul its person left", slow, () => {
     const done = await told(ann);
     await looksAt(ann, chatId);
 
-    expect(asked).toMatchObject([{ chatId, state: "asks" }]);
-    expect(looked).toStrictEqual(asked);
+    expect(asked).toMatchObject([{ chatId, state: "done" }]);
+    expect(looked).toStrictEqual([]);
     expect(answered).toStrictEqual([]);
     expect(done).toMatchObject([{ chatId, state: "done" }]);
     await expect(homeOf(ann)).resolves.toStrictEqual([]);
