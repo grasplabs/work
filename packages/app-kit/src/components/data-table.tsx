@@ -612,24 +612,27 @@ const RowCell = <Row,>({
   // cell shows its value, and one the same as before isn't drawn again.
   const whole = column.cell === undefined ? undefined : row;
   // Only a record with an `_id` is edited: one without has no key that
-  // holds still while the list moves.
+  // holds still while the list moves. Read before the JSX so an unchanged
+  // cell's memoised element doesn't depend on the fresh `row` object.
+  const keyed = idOf(row) !== undefined;
+  if (column.edit === undefined || kind === undefined || !keyed) {
+    return (
+      <TableCell>
+        <CellValue column={column} text={text} value={value} whole={whole} />
+      </TableCell>
+    );
+  }
   return (
     <TableCell>
-      {column.edit === undefined ||
-      kind === undefined ||
-      idOf(row) === undefined ? (
-        <CellValue column={column} text={text} value={value} whole={whole} />
-      ) : (
-        <EditableCell
-          column={column}
-          kind={kind}
-          latest={latest}
-          rowLabel={rowLabel}
-          text={text}
-          value={value}
-          whole={whole}
-        />
-      )}
+      <EditableCell
+        column={column}
+        kind={kind}
+        latest={latest}
+        rowLabel={rowLabel}
+        text={text}
+        value={value}
+        whole={whole}
+      />
     </TableCell>
   );
 };
