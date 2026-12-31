@@ -33872,6 +33872,7 @@ msgstr "Schrijft een e-mail die eerst iemand controleert."
 msgid "Writes quotes from your prices"
 msgstr "Schrijft offertes met jouw prijzen"
 
+#: src/chat/thread/thread-answer.tsx
 #: src/chat/thread/thread.tsx
 msgid "Writing"
 msgstr "Schrijft"
