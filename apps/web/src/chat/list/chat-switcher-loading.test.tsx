@@ -4,6 +4,13 @@ import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -48,19 +55,39 @@ const Sidebar = () => (
   </SidebarProvider>
 );
 
+/** The frame, on two pages. */
+const newRouter = () => {
+  const frame = createRootRoute({
+    component: () => (
+      <ChatSwitcherProvider load={load}>
+        <Sidebar />
+        <Toaster />
+      </ChatSwitcherProvider>
+    ),
+  });
+  return createRouter({
+    routeTree: frame.addChildren([
+      createRoute({ getParentRoute: () => frame, path: "/" }),
+      createRoute({ getParentRoute: () => frame, path: "/apps" }),
+    ]),
+    history: createMemoryHistory(),
+  });
+};
+
+let router: ReturnType<typeof newRouter>;
+
 /** A page in the frame with the chat's box in focus, whose sidebar search is the chats window. */
 const shown = async () => {
   const host = document.createElement("div");
   const box = document.createElement("textarea");
   document.body.append(host, box);
+  router = newRouter();
   await act(async () => {
+    await router.load();
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        <ChatSwitcherProvider load={load}>
-          <Sidebar />
-          <Toaster />
-        </ChatSwitcherProvider>
+        <RouterProvider router={router} />
       </I18nProvider>
     );
     await Promise.resolve();
@@ -173,42 +200,57 @@ describe("the chats window's code", () => {
     });
   });
 
+  it("opens as it comes for a person who types on, whose field takes what they type until then", async () => {
+    await shown();
+    press("⌘K", "Control");
+    const reached = press("a", "CapsLock", "Enter");
+    await ends(0, true);
+
+    expect({ reached, opened: opened() }).toStrictEqual({
+      reached: ["a", "CapsLock", "Enter"],
+      opened: true,
+    });
+  });
+
   it.each([
-    ["typed on", new KeyboardEvent("keydown", { key: "a", bubbles: true })],
     [
-      "pasted",
-      new KeyboardEvent("keydown", { key: "v", ctrlKey: true, bubbles: true }),
+      "gave up",
+      () => {
+        press("Escape");
+      },
     ],
-    ["gave up", new KeyboardEvent("keydown", { key: "Escape", bubbles: true })],
-    ["pressed elsewhere", new PointerEvent("pointerdown", { bubbles: true })],
-  ])(
-    "never opens late over a person who %s, whose field takes what they type",
-    async (_, input) => {
-      await shown();
-      press("⌘K");
-      act(() => {
-        document.querySelector("textarea")?.dispatchEvent(input);
-      });
-      const reached = press("b", "Enter");
-      await ends(0, true);
-      const late = opened();
-      press("⌘K");
+    [
+      "pressed elsewhere",
+      () => {
+        document
+          .querySelector("textarea")
+          ?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      },
+    ],
+    [
+      "went to another page",
+      () => {
+        void router.navigate({ to: "/apps" });
+      },
+    ],
+  ])("never opens late over a person who %s", async (_, goes) => {
+    await shown();
+    press("⌘K");
+    await act(async () => {
+      goes();
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    await ends(0, true);
+    const late = opened();
+    press("⌘K");
 
-      expect({
-        stopped: input.defaultPrevented,
-        reached,
-        late,
-        next: opened(),
-      }).toStrictEqual({
-        stopped: false,
-        reached: ["b", "Enter"],
-        late: false,
-        next: true,
-      });
-    }
-  );
+    expect({ late, next: opened() }).toStrictEqual({
+      late: false,
+      next: true,
+    });
+  });
 
-  it("says once at a time that it didn't load, never of a load ahead, and loads again with the next press", async () => {
+  it("says once at a time that it didn't load, never of a load ahead, until the next press loads it", async () => {
     await shown();
     await later();
     await ends(0, false);
@@ -223,11 +265,19 @@ describe("the chats window's code", () => {
     const second = failures();
     press("⌘K");
     await ends(3, true);
+    await later(500);
 
-    expect({ ahead, first, second, opened: opened() }).toStrictEqual({
+    expect({
+      ahead,
+      first,
+      second,
+      last: failures(),
+      opened: opened(),
+    }).toStrictEqual({
       ahead: 0,
       first: 1,
       second: 1,
+      last: 0,
       opened: true,
     });
   });

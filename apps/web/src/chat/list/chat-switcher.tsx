@@ -1,6 +1,7 @@
 import type { AppShellSidebarProps } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { toast } from "@grasp-os/ui/components/toast";
 import { useLingui } from "@lingui/react/macro";
+import { useLocation } from "@tanstack/react-router";
 import {
   createContext,
   use,
@@ -24,8 +25,8 @@ import type { ChatWindow } from "./chat-window.tsx";
 // a while after the frame, once the browser is idle, and drawn without
 // `Suspense`: React holds back what one shows for the first time for about
 // 300 ms, during which the person's letters went to the chat's box. Asked
-// for before its code is there, it opens as that comes, unless the person
-// went on with something else.
+// for before its code is there, it opens as that comes, also for a person
+// who types on meanwhile, unless they went elsewhere.
 
 /** Loads the window, a file of its own. */
 export type LoadWindow = () => Promise<typeof ChatWindow>;
@@ -92,18 +93,25 @@ const useWindowCode = (
     };
   }, []);
   const said = useRef<string>(undefined);
-  // Nothing said once the person closed it again or went on with something
-  // else, and what was said the last time goes.
+  const unsayFailure = () => {
+    if (said.current !== undefined) {
+      toast.dismiss(said.current);
+    }
+  };
+  // Nothing said once the person closed it again or went elsewhere, and what
+  // was said the last time goes.
   const sayFailure = useEffectEvent(() => {
     if (waiting) {
       onFailure();
-      if (said.current !== undefined) {
-        toast.dismiss(said.current);
-      }
+      unsayFailure();
       said.current = toast.error(
         t`Search didn't load. Try again, or reload the page.`
       );
     }
+  });
+  const opens = useEffectEvent((Window: typeof ChatWindow) => {
+    setCode({ Window });
+    unsayFailure();
   });
   useEffect(() => {
     if (!waiting) {
@@ -111,8 +119,7 @@ const useWindowCode = (
     }
     void (async () => {
       try {
-        const Window = await load();
-        setCode({ Window });
+        opens(await load());
       } catch {
         sayFailure();
       }
@@ -121,37 +128,40 @@ const useWindowCode = (
   return { loaded: code?.Window, waiting };
 };
 
-/** Keys held down with another, which do nothing alone. */
-const besideKeys = new Set(["Alt", "Control", "Meta", "Shift"]);
-
 /**
- * Calls `onElsewhere` once the person presses or types something else while
- * `waiting` for the window, so it never opens late over what they went on
- * with. What they pressed or typed goes where it always does.
+ * Calls `onElsewhere` once the person goes elsewhere while `waiting` for the
+ * window: a press anywhere, Escape, or another page. It then never opens late
+ * over that. Typing on is not going elsewhere: the letters are most likely
+ * meant for the window, and go to the field in focus until it is there.
  */
 const useGoneElsewhere = (waiting: boolean, onElsewhere: () => void) => {
-  const act = useEffectEvent((event: Event) => {
-    // The keys that opened the window close it again themselves.
-    const beside =
-      event instanceof KeyboardEvent &&
-      (besideKeys.has(event.key) ||
-        ((event.ctrlKey || event.metaKey) &&
-          event.key.toLowerCase() === chatsKey));
-    if (waiting && !beside) {
+  const heard = useEffectEvent((event: Event) => {
+    if (
+      waiting &&
+      !(event instanceof KeyboardEvent && event.key !== "Escape")
+    ) {
       onElsewhere();
     }
   });
   useEffect(() => {
-    const heard = (event: Event) => {
-      act(event);
+    const hear = (event: Event) => {
+      heard(event);
     };
-    window.addEventListener("keydown", heard, { capture: true });
-    window.addEventListener("pointerdown", heard, { capture: true });
+    window.addEventListener("keydown", hear, { capture: true });
+    window.addEventListener("pointerdown", hear, { capture: true });
     return () => {
-      window.removeEventListener("keydown", heard, { capture: true });
-      window.removeEventListener("pointerdown", heard, { capture: true });
+      window.removeEventListener("keydown", hear, { capture: true });
+      window.removeEventListener("pointerdown", hear, { capture: true });
     };
   }, []);
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const [page, setPage] = useState(pathname);
+  if (page !== pathname) {
+    setPage(pathname);
+    if (waiting) {
+      onElsewhere();
+    }
+  }
 };
 
 /**
