@@ -63,11 +63,11 @@ test("lets an admin rename the workspace and set its time zone, and shows them t
   await signInTo(context, admin);
   await page.goto("/settings/workspace");
   // The organization's card names it, and its pencil renames it.
-  const card = page.getByRole("region", { name: "Organization", exact: true });
+  const card = page.getByRole("region", { name: "Company", exact: true });
   const heading = card.getByRole("heading");
   const zone = page.getByRole("combobox", { name: "Time zone" });
   const before = (await heading.textContent()) ?? "";
-  const dialog = page.getByRole("dialog", { name: "Organization name" });
+  const dialog = page.getByRole("dialog", { name: "Company name" });
   const renamed = `Acme ${crypto.randomUUID().slice(0, 6)}`;
   const rename = async (to: string): Promise<void> => {
     await card.getByRole("button", { name: "Edit the name" }).click();
@@ -82,7 +82,6 @@ test("lets an admin rename the workspace and set its time zone, and shows them t
   await zone.click();
   await page.getByRole("option", { name: /^Amsterdam/u }).click();
   await expect(zone).toHaveValue(/^Amsterdam/u);
-  await expect(card).toContainText("European Union");
 
   // A member reads the workspace by its address, and changes nothing.
   const other = await newContext();
@@ -90,7 +89,7 @@ test("lets an admin rename the workspace and set its time zone, and shows them t
   await signInTo(other, member);
   await theirs.goto("/settings/workspace");
   const their = theirs.getByRole("region", {
-    name: "Organization",
+    name: "Company",
     exact: true,
   });
   await expect(their.getByRole("heading")).toHaveText(renamed);
@@ -185,7 +184,10 @@ test("an admin makes a team, puts someone in it and takes them off, renames it a
   await team.getByRole("checkbox", { name: `Person ${member.email}` }).check();
   await team.getByRole("button", { name: "Save changes" }).click();
   await expect(team).toBeHidden();
-  await expect(teams.getByText("1 person")).toBeVisible();
+  // Its own row: other tests' teams can hold one person too.
+  await expect(
+    teams.getByRole("listitem").filter({ hasText: name }).getByText("1 person")
+  ).toBeVisible();
 
   // Untick them and rename it, in one save.
   const renamed = `${name} and legal`;

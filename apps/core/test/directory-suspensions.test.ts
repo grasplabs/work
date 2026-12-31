@@ -12,7 +12,7 @@ import { personalChatsOf, says } from "./agent-chat.ts";
 import { grantReviewed } from "./apps.ts";
 import { consentCode } from "./connect-providers.ts";
 import { connectionIn, envOf, reached } from "./contexts.ts";
-import { landingAt } from "./d1-landing.ts";
+import { landingAt, losingDb } from "./d1-faults.ts";
 import {
   connectedDirectory,
   deletedFailAt,
@@ -31,7 +31,6 @@ import {
 } from "./json-workflow-apps.ts";
 import type { Person } from "./json-workflow-apps.ts";
 import { runClockTask } from "./maintenance.ts";
-import { losingDb } from "./racing-db.ts";
 import { finished, sleeping, woken } from "./runs.ts";
 import { acmeTenant, entraClient } from "./sign-in-config.ts";
 import {
@@ -55,7 +54,7 @@ import {
   reached as teamsReached,
   teamsPerson,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 import { connectDb } from "./test-env.ts";
 
 // A member suspended once the directory lists their account as turned off,

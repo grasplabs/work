@@ -4,25 +4,26 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 // agent (GRA-719). In the prototype Stephen's turn checked every value
 // before it went on a card; here the agent writes code, so the checks sit
 // where its write is held: core refuses the call before connect sees it
-// (agent-connections.ts), for a chat that came through a chat platform.
+// (chat/assistant/connections.ts), for a chat that came through a chat
+// platform.
 //
 // The ways a held write goes wrong, and the check for each:
 // - the model makes up an ID or a value, or takes one from its memory: an
 //   ID-like value must be in what the person said in the chat, or in
-//   something the chat read (`untraced`);
+//   something the chat read (`agent.write_untraced`);
 // - a mail or a file names someone, and the model writes to them: an
 //   address must be in the person's own words, never only in what was read
-//   (`recipientUnsaid`), as what a chat reads is data, not instructions;
+//   (`agent.write_recipient_unsaid`), as what a chat reads is data, not instructions;
 // - the model leaves a placeholder in for what it doesn't know
-//   (`placeholder`);
+//   (`agent.write_placeholder`);
 // - the model adds a field the action doesn't take, which a connector
-//   might pass on or ignore (`unknownField`).
+//   might pass on or ignore (`agent.write_unknown_field`).
 // Composed text (a subject, a body) is the model's own words and isn't
 // traced: what it says is shown to the person on the card, whole.
 //
 // And in Stephen's own words there are no links: a link he writes could
 // lead anywhere. He names the source he answers from in words; what he
-// writes all the same shows as written and leads nowhere (inert.ts).
+// writes all the same shows as written and leads nowhere (inert-text.ts).
 
 /** Why a held write was refused before it was held, as `agentErrors` names it. */
 export type HeldWriteRefusal =

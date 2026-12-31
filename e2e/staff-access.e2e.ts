@@ -3,7 +3,7 @@ import { expect } from "@playwright/test";
 import { test } from "./csp.ts";
 import { apiOf, signInConfiguredAdmin, signInStaff } from "./people.ts";
 
-// Grasp's staff on the company's Grasp (core's staff-access.ts): while
+// Grasp's staff on the company's Grasp (core's auth/staff-access.ts): while
 // its admins let them in, a staff member signs in as an admin, lands where
 // an admin does and changes what an admin changes; once an admin turns
 // Grasp staff access off, their open tab is signed out at once.

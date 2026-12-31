@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { CatalogEntry } from "@grasp-os/shared/connect";
+import type { CatalogEntry } from "@grasp-os/shared/connector-catalog";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { WorkflowAction } from "@grasp-os/shared/workflow-actions";
@@ -12,9 +12,9 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Soul } from "../souls.ts";
+import type { ActionChoice } from "../step-bindings.ts";
 import { ActionsProvider } from "../workflow-actions.ts";
 import type { ActionList, ActionSource } from "../workflow-actions.ts";
-import type { ActionChoice } from "../workflow-edit.ts";
 import { ActionPicker } from "./action-picker.tsx";
 import { catalogOf } from "./step-app.tsx";
 
@@ -269,6 +269,38 @@ describe("the action picker", () => {
     root = undefined;
     document.body.replaceChildren();
     vi.restoreAllMocks();
+  });
+
+  it("works out what it lists only once it is opened, as one stands closed at every place a step can go", async () => {
+    const lackOf = vi.fn<() => null>(() => null);
+    await act$(() => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <ActionPicker
+            catalog={catalogOf([])}
+            lackOf={lackOf}
+            members={[]}
+            onPick={() => {
+              // Nothing is picked here.
+            }}
+          >
+            {() => <button type="button">Add</button>}
+          </ActionPicker>
+        </I18nProvider>
+      );
+    });
+    const closed = lackOf.mock.calls.length;
+    await act$(() => {
+      document.querySelector("button")?.click();
+    });
+
+    expect({
+      closed,
+      opened: lackOf.mock.calls.length > 0,
+    }).toStrictEqual({ closed: 0, opened: true });
   });
 
   it("opens an app to its actions, and adds one by the contract core made of it", async () => {

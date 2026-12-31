@@ -5,12 +5,12 @@ import { choiceOf } from "./canvas/canvas-layout.ts";
 import { pathName, stepName } from "./canvas/step-words.ts";
 import { choicesOf, conditionIn } from "./conditions.ts";
 import type { RuleOp } from "./conditions.ts";
+import { stepRecordAt } from "./draft-document.ts";
 import { draftOf, sampleOf } from "./sample-values.ts";
 import type { SampleDraft } from "./sample-values.ts";
 import { stepDataAt } from "./step-data.ts";
 import type { StepData } from "./step-data.ts";
 import type { ApprovalAnswer, TestDrafts, TestPart } from "./test-samples.ts";
-import { stepRecordAt } from "./workflow-edit.ts";
 
 // Which way a draft's test goes, as far as its samples decide it: the
 // steps every test reaches, and the samples that send the next one another

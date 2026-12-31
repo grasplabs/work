@@ -12,10 +12,10 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { memberFrom, memberReads } from "../auth/identity.ts";
+import { membersAmong } from "../auth/identity.ts";
 import { organizationId } from "../auth/membership-sql.ts";
 import { retiredTeamIds, teams } from "../db/core/schema.ts";
-import { derivedHmacKey } from "../derived-keys.ts";
+import { macBytesOf } from "../platform/derived-keys.ts";
 import { sharedPersonErasureSchema } from "./erasure.ts";
 import type { ReaderEnv } from "./readers.ts";
 import { teamsOfAtLeast } from "./share-audiences.ts";
@@ -39,7 +39,7 @@ import { checked, idSchema, teamGroup, teamPrefix } from "./validation.ts";
 // - A row joined back to the audit log, or an item to its system: the
 //   event's key is a MAC of the producer's key (for a call, its audit
 //   event's id) and the team, and the item a MAC of its ID, each under a
-//   key of core's own (`derivedHmacKey`), so whoever holds the Brain's
+//   key of core's own (`macBytesOf`), so whoever holds the Brain's
 //   rows alone can't compute either.
 // - A call pinned by its time: the Brain keeps each to the hour.
 // - Figures from five events of one person, and events outliving their
@@ -61,13 +61,13 @@ import { checked, idSchema, teamGroup, teamPrefix } from "./validation.ts";
 // The Brain deletes every event past its time on core's clock
 // (`expireEvents`).
 
-/** What the key of each event's MAC is derived for (`derivedHmacKey`). */
+/** What the key of each event's MAC is derived for (`macBytesOf`). */
 const eventKeyPurpose = "grasp-os/brain-event-key/v1";
 
-/** What the key of each event item's MAC is derived for (`derivedHmacKey`). */
+/** What the key of each event item's MAC is derived for (`macBytesOf`). */
 const eventItemPurpose = "grasp-os/brain-event-item/v1";
 
-/** What the key of each event's tag of who took it is derived for (`derivedHmacKey`). */
+/** What the key of each event's tag of who took it is derived for (`macBytesOf`). */
 const eventWhoPurpose = "grasp-os/brain-event-who/v1";
 
 const observedStepSchema = z.strictObject({
@@ -93,13 +93,12 @@ const observedStepSchema = z.strictObject({
  */
 export type ObservedStep = z.infer<typeof observedStepSchema>;
 
-/** `text`'s HMAC-SHA256 under `key`, in hex. */
-const macOf = async (key: CryptoKey, text: string): Promise<string> =>
-  toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text))
-    )
-  );
+/** Core's own MAC of `text` for `purpose`, in hex. */
+const hexMacOf = async (
+  env: Pick<Env, "BETTER_AUTH_SECRET">,
+  purpose: string,
+  text: string
+): Promise<string> => toHex(await macBytesOf(env, purpose, text));
 
 /**
  * What names the keys events are made under, for the Brain (`keyId`): a
@@ -110,12 +109,13 @@ const macOf = async (key: CryptoKey, text: string): Promise<string> =>
  */
 const eventKeyIdLabel = "grasp-os/brain-event-key-id";
 
-/** `personId`'s tag in team `team` (a group, `teamGroup`), under `whoKey`. */
+/** `personId`'s tag in team `team` (a group, `teamGroup`), under the `who` key. */
 const whoOf = async (
-  whoKey: CryptoKey,
+  env: Pick<Env, "BETTER_AUTH_SECRET">,
   personId: string,
   team: string
-): Promise<string> => await macOf(whoKey, JSON.stringify([personId, team]));
+): Promise<string> =>
+  await hexMacOf(env, eventWhoPurpose, JSON.stringify([personId, team]));
 
 /**
  * Keeps `steps` as the Brain's events, one per team each person is in
@@ -128,43 +128,44 @@ export const recordEvents = async (
   steps: readonly ObservedStep[]
 ): Promise<void> => {
   const observed = checked(z.array(observedStepSchema), steps);
-  const db = drizzle(env.DB);
-  const teamsOf = new Map<string, string[]>();
-  for (const personId of new Set(observed.map((step) => step.personId))) {
-    // oxlint-disable-next-line no-await-in-loop -- one person at a time
-    const [membership, memberTeams] = await db.batch(
-      memberReads(env, db, personId)
-    );
-    const member = memberFrom(personId, membership, memberTeams);
-    teamsOf.set(personId, member?.teams.map(({ id }) => id) ?? []);
-  }
+  const members = await membersAmong(env, [
+    ...new Set(observed.map(({ personId }) => personId)),
+  ]);
   const large = await teamsOfAtLeast(
     env.DB,
-    [...new Set([...teamsOf.values()].flat())],
+    [
+      ...new Set(
+        [...members.values()].flatMap((member) =>
+          member.teams.map(({ id }) => id)
+        )
+      ),
+    ],
     minTeamShown
   );
-  const [keyKey, itemKey, whoKey] = await Promise.all([
-    derivedHmacKey(env, eventKeyPurpose, ["sign"]),
-    derivedHmacKey(env, eventItemPurpose, ["sign"]),
-    derivedHmacKey(env, eventWhoPurpose, ["sign"]),
-  ]);
   const events: NewEvent[] = [];
   for (const { key, personId, step, system, writes, item, at } of observed) {
-    // oxlint-disable-next-line no-await-in-loop -- one MAC at a time
-    const marked = item === null ? null : await macOf(itemKey, item);
-    for (const teamId of teamsOf.get(personId) ?? []) {
+    const marked =
+      item === null
+        ? null
+        : // oxlint-disable-next-line no-await-in-loop -- one MAC at a time
+          await hexMacOf(env, eventItemPurpose, item);
+    for (const { id: teamId } of members.get(personId)?.teams ?? []) {
       if (large.has(teamId)) {
         const team = teamGroup(teamId);
         events.push({
           // oxlint-disable-next-line no-await-in-loop -- one MAC at a time
-          key: await macOf(keyKey, JSON.stringify([key, team])),
+          key: await hexMacOf(
+            env,
+            eventKeyPurpose,
+            JSON.stringify([key, team])
+          ),
           team,
           step,
           system,
           writes,
           item: marked,
           // oxlint-disable-next-line no-await-in-loop -- one MAC at a time
-          who: await whoOf(whoKey, personId, team),
+          who: await whoOf(env, personId, team),
           at: at.toISOString(),
         });
       }
@@ -174,7 +175,7 @@ export const recordEvents = async (
     // oxlint-disable-next-line no-await-in-loop -- one page at a time
     await brain(env).addEvents({
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
-      keyId: await macOf(whoKey, eventKeyIdLabel),
+      keyId: await hexMacOf(env, eventWhoPurpose, eventKeyIdLabel),
       events: events.slice(start, start + eventsPerAddMax),
     });
   }
@@ -200,11 +201,10 @@ const eventsOfPerson = async (
   if (teamRows.length === 0) {
     return undefined;
   }
-  const whoKey = await derivedHmacKey(env, eventWhoPurpose, ["sign"]);
   const who = await Promise.all(
-    teamRows.map(async ({ id }) => await whoOf(whoKey, personId, teamGroup(id)))
+    teamRows.map(async ({ id }) => await whoOf(env, personId, teamGroup(id)))
   );
-  return { keyId: await macOf(whoKey, eventKeyIdLabel), who };
+  return { keyId: await hexMacOf(env, eventWhoPurpose, eventKeyIdLabel), who };
 };
 
 /**
@@ -237,11 +237,11 @@ export const erasePersonShared = async (
 };
 
 /**
- * The routines seen in the teams' activity now (GRA-1764), each team by
+ * The routines seen in the teams' activity (GRA-1764), each team by
  * its id: each full sequence completed by at least `minTeamShown` distinct
  * people of that team, as the Brain holds it in its read (@grasp-os/
- * brain's routines-observed.ts). Worked out at each call, never
- * kept. For admins' opportunities (opportunities.ts).
+ * brain's routines-observed.ts), at most an hour behind it. For admins'
+ * opportunities (opportunities/opportunities.ts).
  */
 export const observedRoutinesOf = async (
   env: BrainEnv

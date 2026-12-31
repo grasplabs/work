@@ -52,10 +52,11 @@ import {
 } from "react";
 import type { ComponentProps, ReactElement, ReactNode, RefObject } from "react";
 
+import type { Loaded } from "../core/load-from-core.tsx";
 import type { Unsaved } from "../drafts/unsaved-note.tsx";
 import { canvasBar } from "../frame/canvas-bar.stylex.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import { branchOnAnswer, partNoReply, underYes } from "./answer-branch.ts";
 import {
   KeepUnsaved,
   RemovedText,
@@ -64,41 +65,56 @@ import {
 } from "./autosave.tsx";
 import type { HeldPlace, Keeper } from "./autosave.tsx";
 import { typedIn } from "./canvas/canvas-behaviour.ts";
-import { choiceOf, ruleKey } from "./canvas/canvas-layout.ts";
+import { choiceOf, ruleKey, END_ID, START_ID } from "./canvas/canvas-layout.ts";
 import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepCatalog } from "./canvas/step-app.tsx";
 import { stepDeciders, stepSummaries } from "./canvas/step-summaries.ts";
 import type { StepSummaries } from "./canvas/step-summaries.ts";
 import {
   diagramApart,
+  everyTask,
   isNamed,
   pathName,
   recordName,
-} from "./canvas/step-words.ts";
-import {
-  END_ID,
-  START_ID,
   stepName,
-  WorkflowCanvas,
-} from "./canvas/workflow-canvas.tsx";
-import { withEarlyEnds } from "./early-ends.ts";
-import type { CanvasAsk } from "./page-search.ts";
-import type { RunFace } from "./start-run.tsx";
+} from "./canvas/step-words.ts";
+import { WorkflowCanvas } from "./canvas/workflow-canvas.tsx";
+import { addPath, deleteFirstPath, movePath } from "./choice-paths.ts";
 import {
-  EndInspector,
+  StepEditError,
+  pointerOf,
+  stepIdIn,
+  stepRecordAt,
+  documentOf,
+  stepRecordsOf,
+} from "./draft-document.ts";
+import type { InsertAt } from "./draft-document.ts";
+import { withEarlyEnds } from "./early-ends.ts";
+import { EndInspector, useEndingWords } from "./end-inspector.tsx";
+import { callableMembers, insertAction, lackFor } from "./insert-action.ts";
+import { strandedBy } from "./never-runs.ts";
+import type { CanvasAsk } from "./page-search.ts";
+import {
   PanelHead,
   PanelTitle,
-  StepFacts,
-  StepInspector,
-  TriggerInspector,
   problemsAt,
-  useEndingWords,
   useStepKind,
-} from "./step-inspector.tsx";
+} from "./panel-frame.tsx";
+import type { RunFace } from "./start-run.tsx";
+import { askSoul, withAttachedFiles } from "./step-bindings.ts";
+import type { ActionChoice } from "./step-bindings.ts";
+import { StepFacts, StepInspector } from "./step-inspector.tsx";
+import {
+  fieldReaders,
+  referencingSteps,
+  requireSameTarget,
+  workflowResult,
+} from "./step-readers.ts";
 import { useCalledFrom } from "./test-calls.ts";
 import type { Called } from "./test-calls.ts";
 import { TestDraft } from "./test-draft.tsx";
 import { emailFields } from "./trigger-inputs.ts";
+import { TriggerInspector } from "./trigger-inspector.tsx";
 import { useExpressionParser } from "./use-expression-parser.ts";
 import { useWorkflowEditing } from "./use-workflow-editing.ts";
 import type {
@@ -111,40 +127,17 @@ import type {
 import { ActionsProvider } from "./workflow-actions.ts";
 import type { ActionSource } from "./workflow-actions.ts";
 import {
-  StepEditError,
-  addPath,
   anchorOf,
-  askSoul,
-  branchOnAnswer,
-  callableMembers,
-  deleteFirstPath,
   deleteStep,
   duplicateStep,
-  fieldReaders,
   insertAtOf,
-  insertAction,
-  lackFor,
   keptInOrder,
-  movePath,
   moveStep,
-  partNoReply,
-  pointerOf,
-  referencingSteps,
-  requireSameTarget,
   sideOf,
-  stepIdIn,
   stepIdsWithin,
-  stepRecordAt,
-  strandedBy,
-  underYes,
   updateStep,
   updateTop,
-  withAttachedFiles,
-  workflowResult,
-  documentOf,
-  stepRecordsOf,
 } from "./workflow-edit.ts";
-import type { ActionChoice, InsertAt } from "./workflow-edit.ts";
 
 // A workflow's Flow (GRA-1402): its steps drawn on a canvas that pans and
 // zooms (canvas/workflow-canvas.tsx), from what starts it through its
@@ -174,7 +167,7 @@ const styles = stylex.create({
   // gap between them, so the two corners run round one middle.
   flow: {
     "--damsko-radius-shape": "round",
-    // A block of steps; its cards take theirs from it (workflow-canvas.tsx).
+    // A block of steps; its cards take theirs from it (canvas/canvas.styles.ts).
     "--damsko-radius-2xl": "20px",
     // A panel, a menu and a field.
     "--damsko-radius-xl": "12px",
@@ -456,16 +449,9 @@ const ParserFailed = ({ failed }: { failed: boolean }) => {
   ) : null;
 };
 
-/** Every step of `tasks`, nested ones too, in order. */
-const allTasks = (tasks: readonly DiagramTask[]): DiagramTask[] =>
-  tasks.flatMap((task) => [
-    task,
-    ...task.scopes.flatMap((scope) => allTasks(scope.tasks)),
-  ]);
-
 /** Every task `diagram` draws, if there is one. */
 const tasksIn = (diagram: WorkflowDiagram | null): DiagramTask[] =>
-  diagram === null ? [] : allTasks(diagram.tasks);
+  diagram === null ? [] : everyTask(diagram.tasks);
 
 /** Whether what `open` opens is of one of `ids`, each what opens it: a whole choice has its first path, which has only itself. */
 const isOf = (open: string, ids: readonly string[]): boolean =>
@@ -502,7 +488,7 @@ const useOpenStep = (diagram: WorkflowDiagram | null, ask?: CanvasAsk) => {
   const step =
     diagram === null
       ? null
-      : (allTasks(diagram.tasks).find(
+      : (everyTask(diagram.tasks).find(
           ({ id }) => open !== null && id === stepIdIn(open)
         ) ?? null);
   return {
@@ -746,7 +732,6 @@ const HistoryTools = ({
   );
 };
 
-/** What each step says of itself, on the draft's own drawing: first what it still needs, if anything. None on an earlier one. */
 const summariesOf = (
   { source, diagram, problems }: WorkflowDraft,
   called: Called,
@@ -761,6 +746,30 @@ const summariesOf = (
     summaries.set(id, words._(msg`Fill in its details`));
   }
   return { summaries, covered };
+};
+
+/**
+ * What each step says of itself, on the draft's own drawing: first what it
+ * still needs, if anything. None on an earlier one, nor for who can't change
+ * it. The same while the draft is, so a step opened draws no other again:
+ * asked of the compiler in words, which passes over a hook that calls no
+ * other than Lingui's.
+ */
+const useSummaries = (
+  draft: WorkflowDraft,
+  called: Called,
+  edits: boolean
+): StepSummaries | undefined => {
+  "use memo";
+  const { i18n } = useLingui();
+  return edits ? summariesOf(draft, called, i18n) : undefined;
+};
+
+/** Who decides each step of `source`, in the reader's language: the same while both are, as `useSummaries` is. */
+const useDeciders = (source: string): ReadonlyMap<string, string> => {
+  "use memo";
+  const { i18n } = useLingui();
+  return stepDeciders(source, i18n);
 };
 
 /** The test's trace while the draft is still the one it tested. */
@@ -936,10 +945,8 @@ const useUnsaved = (
   return {
     unsaved,
     /** What a closed panel is of that holds what can't be, or wasn't, saved. */
-    unsavedIds: new Set(
-      held.flatMap(({ place, state }) =>
-        place !== open && state === "stuck" ? [idAt(place)] : []
-      )
+    unsavedIds: held.flatMap(({ place, state }) =>
+      place !== open && state === "stuck" ? [idAt(place)] : []
     ),
     closing: held.flatMap(({ place, state }) =>
       place !== open && (state === "waiting" || state === "typing")
@@ -1129,7 +1136,7 @@ export const WorkflowFlow = ({
   const testableWorkflow = workflowForTest(draft, workflow);
   const tasks = tasksIn(diagram);
   // As cards and words say them; a panel has its step's own title, to change.
-  const named = diagram === null ? [] : allTasks(diagramApart(diagram).tasks);
+  const named = diagram === null ? [] : everyTask(diagramApart(diagram).tasks);
   // What its calls answer, for the steps after them: read once for each
   // action, where its builder may read them, as the panel's own fields are.
   const { called } = useCalledFrom(actions, draft.source, named, edits);
@@ -1418,7 +1425,10 @@ export const WorkflowFlow = ({
       },
       { what: "/args", inPanel: true }
     );
-  const says = edits ? summariesOf(draft, called, i18n) : undefined;
+  const says = useSummaries(draft, called, edits);
+  const deciders = useDeciders(draft.source);
+  const members = callableMembers(draft.source);
+  const lackOf = (choice: ActionChoice) => lackFor(draft.source, choice);
   /** The panel of what `id` names: a step, what starts it or its End. */
   const panelOf = (id: string | null, onClose: () => void): ReactNode => {
     const task = tasks.find((each) => id !== null && each.id === stepIdIn(id));
@@ -1628,8 +1638,8 @@ export const WorkflowFlow = ({
                 current && edits
                   ? {
                       locked,
-                      members: callableMembers(draft.source),
-                      lackOf: (choice) => lackFor(draft.source, choice),
+                      members,
+                      lackOf,
                       // While its own change saves too: a move waits its turn.
                       ...(stopped
                         ? {}
@@ -1670,7 +1680,7 @@ export const WorkflowFlow = ({
                 content === undefined ? undefined : { content, onClose: close }
               }
               run={run?.("words")}
-              deciders={stepDeciders(draft.source)}
+              deciders={deciders}
               {...says}
               unsaved={unsavedIds}
               tools={

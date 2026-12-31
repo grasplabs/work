@@ -47,12 +47,12 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
 import { copyText } from "../copy.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
 import { formatList } from "../format.ts";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
 import { useHeldDialog } from "../workflows/held-dialog.ts";
 import { InviteTrigger } from "./invite-trigger.tsx";
 import { roleItems } from "./roles.ts";

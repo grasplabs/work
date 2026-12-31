@@ -3,7 +3,7 @@ import type { ManifestRefusal } from "@grasp-os/shared/deployer/stop-codes";
 import {
   manifestWords,
   operationWords,
-} from "@grasp-os/shared/deployer/stop-words";
+} from "@grasp-os/shared/deployer/stop-reasons";
 
 import { useAction } from "../use-action.ts";
 
@@ -22,7 +22,7 @@ const refusals: Readonly<Record<SettingsErrorCode | ManifestRefusal, string>> =
       "Its Workers don't run one release the admin made live: roll a release out to it instead.",
     client_busy:
       "Something else is deploying to this organization right now: try again once it's done.",
-    // As its operation would stop with them (@grasp-os/shared/deployer/stop-words).
+    // As its operation would stop with them (@grasp-os/shared/deployer/stop-reasons).
     release_older_than_config: operationWords.release_older_than_config,
     admin_older_than_release: operationWords.admin_older_than_release,
     store_secret_missing:

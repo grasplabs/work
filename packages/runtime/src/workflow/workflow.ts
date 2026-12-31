@@ -115,7 +115,7 @@ export type {
   BrainCard,
   BrainEntity,
   BrainMemory,
-} from "../common/brain-recall.ts";
+} from "../common/brain-types.ts";
 export type { Param, ParamMetadata } from "./workflow-params.ts";
 export type {
   BrainActions,

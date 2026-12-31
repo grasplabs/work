@@ -10,8 +10,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { auditLog } from "../src/audit-log.ts";
+import { auditLog } from "../src/audit/log.ts";
 import {
   addInstructionFile,
   erasePerson,
@@ -19,16 +18,18 @@ import {
   recallAs,
 } from "../src/brain/index.ts";
 import type { InstructionFile } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   instructionFileToEdit,
   instructionFilesFor,
   saveInstructionFile,
-} from "../src/instruction-files.ts";
-import type { InstructionContext } from "../src/instruction-files.ts";
+} from "../src/skills/instruction-files.ts";
+import type { InstructionContext } from "../src/skills/instruction-files.ts";
 import { outlook, requestGranted } from "./apps.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { actingFor } from "./contexts.ts";
+import { interleaving } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { keptAgent, addedSharedFile } from "./instruction-saves.ts";
 import {
@@ -364,7 +365,7 @@ describe("instruction files", setUpTime, () => {
       channel: [],
       forSomeoneElse: [],
       shared: [],
-      adminReads: "agent.unknown",
+      adminReads: "agent.not_found",
       ownerReads: { version: 1, text: markers.theirs },
     });
   });
@@ -407,6 +408,30 @@ describe("instruction files", setUpTime, () => {
       `mine ${unique()}`
     );
     await expect(scopesNow()).resolves.toContain("person");
+  });
+
+  it("gives a person with an account of their own connected their files while connect can't be reached", async () => {
+    const person = await member("user");
+    const text = `mine ${unique()}`;
+    await save(person, { scope: "person", personId: person.userId }, text);
+    await env.DB.prepare(
+      "INSERT INTO personal_accounts (connection_id, user_id) VALUES (?, ?)"
+    )
+      .bind(crypto.randomUUID(), person.userId)
+      .run();
+    const unreachable = new Proxy(env.CONNECT, {
+      get: () => () => {
+        throw new Error("connect unreachable");
+      },
+    });
+
+    const files = await instructionFilesFor(
+      { ...env, CONNECT: unreachable },
+      agentFor(newAgentId(), person.userId),
+      { conversation: "own", personal: true }
+    );
+
+    expect(files.map((file) => file.text)).toContain(text);
   });
 
   it("keeps every version, loads the newest, and saves a retried change once", async () => {
@@ -590,6 +615,37 @@ describe("instruction files", setUpTime, () => {
         })
       )
     ).resolves.toBe("permission.person_inactive");
+  });
+
+  it("refuses someone who leaves between the check on them and the read of their files", async () => {
+    const person = await member("user");
+    const file: InstructionFile = { scope: "person", personId: person.userId };
+    await save(person, file, `mine ${unique()}`);
+    let left = false;
+    const leaving = interleaving(
+      { pattern: /FROM "members"/u, bound: person.userId },
+      async () => {
+        await Promise.resolve();
+      },
+      async () => {
+        await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+          .bind(person.userId)
+          .run();
+        left = true;
+      }
+    );
+
+    const read = await outcome(
+      instructionFilesFor(leaving, agentFor(newAgentId(), person.userId), {
+        conversation: "own",
+        personal: true,
+      })
+    );
+
+    expect({ left, read }).toStrictEqual({
+      left: true,
+      read: "permission.person_inactive",
+    });
   });
 
   it("gives an App's file only to a person who builds the App, leaves it out for anyone else, and holds it to the App in the Brain too", async () => {
@@ -1200,7 +1256,10 @@ describe("instruction files, edited from a page", setUpTime, () => {
     expect({
       save: await saved(admin.api, nobody, "Planted"),
       read: await read(admin.api, nobody),
-    }).toStrictEqual({ save: "agent.invalid_request", read: "agent.unknown" });
+    }).toStrictEqual({
+      save: "agent.invalid_request",
+      read: "agent.not_found",
+    });
   });
 
   it("saves only from a version the client names: refused without one, refused from a stale one, and a first save from none", async () => {

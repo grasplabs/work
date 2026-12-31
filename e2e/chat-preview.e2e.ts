@@ -41,7 +41,7 @@ const cardPicture = Uint8Array.from(
 
 /**
  * Asks `text` in `chat` once its last turn has ended: a turn goes on past
- * its answer while its drafts are checked (core's agent-builds.ts,
+ * its answer while its drafts are checked (core's chat/assistant/builds.ts,
  * `turnCheck`), and the chat takes no question meanwhile. With nothing
  * typed, the box's button says Stop while a turn runs, Send once it
  * ended.
@@ -485,7 +485,7 @@ test("an App's open preview takes each write of its draft as core pushes the bui
 
     // What the page asks of the App's preview, by method, from the moment
     // its frame shows. The frame's start is told to core once it is under
-    // way, without waiting (`started`, page-host.ts), so its report may
+    // way, without waiting (`started`, preview-host.ts), so its report may
     // pass before the frame shows or after: never counted. Another start
     // would be a frame opened again, and is.
     const asked: string[] = [];

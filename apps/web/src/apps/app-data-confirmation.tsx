@@ -24,8 +24,8 @@ import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
-import { changeFailureText } from "../core-dropped-error.ts";
-import { useCore } from "../use-core.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import { useCore } from "../core/use-core.ts";
 
 /** Both actions require an exact name. Only a removal event can offer erasure. */
 export const AppDataConfirmation = ({

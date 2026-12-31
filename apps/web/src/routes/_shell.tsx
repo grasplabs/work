@@ -1,15 +1,22 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import { useChatPanels } from "../chat/chat-panel.tsx";
-import { ChatSwitcherProvider } from "../chat/chat-switcher.tsx";
 import { GlobalChatProvider, offeredModels } from "../chat/global-chat.tsx";
-import { shellStatus } from "../core-connection.ts";
-import { CoreTimeoutError, timeoutMs } from "../core.ts";
+import { ChatSwitcherProvider } from "../chat/list/chat-switcher.tsx";
+import { shellStatus } from "../core/core-connection.ts";
+import { CoreTimeoutError, timeoutMs } from "../core/core.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
 import { frameReadsIn } from "../frame/frame-entered.ts";
 import { readUnlessFresh } from "../frame/frame-read.ts";
-import { heldWhileOnboarding, onboardingIsBehind } from "../landing.ts";
-import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
+import {
+  heldWhileOnboarding,
+  onboardingIsBehind,
+} from "../onboarding-redirect.ts";
+import { fullPageOf } from "../pages/app-address.ts";
+import {
+  returnPathFrom,
+  signInErrorSearch,
+} from "../sign-in/sign-in-errors.ts";
 
 // The signed-in product: the app's sidebar beside the page, each page
 // headed by its own site header (frame/site-header.tsx). Everyone else goes
@@ -32,7 +39,7 @@ const ShellFrame = () => {
 const Shell = () => {
   const { identity } = Route.useRouteContext();
   return (
-    // The chats window, ⌘K away on every page (chat/chat-switcher.tsx).
+    // The chats window, ⌘K away on every page (chat/list/chat-switcher.tsx).
     // Keyed by who is signed in: someone else signing in on the browser
     // finds nothing of theirs open.
     <ChatSwitcherProvider key={identity.userId}>
@@ -75,16 +82,20 @@ export const Route = createFileRoute("/_shell")({
         search: {
           // Its search too, a deep link's input among it, but not a
           // refused sign-in's error, which is the sign-in page's own.
-          returnTo: returnPathOf(location.pathname, location.searchStr),
+          returnTo: returnPathFrom(location.pathname, location.searchStr),
           // A refused sign-in comes back here, as `error=<code>`.
           ...signInErrorSearch(location.search),
         },
       });
     }
-    // A guest reaches the Apps shared with them alone (routes/guest.tsx).
+    // A guest reaches the Apps shared with them alone (routes/guest.tsx):
+    // a link to one opens it full page, and any other page their list.
     if (identity.guest === true) {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-      throw redirect({ to: "/guest", replace: true });
+      throw redirect({
+        href: fullPageOf(location.href) ?? "/guest",
+        replace: true,
+      });
     }
     // Before any of the shell's links: whether they read ahead.
     readAhead?.(identity);

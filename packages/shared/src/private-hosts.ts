@@ -1,8 +1,8 @@
 // Hosts outside the public internet, and names that lead wherever their
 // writer chose: one rule for every place that sends to, or opens, a host
 // someone else named. An App's links and webhooks (app-link-limits.ts), a
-// connector added by its URL (connect's mcp-discovery.ts), an
-// organization's model endpoint (connect's ai-endpoint-guard.ts) and an
+// connector added by its URL (connect's mcp/mcp-discovery.ts), an
+// organization's model endpoint (connect's ai/ai-endpoint-guard.ts) and an
 // app's host typed per connection (runtime's connector/hosts.ts) each
 // take what they need from here. Apart and with nothing imported: the
 // runtime in every page's frame carries app-link-limits.ts, which reads

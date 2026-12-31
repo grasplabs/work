@@ -2,19 +2,19 @@ import { isFileType, isPreviewable } from "@grasp-os/shared/app-file-limits";
 import type { FileDescription } from "@grasp-os/shared/app-file-limits";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-import { clientInternals } from "../client-core.ts";
-import type { GraspClient } from "../client-core.ts";
-import { clientError } from "../client-error.ts";
-import type { GraspError } from "../client-error.ts";
-import { fileFailure } from "../client-files.ts";
-import type { FileView, UploadOptions } from "../client-files.ts";
-import type { FilesReference } from "../file-link-references.ts";
-import { readFileRef } from "../file-references.ts";
-import type { Declaring, FileRef } from "../file-references.ts";
-import { UploadTransfer } from "../upload-transfer.ts";
-import type { UploadView } from "../upload-transfer.ts";
+import type { FilesReference } from "../bindings/file-link-references.ts";
+import { clientInternals } from "../client/client-core.ts";
+import type { GraspClient } from "../client/client-core.ts";
+import { clientError } from "../client/client-error.ts";
+import type { GraspError } from "../client/client-error.ts";
+import { fileFailure } from "../client/client-files.ts";
+import type { FileView, UploadOptions } from "../client/client-files.ts";
+import { readFileRef } from "../client/file-references.ts";
+import type { Declaring, FileRef } from "../client/file-references.ts";
 import { useClient } from "./provider.ts";
 import { noSubscription } from "./queries.ts";
+import { UploadTransfer } from "./upload-transfer.ts";
+import type { UploadView } from "./upload-transfer.ts";
 
 /**
  * A local URL of `preview`, when the file it previews may be previewed
@@ -148,7 +148,7 @@ export const useFile = <Reference extends FilesReference>(
   const internals = clientInternals(client);
   // What the view is of: the resource and the file, read by this client.
   // The resource as first given under its alias: an equal one made anew
-  // each render (\`{ ...resources.photos }\`) never reads the file again.
+  // each render (`{ ...resources.photos }`) never reads the file again.
   const [reading, setReading] = useState(resource);
   if (reading.alias !== resource.alias) {
     setReading(resource);

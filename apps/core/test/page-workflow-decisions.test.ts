@@ -9,14 +9,18 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
-import { versionManifest } from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
-import { appFor, versionFiles } from "../src/apps.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { appFor, versionFiles } from "../src/apps/apps.ts";
+import { admitCall } from "../src/apps/functions/call-admission.ts";
+import {
+  callAppFunction,
+  callPageFunction,
+} from "../src/apps/functions/functions.ts";
+import { buildPages } from "../src/apps/versions/builds.ts";
+import { versionManifest } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import type { SourceRef } from "../src/brain/index.ts";
-import { buildPages } from "../src/builds.ts";
-import { admitCall } from "../src/call-admission.ts";
+import { brainVersionRead } from "../src/chat/assistant/history-access.ts";
 import {
   answerDecision,
   confirmDecision,
@@ -27,23 +31,25 @@ import {
   waitingDecisions,
   withheldAskText,
 } from "../src/decisions/decisions.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { brainVersionRead } from "../src/history-access.ts";
-import { startOfCompanyDay } from "../src/organization.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { startOfCompanyDay } from "../src/organization/company-day.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   publishCatalogContract,
   resolveCatalogKeys,
-} from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/workflows/catalog.ts";
 import {
   confirmPageDecision,
   decidePageRun,
   reviewPageDecision,
 } from "../src/workflows/page-decisions.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { withRespond } from "../src/workflows/run-waits.ts";
 import { workflowsToday } from "../src/workflows/today.ts";
 import { repairWakes } from "../src/workflows/wakes.ts";
@@ -51,6 +57,7 @@ import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { chatIn } from "./contexts.ts";
 import { savedVerdict } from "./draft-verdicts.ts";
 import {
   contractOf,
@@ -411,7 +418,7 @@ const statusOf = async (decision: string): Promise<string> => {
 
 /**
  * `database`, but ending run `runId` (completed, with an output) right
- * after the read that admits a person to its snapshot (page-workflows.ts,
+ * after the read that admits a person to its snapshot (apps/pages/workflows.ts,
  * `visibleRun`), before the snapshot reads the run again.
  */
 const endsRunAfterAdmission = (database: D1Database, runId: string) => {
@@ -622,7 +629,7 @@ const companySource = async (): Promise<SourceRef> => {
 /**
  * Pins version 1 of `source` to run `runId`, as a chat of `personId`'s
  * whose agent started the run had read it: a real chat with its agent,
- * pinned as a start from a chat pins what it read (workflow-starts.ts).
+ * pinned as a start from a chat pins what it read (workflows/starts.ts).
  */
 const startedFromChat = async (
   runId: string,
@@ -631,10 +638,7 @@ const startedFromChat = async (
 ): Promise<void> => {
   const agentId = `agent-${unique()}`;
   const workspaceId = personalWorkspaceId(personId);
-  const chat = await workspace(env, workspaceId).createChat(
-    "Questions",
-    personId
-  );
+  const chat = await chatIn(workspace(env, workspaceId), "Questions", personId);
   await env.DB.prepare(
     "INSERT INTO run_chat_sources (run_id, source_id, workspace_id, chat_id, agent_id, person_id) VALUES (?, ?, ?, ?, ?, ?)"
   )

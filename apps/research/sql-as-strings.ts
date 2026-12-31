@@ -6,7 +6,7 @@ import type { Plugin } from "vite-plus";
 /**
  * The store's migrations (drizzle-kit's `.sql` files) bundled as strings,
  * so the Worker is the one `index.js` the deploy checks for
- * (scripts/cf-deploy.ts) rather than a bundle with text modules beside it.
+ * (scripts/deploy/cf-deploy.ts) rather than a bundle with text modules beside it.
  * Runs before cf's plugin, which would otherwise keep them as Text
  * modules. Either way the Worker imports each as its text; the tests'
  * Worker keeps them as Text modules (vite.workerd.config.ts).

@@ -14,7 +14,7 @@ import type { RunStub } from "@grasp-os/workerflow/instance";
 import type { EventOutcome } from "@grasp-os/workerflow/run";
 import { z } from "zod";
 
-import { inJurisdiction, ownObjectNamed } from "../durable-objects.ts";
+import { inJurisdiction, ownObjectNamed } from "../platform/durable-objects.ts";
 
 // The engine that runs workflow runs, behind the little core asks of
 // it: create a run, see where it is, terminate it, send it an event, remove
@@ -25,7 +25,7 @@ import { inJurisdiction, ownObjectNamed } from "../durable-objects.ts";
 // Object per run (`WORKFLOW_RUNS`, run-object.ts), the only authority on
 // the run's steps, waits and lifecycle. It runs on Cloudflare and on plain
 // workerd alike, its objects in the EU where the platform has
-// jurisdictions (durable-objects.ts). Every run is a run of one
+// jurisdictions (platform/durable-objects.ts). Every run is a run of one
 // definition, `grasp`, so its object is named
 // by the run's ID alone; what it runs is the opaque version it was created
 // with (`pinOf`), which the dispatcher checks against the run's row on
@@ -48,8 +48,8 @@ export interface AdmittedEngineEvent {
   readonly key: string;
   readonly attributes: Readonly<Record<string, string>>;
   /**
-   * Whether it may take the inbox's reserve (@grasp-os/workerflow's
-   * `reservedInboxEvents`): only for what core owes the run itself, a
+   * Whether it may go past the inbox's limits (@grasp-os/workerflow's
+   * `reserved`): only for what core owes the run itself, a
    * child's end, so no sender can crowd it out.
    */
   readonly reserved?: boolean;
@@ -289,7 +289,8 @@ export interface RunEngine {
    * The event the run's inbox took under delivery key `key` (its engine
    * type, encoded payload and when it was accepted, in ms since the
    * epoch), taken or not, the run ended or not; null for none, or a run
-   * the engine has no record of. Accepts nothing.
+   * the engine has no record of. Accepts nothing, but wakes a run whose
+   * wake for that event was lost.
    */
   eventOf: (
     id: string,
@@ -306,10 +307,8 @@ export interface RunEngine {
 /**
  * How many days an ended workflow run keeps its details (its input, what
  * its steps returned, its output, why it failed): 30. Most of those
- * details are the engine's record of the run, and core has Cloudflare
- * Workflows keep it for this long (each instance's `retention`), which can
- * be no longer than the 30 days it keeps an ended instance on the Workers
- * Paid plan.
+ * details are the engine's journal of the run, in the run's own object,
+ * which removes it once this is up (each instance's `retention`).
  */
 export const runRetentionDays = 30;
 
@@ -441,8 +440,8 @@ export const runEngine = (env: Env): RunEngine => ({
   },
   // Each with the run's control generation it was admitted under: the run
   // ignores one older than the newest it took, in the same write as the
-  // pause or resume (resource-runs.ts), so a late one can't undo a newer
-  // one.
+  // pause or resume (resource-run-controls.ts), so a late one can't undo a
+  // newer one.
   pause: async (id, generation) => {
     await runStub(env, id).pause({ fence: generation });
   },

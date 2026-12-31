@@ -9,11 +9,11 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useCoreRead } from "../apps/use-core-read.ts";
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import { ErrorText } from "../error-text.tsx";
-import { notLoadedText } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCoreAction } from "../use-core-action.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import { notLoadedText } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import {
   ownExportFileHref,
   readOwnExport,

@@ -29,7 +29,7 @@ import type {
   SourceReaders,
   SourceRef,
 } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { personalChatsOf, says } from "./agent-chat.ts";
 import {
   embeddedThrough,
@@ -77,8 +77,9 @@ import {
 import type { OutWorld } from "./brain-out-reads.ts";
 import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
 import type { StoreCopy } from "./brain-store-copy.ts";
-import { recallFixture, textOf } from "./brain-surfaces.ts";
-import type { Probing } from "./brain-surfaces.ts";
+import { textOf } from "./brain-surfaces/probe.ts";
+import type { Probing } from "./brain-surfaces/probe.ts";
+import { recallFixture } from "./brain-surfaces/recall-fixture.ts";
 import { brainWorkForgotten } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { addedSharedFile } from "./instruction-saves.ts";
@@ -93,7 +94,7 @@ import {
   messageFrom,
   post,
   watched as teamsWatched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
 // The marker test (brain-leaks.test.ts), for memories: what a model
 // draws from what a reader may not read, a memory restated for a team they
@@ -203,7 +204,7 @@ const outReaders = async () => {
 };
 
 describe(
-  "the new Brain leaks nothing to a reader without access",
+  "the Brain leaks nothing to a reader without access",
   { timeout: 120_000 },
   () => {
     /** The shared store before any test of this file added to it: empty. */
@@ -375,7 +376,7 @@ describe(
       });
     });
 
-    it("gives a reader of a memory alone that memory current when its restatement lands for a team they aren't in, and a reader of both one current (GRA-1752)", async () => {
+    it("gives a reader of a memory alone that memory current when its restatement lands for a team they aren't in, and a reader of both one current", async () => {
       const [{ userId: holder }, { userId: outsider }] = await Promise.all([
         signedInWithRole(idp, "user"),
         signedInWithRole(idp, "user"),
@@ -500,7 +501,7 @@ describe(
                   "instructions instructionFilesFor",
                   "store readCurrent",
                   "store currentVersionRefs",
-                  "store recall",
+                  "store find",
                 ].includes(name)
               ),
             }
@@ -516,7 +517,7 @@ describe(
     });
 
     // It empties the shared store, as a loss of its storage would.
-    it("gives away nothing of a company's export once it is restored into an empty store, memories and entities among it (GRA-1840)", async () => {
+    it("gives away nothing of a company's export once it is restored into an empty store, memories and entities among it", async () => {
       await answeringProvider(() => {});
       const [admin, { userId: outsider }, { userId: insider }] =
         await Promise.all([

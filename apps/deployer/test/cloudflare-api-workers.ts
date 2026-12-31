@@ -608,23 +608,6 @@ export const workerRoutes: Route[] = [
   },
   {
     method: "GET",
-    path: /^\/workers\/services\/(?<script>[^/]+)$/u,
-    answer: ({ account, params }) => {
-      const script = scriptOf(account, params);
-      if (script instanceof Response) {
-        return script;
-      }
-      return envelope({
-        id: params.script,
-        default_environment: {
-          environment: "production",
-          script: { migration_tag: script.migrationTag ?? null },
-        },
-      });
-    },
-  },
-  {
-    method: "GET",
     path: /^\/workers\/scripts\/(?<script>[^/]+)\/deployments$/u,
     answer: ({ account, params }) => {
       const script = scriptOf(account, params);

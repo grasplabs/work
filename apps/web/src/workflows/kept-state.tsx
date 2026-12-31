@@ -34,14 +34,14 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { formatTime } from "../directory.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { formatDateTime } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { useHeldDialog } from "./held-dialog.ts";
 import { SectionCard } from "./section-card.tsx";
 
-// What a workflow keeps between its runs (core's workflow-state.ts): each
+// What a workflow keeps between its runs (core's workflows/state.ts): each
 // key with its value, the run that set it last and when, for its builders
 // and the organization's admins, as its runs' results are. A key whose run
 // read what may no longer be read is withheld, its value never served.
@@ -184,7 +184,7 @@ const KeptEntries = ({
                 <TableCell>
                   <KeptValue value={value} withheld={withheld} />
                 </TableCell>
-                <TableCell>{formatTime(updatedAt)}</TableCell>
+                <TableCell>{formatDateTime(updatedAt)}</TableCell>
               </TableRow>
             ))}
           </TableBody>

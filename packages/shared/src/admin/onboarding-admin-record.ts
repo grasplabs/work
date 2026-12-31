@@ -7,7 +7,6 @@ import {
   factsSaid,
   listenDays,
   tellingOf,
-  timelinesOf,
 } from "./onboarding-admin.ts";
 import type {
   Interview,
@@ -17,7 +16,6 @@ import type {
   Work,
   WorkEvidence,
 } from "./onboarding-admin.ts";
-import { present } from "./present.ts";
 
 /**
  * What the admin shows beyond who talked: the record of one piece of work as its interviews add up
@@ -62,7 +60,7 @@ export interface StepRecord extends Said {
 }
 
 /** The record of one piece of work: what its agreed interviews add up to. A number is always the range people gave. */
-export interface WorkRecord {
+export interface AgreedWorkRecord {
   evidence: WorkEvidence;
   /** The interviews it rests on, in the order they came in. */
   interviews: Interview[];
@@ -110,7 +108,10 @@ const wayOf = (kept: ReadonlySet<string>, index: number): StepWay => {
 };
 
 /** The record of the piece of work `id` as the organization's agreed interviews have it by now; none while its lead has not named it. */
-export const recordOf = (view: OrgView, id: string): WorkRecord | null => {
+export const recordOf = (
+  view: OrgView,
+  id: string
+): AgreedWorkRecord | null => {
   const evidence = view.works.find((work) => work.id === id);
   if (!evidence) {
     return null;
@@ -179,8 +180,7 @@ export const recordOf = (view: OrgView, id: string): WorkRecord | null => {
                 people: otherWay,
                 why: differs.why,
                 because: differs.because,
-                explained:
-                  differs.why !== "conflict" || state.settled.includes(work.id),
+                explained: differs.why !== "conflict",
               }
             : null,
       };
@@ -378,62 +378,6 @@ export const stephenOf = (view: OrgView): StephenStats => {
   };
 };
 
-/** Something that happened with one person's link. */
-export type PersonEvent = { day: number } & (
-  | { what: "sent" | "opened" | "completed" | "expired" }
-  | { what: "reminded"; byHand: boolean }
-  | { what: "stopped"; phase: Phase }
-);
-
-/** One person's part in the interviews so far, in the order things happened; nothing before the team is told. */
-export const personLog = (view: OrgView, id: string): PersonEvent[] => {
-  const person = view.people.find((each) => each.person.id === id);
-  const timeline = timelinesOf(view.org).get(id);
-  if (!view.told || !person || !timeline) {
-    return [];
-  }
-  const events: PersonEvent[] = [];
-  const by = (day: number | null): day is number =>
-    day !== null && day <= view.day;
-  if (by(timeline.sent)) {
-    events.push({ what: "sent", day: timeline.sent });
-  }
-  if (by(timeline.opened)) {
-    events.push({ what: "opened", day: timeline.opened });
-  }
-  if (timeline.stopped && by(timeline.stopped.day)) {
-    events.push({
-      what: "stopped",
-      day: timeline.stopped.day,
-      phase: timeline.stopped.phase,
-    });
-  }
-  if (person.reminded !== null) {
-    events.push({
-      what: "reminded",
-      day: person.reminded,
-      byHand: person.byHand,
-    });
-  }
-  if (by(timeline.completed)) {
-    events.push({ what: "completed", day: timeline.completed });
-  } else if (view.closed) {
-    events.push({ what: "expired", day: listenDays(view.org) });
-  }
-  // Of what happened on the same day, in the order it can happen.
-  const order: PersonEvent["what"][] = [
-    "sent",
-    "opened",
-    "stopped",
-    "reminded",
-    "completed",
-    "expired",
-  ];
-  return events.toSorted(
-    (a, b) => a.day - b.day || order.indexOf(a.what) - order.indexOf(b.what)
-  );
-};
-
 /** One team as the company's own admin sees it: numbers. */
 export interface CompanyTeam {
   team: OrgTeam;
@@ -504,31 +448,24 @@ export const keptOf = (view: OrgView, asOf: string): Kept => {
 };
 
 /** Something that happened at an organization, on a day. */
-export type LogEvent = { on: string } & (
-  | { kind: "conversation" }
+export type LogEvent = { on: string } &
   /** The company told its team: the leads got their links. */
-  | { kind: "told"; leads: number }
-  /** A lead talked, and their team got its links. */
-  | { kind: "lead"; team: OrgTeam; lead: string; links: number }
-  | { kind: "reminded"; count: number; byHand: boolean }
-  /** Interviews people agreed to that day, and ones that stopped halfway. */
-  | { kind: "talked"; count: number; stopped: number }
-  | { kind: "go" }
-  | { kind: "closed"; talked: number; people: number }
-);
+  (
+    | { kind: "told"; leads: number }
+    /** A lead talked, and their team got its links. */
+    | { kind: "lead"; team: OrgTeam; lead: string; links: number }
+    | { kind: "reminded"; count: number }
+    /** Interviews people agreed to that day, and ones that stopped halfway. */
+    | { kind: "talked"; count: number; stopped: number }
+    | { kind: "go" }
+    | { kind: "closed"; talked: number; people: number }
+  );
 
 /** Everything that happened at an organization so far, the newest first. */
 export const logOf = (view: OrgView): LogEvent[] => {
   const { org } = view;
   const events: (LogEvent & { order: number })[] = [];
   const on = (day: number) => dateOn(org, day);
-  if (
-    view.state.conversation !== "none" &&
-    view.state.transcript === null &&
-    present(org.vision?.on)
-  ) {
-    events.push({ kind: "conversation", on: org.vision.on, order: 0 });
-  }
   if (view.told) {
     const taking = view.teams.filter((team) => !team.off);
     events.push({ kind: "told", on: on(0), leads: taking.length, order: 1 });
@@ -546,19 +483,16 @@ export const logOf = (view: OrgView): LogEvent[] => {
     }
     const days = Array.from({ length: view.day + 1 }, (_, day) => day);
     for (const day of days) {
-      for (const byHand of [false, true]) {
-        const count = view.people.filter(
-          (each) => each.reminded === day && each.byHand === byHand
-        ).length;
-        if (count > 0) {
-          events.push({
-            kind: "reminded",
-            on: on(day),
-            count,
-            byHand,
-            order: 3,
-          });
-        }
+      const reminded = view.people.filter(
+        (each) => each.reminded === day
+      ).length;
+      if (reminded > 0) {
+        events.push({
+          kind: "reminded",
+          on: on(day),
+          count: reminded,
+          order: 3,
+        });
       }
       const count = view.interviews.filter(
         (interview) =>

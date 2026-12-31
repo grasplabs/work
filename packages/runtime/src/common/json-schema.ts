@@ -10,6 +10,9 @@ import type { JsonValue, ValueDescriptor } from "./value-descriptor.ts";
 /** A JSON Schema, as plain data. */
 export type JsonSchema = Record<string, JsonValue>;
 
+/** A currency's code, as a schema of money says it. */
+export const currencyPattern = "^[A-Z]{3}$";
+
 /** One semantic kind's single wire form. */
 const semanticSchema = (kind: string): JsonSchema => {
   if (kind === "timestamp") {
@@ -31,7 +34,7 @@ const semanticSchema = (kind: string): JsonSchema => {
       type: "object",
       properties: {
         minorUnits: { type: "integer" },
-        currency: { type: "string", pattern: "^[A-Z]{3}$" },
+        currency: { type: "string", pattern: currencyPattern },
       },
       required: ["minorUnits", "currency"],
       additionalProperties: false,

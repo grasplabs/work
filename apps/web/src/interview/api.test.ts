@@ -2,10 +2,10 @@
 import type { InterviewApi } from "@grasp-os/shared/interview-links";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 import {
   closeVoice,
-  farewell,
+  sendLeave,
   isRefused,
   leaveInterview,
   openInterview,
@@ -55,7 +55,7 @@ describe("the page's way to core's interview", () => {
     await Promise.resolve();
     const after = await openInterview();
     await expect(closeVoice("pass")).resolves.toBeUndefined();
-    farewell({ pass: "pass" });
+    sendLeave({ pass: "pass" });
     expect({
       after: isRefused(after) ? after.why : null,
       asked: askedNames(asked),
@@ -93,9 +93,9 @@ describe("the page's way to core's interview", () => {
 
   it("sends its farewell at once, kept alive; one too long to keep alive over the connection", async () => {
     const { asked, farewells } = reachFakeInterview(opens);
-    farewell({ pass: "pass", save: saveOf("Short.") });
+    sendLeave({ pass: "pass", save: saveOf("Short.") });
     const atOnce = farewells.length;
-    farewell({ save: saveOf("Long. ".repeat(12_000)) });
+    sendLeave({ save: saveOf("Long. ".repeat(12_000)) });
     await vi.waitFor(() => {
       if (asked.length < 3) {
         throw new Error("not all asked yet");

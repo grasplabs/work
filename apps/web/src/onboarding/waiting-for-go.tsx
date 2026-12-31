@@ -3,21 +3,21 @@ import { useLingui } from "@lingui/react/macro";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent } from "react";
 
-import { heldInterviewsPage } from "../landing.ts";
-import { useCore } from "../use-core.ts";
+import { useCore } from "../core/use-core.ts";
+import { heldInterviewsPage } from "../onboarding-redirect.ts";
 import { stopSpeaking } from "../voice/voice.ts";
 import { CalmFrame, CalmStep } from "./calm-frame.tsx";
 import { goGiven } from "./go.ts";
 
 // Where the admin of a company whose Grasp opens only on Grasp's go waits
 // once every screen is finished (core's onboarding/gate.ts): signed in,
-// held out of the platform as anyone still in the setup is (landing.ts),
-// in the setup's calm frame, as a member waits on /waiting. The page asks
-// again by itself whether Grasp gave its go, and takes them in once core
-// says so; a look that fails, or comes back once they left the page, does
-// nothing. The frame's foot leads back to the setup's screens, whatever
-// they want to change there: the setup stays finished, and the way to the
-// end on each screen leads back here. The frame's way out signs them out.
+// held out of the platform as anyone still in the setup is
+// (onboarding-redirect.ts), in the setup's calm frame, as a member waits on
+// /waiting. The page asks again by itself whether Grasp gave its go, and takes
+// them in once core says so; a look that fails, or comes back once they left
+// the page, does nothing. The frame's foot leads back to the setup's screens,
+// whatever they want to change there: the setup stays finished, and the way to
+// the end on each screen leads back here. The frame's way out signs them out.
 
 /** How often the page asks whether Grasp gave its go. */
 export const lookAgainMs = 30_000;

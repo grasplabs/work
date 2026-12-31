@@ -9,11 +9,11 @@ import { e2eModel } from "./stack.ts";
 // The stack's platform code (the compiler, the type checker and Ultracite's
 // lint and format) runs in core's own process, where plain workerd runs
 // every request on one thread (`SANDBOX_IN_PROCESS=unbounded`,
-// apps/core/src/sandboxed.ts). The first write of an App loads each of
-// them into an isolate of its own, which holds every other request of the
+// apps/core/src/sandbox/host-client.ts). The first write of an App loads each
+// of them into an isolate of its own, which holds every other request of the
 // stack for as long: about 2 s on a laptop, over 6 s on a CI runner. A test
 // that reads a page meanwhile, its own or another worker's, gets no answer
-// within the page's deadline (apps/web/src/core.ts) and shows Grasp as out
+// within the page's deadline (apps/web/src/core/core.ts) and shows Grasp as out
 // of reach. A running deployment has them loaded, or builds elsewhere (on
 // Cloudflare and on the on-prem sandbox host), so the stack loads them
 // once, before any test, as an App's own chat writes an App. Warm, a write

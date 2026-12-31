@@ -33,8 +33,8 @@ import {
   vi,
 } from "vite-plus/test";
 
+import type { Loaded } from "../core/load-from-core.tsx";
 import { PageWithPanel } from "../frame/page-panel.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { WorkflowRunsPanel } from "./runs-panel.tsx";
 import { WorkflowMenu } from "./workflow-menu.tsx";
 
@@ -322,10 +322,10 @@ const toggleRuns = async (): Promise<string | null> => {
   return checked;
 };
 
-/** Where the runs stand: beside the canvas, in the card in its place, in a sheet over it, or out of sight. */
+/** Where the runs stand: beside the canvas, in the card in its place, in a sheet over it, or nowhere in reach, gone or on their way out. */
 const seen = () => {
   const runs = document.querySelector('aside[aria-label="Runs"]');
-  if (runs === null) {
+  if (runs === null || runs.closest("[inert]") !== null) {
     return "none";
   }
   if (runs.closest('[data-slot="app-shell-page-panel"]') !== null) {

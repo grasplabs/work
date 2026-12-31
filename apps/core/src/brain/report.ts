@@ -20,7 +20,7 @@ import type {
   BrainWithoutMeaningReason,
 } from "@grasp-os/shared/brain-report";
 
-import { brainSpendByPurpose, spendMonth } from "../model-spend.ts";
+import { brainSpendByPurpose, spendMonth } from "../models/spend.ts";
 import { brain, ownStoresTotals } from "./stores.ts";
 import type { BrainEnv } from "./stores.ts";
 
@@ -178,7 +178,13 @@ export const brainStaffReport = async (
       replay: overview.ledgerReplay,
       erasing: overview.erasing,
       sourcesWithoutCurrent: overview.sourcesWithoutCurrent,
-      source: overview.erasures.source,
+      source: {
+        written: overview.erasures.source.written,
+        unwritten:
+          overview.erasures.source.unwritten +
+          overview.erasures.writer.unwritten +
+          overview.erasures.person.unwritten,
+      },
       byReason: overview.erasures.byReason,
     },
     stepsFailed: stepsFailedOf(overview.stepsFailed),

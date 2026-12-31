@@ -3,7 +3,7 @@
  * for a test: an object's method answered otherwise (`answering`), the
  * chat's env set for a while (`withEnv`), and connect's listing failed or delayed.
  */
-import type { ConnectionSummary } from "@grasp-os/shared/connect";
+import type { ConnectionSummary } from "@grasp-os/shared/connections";
 import { env } from "cloudflare:workers";
 
 import { setObjectEnv } from "./agent-chat.ts";

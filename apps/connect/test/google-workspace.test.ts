@@ -1,7 +1,7 @@
 import { connectorManifestSchema } from "@grasp-os/runtime/connector";
 import { calendarInputHash } from "@grasp-os/shared/capability";
 import type { CapabilityScope } from "@grasp-os/shared/capability";
-import type { CompanyToolClass } from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
@@ -11,9 +11,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeConnector } from "../src/bundled-connectors.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
+import { accessTokenFor } from "../src/credentials/tokens.ts";
 import { connections, connectionTokens } from "../src/db/schema.ts";
-import { accessTokenFor } from "../src/tokens.ts";
 import {
   agentFor,
   appFor,
@@ -242,9 +242,11 @@ describe("the Google Workspace connector's scoping", () => {
               path.startsWith("/gmail/v1/users/me/")) ||
             // The person's own primary calendar, by Google's keyword: a
             // literal path, which reaches no one else's.
-            (name === "calendar.calendars.primary.events.list" &&
+            (name.startsWith("calendar.calendars.primary.events.") &&
               resource === null &&
-              path === "/calendar/v3/calendars/primary/events") ||
+              /^\/calendar\/v3\/calendars\/primary\/events(?:\/\{eventId\})?$/u.test(
+                path
+              )) ||
             (name === "drive.changes.list" &&
               resource === null &&
               path === "/drive/v3/changes") ||
@@ -272,6 +274,7 @@ describe("the Google Workspace connector's scoping", () => {
         "upload.drive.files.create",
         "gmail.users.me.messages.list",
         "calendar.calendars.primary.events.list",
+        "calendar.calendars.primary.events.get",
         "drive.changes.list",
         "drive.files.own.list",
         "drive.drives.list",
@@ -756,6 +759,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
                   value: `Invoices <${invoices}>, "Doe, Jane" <jane@example.com>`,
                 },
                 { name: "Cc", value: "controller@example.com" },
+                { name: "Date", value: "Thu, 24 Sep 2026 08:11:00 GMT" },
                 {
                   name: "Message-ID",
                   value: "<CAF1x9Yq@mail.northwind.example.org>",
@@ -794,7 +798,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
       [1, 2].map((n) => ({
         path: `${mailboxPath}/messages/${messageId(invoices, n)}`,
         format: "metadata",
-        headers: ["Subject", "From", "To", "Cc", "Message-ID"],
+        headers: ["Subject", "From", "To", "Cc", "Date", "Message-ID"],
       }))
     );
   });
@@ -943,6 +947,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
               value: `Invoices <${invoices}>, "Doe, Jane" <jane@example.com>`,
             },
             { name: "Cc", value: "controller@example.com" },
+            { name: "Date", value: "Thu, 24 Sep 2026 08:11:00 GMT" },
             {
               name: "Message-ID",
               value: "<CAF1x9Yq@mail.northwind.example.org>",
@@ -1400,6 +1405,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
       "From",
       "To",
       "Cc",
+      "Date",
       "Message-ID",
       "Reply-To",
       "References",
@@ -1708,6 +1714,47 @@ describe("the Google Workspace connector's Calendar tools", () => {
     ]);
   });
 
+  it("get an event of the person's own primary calendar with its description and attendees, and no other calendar's", async () => {
+    const connection = await connected();
+    const own = "calendar.calendars.primary.events.get";
+    const id = eventId("primary", 1);
+    await expect(
+      outputOf(call(connection, own, { eventId: id }))
+    ).resolves.toMatchObject({
+      id,
+      description: "Agenda: open invoices over EUR 10,000.",
+      attendees: [
+        {
+          email: "controller@example.com",
+          displayName: "Controller",
+          responseStatus: "accepted",
+        },
+        {
+          email: "jane@example.com",
+          responseStatus: "needsAction",
+          optional: true,
+        },
+      ],
+    });
+    // A calendar named anyway isn't an argument it takes, and an event's ID
+    // can't lead the path to another calendar's.
+    await expect(
+      toolError(
+        call(connection, own, { eventId: id, calendarId: teamCalendar })
+      )
+    ).resolves.toBe("Invalid input: value.unknown_key at calendarId");
+    await expect(
+      toolError(
+        call(connection, own, {
+          eventId: `../../${teamCalendar}/events/${eventId(teamCalendar, 1)}`,
+        })
+      )
+    ).resolves.toMatch(/^Invalid input: /u);
+    expect(requests().map(({ path }) => path)).toStrictEqual([
+      `/calendar/v3/calendars/primary/events/${id}`,
+    ]);
+  });
+
   it("get an event with its description and attendees, and an all-day one", async () => {
     const connection = await connected();
     await expect(
@@ -2008,7 +2055,7 @@ describe("the Google Workspace connector's calendar writes", () => {
   it("report a connection granted without the right to write events for reconnecting, in place, and go through once it is", async () => {
     const person = someone();
     // Connected while Change own was off; a call of its class comes after
-    // (turned on, its connections are asked again: class-rights.ts).
+    // (turned on, its connections are asked again: calls/class-rights.ts).
     const id = await connectAccount(
       providers,
       person,
@@ -2031,7 +2078,7 @@ describe("the Google Workspace connector's calendar writes", () => {
       .filter(({ action }) => action === "connection.needs_reauth")
       .map(({ detail }) => detail);
     // Its grant is still valid: revoked as owed, should they not come back
-    // (src/revocations.ts).
+    // (src/credentials/revocations.ts).
     const owed = await env.DB.prepare(
       "SELECT reason FROM token_revocations WHERE connection_id = ?"
     )
@@ -3108,55 +3155,5 @@ describe("the Google Workspace connector, refused by Google", () => {
         owed: ["needs_reauth"],
       },
     });
-  });
-});
-
-describe("Desk availability", () => {
-  it("projects only occupied intervals and the page cursor for a Desk", async () => {
-    const { busyProjection } = await import("../src/teammate-calendar.ts");
-    const project = (action: string, items: unknown[]): unknown =>
-      JSON.parse(
-        busyProjection(action, {
-          output: JSON.stringify({ items, next: "page" }),
-          provenance: [],
-        }).output
-      );
-    const end = "2026-03-09";
-    const start = "2026-03-08";
-    const appointment = {
-      summary: "Private",
-      location: "Room",
-      organizer: { email: "user@example.com" },
-      start: { date: start },
-      end: { date: end },
-    };
-    const graph = {
-      subject: "Private",
-      isAllDay: true,
-      start: { dateTime: `${start}T00:00:00`, timeZone: "UTC" },
-      end: { dateTime: `${end}T00:00:00`, timeZone: "UTC" },
-    };
-    expect(() =>
-      project("me.calendarView.list", [
-        { ...graph, start: graph.end, end: graph.start },
-      ])
-    ).toThrow("Invalid interval");
-    const expected = { busy: [{ start, end }], next: "page", complete: false };
-    expect(
-      project("calendar.calendars.primary.events.list", [
-        appointment,
-        { ...appointment, end: appointment.start },
-        { ...appointment, transparency: "transparent" },
-        { status: "cancelled" },
-      ])
-    ).toStrictEqual(expected);
-    expect(
-      project("me.calendarView.list", [
-        graph,
-        { ...graph, end: graph.start },
-        { ...graph, showAs: "workingElsewhere" },
-        { ...graph, isCancelled: true },
-      ])
-    ).toStrictEqual(expected);
   });
 });

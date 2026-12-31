@@ -1,8 +1,8 @@
-import type { CatalogGroup } from "@grasp-os/shared/connect";
+import type { CatalogGroup } from "@grasp-os/shared/connect-names";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-import type { Integration } from "./integrations.ts";
+import type { Connector } from "./connectors.ts";
 
 // What a person might ask Grasp of a connector, three questions each, as its page's hero offers them
 // (connector-hero.tsx): each stands after the connector's name, which says where it is asked, and a
@@ -48,15 +48,15 @@ const own: Readonly<Record<string, Prompts>> = {
     msg`Go through our recent campaign designs and point out what doesn't follow our brand`,
     msg`Prepare three variations of our pitch's title slide, each in a different tone`,
   ],
-  hubspot: [
-    msg`Which deals have stalled, and which need a follow-up this week?`,
-    msg`Brief me before my next customer call: their deals, recent emails and open tickets`,
-    msg`Sum up how the pipeline moved this month: what was won, lost and moved forward`,
-  ],
   bouwmakers: [
     msg`Which projects are over budget, and by how much?`,
     msg`Sum up the hours booked on our projects last week, grouped by project`,
     msg`Which quotes are still waiting for an answer, and what are they worth in all?`,
+  ],
+  "e-boekhouden": [
+    msg`What was the balance of each of our ledger accounts at the end of last month?`,
+    msg`Sum up last month's journal entries, grouped by ledger account`,
+    msg`How does our revenue this quarter compare with the same quarter last year?`,
   ],
 };
 
@@ -153,8 +153,8 @@ const ofKind: Readonly<Record<CatalogGroup, Prompts>> = {
  * The three questions a connector's page offers: its own, by its id, else its kind's.
  */
 export const promptsOf = (
-  integration: Pick<Integration, "id" | "group">
+  connector: Pick<Connector, "id" | "group">
 ): Prompts =>
-  Object.hasOwn(own, integration.id)
-    ? (own[integration.id] ?? ofKind[integration.group])
-    : ofKind[integration.group];
+  Object.hasOwn(own, connector.id)
+    ? (own[connector.id] ?? ofKind[connector.group])
+    : ofKind[connector.group];

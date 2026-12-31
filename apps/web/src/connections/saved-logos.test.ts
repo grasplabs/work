@@ -6,7 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   logoTypeOf,
   maxBuiltInLogoBytes,
-} from "../../../connect/src/logo-type.ts";
+} from "../../../connect/src/logos/logo-type.ts";
 import { suiteByServer } from "./brands.ts";
 import { logoOf } from "./saved-logos.ts";
 

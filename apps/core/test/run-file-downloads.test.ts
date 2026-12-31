@@ -6,12 +6,12 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { sweepGraceMs } from "../src/workflows/run-files.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
@@ -106,10 +106,7 @@ const ranOnce = async (
     { type: "person", person: by.identity },
     id,
     { expected: 1, args: { doc: { id: handed.id } }, key: unique() },
-    undefined,
-    undefined,
-    undefined,
-    handed.files
+    { files: handed.files }
   );
   if (runId === null) {
     throw new Error("The start admitted no run");

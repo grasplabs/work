@@ -5,7 +5,7 @@ import { defineErrorFamily } from "./errors.ts";
 import { appDataExportMaxRecords } from "./store-limits.ts";
 
 // An App's data, as its builders and the organization's admins see it from
-// the App's page (core's app-data.ts): its tables, their records a page at
+// the App's page (core's apps/data.ts): its tables, their records a page at
 // a time, each record's change history, and a table's CSV export and
 // import. Read-only but for an import, which writes as the person importing
 // it, through the store's own checks, and is recorded as their change.
@@ -22,7 +22,7 @@ export type RecordChangeOp = (typeof recordChangeOps)[number];
  * cascade of a deletion (in that commit or after it, as the store's
  * cascade job), or an import of a table's CSV. A schema applied as a
  * version is published keeps no change per record: a field it fills in
- * is one audit event (`app.data.filled`, core's store-host.ts), and a
+ * is one audit event (`app.data.filled`, core's data-stores/host.ts), and a
  * migration's transform never moves a field a row rule reads.
  */
 export const recordChangeSources = ["commit", "cascade", "import"] as const;

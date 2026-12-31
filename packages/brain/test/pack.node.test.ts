@@ -6,10 +6,11 @@ import {
   recallLimit,
   tokensOf,
 } from "../src/contract.ts";
-import { exactsOf } from "../src/exact.ts";
-import { fuse, packOf, quoteMaxLength, quoteOf } from "../src/pack.ts";
+import { exactsOf } from "../src/exact-match.ts";
+import { fuseRanks, packOf, quoteMaxLength, quoteOf } from "../src/pack.ts";
 import type { Entry, Found } from "../src/pack.ts";
 import { termsOf } from "../src/words.ts";
+import { drawsOf } from "./seeded-draws.ts";
 
 // The pure parts of the pack: the token estimate, fusion by rank, the
 // quote, and fitting to a budget. Recall through core, with access, is
@@ -50,15 +51,6 @@ const askedOf = (question: string) => ({
   terms: termsOf(question).telling,
   exacts: exactsOf(question),
 });
-
-/** A seeded generator: the same draws for the same seed. */
-const drawsOf = (seed: number) => {
-  let state = seed;
-  return (bound: number): number => {
-    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
-    return state % bound;
-  };
-};
 
 /** Words in several scripts and widths, from one to four bytes a character. */
 const alphabet = [
@@ -142,7 +134,7 @@ describe("fusion by rank", () => {
     // c is third in the first list and second in the second: above both
     // firsts. a and b tie on 1/61: a's list was given first.
     expect(
-      fuse([
+      fuseRanks([
         [a, d, c],
         [b, c],
       ]).ranked.map(rowOf)
@@ -153,7 +145,7 @@ describe("fusion by rank", () => {
     const facts = Array.from({ length: recallLimit }, (_, i) =>
       memory(String(i), "words")
     );
-    expect(fuse([facts], true)).toStrictEqual({
+    expect(fuseRanks([facts], true)).toStrictEqual({
       ranked: facts,
       trimmed: false,
     });
@@ -168,7 +160,7 @@ describe("fusion by rank", () => {
     const entity = memory("subject", "entities");
     const exact = entryOf({ ...passage(3), found: "exact" });
     const weak = chunk(4);
-    const { ranked, trimmed } = fuse(
+    const { ranked, trimmed } = fuseRanks(
       [
         [leader, ...tail, weak],
         [meaning],
@@ -195,13 +187,16 @@ describe("fusion by rank", () => {
       position: 1,
       version: 2,
     });
-    const { ranked } = fuse([[leader, ...tail, next, old], [leader]], true);
+    const { ranked } = fuseRanks(
+      [[leader, ...tail, next, old], [leader]],
+      true
+    );
     expect(ranked).toStrictEqual([leader, ...tail, next]);
   });
 
   it("keeps how the first list found a chunk it shares with another", () => {
     const exact = entryOf({ ...passage(1), found: "exact" });
-    expect(fuse([[exact], [chunk(1)]]).ranked).toStrictEqual([exact]);
+    expect(fuseRanks([[exact], [chunk(1)]]).ranked).toStrictEqual([exact]);
   });
 });
 

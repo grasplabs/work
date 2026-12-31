@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vite-plus/test";
 
-import { chatSecretInputSchema, chatAskSchema } from "../src/chat.ts";
+import { chatSecretInputSchema, chatAskSchema } from "../src/chat-asks.ts";
 
 const request = {
   target: "example",

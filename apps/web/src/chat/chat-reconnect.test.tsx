@@ -14,7 +14,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { deadline, unlessAborted } from "../core.ts";
+import { deadline, unlessAborted } from "../core/core.ts";
 import { useFollowedChat } from "./chat-watch.ts";
 import { useMarkRead } from "./unread.ts";
 

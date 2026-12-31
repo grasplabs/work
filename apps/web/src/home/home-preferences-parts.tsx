@@ -21,8 +21,8 @@ import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
-import type { Integration } from "../connections/integrations.ts";
-import { Why } from "../why-tooltip.tsx";
+import { Why } from "../components/why-tooltip.tsx";
+import type { Connector } from "../connections/connectors.ts";
 import { HomeSourceBadge } from "./home-source-badge.tsx";
 
 // The parts of Home's preferences (home-preferences-dialog.tsx): each a
@@ -161,7 +161,7 @@ const Recommended = ({
   onClose,
 }: {
   title: string;
-  recommended: readonly Integration[];
+  recommended: readonly Connector[];
   locked: boolean;
   savingText: string;
   onClose: () => void;
@@ -195,8 +195,8 @@ const Recommended = ({
                       }
                       onClose();
                     }}
-                    params={{ integration: key }}
-                    to="/connectors/$integration"
+                    params={{ connector: key }}
+                    to="/connectors/$connector"
                   >
                     {t({ message: "Connect", context: "connects an app" })}
                   </Link>
@@ -278,7 +278,7 @@ export const Sources = ({
   onClose,
 }: {
   sources: readonly HomeSourceConnection[];
-  recommended: readonly Integration[];
+  recommended: readonly Connector[];
   enabled: readonly string[];
   /** While the dialog saves: nothing changes, and nothing leads out. */
   locked: boolean;

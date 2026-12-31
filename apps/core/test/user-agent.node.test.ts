@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { deviceOf } from "../src/user-agent.ts";
+import { deviceOf } from "../src/http/user-agent.ts";
 
 // What a session signed in on, as Settings → Security names it: the
 // browsers people use, each telling itself apart from the ones whose

@@ -1,4 +1,4 @@
-import type { CatalogEntry } from "@grasp-os/shared/connect";
+import type { CatalogEntry } from "@grasp-os/shared/connector-catalog";
 import type {
   CompanySkill,
   ListedSkill,
@@ -13,17 +13,6 @@ import type {
 } from "@grasp-os/shared/skills";
 import { unquoted } from "@grasp-os/shared/skills";
 import { cleanTeammateText } from "@grasp-os/shared/teammates";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@grasp-os/ui/components/alert-dialog";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -74,10 +63,11 @@ import type { ReactNode } from "react";
 import { brands, isBrand } from "../connections/brands.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import { logoOf } from "../connections/saved-logos.ts";
-import { ErrorText } from "../error-text.tsx";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatDate, formatList } from "../format.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
+import { Confirmed } from "./confirmed.tsx";
 import {
   serializeSkillDoc,
   parseSkillDoc,
@@ -97,7 +87,7 @@ import { isSkillName, typedSkillName } from "./skill-card/skill-name.ts";
 // one the skill is for (Try in chat, Add skill, Approve). Or to write, in a
 // composer of fields (its name, when Grasp uses it, its instructions) that
 // the page turns into a `SKILL.md`, in the same dialog. Core holds every
-// rule (skill-shares.ts): the dialog only asks, through the page.
+// rule (skills/shares.ts): the dialog only asks, through the page.
 
 /** A team's skill as the library shows it: to its members, and to admins whether in the team or not. */
 export interface TeamEntry {
@@ -407,53 +397,6 @@ const Replaces = ({ request }: { request: SkillShareRequest }) => {
     </Trans>
   );
 };
-
-/** Asks before something that can't be undone. */
-const Confirmed = ({
-  label,
-  title,
-  description,
-  confirm,
-  disabled,
-  onConfirm,
-}: {
-  label: string;
-  title: string;
-  description: string;
-  confirm: string;
-  disabled: boolean;
-  onConfirm: () => void;
-}) => (
-  <AlertDialog>
-    <AlertDialogTrigger asChild>
-      <Button
-        disabled={disabled}
-        size="sm"
-        style={styles.aside}
-        variant="destructive"
-      >
-        {label}
-      </Button>
-    </AlertDialogTrigger>
-    <AlertDialogContent>
-      <AlertDialogHeader>
-        <AlertDialogTitle>{title}</AlertDialogTitle>
-        <AlertDialogDescription>{description}</AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel />
-        <AlertDialogAction
-          onClick={() => {
-            onConfirm();
-          }}
-          variant="destructive"
-        >
-          {confirm}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
-);
 
 /** What the person can do with a skill from its dialog, each asked of core by the page. */
 export interface SkillDocActions {
@@ -842,12 +785,14 @@ const FootStart = ({
       <Confirmed
         confirm={t`Delete for good`}
         description={t`${title} and every version of it are deleted for good, with a share of it that waits. You can't use its name again.`}
-        disabled={busy}
+        busy={busy}
         label={t`Delete`}
         onConfirm={() => {
           on.onRemove(name);
         }}
         title={t`Delete ${title}?`}
+        style={styles.aside}
+        variant="destructive"
       />
     );
   }
@@ -858,12 +803,14 @@ const FootStart = ({
       <Confirmed
         confirm={t`Retire`}
         description={t`Nobody's agents use ${title} from then on. Its versions stay as history, and a new approved share of its name brings it back.`}
-        disabled={busy}
+        busy={busy}
         label={t`Retire`}
         onConfirm={() => {
           on.onRetire(name, "company");
         }}
         title={t`Retire ${title}?`}
+        style={styles.aside}
+        variant="destructive"
       />
     );
   }
@@ -875,12 +822,14 @@ const FootStart = ({
       <Confirmed
         confirm={t`Retire`}
         description={t`The agents of ${team}'s members no longer use ${title}. Its versions stay as history, and a new approved share of its name with the team brings it back.`}
-        disabled={busy}
+        busy={busy}
         label={t`Retire`}
         onConfirm={() => {
           on.onRetire(name, { team: entry.skill.team.id });
         }}
         title={t`Retire ${title} for ${team}?`}
+        style={styles.aside}
+        variant="destructive"
       />
     );
   }
@@ -1052,7 +1001,7 @@ export const DocHeader = ({
 };
 
 /** A skill's name, whatever it is. */
-const nameOf = (entry: LibrarySkill): string => {
+export const nameOf = (entry: LibrarySkill): string => {
   if (entry.kind === "proposal") {
     return entry.proposal.name;
   }
@@ -1098,7 +1047,7 @@ const Reader = ({
   const listed = listedOf(entry);
   const description =
     doc !== undefined && doc.description !== "" ? doc.description : listed;
-  // As a Soul reads it (core's teammate-skill.ts).
+  // As a Soul reads it (core's teammates/skill.ts).
   const said = cleanTeammateText(doc?.body ?? "");
   const quotes = unquoted(said) !== said;
   const requires = doc?.requires ?? { connections: [], tools: [] };

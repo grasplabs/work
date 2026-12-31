@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { asksToBuild } from "../src/asks-to-build.ts";
+import { asksToBuild } from "../src/chat/assistant/asks-to-build.ts";
 
 // What a question's words say of building, in each language Grasp speaks.
 // The ways it can fail: a plain question (about one's mail, say) reads as

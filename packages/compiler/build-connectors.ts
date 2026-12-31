@@ -7,6 +7,7 @@
 import { build, defaultClientConditions } from "vite-plus";
 import type { Rolldown } from "vite-plus";
 
+import { chunksOf } from "./build-chunks.ts";
 import { sdkEntries } from "./src/connector-imports.ts";
 import { buildConnector } from "./src/connector.ts";
 import type {
@@ -94,10 +95,7 @@ export const buildConnectorSdk = async (): Promise<SdkModules> => {
       },
     },
   });
-  const chunks: Rolldown.OutputChunk[] = [result]
-    .flat()
-    .flatMap((output) => ("output" in output ? output.output : []))
-    .filter((file) => file.type === "chunk");
+  const chunks = chunksOf(result);
   checkIsolateModules(chunks);
   const entries = Object.fromEntries(
     chunks.flatMap(({ facadeModuleId, fileName }) => {

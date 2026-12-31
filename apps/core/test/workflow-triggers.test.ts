@@ -9,8 +9,8 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { permissionsOpenTo } from "../src/permissions-open.ts";
-import { grantPermission } from "../src/permissions.ts";
+import { permissionsOpenTo } from "../src/permissions/open.ts";
+import { grantPermission } from "../src/permissions/permissions.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
 import { allEvents } from "./audit-events.ts";
 import { shareTestConnection } from "./brain-audiences.ts";
@@ -22,8 +22,8 @@ import { connectDb } from "./test-env.ts";
 import { publishAs } from "./workflow-publishing.ts";
 
 // An independent workflow's triggers over the session's `/rpc`
-// (`workflowResources.triggers`), from trigger-resources.ts's threat model:
-// a trigger starts runs on its own, acting for its creator, so only a
+// (`workflowResources.triggers`), from workflows/trigger-resources.ts's threat
+// model: a trigger starts runs on its own, acting for its creator, so only a
 // builder of the workflow creates one; nobody but who manages it sees,
 // disables or deletes it; only its owner, still a builder, enables it
 // again; and it starts the workflow's live version, so another builder
@@ -739,6 +739,52 @@ describe("an independent workflow's triggers over /rpc", () => {
       },
       unreached: both(),
       granted: "active",
+    });
+  });
+
+  it("list their permissions in as many reads however many a builder has", async () => {
+    const { owner } = await ownerWithTrigger();
+    const by: Identity = {
+      userId: owner.userId,
+      email: `${owner.userId}@acme.test`,
+      name: "Builder",
+      role: "builder",
+      teams: [],
+      staff: false,
+      expiresAt: new Date(Date.UTC(2100, 0)).toISOString(),
+    };
+    /** What the builder is listed, and the statements reading it took. */
+    const listed = async () => {
+      let statements = 0;
+      const counting: Env = {
+        ...env,
+        DB: new Proxy(env.DB, {
+          get: (db, key): unknown => {
+            const value: unknown = Reflect.get(db, key, db);
+            if (typeof value !== "function") {
+              return value;
+            }
+            return (...args: unknown[]): unknown => {
+              statements += key === "prepare" ? 1 : 0;
+              return Reflect.apply(value, db, args);
+            };
+          },
+        }),
+      };
+      const permissions = await permissionsOpenTo(counting, by);
+      const triggers = new Set(permissions.map(triggerOf));
+      return { triggers: triggers.size, statements };
+    };
+
+    const one = await listed();
+    for (let more = 0; more < 2; more += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one workflow after another
+      await nightlyTrigger(owner, await reporting(owner));
+    }
+
+    await expect(listed()).resolves.toStrictEqual({
+      triggers: 3,
+      statements: one.statements,
     });
   });
 

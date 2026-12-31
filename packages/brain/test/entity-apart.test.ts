@@ -12,13 +12,17 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Store } from "./entity-helpers.ts";
-import { audience, fact, readerOf, shared, unique } from "./entity-helpers.ts";
+import {
+  audience,
+  called,
+  fact,
+  readerOf,
+  shared,
+  unique,
+} from "./entity-helpers.ts";
 
 const own = (person: string): Store =>
   env.BRAIN_STORE.getByName(`person:${person}`);
-
-/** An RPC call's answer as a plain promise, awaited: a refusal is the test's alone. */
-const called = async <T>(rpc: Promise<T>): Promise<T> => await rpc;
 
 /** A memory of `person`'s own word about the entity of key `p`. */
 const theirWord = (person: string, statement: string): NewMemory => ({

@@ -13,9 +13,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { revokeRelease } from "../src/release-retention.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import { apiOf } from "./notes-client-app.ts";
 import {
   clientFor,
@@ -54,10 +54,10 @@ import {
 } from "./sign-in.ts";
 
 // What an App's frame asks of its App at the App's own address
-// (app-hosts.ts, app-frame-rpc.ts), from the threat model of moving it
-// there off Grasp's page: its calls and live queries over its socket, its
-// streams, files and problems as requests of its own. The ways it can
-// fail:
+// (apps/pages/address-route.ts, apps/pages/frame-rpc.ts), from the threat
+// model of moving it there off Grasp's page: its calls and live queries over
+// its socket, its streams, files and problems as requests of its own. The
+// ways it can fail:
 //
 // - Someone other than the person the address's cookie names calling:
 //   no cookie, another App's address's cookie, a person no longer let
@@ -121,7 +121,7 @@ const listRequest = (opened: Awaited<ReturnType<typeof openedApp>>) =>
 
 /**
  * The sockets `userId`'s object holds for them now, a tab's connections
- * and a frame's apart (person-connections.ts).
+ * and a frame's apart (rpc/person-connections.ts).
  */
 const heldSockets = async (userId: string) =>
   await runInDurableObject(
@@ -288,7 +288,7 @@ export const drafted = query({ args: {}, returns: v.string(), handler: () => "th
       }).toStrictEqual({
         draftNone: 4409,
         draftReleased: 4409,
-        crossed: "function.not_found",
+        crossed: "page.unreviewed",
         created: "string",
         draft: ["Drafted"],
         real: [],

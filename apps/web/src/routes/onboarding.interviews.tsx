@@ -1,28 +1,27 @@
 import { Toaster } from "@grasp-os/ui/components/toast";
-import {
-  createFileRoute,
-  redirect,
-  useNavigate,
-  useRouter,
-} from "@tanstack/react-router";
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { InterviewsFrame } from "../brain/interviews-loading.tsx";
 import { readInterviews } from "../brain/interviews-read.ts";
 import { InterviewsPanel } from "../brain/interviews.tsx";
-import { shellStatus } from "../core-connection.ts";
-import { CoreTimeoutError, timeoutMs } from "../core.ts";
+import { shellStatus } from "../core/core-connection.ts";
+import { CoreTimeoutError, timeoutMs } from "../core/core.ts";
+import { useReread } from "../core/use-reread.ts";
 import {
   heldInterviewsPage,
   heldWhileOnboarding,
   onboardingIsBehind,
-} from "../landing.ts";
+} from "../onboarding-redirect.ts";
 import { CalmFrame } from "../onboarding/calm-frame.tsx";
-import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
+import {
+  returnPathFrom,
+  signInErrorSearch,
+} from "../sign-in/sign-in-errors.ts";
 
 // Brain › Interviews' page (brain/interviews.tsx) alone, for the company's
-// admins while its onboarding isn't behind them (landing.ts): in the
-// onboarding's own frame, outside the shell, so nothing of the platform is
+// admins while its onboarding isn't behind them (onboarding-redirect.ts): in
+// the onboarding's own frame, outside the shell, so nothing of the platform is
 // drawn round it or read for it (no Brain, no chats, no search, no models).
 // Back leads to the setup, and the frame's way out signs out. Once the
 // onboarding is behind them, the page is the Brain's again.
@@ -51,19 +50,10 @@ const AloneFrame = ({ children }: { children: ReactNode }) => {
 };
 
 const InterviewsAlone = () => {
-  const router = useRouter();
+  const reread = useReread(Route.id);
   return (
     <AloneFrame>
-      <InterviewsPanel
-        loaded={Route.useLoaderData()}
-        reread={async () => {
-          // This page alone, waited for: a change shows once it is read again.
-          await router.invalidate({
-            filter: (match) => match.routeId === Route.id,
-            sync: true,
-          });
-        }}
-      />
+      <InterviewsPanel loaded={Route.useLoaderData()} reread={reread} />
     </AloneFrame>
   );
 };
@@ -83,7 +73,7 @@ export const Route = createFileRoute("/onboarding/interviews")({
       throw redirect({
         to: "/sign-in",
         search: {
-          returnTo: returnPathOf(location.pathname, location.searchStr),
+          returnTo: returnPathFrom(location.pathname, location.searchStr),
           ...signInErrorSearch(location.search),
         },
       });

@@ -46,7 +46,7 @@ const draftAt = (revision: number): Draft => ({
  * Core's drafts, at `revision`: `asked` lists the revision each read
  * found, `hold` keeps the answers to the next ones until `letGo`, `refuse`
  * makes the next ones fail until `answer`, and `write` makes a new
- * revision and tells the watch, as core's draft-followers.ts does.
+ * revision and tells the watch, as core's apps/drafts/followers.ts does.
  */
 const fakeDrafts = (revision: number) => {
   let now = revision;

@@ -8,7 +8,7 @@ import { workflowState } from "../src/db/core/schema.ts";
 /**
  * What workflow `workflowId` keeps stored now, by key, whoever may read
  * it: what tests compare with what runs wrote, as core's database holds
- * it (core reads it only through workflow-state.ts's checks).
+ * it (core reads it only through workflows/state.ts's checks).
  */
 export const workflowStateOf = async (
   env: Pick<Env, "DB">,

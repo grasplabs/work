@@ -6,6 +6,7 @@
  * come from the participant's device clock and transcript lines are timed
  * when they were saved, so a line's place in the recording is only near.
  */
+import { fromBase64 } from "@grasp-os/shared/encoding";
 import {
   labRecording,
   labRecordingMaxBytes,
@@ -274,21 +275,20 @@ export const wavOf = (
   base64: string,
   start: number
 ): { wav: Blob; speech: Speech[] } | null => {
-  let binary: string;
+  let bytes: Uint8Array<ArrayBuffer>;
   try {
-    binary = atob(base64);
+    bytes = fromBase64(base64);
   } catch {
     return null;
   }
   // The recorder's format (labRecording); clips recorded before stereo was
   // required may have one channel.
   if (
-    binary.length <= labRecording.headerBytes ||
-    binary.length > labRecordingMaxBytes
+    bytes.length <= labRecording.headerBytes ||
+    bytes.length > labRecordingMaxBytes
   ) {
     return null;
   }
-  const bytes = Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0);
   const view = new DataView(bytes.buffer);
   const channels = view.getUint16(22, true);
   return tag(view, 0) === "RIFF" &&

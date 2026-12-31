@@ -4,7 +4,7 @@
  * seed creates each chat through the API and writes its transcript into
  * the chat's own object, as core keeps one: pi's log, written through
  * pi's own storage (its Node adapter over the object's file), with the
- * chat's own kinds and cursor (apps/core/src/chat-entries.ts), the
+ * chat's own kinds and cursor (apps/core/src/chat/entries.ts), the
  * answers marked as no model's.
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -21,7 +21,7 @@ import {
   piTablePrefix,
   questionKind,
   ShownDoc,
-} from "../../apps/core/src/chat-entries.ts";
+} from "../../apps/core/src/chat/entries.ts";
 import type { PersonKey } from "./company.ts";
 
 export interface ChatSeed {

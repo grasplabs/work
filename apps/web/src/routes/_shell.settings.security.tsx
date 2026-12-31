@@ -30,14 +30,15 @@ import {
 } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import type { CoreConnection } from "../core-connection.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 import { formatDateTime } from "../format.ts";
 import { BrandChrome, BrandFirefox, BrandSafari } from "../frame/brands.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { ChatAppsSection } from "../settings/chat-accounts.tsx";
 import type { ChatAccounts } from "../settings/chat-accounts.tsx";
 import { pendingChatLink } from "../settings/chat-link.ts";
@@ -46,7 +47,6 @@ import {
   SettingsGroup,
   TitleLine,
 } from "../settings/section.tsx";
-import { useCore } from "../use-core.ts";
 import { useHeldDialog } from "../workflows/held-dialog.ts";
 
 // Settings › Security, as the library's Settings pattern has it: the
@@ -54,7 +54,7 @@ import { useHeldDialog } from "../workflows/held-dialog.ts";
 // kind's icon, this one marked. Each device but this one can be signed out
 // here; this one signs out from the person menu. Core names no place a
 // session signed in from. How they sign in isn't shown here: the
-// organization sets that up (Settings › Workspace).
+// organization sets that up (Settings › Company).
 //
 // The Chat apps card (settings/chat-accounts.tsx) holds the chat accounts
 // linked to the person, as quiet rows when there are any, and deleting the
@@ -73,7 +73,7 @@ const useDeviceName = ({ browser, system }: SessionDevice): string => {
 
 /**
  * The browsers with a mark of their own, by the name core gives them
- * (core's user-agent.ts); any other (Edge, Opera) keeps the device's icon.
+ * (core's http/user-agent.ts); any other (Edge, Opera) keeps the device's icon.
  */
 const browserMarks: Partial<Record<string, IconData>> = {
   Chrome: BrandChrome,

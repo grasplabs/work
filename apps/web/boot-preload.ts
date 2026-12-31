@@ -11,7 +11,8 @@ import { leanPaths } from "./src/lean-pages.ts";
 // so they come alongside main.tsx's own code.
 //
 // A file under `/assets/`, not inline: the CSP allows no inline script
-// (core's src/security-headers.ts). `async`, so it never holds up the page.
+// (core's src/http/security-headers.ts). `async`, so it never holds up the
+// page.
 
 /** Each way in, by its source file. */
 const routesFile = {

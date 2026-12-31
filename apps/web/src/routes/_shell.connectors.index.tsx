@@ -1,6 +1,6 @@
-import { releaseNameSchema } from "@grasp-os/shared/connect";
 import { catalogGroups } from "@grasp-os/shared/connect-names";
 import type { CatalogGroup } from "@grasp-os/shared/connect-names";
+import { releaseNameSchema } from "@grasp-os/shared/connections";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
@@ -36,7 +36,6 @@ import { Await, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { connectionErrorMessage } from "../connection-errors.ts";
 import { AddConnector } from "../connections/add-connector.tsx";
 import {
   ConnectedToast,
@@ -48,19 +47,19 @@ import {
   ConnectorRows,
   ConnectorSection,
 } from "../connections/connector-row.tsx";
-import { FindServer } from "../connections/find-server.tsx";
-import { groupLabel } from "../connections/groups.ts";
-import { knownOf, loadIntegrations } from "../connections/integrations-data.ts";
-import { IntegrationsSkeleton } from "../connections/integrations-skeleton.tsx";
+import { knownOf, loadConnectors } from "../connections/connectors-data.ts";
+import { ConnectorsSkeleton } from "../connections/connectors-skeleton.tsx";
 import {
   connectsPersonally,
-  integrationsOf,
+  connectorsOf,
   sectionsOf,
-} from "../connections/integrations.ts";
+} from "../connections/connectors.ts";
 import type {
-  Integration,
-  IntegrationSections,
-} from "../connections/integrations.ts";
+  Connector,
+  ConnectorSections,
+} from "../connections/connectors.ts";
+import { FindServer } from "../connections/find-server.tsx";
+import { groupLabel } from "../connections/groups.ts";
 import {
   AddButton,
   BackToAll,
@@ -68,48 +67,50 @@ import {
   useOverviewTabs,
 } from "../connections/overview-head.tsx";
 import { overviewStyles } from "../connections/overview-styles.ts";
-import { RecommendedApps } from "../connections/recommended-apps.tsx";
+import { RecommendedConnectors } from "../connections/recommended-connectors.tsx";
 import { recommendedOf } from "../connections/recommended.ts";
-import { RequestAppDialog } from "../connections/request-app-dialog.tsx";
-import { RequestedApps } from "../connections/requested-apps.tsx";
+import { RequestConnectorDialog } from "../connections/request-connector-dialog.tsx";
+import { RequestedConnectors } from "../connections/requested-connectors.tsx";
 import { RevocationsByHand } from "../connections/revocations-by-hand.tsx";
 import { SupportDetails, supportOf } from "../connections/support-details.tsx";
 import {
   usePageChoices,
   useReadsAllowed,
 } from "../connections/tool-choice-reads.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { connectionErrorMessage } from "../errors/connection-errors.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import { useDrawn } from "../hooks/use-drawn.tsx";
 import { EmptySoul } from "../souls/empty-soul.tsx";
 
 // Connectors: what Grasp can reach, as one calm column. Its head holds the
 // title, with the apps people asked for (an icon button that opens them,
-// requested-apps.tsx), the search and Request app at its end (an admin's
-// Add menu in its place: a custom MCP, or a request); under it the quiet
-// pills that narrow it to what is connected, what the company connects, or what each person connects
-// (`?show=`). Then what is connected (what needs someone first), the apps
-// to connect first, each saying why (recommended-apps.tsx; Ruben's
-// direction B, 20 Nov 2026), and each kind of app, a few of each, its
-// title opening it whole (`?group=`, as the sidebar's kinds do,
-// integrations-sidebar.tsx). Every app is one row (connector-row.tsx, the
-// skills library's): the row opens its own page, and an unconnected one's
-// + opens the connect dialog. The search narrows every app.
-// What an admin still has to revoke by hand stands above. Core's callback
-// sends a flow that failed back here with `connectionError=<code>`, and one
-// that worked with `connection=<id>` (and `approval=pending` where Grasp's
-// app at the vendor still awaits an owner's approval).
+// connections/requested-connectors.tsx), the search and Request app at its end
+// (an admin's Add menu in its place: a custom MCP, or a request); under it the
+// quiet pills that narrow it to what is connected, what the company connects,
+// or what each person connects (`?show=`). Then what is connected (what needs
+// someone first), the apps to connect first, each saying why
+// (connections/recommended-connectors.tsx; Ruben's direction B, 20 Nov 2026),
+// and each kind of app, a few of each, its title opening it whole (`?group=`,
+// as the sidebar's kinds do, connections/connectors-sidebar.tsx). Every app is
+// one row (connector-row.tsx, the skills library's): the row opens its own
+// page, and an unconnected one's + opens the connect dialog. The search narrows
+// every app. What an admin still has to revoke by hand stands above. Core's
+// callback sends a flow that failed back here with `connectionError=<code>`,
+// and one that worked with `connection=<id>` (and `approval=pending` where
+// Grasp's app at the vendor still awaits an owner's approval).
 
 /** Which apps the pills narrow the page to: all, or one of these. */
 type Show = "connected" | "company" | "personal";
 
 /** What the address holds. */
-interface IntegrationsSearch {
+interface ConnectorsSearch {
   q?: string;
   /** One kind of app, all of it, in place of a few of each. */
   group?: CatalogGroup;
@@ -137,7 +138,6 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
   },
-  mark: { display: "block", height: "1px" },
   // The room #2503's Empty kept round its words for the faint cards it
   // drew behind them (its `shape`), which Damsko's Empty doesn't draw
   // (registry gap of 24 Nov 2026): a band's 32px and the words' 20px.
@@ -185,32 +185,32 @@ const Search = ({ q }: { q: string | undefined }) => {
 };
 
 /** Whether the company has it, or connects it: shared with everyone, or only an admin connects it. */
-const forCompany = (integration: Integration): boolean =>
-  !connectsPersonally(integration) ||
-  integration.connections.some(({ scope }) => scope === "shared");
+const forCompany = (connector: Connector): boolean =>
+  !connectsPersonally(connector) ||
+  connector.connections.some(({ scope }) => scope === "shared");
 
-/** Whether `show` keeps `integration`: every app, or what it narrows to. */
-const showing = (show: Show | undefined, integration: Integration): boolean => {
+/** Whether `show` keeps `connector`: every app, or what it narrows to. */
+const showing = (show: Show | undefined, connector: Connector): boolean => {
   if (show === "connected") {
-    return integration.connections.length > 0;
+    return connector.connections.length > 0;
   }
   if (show === "company") {
-    return forCompany(integration);
+    return forCompany(connector);
   }
   if (show === "personal") {
-    return connectsPersonally(integration);
+    return connectsPersonally(connector);
   }
   return true;
 };
 
 /** A run of rows, one per app, as one list named `label`; a kind's first few, with `group`. */
 const Rows = ({
-  integrations,
+  connectors,
   label,
   group,
   uses,
 }: {
-  integrations: readonly Integration[];
+  connectors: readonly Connector[];
   label: string;
   group?: CatalogGroup;
   uses?: readonly ConnectionWorkflows[] | undefined;
@@ -219,15 +219,11 @@ const Rows = ({
   return (
     <ConnectorRows
       label={label}
-      rows={integrations.map((integration) => ({
-        key: integration.key,
-        name: integration.name,
+      rows={connectors.map((connector) => ({
+        key: connector.key,
+        name: connector.name,
         row: (
-          <ConnectorRow
-            identity={identity}
-            integration={integration}
-            uses={uses}
-          />
+          <ConnectorRow identity={identity} connector={connector} uses={uses} />
         ),
       }))}
       {...(group === undefined ? {} : { group })}
@@ -240,7 +236,7 @@ const Connected = ({
   sections,
   uses,
 }: {
-  sections: IntegrationSections;
+  sections: ConnectorSections;
   uses: readonly ConnectionWorkflows[] | undefined;
 }) => {
   const { t } = useLingui();
@@ -254,52 +250,24 @@ const Connected = ({
   });
   return (
     <ConnectorSection count={shown.length} title={title}>
-      <Rows integrations={shown} label={title} uses={uses} />
+      <Rows connectors={shown} label={title} uses={uses} />
     </ConnectorSection>
   );
 };
 
 /** A run of apps, the first `step` drawn and more as the reader nears its end. */
 const Drawn = ({
-  integrations,
+  connectors,
   label,
 }: {
-  integrations: readonly Integration[];
+  connectors: readonly Connector[];
   label: string;
 }) => {
-  const [drawn, setDrawn] = useState(step);
-  // The end of what is drawn: once it is near the page, well before it
-  // shows, more is drawn. It is a new mark after every step, so it is
-  // looked at again. Measured against the part of the page that scrolls,
-  // which is not the window.
-  const watch = (mark: HTMLSpanElement | null): (() => void) | undefined => {
-    if (mark === null) {
-      return undefined;
-    }
-    const watcher = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting === true) {
-          setDrawn((count) => count + step);
-        }
-      },
-      { root: mark.closest("[data-scroller]"), rootMargin: "800px" }
-    );
-    watcher.observe(mark);
-    return () => {
-      watcher.disconnect();
-    };
-  };
+  const { drawn, mark } = useDrawn(connectors.length, step);
   return (
     <>
-      <Rows integrations={integrations.slice(0, drawn)} label={label} />
-      {integrations.length > drawn ? (
-        <span
-          aria-hidden="true"
-          key={drawn}
-          ref={watch}
-          {...stylex.props(styles.mark)}
-        />
-      ) : null}
+      <Rows connectors={connectors.slice(0, drawn)} label={label} />
+      {mark}
     </>
   );
 };
@@ -313,7 +281,7 @@ const Kinds = ({
   others,
   recommended,
 }: {
-  others: readonly Integration[];
+  others: readonly Connector[];
   /** The recommended apps' keys: they stand in their own run above. */
   recommended: ReadonlySet<string>;
 }) => {
@@ -321,8 +289,8 @@ const Kinds = ({
   const kinds = catalogGroups.map((group) => ({
     group,
     apps: others.filter(
-      (integration) =>
-        integration.group === group && !recommended.has(integration.key)
+      (connector) =>
+        connector.group === group && !recommended.has(connector.key)
     ),
   }));
   const many = kinds.filter(({ apps }) => apps.length > 1);
@@ -337,13 +305,13 @@ const Kinds = ({
         const label = i18n._(groupLabel[group]);
         return (
           <ConnectorSection group={group} key={group} title={label}>
-            <Rows group={group} integrations={apps} label={label} />
+            <Rows group={group} connectors={apps} label={label} />
           </ConnectorSection>
         );
       })}
       {alone.length === 0 ? null : (
         <ConnectorSection title={rest}>
-          <Rows integrations={alone} label={rest} />
+          <Rows connectors={alone} label={rest} />
         </ConnectorSection>
       )}
     </>
@@ -360,7 +328,7 @@ const Others = ({
   group,
   q,
 }: {
-  others: readonly Integration[];
+  others: readonly Connector[];
   recommended: ReadonlySet<string>;
   group: CatalogGroup | undefined;
   q: string | undefined;
@@ -383,7 +351,7 @@ const Others = ({
     <ConnectorSection count={others.length} title={title}>
       {/* Mounted anew for another search or kind, so it starts at its first apps again. */}
       <Drawn
-        integrations={others}
+        connectors={others}
         key={`${group ?? ""}·${q ?? ""}`}
         label={title}
       />
@@ -399,18 +367,18 @@ const Others = ({
 const Returned = ({
   connection,
   pending,
-  integrations,
+  connectors,
 }: {
   connection: string | undefined;
   pending: boolean;
-  integrations: readonly Integration[];
+  connectors: readonly Connector[];
 }) => {
   const navigate = useNavigate({ from: "/connectors/" });
   const connectedTo =
     connection === undefined
       ? undefined
-      : integrations.find((integration) =>
-          integration.connections.some(({ id }) => id === connection)
+      : connectors.find((connector) =>
+          connector.connections.some(({ id }) => id === connection)
         );
   // Only one that works, and "again" where it took a stopped one's place.
   const returned = returnedOf(connectedTo?.connections ?? [], connection);
@@ -446,13 +414,13 @@ const Returned = ({
 const Notices = ({
   connectionError,
   support,
-  integrations,
+  connectors,
   toRevoke,
 }: {
   connectionError: string | undefined;
   /** What core's callback named for support beside the failed flow. */
-  support: Pick<IntegrationsSearch, "connectionRelease">;
-  integrations: readonly Integration[];
+  support: Pick<ConnectorsSearch, "connectionRelease">;
+  connectors: readonly Connector[];
   toRevoke: Parameters<typeof RevocationsByHand>[0]["toDos"];
 }) => {
   const { identity } = Route.useRouteContext();
@@ -488,7 +456,7 @@ const Notices = ({
       </PageBanner>
       <RevocationsByHand
         nameOf={(provider) =>
-          integrations.find(
+          connectors.find(
             (each) => each.source === "native" && each.id === provider
           )?.name ?? provider
         }
@@ -591,36 +559,31 @@ const NothingShown = ({
   );
 };
 
-/** Whether `integration` is on the page: every app, or one kind's. */
+/** Whether `connector` is on the page: every app, or one kind's. */
 const inKind = (
   group: CatalogGroup | undefined,
-  integration: Integration
-): boolean => group === undefined || integration.group === group;
+  connector: Connector
+): boolean => group === undefined || connector.group === group;
 
-/**
- * What the page shows for a kind or a search: the apps nobody connected
- * that it keeps, and how many apps show in all, the connected ones too.
- */
-const shownOf = (
-  first: IntegrationSections
-): { others: Integration[]; shown: number } => {
-  const connected =
-    first.lapsed.length + first.connected.length + first.unused.length;
-  return {
-    others: first.others,
-    shown: connected + first.others.length,
-  };
-};
+/** How many apps the page shows for a kind or a search, the connected ones too. */
+const countOf = ({
+  lapsed,
+  connected,
+  unused,
+  others,
+}: ConnectorSections): number =>
+  lapsed.length + connected.length + unused.length + others.length;
 
 /** The crumbs to the page: Connectors, then the kind of app it shows, if one. */
-const crumbsOf = (integrations: string, kind: string | undefined) =>
+const crumbsOf = (connectors: string, kind: string | undefined) =>
   kind === undefined
-    ? [{ label: integrations }]
-    : [{ label: integrations, to: "/connectors" as const }, { label: kind }];
+    ? [{ label: connectors }]
+    : [{ label: connectors, to: "/connectors" as const }, { label: kind }];
 
 /** What the overview, a kind or a search shows: what is connected, recommended, and the rest. */
 const Lists = ({
-  integrations,
+  narrowed,
+  first,
   identity,
   group,
   q,
@@ -629,7 +592,10 @@ const Lists = ({
   uses,
   nothing,
 }: {
-  integrations: readonly Integration[];
+  /** The apps of the kind and the pill chosen, before any search. */
+  narrowed: readonly Connector[];
+  /** Their sections, until it is known which workflows use what. */
+  first: ConnectorSections;
   identity: Identity;
   group: CatalogGroup | undefined;
   q: string | undefined;
@@ -638,13 +604,9 @@ const Lists = ({
   uses: Promise<Loaded<ConnectionWorkflows[]>>;
   nothing: ReactNode;
 }) => {
-  const narrowed = integrations.filter(
-    (integration) => showing(show, integration) && inKind(group, integration)
-  );
-  const first = sectionsOf(narrowed, { show: "all" }, q);
-  const { others } = shownOf(first);
+  const { others } = first;
   const recommendedKeys = new Set(
-    recommended.map(({ integration }) => integration.key)
+    recommended.map(({ connector }) => connector.key)
   );
   return (
     <div {...stylex.props(overviewStyles.lists)}>
@@ -663,7 +625,7 @@ const Lists = ({
         }}
       </Await>
       {show === undefined ? (
-        <RecommendedApps
+        <RecommendedConnectors
           divided={others.some(({ key }) => !recommendedKeys.has(key))}
           identity={identity}
           recommended={recommended}
@@ -729,7 +691,7 @@ const AddMenu = ({ onRequest }: { onRequest: () => void }) => {
   );
 };
 
-const Integrations = () => {
+const Connectors = () => {
   const { catalog, connections, known, requests, toRevoke, uses } =
     Route.useLoaderData();
   const { identity } = Route.useRouteContext();
@@ -744,32 +706,28 @@ const Integrations = () => {
   } = Route.useSearch();
   const { t, i18n } = useLingui();
   const listed = connections.state === "ready" ? connections.data : undefined;
-  const integrations = integrationsOf(
+  const connectors = connectorsOf(
     catalog.state === "ready" ? catalog.data.entries : [],
     listed ?? []
   );
   const tabs = useOverviewTabs(
-    integrations.filter(({ connections: held }) => held.length > 0).length
+    connectors.filter(({ connections: held }) => held.length > 0).length
   );
   // The pills, and what they narrow the list to, are the overview's: a
   // kind's page shows the kind whole.
   const narrowedTo = group === undefined ? show : undefined;
   // Before it is known which workflows use what: the sections as they
   // stand then; the count of what shows doesn't change after.
-  const first = sectionsOf(
-    integrations.filter(
-      (integration) =>
-        showing(narrowedTo, integration) && inKind(group, integration)
-    ),
-    { show: "all" },
-    q
+  const narrowed = connectors.filter(
+    (connector) => showing(narrowedTo, connector) && inKind(group, connector)
   );
-  const { shown } = shownOf(first);
+  const first = sectionsOf(narrowed, { show: "all" }, q);
+  const shown = countOf(first);
   const [requesting, setRequesting] = useState(false);
   const navigate = useNavigate({ from: "/connectors/" });
   // The overview itself: no kind chosen and nothing searched.
   const overview = group === undefined && q === undefined;
-  const recommended = overview ? recommendedOf(integrations, known) : [];
+  const recommended = overview ? recommendedOf(connectors, known) : [];
   const kind = group === undefined ? undefined : i18n._(groupLabel[group]);
   const crumbs = crumbsOf(t`Connectors`, kind);
   // The apps and the connections are the page: without both, it failed as
@@ -781,9 +739,10 @@ const Integrations = () => {
   const loaded = catalog.state === "ready" && connections.state === "ready";
   const lists = (
     <Lists
+      first={first}
       group={group}
       identity={identity}
-      integrations={integrations}
+      narrowed={narrowed}
       nothing={
         loaded && shown === 0 ? (
           <NothingShown
@@ -804,8 +763,8 @@ const Integrations = () => {
   );
   return (
     <>
-      <RequestAppDialog
-        integrations={integrations}
+      <RequestConnectorDialog
+        connectors={connectors}
         onOpenChange={setRequesting}
         open={requesting}
       />
@@ -816,7 +775,7 @@ const Integrations = () => {
             actions={
               <div {...stylex.props(overviewStyles.actions)}>
                 {/* Before the search, so nothing moves as it arrives. */}
-                <RequestedApps requests={requests} />
+                <RequestedConnectors requests={requests} />
                 <Search q={q} />
                 {isAdmin(identity.role) ? (
                   <AddMenu
@@ -839,13 +798,13 @@ const Integrations = () => {
           />
           <Returned
             connection={connection}
-            integrations={integrations}
+            connectors={connectors}
             pending={approval === "pending"}
           />
           <Notices
             connectionError={connectionError}
             support={{ connectionRelease }}
-            integrations={integrations}
+            connectors={connectors}
             toRevoke={toRevoke}
           />
           <PartNotLoaded page={catalog} />
@@ -898,7 +857,7 @@ const textOf = (value: unknown): string | undefined => {
 };
 
 export const Route = createFileRoute("/_shell/connectors/")({
-  validateSearch: (search: Record<string, unknown>): IntegrationsSearch => ({
+  validateSearch: (search: Record<string, unknown>): ConnectorsSearch => ({
     q: textOf(search.q),
     group: catalogGroups.find((each) => each === search.group),
     show:
@@ -922,7 +881,7 @@ export const Route = createFileRoute("/_shell/connectors/")({
     // Every read goes out at once.
     const requests = loadFromCore(
       core,
-      async (session) => await session.connections.appRequests()
+      async (session) => await session.connections.requestedConnectors()
     );
     // Admins' only, and never waited for.
     const toRevoke = isAdmin(identity.role)
@@ -934,12 +893,12 @@ export const Route = createFileRoute("/_shell/connectors/")({
     // What Recommended's reasons are read from comes with the catalog, so
     // the kinds never lose an app under the reader's eyes; each read has
     // core's deadline, and one that fails only leaves its reasons out.
-    const [integrations, known] = await Promise.all([
-      loadIntegrations(core, identity, { held: false }),
+    const [connectors, known] = await Promise.all([
+      loadConnectors(core, identity, { held: false }),
       knownOf(core, identity, requests),
     ]);
-    return { ...integrations, known, requests, toRevoke };
+    return { ...connectors, known, requests, toRevoke };
   },
-  pendingComponent: IntegrationsSkeleton,
-  component: Integrations,
+  pendingComponent: ConnectorsSkeleton,
+  component: Connectors,
 });

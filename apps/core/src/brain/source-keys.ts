@@ -44,7 +44,7 @@ const kindsWithoutColon = <const K extends string>(
 // `chat`: a turn of a person's own chat, in their own store alone, in its
 // chat's group (brain/origins.ts `chatTurnSource`, GRA-1805).
 // `capture`: what a chat's agent read through its person's own connection
-// (connection-capture.ts, GRA-1730), in their own store alone.
+// (connections/captures/capture.ts, GRA-1730), in their own store alone.
 // `interview`: a person's interview, theirs alone, in their own store;
 // `claim`: how a staff-list team works, as its people shared it in theirs,
 // readable by every member as themselves (onboarding/brain-bridge.ts,
@@ -65,7 +65,7 @@ const kindsWithoutColon = <const K extends string>(
 // `connected`: what agents read through a shared connection, readable by
 // whoever its audience holds now (`connection` readers, GRA-1831),
 // keyed under the connection's ID; in the shared store alone.
-// `sync`: an item Brain sync copied from where it lives (brain/sync.ts,
+// `sync`: an item Brain sync copied from where it lives (brain/sync/,
 // GRA-1758), keyed under its connection: its owner's alone in their own
 // store, in the connection's group, or read by the item's own readers in
 // the shared store.

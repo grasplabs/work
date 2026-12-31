@@ -35,13 +35,10 @@ import {
   deployStepConfig,
   endedEarlier,
 } from "../workflow-steps.ts";
-import {
-  ProvisionOperationError,
-  provisionOf,
-  recordUnstarted,
-  runClientProvision,
-  startClientProvision,
-} from "./operation.ts";
+import { runClientProvision } from "./operation.ts";
+import { recordUnstarted } from "./operation/failure.ts";
+import { startClientProvision } from "./operation/start.ts";
+import { ProvisionOperationError, provisionOf } from "./operation/state.ts";
 
 /** What an attempt is started with. */
 const provisionPlacedParamsSchema = z.object({ clientId: z.string() });
@@ -175,7 +172,7 @@ export const startAttempt = async (
     await provisionAttempts(env).create({ id: runId, params: { clientId } });
   } catch (error) {
     // Nothing runs for it: the client is free for the next start.
-    await releaseRun(db, clientId, runId);
+    await releaseRun(db, { clientId, runId });
     throw error;
   }
   return runId;

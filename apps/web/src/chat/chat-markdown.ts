@@ -1,19 +1,20 @@
 import type {
-  ChatDocumentWritten,
   ChatMessage,
   ChatPartial,
   ChatProvenance,
 } from "@grasp-os/shared/chat";
+import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
 import { withoutTitleLine } from "../export/export-file.tsx";
+import { escapeMarkdown } from "../markdown-text.ts";
+import { documentsIn } from "./cards/document-card.tsx";
 import { bubbleText } from "./chat-files.tsx";
-import { documentsIn } from "./document-card.tsx";
-import { answerFailureMessage } from "./failure.ts";
-import type { SourceName } from "./sources.tsx";
-import { webPagesOf, withAddresses } from "./web-citations.ts";
-import type { FoundPages } from "./web-citations.ts";
+import { answerFailureMessage } from "./thread/failure.ts";
+import type { SourceName } from "./thread/sources.tsx";
+import { webPagesOf, withAddresses } from "./thread/web-citations.ts";
+import type { FoundPages } from "./thread/web-citations.ts";
 
 // A chat as Markdown, for its export (export/export-file.tsx): its title,
 // each question and answer in turn with how each answer ended, and the
@@ -21,21 +22,12 @@ import type { FoundPages } from "./web-citations.ts";
 // the agent's code returned stays out, as it does in the thread unless
 // opened: the answers say what came of it.
 
-/** Characters Markdown would read as syntax in what someone typed. */
-const markdownSyntax = /[\\`*_[\]#|<>~]/gu;
-
-/** A list marker or a numbered one at the start of a line. */
-const lineMarker = /^(?<indent>\s*)(?<marker>[-+]|\d+\.)(?<space>\s)/gmu;
-
 /**
  * A question as its asker typed it: plain text, its line breaks kept, as
  * the thread shows it, never read as Markdown.
  */
 export const plainText = (text: string): string =>
-  text
-    .replaceAll(markdownSyntax, String.raw`\$&`)
-    .replaceAll(lineMarker, String.raw`$<indent>\$<marker>$<space>`)
-    .replaceAll("\n", "\\\n");
+  escapeMarkdown(text).replaceAll("\n", " \\\n");
 
 /** How an answer ended, as the thread says it, if it says anything. */
 const endNote = (

@@ -1,24 +1,23 @@
 import { waitingOf } from "@grasp-os/shared/chat";
 import type {
   ChatConnectionRequest,
-  ChatHeldStep,
   ChatUpdate,
   ChatWaitingKind,
   ChatWaitingKinds,
   ChatWaits,
   ChatWork,
-  HeldAppCall,
 } from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type { ChatHeldStep, HeldAppCall } from "@grasp-os/shared/chat-held";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import type { chatSession } from "../src/durable-objects.ts";
+import type { chatSession } from "../src/platform/durable-objects.ts";
 
 // A page's follow of a chat, as the tests open it: a socket on the chat's
-// own object (chat-session.ts `fetch`), sent the chat's updates as JSON
-// frames (chat-updates.ts), closed once the test is over.
+// own object (chat/session.ts `fetch`), sent the chat's updates as JSON
+// frames (chat/updates.ts), closed once the test is over.
 
 /** What a frame must carry, as far as the tests read it (`ChatUpdate`). */
 const frameSchema = z.looseObject({
@@ -198,18 +197,20 @@ export const waitsOf = async (
 
 /**
  * What of `kind` waits for chat `chatId`'s person, as a page that follows
- * it on `chats` is sent it (`waitsOf`): what was found, or thrown as it
- * was refused, by its code.
+ * it on `chats` is sent it (`waitsOf`), once it was read: what was found, or
+ * thrown as it was refused, by its code.
  */
 const foundOf = async <K extends ChatWaitingKind>(
   chats: Watching,
   chatId: string,
   kind: K
 ): Promise<ChatWaitingKinds[K][]> => {
-  const read = waitingOf(await waitsOf(chats, chatId), kind);
+  const isRead = (waits: ChatWaits) =>
+    waits.refused.every((each) => each.kind !== kind || each.stop !== null);
+  const read = waitingOf(await waitsOf(chats, chatId, isRead), kind);
   if ("refused" in read) {
-    throw Object.assign(new Error(read.refused.message), {
-      code: read.refused.code,
+    throw Object.assign(new Error(read.refused?.message), {
+      code: read.refused?.code,
     });
   }
   return read.found;

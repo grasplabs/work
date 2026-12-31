@@ -1,17 +1,15 @@
 /**
  * What Grasp's own AI features (transcription, speech) cost on Grasp's
  * keys, read from what each client's core reports with its AI status
- * (src/clients/ai-status.ts, core's src/ai-status-report.ts): what each
+ * (src/clients/ai-status.ts, core's src/staff/ai-status-report.ts): what each
  * call used, recorded after it, at list prices, in US dollars. For the platform: every active organization's summed, with
  * the organizations that cost the most (src/admin/platform-spend-sums.ts).
  * Read only: there is no cap on these features; staff watch what they
  * cost here instead.
  */
 import "@tanstack/react-start/server-only";
-import {
-  defaultLiveReadLimits,
-  eachLimited,
-} from "@grasp-os/shared/deployer/live-reads";
+import { defaultLiveReadLimits } from "@grasp-os/shared/deployer/live-reads";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 
 import { monthSpendOf } from "../admin/platform-spend-sums.ts";
 import type { PlatformSpend } from "../admin/platform-spend-sums.ts";
@@ -39,7 +37,7 @@ export const platformSpend = async (
   const organizations = await directoryOf(env);
   const coreOf = await adminCaller(env, organizations);
   const active = organizations.filter(({ status }) => status === "active");
-  const reports = await eachLimited(
+  const reports = await mapConcurrently(
     active,
     defaultLiveReadLimits.concurrency,
     async (client) => ({

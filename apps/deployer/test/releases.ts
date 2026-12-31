@@ -53,8 +53,8 @@ export interface ReleaseSpec {
   core?: string;
   /**
    * core's other modules, by name, as its bundle splits it
-   * (apps/core/bundle.ts): its chunks (`.js`) and their source maps
-   * (`.js.map`).
+   * (apps/core/build-steps/bundle.ts): its chunks (`.js`) and their source
+   * maps (`.js.map`).
    */
   coreModules?: Record<string, string>;
   /** connect's entry module. */

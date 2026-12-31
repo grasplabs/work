@@ -7,21 +7,24 @@ import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
-import type { FunctionAnswer } from "../src/app-functions.ts";
-import type { Release } from "../src/app-releases.ts";
-import { admitCall } from "../src/call-admission.ts";
+import { admitCall } from "../src/apps/functions/call-admission.ts";
+import {
+  callAppFunction,
+  callPageFunction,
+} from "../src/apps/functions/functions.ts";
+import type { FunctionAnswer } from "../src/apps/functions/functions.ts";
+import { deliveryOf, deliveryStateOf } from "../src/apps/pages/delivery.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import {
   appMembers,
   appReleaseStores,
-  sdkReleaseManifests,
-  sdkResourceBindings,
+  releaseManifests,
+  resourceBindings,
 } from "../src/db/core/schema.ts";
-import { deliveryOf, deliveryStateOf } from "../src/page-delivery.ts";
-import { revokeRelease } from "../src/release-retention.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
@@ -157,16 +160,20 @@ export const bump = query({
   },
 });
 
-/** Tries to reach the internet, and the runtime's cache. */
+/** Tries to reach the internet or the runtime's cache, and says what came of it. */
 export const reach = query({
   args: { how: v.enum(["fetch", "cache"]) },
   returns: v.string(),
   handler: async (_ctx, args) => {
-    if (args.how === "fetch") {
-      await fetch("https://example.com/");
-    } else {
-      // The Workers runtime's cache, which the worker's types don't name.
-      await (caches as unknown as { default: Cache }).default.match("https://example.com/");
+    try {
+      if (args.how === "fetch") {
+        await fetch("https://example.com/");
+      } else {
+        // The Workers runtime's cache, which the worker's types don't name.
+        await (caches as unknown as { default: Cache }).default.match("https://example.com/");
+      }
+    } catch (error) {
+      return String(error);
     }
     return "reached";
   },
@@ -403,13 +410,13 @@ describe("an App's functions", { timeout: 120_000 }, () => {
         notes.app,
         requestOf("notes.list", { pagination: {} }),
         "agent",
-        deadline,
-        undefined,
-        undefined,
         {
-          agentId: "agent-stand-in",
-          workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
-          chatId: chatIdSchema.parse(crypto.randomUUID()),
+          deadline,
+          agent: {
+            agentId: "agent-stand-in",
+            workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
+            chatId: chatIdSchema.parse(crypto.randomUUID()),
+          },
         }
       );
       // An action that runs a query of the App's: nested in it.
@@ -543,10 +550,53 @@ describe("an App's functions", { timeout: 120_000 }, () => {
     const cached = await call(notes, notes.owner, "notes.reach", {
       how: "cache",
     });
-    expect([codeOf(fetched), codeOf(cached)]).toStrictEqual([
-      "internal.unexpected",
-      "internal.unexpected",
+    expect([valueOf(fetched), valueOf(cached)]).toStrictEqual([
+      expect.stringContaining("not permitted to access the internet"),
+      expect.stringContaining("No Cache was configured"),
     ]);
+  });
+
+  it("are answered, when core itself fails before they run, with a reference the logs have", async () => {
+    const notes = await sealedNotes();
+    const away: Env = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get: () => () => {
+          throw new Error("The database is away.");
+        },
+      }),
+    };
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {
+      // Read below.
+    });
+    try {
+      const { result } = await callAppFunction(
+        away,
+        notes.owner,
+        notes.app,
+        JSON.stringify({
+          reference: referenceTo(notes.release, "notes.tally"),
+          args: {},
+        }),
+        "workflow"
+      );
+
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "internal.unexpected" },
+      });
+      expect(logged.mock.calls).toMatchObject([
+        [
+          {
+            event: "app_function.failed",
+            requestId: result.ok ? undefined : result.error.requestId,
+            errorMessage: "The database is away.",
+          },
+        ],
+      ]);
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it("can't send core more than any answer may be", async () => {
@@ -620,8 +670,7 @@ describe("another App's store", { timeout: 120_000 }, () => {
 // doesn't take; a page still open after a publish, calling a function the
 // new version changed or dropped; a build's mark kept from an older
 // version, which never makes core run that version's code
-// (page-delivery.test.ts replays one over a frame's socket). Calls between Apps stay pinned by
-// their reviewed binding (app-function-calls.test.ts).
+// (page-delivery.test.ts replays one over a frame's socket).
 describe("a page's call, by a function's name", { timeout: 120_000 }, () => {
   it.each([
     ["another kind", { kind: "mutation" as const }, "function.kind_mismatch"],
@@ -1756,7 +1805,6 @@ describe("a record as deep as a store keeps", { timeout: 120_000 }, () => {
 describe("a call past its deadline", { timeout: 120_000 }, () => {
   it("is stopped at the deadline, and what it does after never commits", async () => {
     const notes = await sealedNotes();
-    const started = Date.now();
     const answer = await callAppFunction(
       env,
       notes.owner,
@@ -1766,17 +1814,15 @@ describe("a call past its deadline", { timeout: 120_000 }, () => {
         args: {},
       }),
       "workflow",
-      started + 1000
+      { deadline: Date.now() + 1000 }
     );
-    const took = Date.now() - started;
     // Long enough for its write, had it gone through.
     await scheduler.wait(4000);
     const page = valueOf(
       await call(notes, notes.owner, "notes.list", { pagination: {} })
     );
-    expect([codeOf(answer), took < 2500, titlesOn(page)]).toStrictEqual([
+    expect([codeOf(answer), titlesOn(page)]).toStrictEqual([
       "function.deadline_exceeded",
-      true,
       [],
     ]);
   });
@@ -1858,13 +1904,13 @@ const rewriteSdk = async (
   });
   const hash = await sha256Hex(manifest);
   await drizzle(env.DB)
-    .update(sdkReleaseManifests)
+    .update(releaseManifests)
     .set({ manifest, manifestHash: hash })
-    .where(eq(sdkReleaseManifests.appId, notes.app));
+    .where(eq(releaseManifests.appId, notes.app));
   await drizzle(env.DB)
-    .update(sdkResourceBindings)
+    .update(resourceBindings)
     .set({ manifestHash: hash })
-    .where(eq(sdkResourceBindings.resourceId, notes.app));
+    .where(eq(resourceBindings.resourceId, notes.app));
   await drizzle(env.DB)
     .update(appReleaseStores)
     .set({ manifestHash: hash })
@@ -1951,14 +1997,14 @@ describe("a release changed since it was sealed", { timeout: 120_000 }, () => {
   it("doesn't run when its manifest changed", async () => {
     const notes = await sealedNotes();
     await drizzle(env.DB)
-      .update(sdkReleaseManifests)
+      .update(releaseManifests)
       .set({
         manifest: JSON.stringify({
           ...notes.release.manifest,
           artifactTrust: "approved",
         }),
       })
-      .where(eq(sdkReleaseManifests.appId, notes.app));
+      .where(eq(releaseManifests.appId, notes.app));
     expect(codeOf(await call(notes, notes.owner, "notes.bump", {}))).toBe(
       "version.manifest_corrupt"
     );

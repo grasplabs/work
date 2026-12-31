@@ -29,10 +29,9 @@ import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { defineCapability } from "../src/agent-capabilities.ts";
-import type { AgentApi } from "../src/agent-scope.ts";
-import { preamble, withheldResult } from "../src/agent.ts";
-import type { CodeRunEnd, TurnSkill } from "../src/agent.ts";
+import { preamble, withheldResult } from "../src/chat/assistant/agent.ts";
+import type { CodeRunEnd, TurnSkill } from "../src/chat/assistant/agent.ts";
+import { defineCapability } from "../src/chat/assistant/capabilities.ts";
 import {
   chatAgent,
   changedConnections,
@@ -45,9 +44,13 @@ import {
   runPart,
   withhold,
   withheldSummary,
-} from "../src/chat-agent.ts";
-import type { ChatAgent, ModelStream } from "../src/chat-agent.ts";
-import { questionKind } from "../src/chat-entries.ts";
+} from "../src/chat/assistant/chat-agent.ts";
+import type {
+  ChatAgent,
+  ModelStream,
+} from "../src/chat/assistant/chat-agent.ts";
+import type { AgentApi } from "../src/chat/assistant/scope.ts";
+import { questionKind } from "../src/chat/entries.ts";
 import { returnedText } from "./agent-chat.ts";
 
 // The chat agent as a pi-durable extension, on a Harness of its own with a
@@ -437,7 +440,7 @@ const openChat = async (
     await mustWithhold(opened.root, withheldNow(), context);
   /**
    * The note of a decided write that the code step of run `stepRun` held,
-   * `text` (`<decided>`), written as the host writes it (chat-harness.ts
+   * `text` (`<decided>`), written as the host writes it (chat/harness.ts
    * `#react`): under a run of its own, withheld with its step's
    * (`noteRuns`), starting no turn.
    */

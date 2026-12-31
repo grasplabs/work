@@ -10,8 +10,9 @@
  * An empty Worker's time, workerd's own launch, is taken off. Core's
  * modules compile as they are first imported (`new_module_registry`,
  * apps/core/wrangler.jsonc), in workerd as on Cloudflare, so the chunks
- * core imports only when a request needs them (apps/core/bundle.ts) are
- * not in it: startup-size.ts holds what core imports as it starts.
+ * core imports only when a request needs them
+ * (apps/core/build-steps/bundle.ts) are not in it: startup-size.ts holds what
+ * core imports as it starts.
  *
  * CI's runners aren't all one machine: one release's startup took 527 ms
  * on one and 733 ms on another (November 2026). So the budget is a
@@ -21,33 +22,32 @@
  * three, so a machine that slows down slows all, and the median of `runs`
  * stands. A local figure, not Cloudflare's: the admin logs Cloudflare's
  * own for every upload (`deploy.startup_time`,
- * apps/deployer/src/hosting/operation.ts).
+ * apps/deployer/src/hosting/operation/upload.ts).
  *
  * Usage: vp run release:startup <release dir> (the `--out` of release:build)
  */
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
-import { nativeWorkerd } from "../workerd-sandbox.ts";
+import { nativeWorkerd } from "../../packages/sandbox/src/host-files.ts";
+import { freePort } from "../free-port.ts";
+import { median } from "../median.ts";
 import { verifyRelease, writeWorkerModules } from "./manifest-lib.ts";
 
 /**
  * The most core's startup may take, as a multiple of the reference
- * Worker's: what core measured once its modules compiled as first
- * imported (0.23 to 0.26 on an M5 Pro, December 2026, against 1.83 when
- * workerd compiled every module it was given, and 3.33 when the main
- * module imported all of core), with wide room until CI's runners have
- * shown their own figure, which the earlier ratio put above a laptop's and
- * loading the release's 470 files on a virtual runner may skew more: to be
- * tightened then. A change that makes core start much slower still fails
- * in the merge queue (release-checks in ci.yml). The job's log prints both
- * figures every run. Change it here, saying why in the pull request.
+ * Worker's: CI's runners measure 0.70 to 0.81 (December 2026), and a
+ * tenth more is room for their spread. An M5 Pro measures 0.23 to 0.26,
+ * against 1.83 when workerd compiled every module it was given, and 3.33
+ * when the main module imported all of core. A change that makes core
+ * start much slower fails in the merge queue (release-checks in ci.yml).
+ * The job's log prints both figures every run. Change it here, saying why
+ * in the pull request.
  */
 export const startupBudget = 0.9;
 
@@ -95,18 +95,6 @@ const capnpTypes = {
   text: "text",
   data: "data",
 } as const;
-
-const freePort = async (): Promise<number> => {
-  const probe = createServer().listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const address = probe.address();
-  probe.close();
-  await once(probe, "close");
-  if (address === null || typeof address === "string") {
-    throw new Error("no free port for workerd");
-  }
-  return address.port;
-};
 
 const config = (
   port: number,
@@ -190,11 +178,6 @@ const timeStart = async (capnp: string, port: number): Promise<number> => {
 
 const rounded = (values: readonly number[]): string =>
   values.map((value) => Math.round(value)).join(", ");
-
-const median = (values: readonly number[]): number => {
-  const sorted = values.toSorted((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)] ?? Number.NaN;
-};
 
 const { positionals } = parseArgs({ allowPositionals: true });
 const [releaseDir] = positionals;

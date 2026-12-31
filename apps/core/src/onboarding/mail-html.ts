@@ -1,4 +1,4 @@
-import { escapeHtml } from "../mail-outbox.ts";
+import { escapeHtml } from "../platform/mail-outbox.ts";
 
 // How the onboarding's mails look (mail-text.ts holds what they say): the
 // interview's own start page, as Damsko draws it. Damsko's calm dither

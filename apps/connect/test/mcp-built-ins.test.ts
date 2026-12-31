@@ -1,8 +1,6 @@
 import { mcpServerKey } from "@grasp-os/runtime/connector";
-import {
-  connectErrors,
-  connectionCallbackPath,
-} from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -11,14 +9,25 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { vendorServers } from "../../../packages/connectors/testing.ts";
-import { nativeConnector } from "../src/bundled-connectors.ts";
-import { builtIns, prepareBuiltIn } from "../src/connector-providers.ts";
+import { allowReadTools, setToolChoices } from "../src/calls/tool-choices.ts";
+import { nativeConnector } from "../src/connectors/bundled-connectors.ts";
+import {
+  disconnect,
+  finishConnection,
+  startConnection,
+} from "../src/credentials/oauth.ts";
+import { retryRevocations } from "../src/credentials/revocations.ts";
+import {
+  accessTokenFor,
+  connectorCredentialFor,
+} from "../src/credentials/tokens.ts";
 import { connections } from "../src/db/schema.ts";
-import { connectorAction, currentTools } from "../src/mcp-connectors.ts";
-import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
-import { retryRevocations } from "../src/revocations.ts";
-import { accessTokenFor, connectorCredentialFor } from "../src/tokens.ts";
-import { allowReadTools, setToolChoices } from "../src/tool-choices.ts";
+import { connectorAction, currentTools } from "../src/mcp/mcp-connectors.ts";
+import {
+  builtIns,
+  offAddress,
+  prepareBuiltIn,
+} from "../src/mcp/server-providers.ts";
 import {
   auditEvents,
   callAs,
@@ -196,6 +205,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         group: catalog.group,
         categories: catalog.categories ?? [],
         products: catalog.products ?? [],
+        ...(catalog.region !== undefined && { region: catalog.region }),
         toolCount: null,
         logo: null,
         auth: typeof mcp.registration === "object" ? "key" : "managed",
@@ -283,6 +293,12 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       builtIn: "connect.tool_off",
       fromUrl: "connect.tool_off",
     });
+  });
+
+  it("is looked up with any number of others at once", async () => {
+    const ids = builtIns().map(({ name }) => name);
+    expect(ids.length).toBeGreaterThan(100);
+    await expect(offAddress(env.DB, ids)).resolves.toStrictEqual(new Set());
   });
 
   it("keeps one client when two first connections register at once", async () => {
@@ -694,11 +710,16 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     await disconnect(
       {
         ...env,
-        DB: racingRead(/from "connection_tokens"/iu, async () => {
-          moved = true;
-          await startLinear("linear", someone());
-          await connectLinear("linear", anna, "personal", linearItself);
-        }),
+        DB: racingRead(
+          /from "connection_tokens"/iu,
+          async () => {
+            moved = true;
+            await startLinear("linear", someone());
+            await connectLinear("linear", anna, "personal", linearItself);
+          },
+          // The first read only notes which tokens it is about to revoke.
+          { skip: 1 }
+        ),
       },
       { person: anna, connectionId: annas }
     );

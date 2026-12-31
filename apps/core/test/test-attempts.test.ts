@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { cancelAction } from "../src/channels/cards.tsx";
 import { withRecallClock } from "./recall-clock.ts";
-import { requestsSettled } from "./teams-door.ts";
+import { requestsSettled } from "./teams-webhook.ts";
 import { inAttempt, stopIfEnded } from "./test-attempts.ts";
 
 // The last two tests stage work left running at a timeout. One starts

@@ -2,8 +2,8 @@ import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { RefObject } from "react";
 
-import { keptWord } from "../chat/kept-word.ts";
 import { usePlain } from "../souls/drawing.ts";
+import { keptWord } from "../stored-preference.ts";
 import { nextHug, watchForHug } from "./hug-moments.ts";
 import type { Chance } from "./hug-moments.ts";
 import type { Hug } from "./hug.ts";

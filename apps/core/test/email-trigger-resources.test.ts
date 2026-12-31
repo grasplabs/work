@@ -8,6 +8,7 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import {
   mailFromHeader,
   mailIngressPath,
+  inboundMailMaxBytes,
   mailSentAtHeader,
   mailSha256Header,
   mailSignatureHeader,
@@ -17,7 +18,6 @@ import {
 } from "@grasp-os/shared/mail-ingress";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import { runFileLimits } from "@grasp-os/shared/run-files";
-import { inboundEmailMaxBytes } from "@grasp-os/shared/workflows";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -25,15 +25,16 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import worker from "../src/index.ts";
-import { revokePermission } from "../src/permissions.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
+import { revokePermission } from "../src/permissions/permissions.ts";
 import {
   deleteExpiredEmail,
   stagedAttachmentKey,
 } from "../src/workflows/kept-email.ts";
 import { stampedMail } from "../src/workflows/mail-stamps.ts";
-import { resultOf, runOf } from "../src/workflows/resource-runs.ts";
+import { runOf } from "../src/workflows/resource-run-rows.ts";
+import { resultOf } from "../src/workflows/resource-runs.ts";
 import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import { allEvents } from "./audit-events.ts";
 import {
   addedSince,
@@ -657,7 +658,7 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
 
     const oversized = await deliver(
       address,
-      invoiceMail({ to: address, text: "x".repeat(inboundEmailMaxBytes) })
+      invoiceMail({ to: address, text: "x".repeat(inboundMailMaxBytes) })
     );
     const withAttachment = await deliver(address, invoiceMail({ to: address }));
     const after = await storedObjects();
@@ -1277,7 +1278,10 @@ describe(
   () => {
     it("are hashed as kept, so one sent with its mapping's defaults left out hashes as one sent with them, and one of another kind is refused", async () => {
       const builder = await signedInApi(idp, "builder");
-      const workflow = await publishedWorkflow(builder);
+      // Not published yet, so it takes a mapping of nothing.
+      const { id: workflow } = await builder.api.workflowResources.create(
+        `named-${unique()}`
+      );
       const create = async (config: unknown) =>
         await builder.api.workflowResources.triggers.create({
           kind: "email",

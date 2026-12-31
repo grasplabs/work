@@ -5,6 +5,7 @@ import type {
   AiProvidersListing,
   OrganizationProviderId,
 } from "@grasp-os/shared/ai-providers";
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import { ConnectApiKey } from "@grasp-os/ui/blocks/connect-api-key-01/connect-api-key-01";
 import type { ConnectApiKeyProvider } from "@grasp-os/ui/blocks/connect-api-key-01/connect-api-key-01";
 import { Badge } from "@grasp-os/ui/components/badge";
@@ -30,12 +31,11 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { failureMessage } from "../chat/failure.ts";
+import { failureMessage } from "../chat/thread/failure.ts";
 import { aiProviderLogos } from "../connections/brands.ts";
-import { codeOf } from "../error-words.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { submitOnPaste } from "../settings/paste-key.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import type { AiReadiness } from "./setup.ts";
 
 // The AI step's one question: our own system (Grasp's AI, on Grasp's key,
@@ -155,7 +155,7 @@ const useConnect = (listing: AiProvidersListing | undefined) => {
         try {
           added = await session.aiProviders.add({ provider, key });
         } catch (error) {
-          unfinished = codeOf(error) === "ai_provider.model_setup_failed";
+          unfinished = errorCodeOf(error) === "ai_provider.model_setup_failed";
           throw error;
         }
         const model = added.addedModel?.model ?? firstModel(offered);
@@ -243,7 +243,8 @@ export const firstWay = (ai: AiReadiness | null): AiWay => {
 
 /**
  * Our own system chosen in core: admin-only, audited, and refused where
- * this deployment has no key of Grasp's for it (ai-providers.ts setSource).
+ * this deployment has no key of Grasp's for it (core's
+ * models/ai-providers.ts setSource).
  * True once it's set and the page has read it again.
  */
 export const useChooseGrasp = () => {
@@ -404,8 +405,8 @@ export const AiChoice = ({
     },
     {
       value: "own",
-      label: t`Organization AI`,
-      description: t`Your organization pays its provider directly.`,
+      label: t`Company AI`,
+      description: t`Your company pays its provider directly.`,
     },
   ];
   return (

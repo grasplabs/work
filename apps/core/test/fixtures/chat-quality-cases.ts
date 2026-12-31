@@ -1,7 +1,7 @@
 import type {
   Requirements,
   Suite,
-} from "../../../../scripts/chat-eval-scoring.ts";
+} from "../../../../scripts/evals/chat-eval-scoring.ts";
 
 export interface QualityCase extends Requirements {
   id: string;

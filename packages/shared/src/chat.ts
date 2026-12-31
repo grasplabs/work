@@ -2,150 +2,58 @@ import { z } from "zod";
 
 import type { ChatSavedMemory } from "./brain-memories.ts";
 import type { WebSearchRequest } from "./capability.ts";
-import { companyToolClassSchema } from "./company-tool-classes.ts";
+import type { ChatAsked, ChatSecretRequest } from "./chat-asks.ts";
+import type { ChatFile, ChatFileInput } from "./chat-files.ts";
 import type {
-  ChatConnectionProposal,
-  HeldCall,
-  HeldOutcome,
-  PendingAction,
-} from "./connect.ts";
+  ChatHeldStep,
+  HeldAppCall,
+  ChatHeldDecision,
+  ChatHeldAnswer,
+} from "./chat-held.ts";
+import type {
+  ShownMention,
+  ChatMention,
+  MentionablePerson,
+  MentionableConnector,
+} from "./chat-mentions.ts";
+import { chatMakeSchema } from "./chat-plans.ts";
+import type {
+  KeptChatMake,
+  ChatBuilt,
+  ChatPlanNeed,
+  ChatPlanned,
+  ChatAppPlanned,
+  ChatSoul,
+  ChatPlanApproval,
+  ChatBuild,
+} from "./chat-plans.ts";
+import type { ChatDocumentWritten, ChatSteps } from "./chat-task.ts";
+import type { ChatCode, ChatToolCall, ChatToolEvent } from "./chat-tools.ts";
+import type { ChatConnectionProposal } from "./connector-catalog.ts";
 import type { DependencyRequest } from "./dependencies.ts";
-import { heldEditsSchema } from "./held-edits.ts";
+import type { PendingAction } from "./held-actions.ts";
 import type { HeldStart } from "./held-starts.ts";
-import { lazy } from "./lazy.ts";
 import type {
-  ChatQuestionCredential,
-  ModelEffort,
   ModelErrorCode,
   ModelWait,
+  ChatQuestionCredential,
+  ModelEffort,
   OfferedModels,
 } from "./models.ts";
-import type { PageBundle } from "./pages.ts";
-import {
-  carriesAddress,
-  isPrivateHost,
-  isMetadataHost,
-} from "./private-hosts.ts";
-import type { Role } from "./roles.ts";
 import type { RoutineAnswer, RoutineAsk } from "./routines.ts";
 import { chatTeammateSchema } from "./subject.ts";
-import type { ChatAbout, ChatSubject, ChatSubjectKind } from "./subject.ts";
-import type { SoulMade, SoulProposal, SoulYes } from "./teammates.ts";
+import type { ChatAbout, ChatSubjectKind, ChatSubject } from "./subject.ts";
+import type { NoteProposal, SoulYes, SoulMade } from "./teammates.ts";
 import type { ThinkingStep } from "./thinking.ts";
-import { uploadTypes } from "./uploads.ts";
+import type { WebSource } from "./web-sources.ts";
 
 // A person's chats with the organization's agent, as the frontend sees them
-// (core's chats-rpc.ts). Each chat belongs to the person who made it: only
+// (core's chat/rpc.ts). Each chat belongs to the person who made it: only
 // they list, rename, delete, ask in or follow it.
-
-/**
- * A chat app a person talks to the agent through, by the name of its Chat
- * SDK adapter (`teams` first, any platform after): lowercase, so it reads
- * the same in a chat, an audit event and the door it came through
- * (`/api/channels/<platform>`). Never `web`, which is Grasp's own.
- */
-export const chatPlatformSchema = z
-  .string()
-  .regex(/^[a-z][a-z0-9-]{0,31}$/u)
-  .refine((platform) => platform !== "web", {
-    message: "web is Grasp's own channel, not a chat platform",
-  });
-
-export type ChatPlatform = z.infer<typeof chatPlatformSchema>;
-
-/**
- * The chat platforms and mail Grasp is reached through, as each writes its
- * own name, by adapter name: the same in every language. Every list of
- * chat accounts, places and chats names them from here.
- */
-export const chatPlatformNames: Readonly<Record<string, string>> = {
-  teams: "Microsoft Teams",
-  slack: "Slack",
-  discord: "Discord",
-  gchat: "Google Chat",
-  "google-chat": "Google Chat",
-  github: "GitHub",
-  linear: "Linear",
-};
-
-/** A chat platform as people know it, or its adapter's name for one not listed. */
-export const chatPlatformName = (platform: string): string =>
-  chatPlatformNames[platform] ?? platform;
-
-/**
- * Which channel a chat came through: Grasp's own app (`web`), or a chat
- * platform.
- */
-export const chatChannelSchema = z.union([
-  z.literal("web"),
-  chatPlatformSchema,
-]);
-export type ChatChannel = z.infer<typeof chatChannelSchema>;
-
-/**
- * The kinds of thing a question may mention: what the person picks with
- * `/` (skills) or `@` (context) in the composer. Agents appear only in history.
- */
-export const chatMentionKinds = [
-  "skill",
-  "connector",
-  "app",
-  "workflow",
-  "agent",
-  "person",
-] as const;
-export type ChatMentionKind = (typeof chatMentionKinds)[number];
-
-/** One thing a question mentions: of a kind, by its ID (a person's user ID). */
-export const chatMentionSchema = z.strictObject({
-  kind: z.enum(chatMentionKinds),
-  id: z.string().min(1).max(256),
-});
-export type ChatMention = z.infer<typeof chatMentionSchema>;
-
-/**
- * A member of the organization a question can mention (`ChatsApi.people`):
- * by name and user ID, and by role for the organization's admins alone,
- * whose member list shows it.
- */
-export interface MentionablePerson {
-  id: string;
-  name: string;
-  role?: Role;
-}
-
-/** Only the fields a question needs to draw its tokens, as resolved when sent. */
-export const shownMentionSchema = chatMentionSchema.extend({
-  label: z.string(),
-  provider: z.string().optional(),
-  hasLogo: z.boolean().optional(),
-  face: z.string().optional(),
-});
-export type ShownMention = z.infer<typeof shownMentionSchema>;
-
-export interface MentionableConnector {
-  id: string;
-  name: string;
-  provider: string;
-  hasLogo: boolean;
-}
-
-/** Most things one question mentions. */
-export const chatMentionsMax = 20;
-
-/** A question's mentions: at most {@link chatMentionsMax}, each once. */
-export const chatMentionsSchema = z
-  .array(chatMentionSchema)
-  .max(chatMentionsMax)
-  .refine(
-    (mentions) =>
-      new Set(mentions.map(({ kind, id }) => `${kind}:${id}`)).size ===
-      mentions.length,
-    { message: "Each mention once" }
-  );
 
 /** The longest a chat's title may be. */
 export const chatTitleMaxLength = 200;
+
 /** A chat's title: what the person, or their first question, named it. */
 export const chatTitleSchema = z.string().trim().min(1).max(chatTitleMaxLength);
 
@@ -158,7 +66,7 @@ const seedMaxLength = 80;
  * names the chat with as it makes it; of files alone, the first one's name,
  * which core leaves as it is. Core names it anew
  * from that question in the background, only while it is still this
- * (core's chat-titles.ts), so the page and core must make the same seed,
+ * (core's chat/titles.ts), so the page and core must make the same seed,
  * and it must be the title the chat keeps of it:
  * - its first line trimmed, as `chatTitleSchema` keeps it (a space before
  *   the next line, the `\r` of a `\r\n`), without a leading quote mark
@@ -209,7 +117,7 @@ export interface ChatSummary {
    */
   unread: boolean;
   /** What it was started to make, for good; null for any other chat. */
-  make: ChatMake | null;
+  make: KeptChatMake | null;
   /** The agent ID recorded by a past setup chat, if any. */
   madeAgentId: string | null;
   /**
@@ -278,12 +186,26 @@ export const chatListOptionsSchema = z
 
 export type ChatListOptions = z.infer<typeof chatListOptionsSchema>;
 
+/** Which of the person's chats `ChatsApi.listForSubject` gives. */
+export const subjectChatsOptionsSchema = chatListOptionsSchema.extend({
+  /**
+   * Of their chats with a teammate, only those they asked something in
+   * themselves, or went on with (Continue, Try again): never one that only
+   * their routine or another chat of theirs asked in. Allow alone doesn't
+   * make such a chat theirs: a daily routine may ask for it every time.
+   */
+  asked: z.boolean().optional(),
+});
+
+export type SubjectChatsOptions = z.infer<typeof subjectChatsOptionsSchema>;
+
 /**
  * How a chat's questions are answered: `plan`, where its agent only reads
  * and plans until its person approves the plan or leaves Plan mode, or
  * `default`, where it changes what its person asks.
  */
 export const chatModes = ["default", "plan"] as const;
+
 export type ChatMode = (typeof chatModes)[number];
 
 /**
@@ -345,141 +267,6 @@ export interface ChatSearchHit {
   said: ChatSearchSnippet | null;
 }
 
-// Files attached to a question: the person attaches each to the chat
-// (`ChatsApi.attachFile`), core reads its text then, with the Brain's
-// extractor, and the question that names it (`ChatQuestion.files`) carries
-// it. Its agent reads the text as data (`tools.chatReadFile`), never as its
-// instructions. Only the text is kept, with the chat, and goes with it.
-// A picture (a pasted screenshot) is kept whole instead, told by its
-// bytes, never its name: the model sees it with the question, where it
-// takes pictures, and the page shows it again from `chatFilePath`.
-
-/**
- * The file types a chat file may be, by extension: what the Brain reads
- * an upload of, and plain text.
- */
-export const chatFileTypes = {
-  pdf: uploadTypes.pdf,
-  docx: uploadTypes.docx,
-  xlsx: uploadTypes.xlsx,
-  md: "text/markdown",
-  txt: "text/plain",
-  csv: "text/csv",
-  json: "application/json",
-} as const;
-export type ChatFileType = keyof typeof chatFileTypes;
-
-/** Largest file one attachment takes, in bytes: 10 MB, as an upload. */
-export const chatFileMaxBytes = 10 * 1024 * 1024;
-
-/** Most files one question carries. */
-export const chatFilesPerQuestionMax = 50;
-
-/** Most files one chat keeps, sent or waiting for their question. */
-export const chatFilesMax = 200;
-
-const fileExtension = /\.(?<extension>[A-Za-z]+)$/u;
-
-const isChatFileType = (value: string): value is ChatFileType =>
-  Object.hasOwn(chatFileTypes, value);
-
-/** A chat file's type, by its name's extension; `undefined` for none it takes. */
-export const chatFileTypeOf = (name: string): ChatFileType | undefined => {
-  const extension = fileExtension.exec(name)?.groups?.extension?.toLowerCase();
-  return extension !== undefined && isChatFileType(extension)
-    ? extension
-    : undefined;
-};
-
-/**
- * The picture types a chat file may be, told by its first bytes, never by
- * its name or a type anyone gives, with the type it is served as. No SVG:
- * it can carry script.
- */
-export const chatPictureTypes = {
-  png: "image/png",
-  jpeg: "image/jpeg",
-  webp: "image/webp",
-  gif: "image/gif",
-} as const;
-export type ChatPictureType = keyof typeof chatPictureTypes;
-
-/** Whether a chat file of `type` is a picture. */
-export const isChatPictureType = (type: string): type is ChatPictureType =>
-  Object.hasOwn(chatPictureTypes, type);
-
-/**
- * Largest picture one attachment takes, in bytes: 5 MB, the most the
- * model providers take of one image.
- */
-export const chatPictureMaxBytes = 5 * 1024 * 1024;
-
-/** The most pixels a picture may be on either side, as the providers take them. */
-export const chatPictureMaxPixels = 8000;
-
-/** The path a chat's pictures are served under (`chatFilePath`). */
-export const chatFilesPrefix = "/api/chat-files/";
-
-/**
- * Where the page reads picture `fileId` of chat `chatId` (`ChatFile`),
- * as that chat's person alone, a signed-in member: an image of its type,
- * never kept by the browser. Not found for anyone else, for any other file
- * of the chat, and once the chat is gone.
- */
-export const chatFilePath = (chatId: string, fileId: string): string =>
-  `${chatFilesPrefix}${encodeURIComponent(chatId)}/${encodeURIComponent(fileId)}`;
-
-/** Number by position in the question, before core separates pictures from text files. */
-export const fileReference = (index: number): string =>
-  `[Attachment ${index + 1}]`;
-
-/** Taking a file out of the words must not join them or turn a mention into an email. */
-export const needsFileSpace = (before: string, after: string): boolean =>
-  /\S$/u.test(before) && /^\S/u.test(after);
-
-/**
- * A question's words without the reference to each of its `files` files: the
- * first of each number. Someone who typed one of those themselves, before the
- * file's own, loses theirs and keeps the file's. Any other bracketed text
- * stays as it was written.
- */
-export const withoutFileReferences = (text: string, files: number): string => {
-  let words = text;
-  for (let index = 0; index < files; index += 1) {
-    const marker = fileReference(index);
-    const at = words.indexOf(marker);
-    if (at !== -1) {
-      const before = words.slice(0, at);
-      const after = words.slice(at + marker.length);
-      const separator = needsFileSpace(before, after) ? " " : "";
-      words =
-        before.endsWith(" ") && after.startsWith(" ")
-          ? before + after.slice(1)
-          : before + separator + after;
-    }
-  }
-  return words === text ? text : words.trim();
-};
-
-/** A file attached to a chat, as its person sees it. */
-export interface ChatFile {
-  id: string;
-  /** For the card only. The question uses fileReference, never the name. */
-  name: string;
-  /** Its type: one of {@link chatFileTypes}, or a picture's (`chatFilePath`). */
-  type: ChatFileType | ChatPictureType;
-  /** The file's size, in bytes. */
-  bytes: number;
-  /** When it was attached (ISO 8601). */
-  createdAt: string;
-}
-
-/** A file to attach: its name, with one of {@link chatFileTypes}, and itself. */
-export interface ChatFileInput {
-  name: string;
-  bytes: Uint8Array;
-}
-
 /**
  * What a chat worked on (`ChatUpdate.worked`): an App or workflow whose
  * draft its agent wrote, or which its Build it made, when it last did,
@@ -494,269 +281,6 @@ export interface ChatWork {
   updatedAt: string;
   callId: string | null;
 }
-
-/**
- * The revision a preview of a checkpoint of an App's draft carries
- * (`apps.preview.open` with `checkpoint`): no draft
- * is ever at it (a draft starts at 0, before its first write), so
- * every call of that preview (function, query, stream) is refused, the
- * latest version's too, and nothing it reports is kept. Read-only by
- * construction.
- */
-export const readOnlyRevision = -1;
-
-/**
- * The build a frame of a draft's preview shows, which its reports name and
- * its updates are asked from: the draft at its revision
- * (`readOnlyRevision` for a checkpoint opened read-only), or a
- * version of the App, shown while the draft changes nothing or its page
- * doesn't build. Only the draft's own revision counts toward the agent's
- * check of the draft. Its calls name nothing of it: they run on the draft
- * as it is, at the draft's own address.
- */
-export type PreviewAt = number | { appVersion: number };
-
-/** What a frame showing `refresh` names (`PreviewAt`). */
-export const shownAt = ({
-  revision,
-  appVersion,
-}: Pick<PreviewRefresh, "revision" | "appVersion">): PreviewAt =>
-  appVersion === undefined ? revision : { appVersion };
-
-/**
- * A page of an App's draft, ready for a frame, as
- * `PageBundle` is for a running App (`apps.preview.open`): at the draft's
- * revision instead of a version, with its pages' addresses, in its
- * `refresh` while it follows the draft's writes, else in its `pages`.
- */
-export type PreviewBundle = PreviewOpened & (PreviewFollowing | PreviewFixed);
-
-/** What every open of a preview answers (`PreviewBundle`). */
-interface PreviewOpened extends Omit<PageBundle, "version" | "pages"> {
-  /**
-   * The draft's revision the build it opens on is of, which may be behind
-   * the draft's newest while that one builds (the frame takes it as an
-   * update); `readOnlyRevision` for a checkpoint or a version opened
-   * read-only. A frame that takes updates names what its `refresh` shows
-   * (`shownAt`) in its reports.
-   */
-  revision: number;
-  /**
-   * The draft's newest change has no page that builds: the frame opened on
-   * what stands in for it, the last build of the draft that built (an
-   * earlier revision, `refresh.revision`) or else the App's latest version
-   * (`refresh.appVersion`), its calls on the draft as it is, and takes the
-   * draft's next write that builds. The problem is being fixed meanwhile.
-   */
-  fallback?: true;
-  /**
-   * The frame opened on the last build that built while a newer one is on
-   * its way: of an earlier revision (`refresh.revision`), or of this one
-   * by the release before's compiler or kit. It asks for the build of the
-   * revision it knows of, and takes it in place, or starts afresh on it.
-   */
-  behind?: true;
-  /**
-   * The open waited for its build, as core kept none (the first open of
-   * a release, or of a build the sweep took): any other open answers at
-   * once (`PreviewStart.cold`).
-   */
-  cold?: true;
-}
-
-/** An open of the draft as it is now, which follows its writes (`PreviewBundle`). */
-interface PreviewFollowing {
-  /**
-   * The pages' modules, as the frame opened them: what later builds
-   * are measured against (`PreviewBuilt`). Its pages' addresses with them
-   * (`PreviewRefresh.pages`).
-   */
-  refresh: PreviewRefresh;
-  pages?: never;
-}
-
-/** An open of a checkpoint or a version, read-only: it never updates (`PreviewBundle`). */
-interface PreviewFixed {
-  refresh?: never;
-  /** Its pages' addresses, as its build's route tree names them (`PreviewRefresh.pages`). */
-  pages: string[];
-}
-
-/**
- * An App's draft's pages at one revision, for the preview's frame to
- * import and swap in with React Fast Refresh: their route tree's module's
- * address, among the modules core staged for the preview, which the frame
- * loads from core as it imports it, only those it hasn't loaded yet, and
- * the CSS of that revision.
- */
-export interface PreviewRefresh {
-  /** The draft's revision it was built from. */
-  revision: number;
-  /** The address of the route tree's module. */
-  entry: string;
-  /** The App's modules it loads, its own among them: each one's UTF-8 bytes, by address. */
-  modules: Record<string, number>;
-  css: string;
-  /**
-   * The kit's files its frame's import map names, every file of the kit
-   * it was built on, each by the hash of its bytes: an update on another
-   * release's kit can't come in through Refresh, as the frame's import
-   * map is fixed once it loaded.
-   */
-  kit: string[];
-  /** How many of `kit`'s files the frame loads as it opens: what its start's log counts. */
-  kitOpened: number;
-  /**
-   * The files of the App's packages it loads, by address, each with the
-   * name its frame's import map points that address at, which carries the
-   * SHA-256 the map names as its integrity (core's page-frame.ts): an
-   * update loading a file the map points nowhere, or elsewhere, can't come
-   * in through Refresh, as the map is fixed once it loaded, and the
-   * browser would load that file unchecked, or not at all.
-   */
-  packages: Record<string, string>;
-  /**
-   * The address of each of its pages, as its route tree names it
-   * (`orders/route.tsx` and `orders/index.tsx` are `/orders`), `/` first:
-   * the pages the preview lists to go to, of the build it shows.
-   */
-  pages: string[];
-  /**
-   * The App's version it is of, when it shows one rather than the draft's
-   * changes: a draft that changes nothing shows the App's latest, as does
-   * a frame in place of a draft whose pages don't build.
-   */
-  appVersion?: number;
-}
-
-/**
- * What a draft's watch pushes of its preview (`DraftTold.preview`) once a
- * build of its revision settled: the build of its pages for an open
- * frame to swap in (`refresh`: addresses and sizes, never code), which
- * the frame imports from its App's address under the cookie it opened
- * with; or why it didn't build (`failed`, an error's code), the frame
- * keeping what it shows. Whether a frame takes the build, swaps in another
- * version of the App, or keeps what it shows is the page's to decide, by
- * what it shows.
- */
-export type PreviewBuilt = { refresh: PreviewRefresh } | { failed: string };
-
-/**
- * A problem a preview of a draft reported (`apps.preview.report`), or
- * one its server code failed with: text the draft's code wrote, held to
- * size, and only ever read as data.
- */
-export interface PreviewProblem {
-  /** On one of the draft's pages, or in its server code. */
-  source: "page" | "server";
-  /** The route it happened at, or the server method that failed. */
-  at: string;
-  /**
-   * `warning`: what a draft's check shows and never fails on: a
-   * `console.error` call of the kit's, such as React's development
-   * warnings, or a call that asked for what a preview can't reach
-   * (`isOutOfReach` in preview-reach.ts).
-   */
-  kind: "error" | "rejection" | "console" | "failed" | "warning";
-  message: string;
-  stack?: string;
-}
-
-/** Most characters of a code step's description (`scriptDescription`). */
-export const chatCodeDescriptionMax = 100;
-
-// On first use: making the first segmenter of a kind loads its break rules.
-const characters = lazy(
-  () => new Intl.Segmenter(undefined, { granularity: "grapheme" })
-);
-
-/** pi's line of options a script may start with (pi-codemode's source.ts). */
-const scriptOptionsLine = /^\s*\/\/ @options:/u;
-
-/**
- * What a script says it does: its first comment line (`// Counting this
- * month's invoices`, as core's agent.ts `codeSection` asks), after pi's
- * line of options if it starts with one, without control and format
- * characters; cut to
- * {@link chatCodeDescriptionMax} characters. Empty for a script that
- * starts with none, or as far as it has streamed in.
- */
-export const scriptDescription = (code: string): string => {
-  const [first = "", second = ""] = code.trimStart().split("\n");
-  const line = scriptOptionsLine.test(first) ? second : first;
-  // Without characters nobody sees, which could hide or turn its words.
-  const said = (/^\s*\/\/(?<said>.*)$/u.exec(line)?.groups?.said ?? "")
-    .replaceAll(/[\p{Cc}\p{Cf}]/gu, "")
-    .trim();
-  // Cut between characters, never inside one.
-  const kept = [...characters().segment(said)].slice(0, chatCodeDescriptionMax);
-  return kept.map(({ segment }) => segment).join("");
-};
-
-/** Code the agent ran, or is writing, in a code step. */
-
-export interface ChatCode {
-  /** Pairs the code with its result. */
-  callId: string;
-  code: string;
-  /**
-   * What the step does, in the model's words for the person: the step's
-   * label (`scriptDescription`). Empty while it hasn't arrived yet, or for
-   * a step without one.
-   */
-  description: string;
-}
-
-/**
- * The agent's tools that change an App's definition (core's
- * agent-tools.ts), as their calls name them: the thread says of each that
- * it changed the App's definition.
- */
-export const definitionToolNames = [
-  "addTable",
-  "addField",
-  "changeField",
-  "renameField",
-  "renameTable",
-  "setAccess",
-  "addIndex",
-  "addSearchIndex",
-  "addBinding",
-  "removeTable",
-  "removeField",
-  "removeIndex",
-  "removeSearchIndex",
-  "removeBinding",
-  "bindWorkflow",
-  "moveField",
-  "renameFunction",
-  "changeDefinition",
-] as const;
-
-/**
- * A call of one of the agent's tools made for what it does most (core's
- * agent-tools.ts: `writeFile`, `searchBrain`, …), which the thread shows as
- * one line saying what it did, where a code step shows its code. Its
- * result is a `result` message by the same `callId`, as a code step's is.
- */
-export interface ChatToolCall {
-  callId: string;
-  /** The tool, by its name. */
-  tool: string;
-  /**
-   * How many of the response's code steps (`code`) came before it: the
-   * thread shows its steps in the order the response made them.
-   */
-  codeBefore: number;
-  /**
-   * What it was given, as far as it has streamed in. While the response is
-   * written, each text in it is cut short (`chatToolPreviewChars`).
-   */
-  input: Record<string, unknown>;
-}
-
-/** Most characters of each text a tool call's input shows while it is written. */
-export const chatToolPreviewChars = 200;
 
 /** How one of the agent's responses ended. */
 export type ChatReplyEnd =
@@ -786,390 +310,6 @@ export interface ChatReplyUsage {
 }
 
 /**
- * How much the chat's agent may ask at once (`askQuestions`): a few short
- * questions, each with a few options, plain text, one line each. The
- * person can always answer in their own words, which the page offers
- * itself, or type instead.
- */
-export const chatAskLimits = {
-  questions: 4,
-  optionsMin: 2,
-  options: 4,
-  headerLength: 24,
-  questionLength: 300,
-  labelLength: 80,
-  descriptionLength: 160,
-} as const;
-
-/** Text starting and ending with something other than space. */
-const unpadded = /^\S(?:.*\S)?$/su;
-
-/**
- * The characters nobody sees as text, one class for every rule that reads
- * them: controls (line breaks among them), invisible formatting (bidi
- * overrides, zero-width characters, tag characters: Cf), private-use and
- * unassigned code points (Co, Cn), half a surrogate pair alone (Cs), and
- * what Unicode lists as drawn as nothing though it is no format character
- * (`Default_Ignorable_Code_Point`: variation selectors, which can carry a
- * byte each after a visible letter, Hangul fillers, the grapheme joiner).
- * Written once, as a regular expression's class, so the rules below can't
- * drift apart.
- */
-const unseenClass = String.raw`\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable_Code_Point}`;
-
-/**
- * What a question or an option never holds outside a standard emoji
- * (`withoutStandardEmoji`): anything nobody sees as text (`unseenClass`) and the
- * line and paragraph separators, so it shows as the one line it reads as,
- * and can't pass for something the page itself shows.
- */
-const notInAskLine = new RegExp(`[${unseenClass}\\p{Zl}\\p{Zp}]`, "u");
-
-/**
- * A standard emoji (Unicode's recommended sequences: `RGI_Emoji`), its
- * selectors, skin tones, joiners and tags included: text people read, so a
- * line that asks something may hold one. What a person confirms before
- * it is sent (`shownVisibly`) shows every character nobody sees, inside
- * an emoji too.
- *
- * `RGI_Emoji` needs the `v` flag, which not every browser the web build
- * targets has (Chrome 111, Firefox 114 and 115, Safari 16.4 to 16.6 lack
- * it), so each pattern is built the first time it is asked for, never as
- * this module loads. Where it can't be built, it is `null` and no emoji
- * is taken out: an ask line holding one is refused, the stricter rule.
- */
-let standardEmoji: RegExp | null | undefined;
-
-/** One standard emoji and nothing else; `null` as `standardEmoji` is. */
-let oneEmoji: RegExp | null | undefined;
-
-/**
- * `source` with the `v` flag, from a string: the flag is newer than the
- * language level the App compiler type-checks this file at.
- */
-const emojiPattern = (source: string, flags: string): RegExp | null => {
-  try {
-    return new RegExp(source, flags);
-  } catch {
-    return null;
-  }
-};
-
-/** Finds every standard emoji; `null` as `standardEmoji` is. */
-const everyEmoji = (): RegExp | null => {
-  if (standardEmoji === undefined) {
-    standardEmoji = emojiPattern(String.raw`\p{RGI_Emoji}`, "gv");
-  }
-  return standardEmoji;
-};
-
-/** Remove standard emoji before checking an ask line's other characters. */
-const withoutStandardEmoji = (line: string): string => {
-  const emoji = everyEmoji();
-  return emoji === null ? line : line.replaceAll(emoji, "");
-};
-
-const ignorable = /\p{Default_Ignorable_Code_Point}/gu;
-const emojiFormatting = /\u{200D}|\u{FE0F}/u;
-
-/**
- * Drop invisible instructions, including bidi controls and Unicode tags.
- * Only a standard emoji can keep a joiner or emoji-style selector. Even
- * a flag loses its tags. Plain text and engines without an emoji matcher
- * drop every ignorable character.
- */
-export const stripIgnorables = (
-  text: string,
-  mode: "plain" | "emoji"
-): string => {
-  const emoji =
-    mode === "emoji" && emojiFormatting.test(text) ? everyEmoji() : null;
-  if (emoji === null) {
-    return text.replaceAll(ignorable, "");
-  }
-  let visible = "";
-  let start = 0;
-  for (const match of text.matchAll(emoji)) {
-    visible += text.slice(start, match.index).replaceAll(ignorable, "");
-    visible += match[0].replaceAll(ignorable, (point: string) =>
-      emojiFormatting.test(point) ? point : ""
-    );
-    start = match.index + match[0].length;
-  }
-  return visible + text.slice(start).replaceAll(ignorable, "");
-};
-
-/** The most characters a reaction takes: over four times the longest standard emoji. */
-export const chatReactionMax = 64;
-
-/**
- * Whether `value` is one standard emoji and nothing else, as a reaction
- * is. Its length is checked first, here: a caller's own check may not
- * stop a text of megabytes from being matched.
- */
-export const isOneEmoji = (value: string): boolean => {
-  if (value.length === 0 || value.length > chatReactionMax) {
-    return false;
-  }
-  if (oneEmoji === undefined) {
-    oneEmoji = emojiPattern(String.raw`^\p{RGI_Emoji}$`, "v");
-  }
-  return oneEmoji?.test(value) ?? false;
-};
-
-/**
- * One character nobody sees as text (`unseenClass`), but a tab and a line
- * break, which are text: as a regular expression, for the `u` flag or the
- * `v` flag, which every rule that shows them builds on.
- */
-export const unseenCharacter = String.raw`(?![\t\n\r])[${unseenClass}]`;
-
-/**
- * A backslash before `u{`, which shows as an escape too (`\u{5C}`), so a
- * written escape never looks like a hidden character: as a regular
- * expression, for the `u` flag or the `v` flag.
- */
-export const escapeStart = String.raw`\\(?=u\{)`;
-
-/**
- * What a person sees of text that is sent as it is, which they confirm
- * before it goes (a held write's exact request or values, on a card in
- * Grasp or a chat app): every character nobody sees as text
- * (`unseenClass`) shown as an escape of its code point, `\u{200D}`; a tab
- * and a line break are text. So a title the model was steered to hide
- * something in shows what it holds, and is sent unchanged: only what is
- * shown is escaped. An ordinary emoji keeps its picture, its variation
- * selector shown beside it (`❤\u{FE0F}`).
- *
- * Every `\u{` in what is shown is such an escape: a backslash the text
- * itself has before `u{` is escaped too (`\u{5C}`), so a written escape
- * never looks like a hidden character, and no two texts look the same.
- * JSON's own escapes (`\\`, `\"`, `\n`) never start `u{`, and stay as
- * they are.
- */
-const unseenOrEscape = new RegExp(`${escapeStart}|${unseenCharacter}`, "gu");
-
-/** `character` as an escape of its code point, `\u{200D}`. */
-export const codePointEscape = (character: string): string =>
-  `\\u{${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`;
-
-/** `text` as a person is shown it before it is sent as it is: see `unseenOrEscape`. */
-export const shownVisibly = (text: string): string =>
-  text.replaceAll(unseenOrEscape, codePointEscape);
-
-/**
- * One line of plain text, as everything asked is: taken as written or
- * refused, never trimmed. The one rule for a line a person reads as what
- * it is, a workflow's title too (`workflowTitleSchema`).
- */
-export const askLine = (max: number) =>
-  z
-    .string()
-    .max(max)
-    .regex(unpadded)
-    .refine(
-      (line) =>
-        !notInAskLine.test(withoutStandardEmoji(line)) && line.isWellFormed(),
-      {
-        message:
-          "One line of well-formed text, with no control or invisible formatting characters outside a standard emoji",
-      }
-    );
-
-/** An option to pick: a few words, and a line saying what it means. */
-const askOptionSchema = z.strictObject({
-  label: askLine(chatAskLimits.labelLength),
-  description: askLine(chatAskLimits.descriptionLength).optional(),
-});
-
-/**
- * A question with options to pick from: one, or several (`multiple`),
- * the agent's own pick marked (`recommended`, an option's index). A short
- * `header` names what it is about.
- */
-const choiceAskSchema = z
-  .strictObject({
-    kind: z.literal("choice"),
-    header: askLine(chatAskLimits.headerLength).optional(),
-    question: askLine(chatAskLimits.questionLength),
-    options: z
-      .array(askOptionSchema)
-      .min(chatAskLimits.optionsMin)
-      .max(chatAskLimits.options)
-      .refine(
-        (options) =>
-          new Set(options.map(({ label }) => label)).size === options.length,
-        { message: "A question's options all have different labels" }
-      ),
-    multiple: z.boolean().optional(),
-    recommended: z.int().min(0).optional(),
-  })
-  .refine(
-    ({ options, recommended }) =>
-      recommended === undefined || recommended < options.length,
-    { message: "`recommended` is the index of one of the options" }
-  );
-
-const input = { id: askLine(64), label: askLine(80) };
-const optionalInput = { ...input, required: z.boolean().optional() };
-const placeholder = askLine(120).optional();
-const askSchema = z.discriminatedUnion("kind", [
-  choiceAskSchema,
-  z.strictObject({
-    ...optionalInput,
-    kind: z.literal("text"),
-    placeholder,
-    multiline: z.boolean().optional(),
-    maxLength: z.int().positive().max(100_000).optional(),
-  }),
-  z
-    .strictObject({
-      ...optionalInput,
-      kind: z.literal("number"),
-      placeholder,
-      min: z.number().optional(),
-      max: z.number().optional(),
-      step: z.number().positive().optional(),
-    })
-    .refine(
-      ({ min, max }) => min === undefined || max === undefined || min <= max
-    ),
-  z.strictObject({
-    ...optionalInput,
-    kind: z.literal("select"),
-    options: z
-      .array(z.strictObject({ value: askLine(80), label: askLine(80) }))
-      .min(1)
-      .max(20)
-      .refine(
-        (options) =>
-          new Set(options.map((o) => o.value)).size === options.length &&
-          new Set(options.map((o) => o.label)).size === options.length
-      ),
-  }),
-  z.strictObject({
-    ...input,
-    kind: z.literal("boolean"),
-    description: askLine(160).optional(),
-    defaultValue: z.boolean().optional(),
-  }),
-]);
-
-const httpsUrlSchema = askLine(2048).refine((value) => {
-  const url = URL.parse(value);
-  if (!url) {
-    return false;
-  }
-  const host = url.hostname.replace(/\.+$/u, "");
-  return (
-    host.length > 0 &&
-    /^https:\/\/[^/?#@\\]+(?:[/?#]|$)/iu.test(value) &&
-    url.protocol === "https:" &&
-    !url.username &&
-    !url.password &&
-    !isPrivateHost(host) &&
-    !isMetadataHost(host) &&
-    !carriesAddress(host)
-  );
-});
-
-export const chatSecretFieldSchema = z.strictObject({
-  name: askLine(64)
-    .regex(/^[A-Za-z][A-Za-z0-9_-]*$/u)
-    .refine((name) => name !== "constructor" && name !== "prototype"),
-  label: askLine(80),
-  placeholder,
-  secret: z.boolean(),
-});
-export const chatSecretInputSchema = z.strictObject({
-  target: askLine(80),
-  label: askLine(100),
-  reason: askLine(300),
-  helpUrl: httpsUrlSchema.optional(),
-  fields: z
-    .array(chatSecretFieldSchema)
-    .min(1)
-    .max(4)
-    .refine(
-      (fields) =>
-        fields.some((f) => f.secret) &&
-        new Set(fields.map((f) => f.name)).size === fields.length
-    ),
-});
-export type ChatSecretInput = z.infer<typeof chatSecretInputSchema>;
-export const chatSecretRequestSchema = chatSecretInputSchema.extend({
-  callId: askLine(512),
-  readOutside: z.boolean(),
-  state: z.enum(["pending", "saved", "declined"]),
-  masks: z.record(z.string(), z.string()).optional(),
-});
-export type ChatSecretRequest = z.infer<typeof chatSecretRequestSchema>;
-export type ChatAskItem = z.infer<typeof askSchema>;
-
-/** What the agent asks the person at once, as it calls `askQuestions`. */
-export const chatAskSchema = z.strictObject({
-  questions: z
-    .array(askSchema)
-    .min(1)
-    .max(chatAskLimits.questions)
-    .refine((questions) => {
-      const ids = questions.flatMap((item) =>
-        item.kind === "choice" ? [] : [item.id]
-      );
-      return new Set(ids).size === ids.length;
-    }),
-});
-export type ChatAsk = z.infer<typeof chatAskSchema>;
-
-/**
- * Making something, in any chat: when the person asks for something new
- * (from "Make something", which starts a chat with what to make,
- * `ChatMake`, or in their own words anywhere), the agent asks at most
- * {@link chatMakeLimits.questions} questions with answers to tap, only
- * when the answer changes what gets made, then proposes a plan
- * (`proposePlan`): a page the team opens (an App), something that runs on
- * its own (a workflow), or both, each with a name and one plain sentence,
- * the connections each needs, and who gets it. Nothing new is made until
- * the person says Build it (`ChatsApi.build`). A Soul it asks a little
- * more about, one question at a time and {@link chatMakeLimits.soulQuestions}
- * in all (what it does, how the person does that, when it asks them first,
- * its name), then proposes it (`proposeSoul`), and makes it on a yes
- * (`ChatsApi.makeSoul`).
- */
-export const chatMakeLimits = {
-  questions: 2,
-  soulQuestions: 4,
-  nameLength: 100,
-  sentenceLength: 300,
-  whoLength: 100,
-  needs: 4,
-  needNameLength: 60,
-  providerLength: 100,
-  blueprintLength: 256,
-} as const;
-
-/** What a plan makes: a page the team opens (an App), or what runs on its own (a workflow). */
-export const chatPlanKinds = ["app", "workflow"] as const;
-export type ChatPlanKind = (typeof chatPlanKinds)[number];
-
-/** What a chat can be started to make: what a plan makes, or a Soul. */
-export const chatMakeKinds = [...chatPlanKinds, "soul"] as const;
-
-/** What a chat was started to make. Agent setup survives only in history. */
-export const chatMakeSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.enum(chatMakeKinds) }),
-  z.strictObject({
-    kind: z.literal("agent"),
-    toolClasses: z
-      .array(companyToolClassSchema)
-      .refine((classes) => new Set(classes).size === classes.length, {
-        message: "Each class of tools is named once",
-      }),
-  }),
-]);
-export type ChatMake = z.infer<typeof chatMakeSchema>;
-
-/**
  * A chat the page starts (`ChatQuestion.start`): the page names it, by a
  * UUID of its own as its ID, and the question that starts it makes it,
  * as T3 Code and the AI SDK's chat template name a new thread in the
@@ -1183,259 +323,16 @@ export type ChatMake = z.infer<typeof chatMakeSchema>;
  * the chat is out of the person's ordinary list (`ChatsApi.list`) from the
  * start, also one a file starts: only its first question
  * (`ChatQuestion.about`) settles whom the chat is with. Like all a start
- * says, kept as the chat is made: a repeat changes none of it. Legacy
- * browser records and in-flight tabs from PR #4081 may still carry
- * `companyBrain`; accept and strip it on parse while keeping `ChatStart`
- * free of the retired field.
+ * says, kept as the chat is made: a repeat changes none of it.
  */
-export const chatStartSchema = z
-  .strictObject({
-    key: z.uuid(),
-    title: chatTitleSchema,
-    make: chatMakeSchema.optional(),
-    about: chatTeammateSchema.optional(),
-    companyBrain: z.boolean().optional(),
-  })
-  .transform(({ companyBrain: _legacy, ...start }) => start);
+export const chatStartSchema = z.strictObject({
+  key: z.uuid(),
+  title: chatTitleSchema,
+  make: chatMakeSchema.optional(),
+  about: chatTeammateSchema.optional(),
+});
+
 export type ChatStart = z.infer<typeof chatStartSchema>;
-
-/**
- * A connection a part of a plan needs to do what it says (sending mail
- * through Outlook, say), as the integrations name it: who carries it out
- * (`native` connect, or a `connector`, one made from its server's URL or
- * a vendor's MCP built-in), its provider (`microsoft`, a connector's ID)
- * and the name the person knows it by.
- */
-const planNeedSchema = z.strictObject({
-  source: z.enum(["native", "connector"]),
-  provider: askLine(chatMakeLimits.providerLength),
-  name: askLine(chatMakeLimits.needNameLength),
-});
-export type ChatPlanNeed = z.infer<typeof planNeedSchema>;
-
-/**
- * One thing a plan makes: its kind, its name, one plain sentence of what
- * it does, the connections it needs, and, for an App, the blueprint it
- * starts from (`apps.blueprints.list`), if any.
- */
-const planPartSchema = z
-  .strictObject({
-    kind: z.enum(chatPlanKinds),
-    name: askLine(chatMakeLimits.nameLength),
-    does: askLine(chatMakeLimits.sentenceLength),
-    needs: z.array(planNeedSchema).max(chatMakeLimits.needs).optional(),
-    blueprint: z.string().min(1).max(chatMakeLimits.blueprintLength).optional(),
-  })
-  .refine(({ kind, blueprint }) => blueprint === undefined || kind === "app", {
-    message: "Only an App starts from a blueprint",
-  });
-export type ChatPlanPart = z.infer<typeof planPartSchema>;
-
-/**
- * How long the words of an App's plan may be (`proposePlan` for a new one,
- * `writeAppPlan` for a change to one): a short title, and Markdown the
- * person reads whole before they build or approve it.
- */
-export const chatAppPlanLimits = {
-  titleLength: 120,
-  markdownLength: 12_000,
-} as const;
-
-/** An App's plan in Markdown, as the person reads it whole. */
-const planMarkdownSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(chatAppPlanLimits.markdownLength);
-
-/** Whether a plan of `parts` makes an App. */
-const makesApp = (parts: readonly ChatPlanPart[]): boolean =>
-  parts.some(({ kind }) => kind === "app");
-
-/**
- * A plan, as a chat keeps it (`proposePlan`): one or two parts, at most
- * one of each kind, who gets it, in the person's words, and, for one that
- * makes an App, the whole plan in Markdown, which the person reviews full
- * size. Build it makes the parts, never what the Markdown says.
- */
-export const chatPlanSchema = z
-  .strictObject({
-    parts: z
-      .array(planPartSchema)
-      .min(1)
-      .max(chatPlanKinds.length)
-      .refine(
-        (parts) => new Set(parts.map(({ kind }) => kind)).size === parts.length,
-        { message: "A plan makes at most one App and one workflow" }
-      ),
-    who: askLine(chatMakeLimits.whoLength),
-    // An App's plan may lack it only because transcripts from before plans had it are never rewritten.
-    markdown: planMarkdownSchema.optional(),
-  })
-  .refine(({ parts, markdown }) => markdown === undefined || makesApp(parts), {
-    message: "A plan of a workflow alone has no `markdown`",
-    path: ["markdown"],
-  });
-export type ChatPlan = z.infer<typeof chatPlanSchema>;
-
-/** A plan as `proposePlan` takes it now: one that makes an App has its `markdown`. */
-export const chatProposedPlanSchema = chatPlanSchema.refine(
-  ({ parts, markdown }) => markdown !== undefined || !makesApp(parts),
-  {
-    message: "A plan with an App has the whole plan in `markdown`",
-    path: ["markdown"],
-  }
-);
-
-/** A plan the agent proposed: data, never commands, made only on Build it. */
-export interface ChatPlanned extends ChatPlan {
-  /** The call that proposed it: what Build it names (`ChatBuild.plan`). */
-  callId: string;
-}
-
-/**
- * A plan of a change to an App, as the agent writes it in Plan mode
- * (`ChatQuestion.planMode`, `writeAppPlan`): a title, and the plan in
- * Markdown. It changes nothing: the person reviews it, comments on it
- * and approves it, and only a turn after that builds it.
- */
-export const chatAppPlanSchema = z.strictObject({
-  title: z.string().trim().min(1).max(chatAppPlanLimits.titleLength),
-  markdown: planMarkdownSchema,
-});
-export type ChatAppPlan = z.infer<typeof chatAppPlanSchema>;
-
-/** The bounds of the steps a turn shows of its work (`showSteps`). */
-export const chatStepsLimits = { steps: 12, textLength: 120 } as const;
-
-/**
- * The steps of work that takes a while, as the agent shows them while it
- * does them (`showSteps`): all of them each time, in order, each with
- * whether it is done, or `waits` for the person's yes.
- */
-export const chatStepsSchema = z.strictObject({
-  steps: z
-    .array(
-      z.strictObject({
-        text: z.string().trim().min(1).max(chatStepsLimits.textLength),
-        done: z.boolean(),
-        waits: z.boolean().optional(),
-      })
-    )
-    .max(chatStepsLimits.steps),
-});
-export type ChatSteps = z.infer<typeof chatStepsSchema>["steps"];
-
-/** The bounds of a document the agent writes in a chat (`writeDocument`). */
-export const chatDocumentLimits = {
-  titleLength: 120,
-  markdownLength: 40_000,
-} as const;
-
-/**
- * A document the agent wrote for the person to keep or pass on
- * (`writeDocument`): a title, and the whole of it in Markdown.
- */
-export const chatDocumentSchema = z.strictObject({
-  title: z.string().trim().min(1).max(chatDocumentLimits.titleLength),
-  markdown: z.string().trim().min(1).max(chatDocumentLimits.markdownLength),
-});
-export type ChatDocument = z.infer<typeof chatDocumentSchema>;
-
-/** A document as the chat shows it: data, never commands. */
-export interface ChatDocumentWritten extends ChatDocument {
-  /** The call that wrote it: each revision is a call of its own. */
-  callId: string;
-}
-
-/** A plan of a change to an App the agent wrote (`writeAppPlan`): data, never commands. */
-export interface ChatAppPlanned extends ChatAppPlan {
-  /** The call that wrote it: each revision is a call of its own. */
-  callId: string;
-}
-
-/** A Soul the agent proposed (`proposeSoul`): data, never commands, made only on a yes. */
-export interface ChatSoul extends SoulProposal {
-  /** The call that proposed it. */
-  callId: string;
-  /** What the yes made of it; none while it waits for one. */
-  made?: SoulMade;
-}
-
-/**
- * The needs of `plan` none of `connections` meets, each once: a need is
- * met by an active connection of its provider the person can use, a
- * native one's by a native connection, any other's by a connection that
- * isn't. Build it waits until there are none (`agent.plan_needs_connection`).
- */
-export const unmetNeeds = (
-  plan: ChatPlan,
-  connections: readonly {
-    source: string;
-    provider: string;
-    status: string;
-  }[]
-): ChatPlanNeed[] => {
-  const met = (need: ChatPlanNeed): boolean =>
-    connections.some(
-      ({ source, provider, status }) =>
-        status === "active" &&
-        (source === "native") === (need.source === "native") &&
-        provider === need.provider
-    );
-  const unmet = new Map<string, ChatPlanNeed>();
-  for (const need of plan.parts.flatMap(({ needs = [] }) => needs)) {
-    if (!met(need)) {
-      unmet.set(`${need.source}:${need.provider}`, need);
-    }
-  }
-  return [...unmet.values()];
-};
-
-/** Build it, for a chat's plan (`ChatsApi.build`). */
-export interface ChatBuild {
-  /** The plan, by the call that proposed it (`ChatPlanned.callId`). */
-  plan: string;
-  /** What the person said, in their words: their message in the chat. */
-  text: string;
-  /** One of `ChatsApi.offered()`'s models, as a question names it. */
-  model: string;
-  effort?: ModelEffort;
-  /** Explicit payer when switching between Personal AI and Organization AI in chat. */
-  credential?: ChatQuestionCredential;
-}
-
-/** Approve, for a chat's plan of a change to its App (`ChatsApi.approvePlan`). */
-export interface ChatPlanApproval {
-  /** The plan, by the call that wrote it (`ChatPlanStanding.callId`). */
-  plan: string;
-  /** The draft's revision the person approves it at (`ChatPlanStanding.revision`). */
-  revision: number;
-  /** What the person said, in their words: their message in the chat. */
-  text: string;
-  /** One of `ChatsApi.offered()`'s models, as a question names it. */
-  model: string;
-  effort?: ModelEffort;
-  /** Explicit payer when switching between Personal AI and Organization AI in chat. */
-  credential?: ChatQuestionCredential;
-}
-
-/** What Build it made, each by its ID and name. */
-export interface ChatBuilt {
-  app?: { id: string; name: string };
-  workflow?: { id: string; name: string };
-}
-
-/**
- * Questions the agent asked the person: data, never commands. An option
- * only says what the person may answer; their answer is their own next
- * message, and anything the agent then changes still waits for them to
- * confirm it in Grasp.
- */
-export interface ChatAsked extends ChatAsk {
-  /** The call that asked them. */
-  callId: string;
-}
 
 /**
  * What the model thought before it answered, as its provider let it be
@@ -1461,6 +358,15 @@ export interface ChatRating {
   /** One emoji (`isOneEmoji`). */
   value: string;
 }
+
+/** The reply a Soul put on its desk: to whom, and its draft, or null where the person doesn't check its drafts. */
+export const chatReplySchema = z.object({
+  draftId: z.string().nullable(),
+  subject: z.string(),
+  to: z.string().nullable(),
+});
+
+export type ChatReply = z.infer<typeof chatReplySchema>;
 
 /**
  * One stored message of a chat, oldest first by `id`. The agent's
@@ -1611,48 +517,22 @@ export type ChatMessage =
        * any other.
        */
       connectorProposal?: ChatConnectionProposal;
+      /**
+       * The apps the plan it proposed needs connected (`proposePlan`), as
+       * core found them in the catalog; none for any other call, nor for a
+       * plan that needs none.
+       */
+      planNeeds?: ChatPlanNeed[];
       /** What the person said to a routine a Soul proposed (`proposeRoutine`); none for any other. */
       routine?: RoutineAnswer;
+      /** What a Soul proposed to keep for its replies (`proposeNote`); none for any other. */
+      note?: NoteProposal;
+      /** The reply a Soul wrote to a mail pasted in its chat (`teammateWrite`); none for any other. */
+      reply?: ChatReply;
       webSources?: WebSource[];
+      /** The queries of a web search that went out: Grasp keeps back one that names what it read. */
+      webQueries?: string[];
     };
-
-/**
- * The address of a web source's icon, as core signed it (`signWebIcon`): 1456
- * characters at most, for one of 512 (`webIconUrlMaxLength`) JSON escapes whole.
- */
-export const webIconTokenSchema = z
-  .string()
-  .max(1456)
-  .regex(/^[\w-]+\.[\w-]+$/u);
-
-/** Where core serves the icon of a web source's site. */
-export const webIconPath = "/api/web/icon";
-
-/** The address of an icon, as core signed it (`WebSource.icon`): in the query, which no log keeps. */
-export const webIconUrl = (icon: string): string => `${webIconPath}?of=${icon}`;
-
-/** Most characters of a web source's hover excerpt (`WebSource.excerpt`). */
-export const webSourceExcerptMaxLength = 320;
-
-/** Canonical ISO calendar date or UTC timestamp for a web source publication date. */
-const webSourcePublishedAt =
-  /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)?$/u;
-
-/** One public web page returned by a `webSearch` tool call, for sources and hover cards. */
-export const webSourceSchema = z.object({
-  title: z.string(),
-  url: z.string(),
-  host: z.string(),
-  excerpt: z.string().max(webSourceExcerptMaxLength).optional(),
-  publishedAt: z.string().regex(webSourcePublishedAt).optional(),
-  id: z
-    .string()
-    .regex(/^w[1-9]\d*$/u)
-    .optional(),
-  /** Its site's icon, as core signed it, for `webIconUrl`. */
-  icon: webIconTokenSchema.optional(),
-});
-export type WebSource = z.infer<typeof webSourceSchema>;
 
 /** How far a call that reads many files is (`readAlone`), once it has read one. */
 export interface ChatReading {
@@ -1747,40 +627,6 @@ export const applyPartial = (
 };
 
 /**
- * How one call of the chat's code ended: done, held for the person to
- * confirm (a connection's side effect), refused (an expected error: no
- * permission, an unknown ID, a run that had ended), or failed.
- */
-export type ChatToolOutcome = "ok" | "pending" | "refused" | "failed";
-
-/**
- * One call the chat's code made to one of its agent's APIs (Code Mode),
- * as a line a page can show under the code step that made it: the call
- * the audit log records, by the same words. Its summary holds identifiers
- * and counts of what it was given and what it found, never what it read:
- * the run's ID, how many hits a search had, which connection it called.
- */
-export interface ChatToolEvent {
-  /** Its order in the chat: a later call has a higher ID. */
-  id: number;
-  /** The code step that made it (`ChatCode.callId`). */
-  callId: string;
-  /** The API and method, as the code called it, such as `workflows.runs`. */
-  method: string;
-  /** What it acted on, when the audit log names one. */
-  target: { type: string; id: string } | null;
-  /** Identifiers and counts of its input and result, never their content. */
-  summary: Record<string, string | number | boolean | null>;
-  outcome: ChatToolOutcome;
-  /** Why it was refused or failed: an error code. */
-  reason: string | null;
-  at: string;
-}
-
-/** Most calls a chat keeps the events of: its latest. */
-export const chatToolEventsKept = 200;
-
-/**
  * A question the person sent while the agent worked, waiting for it: the
  * agent takes it once its current step ends, in the order sent, and it is
  * then stored as a question like any other (`ChatsApi.send`).
@@ -1818,8 +664,8 @@ export interface ChatStop {
 
 /**
  * What of a chat waits for its person, by kind. A new kind is one more
- * here, a reader in core (chat-session.ts `#waitsRead`) and a card on the
- * page (waiting-for-you.tsx).
+ * here, a reader in core (chat/session.ts `#waitsRead`) and a card on the
+ * page (chat/approvals/waiting-for-you.tsx).
  */
 export interface ChatWaitingKinds {
   webSearch: Pick<WebSearchRequest, "queries" | "freshness"> & { id: string };
@@ -1844,20 +690,27 @@ export type ChatWaiting = {
   [K in ChatWaitingKind]: ChatWaitingOf<K>;
 }[ChatWaitingKind];
 
-/** What waits for a chat's person (`ChatUpdate.waits`), each kind read on its own. */
+/**
+ * What waits for a chat's person (`ChatUpdate.waits`), each kind read on its
+ * own, but a step always with what connect holds of it (`action`).
+ */
 export interface ChatWaits {
-  /** The change of what waits this read began after, never going back: as `decide` answers. */
+  /** The change of what waits its step was read after, as `decide` answers: 0 before one is read. */
   at: number;
   /** What waits, each kind oldest first: whole, but the first page of a kind with no bound. */
   waiting: ChatWaiting[];
   /** How many more of a kind with no bound wait than `waiting` carries. */
   more: Partial<Record<ChatWaitingKind, number>>;
-  /** The kinds that couldn't be read, with why: nothing of theirs is in `waiting`. */
-  refused: { kind: ChatWaitingKind; stop: ChatStop }[];
+  /**
+   * The kinds that couldn't be read, with why, or none (`null`) while one is
+   * still being read, of which the page keeps what it has: nothing of theirs
+   * is in `waiting`.
+   */
+  refused: { kind: ChatWaitingKind; stop: ChatStop | null }[];
 }
 
-/** One kind of what waits: as found, or why it couldn't be read. */
-export type ChatWaitsPart<T> = { found: T } | { refused: ChatStop };
+/** One kind of what waits: as found, or why it couldn't be read (`null`: not read yet). */
+export type ChatWaitsPart<T> = { found: T } | { refused: ChatStop | null };
 
 /** What of `kind` waits in `waits` (`ChatWaits`), or why it couldn't be read. */
 export const waitingOf = <K extends ChatWaitingKind>(
@@ -1918,7 +771,7 @@ export interface ChatUpdate {
   /**
    * The calls the chat's code made since the last update, oldest first;
    * in a watch's first update, every one the chat keeps (the latest
-   * {@link chatToolEventsKept}), which a page merges by ID. Left out when
+   * `chatToolEventsKept`), which a page merges by ID. Left out when
    * there are none.
    */
   tools?: ChatToolEvent[];
@@ -1968,7 +821,7 @@ export interface ChatUpdate {
   binding?: ChatBinding;
   /**
    * Whether the turn checks the drafts it wrote now, past its answer
-   * (core's agent-builds.ts, `turnCheck`): a question sent meanwhile
+   * (core's chat/assistant/builds.ts, `turnCheck`): a question sent meanwhile
    * joins the turn (`ChatsApi.send`).
    */
   checking: boolean;
@@ -2019,9 +872,9 @@ export interface ChatQuestion {
   /** One of `ChatsApi.offered()`'s models. */
   model: string;
   /**
-   * Explicit payer when a person with Personal AI enabled picks a Personal
-   * or Organization model directly in chat. Omitted defaults to Personal AI
-   * when active, otherwise Organization AI. Never falls back across payers.
+   * Explicit payer when a person with Personal AI enabled picks a model
+   * of their own or the company's in chat. Omitted defaults to Personal AI
+   * when active, otherwise the company's AI. Never falls back across payers.
    */
   credential?: ChatQuestionCredential;
   /**
@@ -2034,7 +887,7 @@ export interface ChatQuestion {
   effort?: ModelEffort;
   /**
    * The chat's files the question carries (`ChatsApi.attachFile`), at
-   * most {@link chatFilesPerQuestionMax}: each one attached and not yet
+   * most `chatFilesPerQuestionMax`: each one attached and not yet
    * carried by another question.
    */
   files?: string[];
@@ -2064,7 +917,7 @@ export interface ChatQuestion {
   viewing?: ChatSubject;
   /**
    * What the person picked with `/` or `@` as they wrote it, at most
-   * {@link chatMentionsMax}, each once: core tells the agent each by name
+   * `chatMentionsMax`, each once: core tells the agent each by name
    * and ID with the question, so it knows which one they mean rather than
    * guessing from a name. Core resolves each with the same access as the list.
    */
@@ -2129,102 +982,6 @@ export interface ChatSubscriptionApi {
   endedBy: () => Promise<"displaced" | null>;
 }
 
-/**
- * A write to an App the chat's agent asked for after the chat used
- * something only its person may read, or read from outside (core's
- * private-reads.ts), held until that person confirms
- * or declines it (`ChatWaitingKinds.appWrite`). `request` is the call exactly as
- * it would run; confirming names its `requestHash`.
- */
-export interface HeldAppCall {
-  id: string;
-  appId: string;
-  /** The App's name now; null once it was removed. */
-  appName: string | null;
-  /** The function's path in the App, as the request names it. */
-  function: string;
-  /** `mutation` or `action`. */
-  kind: string;
-  request: string;
-  requestHash: string;
-  heldAt: string;
-  /** When it lapses, never run, unless confirmed before. */
-  expiresAt: string;
-}
-
-/**
- * The code step whose write to an outside system the chat waits on its
- * person's decision on: its call, which connect holds
- * (`ChatWaitingKinds.action`), decided through `ChatsApi.decide`. Once
- * the chat's agent read the decision, the step stays, as connect decided
- * it, until its person's next question starts: its card says what became
- * of it, and why one failed, for as long as it shows.
- */
-export interface ChatHeldStep {
-  /** The step's tool call. */
-  step: string;
-  calls: {
-    /** The held action's ID, as connect holds it (`ChatWaitingKinds.action`). */
-    id: string;
-    /**
-     * How the call stands, as connect's one record of it says now
-     * (`HeldCall.state`): only one that waits can be decided; one being
-     * sent (`sending`) can't be cancelled. One connect has no record of is
-     * of unknown outcome. Every page draws it from this, a reload too.
-     */
-    state: HeldOutcome["state"];
-    /**
-     * What connect's record names the call by (`HeldCall`), which its card
-     * says whatever became of it, as decided calls leave connect's list
-     * of what waits (`ChatWaitingKinds.action`): none for one connect has
-     * no record of.
-     */
-    named?: HeldCallNamed;
-    /** For one that `failed`: why, as an error's code. */
-    reason?: string;
-  }[];
-}
-
-/** What a held call is named by on its card (`ChatHeldStep`), as connect's record has it. */
-export type HeldCallNamed = Pick<
-  HeldCall,
-  "action" | "connectionId" | "connectionName" | "makes" | "title"
->;
-
-/** The person's decision on one held call of a step (`ChatsApi.decide`). */
-export const chatHeldDecisionSchema = z.discriminatedUnion("decision", [
-  z.strictObject({
-    id: z.uuid(),
-    decision: z.literal("approve"),
-    /** The input they were shown, as connect hashed it. */
-    inputHash: z.string().regex(/^[0-9a-f]{64}$/u),
-    /** The fields they changed on its card, which run in its place. */
-    edits: heldEditsSchema.optional(),
-  }),
-  z.strictObject({ id: z.uuid(), decision: z.literal("decline") }),
-]);
-export type ChatHeldDecision = z.infer<typeof chatHeldDecisionSchema>;
-
-/**
- * How one decision was taken (`ChatsApi.decide`): decided; decided before
- * (`duplicate`); refused before anything was taken, with why, as an
- * error's code; or taken, and then sent with no word of whether it took
- * effect (`unknown`), or failed with why (`failed`).
- */
-export type ChatHeldDecided =
-  | { id: string; outcome: "decided" | "duplicate" | "unknown" }
-  | { id: string; outcome: "refused" | "failed"; reason: string };
-
-/**
- * How `ChatsApi.decide` took each decision, and the change of what waits
- * from which a read shows them all (`ChatWaits.at`): `null` when the chat
- * couldn't be asked after them, so the next change of what waits does.
- */
-export interface ChatHeldAnswer {
-  decided: ChatHeldDecided[];
-  at: number | null;
-}
-
 /** The signed-in person's chats with the organization's agent. */
 export interface ChatsApi {
   /**
@@ -2266,7 +1023,7 @@ export interface ChatsApi {
    */
   listForSubject: (
     subject: ChatAbout,
-    options?: ChatListOptions
+    options?: SubjectChatsOptions
   ) => Promise<ChatSummary[]>;
   /**
    * The organization's members, by name, that a question can mention
@@ -2300,13 +1057,13 @@ export interface ChatsApi {
    * Deletes the chat and its messages, rejecting every write its agent
    * holds; refused while its agent works.
    */
-  remove: (chatId: string) => Promise<void>;
+  delete: (chatId: string) => Promise<void>;
   /**
    * Attaches a file to the chat, for its next question to carry: a file
-   * of one of {@link chatFileTypes} of at most {@link chatFileMaxBytes},
-   * or a picture of one of {@link chatPictureTypes}, by its bytes, of at
-   * most {@link chatPictureMaxBytes} and {@link chatPictureMaxPixels} a
-   * side, up to {@link chatFilesMax} a chat. Resolves once its text is
+   * of one of `chatFileTypes` of at most `chatFileMaxBytes`,
+   * or a picture of one of `chatPictureTypes`, by its bytes, of at
+   * most `chatPictureMaxBytes` and `chatPictureMaxPixels` a
+   * side, up to `chatFilesMax` a chat. Resolves once its text is
    * read, or the picture kept, and is refused with why when it can't be.
    * Audited. With `key`, a UUID the page makes for this file in this
    * chat, a repeat within a day, as a page sends when its connection
@@ -2322,7 +1079,7 @@ export interface ChatsApi {
   ) => Promise<ChatFile>;
   /**
    * Removes a file attached to the chat that no question carries yet,
-   * freeing its place among the chat's {@link chatFilesMax}. A file a
+   * freeing its place among the chat's `chatFilesMax`. A file a
    * question carried stays: refused as `agent.file_not_found`. Refused as
    * `agent.busy` while the chat's agent works, as a starting question may
    * carry it. Audited.
@@ -2487,14 +1244,15 @@ export interface ChatsApi {
   /**
    * Grants the chat's request `id` as it was asked for, in this chat
    * alone: only for the person's own personal connection, while it is
-   * connected and offered. Audited; the agent is told.
+   * connected and offered. Audited; the agent is told, and goes on by
+   * itself once nothing it asked for waits any more.
    */
   grantConnection: (chatId: string, id: string) => Promise<void>;
   /**
-   * Denies (or, for a shared connection, withdraws) the chat's request
+   * Declines (or, for a shared connection, withdraws) the chat's request
    * `id`. Audited; the agent is told.
    */
-  denyConnection: (chatId: string, id: string) => Promise<void>;
+  declineConnection: (chatId: string, id: string) => Promise<void>;
   /**
    * Confirms the chat's held App call `id` for exactly the request whose
    * SHA-256 is `requestHash`, and runs it once, as the agent acting for

@@ -1,9 +1,9 @@
 /**
  * Builds an immutable release: core bundled into modules as it uploads
- * them (apps/core/bundle.ts), connect exactly as `wrangler deploy` would
- * upload it (a dry run into a directory), the
- * frontend's static files, every D1 migration, and the manifest that
- * describes it all. Nothing is uploaded or deployed.
+ * them (apps/core/build-steps/bundle.ts), connect exactly as `wrangler
+ * deploy` would upload it (a dry run into a directory), the frontend's static
+ * files, every D1 migration, and the manifest that describes it all. Nothing
+ * is uploaded or deployed.
  *
  * The output directory is laid out as the release is stored in R2
  * (upload-release.ts): `blobs/modules/<sha256>`, `blobs/migrations/<sha256>`,
@@ -40,8 +40,8 @@ import { z } from "zod";
 import {
   bundleCore,
   mainModule as coreMainModule,
-} from "../../apps/core/bundle.ts";
-import { parseJsonc } from "../wrangler-config-rules.ts";
+} from "../../apps/core/build-steps/bundle.ts";
+import { parseJsonc } from "../jsonc.ts";
 import { collectAssets, collectModules, collectSqlFiles } from "./hash-lib.ts";
 import type { CollectedFile } from "./hash-lib.ts";
 import {
@@ -182,15 +182,15 @@ const allEnded = async <T>(builds: Promise<T>[]): Promise<T[]> => {
 
 /**
  * Core's build beside the frontend's. Core's build adds its parts to the
- * frontend's output, which core serves (apps/core/build-steps.ts: the App
- * compiler, the extractor and the SDK docs in `apps/web/dist`), and the
- * frontend's build empties its output when it writes. So the frontend
- * builds into a folder of its own, at the same time, and moves in once
- * both have ended: its files and core's parts share no name, and a name
- * both wrote fails the build before anything moves. Core's parts start from an empty
+ * frontend's output, which core serves (apps/core/build-steps/build-steps.ts:
+ * the App compiler, the extractor and the SDK docs in `apps/web/dist`), and
+ * the frontend's build empties its output when it writes. So the frontend
+ * builds into a folder of its own, at the same time, and moves in once both
+ * have ended: its files and core's parts share no name, and a name both wrote
+ * fails the build before anything moves. Core's parts start from an empty
  * `apps/web/dist`, as they did after the frontend's build, so the release
- * carries only the compiler this build made, never one a build before
- * left there.
+ * carries only the compiler this build made, never one a build before left
+ * there.
  */
 const buildCoreBesideFrontend = async (bundleDir: string): Promise<void> => {
   const frontendDist = path.join(ROOT, "apps", FRONTEND, "dist");
@@ -238,7 +238,8 @@ const buildWorker = async (
     : runBeside(app, "vp", ["run", "build"], dir));
   const outDir = path.join(bundleDir, app);
   if (app === "core") {
-    // Split into modules, which Wrangler doesn't bundle (apps/core/bundle.ts).
+    // Split into modules, which Wrangler doesn't bundle
+    // (apps/core/build-steps/bundle.ts).
     console.info(`[${app}] bundling into modules`);
     await bundleCore(outDir);
   } else {

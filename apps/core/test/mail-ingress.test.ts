@@ -2,6 +2,8 @@ import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import {
   mailFromHeader,
   mailIngressPath,
+  inboundMailMaxBytes,
+  mailRejectedStatus,
   mailSentAtHeader,
   mailSha256Header,
   mailSignatureHeader,
@@ -14,9 +16,10 @@ import type { Role } from "@grasp-os/shared/roles";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import worker from "../src/index.ts";
+import { consoleLines } from "./console-lines.ts";
 import {
   addressFor,
   inboxDomain,
@@ -109,6 +112,17 @@ const minutes = (n: number): string =>
 const inboxName = testInbox.slice(0, testInbox.indexOf("@"));
 
 describe("mail posted to core's raw-mail ingress", () => {
+  it("bounces a message larger than core takes, with the reason", async () => {
+    const response = await post(testInbox, invoiceMail(), {
+      signed: { size: inboundMailMaxBytes + 1 },
+    });
+
+    expect(response.status).toBe(mailRejectedStatus);
+    await expect(response.json()).resolves.toStrictEqual({
+      reason: "The message is too large.",
+    });
+  });
+
   it("starts a run as mail from Email Routing does", async () => {
     const { name, id } = await triggerAt("posted");
 
@@ -218,7 +232,7 @@ describe("mail posted to core's raw-mail ingress", () => {
 
   it("bounces signed mail for any inbox but the organization's own, so a wrong route in the router delivers nothing, and logs no address", async () => {
     const { name, id } = await triggerAt("sorted");
-    const warned = vi.spyOn(console, "warn");
+    const lines = consoleLines();
     // The router's map sending another organization's mail here, the
     // address form before inboxes, and domains that only look like the
     // inbox's.
@@ -244,33 +258,26 @@ describe("mail posted to core's raw-mail ingress", () => {
       `@${inboxDomain}`,
     ];
 
-    try {
-      const answers = await Promise.all(
-        recipients.map(async (to) => {
-          // The envelope recipient is what's checked: the To header says
-          // whatever the sender wrote.
-          const response = await post(
-            to,
-            invoiceMail({ to: addressFor(name) })
-          );
-          return [to, response.status, await response.json()];
-        })
-      );
+    const answers = await Promise.all(
+      recipients.map(async (to) => {
+        // The envelope recipient is what's checked: the To header says
+        // whatever the sender wrote.
+        const response = await post(to, invoiceMail({ to: addressFor(name) }));
+        return [to, response.status, await response.json()];
+      })
+    );
 
-      expect(answers).toStrictEqual(
-        recipients.map((to) => [to, 422, { reason: "No such address." }])
-      );
-      await expect(messagesOf(id)).resolves.toHaveLength(0);
-      expect(warned).toHaveBeenCalledWith(
-        expect.objectContaining({
-          event: "mail.ingress_refused",
-          reason: "foreign_recipient",
-        })
-      );
-      expect(JSON.stringify(warned.mock.calls)).not.toContain("grasp.test");
-    } finally {
-      warned.mockRestore();
-    }
+    expect(answers).toStrictEqual(
+      recipients.map((to) => [to, 422, { reason: "No such address." }])
+    );
+    await expect(messagesOf(id)).resolves.toHaveLength(0);
+    expect(lines).toContainEqual([
+      expect.objectContaining({
+        event: "mail.ingress_refused",
+        reason: "foreign_recipient",
+      }),
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("grasp.test");
   });
 
   it("takes mail by the same rule at whichever inbox the deployment is set, as an install on its own premises sets its own", async () => {

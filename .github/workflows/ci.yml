@@ -14,7 +14,9 @@
 # The full suite runs once per merge, in the merge queue: there it tests
 # the exact tree that lands (the pull request on top of main and the
 # entries ahead of it), so it is the one gate that matters: only a merge
-# an admin makes outside the queue lands without it. A pull request's run,
+# an admin makes outside the queue lands without it. WebKit's tests alone
+# wait for the nightly run or one by hand, as they need a Mac
+# (e2e-browsers, below). A pull request's run,
 # draft or not, is fast feedback for review: the fast checks (static,
 # generated, wasm), a minute or two on five runners. Marking a draft ready
 # runs them again, so its title and description, which become the commit
@@ -23,7 +25,7 @@
 # deploy, the package builder's image), the test shards, the e2e stack and
 # its parts, and the admin's journeys run in the merge queue, a run by
 # hand and the nightly run, never on a pull request's head. A merge queue
-# run is 65 jobs, within the account's 60 concurrent runners because the
+# run is 64 jobs, within the account's 60 concurrent runners because the
 # e2e jobs and release-checks start only once e2e-build is
 # done, when the quick jobs have ended: at 78 the most running at once was
 # 56 (run 44331739408, November 2026). The queue builds two entries at
@@ -59,15 +61,17 @@ on:
 permissions:
   contents: read
 
-# The nightly and by-hand runs on main in a group of their own: in main's,
-# a push would wait for the full suite to end before it could publish.
+# The nightly and by-hand runs on main each in a group of their own: in
+# main's, a push would wait for the full suite to end before it could
+# publish, and in one together a run by hand would cancel the nightly,
+# whose failure alone opens an issue (alert, below).
 # Pushes publish in a group named for that. A pull request's new commit
 # cancels its run under way; marking a draft ready doesn't: it changes no
 # code, and the draft's run, cancelled, would show as a failed check. Its
 # run waits for that one to end instead, then checks the title as it
 # stands.
 concurrency:
-  group: ci-${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && 'full-' || github.event_name == 'push' && 'publish-' || '' }}${{ github.ref }}
+  group: ci-${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && format('full-{0}-', github.event_name) || github.event_name == 'push' && 'publish-' || '' }}${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'push' && github.event.action != 'ready_for_review' }}
 
 jobs:
@@ -108,15 +112,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Saves what its setup missed (a changed lockfile, a new Vite+, a new
-      # oxc.wasm or tsrs.wasm pin), for this branch's next run: static runs
-      # on every event but a push, where release saves. One part saves, so
-      # two don't pack the same files. No part runs the compiler: only the
-      # part that saves restores its WebAssembly, to save a pin it missed.
+      # No part runs the compiler.
       - uses: ./.github/actions/setup
         with:
-          save: ${{ matrix.part == 'main' }}
-          wasm: ${{ matrix.part == 'main' }}
+          wasm: false
       - if: matrix.part == 'main'
         run: vp fmt --check
       - if: matrix.part == 'main'
@@ -166,11 +165,11 @@ jobs:
       # The squash commit on main is the title, the description and a
       # Co-authored-by trailer for each co-author of the PR's commits, its
       # authors among them: none may credit an AI tool
-      # (scripts/check-attribution.ts).
+      # (scripts/checks/check-attribution.ts).
       - if: github.event_name == 'pull_request'
         run: |
           { printf '%s\n' "$PR_TITLE" "$PR_BODY"; git log --format='%B%nCo-authored-by: %an <%ae>' "$BASE..$HEAD"; } |
-            node scripts/check-attribution.ts
+            node scripts/checks/check-attribution.ts
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
@@ -182,15 +181,15 @@ jobs:
       # 2026). Each one's output is printed whole once all have ended, and
       # any that failed fails the step.
       #   check:ui: packages/ui against Damsko at its pinned commit, fetched
-      #     from GitHub (scripts/ui-sync.ts).
+      #     from GitHub (scripts/sync/ui-sync.ts).
       #   check:app-kit: packages/app-kit against the registry's files it
       #     pins by hash, but for its listed changes; no network
-      #     (scripts/app-kit-sync.ts).
+      #     (scripts/sync/app-kit-sync.ts).
       #   check:definition-schemas: the definitions' published JSON Schemas
       #     (apps/schemas/public/schemas/) are what their Zod schemas write
       #     (scripts/definition-schemas.ts).
       #   check:kit-changelog: the kit's changelog names the surface report
-      #     committed beside it (scripts/check-kit-changelog.ts);
+      #     committed beside it (scripts/checks/check-kit-changelog.ts);
       #     e2e-build, below, checks that the report is the one the build
       #     writes.
       - run: |
@@ -237,8 +236,8 @@ jobs:
   # `vp test` in shards, a runner each: unsharded, one passing run reached
   # 16 minutes at about 5,300 tests (October 2026). Each shard gets its part
   # of every project's test files, split by how long each takes
-  # (scripts/test-sequencer.ts, with the times in
-  # scripts/test-durations.json), so the shards end together and together
+  # (scripts/test-runs/test-sequencer.ts, with the times in
+  # scripts/test-runs/test-durations.json), so the shards end together and together
   # run every file once; `--shard` takes the count from the matrix.
   # Forty-two shards: each about half a minute of setup, up to a minute
   # and a half before core's first test (its global setup's builds and its
@@ -248,7 +247,7 @@ jobs:
   # 20 runner-minutes a run more. With them a full run fits the account's
   # 60 concurrent runners, two full runs at once don't (above). The split
   # gives each group its shards by when they would end
-  # (scripts/test-shards.ts): the brain's group,
+  # (scripts/test-runs/test-shards.ts): the brain's group,
   # run alone and its files one at a time, ended the run in 6 of 10 queue
   # runs on two shards, 103 to 170 s of files each after core's start,
   # 130 to 240 s in all; on three, about 50 s sooner (November 2026). The
@@ -320,7 +319,7 @@ jobs:
           persist-credentials: false
       # pnpm's store, and Chromium for the app kit's browser checks, only
       # where a test needs them: the first shard holds every such file
-      # (scripts/test-shards.ts, `runsInFirstShard`). The rest restore
+      # (scripts/test-runs/test-shards.ts, `runsInFirstShard`). The rest restore
       # node_modules alone, 9 s sooner.
       - uses: ./.github/actions/setup
         with:
@@ -336,9 +335,9 @@ jobs:
       - uses: ./.github/actions/core-test-prebuilt
         with:
           save: ${{ github.event_name == 'workflow_dispatch' && matrix.shard == 1 }}
-      # Shards split by how long each file takes (scripts/test-sequencer.ts,
-      # with the times in scripts/test-durations.json), each shard running
-      # one project group only (scripts/test-shards.ts): a shard that ran
+      # Shards split by how long each file takes (scripts/test-runs/test-sequencer.ts,
+      # with the times in scripts/test-runs/test-durations.json), each shard running
+      # one project group only (scripts/test-runs/test-shards.ts): a shard that ran
       # its groups one after another started each group's pools after the
       # one before had ended, up to two minutes a group. Six shards took
       # 14 to 16 minutes (October 2026, GRA-1094). No shard's time can be
@@ -347,12 +346,12 @@ jobs:
       # files of 150 s or more were (December 2026); every file shares its
       # shard with others. Refresh the durations from the shards'
       # test-progress artifacts when the split drifts
-      # (scripts/test-durations.ts): durations a day old put that test at
+      # (scripts/test-runs/test-durations.ts): durations a day old put that test at
       # a third of what it took.
       # A failed test is tried once more: a third of pull request runs
       # failed, most often on a few flaky files, each a whole re-run of CI
       # (October 2026). The flaky
-      # reporter (scripts/flaky-reporter.ts) names every test that passed
+      # reporter (scripts/test-runs/flaky-reporter.ts) names every test that passed
       # only when tried again, as a warning and in the step summary, so it
       # is fixed, not retried for ever.
       # Vitest's default runs a worker per CPU but one, which left a third
@@ -362,10 +361,10 @@ jobs:
       # runner's four CPUs. Eight left as much idle and ran slower.
       # Vitest times a test out from inside its worker, so a worker that is
       # blocked, or whose request workerd cancelled, never reports its test.
-      # The stall reporter (scripts/stall-reporter.ts) names such a test or
+      # The stall reporter (scripts/test-runs/stall-reporter.ts) names such a test or
       # file and ends the run once it is well past its timeout, or once three
       # tests in a row timed out, a runtime wedged though each test still
-      # times out in time (scripts/stall-reporter.ts). So does a
+      # times out in time (scripts/test-runs/stall-reporter.ts). So does a
       # hang outside any test, after the files ended (a worker's teardown
       # after its file): once no file has run for the same grace, the run
       # ends with the workerd stacks, before this step's timeout when the
@@ -380,11 +379,11 @@ jobs:
       # Reporters given here replace Vitest's defaults, so github-actions is
       # listed for the inline failure annotations.
       # Beside the tests, the runner's memory once a minute
-      # (scripts/memory-log.ts): a runner that runs out of memory dies with
+      # (scripts/test-runs/memory-log.ts): a runner that runs out of memory dies with
       # only "shutdown signal" to say, and this step's log is all it keeps.
       # gdb, for the stall reporter to print the thread stacks of each
       # workerd before it ends a stalled run (GRASP_STALL_DUMP_STACKS below,
-      # scripts/stack-dump.ts). Ubuntu lets a process trace only its own
+      # scripts/test-runs/stack-dump.ts). Ubuntu lets a process trace only its own
       # descendants, and workerd is gdb's sibling, so tracing is opened up:
       # the runner is a throwaway VM. In the background, beside the tests:
       # the dump needs it only once a run has stalled, minutes in, and as a
@@ -392,10 +391,10 @@ jobs:
       # leaves the dump to say gdb didn't run.
       - run: |
           (sudo sysctl -w kernel.yama.ptrace_scope=0 && { command -v gdb || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gdb; }; }) > "$RUNNER_TEMP/gdb-install.log" 2>&1 &
-          node scripts/memory-log.ts &
+          node scripts/test-runs/memory-log.ts &
           sampler=$!
           trap 'kill "$sampler"' EXIT
-          vp test --shard=${{ matrix.shard }}/${{ strategy.job-total }} --maxWorkers=150% --retry=1 --reporter=default --reporter=github-actions --reporter=./scripts/stall-reporter.ts --reporter=./scripts/flaky-reporter.ts
+          vp test --shard=${{ matrix.shard }}/${{ strategy.job-total }} --maxWorkers=150% --retry=1 --reporter=default --reporter=github-actions --reporter=./scripts/test-runs/stall-reporter.ts --reporter=./scripts/test-runs/flaky-reporter.ts
         # 10 ended a slow shard whose tests still passed (December 2026).
         timeout-minutes: 12
         env:
@@ -418,7 +417,7 @@ jobs:
           # where it is stuck.
           GRASP_STALL_DUMP_STACKS: gdb
       # Kept for passing runs too: the durations the shards are split by
-      # come from it (scripts/test-durations.ts).
+      # come from it (scripts/test-runs/test-durations.ts).
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -430,7 +429,7 @@ jobs:
       # The app kit's browser tests (@grasp-os/app-kit:browser) save a screenshot
       # of each failing page, and what it attached: kept when the shard
       # fails, else lost with the runner. Only the first shard runs them
-      # (scripts/test-shards.ts, `runsInFirstShard`). Vitest 5 resolves
+      # (scripts/test-runs/test-shards.ts, `runsInFirstShard`). Vitest 5 resolves
       # `attachmentsDir` once, on the root config, so every project's land in
       # the repo root's `.vitest/attachments`.
       - if: failure() && matrix.shard == 1
@@ -455,13 +454,13 @@ jobs:
             echo "The kernel log is unavailable, so an OOM kill can't be ruled out: $kernel_log"
           fi
 
-  # Proves both committed WebAssembly modules are their sources' builds, on
+  # Proves the WebAssembly modules are their sources' builds, on
   # one runner: each check builds only when what it covers changed against
-  # the base (the merge commit's first parent), and on every full run (by
-  # hand, nightly). Apart, each took a runner for 7 to 20 s of git on most
+  # the base (the merge commit's first parent), and embed.wasm's on every
+  # full run too (by hand, nightly). Apart, each took a runner for 7 to 20 s of git on most
   # runs, two of a full run's jobs against the account's 60 runners
-  # (November 2026). Each check runs even when the other failed, so a run
-  # says what failed in both. Part of the required `check`.
+  # (November 2026). Each check runs even when another failed, so a run
+  # says what failed in each. Part of the required `check`.
   #
   # embed.wasm: builds it again (packages/embed/build.sh, the toolchain
   # rust-toolchain.toml pins) and fails unless embed.wasm and
@@ -480,10 +479,12 @@ jobs:
   # tsrs.wasm: the same, when its build, its pin, or the catalog's
   # @tsrs/wasm (its version) changed (.github/actions/tsrs-wasm-build):
   # so a version bump fails until the module is built from that version's
-  # source and pinned. A few minutes of Rust. Only on a pull request or
-  # in the merge queue, never in a full run on main: the build runs the
-  # build scripts of tsrs's whole dependency tree, which have no business
-  # where main's caches are written.
+  # source and pinned. A few minutes of Rust.
+  #
+  # oxc.wasm and tsrs.wasm only on a pull request or in the merge queue,
+  # never in a full run on main: their builds run the build scripts of
+  # whole dependency trees, which have no business where main's caches are
+  # written. embed.wasm's has no dependencies.
   wasm:
     name: wasm
     if: github.event_name != 'push'
@@ -500,7 +501,7 @@ jobs:
         run: |
           if [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
             echo "embed=true" >> "$GITHUB_OUTPUT"
-            echo "oxc=true" >> "$GITHUB_OUTPUT"
+            echo "oxc.wasm and tsrs.wasm are proven on a pull request and in the merge queue, not in a full run." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           if ! git diff --quiet HEAD^1 HEAD -- packages/embed/rust packages/embed/build.sh packages/embed/src/embed.wasm packages/embed/src/wasm-sha256.ts; then
@@ -632,8 +633,6 @@ jobs:
   # release ships (e2e/build.ts says what of connect doesn't). Each part
   # built the stack for itself, about 80 s of its 3 to 6 minutes (November
   # 2026); now it only starts it (GRASP_E2E_PREBUILT, playwright.config.ts).
-  # Chromium's headless shell is cached here too, by Playwright's version,
-  # for the parts to restore.
   #
   # In the merge queue it keeps what that release ships: its manifest
   # without the id and time the build gave itself (`release-tested`,
@@ -661,15 +660,12 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache: ${{ github.event_name != 'merge_group' }}
-      - uses: ./.github/actions/playwright-browser
-        with:
-          save: true
       # The parts wait for it: the release and the migrations at once
       # (e2e/build.ts). Then the parallel parts' tests, listed once for all
-      # five (scripts/e2e-parts.ts). The same count as e2e's matrix, below:
+      # five (scripts/test-runs/e2e-parts.ts). The same count as e2e's matrix, below:
       # change both together. Each part checks that it got as many lists
       # as its name says, so a part the lists left out fails, not skips.
-      - run: node e2e/build.ts && node scripts/e2e-parts.ts --all 5
+      - run: node e2e/build.ts && node scripts/test-runs/e2e-parts.ts --all 5
       # The frontend's route tree and the App kit's surface report, which
       # the build writes again, must be committed as it wrote them. A pull
       # request builds no release: there the type-check catches a route
@@ -765,7 +761,7 @@ jobs:
       # shipped.
       - run: vp run release:core-repeat e2e/dist/release
       # The release's core and connect on plain workerd, the on-prem
-      # profile (scripts/workerd-smoke.ts), with the static files and the
+      # profile (scripts/workerd/workerd-smoke.ts), with the static files and the
       # compiler's version from the stack.
       - run: vp run smoke:workerd e2e/dist/release
 
@@ -775,8 +771,8 @@ jobs:
   # (Grasp's go, the interviews, the journeys) depend on everything before
   # them, so `--shard` alone splits nothing: GRASP_E2E_PART picks the part.
   # The parallel part's Chromium tests run in parts, each the tests
-  # scripts/e2e-parts.ts gives it by their times (scripts/e2e-durations.json),
-  # test by test; its Firefox and WebKit tests in a part of their own; the
+  # scripts/test-runs/e2e-parts.ts gives it by their times (scripts/test-runs/e2e-durations.json),
+  # test by test; its Firefox and WebKit tests in a part each; the
   # Brain found by meaning, the interviews and the journeys each on a
   # stack of its own; and the other serial projects in turn on one more
   # (`serial`). Five parallel parts: by their recorded times each holds
@@ -788,12 +784,12 @@ jobs:
   # `--all` (above). Part of the required `check` (above) in the merge
   # queue, the run that tests the tree that lands.
   #
-  # On the runner itself, with Chromium's headless shell from e2e-build's
-  # cache: the runner's image has the system packages Chromium needs.
-  # Playwright's image took 28 s to start, and its own install 31 s, as the
-  # install cache lives elsewhere in it (November 2026). Firefox and WebKit
-  # need packages the runner lacks: their part caches them
-  # (e2e-browsers, below).
+  # On the runner itself, with Chromium's headless shell from the cache
+  # main keeps (test-caches, below): the runner's image has the system
+  # packages Chromium needs. Playwright's image took 28 s to start, and its
+  # own install 31 s, as the install cache lives elsewhere in it (November
+  # 2026). Firefox needs packages the runner lacks: its part restores them
+  # from the cache (e2e-browsers, below).
   e2e:
     name: e2e (${{ matrix.part }})
     needs: e2e-build
@@ -850,9 +846,9 @@ jobs:
           restore-keys: model-files-
           fail-on-cache-miss: true
       # Beside the journeys, the runner's memory once a minute, as in the
-      # test shards (scripts/memory-log.ts).
+      # test shards (scripts/test-runs/memory-log.ts).
       - run: |
-          node scripts/memory-log.ts &
+          node scripts/test-runs/memory-log.ts &
           sampler=$!
           trap 'kill "$sampler"' EXIT
           if [ "$GRASP_E2E_PART" = parallel ]; then
@@ -872,7 +868,7 @@ jobs:
           PART: ${{ matrix.artifact }}
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/e2e-results.json
       # Kept for passing runs too: the times the parts are split by come
-      # from it (scripts/e2e-durations.ts).
+      # from it (scripts/test-runs/e2e-durations.ts).
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -896,40 +892,49 @@ jobs:
 
   # The parallel part's Firefox and WebKit tests (playwright.config.ts's
   # browser policy tests), a part each, on the stack e2e-build built, on
-  # the runner as e2e's parts. Each browser's build is cached by
-  # Playwright's version, and the system packages it needs beyond the
-  # runner's image as the .deb files apt fetched, by the image's version:
+  # the runner as e2e's parts. WebKit's on a Mac, where it keeps an App's
+  # cookie as Safari does (e2e/app-frames.ts): on Linux no App's frame
+  # opens in it, which is what nearly all these tests open. In the nightly
+  # run and by hand alone, so no merge waits for a Mac. Each browser's
+  # build is cached by Playwright's version, and the system packages
+  # Firefox needs beyond the runner's image as the .deb files apt fetched,
+  # by the image's version, both saved by the nightly run on main:
   # installing them from the Ubuntu mirror took up to 12 minutes when it
   # was slow (October 2026, GRA-1016), and Playwright's image, which has
   # them, took 55 s to start and install in (November 2026). When and why
-  # as e2e, above.
+  # otherwise as e2e, above.
   e2e-browsers:
     name: e2e (${{ matrix.browser }})
     needs: e2e-build
     if: contains(fromJSON('["merge_group", "workflow_dispatch", "schedule"]'), github.event_name)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ${{ matrix.browser == 'webkit' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: ${{ matrix.browser == 'webkit' && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:
-        browser: [firefox, webkit]
+        browser: ${{ fromJSON(github.event_name == 'merge_group' && '["firefox"]' || '["firefox", "webkit"]') }}
     env:
       BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # `timeout`, which the setup runs and a Mac lacks.
+      - if: runner.os == 'macOS'
+        run: brew install --quiet coreutils
       - uses: ./.github/actions/setup
       - id: playwright
         uses: ./.github/actions/playwright-browser
         with:
           browser: ${{ matrix.browser }}
-          save: true
+          save: ${{ github.ref == 'refs/heads/main' }}
       - id: image
+        if: runner.os == 'Linux'
         run: echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
       # An older image's files when this one's are missing: most of what
       # apt needs, and it fetches the rest.
       - id: debs
+        if: runner.os == 'Linux'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/playwright-debs
@@ -939,7 +944,8 @@ jobs:
       # they lack, and keeps what it fetched. Kept for the cache: only the
       # files of the packages now installed, at the versions installed, so
       # an older image's files don't pile up in it.
-      - run: |
+      - if: runner.os == 'Linux'
+        run: |
           shopt -s nullglob
           mkdir -p ~/playwright-debs
           echo 'Binary::apt-get::APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99-keep-downloads > /dev/null
@@ -968,7 +974,7 @@ jobs:
           done
         env:
           EXACT_CACHE: ${{ steps.debs.outputs.cache-hit }}
-      - if: steps.debs.outputs.cache-hit != 'true'
+      - if: runner.os == 'Linux' && steps.debs.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/playwright-debs
@@ -1004,7 +1010,7 @@ jobs:
   # where in three parts on `vp dev` each paid about 58 s of the dev
   # server compiling on first request (December 2026). A test build, which
   # never leaves this job: its entry holds the fakes, and no deploy takes
-  # it (scripts/cf-deploy.ts). Chromium only, on the runner, as e2e's
+  # it (scripts/deploy/cf-deploy.ts). Chromium only, on the runner, as e2e's
   # parts. The admin's build runs no compiler: no oxc.wasm or tsrs.wasm.
   admin-e2e:
     name: admin-e2e
@@ -1034,7 +1040,7 @@ jobs:
   # builds it, with no Cloudflare access: its build context written, the
   # Dockerfile built and the container run, then a small App's real npm
   # packages built by the container and by the builder's code here, the
-  # same bytes or red (scripts/builder-smoke.ts --url). So the Dockerfile,
+  # same bytes or red (scripts/deploy/builder-smoke.ts --url). So the Dockerfile,
   # the Linux binding, its unprivileged user and the output are proven
   # before any deploy builds the image. In the merge queue (and a run by
   # hand and the nightly run), part of the required `check` (above).
@@ -1064,7 +1070,7 @@ jobs:
           done
           docker logs builder
           exit 1
-      - run: vp exec node scripts/builder-smoke.ts --url http://127.0.0.1:8080
+      - run: vp exec node scripts/deploy/builder-smoke.ts --url http://127.0.0.1:8080
       - if: failure()
         run: docker logs builder || true
 
@@ -1093,8 +1099,8 @@ jobs:
           # The commits the release names (MAX_RELEASE_COMMITS in
           # @grasp-os/shared/release): its own and the merges before it.
           fetch-depth: 50
-      # Saves node_modules when its cache missed, for every pull request
-      # after.
+      # Saves what its setup missed (a changed lockfile, a new oxc.wasm or
+      # tsrs.wasm pin), for every run after.
       - uses: ./.github/actions/setup
         with:
           save: true
@@ -1157,8 +1163,8 @@ jobs:
   # builds admin-build handed over, taken by their ids, in a job set up as
   # the deploy is (node_modules from the registry, no install script run:
   # .github/actions/setup, `secrets`), taken in as the deploy takes them
-  # (scripts/platform-artifact.ts), each Worker's config written as the
-  # deploy writes it (scripts/cf-deploy.ts, which stops when the build's
+  # (scripts/deploy/platform-artifact.ts), each Worker's config written as the
+  # deploy writes it (scripts/deploy/cf-deploy.ts, which stops when the build's
   # config isn't the one it should be: a changed Vite plugin shows here)
   # with stand-ins for what the deploy looks up, and cf's dry run of each;
   # wrangler's of the router, the schemas in each stage, and production's
@@ -1191,7 +1197,7 @@ jobs:
       - run: |
           set -euo pipefail
           for stage in staging production; do
-            node scripts/platform-artifact.ts "$RUNNER_TEMP/platform/platform-$stage.tar"
+            node scripts/deploy/platform-artifact.ts "$RUNNER_TEMP/platform/platform-$stage.tar"
             for app in deployer research admin; do
               (
                 cd "apps/$app"
@@ -1202,7 +1208,7 @@ jobs:
                   STORED_SECRETS=$(jq -r '[.env[] | select(.type == "secrets-store-secret") | .secretName] | join(",")' "$built") \
                   QUEUES=$(jq -r '[.triggers[] | select(.type == "queue") | .name] | join(",")' "$built") \
                   ALERTS_MAIL_FROM=alerts@example.com ALERTS_MAIL_TO=staff@example.com \
-                  node ../../scripts/cf-deploy.ts --mode "$stage" --dry-run
+                  node ../../scripts/deploy/cf-deploy.ts --mode "$stage" --dry-run
               )
             done
           done
@@ -1210,13 +1216,14 @@ jobs:
           (cd apps/schemas && wrangler deploy --dry-run && wrangler deploy --dry-run --env staging)
           (cd apps/gateway && wrangler deploy --dry-run --containers-rollout none)
 
-  # Core's tests' global-setup builds on main, where every run can read
-  # them (the merge queue's, a run by hand, the nightly), built without a test
-  # run (scripts/build-core-test-prebuilt.ts). One job saves, so the shards
-  # never race to pack the same files. Nothing waits for it. Vitest's
-  # pre-bundled dependencies aren't cached: restored warm, they started
-  # core's shards no sooner (50 s to the first file either way, November
-  # 2026).
+  # Core's tests' global-setup builds and the journeys' Chromium on main,
+  # where every run can read them (the merge queue's, a run by hand, the
+  # nightly), the builds made without a test run
+  # (scripts/test-runs/build-core-test-prebuilt.ts). One job saves, so the shards and
+  # the e2e parts never race to pack the same files. Nothing waits for it.
+  # Vitest's pre-bundled dependencies aren't cached: restored warm, they
+  # started core's shards no sooner (50 s to the first file either way,
+  # November 2026).
   test-caches:
     name: test-caches
     if: github.event_name == 'push'
@@ -1228,6 +1235,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/core-test-prebuilt
+        with:
+          save: true
+      - uses: ./.github/actions/playwright-browser
         with:
           save: true
 
@@ -1347,7 +1357,7 @@ jobs:
   # of its own, and deploys nothing. Production's admin never sees it until
   # someone promotes it, once staging ran it, with the Promote release
   # workflow. The bucket's name comes from the names module
-  # (scripts/platform-names.ts). Secrets and settings come from the staging
+  # (scripts/deploy/platform-names.ts). Secrets and settings come from the staging
   # 1Password Environment, never from GitHub: OP_SERVICE_ACCOUNT_TOKEN, the
   # staging GitHub environment's read-only service account token, is the
   # only value kept there (.github/actions/load-1password). All steps share
@@ -1389,8 +1399,8 @@ jobs:
       # module, for every step after: the release goes to it.
       - run: |
           set -euo pipefail
-          echo "R2_BUCKET=$(node scripts/platform-names.ts staging releasesBucket)" >> "$GITHUB_ENV"
-          echo "R2_ENDPOINT=$(node scripts/platform-names.ts staging r2Endpoint)" >> "$GITHUB_ENV"
+          echo "R2_BUCKET=$(node scripts/deploy/platform-names.ts staging releasesBucket)" >> "$GITHUB_ENV"
+          echo "R2_ENDPOINT=$(node scripts/deploy/platform-names.ts staging r2Endpoint)" >> "$GITHUB_ENV"
       # The upload release-as-tested compared, by its id.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1411,15 +1421,18 @@ jobs:
       # commit under a newer id.
       - run: |
           set -euo pipefail
-          head=$(bash scripts/newest-on-staging.sh)
+          head=$(bash scripts/deploy/newest-on-staging.sh)
           node scripts/release/upload-release.ts --release release-out --assign-id --head "$head"
         env:
           GH_TOKEN: ${{ github.token }}
 
-  # The GitHub environments as .github/environments describes them, read
-  # through the API and compared (scripts/github-setup.ts --check): who
-  # approves production, that staging's and production's secrets reach main
-  # alone, that no other environment holds a secret no rule guards. They
+  # The GitHub environments as .github/environments describes them and the
+  # branch rules as .github/rulesets does, read through the API and compared
+  # (scripts/github-setup.ts --check): who approves production, that
+  # staging's and production's secrets reach main alone, that no other
+  # environment holds a secret no rule guards, that main takes only what
+  # passed the required check and the merge queue (but not who may bypass
+  # that, which GitHub shows an admin alone). They
   # are repository settings, applied by an admin (`vp run github:setup`),
   # not by a merge: this shows when they drift from what was reviewed,
   # nightly, through the alert (below). It reads public settings with the
@@ -1439,6 +1452,7 @@ jobs:
           sparse-checkout: |
             .node-version
             .github/environments
+            .github/rulesets
             scripts/github-setup.ts
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

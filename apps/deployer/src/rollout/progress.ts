@@ -25,7 +25,7 @@ import type {
   Rollout,
   RolloutProgress,
 } from "@grasp-os/shared/deployer/rollout";
-import { operationErrorWords } from "@grasp-os/shared/deployer/stop-words";
+import { operationErrorWords } from "@grasp-os/shared/deployer/stop-reasons";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 
 import { adminDatabase } from "../db/act.ts";

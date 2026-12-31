@@ -6,20 +6,21 @@ import type {
   CodemodeRemoteMessage,
   CodemodeRemoteRequest,
 } from "@earendil-works/pi-codemode/portable";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { tracing } from "cloudflare:workers";
 
-import { codeLimits, codeTimeoutMs } from "../code-mode.ts";
-import { sandbox } from "../sandbox.ts";
-import { sessionHost } from "../sandboxed.ts";
+import { codeLimits, codeTimeoutMs } from "../chat/assistant/code-mode.ts";
+import { sessionHost } from "../sandbox/host-client.ts";
+import { sandbox } from "../sandbox/isolate-settings.ts";
 import { quickjsAsset, quickjsModule, sandboxAsset } from "./asset.ts";
 import { sessionRemote } from "./sandbox-session.ts";
 
-// Where a chat's scripts run (pi's code mode, chat-agent.ts): pi's own
-// sandbox (sandbox.ts in this folder), built into core's static assets.
-// On Cloudflare, each person's in a Dynamic Worker the Loader keeps under
-// their name and the sandbox's build: their chats share it, nobody else's
+// Where a chat's scripts run (pi's code mode, chat/assistant/chat-agent.ts):
+// pi's own sandbox (sandbox-worker.ts in this folder), built into core's static
+// assets. On Cloudflare, each person's in a Dynamic Worker the Loader keeps
+// under their name and the sandbox's build: their chats share it, nobody else's
 // do, and a new build starts a new one. It has no bindings, no network
 // (`globalOutbound: null`, which a kept isolate must say) and a CPU limit
 // of its own, so a script that computes forever is ended there, as one
@@ -62,11 +63,6 @@ const assetOf = async (
   return response;
 };
 
-const hex = (bytes: ArrayBuffer): string =>
-  [...new Uint8Array(bytes)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-
 /** The sandbox's code, read once per isolate of core's. */
 const codes = new WeakMap<Fetcher, SandboxCode>();
 
@@ -84,14 +80,13 @@ export const sandboxCode = async (assets: Fetcher): Promise<SandboxCode> => {
       async (response) => await response.arrayBuffer()
     ),
   ]);
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
+  const hash = await sha256HexOfBytes(
     new Uint8Array([
       ...new TextEncoder().encode(source),
       ...new Uint8Array(quickjs),
     ])
   );
-  const code = { source, quickjs, hash: hex(digest).slice(0, 32) };
+  const code = { source, quickjs, hash: hash.slice(0, 32) };
   codes.set(assets, code);
   return code;
 };
@@ -225,8 +220,8 @@ const endingNestsPast = (message: CodemodeRemoteMessage): boolean => {
  * boundary for all a script makes the chat hold. At most
  * `codeLimits.subRequests` calls an execution, its tools' and pi's own
  * helpers' (`describeTool`, `searchTools`) alike, so a script that
- * catches each refusal of its run's lease (agent-scope.ts) makes no more;
- * each call's input within `codeLimits.inputChars` characters and
+ * catches each refusal of its run's lease (chat/assistant/scope.ts) makes no
+ * more; each call's input within `codeLimits.inputChars` characters and
  * `inputDepth` levels, and all of them together within
  * `codeLimits.inputChars` too, so calls made at once hold no more than one
  * may (an App's files in all, platform-limits.ts); what it prints,
@@ -357,7 +352,8 @@ export const codemodeRemote = (
 
 /**
  * The code tool call whose script runs now, as pi's code tool runs it
- * (agent.ts `codeParts`): the run a script's sandbox serves is found by it
- * (`CodeRuns.of`), also when pi takes the script up again after a restart.
+ * (chat/assistant/agent.ts `codeParts`): the run a script's sandbox serves is
+ * found by it (`CodeRuns.of`), also when pi takes the script up again after a
+ * restart.
  */
 export const scriptCall = new AsyncLocalStorage<string>();

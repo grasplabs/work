@@ -18,7 +18,7 @@ import type { ReactNode } from "react";
 // title, never inside it: a heading's or a label's name is all the words in
 // it, so a mark inside would join the card's heading ("Owner More about the
 // owner") or the control's name ("Made for More about this section"). The
-// Apps, workflows, settings, agents and Integrations pages share this one.
+// Apps, workflows, settings, agents and Connectors pages share this one.
 
 const styles = stylex.create({
   // The title and its mark on one line, centred on each other; where the

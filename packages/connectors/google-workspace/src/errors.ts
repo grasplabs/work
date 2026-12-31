@@ -6,7 +6,7 @@ import type { VendorErrors } from "@grasp-os/sdk/connector";
 
 // How Google's error answers read, alone: nothing here is imported at run
 // time, so connect's own Gmail and Drive pollers (connect's
-// google-events.ts) read Google's refusals by this same rule without
+// events/google-events.ts) read Google's refusals by this same rule without
 // loading anything of the SDK, which connect never does.
 
 /**

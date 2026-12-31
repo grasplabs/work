@@ -14,7 +14,7 @@ import type {
 import {
   notStartedWords,
   operationErrorWords,
-} from "@grasp-os/shared/deployer/stop-words";
+} from "@grasp-os/shared/deployer/stop-reasons";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";

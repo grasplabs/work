@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
+import { connectionIdSchema } from "./ids.ts";
 
 // Who works where, from the organization's directory (GRA-369): in the
 // onboarding, the admin connects their Microsoft or Google sign-in instead
@@ -71,7 +72,7 @@ export interface DirectoryPerson {
 }
 
 /** One read of a directory: its people, and where the next read starts. */
-export interface DirectoryRead {
+export interface DirectoryPeopleRead {
   /** The connection's tenant at the provider, as it was connected. */
   tenant: string;
   people: DirectoryPerson[];
@@ -79,7 +80,7 @@ export interface DirectoryRead {
    * The provider's IDs of the page's accounts that are turned off (Entra's
    * `accountEnabled: false`, Google's suspended or archived), guests
    * aside: none of them is among `people`. The daily read keeps them
-   * apart (core's directory-people.ts); a roster leaves them out.
+   * apart (core's directory/people.ts); a roster leaves them out.
    */
   disabled: string[];
   /** Null once the provider has no more. */
@@ -89,7 +90,7 @@ export interface DirectoryRead {
 /**
  * One page of a directory's deleted accounts (Entra keeps them 30 days),
  * and where the next read starts: the proof that a person no longer
- * listed has left (core's directory-people.ts, GRA-2056).
+ * listed has left (core's directory/people.ts, GRA-2056).
  */
 export interface DirectoryDeletedRead {
   /** The connection's tenant at the provider, as it was connected. */
@@ -112,19 +113,15 @@ export interface DirectoryConnection {
 
 /** What core asks connect to read. */
 export const directoryReadRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   cursor: z.string().min(1).max(directoryLimits.cursorLength).nullable(),
 });
-export type DirectoryReadRequest = z.input<typeof directoryReadRequestSchema>;
 
 /** What core asks connect to look up: one person, by their ID at the provider. */
 export const directoryLookupRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   id: z.string().min(1).max(128),
 });
-export type DirectoryLookupRequest = z.input<
-  typeof directoryLookupRequestSchema
->;
 
 /** One person looked up in a directory, by their ID at the provider. */
 export interface DirectoryLookup {
@@ -186,12 +183,9 @@ export interface DirectoryGroup {
 
 /** What core asks connect to search: groups whose name starts with `query`. */
 export const directoryGroupSearchRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   query: z.string().trim().min(1).max(directoryLimits.textLength),
 });
-export type DirectoryGroupSearchRequest = z.input<
-  typeof directoryGroupSearchRequestSchema
->;
 
 /** The groups a search found: one page of them. */
 export interface DirectoryGroupSearch {
@@ -203,13 +197,10 @@ export interface DirectoryGroupSearch {
 
 /** What core asks connect to read: one group's members, from `cursor` on. */
 export const directoryGroupReadRequestSchema = z.strictObject({
-  connectionId: z.string().min(1).max(128),
+  connectionId: connectionIdSchema,
   groupId: z.string().min(1).max(128),
   cursor: z.string().min(1).max(directoryLimits.cursorLength).nullable(),
 });
-export type DirectoryGroupReadRequest = z.input<
-  typeof directoryGroupReadRequestSchema
->;
 
 /**
  * One page of a group's members, nested groups' included (Graph's
@@ -401,7 +392,7 @@ export const directoryErrors = defineErrorFamily({
   "directory.not_admin":
     "The account used to connect the directory isn't allowed to read it. Connect it again with a Google Workspace admin account.",
   // The directory's answer alone, Microsoft's or Google's: what came of the
-  // read is the reader's to say (core's directory-people.ts `deletedOf`),
+  // read is the reader's to say (core's directory/people.ts `deletedOf`),
   // as it differs by page.
   "directory.deleted_refused":
     "Your company directory didn't let Grasp list its deleted accounts.",
@@ -426,7 +417,7 @@ export type DirectoryErrorCode = NonNullable<
 
 /**
  * Why a daily read of the directory failed, as core records it
- * (directory-people.ts): what the read itself, and connect's reads of the
+ * (directory/people.ts): what the read itself, and connect's reads of the
  * people and the deleted accounts it makes, can throw. Any other error is
  * recorded as `directory.read_failed`. A code added to what those throw is
  * added here, and its advice to the admin follows (the web's
@@ -457,7 +448,7 @@ export const isDirectoryReadFailure = (
 
 /**
  * Why a daily read went on without the deleted accounts: their list's
- * first page refused, or not a list (core's directory-people.ts `deletedOf`).
+ * first page refused, or not a list (core's directory/people.ts `deletedOf`).
  */
 export const directoryDeletedFailures = [
   "directory.deleted_refused",

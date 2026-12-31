@@ -6,9 +6,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { saidOf, snippetOf } from "../src/chat-search.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { ChatSearchIndex } from "../src/chat/search-index.ts";
+import { saidOf, snippetOf } from "../src/chat/search.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import { conversationIn, model, says, transcript } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -44,7 +45,7 @@ const chatObjectOf = ({ userId }: { userId: string }, chatId: string) =>
 
 /**
  * Waits until the chat's own object told its person's list, and so the
- * search index, everything it keeps (chat-session.ts `#tellListNow`).
+ * search index, everything it keeps (chat/session.ts `#tellListNow`).
  */
 const told = async (someone: Person, chatId: string) => {
   await vi.waitFor(
@@ -203,6 +204,8 @@ describe("chats.search", () => {
 
     expect({
       bySaid: await found(ann, "LEASE march"),
+      // Said whole in the answer, so shown there, not at the question's word.
+      saidWhole: await found(ann, "hoogvliet ENDS"),
       byTitleAndSaid: await found(ann, "moving lyon"),
       byTitle: await found(ann, "invoices"),
       notEveryWord: await found(ann, "lease lyon"),
@@ -213,6 +216,12 @@ describe("chats.search", () => {
         {
           title: "Invoices",
           said: "When does the Hoogvliet [lease] end?",
+        },
+      ],
+      saidWhole: [
+        {
+          title: "Invoices",
+          said: "The lease with [Hoogvliet ends] on 31 March 2027.",
         },
       ],
       byTitleAndSaid: [
@@ -248,8 +257,42 @@ describe("chats.search", () => {
       admin: [],
     });
 
-    await ann.chats.remove(chat.id);
+    await ann.chats.delete(chat.id);
     await expect(found(ann, "hoogvliet")).resolves.toStrictEqual([]);
+  });
+
+  it("reads each message that says a word once for it", async () => {
+    const ann = await person();
+    const chat = await startedChat(ann, "Long");
+    const object = objectOf(ann);
+    const messages = 1000;
+    const reads: { rowsRead: number }[] = [];
+    await runInDurableObject(object, (_instance, state) => {
+      const { sql } = state.storage;
+      const index = new ChatSearchIndex(sql, undefined);
+      for (let id = 1; id <= messages; id += 1) {
+        index.add(chat.id, id, "the lease");
+      }
+      const exec = sql.exec.bind(sql);
+      Reflect.set(sql, "exec", (...args: Parameters<typeof exec>) => {
+        const cursor = exec(...args);
+        reads.push(cursor);
+        return cursor;
+      });
+    });
+    try {
+      const hits = await ann.chats.search("lease");
+      expect(hits.map((hit) => hit.chat.id)).toStrictEqual([chat.id]);
+    } finally {
+      await runInDurableObject(object, (_instance, state) => {
+        Reflect.deleteProperty(state.storage.sql, "exec");
+      });
+    }
+
+    // A message is three rows: the index's, its name's and its chat's group.
+    const rows = reads.reduce((sum, { rowsRead }) => sum + rowsRead, 0);
+    expect(rows).toBeGreaterThan(messages);
+    expect(rows).toBeLessThan(messages * 4);
   });
 
   it("keeps finding what was said in a chat longer than one row holds", async () => {

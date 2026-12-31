@@ -1,19 +1,18 @@
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
-import { guestRole } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import type { PageFrameRpc } from "../src/app-frame-rpc.ts";
-import { openStore } from "../src/data-stores.ts";
+import type { PageFrameRpc } from "../src/apps/pages/frame-rpc.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
+import { signedInGuest } from "./guests.ts";
 import { makeLive } from "./live-version.ts";
 import { apiOf, notesFiles } from "./notes-client-app.ts";
 import {
   clientFor,
-  eventually,
   mockSessionIdp,
   openedApp,
   pushSchema,
@@ -24,7 +23,7 @@ import type { Opened, Push } from "./page-client.ts";
 import { enteredFrame, heldFrame } from "./page-frames.ts";
 import type { AppFrame } from "./page-frames.ts";
 import { holdPageReads } from "./page-revocation.ts";
-import { openRpc, signedInWithRole } from "./sign-in.ts";
+import { openRpc } from "./sign-in.ts";
 import { memberRoles, newRecordId } from "./store-schemas.ts";
 
 // The gate a live query's push passes once its read is done, through
@@ -41,6 +40,25 @@ import { memberRoles, newRecordId } from "./store-schemas.ts";
 // build's look, or a look begun before the read was asked for.
 
 const idp = mockSessionIdp();
+
+/**
+ * Once `look` passes, looked at on the runtime's own clock: `vi.waitFor`
+ * would move the clock a test stopped (`clockStopped`) on at each look.
+ */
+const eventually = async (look: () => void): Promise<void> => {
+  for (let looks = 0; ; looks += 1) {
+    try {
+      look();
+      return;
+    } catch (error) {
+      if (looks === 400) {
+        throw error;
+      }
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one look after the other
+    await scheduler.wait(50);
+  }
+};
 
 /**
  * The opened App's frames' connections as core holds them, their
@@ -109,7 +127,7 @@ const connectionOf = async (
 
 /**
  * Core's database for a connection of its own, counting its batches: a
- * look at someone's access to an App is one (call-admission.ts).
+ * look at someone's access to an App is one (apps/functions/call-admission.ts).
  */
 const countedBatches = () => {
   const seen = { batches: 0 };
@@ -130,7 +148,10 @@ const countedBatches = () => {
   return { db, seen };
 };
 
-/** Whether `statements` are a look at someone's access (call-admission.ts `readCall`). */
+/**
+ * Whether `statements` are a look at someone's access
+ * (apps/functions/call-admission.ts `readCall`).
+ */
 const isLook = (statements: readonly D1PreparedStatement[]): boolean =>
   statements.some((statement) =>
     String(Reflect.get(statement, "statement")).includes('"app_webhooks"')
@@ -138,9 +159,10 @@ const isLook = (statements: readonly D1PreparedStatement[]): boolean =>
 
 /**
  * Core's database for a connection of its own, on which the look at
- * someone's access to an App after `afterNextLook` (call-admission.ts
- * `readCall`, the batch that reads who hears the App's forms) runs `then`
- * once D1 answered it, before its caller hears the answer.
+ * someone's access to an App after `afterNextLook`
+ * (apps/functions/call-admission.ts `readCall`, the batch that reads who hears
+ * the App's forms) runs `then` once D1 answered it, before its caller hears the
+ * answer.
  */
 const lookingDb = () => {
   let next: (() => Promise<unknown>) | undefined;
@@ -176,16 +198,7 @@ const lookingDb = () => {
  * their session says they are, and their page's frame.
  */
 const sharedGuest = async (opened: Opened) => {
-  const guest = await signedInWithRole(idp, "user");
-  await env.DB.batch([
-    env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?").bind(
-      guestRole,
-      guest.userId
-    ),
-    env.DB.prepare("UPDATE users SET name = '' WHERE id = ?").bind(
-      guest.userId
-    ),
-  ]);
+  const guest = await signedInGuest(idp);
   await opened.builder.api.apps.members.add(opened.app, {
     type: "person",
     id: guest.userId,
@@ -221,7 +234,7 @@ const heldPageReads = async (opened: Opened, pageSize: number) => {
 /** Revokes the opened App's release, its telling lost. */
 const revokedUntold = async (opened: Opened): Promise<void> => {
   await env.DB.prepare(
-    "UPDATE sdk_release_manifests SET revoked_at = ? WHERE app_id = ? AND version = ?"
+    "UPDATE release_manifests SET revoked_at = ? WHERE app_id = ? AND version = ?"
   )
     .bind(Date.now(), opened.app, opened.release.manifest.resourceVersion)
     .run();
@@ -340,6 +353,8 @@ describe("a live query's push after its read", { timeout: 120_000 }, () => {
     const followed = await Promise.all(
       sizes.map(async (size) => await connection.follow(size))
     );
+    // The clock stands still, so a look kept for the next query stays kept.
+    clockStopped();
     counted.seen.batches = 0;
     await committedNote(opened, "Seen by every query");
     await eventually(() => {
@@ -347,9 +362,9 @@ describe("a live query's push after its read", { timeout: 120_000 }, () => {
         sizes.map(() => ["Seen by every query"])
       );
     });
-    // Each query's read is let in by a look and its push by another: two
-    // a query, were nothing shared.
-    expect(counted.seen.batches).toBeLessThan(2 * sizes.length);
+    // Each query's read is let in by a look and its push by another: two a
+    // query, were nothing shared. Shared, the reads take one between them.
+    expect(counted.seen.batches).toBeLessThanOrEqual(sizes.length + 1);
   });
 
   it("never admits a read on a look begun before it was asked for, though that look is still under way", async () => {
@@ -455,21 +470,25 @@ describe("a live query's push after its read", { timeout: 120_000 }, () => {
         sizes.map(() => 1)
       );
     });
-    // The first look once the reads are done lets a push through; access
-    // goes right after it, before any push's own look.
+    // The first look once the reads are done lets a push through; the App
+    // is unshared with them right after it, before any push's own look.
     looking.afterNextLook(async () => {
-      await revokedUntold(opened);
+      await env.DB.prepare(
+        "DELETE FROM app_members WHERE app_id = ? AND member_id = ?"
+      )
+        .bind(opened.app, guest.who.userId)
+        .run();
     });
     for (const held of reads) {
       held.release();
     }
     await eventually(() => {
       expect(followed.map((pushes) => titlesOf(pushes.at(-1)))).toStrictEqual(
-        sizes.map(() => "page.revoked")
+        sizes.map(() => "app.not_found")
       );
     });
     expect(followed.map((pushes) => pushes.map(titlesOf))).toStrictEqual(
-      sizes.map(() => [[], "page.revoked"])
+      sizes.map(() => [[], "app.not_found"])
     );
   });
 

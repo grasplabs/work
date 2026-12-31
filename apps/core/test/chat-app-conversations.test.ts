@@ -7,17 +7,17 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { ChannelConversation } from "../src/channel-conversation.ts";
 import { undoAction } from "../src/channels/cards.tsx";
-import { inertOn } from "../src/channels/inert.ts";
-import { channelConversation } from "../src/durable-objects.ts";
+import { ChannelConversation } from "../src/channels/conversation.ts";
+import { inertOn } from "../src/channels/inert-text.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import {
   decideDependency,
   packagesDecidedNote,
 } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { channelWorkspaceId } from "../src/personal-workspace.ts";
+import { channelConversation } from "../src/platform/durable-objects.ts";
+import { channelWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { codeStep, model, pausedReply, says, toolStep } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import {
@@ -55,15 +55,15 @@ import {
   teamsConversationOf,
   turnOverIn,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
 // A conversation with the agent in a chat app is never a chat in Grasp
-// (GRA-1919): it has its own object (src/channel-conversation.ts), and
+// (GRA-1919): it has its own object (src/channels/conversation.ts), and
 // through the real Teams door, nothing a person, an admin or Grasp staff
 // reads in Grasp lists, finds or opens it, and asked for by its ID it
 // answers exactly as a chat that doesn't exist; it goes on in Teams with all it was told,
 // compacted as any chat; and its person deletes it, and what was kept of
-// it, from Settings › Chat apps (`channelAccounts.forgetConversations`).
+// it, from Settings › Chat apps (`channelAccounts.deleteConversations`).
 
 const idp = mockIdp();
 
@@ -72,7 +72,10 @@ watched();
 /** Signing people in, and several turns, can be slow on CI. */
 const setUpTime = { timeout: 90_000 };
 
-/** `userId`'s conversations in chat apps, as core's table of them holds them (channel-threads.ts). */
+/**
+ * `userId`'s conversations in chat apps, as core's table of them holds them
+ * (channels/threads.ts).
+ */
 const conversationsOf = async (userId: string): Promise<string[]> => {
   const { results } = await env.DB.prepare(
     "SELECT chat_id AS id FROM channel_threads WHERE user_id = ? ORDER BY created_at"
@@ -225,7 +228,7 @@ const retiredOnce = [
 /**
  * A member whose Teams direct message saved a memory whose notice Teams
  * holds back for the rest of the test: still unseen when the conversation
- * is forgotten or erased, which retires it (channel-conversation.ts
+ * is forgotten or erased, which retires it (channels/conversation.ts
  * `erasing`), each time its erase runs, recorded in the audit log.
  */
 const savedUnseen = async () => {
@@ -238,7 +241,7 @@ const savedUnseen = async () => {
       statement,
       quote: statement,
     }),
-    // The second check (agent-remember.ts): it is theirs.
+    // The second check (chat/assistant/remember.ts): it is theirs.
     says(JSON.stringify({ theirs: true })),
     says("Noted.")
   );
@@ -280,7 +283,7 @@ const answersFor = async (api: Api, chatId: string) => ({
   rename: await outcome(api.chats.rename(chatId, "Mine now")),
   archive: await outcome(api.chats.archive(chatId)),
   unarchive: await outcome(api.chats.unarchive(chatId)),
-  remove: await outcome(api.chats.remove(chatId)),
+  remove: await outcome(api.chats.delete(chatId)),
   attachFile: await outcome(
     api.chats.attachFile(chatId, {
       name: "notes.txt",
@@ -294,7 +297,9 @@ const answersFor = async (api: Api, chatId: string) => ({
   grantConnection: await outcome(
     api.chats.grantConnection(chatId, "permission")
   ),
-  denyConnection: await outcome(api.chats.denyConnection(chatId, "permission")),
+  declineConnection: await outcome(
+    api.chats.declineConnection(chatId, "permission")
+  ),
 });
 
 /** The titles of `api`'s person's chats, as their list shows them. */
@@ -406,7 +411,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     const remembered = answering(provider, question).every((body) =>
       body.includes(badge)
     );
-    const forgot = await api.channelAccounts.forgetConversations();
+    const forgot = await api.channelAccounts.deleteConversations();
     const before = answering(provider, question).length;
     await post(messageFrom(teams, { text: question }));
     const afterwards = answering(provider, question).slice(before);
@@ -421,7 +426,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       conversations: now.length,
       anew: now[0] !== first,
       listed: await listedFor(api),
-      again: await api.channelAccounts.forgetConversations(),
+      again: await api.channelAccounts.deleteConversations(),
       left: await conversationsOf(userId),
     }).toStrictEqual({
       remembered: true,
@@ -490,8 +495,8 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     await startedThrough(api.chats, "Leave plans");
 
     const counts = [
-      await api.channelAccounts.forgetConversations(),
-      await api.channelAccounts.forgetConversations(),
+      await api.channelAccounts.deleteConversations(),
+      await api.channelAccounts.deleteConversations(),
     ];
 
     await vi.waitFor(
@@ -524,6 +529,22 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     });
   });
 
+  it("goes with every other one of someone with more than a statement binds values", async () => {
+    const { api, userId } = await signedInApi(idp, "user");
+    await env.DB.prepare(
+      "INSERT INTO channel_threads (user_id, platform, thread_id, direct, chat_id, created_at) SELECT ?, 'teams', value, 0, value, 1 FROM json_each(?)"
+    )
+      .bind(
+        userId,
+        JSON.stringify(Array.from({ length: 101 }, () => crypto.randomUUID()))
+      )
+      .run();
+
+    await expect(api.channelAccounts.deleteConversations()).resolves.toBe(101);
+
+    await expect(conversationsOf(userId)).resolves.toStrictEqual([]);
+  });
+
   it("is gone at once when a step after its Brain part fails, which the Forget says, and finishes by itself once the step works, its row going with the next Forget", async () => {
     const { api, userId, teams } = await member(idp, says("Noted."));
     await post(messageFrom(teams, { text: "Hello." }));
@@ -533,7 +554,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     let failed: string;
     let refused: string;
     try {
-      failed = await outcome(api.channelAccounts.forgetConversations());
+      failed = await outcome(api.channelAccounts.deleteConversations());
       // Gone for its person at once: it takes nothing more.
       refused = await outcome(
         stub.receive({
@@ -552,7 +573,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     // Its alarm finishes it, and then has nothing more to do.
     const finished = await runDurableObjectAlarm(stub);
     const again = await runDurableObjectAlarm(stub);
-    const forgotten = await api.channelAccounts.forgetConversations();
+    const forgotten = await api.channelAccounts.deleteConversations();
 
     await vi.waitFor(
       async () => {
@@ -631,7 +652,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       );
     };
 
-    const first = api.channelAccounts.forgetConversations();
+    const first = api.channelAccounts.deleteConversations();
     let second: unknown;
     let deleted: number;
     try {
@@ -639,7 +660,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       await reachedSoFar(1);
       gates.get(reachedAt[0] ?? "")?.resolve(true);
       await reachedSoFar(2);
-      second = await outcome(api.channelAccounts.forgetConversations());
+      second = await outcome(api.channelAccounts.deleteConversations());
     } finally {
       for (const gate of gates.values()) {
         gate.resolve(true);
@@ -715,12 +736,12 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     let failed: string;
     let left: string[];
     try {
-      failed = await outcome(api.channelAccounts.forgetConversations());
+      failed = await outcome(api.channelAccounts.deleteConversations());
       left = await conversationsOf(userId);
     } finally {
       forget.mockRestore();
     }
-    const again = await api.channelAccounts.forgetConversations();
+    const again = await api.channelAccounts.deleteConversations();
 
     await vi.waitFor(
       async () => {
@@ -752,7 +773,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     // Set inside the conversation's object, read here: plain memory, no I/O.
     const at = { alarm: false };
 
-    const first = api.channelAccounts.forgetConversations();
+    const first = api.channelAccounts.deleteConversations();
     // The first is at connect, past the Brain, before the second asks.
     await vi.waitFor(
       () => {
@@ -760,7 +781,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       },
       { timeout: 15_000, interval: 20 }
     );
-    const second = await outcome(api.channelAccounts.forgetConversations());
+    const second = await outcome(api.channelAccounts.deleteConversations());
     // Its alarm fires while connect still holds the first, as it does a
     // minute on when the deletions outside it take that long: run here,
     // with no clock, and flagged once it has read its mark of the delete.
@@ -811,7 +832,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     const { api, userId, conversation, stub } = await savedUnseen();
     const connect = await connectWaiting(userId, conversation);
 
-    const first = outcome(api.channelAccounts.forgetConversations());
+    const first = outcome(api.channelAccounts.deleteConversations());
     await vi.waitFor(
       () => {
         expect(connect.at.reached).toBe(1);
@@ -834,7 +855,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     // Its alarm finishes it, and then has nothing more to do.
     const finished = await runDurableObjectAlarm(again);
     const after = await runDurableObjectAlarm(again);
-    const forgotten = await api.channelAccounts.forgetConversations();
+    const forgotten = await api.channelAccounts.deleteConversations();
 
     await vi.waitFor(
       async () => {
@@ -874,15 +895,16 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     const { api, userId, conversation, stub } = await savedUnseen();
     const connect = await connectWaiting(userId, conversation);
 
-    const first = api.channelAccounts.forgetConversations();
+    const first = api.channelAccounts.deleteConversations();
     await vi.waitFor(
       () => {
         expect(connect.at.reached).toBe(1);
       },
       { timeout: 15_000, interval: 20 }
     );
-    // Their erasure (person-erasure.ts) erases it while the delete's steps
-    // outside it still wait: the delete's own erase then finds it erased.
+    // Their erasure (organization/erasure/person-erasure.ts) erases it while
+    // the delete's steps outside it still wait: the delete's own erase then
+    // finds it erased.
     await stub.eraseFor(userId);
     connect.open();
     const deleted = await first;
@@ -1130,7 +1152,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       },
       { timeout: 15_000, interval: 50 }
     );
-    const refused = await outcome(api.channelAccounts.forgetConversations());
+    const refused = await outcome(api.channelAccounts.deleteConversations());
     held.release();
     await asked;
     const left = await conversationsOf(userId);

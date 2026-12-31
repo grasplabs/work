@@ -1,4 +1,4 @@
-import type { ConnectionScope } from "@grasp-os/shared/connect";
+import type { ConnectionScope } from "@grasp-os/shared/connections";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { ArrowRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
@@ -18,7 +18,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 
 import { brands, isBrand } from "./brands.ts";
-import type { Integration } from "./integrations.ts";
+import type { Connector } from "./connectors.ts";
 import { logoGround } from "./logo-ground.ts";
 
 // Who uses a connection an admin makes, as two cards side by side: just for
@@ -207,12 +207,12 @@ const initialOf = (name: string): string => {
 
 /** The connector's bare mark inside the 26px circle badge (never a square tile inside a circle). */
 const CircleMark = ({
-  integration,
+  connector,
 }: {
-  integration: Pick<Integration, "id" | "logo" | "name">;
+  connector: Pick<Connector, "id" | "logo" | "name">;
 }) => {
   const [missing, setMissing] = useState(false);
-  if (integration.logo !== null && !missing) {
+  if (connector.logo !== null && !missing) {
     return (
       <img
         alt=""
@@ -220,7 +220,7 @@ const CircleMark = ({
         onError={() => {
           setMissing(true);
         }}
-        src={integration.logo}
+        src={connector.logo}
         {...stylex.props(styles.appLogo)}
       />
     );
@@ -228,10 +228,8 @@ const CircleMark = ({
   return (
     <BrandIcon
       decorative
-      {...(isBrand(integration.id)
-        ? { logo: brands[integration.id].logo }
-        : {})}
-      name={integration.name}
+      {...(isBrand(connector.id) ? { logo: brands[connector.id].logo } : {})}
+      name={connector.name}
       size="xs"
       tile={false}
     />
@@ -247,7 +245,7 @@ const ScopeCard = ({
   summary,
   people,
   initial,
-  integration,
+  connector,
   onScope,
 }: {
   value: ConnectionScope;
@@ -260,7 +258,7 @@ const ScopeCard = ({
   people: 1 | 3;
   /** The person's initial, on the first of them. */
   initial: string;
-  integration: Pick<Integration, "id" | "logo" | "name">;
+  connector: Pick<Connector, "id" | "logo" | "name">;
   onScope: (scope: ConnectionScope) => void;
 }) => {
   const id = useId();
@@ -301,10 +299,10 @@ const ScopeCard = ({
         <span
           {...stylex.props(
             styles.app,
-            integration.logo !== null && logoGround.tile
+            connector.logo !== null && logoGround.tile
           )}
         >
-          <CircleMark integration={integration} />
+          <CircleMark connector={connector} />
         </span>
       </span>
       <span {...stylex.props(styles.head)}>
@@ -335,19 +333,19 @@ const ScopeCard = ({
 export const ScopeCards = ({
   scope,
   onScope,
-  integration,
+  connector,
   person,
 }: {
   scope: ConnectionScope;
   onScope: (scope: ConnectionScope) => void;
-  integration: Pick<Integration, "id" | "logo" | "name" | "auth">;
+  connector: Pick<Connector, "id" | "logo" | "name" | "auth">;
   /** The admin's name (else their address), whose initial the pictures show. */
   person: string;
 }) => {
   const { t } = useLingui();
   const name = useId();
   const initial = initialOf(person);
-  const app = integration.name;
+  const app = connector.name;
   return (
     <fieldset
       aria-label={t`Who uses it`}
@@ -357,7 +355,7 @@ export const ScopeCards = ({
       <ScopeCard
         chosen={scope === "personal"}
         initial={initial}
-        integration={integration}
+        connector={connector}
         name={name}
         onScope={onScope}
         people={1}
@@ -368,12 +366,12 @@ export const ScopeCards = ({
       <ScopeCard
         chosen={scope === "shared"}
         initial={initial}
-        integration={integration}
+        connector={connector}
         name={name}
         onScope={onScope}
         people={3}
         summary={
-          integration.auth === "managed"
+          connector.auth === "managed"
             ? t({
                 message: `Shared in chats, Apps and workflows. You pick the teams and tools next. Everything done through it is done as your account at ${app}.`,
                 comment:

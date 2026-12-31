@@ -22,8 +22,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { putVectorsIn } from "../../../packages/brain/test/vectors-in.ts";
 import { embedInProcess } from "../../../packages/embed/test/test-models.ts";
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   brainWorkOverview,
@@ -34,7 +35,7 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { copyOfStore, killStore, restoreStore } from "./brain-store-copy.ts";
 import {
@@ -53,9 +54,11 @@ import {
   tickUntilErased,
   wordOf,
 } from "./brain-traces.ts";
+import { consoleLines } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
+import { recallFrom } from "./recall-from.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
 // Erasure (GRA-1729), through core's functions into the Brain's store and
@@ -80,7 +83,7 @@ const idp = mockIdp();
 /** The Brain's shared store, as core reaches it. */
 const store = () => inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
 
-/** The Brain's contract on the store, for what core has no way to (vectors). */
+/** The Brain's contract on the store, for what core has no way to. */
 const brain = () => brainOf(inJurisdiction(env, env.BRAIN_STORE));
 
 /** A member of the organization, signed in. */
@@ -290,24 +293,21 @@ const chunkedSource = async (
   }));
 };
 
-/** Puts a vector for each of `chunks`, as many puts as it takes. */
+/** Puts a vector for each of `chunks`. */
 const putCodes = async (
   model: VectorModel,
   chunks: readonly ChunkRef[]
 ): Promise<void> => {
-  for (let start = 0; start < chunks.length; start += 256) {
-    // oxlint-disable-next-line no-await-in-loop -- one put at a time
-    await brain().putVectors({
-      model,
-      vectors: chunks.slice(start, start + 256).map((chunk) => ({
-        chunk,
-        vector: Array.from(
-          { length: model.centre.length },
-          () => Math.random() * 2 - 1
-        ),
-      })),
-    });
-  }
+  await putVectorsIn(store(), {
+    model,
+    vectors: chunks.map((chunk, at) => ({
+      chunk,
+      // One of its own for each chunk, the same in every run.
+      vector: Array.from({ length: model.centre.length }, (_, dimension) =>
+        Math.sin((at + 1) * (dimension + 1))
+      ),
+    })),
+  });
 };
 
 /** The store's rows of the chunks of `source`'s versions. */
@@ -388,9 +388,7 @@ describe("erasing a source", { timeout: 120_000 }, () => {
       vectors: await vectorsOf(erasedRows, keptRows),
     };
 
-    const spies = (["log", "info", "warn", "error", "debug"] as const).map(
-      (method) => vi.spyOn(console, method)
-    );
+    const lines = consoleLines();
     await eraseShared(erased, "deleted");
     // Before any tick: the erasure's own batch took the current version,
     // its codes and the block they were packed in, and its index entries.
@@ -403,10 +401,7 @@ describe("erasing a source", { timeout: 120_000 }, () => {
     };
     await tickPastGrace();
     await tickPastGrace();
-    const logs = JSON.stringify(spies.map((spy) => spy.mock.calls));
-    for (const spy of spies) {
-      spy.mockRestore();
-    }
+    const logs = JSON.stringify(lines);
 
     expect({
       before: {
@@ -1883,7 +1878,7 @@ const erasedBesideLive = async () => {
   );
   // At the vector `foundByMeaning` asks with, past any floor: found by
   // meaning whatever the erased chunks' codes are.
-  await brain().putVectors({
+  await putVectorsIn(store(), {
     model,
     vectors: livePassages.map((chunk) => ({
       chunk,
@@ -1908,7 +1903,7 @@ const erasedBesideLive = async () => {
   };
   /** The sources recall by meaning cites for the reader. */
   const foundByMeaning = async (): Promise<string[]> => {
-    const { items } = await brain().recall({
+    const { items } = await recallFrom(brain(), {
       question: "Unheardof",
       reader: { person: reader, groups: [`team:${team}`] },
       budget: { tokens: recallBudgetMax },

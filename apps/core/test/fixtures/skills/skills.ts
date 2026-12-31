@@ -1,4 +1,4 @@
-import type { ShippedSkill } from "../../../src/shipped-skills.ts";
+import type { ShippedSkill } from "../../../src/builtins/shipped-skills.ts";
 import bookATrip from "./book-a-trip/SKILL.md";
 import closeTheMonth from "./close-the-month/SKILL.md";
 import fileAnExpense from "./file-an-expense/SKILL.md";
@@ -9,7 +9,7 @@ import fileAnExpense from "./file-an-expense/SKILL.md";
  * own: `close-the-month` names `file-an-expense` as its prerequisite, and
  * `book-a-trip` is the one a test lets the company adapt, which the
  * file's other tests then leave alone. Never a release's: core's build
- * ships src/release-skills.ts.
+ * ships src/builtins/release-skills.ts.
  */
 const skills: readonly ShippedSkill[] = [
   { name: "book-a-trip", text: bookATrip },

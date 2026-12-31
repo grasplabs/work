@@ -42,13 +42,16 @@ import {
 
 import { forgetActiveChats } from "../chat/active-chat.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
-import { CoreDroppedError, droppedChangeText } from "../core-dropped-error.ts";
+import {
+  CoreDroppedError,
+  droppedChangeText,
+} from "../core/core-dropped-error.ts";
 import { formatDate, formatDateTime } from "../format.ts";
 import { PageWithPanel } from "../frame/page-panel.tsx";
 import { Route } from "../routes/_shell.brain.opportunities.tsx";
 import { Route as brainRoute } from "../routes/_shell.brain.tsx";
-import { untilShown } from "../test-dom.ts";
-import { wordsOf } from "../test-words.ts";
+import { untilShown } from "../testing/test-dom.ts";
+import { wordsOf } from "../testing/test-words.ts";
 import { buildBrain } from "./brain.ts";
 import { testWorkspace } from "./test-workspace.ts";
 
@@ -566,9 +569,11 @@ const rowTitles = (): string[] =>
     (each) => each.firstElementChild?.firstElementChild?.textContent ?? ""
   );
 
-/** The open side panel element, if any. */
-const sidePanel = (): HTMLElement | null =>
-  document.querySelector('[data-slot="side-panel"]');
+/** The open side panel element, if any: none as it closes, on its way out. */
+const sidePanel = (): HTMLElement | null => {
+  const panel = document.querySelector<HTMLElement>('[data-slot="side-panel"]');
+  return panel?.closest("[inert]") === null ? panel : null;
+};
 
 /** Whether run `id`'s form is open in the side panel, and says why a change was refused. */
 const runShown = (id: string) => {
@@ -1013,7 +1018,7 @@ describe("Opportunities", () => {
       improved: figuresOf("Assessments after improving"),
       improvedRuns: figuresOf("Runs after improving").slice(0, 1),
       audience: text.includes(
-        "Only your organization’s admins see and change these assessments"
+        "Only your company’s admins see and change these assessments"
       ),
       estimated: /hours? saved/iu.test(text),
     }).toStrictEqual({
@@ -2273,7 +2278,9 @@ describe("Opportunities", () => {
       expect(sidePanel()?.textContent.includes("Another routine")).toBe(
         failure === "changed" ? true : undefined
       );
-      expect(document.body.textContent).not.toContain(message);
+      await vi.waitFor(() => {
+        expect(document.body.textContent).not.toContain(message);
+      });
       openRowNamed("Closing the month");
       await settle();
       expect(sidePanel()?.textContent).not.toContain(message);

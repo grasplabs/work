@@ -36,7 +36,7 @@ import { Route as ShellBrainSkillsRouteImport } from './routes/_shell.brain.skil
 import { Route as ShellBrainSourcesRouteImport } from './routes/_shell.brain.sources'
 import { Route as ShellChatsChatIdRouteImport } from './routes/_shell.chats.$chatId'
 import { Route as ShellConnectorsIndexRouteImport } from './routes/_shell.connectors.index'
-import { Route as ShellConnectorsIntegrationRouteImport } from './routes/_shell.connectors.$integration'
+import { Route as ShellConnectorsConnectorRouteImport } from './routes/_shell.connectors.$connector'
 import { Route as ShellSettingsIndexRouteImport } from './routes/_shell.settings.index'
 import { Route as ShellSettingsAiProvidersRouteImport } from './routes/_shell.settings.ai-providers'
 import { Route as ShellSettingsAppearanceRouteImport } from './routes/_shell.settings.appearance'
@@ -198,10 +198,10 @@ const ShellConnectorsIndexRoute = ShellConnectorsIndexRouteImport.update({
   path: '/connectors/',
   getParentRoute: () => ShellRoute,
 } as any)
-const ShellConnectorsIntegrationRoute =
-  ShellConnectorsIntegrationRouteImport.update({
-    id: '/connectors/$integration',
-    path: '/connectors/$integration',
+const ShellConnectorsConnectorRoute =
+  ShellConnectorsConnectorRouteImport.update({
+    id: '/connectors/$connector',
+    path: '/connectors/$connector',
     getParentRoute: () => ShellRoute,
   } as any)
 const ShellSettingsIndexRoute = ShellSettingsIndexRouteImport.update({
@@ -363,7 +363,7 @@ export interface FileRoutesByFullPath {
   '/brain/skills': typeof ShellBrainSkillsRoute
   '/brain/sources': typeof ShellBrainSourcesRoute
   '/chats/$chatId': typeof ShellChatsChatIdRoute
-  '/connectors/$integration': typeof ShellConnectorsIntegrationRoute
+  '/connectors/$connector': typeof ShellConnectorsConnectorRoute
   '/settings/ai-providers': typeof ShellSettingsAiProvidersRoute
   '/settings/appearance': typeof ShellSettingsAppearanceRoute
   '/settings/audit': typeof ShellSettingsAuditRoute
@@ -416,7 +416,7 @@ export interface FileRoutesByTo {
   '/brain/skills': typeof ShellBrainSkillsRoute
   '/brain/sources': typeof ShellBrainSourcesRoute
   '/chats/$chatId': typeof ShellChatsChatIdRoute
-  '/connectors/$integration': typeof ShellConnectorsIntegrationRoute
+  '/connectors/$connector': typeof ShellConnectorsConnectorRoute
   '/settings/ai-providers': typeof ShellSettingsAiProvidersRoute
   '/settings/appearance': typeof ShellSettingsAppearanceRoute
   '/settings/audit': typeof ShellSettingsAuditRoute
@@ -473,7 +473,7 @@ export interface FileRoutesById {
   '/_shell/brain/skills': typeof ShellBrainSkillsRoute
   '/_shell/brain/sources': typeof ShellBrainSourcesRoute
   '/_shell/chats/$chatId': typeof ShellChatsChatIdRoute
-  '/_shell/connectors/$integration': typeof ShellConnectorsIntegrationRoute
+  '/_shell/connectors/$connector': typeof ShellConnectorsConnectorRoute
   '/_shell/settings/ai-providers': typeof ShellSettingsAiProvidersRoute
   '/_shell/settings/appearance': typeof ShellSettingsAppearanceRoute
   '/_shell/settings/audit': typeof ShellSettingsAuditRoute
@@ -530,7 +530,7 @@ export interface FileRouteTypes {
     | '/brain/skills'
     | '/brain/sources'
     | '/chats/$chatId'
-    | '/connectors/$integration'
+    | '/connectors/$connector'
     | '/settings/ai-providers'
     | '/settings/appearance'
     | '/settings/audit'
@@ -583,7 +583,7 @@ export interface FileRouteTypes {
     | '/brain/skills'
     | '/brain/sources'
     | '/chats/$chatId'
-    | '/connectors/$integration'
+    | '/connectors/$connector'
     | '/settings/ai-providers'
     | '/settings/appearance'
     | '/settings/audit'
@@ -639,7 +639,7 @@ export interface FileRouteTypes {
     | '/_shell/brain/skills'
     | '/_shell/brain/sources'
     | '/_shell/chats/$chatId'
-    | '/_shell/connectors/$integration'
+    | '/_shell/connectors/$connector'
     | '/_shell/settings/ai-providers'
     | '/_shell/settings/appearance'
     | '/_shell/settings/audit'
@@ -875,11 +875,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellConnectorsIndexRouteImport
       parentRoute: typeof ShellRoute
     }
-    '/_shell/connectors/$integration': {
-      id: '/_shell/connectors/$integration'
-      path: '/connectors/$integration'
-      fullPath: '/connectors/$integration'
-      preLoaderRoute: typeof ShellConnectorsIntegrationRouteImport
+    '/_shell/connectors/$connector': {
+      id: '/_shell/connectors/$connector'
+      path: '/connectors/$connector'
+      fullPath: '/connectors/$connector'
+      preLoaderRoute: typeof ShellConnectorsConnectorRouteImport
       parentRoute: typeof ShellRoute
     }
     '/_shell/settings/': {
@@ -1152,7 +1152,7 @@ interface ShellRouteChildren {
   ShellAppsAppRoute: typeof ShellAppsAppRouteWithChildren
   ShellAppsNewRoute: typeof ShellAppsNewRoute
   ShellChatsChatIdRoute: typeof ShellChatsChatIdRoute
-  ShellConnectorsIntegrationRoute: typeof ShellConnectorsIntegrationRoute
+  ShellConnectorsConnectorRoute: typeof ShellConnectorsConnectorRoute
   ShellWorkflowsWorkflowRoute: typeof ShellWorkflowsWorkflowRoute
   ShellWorkflowsNewRoute: typeof ShellWorkflowsNewRoute
   ShellWorkflowsRunsRoute: typeof ShellWorkflowsRunsRoute
@@ -1175,7 +1175,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellAppsAppRoute: ShellAppsAppRouteWithChildren,
   ShellAppsNewRoute: ShellAppsNewRoute,
   ShellChatsChatIdRoute: ShellChatsChatIdRoute,
-  ShellConnectorsIntegrationRoute: ShellConnectorsIntegrationRoute,
+  ShellConnectorsConnectorRoute: ShellConnectorsConnectorRoute,
   ShellWorkflowsWorkflowRoute: ShellWorkflowsWorkflowRoute,
   ShellWorkflowsNewRoute: ShellWorkflowsNewRoute,
   ShellWorkflowsRunsRoute: ShellWorkflowsRunsRoute,

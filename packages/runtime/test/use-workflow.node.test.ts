@@ -8,16 +8,19 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { clientInternals, GraspClient } from "../src/app/client-core.ts";
-import { GraspError } from "../src/app/client-error.ts";
-import type { ClientTransport } from "../src/app/client-transport.ts";
+import { clientInternals, GraspClient } from "../src/app/client/client-core.ts";
+import { GraspError } from "../src/app/client/client-error.ts";
+import type { ClientTransport } from "../src/app/client/client-transport.ts";
 import type { Id } from "../src/app/index.ts";
 import type { WorkflowViewOf } from "../src/app/react.ts";
-import { applyingAtMostMs, WorkflowCalls } from "../src/app/workflow-calls.ts";
-import { readWorkflowReference } from "../src/app/workflow-reference-read.ts";
-import { workflowReferenceLimits } from "../src/app/workflow-references.ts";
-import { workflowView } from "../src/app/workflow-view.ts";
-import type { RunSnapshot } from "../src/app/workflow-view.ts";
+import {
+  applyingAtMostMs,
+  WorkflowCalls,
+} from "../src/app/react/workflow-calls.ts";
+import { readWorkflowReference } from "../src/app/react/workflow-reference-read.ts";
+import { workflowView } from "../src/app/react/workflow-view.ts";
+import type { RunSnapshot } from "../src/app/react/workflow-view.ts";
+import { workflowReferenceLimits } from "../src/app/workflows/workflow-references.ts";
 import { functions as builtFunctions } from "./notes/.grasp/functions.ts";
 import { api, workflows } from "./notes/server/_generated/api.ts";
 

@@ -1,4 +1,4 @@
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import type {
   BindingApprovalItem,
   DroppedEventsItem,
@@ -15,17 +15,14 @@ import type { MessageDescriptor } from "@lingui/core";
 import { msg, t } from "@lingui/core/macro";
 
 import { requestAsker, requestQuestion } from "../activity/pending.tsx";
-import { draftOf } from "../chat/held-drafts.ts";
-import { summaryOf, tellingOf } from "../chat/held-summary.ts";
+import { draftOf } from "../chat/approvals/held-drafts.ts";
+import { summaryOf, tellingOf } from "../chat/approvals/held-summary.ts";
+import { connectionLabel, connectorKey } from "../connections/connectors.ts";
 import { eventNameOf } from "../connections/event-names.ts";
-import {
-  connectionLabel,
-  integrationKey,
-} from "../connections/integrations.ts";
 import { toolWords } from "../connections/tool-choices.ts";
 import type { Directory } from "../directory.ts";
 import { formatList } from "../format.ts";
-import type { Target } from "../inbox/target-link.tsx";
+import type { Target } from "./target-link.tsx";
 
 // What an item on Home is called: its title, a verb first where there is
 // something to do; what it is about, in a few words; and where it can be
@@ -109,9 +106,9 @@ const brainStoppedTitle = (name: string | undefined): string =>
 
 /**
  * What each sync the Brain takes reads one source of, by its type
- * (core's brain/sync.ts `brainSyncsTaken`). Its part is the provider's own
- * ID of a library or a folder, which says nothing to a person and is
- * never shown.
+ * (core's brain/sync/taken.ts `brainSyncsTaken`). Its part is the provider's
+ * own ID of a library or a folder, which says nothing to a person and is never
+ * shown.
  */
 const brainSourceNames: Readonly<Partial<Record<string, MessageDescriptor>>> = {
   "microsoft-365/libraries": msg`One document library`,
@@ -150,8 +147,8 @@ const accountTarget = ({
   account === null
     ? undefined
     : {
-        kind: "integration",
-        integration: integrationKey(account.source, account.provider),
+        kind: "connector",
+        connector: connectorKey(account.source, account.provider),
       };
 
 /** Whom a share of a skill is for, as its title says it. */
@@ -455,14 +452,14 @@ export const itemText = (
       return { title: question, context: owner, target: { kind: "brain" } };
     }
     case "signInAgain": {
-      const { connection, integration } = subject;
-      const app = connectionLabel(connection, integration);
+      const { connection, connector } = subject;
+      const app = connectionLabel(connection, connector);
       return {
         title: t`Sign in to ${app} again`,
         context: app,
         target: {
-          kind: "integration",
-          integration: integrationKey(integration.source, integration.id),
+          kind: "connector",
+          connector: connectorKey(connector.source, connector.id),
         },
       };
     }

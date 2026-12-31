@@ -5,7 +5,7 @@ import { frameActs } from "./frame-acts.ts";
 
 // What counts as the person acting in a page's frame: only what its
 // bootstrap reports on the bridge's port as no text, spent once for a
-// history entry and once for a save or a link, and dropped by input that
+// history entry and once for a save, and dropped by input that
 // reaches Grasp's own page after it. Order decides, never time.
 
 /**

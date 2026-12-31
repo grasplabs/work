@@ -4,7 +4,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import {
   brainExportFile,
   brainExportStatus,
@@ -18,13 +17,14 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { producersOf } from "../src/brain/source-producers.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import {
   addOwedInterviews,
   eraseOwedOnboardingSources,
 } from "../src/onboarding/brain-bridge.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { retryErasures } from "../src/person-erasure.ts";
+import { retryErasures } from "../src/organization/erasure/person-erasure.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { adminCommands } from "./admin-command.ts";
 import { withRemovalsRefused } from "./brain-erasures-failing.ts";
 import {
@@ -68,6 +68,7 @@ import {
   sentToOf,
   signedInAs,
 } from "./interview-link.ts";
+import { sentFor } from "./onboarding-state.ts";
 import {
   agree,
   anonymous,
@@ -85,14 +86,14 @@ import {
 import type { Key } from "./onboarding-team.ts";
 import { openRpc, outcome, signedInApi, unique } from "./sign-in.ts";
 
-// Interviews in the new Brain and the team claims made of them
+// Interviews in the Brain and the team claims made of them
 // (brain-interviews-harness.ts tells the ways it can fail, tried
 // here). What a team's shared lines, its lead's map and its drawings give:
 // brain-team-drawings.test.ts.
 
 mockIdpWith(idp);
 
-describe("interviews in the new Brain", { timeout: 120_000 }, () => {
+describe("interviews in the Brain", { timeout: 120_000 }, () => {
   eachAloneInTheStore();
 
   it("are refused for any readers but their own person, so none is ever in the shared store", async () => {
@@ -340,9 +341,9 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
     const lea = await accountOfPerson(ids.lea);
     await settled();
     const key = await interviewKeyOf(lea);
-    // Core's erasure of her (person-erasure.ts): an admin removes her,
-    // then erases her, which takes her interview out of the Brain before
-    // its area is done.
+    // Core's erasure of her (organization/erasure/person-erasure.ts): an admin
+    // removes her, then erases her, which takes her interview out of the Brain
+    // before its area is done.
     const admin = await signedInApi(idp, "admin");
     await admin.api.members.remove(lea);
     const name = await env.DB.prepare("SELECT name FROM users WHERE id = ?")
@@ -415,7 +416,7 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
             .exec("SELECT person FROM interviews WHERE person = ?", ids.lea)
             .toArray().length
       ),
-      backs: await store.sentFor(ids.lea),
+      backs: await sentFor(ids.lea),
       kept: await keptIn(key, lea),
     }).toStrictEqual({
       interview: 0,
@@ -480,7 +481,7 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
   // What this proves: core's erasure finds an interview by the account
   // that holds its link now, never through a Brain copy still owed under
   // that account (`personOfAccount`). The guard on closing the link itself
-  // (`#closeAndDeleteHeldBy`) is proved by person-erasure.test.ts, "leaves
+  // is proved by person-erasure.test.ts, "leaves
   // the interview of whoever holds the link when the list's address was
   // corrected to theirs after it opened".
   it("go with core's erasure of the wrong recipient who opened a link, finding by the account only the link it holds now, so the right person's interview after staff's new start stays", async () => {
@@ -603,7 +604,7 @@ describe("interviews in the new Brain", { timeout: 120_000 }, () => {
     const lea = await accountOfPerson(ids.lea);
     await settled();
     // The directory made her another member, adopted at her next sign-in
-    // (auth.ts): her interview moves to that account, and its copy there
+    // (joining.ts): her interview moves to that account, and its copy there
     // waits for the clock's add, which is held in flight.
     const cookie = await signedInAs(`moved-${unique()}@acme.test`);
     const moved = await accountOf({ cookie });
@@ -750,7 +751,7 @@ const claimRead = async (max: string) => {
   return { recalled: read, listed };
 };
 
-describe("team claims in the new Brain", { timeout: 120_000 }, () => {
+describe("team claims in the Brain", { timeout: 120_000 }, () => {
   eachAloneInTheStore();
 
   it("stand for every current member of the company and nobody else, and are erased for good when one they rest on withdraws", async () => {
@@ -1451,7 +1452,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     }).toStrictEqual({ calls: 0, recalled: [zendeskClaim.text] });
   });
 
-  it("take a claim out before the save that moves a backer's line to only counted anonymously commits, refuse that save whole while the Brain can't, and show it again from the line moved back only at the next intake (GRA-1987)", async () => {
+  it("take a claim out before the save that moves a backer's line to only counted anonymously commits, refuse that save whole while the Brain can't, and show it again from the line moved back only at the next intake", async () => {
     const { ids, max } = await drawnTeam({ eight: true });
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();

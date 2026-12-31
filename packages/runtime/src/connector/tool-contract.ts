@@ -1,10 +1,11 @@
 import {
   attachmentRefsJsonSchema,
   attachmentsProperty,
+  runFileIdPattern,
 } from "@grasp-os/shared/connector-attachment-rules";
 import { isPlainObject, isRecord } from "@grasp-os/shared/json";
 
-import { jsonSchemaOf } from "../common/json-schema.ts";
+import { currencyPattern, jsonSchemaOf } from "../common/json-schema.ts";
 import { descriptorVersion } from "../common/value-descriptor.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
 import { schemaOf } from "../common/value-schema.ts";
@@ -79,6 +80,16 @@ export const contractSchemaOf = (
   }
   return contract;
 };
+
+/**
+ * Every `pattern` a contract holds: the SDK's own (`toolContractOf`), a
+ * currency's and a run file's, each of a fixed length, as an author can
+ * write none. A contract with another wasn't made by the SDK.
+ */
+export const contractPatterns: ReadonlySet<string> = new Set([
+  currencyPattern,
+  runFileIdPattern.source,
+]);
 
 /**
  * A tool's contract in its manifest (`ActionManifest["contract"]`), from

@@ -17,8 +17,9 @@ import type { FunctionChannel } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
 import {
   releaseFormatVersion,
-  releaseManifestSchema,
+  appVersionManifestSchema,
 } from "@grasp-os/shared/app-releases";
+import { whenAborted } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
@@ -26,7 +27,6 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalText } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import type { Authority } from "@grasp-os/shared/permissions";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { decode } from "@grasp-os/workerflow/codec";
@@ -36,64 +36,70 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { invocationFor } from "../src/app-functions.ts";
-import type { Release } from "../src/app-releases.ts";
-import { appFor } from "../src/apps.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { appFor } from "../src/apps/apps.ts";
+import { invocationFor } from "../src/apps/functions/functions.ts";
+import { hostFunctionCall } from "../src/apps/functions/host.ts";
+import type { HostedApp, Runner } from "../src/apps/functions/invocation.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import { addSource, changeSourceReaders } from "../src/brain/index.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { hostFunctionCall } from "../src/function-host.ts";
-import type { HostedApp, Runner } from "../src/function-host.ts";
-import { appRead, brainVersionRead } from "../src/history-access.ts";
-import type { OutboxConsumer } from "../src/outbox-delivery.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
+import {
+  appRead,
+  brainVersionRead,
+} from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
+import { storeOutboxConsumers } from "../src/data-stores/outbox-consumers.ts";
+import { erasePerson } from "../src/organization/erasure/person-erasure.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { erasePerson } from "../src/person-erasure.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { StoreHost } from "../src/store-host.ts";
-import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { dispatchSendEventIntent } from "../src/workflow-event-sends.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { appWorkflowStarts } from "../src/workflow-start-intents.ts";
-import type { CallingAgent } from "../src/workflow-start-intents.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import type {
+  DrainOptions,
+  OutboxConsumer,
+} from "../src/platform/outbox-delivery.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { runEngine } from "../src/workflows/engine.ts";
-import {
-  resourceRunFor,
-  terminateResourceRun,
-} from "../src/workflows/resource-runs.ts";
+import { dispatchSendEventIntent } from "../src/workflows/event-sends.ts";
+import { terminateResourceRun } from "../src/workflows/resource-run-stops.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
+import { appWorkflowStarts } from "../src/workflows/start-intents.ts";
+import type { CallingAgent } from "../src/workflows/start-intents.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { admittedCallOf } from "./admitted-call.ts";
 import { chatObjectOf, openTestRun } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { endEarlierChatGrants, standInBinding, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { teamOf } from "./brain-writing-app.ts";
+import { chatIn } from "./contexts.ts";
+import { losingDb, racingDb } from "./d1-faults.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { grantSharedMail } from "./mail-connection.ts";
-import { losingDb } from "./racing-db.ts";
 import { liveStatus, runObject } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { applied } from "./store-schemas.ts";
 import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// The events a mutation sends workflow runs (spec 10.7.4; function-host.ts stages
-// them, workflow-event-sends.ts admits and delivers them), from their
-// threat model: a sent event commits with its mutation's records and
-// receipt or not at all; it is delivered from the store's outbox into the
-// run's inbox once, its event's ID from the receipt and its place, a
-// dispatch that dies after the inbox took it delivering the same event;
-// only an event the function lists, of a run the App started through its
+// The events a mutation sends workflow runs (spec 10.7.4;
+// apps/functions/host.ts stages them, workflows/event-sends.ts admits and
+// delivers them), from their threat model: a sent event commits with its
+// mutation's records and receipt or not at all; it is delivered from the
+// store's outbox into the run's inbox once, its event's ID from the receipt and
+// its place, a dispatch that dies after the inbox took it delivering the same
+// event; only an event the function lists, of a run the App started through its
 // binding, under the App's `send` grant, with data its contract takes, is
 // staged; one the run can no longer take is settled undeliverable,
 // audited, the mutation standing.
@@ -289,27 +295,6 @@ const runner: Runner = async (path, args, channel: FunctionChannel) => {
 
 const hosted: HostedApp = { manifest, run: runner };
 
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
-
 /**
  * A workflow waiting, in `job`, for its job's completion through
  * `jobEvents`, then ending with the event's source and job; with `more`
@@ -357,7 +342,7 @@ const zeros = "0".repeat(64);
 
 /** The release manifest of version 1 of `app`, sealed. */
 const sealedManifest = async (app: string) => {
-  const parsed = releaseManifestSchema.parse({
+  const parsed = appVersionManifestSchema.parse({
     formatVersion: releaseFormatVersion,
     resourceId: app,
     resourceVersion: 1,
@@ -377,7 +362,7 @@ const sealedManifest = async (app: string) => {
   const text = canonicalText(parsed);
   const hash = await sha256Hex(text);
   await env.DB.prepare(
-    "INSERT INTO sdk_release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at) VALUES (?, 1, ?, ?, ?, NULL)"
+    "INSERT INTO release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at) VALUES (?, 1, ?, ?, ?, NULL)"
   )
     .bind(app, hash, text, Date.now())
     .run();
@@ -428,7 +413,7 @@ const fixture = async (
   const app = appIdSchema.parse(crypto.randomUUID());
   await env.DB.batch([
     env.DB.prepare(
-      // Published: Bob, who only uses it, sees no draft (app-status.ts).
+      // Published: Bob, who only uses it, sees no draft (apps/status.ts).
       "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Jobs', '', ?, ?)"
     ).bind(app, ada.userId, Date.now()),
     env.DB.prepare(
@@ -562,7 +547,7 @@ const grantChatWrites = async (fx: Fixture) => {
 const jobChat = async ({ userId }: Identity) => {
   const workspaceId = personalWorkspaceId(userId);
   const stub = workspace(env, workspaceId);
-  const { id: chatId } = await stub.createChat("Jobs", userId);
+  const { id: chatId } = await chatIn(stub, "Jobs", userId);
   const chat = chatObjectOf(stub, chatId);
   const read = async (source: string) => {
     const run = await openTestRun(stub, chatId, userId);
@@ -734,15 +719,25 @@ const stagedVersions = async (store: OpenStore) =>
 const drainWith = async (
   store: OpenStore,
   consumer: OutboxConsumer,
-  at = Date.now()
+  {
+    at = Date.now(),
+    ...options
+  }: { at?: number } & Pick<DrainOptions, "maxAttempts" | "timeoutMs"> = {}
 ): Promise<void> => {
   await runInDurableObject(objectOf(store), async (_instance, state) => {
-    await new StoreHost(state, env).drainOutbox(
+    await new StoreHost(state, env).outbox.drain(
       { "workflow.send_event": consumer },
-      { now: new Date(at) }
+      { now: new Date(at), ...options }
     );
   });
 };
+
+/** Core's database while it can't be reached. */
+const down = new Proxy(env.DB, {
+  get: () => {
+    throw new Error("The database is unavailable");
+  },
+});
 
 /** The dispatch as the store's outbox runs it. */
 const dispatch: OutboxConsumer = async (entry) =>
@@ -797,7 +792,7 @@ describe(
       });
       const staged = await outboxOf(fx.store);
       await drainWith(fx.store, killedDispatch);
-      await drainWith(fx.store, dispatch, Date.now() + hour);
+      await drainWith(fx.store, dispatch, { at: Date.now() + hour });
       const run = await ended(fx, runId);
       const sent = await auditedFor("workflow.event.sent", runId);
 
@@ -866,7 +861,7 @@ describe(
       const narrow = await stagedFromChat(fx, runId);
       await drainWith(fx.store, killedDispatch);
       await narrow();
-      await drainWith(fx.store, dispatch, Date.now() + hour);
+      await drainWith(fx.store, dispatch, { at: Date.now() + hour });
       await expect(outboxOf(fx.store)).resolves.toStrictEqual([
         { kind: "workflow.send_event", settled: true, undeliverable: null },
       ]);
@@ -962,7 +957,7 @@ describe(
         datacontenttype: "application/json",
         data: { jobId: "job-1" },
       });
-      await drainWith(fx.store, dispatch, Date.now() + hour);
+      await drainWith(fx.store, dispatch, { at: Date.now() + hour });
       await expect(outboxOf(fx.store)).resolves.toStrictEqual([
         { kind: "workflow.send_event", settled: true, undeliverable: null },
       ]);
@@ -1173,7 +1168,7 @@ describe(
         await runInDurableObject(
           objectOf(fx.store),
           async (_instance, state) => {
-            await new StoreHost(state, env).drainOutbox(
+            await new StoreHost(state, env).outbox.drain(
               storeOutboxConsumers(runEnv),
               { now }
             );
@@ -1204,6 +1199,179 @@ describe(
       await ended(fx, runId);
     });
 
+    it("never says it gave up an event its run took, though the record of that fails on its last attempt", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+      await call(fx, fx.bob, "jobs.markDone", { runId, jobId: "job-1" });
+      const db = racingDb(() => {
+        throw new Error("The database is unavailable");
+      });
+      await drainWith(
+        fx.store,
+        async (entry) =>
+          await dispatchSendEventIntent({ ...env, DB: db }, entry),
+        { maxAttempts: 1 }
+      );
+      const queued = await outboxOf(fx.store);
+      await drainWith(fx.store, dispatch, { at: Date.now() + hour });
+      const run = await ended(fx, runId);
+      const sent = await auditedFor("workflow.event.sent", runId);
+
+      expect({
+        queued: queued.map(({ settled }) => settled),
+        run: run.status,
+        sent: sent.map(({ detail }) => detail?.redelivered),
+        abandoned: await auditedFor("workflow.send_event.abandoned", runId),
+      }).toStrictEqual({
+        queued: [false],
+        run: "completed",
+        sent: [true],
+        abandoned: [],
+      });
+    });
+
+    it.each<{
+      how: string;
+      last: OutboxConsumer;
+      undeliverable: string | null;
+    }>([
+      {
+        how: "failed with the database down",
+        last: async (entry) =>
+          await dispatchSendEventIntent({ ...env, DB: down }, entry),
+        undeliverable: "outbox.attempts_exhausted",
+      },
+      {
+        how: "ran out of time",
+        last: async (entry) => {
+          entry.reconcileOnTimeout?.();
+          return await whenAborted(entry.signal);
+        },
+        undeliverable: null,
+      },
+    ])(
+      "gives up an event whose last attempt $how, recorded once and never sent after",
+      async ({ last, undeliverable }) => {
+        const fx = await fixture();
+        const runId = await startedRun(fx, fx.ada);
+        await call(fx, fx.bob, "jobs.markDone", { runId, jobId: "job-1" });
+        await drainWith(fx.store, last, { maxAttempts: 1, timeoutMs: 1000 });
+        const queued = await outboxOf(fx.store);
+        // One that can't record it leaves that to the next.
+        await drainWith(
+          fx.store,
+          async (entry) =>
+            await dispatchSendEventIntent({ ...env, DB: down }, entry),
+          { at: Date.now() + hour, maxAttempts: 1 }
+        );
+        await drainWith(fx.store, dispatch, {
+          at: Date.now() + 3 * hour,
+          maxAttempts: 1,
+        });
+        const abandoned = await auditedFor(
+          "workflow.send_event.abandoned",
+          runId
+        );
+
+        expect({
+          queued,
+          settled: await outboxOf(fx.store),
+          abandoned: abandoned.length,
+          sent: await auditedFor("workflow.event.sent", runId),
+          run: await liveStatus(runId),
+        }).toStrictEqual({
+          queued: [
+            { kind: "workflow.send_event", settled: false, undeliverable },
+          ],
+          settled: [
+            {
+              kind: "workflow.send_event",
+              settled: true,
+              undeliverable: "outbox.attempts_exhausted",
+            },
+          ],
+          abandoned: 1,
+          sent: [],
+          run: "waiting",
+        });
+        await terminateResourceRun(env, fx.ada, fx.workflowId, runId);
+        await ended(fx, runId);
+      }
+    );
+
+    it("records an event as sent when its last attempt ran out of time after its run took it", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+      await call(fx, fx.bob, "jobs.markDone", { runId, jobId: "job-1" });
+      await drainWith(
+        fx.store,
+        async (entry) => {
+          await dispatchSendEventIntent(env, entry);
+          return await whenAborted(entry.signal);
+        },
+        { maxAttempts: 1, timeoutMs: 5000 }
+      );
+      await drainWith(fx.store, dispatch, {
+        at: Date.now() + hour,
+        maxAttempts: 1,
+      });
+      await ended(fx, runId);
+      const sent = await auditedFor("workflow.event.sent", runId);
+
+      expect({
+        settled: await outboxOf(fx.store),
+        sent: sent.map(({ detail }) => detail?.redelivered),
+        abandoned: await auditedFor("workflow.send_event.abandoned", runId),
+      }).toStrictEqual({
+        settled: [
+          { kind: "workflow.send_event", settled: true, undeliverable: null },
+        ],
+        sent: [false, true],
+        abandoned: [],
+      });
+    });
+
+    it("records an event it can't read once, though handed over again after the answer to that record was lost", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+      await call(fx, fx.bob, "jobs.markDone", { runId, jobId: "job-1" });
+      const { db, lost } = losingDb(/insert into "audit_outbox"/iu);
+      let id = "";
+      const unreadable =
+        (on: Env): OutboxConsumer =>
+        async (entry) => {
+          ({ id } = entry);
+          return await dispatchSendEventIntent(on, {
+            ...entry,
+            intent: { ...entry.intent, data: {} },
+          });
+        };
+      await drainWith(fx.store, unreadable({ ...env, DB: db }));
+      await drainWith(fx.store, unreadable(env), { at: Date.now() + hour });
+      const events = await allEvents();
+
+      expect({
+        lost: lost(),
+        settled: await outboxOf(fx.store),
+        recorded: events.filter(
+          ({ action, target }) =>
+            action === "workflow.send_event.unreadable" && target?.id === id
+        ).length,
+      }).toStrictEqual({
+        lost: 1,
+        settled: [
+          {
+            kind: "workflow.send_event",
+            settled: true,
+            undeliverable: "outbox.unreadable",
+          },
+        ],
+        recorded: 1,
+      });
+      await terminateResourceRun(env, fx.ada, fx.workflowId, runId);
+      await ended(fx, runId);
+    });
+
     it("keeps a refusal after losing the audit reply even when access returns", async () => {
       const fx = await fixture();
       const shared = await grantSharedMail(fx.app);
@@ -1221,7 +1389,7 @@ describe(
         fx.store,
         async (entry) =>
           await dispatchSendEventIntent({ ...env, DB: db }, entry),
-        now
+        { at: now }
       );
       const refused = {
         kind: "workflow.send_event",
@@ -1247,7 +1415,7 @@ describe(
         nobody,
         everyone
       );
-      await drainWith(fx.store, dispatch, now + hour);
+      await drainWith(fx.store, dispatch, { at: now + hour });
       await expect(outboxOf(fx.store)).resolves.toStrictEqual([
         { ...refused, settled: true },
       ]);

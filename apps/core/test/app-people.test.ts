@@ -8,16 +8,16 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import {
   appMembers,
   teamMembers,
   teams,
   users,
 } from "../src/db/core/schema.ts";
-import { revokeRelease } from "../src/release-retention.ts";
 import {
   chatOf,
   codeResults,
@@ -42,7 +42,7 @@ import {
   unique,
 } from "./sign-in.ts";
 
-// Who calls an App, and the organization's people (app-people.ts), from
+// Who calls an App, and the organization's people (apps/people.ts), from
 // its threat model: who calls comes from core, for a builder, a user, a
 // workflow run's person and an agent's person alike; a page can't name
 // someone else; a removed person is refused; only an App that declares it
@@ -621,6 +621,8 @@ describe("who calls an App, and its people", { timeout: 120_000 }, () => {
       underscore: await search(`A_${surname}`),
       backslash: await search(`A\\ ${surname}`),
       accented: await search(`Émile ${surname}`),
+      otherCase: await search(`b ${surname.toUpperCase()}`),
+      longest: await search(`A ${surname}`.padEnd(100, "é")),
       recorded: recordedReads(events),
     }).toStrictEqual({
       first: [`A ${surname}`, `B ${surname}`],
@@ -633,6 +635,8 @@ describe("who calls an App, and its people", { timeout: 120_000 }, () => {
       underscore: [],
       backslash: [],
       accented: [`Émile ${surname}`],
+      otherCase: [`B ${surname}`],
+      longest: [],
       recorded: [
         {
           action: "app.people.read",

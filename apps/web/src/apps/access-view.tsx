@@ -6,7 +6,7 @@ import {
   choicesFor,
   enforcedChange,
   seeAnswer,
-  seeing,
+  whoSees,
   withAccess,
 } from "@grasp-os/shared/access-choices";
 import type { AccessChoice, Answer } from "@grasp-os/shared/access-choices";
@@ -300,7 +300,7 @@ export const AccessView = ({
   // Shown as saved would read it, and as the store enforces it: an answer
   // for who sees narrows who changes with it.
   const after = withAccess(table, access);
-  const seen = seeing(after);
+  const seen = whoSees(after);
   const see = seeAnswer(seen);
   const changed = enforcedChange(after);
   const change = changeAnswer(changed);

@@ -3,7 +3,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 /** A failure to arm the clock must not prevent mail delivery. */
 const armClock = async (env: Env): Promise<void> => {
   try {
-    const { clock } = await import("./clock-start.ts");
+    const { clock } = await import("./clock/start.ts");
     await clock(env).ensure();
   } catch (error) {
     log.error("clock.ensure_failed", errorFields(error));

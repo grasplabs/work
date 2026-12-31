@@ -2,8 +2,11 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { useForm as useTanStackForm } from "@tanstack/react-form";
 import { useEffect, useState } from "react";
 
-import type { ActionReference, MutationReference } from "../client-core.ts";
-import { bindForm, graspFormOf } from "../form-binding.ts";
+import type {
+  ActionReference,
+  MutationReference,
+} from "../client/client-core.ts";
+import { bindForm, graspFormOf } from "../forms/form-binding.ts";
 import type {
   DecisionAnswer,
   DecisionFormOptions,
@@ -12,12 +15,15 @@ import type {
   GraspForm,
   FunctionFormOptions,
   SchemaFormOptions,
-} from "../form-types.ts";
-import type { FunctionArgs, FunctionReturn } from "../function-references.ts";
+} from "../forms/form-types.ts";
+import type {
+  FunctionArgs,
+  FunctionReturn,
+} from "../functions/function-references.ts";
 import type {
   AnyWorkflowDecisionReference,
   DecisionValueOf,
-} from "../workflow-decisions.ts";
+} from "../workflows/workflow-decisions.ts";
 import { useClient } from "./provider.ts";
 
 /** `useForm`'s three ways in, each typed by what it binds. */
@@ -51,7 +57,9 @@ interface UseForm {
  *   record, bind a mutation that takes its ID and its fields as optional
  *   (`.optional()`), start `defaultValues` from the record, and patch what
  *   the form sends: two people changing different fields both keep their
- *   changes.
+ *   changes. A field the person emptied is sent as null where it is
+ *   nullable, text otherwise as `""`; one whose schema takes neither shows
+ *   that it can't be empty.
  * - `useForm(schema, { defaultValues, onSubmit })`: a local form, checked
  *   by a native schema, `onSubmit` given its normalized output.
  * - `useForm(workflows.<wf>.decisions.<key>, { defaultValues, onSubmit })`:

@@ -1,0 +1,1626 @@
+import { createAuditEvent } from "@grasp-os/shared/audit";
+import type {
+  AuditActor,
+  AuditDetailValue,
+  AuditEntry,
+} from "@grasp-os/shared/audit";
+import { draftErrors } from "@grasp-os/shared/drafts";
+import type { DraftCheckpoint } from "@grasp-os/shared/drafts";
+import { sha256Hex, utf8Bytes } from "@grasp-os/shared/encoding";
+import type { ChatRef } from "@grasp-os/shared/ids";
+import { canonicalJson } from "@grasp-os/shared/json";
+import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
+import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/durable-sqlite";
+
+import { ObjectOutbox } from "../../audit/object-outbox.ts";
+import migrations from "../../db/draft-store/migrations/migrations.js";
+import {
+  base,
+  baseFiles,
+  blobs,
+  checkpoints,
+  draft,
+} from "../../db/draft-store/schema.ts";
+import { migrateOnWake } from "../../db/migrate.ts";
+
+// The draft of one App, workflow or client connector, kept in that
+// subject's own object (a workflow's and a connector's: subject-draft-object.ts):
+// its revision, its checkpoints and their contents, and the version it is
+// over. One store, the same for every
+// kind; what differs by kind (who may read or write it, what a version's
+// files are) is core's, which checks the caller before it calls, and
+// hands the store what is live (`Live`) with every call. An App's draft
+// holds files and its own definition; a client connector's, files; a
+// workflow's, its definition alone: a file change for it is refused, and
+// files a checkpoint of it holds from before are never read
+// (`#readable`), so such a draft reads as its definition alone.
+//
+// Threat model, and how each is closed:
+//
+// - Two writers at once (two people's agents, a person and an agent).
+//   Every change names the revision it read, and lands only in a
+//   synchronous transaction that finds the draft still at it, so of two
+//   made from the same read the second is refused (`draft.conflict`) and
+//   the first stays, never merged.
+// - A change sent again after its answer was lost. It carries a key,
+//   kept on the checkpoint it made: found, it is answered as landed; the
+//   same key with anything else is refused (`draft.invalid`).
+// - A publish or deletion the store didn't hear of. The central database
+//   decides, and moves the subject's generation on for every such change
+//   (its triggers, whichever release made it). Every call carries the
+//   generation its caller read; the store follows a higher one before
+//   anything else (`#follow`): it empties the draft over a version
+//   published at its own revision, and carries one that moved since onto
+//   the new version, keeping a checkpoint each time, so nothing is lost.
+//   A call carrying a lower generation than the store saw is refused
+//   (`draft.conflict`).
+// - A change landing after the subject was erased. Erasing marks the
+//   store erased in the same transaction that deletes its rows; every
+//   write of its storage goes through the one guard that checks the mark
+//   (`#commit`), so a call that was under way as the erase ran, and lands
+//   after it, writes nothing.
+// - Growth. Each content is kept once by its SHA-256; a content a turn
+//   wrote and then wrote over is dropped at the next discard or publish.
+//   A row stays under the object's limit for one row
+//   (`maxRowBytes`), and a page of checkpoints is bounded
+//   (`checkpointsPerPage`).
+// - Disclosure. Only core's code calls the store, having checked the
+//   caller builds the subject; its audit events name no content.
+
+/**
+ * What core read live of the subject for this call, in the batch that
+ * let the caller in: the version a draft with no changes is over (null
+ * for none), the version the subject was made with (an App made from a
+ * blueprint: its first; null for none), the subject's generation, the
+ * draft revision the live version was published from, and who published
+ * it (both null when a release before made it live, which didn't say).
+ *
+ * A draft never written is over the version live, or, while none is,
+ * the version its subject was made with: read so, never begun, so a
+ * subject made before the store held its draft reads the same.
+ */
+export interface Live {
+  version: number | null;
+  madeWith: number | null;
+  generation: number;
+  fromRevision: number | null;
+  by: Who | null;
+}
+
+/** The chat whose agent writes a draft: in which turn and code step. */
+export interface ChatWriter extends ChatRef {
+  turnId: string | null;
+  callId: string | null;
+}
+
+/** Who makes a call: the person, and the actor their audit events name. */
+export interface Who {
+  personId: string;
+  actor: AuditActor;
+}
+
+/**
+ * Who writes: a person themselves, or their chat's agent (`chat`), with
+ * what their audit event says besides (`detail`).
+ */
+export interface Writer extends Who {
+  chat: ChatWriter | null;
+  detail: Record<string, AuditDetailValue>;
+}
+
+/**
+ * A draft as its kind builds and checks it: the version it is over (null
+ * for none), its changes by path (null deletes a file), its own
+ * definition (an App's or a workflow's; null for its base's) and its
+ * revision.
+ */
+export interface DraftState {
+  base: number | null;
+  changes: Record<string, string | null>;
+  definition: string | null;
+  revision: number;
+}
+
+/** What a restore brings back: a checkpoint's content, or a version's. */
+export type Restored = { checkpoint: number } | { version: number };
+
+/** A change of files, over revision `over`, under key `key`. */
+export interface DraftChange {
+  over: number;
+  key: string;
+  /** New content by path, or null to delete a file. */
+  changes: Record<string, string | null>;
+  /**
+   * An App's or a workflow's own definition: null for its base's again;
+   * left out, kept.
+   */
+  definition?: string | null;
+}
+
+/** The draft as its builders see it: which paths it changes, not how. */
+export interface DraftMeta {
+  base: number | null;
+  revision: number;
+  /** The paths it changes, sorted. */
+  changed: string[];
+  /** Those of `changed` it deletes, sorted. */
+  deleted: string[];
+  definitionChanged: boolean;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+/**
+ * One file of the draft, read at one revision: its content (null for
+ * none), whether the draft changes it over its base, and, for none, every
+ * path the draft has, sorted.
+ */
+export interface DraftFile {
+  revision: number;
+  content: string | null;
+  changed: boolean;
+  paths: string[] | null;
+}
+
+/** The draft whole: every file, and its own definition. */
+export interface DraftFiles extends DraftMeta {
+  files: Record<string, string>;
+  definition: string | null;
+}
+
+/** A version's files and own definition, as the subject's kind reads them. */
+export interface Versions {
+  files: (version: number) => Promise<Map<string, string>>;
+  definition: (version: number) => Promise<string | null>;
+}
+
+/** The audit log's target for each kind of subject. */
+export const targetTypes: Readonly<Record<SubjectKind, string>> = {
+  app: "app",
+  workflow: "workflow_resource",
+  connector: "client_connector",
+};
+
+/** Most checkpoints one `checkpoints` call answers. */
+const checkpointsPerPage = 50;
+
+/**
+ * Most checkpoints kept since the last publish: past it, the oldest go
+ * (but one kept aside, `kept`), with the contents only they held.
+ */
+const checkpointsSincePublish = 100;
+
+/**
+ * The most one stored content or one checkpoint's map takes, in UTF-8: a
+ * SQLite-backed Durable Object takes a string or row of at most 8 MB
+ * (Cloudflare's limits page), and a row holds a few small columns
+ * besides.
+ */
+const maxRowBytes = 7_000_000;
+
+/** Where the store keeps that it was erased: never cleared. */
+const erasedKey = "draft.erased";
+
+/** Whether `key` is where a store keeps that it was erased (`erase`). */
+export const isDraftErasure = (key: string): boolean => key === erasedKey;
+
+/** Whether the store in `storage` was erased (`erase`): nothing is written for it again. */
+export const draftErased = (storage: DurableObjectStorage): boolean =>
+  storage.kv.get(erasedKey) === true;
+
+/** How often `#follow` reads the draft again after a change meanwhile. */
+const followTries = 3;
+
+type Checkpoint = typeof checkpoints.$inferSelect;
+type Row = typeof draft.$inferSelect;
+
+/** A version's files and own definition. */
+interface Tree {
+  files: ReadonlyMap<string, string>;
+  definition: string | null;
+}
+
+/** A draft's changes as contents: by path (null deletes), and its definition. */
+interface Held {
+  changes: Map<string, string | null>;
+  definition: string | null;
+}
+
+/** Changes ready to store: each path's hash, and each new content by hash. */
+interface Staged {
+  files: Map<string, string | null>;
+  definition: string | null;
+  contents: Map<string, string>;
+}
+
+const conflict = () => draftErrors.create("draft.conflict");
+
+/** Paths in one stable order, whatever order they were read in. */
+const byPath = (one: string, other: string): number => {
+  if (one === other) {
+    return 0;
+  }
+  return one < other ? -1 : 1;
+};
+
+/** `text`, refused (`draft.invalid`) once it passes a row's limit. */
+const withinRow = (text: string): string => {
+  if (utf8Bytes(text) > maxRowBytes) {
+    throw draftErrors.create("draft.invalid");
+  }
+  return text;
+};
+
+/** A checkpoint's changes over its base, as `touchedPaths` compares them. */
+interface Changes {
+  base: number | null;
+  files: ReadonlyMap<string, string | null>;
+  /** Its own definition; null for its base's. */
+  definition: string | null;
+}
+
+/** `definition` among the paths touched, where it `changed`. */
+const definitionTouched = (changed: boolean): string[] =>
+  changed ? ["definition"] : [];
+
+/**
+ * The paths a checkpoint (`now`) touched against the one before it, and
+ * `definition` where it changed the definition: each holds the draft's
+ * changes over its base, so one over the same base touched the paths
+ * whose content differs; one over another base (the first, or the first
+ * after a publish) touched every path it changes.
+ */
+const touchedPaths = (before: Changes | undefined, now: Changes): string[] => {
+  if (before === undefined || before.base !== now.base) {
+    return [
+      ...definitionTouched(now.definition !== null),
+      ...[...now.files.keys()].toSorted(byPath),
+    ];
+  }
+  const paths = new Set([...before.files.keys(), ...now.files.keys()]);
+  return [
+    ...definitionTouched(before.definition !== now.definition),
+    ...[...paths]
+      .filter((path) => before.files.get(path) !== now.files.get(path))
+      .toSorted(byPath),
+  ];
+};
+
+/**
+ * `files` as changes over `over`: each path whose content differs, and
+ * null for each path `over` has that `files` hasn't.
+ */
+const changesOver = (
+  files: ReadonlyMap<string, string>,
+  over: ReadonlyMap<string, string>
+): Map<string, string | null> => {
+  const changes = new Map<string, string | null>();
+  for (const [path, content] of files) {
+    if (over.get(path) !== content) {
+      changes.set(path, content);
+    }
+  }
+  for (const path of over.keys()) {
+    if (!files.has(path)) {
+      changes.set(path, null);
+    }
+  }
+  return changes;
+};
+
+/** The SHA-256 of what a checkpoint holds: its base, files and definition. */
+const contentHashOf = async (
+  baseVersion: number | null,
+  files: Readonly<Record<string, string | null>>,
+  /** The definition's SHA-256, or null. */
+  definition: string | null
+): Promise<string> =>
+  await sha256Hex(canonicalJson({ base: baseVersion, files, definition }));
+
+const mapOf = (files: Readonly<Record<string, string | null>>) =>
+  new Map(Object.entries(files));
+
+/** Applies `changes` to `files`, in place: each path's content, null deleting it. */
+export const applyChanges = (
+  files: Map<string, string>,
+  changes: Iterable<readonly [string, string | null]>
+): Map<string, string> => {
+  for (const [path, content] of changes) {
+    if (content === null) {
+      files.delete(path);
+    } else {
+      files.set(path, content);
+    }
+  }
+  return files;
+};
+
+/** The audit entry of a change to `subject`'s draft. */
+const entryOf = (
+  actor: AuditActor,
+  action: "draft.saved" | "draft.restored" | "draft.discarded",
+  { kind, id }: Subject,
+  detail: Record<string, AuditDetailValue>
+): AuditEntry => ({
+  actor,
+  action,
+  target: { type: targetTypes[kind], id },
+  detail,
+});
+
+/** The SHA-256 of `request`, a change of `op`'s by `who`, as its key holds it. */
+const hashRequest = async (
+  op: string,
+  request: unknown,
+  who: Who
+): Promise<string> =>
+  // As the caller sent it: the same call sent again is the same text.
+  await sha256Hex(JSON.stringify({ op, request, who }));
+
+/** Who a checkpoint names: a person, or none (the fence after a release before). */
+interface Author {
+  personId: string | null;
+  chat: ChatWriter | null;
+}
+
+/** The system, as the audit log names it, for a change nobody asked for. */
+const systemActor: AuditActor = { type: "system" };
+
+/** `held`, hashed to store. */
+const stagedOf = async (held: Held): Promise<Staged> => {
+  const contents = new Map<string, string>();
+  const hashed = async (content: string) => {
+    const hash = await sha256Hex(withinRow(content));
+    contents.set(hash, content);
+    return hash;
+  };
+  const files = new Map<string, string | null>();
+  for (const [path, content] of held.changes) {
+    // oxlint-disable-next-line no-await-in-loop -- each a hash of one file, in order
+    files.set(path, content === null ? null : await hashed(content));
+  }
+  return {
+    files,
+    definition: held.definition === null ? null : await hashed(held.definition),
+    contents,
+  };
+};
+
+/** Nothing staged: an empty draft. */
+const emptyStaged = (): Staged => ({
+  files: new Map(),
+  definition: null,
+  contents: new Map(),
+});
+
+/** Checkpoint `row` as its builders read it, with what it touched against `before`. */
+const describedOf = async (
+  row: Checkpoint,
+  before: Checkpoint | undefined
+): Promise<DraftCheckpoint> => ({
+  number: row.number,
+  revision: row.revision,
+  base: row.base,
+  contentHash: await contentHashOf(row.base, row.files, row.definition),
+  personId: row.personId,
+  chatId: row.chatId,
+  turnId: row.turnId,
+  callId: row.callId,
+  restoredFrom: row.restoredFrom,
+  discarded: row.discard,
+  published: row.published,
+  kept: row.kept,
+  setAside: row.setAside ?? [],
+  createdAt: row.createdAt.toISOString(),
+  touched: touchedPaths(
+    before === undefined
+      ? undefined
+      : {
+          base: before.base,
+          files: mapOf(before.files),
+          definition: before.definition,
+        },
+    { base: row.base, files: mapOf(row.files), definition: row.definition }
+  ),
+  changes: Object.keys(row.files).length + (row.definition === null ? 0 : 1),
+});
+
+export class DraftStore {
+  readonly #ctx: DurableObjectState;
+  readonly #subject: Subject;
+  readonly #versions: Versions;
+  /** Told the revision each change left the draft at, once it landed. */
+  readonly #revised: (revision: number) => void;
+  readonly #db;
+  readonly #outbox: ObjectOutbox;
+
+  constructor(
+    ctx: DurableObjectState,
+    env: Env,
+    subject: Subject,
+    versions: Versions,
+    revised: (revision: number) => void,
+    /**
+     * Sets its object's one alarm for the soonest of its duties
+     * (platform/alarms.ts).
+     */
+    wake: () => void
+  ) {
+    migrateOnWake(ctx, migrations);
+    this.#ctx = ctx;
+    this.#subject = subject;
+    this.#versions = versions;
+    this.#revised = revised;
+    this.#db = drizzle(ctx.storage);
+    this.#outbox = new ObjectOutbox(ctx, env, wake);
+  }
+
+  /** When the store next needs its object woken (its audit outbox's); null for not at all. */
+  nextWake(): number | null {
+    return this.#outbox.nextWake();
+  }
+
+  /** The draft as its builders see it (`DraftMeta`). */
+  async draft(live: Live): Promise<DraftMeta> {
+    await this.#follow(live);
+    return this.#meta();
+  }
+
+  /**
+   * The draft whole: its base's files with its changes over them, read
+   * at one revision.
+   */
+  async files(live: Live): Promise<DraftFiles> {
+    await this.#follow(live);
+    for (let tried = 1; ; tried += 1) {
+      const { base: over } = this.#meta();
+      // oxlint-disable-next-line no-await-in-loop -- read again after a change meanwhile
+      const tree = await this.#tree(over);
+      const meta = this.#meta();
+      if (meta.base === over) {
+        const held = this.#held(this.#head(this.#row()));
+        const files = applyChanges(new Map(tree.files), held.changes);
+        return {
+          ...meta,
+          files: Object.fromEntries(files),
+          definition: held.definition,
+        };
+      }
+      if (tried >= followTries) {
+        throw conflict();
+      }
+    }
+  }
+
+  /**
+   * The draft's file at `path` (`DraftFile`), read at one revision: the
+   * draft's own content when it changes it, else its base's, with no
+   * other content read.
+   */
+  async file(live: Live, path: string): Promise<DraftFile> {
+    await this.#follow(live);
+    for (let tried = 1; ; tried += 1) {
+      const { base: over } = this.#meta();
+      // The base kept here, read once if it isn't: then only its one row.
+      // oxlint-disable-next-line no-await-in-loop -- read again after a change meanwhile
+      await this.#baseKept(over);
+      // Read with nothing awaited from here: the draft as it is now, over
+      // the base just kept (as `files` reads it).
+      const row = this.#row();
+      if (row?.base === over && this.#keptBase() === over) {
+        const { revision } = row;
+        const changes = this.#head(row)?.files ?? {};
+        const changed = Object.hasOwn(changes, path);
+        const hash = changes[path] ?? null;
+        let content = this.#baseFile(over, path);
+        if (changed) {
+          content = hash === null ? null : this.#blob(hash);
+        }
+        return {
+          revision,
+          content,
+          changed,
+          paths: content === null ? this.#paths(over, changes) : null,
+        };
+      }
+      if (tried >= followTries) {
+        throw conflict();
+      }
+    }
+  }
+
+  /**
+   * Writes `change` over the revision it read, as the writer's
+   * checkpoint: a chat's agent's amends its turn's while that is the
+   * newest and nothing else moved the draft since. A path written as its
+   * base has it is no change. `draft.conflict` once another change landed,
+   * or the base it was compared against or its head moved meanwhile (a
+   * draft never written follows the version live, its revision kept).
+   */
+  async write(
+    live: Live,
+    writer: Writer,
+    change: DraftChange
+  ): Promise<DraftMeta> {
+    // A workflow's draft is its definition alone.
+    if (
+      this.#subject.kind === "workflow" &&
+      Object.keys(change.changes).length > 0
+    ) {
+      throw draftErrors.create("draft.invalid");
+    }
+    await this.#follow(live);
+    this.#outbox.refuseWhenFull();
+    const read = this.#rowAt(live);
+    const head = this.#head(read);
+    const tree = await this.#tree(read.base);
+    const changeHash = await hashRequest("write", change, writer);
+    const files = new Map(head === undefined ? [] : mapOf(head.files));
+    const contents = new Map<string, string>();
+    for (const [path, content] of Object.entries(change.changes)) {
+      if (
+        content === null
+          ? !tree.files.has(path)
+          : tree.files.get(path) === content
+      ) {
+        files.delete(path);
+      } else if (content === null) {
+        files.set(path, null);
+      } else {
+        // oxlint-disable-next-line no-await-in-loop -- each a hash of one file, in order
+        const hash = await sha256Hex(withinRow(content));
+        files.set(path, hash);
+        contents.set(hash, content);
+      }
+    }
+    let definition = head?.definition ?? null;
+    if (change.definition !== undefined) {
+      definition =
+        change.definition === null || change.definition === tree.definition
+          ? null
+          : await sha256Hex(withinRow(change.definition));
+      if (definition !== null && change.definition !== null) {
+        contents.set(definition, change.definition);
+      }
+    }
+    this.#commit(() => {
+      const row = this.#rowAt(live);
+      if (this.#landedOver(row, change, changeHash) !== undefined) {
+        return;
+      }
+      if (row.base !== read.base || row.head !== read.head) {
+        throw conflict();
+      }
+      const now = this.#head(row);
+      const amends =
+        now !== undefined &&
+        writer.chat !== null &&
+        writer.chat.turnId !== null &&
+        now.turnId === writer.chat.turnId &&
+        now.workspaceId === writer.chat.workspaceId &&
+        now.chatId === writer.chat.chatId &&
+        now.revision === change.over;
+      const revision = change.over + 1;
+      const number = amends ? now.number : row.head + 1;
+      this.#keep({
+        live,
+        number,
+        revision,
+        base: read.base,
+        staged: { files, definition, contents },
+        by: writer,
+        restoredFrom: null,
+        request: { key: change.key, hash: changeHash },
+      });
+      this.#audit(writer.actor, "draft.saved", {
+        revision,
+        ...writer.detail,
+      });
+    });
+    this.#afterChange();
+    return this.#meta();
+  }
+
+  /**
+   * Makes what `from` holds the draft again, over `over`, which the person
+   * read, as its next checkpoint (a forward restore: what is live doesn't
+   * move): a checkpoint's content (`draft.checkpoint_not_found` for none),
+   * or a version's files and definition. Either comes back as changes
+   * over the version the draft is over now. Answers the new checkpoint.
+   */
+  async restore(
+    live: Live,
+    by: Who,
+    { from, over, key }: { from: Restored; over: number; key: string }
+  ): Promise<DraftCheckpoint> {
+    await this.#follow(live);
+    this.#outbox.refuseWhenFull();
+    const onto = this.#meta().base;
+    const held =
+      "checkpoint" in from ? this.#checkpoint(from.checkpoint) : undefined;
+    if ("checkpoint" in from && held === undefined) {
+      throw draftErrors.create("draft.checkpoint_not_found");
+    }
+    const staged = await stagedOf(
+      held === undefined
+        ? await this.#versionOver("version" in from ? from.version : null, onto)
+        : await this.#over(held, onto)
+    );
+    const changeHash = await hashRequest("restore", { from, over, key }, by);
+    const kept = this.#commit(() => {
+      const row = this.#rowAt(live);
+      const landed = this.#landedOver(row, { over, key }, changeHash);
+      if (landed !== undefined) {
+        return landed;
+      }
+      if (row.base !== onto) {
+        throw conflict();
+      }
+      const next = row.head + 1;
+      this.#keep({
+        live,
+        number: next,
+        revision: over + 1,
+        base: onto,
+        staged,
+        by: { ...by, chat: null },
+        restoredFrom: held?.number ?? null,
+        request: { key, hash: changeHash },
+      });
+      this.#audit(by.actor, "draft.restored", {
+        checkpoint: next,
+        ...("checkpoint" in from
+          ? { restoredFrom: from.checkpoint }
+          : { version: from.version }),
+      });
+      return next;
+    });
+    this.#afterChange();
+    return await this.#described(kept);
+  }
+
+  /**
+   * Discards the draft's changes over `over`, which the person read: it is
+   * over its version again, as an empty checkpoint of theirs, and every
+   * checkpoint before stays to restore. Answers the revision it left.
+   */
+  async discard(
+    live: Live,
+    by: Who,
+    { over, key }: { over: number; key: string }
+  ): Promise<number> {
+    await this.#follow(live);
+    this.#outbox.refuseWhenFull();
+    const changeHash = await hashRequest("discard", { over, key }, by);
+    this.#commit(() => {
+      const row = this.#rowAt(live);
+      if (this.#landedOver(row, { over, key }, changeHash) !== undefined) {
+        return;
+      }
+      this.#keep({
+        live,
+        number: row.head + 1,
+        revision: over + 1,
+        base: this.#meta().base,
+        staged: emptyStaged(),
+        by: { ...by, chat: null },
+        restoredFrom: null,
+        request: { key, hash: changeHash },
+        discard: true,
+      });
+      this.#audit(by.actor, "draft.discarded", { revision: over + 1 });
+      this.#dropUnheld();
+    });
+    this.#afterChange();
+    return over + 1;
+  }
+
+  /**
+   * The draft's checkpoints, newest first, each with the paths it
+   * touched against the one before it: the newest page, or those before
+   * checkpoint `before`. The page that reaches the last publish brings
+   * every checkpoint kept aside from before it (`kept`, which no publish
+   * lets go of) along, after it, so whoever pages through finds them
+   * where the publish ends the list.
+   */
+  async checkpoints(live: Live, before?: number): Promise<DraftCheckpoint[]> {
+    await this.#follow(live);
+    const rows = this.#db
+      .select()
+      .from(checkpoints)
+      .where(before === undefined ? undefined : lt(checkpoints.number, before))
+      .orderBy(desc(checkpoints.number))
+      .limit(checkpointsPerPage)
+      .all();
+    const oldest = rows.at(-1)?.number;
+    const kept =
+      oldest !== undefined && rows.some(({ published }) => published)
+        ? this.#db
+            .select()
+            .from(checkpoints)
+            .where(
+              and(lt(checkpoints.number, oldest), eq(checkpoints.kept, true))
+            )
+            .orderBy(desc(checkpoints.number))
+            .all()
+        : [];
+    return await Promise.all(
+      [...rows, ...kept].map(
+        async (row) =>
+          await describedOf(this.#readable(row), this.#before(row.number))
+      )
+    );
+  }
+
+  /**
+   * What is live changed (a publish that just landed): the
+   * draft follows it now (`#follow`), rather than at its next call.
+   */
+  async activated(live: Live): Promise<void> {
+    await this.#follow(live);
+  }
+
+  /**
+   * Claims the draft for a publish of it as it is, over `over`, which the
+   * publisher read: it moves on a revision, an empty checkpoint of theirs,
+   * nothing audited (the publish is). True when this call claimed it (or
+   * did before, under `key`); false when another change moved it since,
+   * a publish of the same draft at once among them.
+   */
+  async claim(
+    live: Live,
+    by: Who,
+    { over, key }: { over: number; key: string }
+  ): Promise<boolean> {
+    await this.#follow(live);
+    const changeHash = await hashRequest("claim", { over, key }, by);
+    const claimed = this.#commit(() => {
+      const row = this.#rowAt(live);
+      const landed = this.#landedAs(key, changeHash);
+      if (landed !== undefined) {
+        return true;
+      }
+      if (row.revision !== over) {
+        return false;
+      }
+      this.#keep({
+        live,
+        number: row.head + 1,
+        revision: over + 1,
+        base: row.base,
+        staged: emptyStaged(),
+        by: { ...by, chat: null },
+        restoredFrom: null,
+        request: { key, hash: changeHash },
+      });
+      return true;
+    });
+    if (claimed) {
+      this.#afterChange();
+    }
+    return claimed;
+  }
+
+  /**
+   * The draft as its kind builds and checks it: its base, revision, own
+   * definition and changes by path (null deletes), read at one revision.
+   */
+  async state(live: Live): Promise<DraftState> {
+    await this.#follow(live);
+    return this.#state();
+  }
+
+  /**
+   * The draft as stored now, with no fence (`state`): what its own object
+   * previews between calls of core. At revision 0, never written, its
+   * base is what its caller reads live (`Live`): it may have moved since
+   * the store last followed it.
+   */
+  stored(): DraftState {
+    return this.#state();
+  }
+
+  /** The draft as its builders see it, as stored now, with no fence (`stored`). */
+  storedMeta(): DraftMeta {
+    return this.#meta();
+  }
+
+  /**
+   * What checkpoint `number` held, as its kind builds it: its base,
+   * revision, own definition and changes (`draft.checkpoint_not_found`
+   * for none).
+   */
+  async checkpointState(live: Live, number: number): Promise<DraftState> {
+    await this.#follow(live);
+    const held = this.#checkpoint(number);
+    if (held === undefined) {
+      throw draftErrors.create("draft.checkpoint_not_found");
+    }
+    const { changes, definition } = this.#held(held);
+    return {
+      base: held.base,
+      revision: held.revision,
+      definition,
+      changes: Object.fromEntries(changes),
+    };
+  }
+
+  /** The draft as stored now: its row and head checkpoint's contents. */
+  #state(): DraftState {
+    const row = this.#row();
+    const { changes, definition } = this.#held(this.#head(row));
+    return {
+      base: row?.base ?? null,
+      revision: row?.revision ?? 0,
+      definition,
+      changes: Object.fromEntries(changes),
+    };
+  }
+
+  /**
+   * Deletes the draft, its checkpoints and contents, for good: the
+   * subject was deleted. Marked erased in the same transaction, so no
+   * call after, nor one under way, writes anything again. What it audited
+   * still reaches the log.
+   */
+  async erase(): Promise<void> {
+    this.#ctx.storage.transactionSync(() => {
+      for (const table of [draft, checkpoints, blobs, base, baseFiles]) {
+        this.#db.delete(table).run();
+      }
+      this.#ctx.storage.kv.put(erasedKey, true);
+    });
+    // Its audit outbox stays until the log has it.
+    await this.#outbox.drain();
+  }
+
+  /**
+   * Hands what the store audited to the log (audit/object-outbox.ts): its
+   * object's alarm.
+   */
+  async drainAudit(loneNotes: number): Promise<void> {
+    await this.#outbox.drain(loneNotes);
+  }
+
+  /**
+   * The one guard every write of the store's storage passes: `change`,
+   * in one synchronous transaction, refused once the store was erased.
+   */
+  #commit<T>(change: () => T): T {
+    return this.#ctx.storage.transactionSync(() => {
+      if (draftErased(this.#ctx.storage)) {
+        throw conflict();
+      }
+      return change();
+    });
+  }
+
+  /** After a change landed: its followers told, its audit drained. */
+  #afterChange(): void {
+    this.#revised(this.#row()?.revision ?? 0);
+    this.#outbox.deliverSoon();
+  }
+
+  #row(): Row | undefined {
+    return this.#db.select().from(draft).get();
+  }
+
+  /**
+   * The draft's row as a change finds it: refused when it followed a
+   * newer generation than the one `live` was read at, which `#follow`
+   * leaves it at otherwise.
+   */
+  #rowAt(live: Live): Row {
+    const row = this.#row();
+    if (row?.generation !== live.generation) {
+      throw conflict();
+    }
+    return row;
+  }
+
+  #checkpoint(number: number): Checkpoint | undefined {
+    return this.#readable(
+      this.#db
+        .select()
+        .from(checkpoints)
+        .where(eq(checkpoints.number, number))
+        .get()
+    );
+  }
+
+  /**
+   * Checkpoint `row` as the draft reads it: a workflow's without the
+   * files one kept before its draft held its definition alone (its
+   * `workflow.json`), never read again, so a draft untouched since reads
+   * as unchanged.
+   */
+  #readable<T extends Checkpoint | undefined>(row: T): T {
+    return row !== undefined && this.#subject.kind === "workflow"
+      ? { ...row, files: {} }
+      : row;
+  }
+
+  #head(row: Row | undefined): Checkpoint | undefined {
+    return row === undefined || row.head === 0
+      ? undefined
+      : this.#checkpoint(row.head);
+  }
+
+  /**
+   * The checkpoint a change under `key` kept, when it landed already as
+   * `changeHash`; refused (`draft.invalid`) when another change took the key.
+   */
+  #landedAs(key: string, changeHash: string): number | undefined {
+    const kept = this.#db
+      .select({ number: checkpoints.number, hash: checkpoints.changeHash })
+      .from(checkpoints)
+      .where(eq(checkpoints.changeKey, key))
+      .get();
+    if (kept !== undefined && kept.hash !== changeHash) {
+      throw draftErrors.create("draft.invalid");
+    }
+    return kept?.number;
+  }
+
+  /**
+   * Whether a change over revision `over` under `key` landed already as
+   * `changeHash`: the checkpoint it kept, while nothing moved the draft past
+   * the revision it set; undefined to land it now; `draft.conflict` when another
+   * change landed since `over`.
+   */
+  #landedOver(
+    row: Row,
+    { over, key }: { over: number; key: string },
+    changeHash: string
+  ): number | undefined {
+    const { revision } = row;
+    const landed = this.#landedAs(key, changeHash);
+    if (landed === undefined && revision === over) {
+      return undefined;
+    }
+    if (landed !== undefined && revision === over + 1) {
+      return landed;
+    }
+    throw conflict();
+  }
+
+  /**
+   * The draft's row and head as builders read it, once `#follow` made the
+   * row: refused should an erase have taken it since.
+   */
+  #meta(): DraftMeta {
+    const row = this.#row();
+    if (row === undefined) {
+      throw conflict();
+    }
+    const head = this.#head(row);
+    const files = head === undefined ? [] : Object.entries(head.files);
+    return {
+      base: row.base,
+      revision: row.revision,
+      changed: files.map(([path]) => path).toSorted(byPath),
+      deleted: files
+        .filter(([, hash]) => hash === null)
+        .map(([path]) => path)
+        .toSorted(byPath),
+      definitionChanged: (head?.definition ?? null) !== null,
+      updatedAt: row.updatedAt?.toISOString() ?? null,
+      updatedBy: row.updatedBy,
+    };
+  }
+
+  /**
+   * Keeps checkpoint `number` (new, or the head amended) with `staged`
+   * as the draft's head at `revision`, under the change's key (`request`):
+   * its new contents, the checkpoint, and the draft's row. Within
+   * `#commit`.
+   */
+  #keep({
+    live,
+    number,
+    revision,
+    base: over,
+    staged,
+    by,
+    restoredFrom,
+    request,
+    discard = false,
+    published = false,
+    setAside = [],
+  }: {
+    live: Live;
+    number: number;
+    revision: number;
+    base: number | null;
+    staged: Staged;
+    by: Author;
+    restoredFrom: number | null;
+    request: { key: string; hash: string } | null;
+    discard?: boolean;
+    published?: boolean;
+    setAside?: string[];
+  }): void {
+    const files = Object.fromEntries(staged.files);
+    withinRow(JSON.stringify(files));
+    const amends = this.#storeContents(staged, number);
+    const now = new Date();
+    const kept = {
+      revision,
+      base: over,
+      definition: staged.definition,
+      files,
+      personId: by.personId,
+      workspaceId: by.chat?.workspaceId ?? null,
+      chatId: by.chat?.chatId ?? null,
+      turnId: by.chat?.turnId ?? null,
+      callId: by.chat?.callId ?? null,
+      restoredFrom,
+      discard,
+      published,
+      kept: false,
+      setAside: setAside.length === 0 ? null : setAside,
+      createdAt: now,
+      changeKey: request?.key ?? null,
+      changeHash: request?.hash ?? null,
+    };
+    this.#db
+      .insert(checkpoints)
+      .values({ number, ...kept })
+      .onConflictDoUpdate({ target: checkpoints.number, set: kept })
+      .run();
+    this.#prune(amends);
+    const row = {
+      base: over,
+      revision,
+      head: number,
+      generation: live.generation,
+      updatedAt: now,
+      updatedBy: by.personId,
+    };
+    this.#db
+      .insert(draft)
+      .values({ id: 1, ...row })
+      .onConflictDoUpdate({ target: draft.id, set: row })
+      .run();
+  }
+
+  /**
+   * Stores `staged`'s new contents for checkpoint `number`: whether it
+   * amends that checkpoint, a turn's. Within `#commit`.
+   */
+  #storeContents(staged: Staged, number: number): boolean {
+    for (const [sha256, content] of staged.contents) {
+      this.#db
+        .insert(blobs)
+        .values({ sha256, content })
+        .onConflictDoNothing()
+        .run();
+    }
+    return this.#checkpoint(number) !== undefined;
+  }
+
+  /**
+   * After a checkpoint was kept: drops what an amended one wrote over
+   * that nothing else holds, or, for a new one, the oldest past the cap.
+   * Within `#commit`.
+   */
+  #prune(amended: boolean): void {
+    if (amended) {
+      this.#dropUnheld();
+    } else {
+      this.#capSincePublish();
+    }
+  }
+
+  /** Adds the event of a change of the draft to the outbox. Within `#commit`. */
+  #audit(
+    actor: AuditActor,
+    action: "draft.saved" | "draft.restored" | "draft.discarded",
+    detail: Record<string, AuditDetailValue>
+  ): void {
+    this.#outbox.add(
+      createAuditEvent(entryOf(actor, action, this.#subject, detail), "core")
+    );
+  }
+
+  /**
+   * Drops every content no checkpoint holds any more: a scan of the
+   * checkpoints kept, at most `checkpointsSincePublish` since the last
+   * publish, that publish's, and any kept aside. Within `#commit`.
+   */
+  #dropUnheld(): void {
+    this.#db
+      .delete(blobs)
+      .where(
+        sql`sha256 NOT IN (SELECT held.value FROM checkpoints, json_each(checkpoints.files) AS held WHERE held.value IS NOT NULL UNION SELECT definition FROM checkpoints WHERE definition IS NOT NULL)`
+      )
+      .run();
+  }
+
+  /**
+   * Drops checkpoints `numbers`, and the contents only they held.
+   * Within `#commit`.
+   */
+  #dropCheckpoints(numbers: readonly number[]): void {
+    if (numbers.length === 0) {
+      return;
+    }
+    this.#db
+      .delete(checkpoints)
+      .where(
+        sql`${checkpoints.number} IN (SELECT value FROM json_each(${JSON.stringify(numbers)}))`
+      )
+      .run();
+    this.#dropUnheld();
+  }
+
+  /** The newest checkpoint a publish left, 0 for none. */
+  #lastPublished(): number {
+    return (
+      this.#db
+        .select({ number: sql<number | null>`max(${checkpoints.number})` })
+        .from(checkpoints)
+        .where(eq(checkpoints.published, true))
+        .get()?.number ?? 0
+    );
+  }
+
+  /**
+   * Keeps at most `checkpointsSincePublish` checkpoints since the last
+   * publish: the oldest past it go, but one kept aside. Within `#commit`.
+   */
+  #capSincePublish(): void {
+    const since = this.#lastPublished();
+    const choosing = and(
+      sql`${checkpoints.number} > ${since}`,
+      eq(checkpoints.published, false),
+      eq(checkpoints.kept, false)
+    );
+    const counted =
+      this.#db
+        .select({ count: sql<number>`count(*)` })
+        .from(checkpoints)
+        .where(choosing)
+        .get()?.count ?? 0;
+    const over = counted - checkpointsSincePublish;
+    if (over <= 0) {
+      return;
+    }
+    this.#dropCheckpoints(
+      this.#db
+        .select({ number: checkpoints.number })
+        .from(checkpoints)
+        .where(choosing)
+        .orderBy(checkpoints.number)
+        .limit(over)
+        .all()
+        .map(({ number }) => number)
+    );
+  }
+
+  /** The content stored as `hash`, which a checkpoint names. */
+  #blob(hash: string): string {
+    const found = this.#db
+      .select({ content: blobs.content })
+      .from(blobs)
+      .where(eq(blobs.sha256, hash))
+      .get();
+    if (found === undefined) {
+      throw new Error("A checkpoint names a content the draft doesn't hold.");
+    }
+    return found.content;
+  }
+
+  /**
+   * Drops every checkpoint older than the newest a publish left
+   * (`published`), which History never lists, but one kept aside
+   * (`kept`), and the contents only they held. Within `#commit`.
+   */
+  #dropBeforePublished(): void {
+    this.#dropCheckpoints(
+      this.#db
+        .select({ number: checkpoints.number })
+        .from(checkpoints)
+        .where(
+          and(
+            sql`${checkpoints.number} < ${this.#lastPublished()}`,
+            eq(checkpoints.kept, false)
+          )
+        )
+        .all()
+        .map(({ number }) => number)
+    );
+  }
+
+  /** The contents checkpoint `held` holds, by path, and its definition. */
+  #held(held: Checkpoint | undefined): Held {
+    const contentOf = (hash: string): string => this.#blob(hash);
+    return {
+      changes: new Map(
+        Object.entries(held?.files ?? {}).map(([path, hash]) => [
+          path,
+          hash === null ? null : contentOf(hash),
+        ])
+      ),
+      definition:
+        held === undefined || held.definition === null
+          ? null
+          : contentOf(held.definition),
+    };
+  }
+
+  /**
+   * What checkpoint `held` holds, as changes over version `onto` instead
+   * of its own base: the same files and definition, never merged, so it
+   * never conflicts and drops nothing; only what `onto` has already stops
+   * counting as a change.
+   */
+  async #over(held: Checkpoint, onto: number | null): Promise<Held> {
+    const own = this.#held(held);
+    if (held.base === onto) {
+      return own;
+    }
+    const [from, to] = [await this.#tree(held.base), await this.#tree(onto)];
+    const files = applyChanges(new Map(from.files), own.changes);
+    const definition = own.definition ?? from.definition;
+    return {
+      changes: changesOver(files, to.files),
+      definition: definition === to.definition ? null : definition,
+    };
+  }
+  /**
+   * What checkpoint `held` changes over its own base, carried onto version
+   * `onto`, which a publish made elsewhere made live, saying nothing of
+   * what of the draft it took: only the paths (and data model) the draft
+   * itself changed. What is live is never silently changed back: a path
+   * that publish changed too, otherwise than the draft, keeps the live
+   * content, and is named in `setAside` (`definition` for the data model).
+   */
+  async #carriedOver(
+    held: Checkpoint,
+    onto: number | null
+  ): Promise<Held & { setAside: string[] }> {
+    const own = this.#held(held);
+    const [from, to] = [await this.#tree(held.base), await this.#tree(onto)];
+    const changes = new Map<string, string | null>();
+    const setAside: string[] = [];
+    for (const [path, content] of own.changes) {
+      const live = to.files.get(path) ?? null;
+      if (live !== (from.files.get(path) ?? null) && live !== content) {
+        setAside.push(path);
+      } else if (live !== content) {
+        changes.set(path, content);
+      }
+    }
+    let definition: string | null = null;
+    if (own.definition !== null && own.definition !== to.definition) {
+      if (to.definition === from.definition) {
+        ({ definition } = own);
+      } else {
+        setAside.push("definition");
+      }
+    }
+    return { changes, definition, setAside: setAside.toSorted(byPath) };
+  }
+
+  /** Version `version`'s files and definition, as changes over version `onto`. */
+  async #versionOver(
+    version: number | null,
+    onto: number | null
+  ): Promise<Held> {
+    // The version restored read as it is, never kept in place of the base.
+    const [files, definition] =
+      version === null
+        ? [new Map<string, string>(), null]
+        : await Promise.all([
+            this.#versions.files(version),
+            this.#versions.definition(version),
+          ]);
+    const to = await this.#tree(onto);
+    return {
+      changes: changesOver(files, to.files),
+      definition: definition === to.definition ? null : definition,
+    };
+  }
+
+  /** The version whose files are kept here (`base`), if any. */
+  #keptBase(): number | null {
+    return (
+      this.#db.select({ version: base.version }).from(base).get()?.version ??
+      null
+    );
+  }
+
+  /** Version `version`'s files kept here, read once if they aren't. */
+  async #baseKept(version: number | null): Promise<void> {
+    if (version !== null && this.#keptBase() !== version) {
+      await this.#tree(version);
+    }
+  }
+
+  /** The kept base `version`'s file at `path`, read alone; null for none. */
+  #baseFile(version: number | null, path: string): string | null {
+    if (version === null) {
+      return null;
+    }
+    return (
+      this.#db
+        .select({ content: baseFiles.content })
+        .from(baseFiles)
+        .where(eq(baseFiles.path, path))
+        .get()?.content ?? null
+    );
+  }
+
+  /**
+   * Every path of the draft over the kept base `version` with `changes`
+   * (by path, its content's hash, null deleting it), sorted.
+   */
+  #paths(
+    version: number | null,
+    changes: Readonly<Record<string, string | null>>
+  ): string[] {
+    const based =
+      version === null
+        ? []
+        : this.#db
+            .select({ path: baseFiles.path })
+            .from(baseFiles)
+            .all()
+            .map(({ path }) => path);
+    return [...new Set([...based, ...Object.keys(changes)])]
+      .filter((each) => changes[each] !== null)
+      .toSorted(byPath);
+  }
+
+  /**
+   * Version `version`'s files and own definition: kept here once read, as
+   * the draft reads its base at every change; another is read from the
+   * subject's kind, and kept in its place.
+   */
+  async #tree(version: number | null): Promise<Tree> {
+    if (version === null) {
+      return { files: new Map(), definition: null };
+    }
+    const kept = this.#db.select().from(base).get();
+    if (kept?.version === version) {
+      const files = this.#db.select().from(baseFiles).all();
+      return {
+        files: new Map(files.map(({ path, content }) => [path, content])),
+        definition: kept.definition,
+      };
+    }
+    const [files, definition] = await Promise.all([
+      this.#versions.files(version),
+      this.#versions.definition(version),
+    ]);
+    this.#commit(() => {
+      this.#db.delete(baseFiles).run();
+      this.#db
+        .insert(base)
+        .values({ id: 1, version, definition })
+        .onConflictDoUpdate({ target: base.id, set: { version, definition } })
+        .run();
+      for (const [path, content] of files) {
+        this.#db
+          .insert(baseFiles)
+          .values({ path, content: withinRow(content) })
+          .run();
+      }
+    });
+    return { files, definition };
+  }
+
+  /**
+   * Follows the subject's generation in `live` (the fence), before
+   * anything else; a call read at an older one than the store saw is
+   * refused (`draft.conflict`). The rule:
+   *
+   * 1. A newer generation over the same live version changes nothing else.
+   * 2. A newer live version published from the draft's own revision
+   *    empties the draft over it: all of it is live.
+   * 3. Any other newer live version (a write landed as it went live, or a
+   *    release before made it live) moves the draft onto it: one with no
+   *    changes as an empty draft, one with changes carried as it reads,
+   *    audited as saved.
+   *
+   * Either move is a checkpoint of whoever made the version live (the
+   * system, when a release before did, which didn't say). A draft never
+   * written is over the version live, or, while none is, the one its
+   * subject was made with (`Live`), whatever call reads it first; at the
+   * generation it follows, it moves to another with nothing kept. Read
+   * again after a change
+   * meanwhile, a few times.
+   */
+  async #follow(live: Live): Promise<void> {
+    for (let tried = 1; ; tried += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- read again after each try
+      if (await this.#tryFollow(live)) {
+        return;
+      }
+      if (tried >= followTries) {
+        throw conflict();
+      }
+    }
+  }
+
+  /** The draft's row kept at its first call, over `over`, at `live`. */
+  #started(live: Live, over: number | null): boolean {
+    this.#commit(() => {
+      this.#db
+        .insert(draft)
+        .values({
+          id: 1,
+          base: over,
+          revision: 0,
+          head: 0,
+          generation: live.generation,
+        })
+        .onConflictDoNothing()
+        .run();
+    });
+    return this.#row()?.generation === live.generation;
+  }
+
+  /**
+   * A draft never written, at the generation it follows, over `over`, the
+   * version it reads as, which the version it was made with may have
+   * changed (committed after the store kept its row): nothing to keep.
+   */
+  #unwrittenOver(row: Row, over: number | null): boolean {
+    if (row.base === over) {
+      return true;
+    }
+    return this.#commit(() => {
+      const now = this.#row();
+      if (
+        now?.head !== 0 ||
+        now.revision !== 0 ||
+        now.generation !== row.generation
+      ) {
+        return false;
+      }
+      this.#db.update(draft).set({ base: over }).run();
+      return true;
+    });
+  }
+
+  /**
+   * Checkpoint `head`'s changes staged over version `onto`: as they read
+   * after a publish of this draft's (`#over`), or, after one made
+   * elsewhere (`elsewhere`), only its own, never over what went live
+   * (`#carriedOver`), with what that set aside.
+   */
+  async #carried(
+    head: Checkpoint,
+    onto: number | null,
+    elsewhere: boolean
+  ): Promise<{ staged: Staged; setAside: string[] }> {
+    if (!elsewhere) {
+      return {
+        staged: await stagedOf(await this.#over(head, onto)),
+        setAside: [],
+      };
+    }
+    const over = await this.#carriedOver(head, onto);
+    return { staged: await stagedOf(over), setAside: over.setAside };
+  }
+
+  /** One try of `#follow`: false when a change landed meanwhile. */
+  async #tryFollow(live: Live): Promise<boolean> {
+    if (draftErased(this.#ctx.storage)) {
+      throw conflict();
+    }
+    const row = this.#row();
+    // A draft never written is over what `live` says it reads as.
+    const unwritten = live.version ?? live.madeWith;
+    if (row === undefined) {
+      return this.#started(live, unwritten);
+    }
+    if (row.generation > live.generation) {
+      throw conflict();
+    }
+    const never = row.head === 0 && row.revision === 0;
+    if (never && row.generation === live.generation) {
+      return this.#unwrittenOver(row, unwritten);
+    }
+    if (row.generation === live.generation) {
+      return true;
+    }
+    // What the draft is over now: the version live, or, while none is,
+    // the base it keeps, which only a change of the draft moves (never
+    // written, the version it was made with).
+    const onto = live.version ?? (never ? unwritten : row.base);
+    const head = this.#head(row);
+    const changed =
+      head !== undefined &&
+      (Object.keys(head.files).length > 0 || head.definition !== null);
+    const carried =
+      row.base !== onto && changed && live.fromRevision !== row.revision;
+    // A publish made elsewhere (a release before, or one rolled back to)
+    // said nothing of what of the draft it took: only what the draft
+    // itself changed is carried, never over what that publish changed.
+    const { staged, setAside } = carried
+      ? await this.#carried(head, onto, live.fromRevision === null)
+      : { staged: emptyStaged(), setAside: [] };
+    const followed = this.#commit(() => {
+      const now = this.#row();
+      if (now?.revision !== row.revision || now.generation !== row.generation) {
+        return false;
+      }
+      if (row.base === onto) {
+        this.#db.update(draft).set({ generation: live.generation }).run();
+        // The draft as it was went live as the version it is over (the
+        // claim of a publish of it, `claim`): that checkpoint is what the
+        // publish left.
+        if (head !== undefined && live.fromRevision === row.revision) {
+          this.#db
+            .update(checkpoints)
+            .set({ published: true })
+            .where(eq(checkpoints.number, head.number))
+            .run();
+          this.#dropBeforePublished();
+        }
+        return true;
+      }
+      const revision = row.revision + 1;
+      // The draft as it was, some of it set aside for what went live:
+      // kept past every publish, to restore, so the person loses nothing.
+      if (head !== undefined && setAside.length > 0) {
+        this.#db
+          .update(checkpoints)
+          .set({ kept: true })
+          .where(eq(checkpoints.number, head.number))
+          .run();
+      }
+      this.#keep({
+        live,
+        number: row.head + 1,
+        revision,
+        base: onto,
+        staged,
+        by: { personId: live.by?.personId ?? null, chat: null },
+        restoredFrom: null,
+        request: null,
+        published: true,
+        setAside,
+      });
+      if (carried) {
+        this.#audit(live.by?.actor ?? systemActor, "draft.saved", {
+          revision,
+          base: onto,
+          ...(setAside.length === 0 ? {} : { setAside: setAside.join(", ") }),
+        });
+      }
+      this.#dropBeforePublished();
+      return true;
+    });
+    if (followed && row.base !== onto) {
+      this.#afterChange();
+    }
+    return followed;
+  }
+
+  /** Checkpoint `number` as its builders read it, with what it touched. */
+  async #described(number: number): Promise<DraftCheckpoint> {
+    const row = this.#checkpoint(number);
+    if (row === undefined) {
+      throw new Error("A checkpoint is gone as it was kept.");
+    }
+    return await describedOf(row, this.#before(number));
+  }
+
+  /** The checkpoint right before checkpoint `number` still kept, a discard's too. */
+  #before(number: number): Checkpoint | undefined {
+    return this.#readable(
+      this.#db
+        .select()
+        .from(checkpoints)
+        .where(lt(checkpoints.number, number))
+        .orderBy(desc(checkpoints.number))
+        .limit(1)
+        .get()
+    );
+  }
+}

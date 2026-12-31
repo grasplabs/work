@@ -4,17 +4,19 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { z } from "zod";
 
-import { modelSettings, defaultModelOf, models } from "../models.ts";
+import { modelSettings, defaultModelOf, models } from "../models/models.ts";
+import { promptJsonOf } from "../models/prompt-text.ts";
 import { ownId, withoutNames } from "./brain-intake.ts";
 import { wordsPattern } from "./names.ts";
 import {
-  backingOf,
+  findBackingLines,
   checksFor,
   claimOf,
   verdictsOf,
   writingRunsOf,
 } from "./team-claims.ts";
 import type { CheckItem, Checks, Judgment } from "./team-claims.ts";
+import { tookOf } from "./took.ts";
 
 // What people across the company think of their work (GRA-1987, rule 2,
 // the owner's decision of 17 November): what someone told and left only
@@ -27,17 +29,17 @@ import type { CheckItem, Checks, Judgment } from "./team-claims.ts";
 //
 // Put together in two steps, because one prompt over a whole company's
 // lines does not fit, once five people's lines changed since the last
-// time (the store's `#opinionsRun`), so whatever tips an opinion to
+// time (`OnboardingOpinions.next`), so whatever tips an opinion to
 // standing hides among five people's changes:
 //
-// 1. `teamCandidates`: a team's lines, put together by the careful
+// 1. `teamCandidates`: a team's lines, put together by the
 //    model into candidates, then one backing call for all of them
-//    (team-claims.ts `backingOf`): each rests on every person one of
-//    whose own cited lines the quick model says says it. A candidate may
-//    rest on one person, so it is kept in the onboarding's own store alone
-//    and read by nothing but step 2.
+//    (team-claims.ts `findBackingLines`): each rests on every person one of
+//    whose own cited lines the model, asked again at low effort, says say it. A
+//    candidate may rest on one person, so it is kept in the onboarding's own
+//    store alone and read by nothing but step 2.
 // 2. `companyOpinions`: every team's candidates, as sentences alone (no
-//    person, no team), merged by the careful model into opinions, then one
+//    person, no team), merged by the model into opinions, then one
 //    backing call for all of them against their own cited candidates, and
 //    one judgment call holding the opinions' words alone (`pointsAtNoOne`).
 //    An opinion rests on everyone behind its backed candidates, so one
@@ -73,7 +75,7 @@ export const opinionBackersMin = minTeamShown;
 export const companyMayHaveOpinions = (tellers: number): boolean =>
   tellers >= opinionBackersMin + 2;
 
-/** A company opinion's source in the new Brain, by the onboarding's id for it (`opinion:<id>`). */
+/** A company opinion's source in the Brain, by the onboarding's id for it (`opinion:<id>`). */
 export const opinionSource = (
   id: string
 ): { producer: "opinion"; id: string } => ({ producer: "opinion", id });
@@ -255,7 +257,7 @@ const askCareful = async <T>(
   schema: z.ZodType<T>
 ): Promise<T> => {
   const { env, count } = checks;
-  const { output, usage } = await models(env).call({
+  const answered = await models(env).call({
     model,
     purpose: "onboarding.claims",
     trigger: { type: "system" },
@@ -265,20 +267,14 @@ const askCareful = async <T>(
     input,
     schema,
   });
-  count({
-    purpose: "opinions",
-    model,
-    tokensIn: usage.inputTokens,
-    tokensCached: usage.cacheRead,
-    tokensOut: usage.outputTokens,
-  });
-  return output;
+  count(tookOf("opinions", answered));
+  return answered.output;
 };
 
 /**
  * A team's candidates for the company's opinions, put together by the
- * careful model from the lines its people left only counted anonymously,
- * each resting on every person whose cited lines the quick model checks
+ * model from the lines its people left only counted anonymously,
+ * each resting on every person whose cited lines it then checks
  * say it, one at a time. None, and no call, without a line. Throws when no
  * model may do it, so the run is tried again.
  */
@@ -323,7 +319,7 @@ export const teamCandidates = async (
       checks,
       model,
       candidatesSystem,
-      `<lines>\n${JSON.stringify(dataOf(run), null, 1)}\n</lines>`,
+      `<lines>\n${promptJsonOf(dataOf(run))}\n</lines>`,
       candidatesSchema
     );
     const inRun = new Set(run.map(({ label }) => label));
@@ -356,7 +352,7 @@ export const teamCandidates = async (
   // whatever the number of its people or lines: each candidate rests on
   // every person a line of whose says it, so one leaving drops only an
   // opinion truly at five.
-  const backing = await backingOf(
+  const backing = await findBackingLines(
     checks,
     opinionsAbout,
     items,
@@ -467,10 +463,10 @@ const saysOnlyWhatFiveSaid = (
 };
 
 /**
- * The checks putting the company's opinions together makes: the quick
- * model, what it took counted as the opinions' (`opinions`). Two calls a
- * step at most, whatever the number of people or lines (team-claims.ts
- * `backingOf`, `verdictsOf`), split only where the model's window is
+ * The checks putting the company's opinions together makes: the
+ * model at low effort, what it took counted as the opinions' (`opinions`). Two
+ * calls a step at most, whatever the number of people or lines (team-claims.ts
+ * `findBackingLines`, `verdictsOf`), split only where the model's window is
  * passed.
  */
 export const opinionChecks = (env: Env, count: Checks["count"]): Checks =>
@@ -532,7 +528,7 @@ const mergeDataOf = (run: readonly MergeView[]) =>
   run.map(({ label, text }) => ({ id: label, text }));
 
 /**
- * The opinions the careful model writes from `views`, each with the
+ * The opinions the model writes from `views`, each with the
  * original candidates it cites: one call while they fit the model's
  * window. Past it, they are split into as few calls as fit, and the
  * opinions those write are merged again as views of their own, each
@@ -558,7 +554,7 @@ const mergedOpinions = async (
       checks,
       model,
       opinionsSystem,
-      `<views>\n${JSON.stringify(mergeDataOf(run), null, 1)}\n</views>`,
+      `<views>\n${promptJsonOf(mergeDataOf(run))}\n</views>`,
       opinionsSchema
     );
     const byLabel = new Map(run.map((view) => [view.label, view]));
@@ -597,7 +593,7 @@ const mergedOpinions = async (
 };
 
 /**
- * The company's opinions, merged by the careful model from every team's
+ * The company's opinions, merged by the model from every team's
  * candidates as sentences alone, each resting on every person behind the
  * candidates checked to say it: only those five or more back. Checking an
  * opinion stops as soon as the candidates left to check can't bring it to
@@ -653,7 +649,7 @@ export const companyOpinions = async (
     ({ text, lines }, at) => ({ label: `O${at + 1}`, text, lines })
   );
   // Every cited candidate checked in one call for all the opinions.
-  const backing = await backingOf(
+  const backing = await findBackingLines(
     checks,
     opinionsAbout,
     items,

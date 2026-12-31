@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -26,15 +28,19 @@ const fieldOf = (data: object, key: string): unknown => Reflect.get(data, key);
 
 const acme = gridRow({ id: "acme", name: "Acme" });
 
-/** Acme's page at `path`, its core answering `snapshot`, every command applied. */
-const openAcme = async (path: string, snapshot: AdminSnapshot) => {
+/** Acme's page at `path`, its core answering `snapshot`, and every command as `answer` does: applied. */
+const openAcme = async (
+  path: string,
+  snapshot: AdminSnapshot,
+  answer: () => unknown = () => ({ refused: null })
+) => {
   const admin = answeredAdmin({ client: acme, snapshot });
   const page = await openAdmin(path, {
     fetchClientGrid: [acme],
     fetchClientAdmins: [admin],
     fetchClientAdmin: admin,
     ...sectionReads,
-    commandFn: () => ({ refused: null, issuedAt: new Date().toISOString() }),
+    commandFn: answer,
   });
   /** The commands given to a company, as the page sent them. */
   const given = () =>
@@ -101,6 +107,51 @@ const open = {
   clientId: "acme",
   command: { type: "onboarding.gate.open", payload: {} },
 };
+
+describe("a command whose answer never came", () => {
+  it("is given again as the same one, telling how long ago it was first given", async () => {
+    let answers = 0;
+    const page = await openAcme(
+      "/organizations/acme/steps?stage=open",
+      opened(),
+      () => {
+        answers += 1;
+        if (answers === 1) {
+          throw new TypeError("Failed to fetch");
+        }
+        return { refused: null };
+      }
+    );
+    const giveClose = async () => {
+      await press(() => page.container, "Close for onboarding");
+      await press(() => dialog() ?? document, "Close Grasp");
+    };
+    const waitMs = 20;
+    await giveClose();
+    await sleep(waitMs);
+    await giveClose();
+    // Answered now, so the next is a new one.
+    await giveClose();
+
+    const sent = page.calls.flatMap(({ fn, data }) =>
+      fn === "commandFn" && typeof data === "object" && data !== null
+        ? [
+            {
+              id: fieldOf(data, "id"),
+              ago: Number(fieldOf(data, "givenAgoMs")),
+            },
+          ]
+        : []
+    );
+    const [first, again, next] = sent;
+    expect({
+      sent: sent.length,
+      same: first?.id === again?.id,
+      later: (again?.ago ?? 0) >= waitMs,
+      anew: next !== undefined && next.id !== first?.id && next.ago < waitMs,
+    }).toStrictEqual({ sent: 3, same: true, later: true, anew: true });
+  });
+});
 
 describe("a command that can't be undone", () => {
   const atGate = "/organizations/acme/steps?stage=open";

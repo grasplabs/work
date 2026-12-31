@@ -7,17 +7,17 @@ import {
   linearCopyOrigin,
   linearMcpUrl,
 } from "../../connect/test/linear-mcp-fake.ts";
-import { proposeAddMcp } from "../src/agent-propose-connector.ts";
+import { proposeAddMcp } from "../src/chat/assistant/propose-connector.ts";
 import { chatObjectOf, chatOf, says } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import type { Answer } from "./model-provider.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 
 // Proposing a custom MCP server or an app connection from Grasp's web chat
-// (agent-propose-connector.ts). Threat model tested first:
+// (chat/assistant/propose-connector.ts). Threat model tested first:
 // - Non-admin is never offered `proposeAddMcp`, and direct execution throws
 //   `role.forbidden`.
 // - `proposeAddMcp` never registers or inserts a connector in connect — it

@@ -1,14 +1,13 @@
 // The marks the product draws itself, other companies' own, in one module
-// for the whole app: Grasp's own connectors (`brands`: core serves no logo
-// for them, their `CatalogEntry.logo` is null) and the makers of the models a question names that #2503
-// marks, Anthropic and OpenAI (`makerMarks`: the model selector in the box
-// to ask in, chat/composer.tsx), and the browsers, AI providers and chat
-// apps Settings marks (each exported on its own, picked there by id). Each
-// is picked only by an id that is exactly its own: a connector's, or the first part of a model's ID, its
-// AI provider's (`anthropic/…`). Any other maker has no mark on the
-// model's chip and Damsko's first-letter mark in its list. A name that
-// starts like a brand's is not that brand: `openai-compatible` is not
-// OpenAI.
+// for the whole app: the makers of the models a question names, Anthropic
+// and OpenAI (`makerMarks`: the model selector in the box to ask in,
+// chat/composer/model-picker.tsx), and the browsers, AI providers and chat apps
+// Settings marks (each exported on its own, picked there by id). A connector's
+// mark is in connections/brands.ts. Each is picked only by an id that is
+// exactly its own: the first part of a model's ID, its AI provider's
+// (`anthropic/…`). Any other maker has no mark on the model's chip and
+// Damsko's first-letter mark in its list. A name that starts like a brand's
+// is not that brand: `openai-compatible` is not OpenAI.
 // Each is filled and in the company's own colours, as the company
 // publishes it, never a line redraw (Damsko draws no brands: its
 // BrandIcon and ModelSelector take the product's, made with
@@ -223,15 +222,6 @@ export const placeMarks: Readonly<Record<string, IconData>> = {
   slack: BrandSlack,
   teams: BrandTeams,
 };
-
-/** The mark of each of Grasp's own connectors, by its id, and the name its company goes by. */
-export const brands = {
-  microsoft: { logo: BrandMicrosoft, name: "Microsoft" },
-  google: { logo: BrandGoogle, name: "Google" },
-} as const satisfies Record<string, { logo: IconData; name: string }>;
-
-/** A connector with a mark of its own. */
-export type Brand = keyof typeof brands;
 
 /** The mark of each AI provider the product has one for, by its id exactly. */
 const makerMarks: Readonly<Record<string, IconData>> = {

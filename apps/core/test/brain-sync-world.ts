@@ -5,8 +5,8 @@ import { vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { recallAs, speakerSchema } from "../src/brain/index.ts";
-import { runSync } from "../src/brain/sync.ts";
-import type { Budget } from "../src/brain/sync.ts";
+import type { Budget } from "../src/brain/sync/budget.ts";
+import { runSync } from "../src/brain/sync/index.ts";
 import { allEvents } from "./audit-events.ts";
 import { ownStoreOf, sharedStore } from "./brain-leaks-harness.ts";
 import { askedAnd, consentCode } from "./connect-providers.ts";
@@ -20,7 +20,7 @@ import type { signedInApi } from "./sign-in.ts";
 import { routed, unique } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
-// The Brain's sync runs (src/brain/sync.ts, GRA-1758), through the real
+// The Brain's sync runs (src/brain/sync/, GRA-1758), through the real
 // connect and its connectors: a person's own Google Drive by the Google
 // Workspace connector's declared sync, Google Drive mocked at its host
 // (test/drive-sync-fake.ts), and the Microsoft 365 connector with Graph mocked at its host. The ways it can fail come first
@@ -356,11 +356,14 @@ export const later = (ms: number): void => {
   at = Math.max(at, Date.now()) + ms;
 };
 
-/** Runs the sync as the clock does, at the fake clock's time, on `given`. */
-export const syncOn = async (given: Env): Promise<void> => {
+/**
+ * Runs the sync as the clock does, at the fake clock's time, on `given`.
+ * Answers how many owed erasures failed.
+ */
+export const syncOn = async (given: Env): Promise<number> => {
   vi.useFakeTimers({ toFake: ["Date"], now: clockAt() });
   try {
-    await runSync(given);
+    return await runSync(given);
   } finally {
     vi.useRealTimers();
   }

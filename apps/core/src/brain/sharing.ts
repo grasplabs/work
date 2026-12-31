@@ -29,7 +29,7 @@ import {
 } from "./memories.ts";
 import { entityForSharing, storedMemories } from "./memory-listing.ts";
 import type { StoredMemory } from "./memory-listing.ts";
-import { companyGroup, personReaderOf } from "./readers.ts";
+import { companyGroup, personReaderOf, readerMemberOf } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
 import { largeEnoughAudiences } from "./share-audiences.ts";
 import { brain, ownBrain } from "./stores.ts";
@@ -309,7 +309,7 @@ export const unpublishAs = async (
   memory: string
 ): Promise<RetiredMemory | null> => {
   const id = checked(memoryIdSchema, memory);
-  const { person } = await personReaderOf(env, personId);
+  const { userId: person } = await readerMemberOf(env, personId);
   return await landedMemory(
     async () =>
       await brain(env).retireWritten({

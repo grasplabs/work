@@ -17,20 +17,18 @@ import type {
   Speaker,
 } from "@grasp-os/brain/contract";
 import { errorName, log } from "@grasp-os/shared/log";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { memberRole } from "../auth/identity.ts";
-import { owedForgetsOf } from "../capture-generations.ts";
-import { chatTurnOf } from "../chat-source-keys.ts";
-import { connectionOwnersOf } from "../connection-owners.ts";
-import { skillDeletions } from "../db/core/schema.ts";
-import { workspace } from "../durable-objects.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
-import { refusedOr } from "../refused.ts";
-import { connectionOfSource } from "../source-connections.ts";
-import { erasuresBegun } from "./handover-notes.ts";
+import { chatTurnOf } from "../chat/source-keys.ts";
+import { connectionAccessOf } from "../connections/owners.ts";
+import { forgottenCaptures, skillDeletions } from "../db/core/schema.ts";
+import { refusedOr } from "../http/refused.ts";
+import { workspace } from "../platform/durable-objects.ts";
+import { personalWorkspaceId } from "../platform/personal-workspace.ts";
+import { erasureBegun } from "./erasure-begun.ts";
 import { readerOf } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
 import {
@@ -46,6 +44,7 @@ import type {
 import { owedRecordErasures } from "./record-access.ts";
 import { withheldRunsOf } from "./run-access.ts";
 import { skillOfKey } from "./skill-keys.ts";
+import { connectionOfSource } from "./source-connections.ts";
 import {
   skillsKind,
   sourceKeyOf,
@@ -70,7 +69,7 @@ const readableCapturesOf = async (
   connections: string[],
   failure: "deny" | "retry"
 ): Promise<Set<string>> => {
-  const owners = await connectionOwnersOf(env, connections).catch(
+  const owners = await connectionAccessOf(env, connections).catch(
     (error: unknown) => {
       // Do not commit an incomplete export on a temporary failure. For
       // interactive reads, keep unrelated sources available.
@@ -91,8 +90,35 @@ const readableCapturesOf = async (
   );
 };
 
-// A forget recorded before its erasure (capture-forgetting.ts): its key
-// alone is withheld until both of the Brain's stores erased it, as the
+/**
+ * Of `person`'s captures through `connections`, the keys whose forgetting
+ * is recorded and whose erasure is still owed
+ * (connections/captures/forgetting.ts): withheld from every read of their own
+ * store until it is done. Only those rows, by an index that holds them alone.
+ */
+const owedForgetsOf = async (
+  env: Pick<Env, "DB">,
+  person: string,
+  connections: readonly string[]
+): Promise<string[]> => {
+  if (connections.length === 0) {
+    return [];
+  }
+  const rows = await drizzle(env.DB)
+    .select({ id: forgottenCaptures.sourceId })
+    .from(forgottenCaptures)
+    .where(
+      and(
+        sql`${forgottenCaptures.erasing} = 1`,
+        eq(forgottenCaptures.personId, person),
+        sql`${forgottenCaptures.connectionId} IN (SELECT value FROM json_each(${JSON.stringify(connections)}))`
+      )
+    );
+  return rows.map(({ id }) => id);
+};
+
+// A forget recorded before its erasure (connections/captures/forgetting.ts):
+// its key alone is withheld until both of the Brain's stores erased it, as the
 // erasure may fail or be cut off and be finished later by the clock. Only
 // the erasures owed are read, by an index that holds them alone. One that
 // can't be read withholds every capture of the read, as a connection
@@ -118,8 +144,10 @@ const owedCapturesOf = async (
 // Only three distinct live web chats of this owner, or one private skill.
 // Repeat at gateway send and at settlement, including pending deletions.
 const canPropose = async (env: Env, person: string, sources: string[]) => {
-  const erased = await erasuresBegun(env, [person]);
-  if (erased.has(person) || (await memberRole(env, person)) === undefined) {
+  if (
+    (await erasureBegun(env, person)) ||
+    (await memberRole(env, person)) === undefined
+  ) {
     return false;
   }
   if (sources.length === 1) {
@@ -260,7 +288,7 @@ export const checkedInParts = async <T, R>(
 };
 
 /** Of `versions` (keys), those `reader` may read in `store` now. */
-export const readableIn = async (
+const readableIn = async (
   store: Pick<Brain, "readableVersions">,
   reader: Reader,
   versions: readonly { source: string; version: number }[]
@@ -275,7 +303,7 @@ export const readableIn = async (
  * retired, each with the entities it is on now; with `about`, those
  * about that entity now, as the store answers it (`readableMemories`).
  */
-export const readableMemoriesIn = async (
+const readableMemoriesIn = async (
   store: Pick<Brain, "readableMemories">,
   reader: Reader,
   memories: Readonly<ReadableMemoriesRequest["memories"]>,
@@ -478,7 +506,7 @@ const checkedMemories = async (
  * Of `versions`, those the member `personId` may read now, as
  * `readSourceVersionAs` decides it, in the order given and each once,
  * without reading their text: for core to check what a chat once read
- * before it sends it again (history-access.ts), or a run what it
+ * before it sends it again (chat/assistant/history-access.ts), or a run what it
  * recalled (workflows/resource-reads.ts): as far as `reach` goes, as the
  * recall that handed them read; a skill's version too, as a run that
  * read it keeps it (`skillVersionRefOf`). Of the shared store, and of
@@ -569,7 +597,7 @@ const memoryPlacesSchema = z.array(
  * person must still belong to the relevant teams. The chat's own-store
  * reads have a different rule (personal confirmation). Only a personal
  * recall can have such a version, and only the owner's store can prove it.
- * A memory with `about` (a standing pin in history-access.ts) is
+ * A memory with `about` (a standing pin in chat/assistant/history-access.ts) is
  * checked against that entity, a read per entity,
  * as its replay asks it: retired or not, while it is still about it.
  */
@@ -653,8 +681,8 @@ export interface ReadablePlacedMemory extends PlacedMemory {
  * far as `reach` goes, as the recall that handed them read: below
  * `person`, no memory of their own store is readable, as that store is
  * never asked. For core to check what a chat once handed over before it
- * sends it again (history-access.ts). Each is asked of the store it
- * names, and of no other: the shared one, or their own. Their own store
+ * sends it again (chat/assistant/history-access.ts). Each is asked of the store
+ * it names, and of no other: the shared one, or their own. Their own store
  * refusing answers none of its own; failing, it throws (`refusedOr`), as
  * what can't be checked is never taken as unreadable. Refused once they
  * are no longer a member. With `about`, of each store those about that
@@ -841,7 +869,7 @@ const sourceRefsSchema = z.array(z.union([sourceRefSchema, skillSourceSchema]));
  * Of `sources` and `memories` a chat of the member `personId`'s once
  * read, those an erasure took for good, as the erasure ledger says it
  * (`erasedOf`), whoever may read them now, in the order given: for core
- * to replace what the chat shows of them (history-access.ts
+ * to replace what the chat shows of them (chat/assistant/history-access.ts
  * `erasedSources`). Never one whose readers only changed, a retired
  * memory, an older version, nor a memory a lost storage lacks: the chat
  * keeps showing those. Skills are checked only in their own store. Other
@@ -895,8 +923,8 @@ export const erasedForGoodAs = async (
         : []
     );
   // A capture whose forget is recorded and its erasure still owed
-  // (capture-forgetting.ts) is erased for good once that erasure is
-  // finished, which nothing undoes: told so from the record on, as every
+  // (connections/captures/forgetting.ts) is erased for good once that erasure
+  // is finished, which nothing undoes: told so from the record on, as every
   // read of their store withholds it (`personalSourceAccess`). A record
   // that can't be read throws, as a store does.
   const captureConnections = [

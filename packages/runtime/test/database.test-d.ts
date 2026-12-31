@@ -3,8 +3,8 @@
 // must stay an error.
 import { expectTypeOf } from "vite-plus/test";
 
-import { defineSchema } from "../src/app/define-schema.ts";
-import { defineTable } from "../src/app/define-table.ts";
+import { defineSchema } from "../src/app/schema/define-schema.ts";
+import { defineTable } from "../src/app/schema/define-table.ts";
 import type {
   DatabaseReader,
   Doc,

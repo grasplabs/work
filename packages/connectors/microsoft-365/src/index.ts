@@ -51,7 +51,7 @@ export default defineConnector({
   catalog: {
     category: "Email and calendar",
     tags: ["Productivity"],
-    products: ["Outlook", "OneDrive", "SharePoint"],
+    products: ["Outlook", "OneDrive", "SharePoint", "Microsoft Teams"],
   },
   auth: microsoftAuth,
   hosts: [graphHost],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { brainPagePartSchema } from "../src/connect.ts";
+import { brainPagePartSchema } from "../src/brain-sync.ts";
 
 /** A part of a page of the Brain's, its stream and `more` among `fields`. */
 const part = (fields: Record<string, unknown>) => ({

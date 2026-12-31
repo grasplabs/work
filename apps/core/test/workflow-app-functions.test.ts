@@ -8,12 +8,12 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { draftOf } from "../src/app-drafted.ts";
-import { appKind } from "../src/apps.ts";
-import { publish, restoreVersion } from "../src/publish.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { appKind } from "../src/apps/apps.ts";
+import { draftOf } from "../src/apps/drafts/drafted.ts";
+import { publish, restoreVersion } from "../src/versions/publish.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
 import { makeCall } from "../src/workflows/resource-calls.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   appOf,
   testApp,
@@ -26,11 +26,12 @@ import { commitApp, racingDb, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
+import { toldDuring } from "./pages-told.ts";
 import { outcome, refusal, signedInApi, unique } from "./sign-in.ts";
 
 // A workflow's run calling one of an App's functions by the stable ID the
 // App's definition gives it (GRA-1663: workflows/app-calls.ts,
-// app-function-bindings.ts). Starts from the ways it can fail: a workflow
+// apps/function-bindings.ts). Starts from the ways it can fail: a workflow
 // calling a function it wasn't granted; a forged or stale ID, or one from
 // another App; a rename that would swap what an ID means; `__proto__`
 // for a name or an ID; a replayed call; and a publish
@@ -701,7 +702,7 @@ export const stamp = action({
     const create = await idOf(app, "notes.create");
     await requestGranted(idp, builder, callRequest(workflow.id, app, create));
     await builder.api.apps.archive(app);
-    await builder.api.apps.remove(app);
+    await builder.api.apps.delete(app);
     const run = runOf(workflow.id, builder.userId);
 
     const failed = await outcome(called(run, app, create, { title: "x" }));
@@ -715,7 +716,7 @@ export const stamp = action({
     });
   });
 
-  it("makes the Apps starting a workflow sensitive again once an App it calls reaches more", async () => {
+  it("tells the pages of the Apps starting a workflow to look again once an App it calls reaches more", async () => {
     const source = notes();
     const { builder, app, workflow } = await setUp(source);
     await requestGranted(
@@ -723,7 +724,7 @@ export const stamp = action({
       builder,
       callRequest(workflow.id, app, await idOf(app, "notes.create"))
     );
-    // Another App starts the workflow, its data classified ordinary.
+    // Another App starts the workflow.
     const starter = await builder.api.apps.create({ name: "Starter" });
     await published(builder, starter.id, notes());
     await requestGranted(idp, builder, {
@@ -732,21 +733,20 @@ export const stamp = action({
       actions: ["start"],
       binding: `START_${unique().toUpperCase()}`,
     });
-    const admin = await signedInApi(idp, "admin");
-    const { generation } = await admin.api.dataPolicy.read(starter.id);
-    await admin.api.dataPolicy.classify(starter.id, "ordinary", generation);
 
     // The called App reaches more: what it reads comes back through the
     // workflow to the starter.
-    await requestGranted(idp, builder, {
-      subject: { type: "app", appId: app },
-      object: { type: "platform" },
-      actions: ["brain"],
-      binding: "BRAIN",
-    });
+    const told = await toldDuring(
+      async () =>
+        await requestGranted(idp, builder, {
+          subject: { type: "app", appId: app },
+          object: { type: "platform" },
+          actions: ["brain"],
+          binding: "BRAIN",
+        })
+    );
 
-    const { output } = await admin.api.dataPolicy.read(starter.id);
-    expect(output).toBe("sensitive");
+    expect(told).toContain(starter.id);
   });
 
   it("refuses moving a function's ID onto another function's path, at once or a step at a time", async () => {
@@ -847,7 +847,7 @@ export const list = query({
     await expect(receiptsOf(candidate().runId)).resolves.toStrictEqual([]);
   });
 
-  it("makes an App a workflow calls sensitive again once the workflow reaches more", async () => {
+  it("tells the pages of an App a workflow calls to look again once the workflow reaches more", async () => {
     const source = notes();
     const { builder, app, workflow } = await setUp(source);
     await requestGranted(
@@ -855,20 +855,19 @@ export const list = query({
       builder,
       callRequest(workflow.id, app, await idOf(app, "notes.create"))
     );
-    const admin = await signedInApi(idp, "admin");
-    const { generation } = await admin.api.dataPolicy.read(app);
-    await admin.api.dataPolicy.classify(app, "ordinary", generation);
 
     // The workflow reads the Brain now: what it sends the App may hold it.
-    await requestGranted(idp, builder, {
-      subject: { type: "workflow", workflowId: workflow.id },
-      object: { type: "platform" },
-      actions: ["brain"],
-      binding: "BRAIN",
-    });
+    const told = await toldDuring(
+      async () =>
+        await requestGranted(idp, builder, {
+          subject: { type: "workflow", workflowId: workflow.id },
+          object: { type: "platform" },
+          actions: ["brain"],
+          binding: "BRAIN",
+        })
+    );
 
-    const { output } = await admin.api.dataPolicy.read(app);
-    expect(output).toBe("sensitive");
+    expect(told).toStrictEqual([app]);
   });
 
   it("fails as the host refused it, an attempt gone mid-call included, and as the App failed otherwise", async () => {

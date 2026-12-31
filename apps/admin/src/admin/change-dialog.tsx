@@ -43,8 +43,8 @@ const styles = stylex.create({
   part: { display: "flex", flexDirection: "column", gap: space["1"] },
 });
 
-/** How long ago `since` was, from `now`: "3 hours", "40 minutes". */
-const agoWords = (since: Date, now: Date): string => {
+/** How long from `since` to `now`: "3 hours", "40 minutes". */
+const durationWords = (since: Date, now: Date): string => {
   const minutes = Math.max(
     1,
     Math.round((now.getTime() - since.getTime()) / 60_000)
@@ -158,7 +158,7 @@ const cautionWords = (
     return `${release} never reached Beta: no organization there ran it first.`;
   }
   if (caution.kind === "fresh_on_beta") {
-    return `${release} reached Beta only ${agoWords(caution.since, now)} ago.`;
+    return `${release} reached Beta only ${durationWords(caution.since, now)} ago.`;
   }
   return caution.halted
     ? `Its rollout on Beta halted after ${caution.failed} ${plural(caution.failed, "organization", "organizations")} failed.`

@@ -1,11 +1,10 @@
-import { FieldStatus } from "@grasp-os/ui/components/field";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { SettingRow } from "../frame/setting-row.tsx";
-import { useCoreAction } from "../use-core-action.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { SettingRow } from "../settings/section.tsx";
 
 // Whether people may ask Stephen to start a workflow in their chat app
 // (core's channels/workflow-offers.ts): for its owner only, off until
@@ -42,18 +41,16 @@ export const AskStephen = ({
       error={failure}
       info={t`Stephen, Grasp in Microsoft Teams, can offer it to anyone who may start it. It starts only when they press Start, and runs as them.`}
       label={t`Start from Microsoft Teams`}
+      status={busy ? "saving" : "idle"}
     >
-      <>
-        <Switch
-          checked={on}
-          disabled={busy}
-          style={styles.end}
-          onCheckedChange={(next) => {
-            void change(next);
-          }}
-        />
-        <FieldStatus status={busy ? "loading" : "idle"} />
-      </>
+      <Switch
+        checked={on}
+        disabled={busy}
+        style={styles.end}
+        onCheckedChange={(next) => {
+          void change(next);
+        }}
+      />
     </SettingRow>
   );
 };

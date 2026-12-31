@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { fromBase64 } from "./encoding.ts";
 import { identifierMaxLength } from "./identifier.ts";
 import {
   answerMaxLength,
@@ -25,7 +26,7 @@ import { interviewLocaleSchema } from "./onboarding.ts";
 //
 // - Someone but the admin bringing in a transcript, or bringing one into
 //   another company: only a request signed with this company's own key
-//   for this purpose is taken (core's console-signed.ts). A key for the
+//   for this purpose is taken (core's http/console-signed.ts). A key for the
 //   snapshot, the chat, or another company's opens nothing here.
 // - A request caught on its way sent again later: it carries when it was
 //   sent, and core takes it only within a few minutes of that.
@@ -172,8 +173,7 @@ export const bytesOfBase64 = (
     return undefined;
   }
   try {
-    const binary = atob(text);
-    return Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0);
+    return fromBase64(text);
   } catch {
     return undefined;
   }

@@ -5,8 +5,7 @@ import {
   sealChatSecret,
   redeemChatSecret,
   purgeExpiredChatSecrets,
-  resealChatSecrets,
-} from "../src/chat-secrets.ts";
+} from "../src/credentials/chat-secrets.ts";
 import { someone } from "./connect.ts";
 
 // A database copy, a guessed or replayed reference, a different destination,
@@ -31,7 +30,7 @@ const seal = async (userId = someone().userId) => {
   return { ...binding, ...saved };
 };
 describe("chat credentials", () => {
-  it("binds ciphertext to its request, rotates it, and admits exactly one concurrent redemption", async () => {
+  it("binds ciphertext to its request, opens it after a key rotation, and admits exactly one concurrent redemption", async () => {
     const saved = await seal();
     expect(saved.masks).toStrictEqual({ key: "…9999", account: "person" });
     const stored = await env.DB.prepare("SELECT * FROM chat_secrets").all();
@@ -53,11 +52,9 @@ describe("chat credentials", () => {
       TOKEN_ENCRYPTION_KEY_PREVIOUS: env.TOKEN_ENCRYPTION_KEY,
       TOKEN_ENCRYPTION_KEY: btoa("a-new-token-key-of-exactly-32-b!"),
     };
-    await resealChatSecrets(rotated);
-    const current = { ...rotated, TOKEN_ENCRYPTION_KEY_PREVIOUS: "" };
     const results = await Promise.allSettled([
-      redeemChatSecret(current, saved),
-      redeemChatSecret(current, saved),
+      redeemChatSecret(rotated, saved),
+      redeemChatSecret(rotated, saved),
     ]);
     expect(
       results.filter((result) => result.status === "fulfilled")
@@ -69,7 +66,7 @@ describe("chat credentials", () => {
         .bind(saved.secretRef)
         .first()
     ).resolves.toStrictEqual({ sealed: "", status: "redeemed" });
-    await expect(redeemChatSecret(current, saved)).rejects.toThrow(
+    await expect(redeemChatSecret(rotated, saved)).rejects.toThrow(
       /credentials/u
     );
   });

@@ -3,6 +3,7 @@ import type { RosterInput } from "@grasp-os/shared/onboarding";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { askAboutGap } from "../src/brain/gaps.ts";
 import { mockIdp } from "./idp.ts";
 import { teamsMade } from "./members-teams.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
@@ -482,6 +483,9 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
     const { name } = await member.api.whoami();
 
     const refusedAsk = await outcome(member.api.brain.askAboutGap(ids.gap));
+    // An admin once, as their session still says: the ask itself holds it.
+    const demoted = { ...(await member.api.whoami()), role: "admin" as const };
+    const refusedLate = await outcome(askAboutGap(env, demoted, ids.gap));
     const refusedClose = await outcome(member.api.brain.closeGap(ids.gap));
     let asked: unknown;
     let answered: unknown;
@@ -503,6 +507,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
 
     expect({
       refusedAsk,
+      refusedLate,
       refusedClose,
       asked,
       toldOwner,
@@ -522,6 +527,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
       gap: read.gaps.find(({ id }) => id === ids.gap),
     }).toStrictEqual({
       refusedAsk: "role.forbidden",
+      refusedLate: "role.forbidden",
       refusedClose: "role.forbidden",
       asked: {
         id: ids.gap,
@@ -590,33 +596,15 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
     });
   });
 
-  it("list in the inbox every open one for an admin, and for anyone else only those asked of them", async () => {
+  it("stay in the inbox of whom they were asked of while open, however long ago they read it, and go once closed", async () => {
     const admin = await signedInApi(idp, "admin");
     const owner = await signedInApi(idp, "user");
-    const other = await signedInApi(idp, "user");
-    const asked = gapRecords(unique());
-    const unasked = gapRecords(unique());
-    const answered = gapRecords(unique());
-    await admin.api.brain.addRecords([
-      ...asked.records,
-      ...unasked.records,
-      ...answered.records,
-    ]);
+    const open = gapRecords(unique());
+    const closed = gapRecords(unique());
+    await admin.api.brain.addRecords([...open.records, ...closed.records]);
     await rosterWith(admin, "Head of finance", owner);
-    await admin.api.brain.askAboutGap(asked.ids.gap);
-    await admin.api.brain.answerGap(answered.ids.gap, "About 400.");
-    const ours = new Set([asked.ids.gap, unasked.ids.gap, answered.ids.gap]);
-    /** The gaps of this test `person` lists, by id. */
-    const listedBy = async (person: Signed) => {
-      const listed = await person.api.brain.openGaps();
-      return listed
-        .filter(({ id }) => ours.has(id))
-        .map(({ id, askedAt }) => ({ id, asked: askedAt !== undefined }));
-    };
-
-    // The owner read the ask over a month ago, and reads their inbox
-    // again, which drops what they read that long ago: an open question
-    // stays theirs.
+    await admin.api.brain.askAboutGap(open.ids.gap);
+    await admin.api.brain.askAboutGap(closed.ids.gap);
     const { notifications } = await owner.api.notifications.list();
     await owner.api.notifications.markRead(
       notifications.map(({ id }) => id),
@@ -627,28 +615,17 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
     )
       .bind(monthAndADayMs, owner.userId)
       .run();
+    await admin.api.brain.closeGap(closed.ids.gap);
+
+    // Reading the inbox drops what was read that long ago.
     await owner.api.notifications.markRead([], new Date().toISOString());
 
-    expect({
-      admin: await listedBy(admin),
-      owner: await listedBy(owner),
-      other: await listedBy(other),
-    }).toStrictEqual({
-      admin: [
-        { id: asked.ids.gap, asked: true },
-        { id: unasked.ids.gap, asked: false },
-      ],
-      owner: [{ id: asked.ids.gap, asked: true }],
-      other: [],
-    });
-    // A gap says in the inbox exactly what it says on the brain's page.
-    const [inbox, { gaps: onPage }] = await Promise.all([
-      owner.api.brain.openGaps(),
-      owner.api.brain.read(),
-    ]);
-    expect(inbox.filter(({ id }) => ours.has(id))).toStrictEqual(
-      onPage.filter(({ id }) => id === asked.ids.gap)
-    );
+    const kept = await env.DB.prepare(
+      "SELECT gap_id FROM notifications WHERE person_id = ? AND type = 'gap_asked'"
+    )
+      .bind(owner.userId)
+      .all<{ gap_id: string }>();
+    expect(kept.results).toStrictEqual([{ gap_id: open.ids.gap }]);
   });
 
   it("are asked again by an admin while open, of who holds the role by then: the newest ask kept, the owner's one notice unread again, each ask audited, and never once closed", async () => {

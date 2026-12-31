@@ -6,13 +6,14 @@ import {
   rangeMaxBounds,
 } from "./store-limits.ts";
 
-// A read of a business store, as it crosses from App code to the store's
+// A read of a data store, as it crosses from App code to the store's
 // host: a record by ID, or a query's descriptor, which the SDK's query
-// builder (runtime/src/app/database-reader.ts) makes and the host executes. A descriptor
-// is data and nothing else: names as the App's schema gives them, values,
-// and the terminal asked for. It never holds SQL, a table's or an index's
-// physical ID, an owner or a role: the host resolves names through the
-// schema the caller is pinned to, and applies the caller's access itself.
+// builder (runtime/src/app/queries/database-reader.ts) makes and the host
+// executes. A descriptor is data and nothing else: names as the App's schema
+// gives them, values, and the terminal asked for. It never holds SQL, a
+// table's or an index's physical ID, an owner or a role: the host resolves
+// names through the schema the caller is pinned to, and applies the caller's
+// access itself.
 //
 // The shapes and the structural checks live here, free of dependencies,
 // so the SDK's reader (part of App bundles) shares them without Zod; the
@@ -284,7 +285,7 @@ export const boundValuesIssue = (
     : undefined;
 };
 
-// A write of a business store, as it crosses from a mutation's App code to
+// A write of a data store, as it crosses from a mutation's App code to
 // core's function host: one staged change at a time, which the host
 // validates against the pinned schema (defaults on insert, never on
 // patch), authorizes and keeps until the commit. It never holds a record

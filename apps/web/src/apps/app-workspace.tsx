@@ -52,9 +52,10 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ReactNode, Ref, RefObject } from "react";
 
 import type { PageStance } from "../chat/active-chat.ts";
-import { closePlan, usePlanOpen } from "../chat/app-plan.ts";
+import { closePlan, usePlanOpen } from "../chat/cards/app-plan.ts";
 import { slotOf } from "../chat/chat-subject.ts";
 import { useChatAbout, useGlobalChat } from "../chat/global-chat.tsx";
+import { useCore } from "../core/use-core.ts";
 import { ConfirmChange, useDraftChange } from "../drafts/draft-history.tsx";
 import type { Asked } from "../drafts/draft-history.tsx";
 import {
@@ -81,13 +82,13 @@ import { FrameStatusLine } from "../pages/frame-status.tsx";
 import type { FrameRepair, FrameStatus } from "../pages/frame-status.tsx";
 import { dropFrame, PageFrame } from "../pages/page-frame.tsx";
 import type { FrameGuard } from "../pages/page-frame.tsx";
-import { useCore } from "../use-core.ts";
 import { AppBuilding } from "./app-building/app-building.tsx";
 import { loadAppCode } from "./app-code-load.ts";
 import { AppDataModel } from "./app-data-model.tsx";
 import { AppData } from "./app-data.tsx";
+import { Read } from "./app-read.tsx";
 import { sharesApp } from "./app-role.ts";
-import { AppSettings, Read } from "./app-settings.tsx";
+import { AppSettings } from "./app-settings.tsx";
 import { AppStart } from "./app-start.tsx";
 import { useStatusMove } from "./app-status.tsx";
 import { DraftPreview, DraftPreviewLoading } from "./draft-preview.tsx";
@@ -127,7 +128,7 @@ const AppCode = lazy(async () => {
 });
 
 // The App's plan, over its preview while the person reviews it
-// (chat/app-plan.ts): its Markdown loads only then.
+// (chat/cards/app-plan.ts): its Markdown loads only then.
 const AppPlanView = lazy(async () => {
   const { AppPlanView: view } = await import("./app-plan-view.tsx");
   return { default: view };
@@ -620,14 +621,10 @@ const ReadOnlyBar = ({
       replace: true,
     });
   };
-  const { busy, failure, change } = useDraftChange(
-    draft.subject,
-    draft.revision,
-    () => {
-      onChanged();
-      back();
-    }
-  );
+  const { busy, failure, change } = useDraftChange(draft.subject, () => {
+    onChanged();
+    back();
+  });
   return (
     <>
       <Alert
@@ -643,7 +640,11 @@ const ReadOnlyBar = ({
               <Button
                 disabled={busy}
                 onClick={() => {
-                  setAsked({ kind: "restore", number: shown.point });
+                  setAsked({
+                    kind: "restore",
+                    number: shown.point,
+                    revision: draft.revision,
+                  });
                 }}
                 size="xs"
                 variant="outline"
@@ -1259,10 +1260,6 @@ const usePageLinked = (app: string): string | undefined => {
   });
 };
 
-/**
- * The workspace with the App's chat (`chatId`, once found) beside it, and
- * the App's draft previewed.
- */
 const isPagelessDraft = ({
   app,
   theirs,
@@ -1427,6 +1424,7 @@ const useFrameHelp = ({
       };
 };
 
+/** The workspace with the App's chat beside it, and the App's draft previewed. */
 const Building = ({
   app,
   back,

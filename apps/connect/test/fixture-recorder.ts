@@ -12,17 +12,19 @@
  */
 import {
   connectorManifestSchema,
-  fixtureVendor,
-  recordedFixtures,
   signInHeaders,
 } from "@grasp-os/runtime/connector";
+import {
+  fixtureVendor,
+  recordedFixtures,
+} from "@grasp-os/runtime/connector/fixtures";
 import type {
   Captured,
   FixtureCall,
   FixtureCase,
   Fixtures,
   Seen,
-} from "@grasp-os/runtime/connector";
+} from "@grasp-os/runtime/connector/fixtures";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -31,8 +33,8 @@ import { z } from "zod";
 
 import bundled from "#connectors";
 
+import { sessionCredential } from "../src/credentials/session-login.ts";
 import { connectionTokens } from "../src/db/schema.ts";
-import { sessionCredential } from "../src/session-login.ts";
 import { agentFor, callAs, someone, classesNow } from "./connect.ts";
 import { smokeConnection } from "./smoke.ts";
 

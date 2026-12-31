@@ -1,9 +1,9 @@
-import { brainConnectionsMax } from "@grasp-os/shared/connect";
+import { brainConnectionsMax } from "@grasp-os/shared/brain-sync";
 import { personalConnectionsRequestSchema } from "@grasp-os/shared/sync";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { runSync } from "../src/brain/sync.ts";
+import { runSync } from "../src/brain/sync/index.ts";
 import { connectWith } from "./brain-sync-libraries-world.ts";
 import { oneDrivePages, run } from "./brain-sync-outbox.ts";
 import { finds, idp, markerOf, setUpTime } from "./brain-sync-world.ts";

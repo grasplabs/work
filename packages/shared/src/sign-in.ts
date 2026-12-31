@@ -9,7 +9,7 @@ const signInRefusals = [
   "email_unverified",
   "domain_not_allowed",
   // The organization doesn't let Grasp's staff sign in (core's
-  // staff-access.ts).
+  // auth/staff-access.ts).
   "staff_access_off",
   "method_not_allowed",
   // The deployment is onboarding: only its admins and Grasp's staff come in

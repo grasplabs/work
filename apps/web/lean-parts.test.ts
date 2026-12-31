@@ -171,8 +171,8 @@ describe("a lean page's modules", () => {
     [`${src}/routes/inbox.tsx?tsr-split=component`]: {},
   };
   const graph = {
-    ids: () => Object.keys(imports),
-    info: (id: string) => {
+    getModuleIds: () => Object.keys(imports),
+    getModuleInfo: (id: string) => {
       const found = imports[id];
       return found === undefined
         ? undefined

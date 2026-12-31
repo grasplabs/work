@@ -2,7 +2,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 // The boxes a run of connectors stands in (connector-row.tsx), shared with
-// the runs that wait for them (integrations-skeleton.tsx) so nothing moves
+// the runs that wait for them (connectors-skeleton.tsx) so nothing moves
 // as they load: a module of its own, as the waiting page comes with the app
 // and the rows don't.
 

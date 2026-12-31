@@ -9,10 +9,10 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { buildCachePrefix } from "../src/build-cache.ts";
-import { keepThrowawayStore } from "../src/data-stores.ts";
-import { callDraftOn } from "../src/draft-runs.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { callDraftOn } from "../src/apps/drafts/runs.ts";
+import { buildCachePrefix } from "../src/apps/versions/build-cache.ts";
+import { keepThrowawayStore } from "../src/data-stores/data-stores.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { appOf, testApp, withFiles } from "./app-definitions.ts";
 import type { AppSpec, TestApp } from "./app-definitions.ts";
 import { mockIdp } from "./idp.ts";
@@ -34,7 +34,7 @@ import {
 import { withSandbox } from "./sandbox-holds.ts";
 import { appWith } from "./sealed-apps.ts";
 import { outcome as refusalOf, signedInApi } from "./sign-in.ts";
-// An App's preview of its one shared draft (draft-runs.ts), from the
+// An App's preview of its one shared draft (apps/drafts/runs.ts), from the
 // page's side: the draft run through the normal runner on the path every
 // page calls on, at the draft's own address with the build its preview
 // opened, as whoever calls, on one throwaway store of test data its builders share, with no
@@ -561,7 +561,7 @@ describe("a draft preview's throwaway store", { timeout: 180_000 }, () => {
   it("is emptied for good when its App is removed", async () => {
     const { builder, app, storeId } = await withNote();
     await builder.api.apps.archive(app);
-    await builder.api.apps.remove(app);
+    await builder.api.apps.delete(app);
     await expect(storeEmptied(storeId)).resolves.toBeTruthy();
   });
 
@@ -1111,7 +1111,7 @@ describe(
       // The call moves the store to the new schema; the App goes meanwhile.
       const moving = titlesOf(builder, app).catch(() => null);
       await builder.api.apps.archive(app);
-      await builder.api.apps.remove(app);
+      await builder.api.apps.delete(app);
       await moving;
       await vi.waitFor(
         async () => {

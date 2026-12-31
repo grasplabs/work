@@ -2,7 +2,7 @@ import { mailDocuments } from "./mail.ts";
 import { extractionEvalSet } from "./set.ts";
 import type { EvalDocument, EvalEntity, ExtractionEvalSet } from "./set.ts";
 
-// Raw mail the reader comparison (brain-reader-eval.ts) reads beside the
+// Raw mail the reader comparison (evals/brain-reader.ts) reads beside the
 // extraction set and the synthetic mailbox: what those lack, an
 // attachment's extracted text under its mail, an approval, a correction
 // of an earlier mail in the same thread, and marketing written as an

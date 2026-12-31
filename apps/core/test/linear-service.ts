@@ -30,7 +30,7 @@ export const linearConsentUrl = "https://linear-control.test/consent";
 
 /**
  * Linear's server at another address of its own, which only the press's
- * tests add (channels-press.test.ts): what they make it refuse
+ * tests add (channels-card-press.test.ts): what they make it refuse
  * (`linearVersionsUrl`) no request of another file's takes.
  */
 export const linearPressOrigin = "https://mcp.linear-press.example";

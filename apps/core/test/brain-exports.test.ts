@@ -20,7 +20,7 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import { chatSource, chatTurnSource, eraseChat } from "../src/brain/origins.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { brainWorkedNow, ownAlarmRun } from "./brain-worked.ts";
 import { answering } from "./chat-env-faults.ts";
@@ -38,7 +38,7 @@ import {
   staffPerson,
 } from "./sign-in.ts";
 
-// Exports of the new Brain over core's routes (src/brain/export-routes.ts,
+// Exports of the Brain over core's routes (src/brain/export-routes.ts,
 // GRA-1755): who may start and read which, and what each holds. The
 // Brain's own tests (packages/brain/test/exports.test.ts) hold the
 // rest: history, erasure, restore. The threat model is on GRA-1755.
@@ -225,7 +225,7 @@ const downloadHeaders = (response: Response) => ({
 
 /**
  * A file saved, never shown, that no page of another site reads, as every
- * file core sends (security-headers.ts).
+ * file core sends (http/security-headers.ts).
  */
 const asDownloaded = { attachment: true, resourcePolicy: "same-origin" };
 

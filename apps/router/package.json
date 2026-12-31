@@ -6,11 +6,10 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "node ../../scripts/wrangler-deploy.ts",
+    "deploy": "node ../../scripts/deploy/wrangler-deploy.ts",
     "typegen": "wrangler types --include-runtime=false"
   },
   "dependencies": {
-    "@better-auth/core": "catalog:",
     "@grasp-os/shared": "workspace:*",
     "@grasp-os/ui": "workspace:*",
     "jose": "catalog:",

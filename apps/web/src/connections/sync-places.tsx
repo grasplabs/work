@@ -1,8 +1,6 @@
-import type {
-  ConnectionAudience,
-  ListedConnection,
-  SharedSyncPlaces,
-} from "@grasp-os/shared/connect";
+import type { SharedSyncPlaces } from "@grasp-os/shared/brain-sync";
+import type { ConnectionAudience } from "@grasp-os/shared/connection-audience";
+import type { ListedConnection } from "@grasp-os/shared/connections";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
@@ -29,11 +27,11 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
-import type { Session } from "../core.ts";
-import { ErrorText } from "../error-text.tsx";
-import { failureText } from "../error-words.ts";
-import { useCore } from "../use-core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import type { Session } from "../core/core.ts";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
+import { failureText } from "../errors/error-words.ts";
 import { useChange } from "./use-change.ts";
 
 // For an admin, on a shared connection's card beside who may use it and
@@ -44,8 +42,8 @@ import { useChange } from "./use-change.ts";
 // (GRA-2207). So a save that picks a place asks the admin to tick, for
 // the audience held now, that they know it; another audience asks again.
 // Core and connect decide who may pick and check every pick, the tick
-// too (sync-picks.ts, connect's sync.ts); the card only asks. It promises
-// nothing about when a copy is made or taken away.
+// too (brain/sync-picks.ts, connect's sync/sync.ts); the card only asks. It
+// promises nothing about when a copy is made or taken away.
 //
 // A save changes only what the admin ticked or unticked: it starts from
 // every place picked now (`picks`), those the listing doesn't show too,

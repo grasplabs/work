@@ -31,6 +31,8 @@
 //   until something else scrolls the log (not when the hold's own scroll comes back as a scroll
 //   event): a row just drawn above, still at the browser's guess of its size, is never taken for
 //   it.
+// - What came last can have a place it is read from (`readFrom`): as it grows, the log goes no
+//   further than there and lets go, so something taller than the view opens at its head.
 //
 // Every scroll, resize and command only asks for the next frame; that frame reads the scroller
 // once and writes it at most once.
@@ -53,6 +55,11 @@ export interface StickToBottomOptions {
    * @default true
    */
   initial?: boolean;
+  /**
+   * The scroll at which what came last is to be read from, where it has such a place: growth takes
+   * the log no further than there, and it lets go. Asked for each frame it follows.
+   */
+  readFrom?: (scroller: HTMLElement) => number | undefined;
 }
 
 /** What createStickToBottom returns. */
@@ -90,6 +97,11 @@ const CLOSE = 2;
  * settled, someone moved it on purpose (find in page, a link to a row) and it lets go.
  */
 const SETTLE = 1000;
+/**
+ * How long after a part of the log was put in or taken out a scroll is told that came of it, in
+ * milliseconds: the browser tells it with the next frame.
+ */
+const REDRAWN = 100;
 
 /** What the follower carries from one frame to the next. */
 export interface Glide {
@@ -136,6 +148,7 @@ export const glide = (
 };
 
 const UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
+const DOWN_KEYS = new Set(["ArrowDown", "PageDown", "End"]);
 
 /** Whether a key there types or moves within a control rather than scrolling the log. */
 const isControl = (target: EventTarget | null) =>
@@ -269,6 +282,7 @@ const firstInView = (element: HTMLElement): Pinned | undefined => {
 export const createStickToBottom = ({
   threshold = 24,
   initial = true,
+  readFrom,
 }: StickToBottomOptions = {}): StickToBottom => {
   let state: StickToBottomState = { following: initial };
   const listeners = new Set<() => void>();
@@ -293,8 +307,14 @@ export const createStickToBottom = ({
   // Released, whether the reader has left the end since: only coming back to it follows again, so
   // a key up pressed at the end does not follow again on its first step.
   let left = false;
+  // Released, whether it stands where what came last is read from, and the reader hasn't left it.
+  let atHead = false;
+  // When something in the log was last put in or taken out.
+  let redrawn = Number.NEGATIVE_INFINITY;
   // When the log or what it holds last changed size.
   let changed = Number.NEGATIVE_INFINITY;
+  // How tall what it holds was then.
+  let tall = 0;
   let reduced: MediaQueryList | undefined;
 
   const set = (following: boolean) => {
@@ -399,12 +419,32 @@ export const createStickToBottom = ({
     motion = { end, at: performance.now(), speed: 0 };
   };
 
-  /** Lets go of the end. */
-  const letGo = (element: HTMLElement) => {
+  /** Whether the log stands where what came last is read from. */
+  const standsAtHead = (element: HTMLElement) => {
+    const place = readFrom?.(element);
+    return place !== undefined && Math.abs(element.scrollTop - place) <= 1;
+  };
+
+  /** Lets go of the end. `holdHead` keeps the draft's head when the follower itself stopped there. */
+  const letGo = (element: HTMLElement, holdHead = false) => {
     stop();
-    left = false;
+    left = endOf(element) - element.scrollTop > threshold;
+    atHead = holdHead && standsAtHead(element);
     set(false);
     pin(element);
+  };
+
+  /**
+   * Where growth stops short of the end: the place what came last is read from, while the log has
+   * not gone past it. The reader who asked for the end, or is past it, is not taken back.
+   */
+  const stopOf = (element: HTMLElement, end: number): number | undefined => {
+    const place = asked ? undefined : readFrom?.(element);
+    return place !== undefined &&
+      end - place > threshold &&
+      element.scrollTop <= place + 1
+      ? Math.max(0, place)
+      : undefined;
   };
 
   /** One frame: read the scroller once, write it at most once. */
@@ -415,15 +455,15 @@ export const createStickToBottom = ({
       return;
     }
     const top = element.scrollTop;
-    const end = endOf(element);
+    const foot = endOf(element);
     if (!state.following) {
       last = 0;
       // The reader scrolled back to the end: it follows again.
-      if (left && end - top <= threshold) {
+      if (left && foot - top <= threshold) {
         rest = top;
         set(true);
       } else {
-        left ||= end - top > threshold;
+        left ||= foot - top > threshold;
         // A row above that changed size since it was noted is undone first (its resize may not
         // have been reported yet); else the row now first in view is noted.
         if (!hold(element)) {
@@ -432,6 +472,8 @@ export const createStickToBottom = ({
       }
       return;
     }
+    const place = stopOf(element, foot);
+    const end = place ?? foot;
     let next = end;
     // Moved by something else (the browser's clamp, the view changing size) or more than a view
     // away: it stands at the end, or a view from it, before this frame is drawn; with reduced
@@ -458,9 +500,11 @@ export const createStickToBottom = ({
     if (end - next >= 0.5) {
       last = now;
       frame = requestAnimationFrame(tick);
-    } else {
+    } else if (place === undefined) {
       last = 0;
       asked = false;
+    } else {
+      letGo(element, true);
     }
   };
 
@@ -480,6 +524,7 @@ export const createStickToBottom = ({
     },
     connect: (element) => {
       scroller = element;
+      tall = element.scrollHeight;
       // The browser's own anchoring would move it as well: the two together moved it twice as far.
       element.style.setProperty("overflow-anchor", "none");
       const view = element.ownerDocument.defaultView ?? window;
@@ -488,13 +533,20 @@ export const createStickToBottom = ({
       // motion, before this frame is drawn); away from the end, the row in view stays put.
       const sizes = new view.ResizeObserver(() => {
         changed = performance.now();
+        tall = element.scrollHeight;
         if (!state.following) {
           left ||= endOf(element) - element.scrollTop > threshold;
           if (!hold(element)) {
             note(element);
           }
         } else if (reduced?.matches === true) {
-          atEnd(element);
+          const place = stopOf(element, endOf(element));
+          if (place === undefined) {
+            atEnd(element);
+          } else {
+            element.scrollTop = place;
+            letGo(element, true);
+          }
         } else {
           soon();
         }
@@ -509,9 +561,15 @@ export const createStickToBottom = ({
       watch();
       const children = new view.MutationObserver(watch);
       children.observe(element, { childList: true });
+      const parts = new view.MutationObserver(() => {
+        redrawn = performance.now();
+      });
+      parts.observe(element, { childList: true, subtree: true });
       // A scroll: away from the end, the reader's place is noted; following, the next frame goes
       // back to the end while the log is changing, and once it has settled, a scroll that lands
-      // away from the end came from elsewhere and lets go.
+      // away from the end came from elsewhere and lets go. Not one that comes with a change of size,
+      // told only after it: a part that took another's place left the log short for a moment, and
+      // the browser moved it up.
       const scrolled = () => {
         // Reading back, a scroll that is not the follower's own hold (the reader's, a page's own
         // jump to a row, the browser's) puts the reader on another row: noted now, before a size
@@ -520,11 +578,22 @@ export const createStickToBottom = ({
           !state.following &&
           (held === undefined || Math.abs(element.scrollTop - held) >= 1)
         ) {
+          // At the head of what came last, a part that took another's place left the log short for a
+          // moment and the browser moved it up: back to the head, never pulling a downward scroll back.
+          const place =
+            atHead && performance.now() - redrawn <= REDRAWN
+              ? readFrom?.(element)
+              : undefined;
+          if (place !== undefined && element.scrollTop < place) {
+            element.scrollTop = place;
+          }
+          atHead &&= standsAtHead(element);
           pin(element);
         }
         if (
           state.following &&
           frame === 0 &&
+          element.scrollHeight === tall &&
           performance.now() - changed > SETTLE
         ) {
           if (endOf(element) - element.scrollTop > threshold) {
@@ -538,6 +607,7 @@ export const createStickToBottom = ({
       const canScroll = () =>
         state.following && element.scrollHeight > element.clientHeight;
       const wheel = (event: WheelEvent) => {
+        atHead = false;
         if (
           event.deltaY < 0 &&
           canScroll() &&
@@ -553,6 +623,7 @@ export const createStickToBottom = ({
         touch = first && { x: first.clientX, y: first.clientY };
       };
       const touchMove = (event: TouchEvent) => {
+        atHead = false;
         const [first] = event.touches;
         if (first === undefined || touch === undefined || !canScroll()) {
           return;
@@ -568,10 +639,19 @@ export const createStickToBottom = ({
         }
       };
       const key = (event: KeyboardEvent) => {
+        if (isControl(event.target)) {
+          return;
+        }
         const up =
           UP_KEYS.has(event.key) ||
           (event.key === " " && event.shiftKey && event.target === element);
-        if (up && canScroll() && !isControl(event.target)) {
+        const down =
+          DOWN_KEYS.has(event.key) ||
+          (event.key === " " && !event.shiftKey && event.target === element);
+        if (up || down) {
+          atHead = false;
+        }
+        if (up && canScroll()) {
           letGo(element);
         }
       };
@@ -606,6 +686,7 @@ export const createStickToBottom = ({
       return () => {
         sizes.disconnect();
         children.disconnect();
+        parts.disconnect();
         element.removeEventListener("scroll", scrolled);
         element.removeEventListener("wheel", wheel);
         element.removeEventListener("touchstart", touchStart);
@@ -616,10 +697,13 @@ export const createStickToBottom = ({
           stop();
           scroller = undefined;
           pinned = undefined;
+          atHead = false;
+          redrawn = Number.NEGATIVE_INFINITY;
         }
       };
     },
     scrollToBottom: ({ behavior = "auto" } = {}) => {
+      atHead = false;
       const was = state.following;
       set(true);
       const element = scroller;
@@ -640,9 +724,12 @@ export const createStickToBottom = ({
     },
     release: () => {
       stop();
-      left = false;
+      left =
+        scroller !== undefined &&
+        endOf(scroller) - scroller.scrollTop > threshold;
       set(false);
       if (scroller !== undefined) {
+        atHead = standsAtHead(scroller);
         pin(scroller);
       }
     },

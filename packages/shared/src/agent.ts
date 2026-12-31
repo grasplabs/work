@@ -4,7 +4,7 @@ import {
   chatPictureMaxPixels,
   chatFilesMax,
   chatFilesPerQuestionMax,
-} from "./chat.ts";
+} from "./chat-files.ts";
 import { defineErrorFamily } from "./errors.ts";
 
 /** Why a chat's agent refused a question. */
@@ -23,8 +23,8 @@ export const agentErrors = defineErrorFamily({
   // A new message while a change of a run that ended waits: its card first.
   "agent.change_waiting":
     "A change is waiting for your OK. Decide on it first, then send your message again.",
-  "agent.unknown": "This agent no longer exists.",
-  "agent.document_unknown":
+  "agent.not_found": "This agent no longer exists.",
+  "agent.document_not_found":
     "This document is no longer there. Reload the page.",
   "agent.busy":
     "Grasp is still answering in this chat. Wait for it to finish, or stop it.",
@@ -87,8 +87,8 @@ export const agentErrors = defineErrorFamily({
   "agent.plan_mode_read_only":
     "This turn is in Plan mode, which only reads: nothing was changed. Write the plan with writeAppPlan; the change is built once the person approves it.",
   // A chat app where Settings › Chat apps lets him only answer
-  // (core's stephen-reach.ts `requireActs`). The line under the answer is
-  // channels/words.ts' `answersOnly`.
+  // (core's channels/stephen-reach.ts `requireActs`). The line under the answer
+  // is channels/words.ts' `answersOnly`.
   "agent.answers_only":
     "In this chat app you only answer questions, so this was not done, and no retry will help. Answer what you can. Grasp itself tells the person under your answer that they can ask for this in a chat in Grasp, so don't promise it here.",
   "agent.run_revoked":
@@ -106,7 +106,7 @@ export const agentErrors = defineErrorFamily({
   "agent.erasure_unchecked":
     "Grasp couldn't check this chat just now. Try again in a moment.",
   "agent.turn_overdue": "This answer took too long, so it was stopped.",
-  // One nobody was there for (core's chat-harness.ts `unattendedMostUsd`).
+  // One nobody was there for (core's chat/harness.ts `unattendedMostUsd`).
   "agent.turn_spent":
     "This ran by itself and cost $5 so far, so it was stopped.",
   "agent.turn_lost":

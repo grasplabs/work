@@ -2,7 +2,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 // What a card that is no mail adds to the tray's own grounds and edges
-// (home-mail-styles.ts): its head, whose title is read whole, and the room
+// (tray-styles.ts): its head, whose title is read whole, and the room
 // between the parts of its body.
 
 export const cardStyles = stylex.create({

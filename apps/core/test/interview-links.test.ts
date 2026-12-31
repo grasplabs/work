@@ -29,7 +29,6 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import noSenderDropped from "../src/db/onboarding/migrations/0054_no_sender_mail_dropped.sql";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
@@ -440,7 +439,7 @@ describe("someone's own interview", () => {
     }).toStrictEqual({ before: 0, now: 1, said: sentinel });
   });
 
-  it("keeps the clock that leaves time away out of the minutes, and gives it back (GRA-1468)", async () => {
+  it("keeps the clock that leaves time away out of the minutes, and gives it back", async () => {
     const { me } = await running();
     await opened(me);
     await takePart(me);
@@ -647,62 +646,6 @@ describe("someone's own interview", () => {
     }
   });
 
-  it("opens, after the migration that takes away the mails never tried for want of a sender, for the address the list has now (L3)", async () => {
-    const store = onboardingStore(env);
-    const was = await setStoreEnv(store, { EMAIL: undefined });
-    try {
-      const { ids, roster, me } = await running();
-      // As a deployment kept it before: Oli's invitation bound his
-      // interview to the address it went to, then ended failed for want of
-      // a sender.
-      await runInDurableObject(store, (_instance, state) => {
-        const [link] = state.storage.sql
-          .exec<{ sentAt: string }>(
-            "SELECT sent_at AS sentAt FROM links WHERE person = ?",
-            ids.oli
-          )
-          .toArray();
-        state.storage.sql.exec(
-          "UPDATE links SET sent_to_email = ? WHERE person = ?",
-          emailOf(ids.oli),
-          ids.oli
-        );
-        state.storage.sql.exec(
-          "INSERT INTO mail_outbox (key, about, to_address, mail, fill, state, attempts, next_at, queued_at, settled_at, reason) VALUES (?, ?, ?, '{}', ?, 'failed', 1, 0, ?, ?, 'mail.no_sender')",
-          `link/${ids.oli}/${link?.sentAt ?? ""}`,
-          ids.oli,
-          emailOf(ids.oli),
-          ids.oli,
-          link?.sentAt ?? "",
-          link?.sentAt ?? ""
-        );
-        for (const statement of noSenderDropped.split(
-          "--> statement-breakpoint"
-        )) {
-          state.storage.sql.exec(statement);
-        }
-      });
-      const right = `right-${unique()}@acme.test`;
-      await store.saveRoster(
-        {
-          ...roster,
-          people: roster.people.map((person) =>
-            person.id === ids.oli ? { ...person, email: right } : person
-          ),
-        },
-        { type: "system" }
-      );
-      const wrong = await openOutcome(me);
-      const theirs = await opened(await signedInAs(right));
-      expect({ wrong, theirs: theirs.state }).toStrictEqual({
-        wrong: "interview.not_found",
-        theirs: "open",
-      });
-    } finally {
-      await setStoreEnv(store, was);
-    }
-  });
-
   it("opens for nobody while it was sent to no address, and for the address once the list has one (L3)", async () => {
     // Where the deployment sends no mail, nothing binds an interview to an
     // address: the list's counts, and Ona has none on it at first.
@@ -834,6 +777,39 @@ describe("someone's own interview", () => {
     });
   });
 
+  it("approves what they agreed to in the save a farewell carries, that alone, and nothing of a save it refuses (T2, T3)", async () => {
+    const { ids, store, me } = await running();
+    await opened(me);
+    await takePart(me);
+    const agreed = sharedLine("f1", "step", "Opens the ticket.");
+    const after = sharedLine("f2", "step", "Closes the ticket.");
+    const completed: InterviewProgress = {
+      ...progress(),
+      person: "completed",
+      facts: [agreed, after],
+    };
+    const kept = await leave(me, {
+      save: { version: 0, progress: completed, agreed: ["f1"] },
+    });
+    const drawn = await store.drawInput(ids.oli);
+    // From an older copy: refused, so what it says of the other line counts for nothing.
+    const stale = await leave(me, {
+      save: { version: 0, progress: completed, agreed: ["f1", "f2"] },
+    });
+    const still = await store.drawInput(ids.oli);
+    expect({
+      kept: kept.status,
+      drawn: drawn?.facts,
+      stale: stale.status,
+      still: still?.facts,
+    }).toStrictEqual({
+      kept: 204,
+      drawn: [{ tag: "step", record: "Opens the ticket." }],
+      stale: 204,
+      still: [{ tag: "step", record: "Opens the ticket." }],
+    });
+  });
+
   it("counts each connection's calls before anything is looked up: past sixty a minute it waits, however many interviews it asks for, and another doesn't (L11)", async () => {
     const { me } = await running();
     const watched = watchedEnv();
@@ -856,8 +832,8 @@ describe("someone's own interview", () => {
       other: await openOutcome(me),
     }).toStrictEqual({
       sixtieth: "interview.not_found",
-      sixtyFirst: "interview.limited",
-      past: "interview.limited",
+      sixtyFirst: "interview.rate_limited",
+      past: "interview.rate_limited",
       askedPast: 0,
       other: "ok",
     });
@@ -1107,7 +1083,7 @@ describe("when an interview opens", () => {
       other: other.ok,
     }).toStrictEqual({
       sixtieth: true,
-      sixtyFirst: "interview.limited",
+      sixtyFirst: "interview.rate_limited",
       other: true,
     });
   });
@@ -1126,7 +1102,7 @@ describe("when an interview opens", () => {
     }
     // Calls 2 to 60 are turns; the sixty-first call, the last turn, waits.
     expect({
-      limitedAt: codes.indexOf("interview.limited"),
+      limitedAt: codes.indexOf("interview.rate_limited"),
     }).toStrictEqual({ limitedAt: 59 });
   });
 
@@ -1429,7 +1405,7 @@ describe("taking part, approving and withdrawing", () => {
     }).toStrictEqual({ late: "interview.closed", drawn: null });
   });
 
-  it("binds where each line goes: an approval naming a line shared that was saved only counted anonymously approves nothing, and approved as saved it tells the team nothing (GRA-1987)", async () => {
+  it("binds where each line goes: an approval naming a line shared that was saved only counted anonymously approves nothing, and approved as saved it tells the team nothing", async () => {
     const { ids, store, me } = await running();
     await opened(me);
     await takePart(me);
@@ -1461,7 +1437,7 @@ describe("taking part, approving and withdrawing", () => {
     });
   });
 
-  it("never shares a line only used to know whom to ask: in someone's own interview, who does the work and the work they say they do instead reach no team result, whatever the line says (GRA-1987)", async () => {
+  it("never shares a line only used to know whom to ask: in someone's own interview, who does the work and the work they say they do instead reach no team result, whatever the line says", async () => {
     const { ids, store, me } = await running();
     await opened(me);
     await takePart(me);
@@ -1489,7 +1465,7 @@ describe("taking part, approving and withdrawing", () => {
     });
   });
 
-  it("records nothing new in an interview whose taking part was agreed to an older notice, never agreed to, or withdrawn, as a turn refuses, yet takes out, withdraws and deletes (GRA-1987)", async () => {
+  it("records nothing new in an interview whose taking part was agreed to an older notice, never agreed to, or withdrawn, as a turn refuses, yet takes out, withdraws and deletes", async () => {
     const { ids, me } = await running();
     // Their lead never agreed to take part: what she says isn't kept either.
     const lea = await signedInAs(emailOf(ids.lead));

@@ -103,7 +103,7 @@ const useSourceWords = (): ((source: StepDataSource) => {
 };
 
 /** A kind of value, in the reader's words. */
-export const useKindWords = (): ((kind: string) => string) => {
+export const useValueKindWords = (): ((kind: string) => string) => {
   const { t } = useLingui();
   const kinds: Record<string, string> = {
     string: t({ message: "Text", context: "a kind of value" }),

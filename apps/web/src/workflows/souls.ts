@@ -1,7 +1,7 @@
 import { teammateErrors } from "@grasp-os/shared/teammates";
 import type { Public } from "@grasp-os/shared/teammates";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 
 // The Souls a workflow's step may ask for a draft (`teammate` in the
 // workflow's file): who works now, as every colleague sees them. A step

@@ -16,7 +16,7 @@ import { objectSchema } from "./json-workflow-apps.ts";
 import { nativeMailConnection } from "./mail-connection.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 
-// The chat helping with what starts a workflow (workflow-start-setup.ts).
+// The chat helping with what starts a workflow (workflows/start-setup.ts).
 // First the ways it can go wrong: the agent adding, changing or turning on
 // a start, or asking an admin for one; an email start's address, a
 // webhook's secret or a value a run starts with reaching the model;

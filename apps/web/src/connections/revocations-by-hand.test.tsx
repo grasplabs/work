@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { RevocationToDo } from "@grasp-os/shared/connect";
+import type { RevocationToDo } from "@grasp-os/shared/connections";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -13,7 +13,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import type { Loaded } from "../load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { RevocationsByHand } from "./revocations-by-hand.tsx";
 
 // Access at an app Grasp couldn't remove, shown to admins with what to do.

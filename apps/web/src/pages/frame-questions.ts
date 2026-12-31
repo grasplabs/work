@@ -1,11 +1,11 @@
 import { decisionErrors } from "@grasp-os/shared/decisions";
 
-import { inWords } from "../error-words.ts";
-import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
+import type { PendingConfirmation } from "../decisions/decision-confirmation.tsx";
+import { inWords } from "../errors/error-words.ts";
 
 // The answers one frame's page asks the person to confirm, in Grasp's
-// own dialog outside the frame (decision-confirmation.tsx): pure logic,
-// so tested on its own.
+// own dialog outside the frame (decisions/decision-confirmation.tsx): pure
+// logic, so tested on its own.
 //
 // - One question at a time, on the whole page: a page can't stack them
 //   up behind each other or behind another frame's, and one asked while

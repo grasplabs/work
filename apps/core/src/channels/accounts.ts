@@ -13,7 +13,6 @@ import type {
   ChannelLinkOutcome,
   ChannelLinkPreview,
   ChannelLinkRefusal,
-  ChannelReach,
   ChannelUnlinked,
 } from "@grasp-os/shared/channel-accounts";
 import { randomToken, sha256Hex, toHex } from "@grasp-os/shared/encoding";
@@ -24,19 +23,18 @@ import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "../audit/outbox.ts";
+import { normalizedEmail } from "../auth/erased-people.ts";
 import { memberMayAct } from "../auth/membership-sql.ts";
-import { forgetChatApps } from "../channel-threads.ts";
-import type { Swept } from "../cleanup.ts";
-import { personOf } from "../connections.ts";
+import type { Swept } from "../clock/cleanup.ts";
+import { personOf } from "../connections/person.ts";
 import { channelAccounts, channelLinks } from "../db/core/schema.ts";
 import { value } from "../db/insert-where.ts";
-import { derivedHmacKey } from "../derived-keys.ts";
-import { normalizedEmail } from "../erased-people.ts";
-import { CoreRpcTarget } from "../rpc-target.ts";
-import { withPerson } from "../session-check.ts";
-import type { SessionCheck } from "../session-check.ts";
-import { stephenReachFor } from "./where.ts";
+import { macBytesOf } from "../platform/derived-keys.ts";
+import { withPerson } from "../rpc/session-check.ts";
+import type { SessionCheck } from "../rpc/session-check.ts";
+import { CoreRpcTarget } from "../rpc/target.ts";
+import { forgetChatApps } from "./threads.ts";
 
 // A person's accounts on chat platforms whose messages carry no Entra
 // object id (Slack), linked to their Grasp person,
@@ -68,7 +66,7 @@ import { stephenReachFor } from "./where.ts";
 //   link and the account together, and the account is unique per
 //   platform id, so two confirmations can't both win.
 // - Someone removed keeps their chat accounts: removal deletes them
-//   (members.ts), and `personOnChannel` knows active members only.
+//   (organization/members.ts), and `personOnChannel` knows active members only.
 // - The audit log, append-only, keeps the platform's id for an account:
 //   an event names the account by its own id and its platform, never the
 //   platform's id.
@@ -88,15 +86,8 @@ const linkEmailPurpose = "channel-link.email.v1";
  * rotation of the auth secret changes the key, and the links still open
  * then link nobody: the chat sends a new one.
  */
-const linkEmailHashOf = async (env: Env, email: string): Promise<string> => {
-  const key = await derivedHmacKey(env, linkEmailPurpose, ["sign"]);
-  const signed = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(normalizedEmail(email))
-  );
-  return toHex(new Uint8Array(signed));
-};
+const linkEmailHashOf = async (env: Env, email: string): Promise<string> =>
+  toHex(await macBytesOf(env, linkEmailPurpose, normalizedEmail(email)));
 
 /** The chat account a link is sent to, as the door read it from the platform. */
 export interface ChannelSender {
@@ -266,7 +257,7 @@ export class ChannelAccountsRpc
     });
   }
 
-  async forgetConversations(): Promise<number> {
+  async deleteConversations(): Promise<number> {
     return await withPerson(
       this.#check,
       async (person) =>
@@ -275,13 +266,6 @@ export class ChannelAccountsRpc
           await personOf(this.#env, person),
           actorOf(person)
         )
-    );
-  }
-
-  async reach(): Promise<ChannelReach[]> {
-    return await withPerson(
-      this.#check,
-      async ({ userId }) => await stephenReachFor(this.#env, userId)
     );
   }
 

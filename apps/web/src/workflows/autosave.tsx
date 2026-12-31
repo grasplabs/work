@@ -23,13 +23,14 @@ import {
 } from "react";
 import type { ReactNode, Ref } from "react";
 
-import { ErrorText } from "../error-text.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
 import { stepTitle } from "./canvas/step-words.ts";
+import { firstPathOf } from "./choice-paths.ts";
+import { documentOf, stepRecordsOf } from "./draft-document.ts";
 import { pressOver } from "./press.ts";
 import { holdsUnfinished } from "./typed-number.ts";
 import { useLeaveUnsaved } from "./use-leave-unsaved.ts";
-import { documentOf, stepRecordsOf, firstPathOf } from "./workflow-edit.ts";
 
 // How a panel of the canvas keeps what is typed in it: one way for every
 // panel. It saves by itself, as a field is left, on Enter, as a choice is
@@ -650,10 +651,11 @@ export const useAutosave = ({
 
   /** Saves `edits`, and holds what came of it. */
   const commit = async (edits: Texts, anyway: boolean): Promise<void> => {
+    setSaving(true);
     // Known before the draft can come back with it, and by the editor too:
     // the panel may close before this ends.
     kept.start(place, {
-      typed: { ...written(typed, edits), sent: edits },
+      typed: { ...written(typed, edits), sent: edits, waiting: false },
       held,
       wordsIn,
     });
@@ -664,6 +666,8 @@ export const useAutosave = ({
       edits: { ...edits, ...now.edits },
       overtaken: without(now.overtaken, Object.keys(edits)),
       sent: edits,
+      // What waited goes now: what is typed from here on waits to be left.
+      waiting: false,
     }));
     await Promise.resolve();
     if (kept.gone(place)) {
@@ -748,7 +752,6 @@ export const useAutosave = ({
       setTyped((now) => ({ ...written(now, edits), waiting: true }));
       return;
     }
-    setSaving(true);
     await commit(edits, anyway);
   };
 

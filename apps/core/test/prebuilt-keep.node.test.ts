@@ -19,23 +19,15 @@ import { keepPrebuilt } from "./prebuilt.ts";
 describe("core's test builds, kept", () => {
   let scratch = "";
   let root = "";
+  let script = "";
 
+  // The builders' script is written once, before any starts: written again
+  // for each, it is empty for a moment, and a builder that reads it then
+  // ends well having built nothing.
   beforeEach(() => {
     scratch = mkdtempSync(path.join(tmpdir(), "prebuilt-keep-"));
     root = path.join(scratch, "test-prebuilt");
-  });
-
-  afterEach(() => {
-    rmSync(scratch, { recursive: true, force: true });
-  });
-
-  /**
-   * A builder in a process of its own keeping `key` in `root`: its build
-   * notes itself in `built` and takes a moment, so builders started
-   * together overlap.
-   */
-  const builder = async (key: string, built: string): Promise<number> => {
-    const script = path.join(scratch, "builder.ts");
+    script = path.join(scratch, "builder.ts");
     writeFileSync(
       script,
       `import { appendFileSync, writeFileSync } from "node:fs";
@@ -50,6 +42,18 @@ await keepPrebuilt(key, async (dir) => {
 }, root);
 `
     );
+  });
+
+  afterEach(() => {
+    rmSync(scratch, { recursive: true, force: true });
+  });
+
+  /**
+   * A builder in a process of its own keeping `key` in `root`: its build
+   * notes itself in `built` and takes a moment, so builders started
+   * together overlap.
+   */
+  const builder = async (key: string, built: string): Promise<number> => {
     const child = spawn(process.execPath, [script, root, key, built], {
       stdio: "inherit",
     });

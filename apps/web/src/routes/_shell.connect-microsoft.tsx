@@ -5,10 +5,10 @@ import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute } from "@tanstack/react-router";
 
-import { deadline, unlessAborted } from "../core.ts";
+import { deadline, unlessAborted } from "../core/core.ts";
+import { notLoaded } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import { notLoaded } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 
 // Where Stephen's card in a chat app sends someone to connect their own
 // Microsoft 365 (core's channels/connect-own.ts). The link carries nothing
@@ -16,7 +16,7 @@ import type { Loaded } from "../load-from-core.tsx";
 // back first), the page starts connect's sign-in for that person, asking
 // what the company's classes need, and connect finishes it only for them.
 // Once it finishes, core tells them in the chat app and carries on there;
-// the browser lands on Integrations.
+// the browser lands on Connectors.
 
 const styles = stylex.create({
   // A short column in the middle of the card, while the browser leaves.
@@ -57,7 +57,10 @@ export const Route = createFileRoute("/_shell/connect-microsoft")({
   // made again when their connection drops: each start is a sign-in flow
   // of its own. So never as a link here is pointed at (navigation.ts).
   preload: false,
-  loader: async ({ context: { core } }): Promise<Loaded<{ url: string }>> => {
+  loader: async ({
+    context: { core },
+    abortController,
+  }): Promise<Loaded<{ url: string }>> => {
     // Within a few seconds all told, as a page's read is.
     const signal = deadline();
     try {
@@ -73,7 +76,11 @@ export const Route = createFileRoute("/_shell/connect-microsoft")({
         ),
         signal
       );
-      window.location.assign(started.url);
+      // In this page's place, so Back at Microsoft goes to where they were
+      // rather than here, which would start again. Not once they moved on.
+      if (!abortController.signal.aborted) {
+        window.location.replace(started.url);
+      }
       return { state: "ready", data: started };
     } catch (error) {
       return notLoaded(error);

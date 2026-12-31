@@ -4,13 +4,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
-import { openStore } from "../src/data-stores.ts";
-import { filterSql, rangeSql } from "../src/store-expressions.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import { filterSql, rangeSql } from "../src/data-stores/expressions.ts";
 import type {
   ComparedBase,
   FieldTypes,
   Fragment,
-} from "../src/store-expressions.ts";
+} from "../src/data-stores/expressions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { appliedTables, tablesManifest } from "./store-schemas.ts";
 

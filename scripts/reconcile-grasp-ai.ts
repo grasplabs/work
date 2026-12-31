@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { cacheTokensFit, providerTokens } from "@grasp-os/shared/admin-command";
 import { z } from "zod";
 
-import { parseModelRef } from "../apps/core/src/model-catalog.ts";
-import { frozenListNanos } from "../apps/core/src/model-prices.ts";
+import { parseModelRef } from "../apps/core/src/models/catalog.ts";
+import { frozenListNanos } from "../apps/core/src/models/prices.ts";
 
 const help = `node scripts/reconcile-grasp-ai.ts --sql YYYY-MM
 node scripts/reconcile-grasp-ai.ts usage.json provider.json

@@ -1,22 +1,25 @@
 // @vitest-environment happy-dom
 
 import { agentErrors } from "@grasp-os/shared/agent";
-import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat";
+import { chatListPage } from "@grasp-os/shared/chat";
 import type {
-  ChatAsked,
-  ChatBuild,
-  ChatHeldStep,
   ChatQuestion,
   ChatSummary,
   ChatListUpdate,
   ChatMessage,
-  ChatPlanApproval,
-  ChatPlanned,
   ChatQueued,
   ChatStop,
   ChatUpdate,
   ChatWaits,
 } from "@grasp-os/shared/chat";
+import type { ChatAsked } from "@grasp-os/shared/chat-asks";
+import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat-files";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
+import type {
+  ChatBuild,
+  ChatPlanApproval,
+  ChatPlanned,
+} from "@grasp-os/shared/chat-plans";
 import {
   authErrors,
   internalErrors,
@@ -41,23 +44,35 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, useEffect } from "react";
+import { act, useEffect, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { CoreTimeoutError } from "../core.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import { droppedUnder, withSessionOn } from "../test-core.ts";
-import { wordsOf } from "../test-words.ts";
+import { CoreTimeoutError } from "../core/core.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { droppedUnder, withSessionOn } from "../testing/test-core.ts";
+import { wordsOf } from "../testing/test-words.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
-import { closeChat, expandChat, openChat } from "./chat-layout.ts";
+import {
+  closeChat,
+  expandChat,
+  openChat,
+  useChatLayout,
+} from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
 import { ChatPanel } from "./chat-panel.tsx";
 import { openedStarting, startOf, starting } from "./chat-starts.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
-import { draftFor, forgetDrafts } from "./drafts.ts";
+import { draftFor, draftKeyOf, forgetDrafts } from "./composer/drafts.ts";
+import {
+  forgetChatQuestions,
+  forgetQuestions,
+  questionsIn,
+  restoreQuestions,
+} from "./composer/pending-question.ts";
+import { useBoxDraft } from "./composer/use-ask.ts";
 import {
   askOfferOf,
   GlobalChatProvider,
@@ -65,12 +80,6 @@ import {
   useGlobalChat,
 } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
-import {
-  forgetChatQuestions,
-  forgetQuestions,
-  questionsIn,
-  restoreQuestions,
-} from "./pending-question.ts";
 import { typeInPrompt } from "./test-typing.ts";
 
 // A chat's own page, read as its route reads it, against core's chats
@@ -86,9 +95,9 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // longer on a loaded runner. Fetched while this file loads, before any hook or
 // test runs, so none of the time one is given goes to it, however busy the
 // machine is.
-await import("./thread.tsx");
+await import("./thread/thread.tsx");
 // The form of a Soul's questions, for the same reason.
-await import("./asked-questions-card.tsx");
+await import("./composer/asked-questions-card.tsx");
 
 let root: Root | undefined;
 
@@ -138,16 +147,47 @@ const settled = async (): Promise<void> => {
 };
 
 /** Grasp's one chat as the page last drew it. */
-const seen: { chat?: GlobalChat; ask?: ReturnType<typeof useAskInChat> } = {};
+const seen: {
+  chat?: GlobalChat;
+  box?: ReturnType<typeof useBoxDraft>;
+  ask?: ReturnType<typeof useAskInChat>;
+} = {};
 
 const Probe = () => {
   const chat = useGlobalChat();
+  const draft = useBoxDraft(chat.composer);
   const ask = useAskInChat();
   useEffect(() => {
     seen.chat = chat;
+    seen.box = draft;
     seen.ask = ask;
   });
   return null;
+};
+
+/**
+ * The chat beside another page as it first stood on screen, closed and then
+ * open: whether its thread was drawn by then.
+ */
+const dock: {
+  drawn: { open: boolean; thread: boolean }[];
+  /** Has the person open it the moment the page is there. */
+  opensAtOnce: boolean;
+} = { drawn: [], opensAtOnce: false };
+
+/** Another page with the chat beside it. */
+const PageBeside = () => {
+  const { open } = useChatLayout();
+  useLayoutEffect(() => {
+    dock.drawn.push({
+      open,
+      thread: document.querySelector('[role="log"]') !== null,
+    });
+    if (dock.opensAtOnce) {
+      openChat("docked");
+    }
+  }, [open]);
+  return <ChatPanel />;
 };
 
 /** The chat's route as the app names it, which the page under test stands in for. */
@@ -389,7 +429,7 @@ const opened = async (
   const apps = createRoute({
     getParentRoute: () => shell,
     path: "/apps",
-    component: ChatPanel,
+    component: PageBeside,
   });
   const app = createRoute({
     getParentRoute: () => shell,
@@ -421,6 +461,17 @@ const opened = async (
     await router.load();
   });
   await settled();
+  /** The list's first page again, as after a dropped connection. */
+  const listAgain = (firstPage: ChatSummary[]) => {
+    act(() => {
+      pushList?.({
+        kind: "first",
+        chats: firstPage,
+        archived: 0,
+        searchComplete: true,
+      });
+    });
+  };
   /** Core pushes `chats` changed in the person's list. */
   const listChanged = (...changed: ChatSummary[]) => {
     act(() => {
@@ -452,6 +503,7 @@ const opened = async (
     rename,
     router,
     listChanged,
+    listAgain,
     markRead,
     removed,
   };
@@ -1019,6 +1071,9 @@ const leaves = async () => {
   setActiveChat(undefined, "chat");
   seen.chat = undefined;
   seen.ask = undefined;
+  closeChat();
+  dock.drawn = [];
+  dock.opensAtOnce = false;
 };
 
 describe("a chat's own page", () => {
@@ -1147,6 +1202,25 @@ describe("a chat's own page", () => {
     expect(document.querySelector("header")?.textContent).toContain(
       "Annual leave"
     );
+  });
+
+  it("offers no Rename in a chat begun with Stephen, whose bar has no title to rename in", async () => {
+    const { router } = await opened("leave");
+    await act(async () => {
+      await router.navigate({
+        to: "/chats/$chatId",
+        params: { chatId: "leave" },
+        state: { withStephen: "leave" },
+      });
+    });
+    await settled();
+    await press(buttonLabelled("More for this chat"));
+    const menu = [...document.querySelectorAll('[role="menuitem"]')].map(
+      wordsOf
+    );
+    expect(document.querySelector("header")?.textContent).toContain("Stephen");
+    expect(menu).toContain("Delete");
+    expect(menu).not.toContain("Rename");
   });
 
   it("keeps the typed title in the field and says so when the rename fails, and Escape brings the original back", async () => {
@@ -1329,6 +1403,38 @@ describe("a chat's own page", () => {
       before: "chat-b",
       after: "chat-b",
       asked: ["send chat-b Only for B"],
+    });
+  });
+
+  it("changes nothing the page reads of the chat with a key, the first one too, only the box's own words", async () => {
+    await opened("chat-1");
+    const { chat } = seen;
+    await typed("Who owes");
+    await typed(" us?");
+
+    expect({ same: seen.chat === chat, words: seen.box?.text }).toStrictEqual({
+      same: true,
+      words: "Who owes us?",
+    });
+  });
+
+  it("clears only the words it sent, not those another tab put in the draft as it went", async () => {
+    const { asked } = await opened("chat-1");
+    await typed("Who owes us?");
+    await act(async () => {
+      // As storage has it before the tab is told of the other's change.
+      localStorage.setItem(
+        draftKeyOf(identity.userId, "chat-1", "chat"),
+        JSON.stringify({ text: "Since when?", mentions: [] })
+      );
+      box()?.closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ asked, left: seen.box?.text }).toStrictEqual({
+      asked: ["send chat-1 Who owes us?"],
+      left: "Since when?",
     });
   });
 
@@ -1562,7 +1668,7 @@ describe("a chat's own page", () => {
     expect({
       hasCompare: box()?.textContent.includes("Compare"),
       hasLater: box()?.textContent.includes("Only this month"),
-      inline: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+      inline: seen.box?.inlineFiles.map(({ file }) => file.name),
     }).toStrictEqual({
       hasCompare: true,
       hasLater: true,
@@ -1600,9 +1706,9 @@ describe("a chat's own page", () => {
     await settled();
     await press(buttonNamed("Edit"));
     const back = {
-      words: seen.chat?.composer.text.trimEnd(),
-      over: seen.chat?.composer.files.map(({ name }) => name),
-      inWords: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+      words: seen.box?.text.trimEnd(),
+      over: seen.box?.files.map(({ name }) => name),
+      inWords: seen.box?.inlineFiles.map(({ file }) => file.name),
     };
     await sent();
 
@@ -1624,15 +1730,15 @@ describe("a chat's own page", () => {
       seen.ask?.("Summarise this", "Summary");
     });
     const offer = seen.chat === undefined ? undefined : askOfferOf(seen.chat);
-    const before = seen.chat?.composer.text.trim();
+    const before = seen.box?.text.trim();
     act(() => {
       offer?.onAdd();
     });
     expect({
       before,
       offered: offer?.text,
-      after: seen.chat?.composer.text,
-      files: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+      after: seen.box?.text,
+      files: seen.box?.inlineFiles.map(({ file }) => file.name),
     }).toStrictEqual({
       before: "",
       offered: "Summarise this",
@@ -1661,8 +1767,8 @@ describe("a chat's own page", () => {
       ]);
     });
     expect({
-      tray: seen.chat?.composer.files.map(({ name }) => name),
-      inline: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+      tray: seen.box?.files.map(({ name }) => name),
+      inline: seen.box?.inlineFiles.map(({ file }) => file.name),
       problem: seen.chat?.composer.failure,
     }).toStrictEqual({
       tray: [...before, "four.csv", "five.csv"],
@@ -1948,7 +2054,7 @@ describe("a chat's own page", () => {
     await settled();
 
     expect({
-      text: seen.chat?.composer.text,
+      text: seen.box?.text,
       ways: waysOn(),
       focused: document.activeElement === box(),
     }).toStrictEqual({
@@ -2313,6 +2419,59 @@ describe("a chat's own page", () => {
     }
   );
 
+  it("shows the page a chat is left for before it draws that chat's closed panel, whose thread then waits, for whichever chat is chosen", async () => {
+    const { router } = await opened(
+      "left",
+      undefined,
+      async (id, _after, push) => {
+        push({
+          messages: [
+            { ...message(1, "user"), text: `Asked in ${id}` },
+            message(2, "assistant"),
+          ],
+          partial: null,
+          running: false,
+          stopped: null,
+          cutOff: false,
+          checking: false,
+          waiting: null,
+        });
+        return await Promise.withResolvers<never>().promise;
+      }
+    );
+    await act(async () => {
+      await router.navigate({ to: "/apps" });
+    });
+    await settled();
+    expect(dock.drawn).toStrictEqual([{ open: false, thread: false }]);
+    expect(threadLog().textContent).toContain("Asked in left");
+    act(() => {
+      setActiveChat("other", "chat");
+    });
+    await settled();
+    const log = threadLog();
+    expect(log.textContent).toContain("Asked in other");
+    act(() => {
+      openChat("docked");
+    });
+    await settled();
+    // Opening it only shows what was drawn already.
+    expect(threadLog()).toBe(log);
+  });
+
+  it("has the thread in the panel at once when it is opened before the page left it time to draw", async () => {
+    const chat = await followedThread("early", "running");
+    dock.opensAtOnce = true;
+    await chat.leave();
+    expect(dock.drawn).toStrictEqual([
+      { open: false, thread: false },
+      { open: true, thread: true },
+    ]);
+    await chat.answer();
+    expect(threadLog().textContent).toContain("Answer 4");
+    expect(chat.markRead).toHaveBeenLastCalledWith("early", 4);
+  });
+
   it("opens the dock at the question when the answer arrived while it was closed", async () => {
     const chat = await followedThread("docked", "running");
     await chat.leave();
@@ -2490,6 +2649,88 @@ describe("a chat's own page", () => {
     }).toStrictEqual({ notFound: true, box: null });
   });
 
+  it("shows the open chat's new name at its head, given in the sidebar or on another device, as core pushes it", async () => {
+    const { listChanged } = await opened("chat-a");
+    await settled();
+    listChanged({ ...summaryOf("chat-a"), title: "Named on a phone" });
+
+    expect(seen.chat?.summary?.title).toBe("Named on a phone");
+  });
+
+  it("keeps a new name core pushed while the open chat was being read, whatever that read answers", async () => {
+    const before = Promise.withResolvers<ChatSummary>();
+    const renamed = { ...summaryOf("chat-a"), title: "Named on a phone" };
+    const { listChanged } = await opened(
+      "chat-a",
+      async () => await before.promise
+    );
+    listChanged(renamed);
+    await settled();
+    await act(async () => {
+      before.resolve(summaryOf("chat-a"));
+      await before.promise;
+    });
+    await settled();
+
+    expect(seen.chat?.summary?.title).toBe("Named on a phone");
+  });
+
+  it("shows a new name core pushed at the head while the chat's own read is still on its way", async () => {
+    // The route's read answers with the old name; the chat's own doesn't yet.
+    let reads = 0;
+    const { listChanged } = await opened("chat-a", async (id) => {
+      reads += 1;
+      return await (reads === 1
+        ? Promise.resolve(summaryOf(id))
+        : Promise.withResolvers<ChatSummary>().promise);
+    });
+    listChanged({ ...summaryOf("chat-a"), title: "Named on a phone" });
+    await settled();
+
+    expect(headTitle().words).toBe("Named on a phone");
+  });
+
+  it("shows the name the page loaded, not one the list had from before the connection dropped", async () => {
+    let reads = 0;
+    const { listChanged, listAgain } = await opened("chat-a", async (id) => {
+      reads += 1;
+      return await (reads === 1
+        ? Promise.resolve({ ...summaryOf(id), title: "Renamed meanwhile" })
+        : Promise.withResolvers<ChatSummary>().promise);
+    });
+    // Older than the list's first page: core said it once, then the connection dropped.
+    const old = { ...summaryOf("chat-a"), lastAt: "2026-01-01T09:00:00.000Z" };
+    const newer = Array.from({ length: chatListPage }, (_, at) =>
+      summaryOf(`newer-${at}`)
+    );
+    listAgain(newer);
+    listChanged(old);
+    const said = headTitle().words;
+    listAgain(newer);
+    await settled();
+
+    expect({ said, now: headTitle().words }).toStrictEqual({
+      said: old.title,
+      now: "Renamed meanwhile",
+    });
+  });
+
+  it("reads the open chat's name again after the connection dropped", async () => {
+    let title = "Old";
+    const { listAgain } = await opened("chat-a", async (id) => {
+      await Promise.resolve();
+      return { ...summaryOf(id), title };
+    });
+    // Renamed on another device while the connection was gone, and past the list's first page.
+    title = "Named on a phone";
+    listAgain(
+      Array.from({ length: chatListPage }, (_, at) => summaryOf(`newer-${at}`))
+    );
+    await settled();
+
+    expect(headTitle().words).toBe("Named on a phone");
+  });
+
   it("never gives the chat open now a name core took for another one", async () => {
     const { router } = await opened("chat-a");
     // A rename of chat A, answered once B's page is open.
@@ -2604,11 +2845,13 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("reviews a new App's plan on the New app page, beside the same chat, and one without its Markdown in a sheet here", async () => {
+  it("reviews a new App's plan on the New app page, beside the same chat, and a workflow's alone in a sheet here", async () => {
     let send: ((update: ChatUpdate) => void) | undefined;
     const planned = {
       callId: "call-plan",
-      parts: [{ kind: "app" as const, name: "Desk", does: "Open questions." }],
+      parts: [
+        { kind: "workflow" as const, name: "Digest", does: "Open questions." },
+      ],
       who: "Just me",
     };
     const { router } = await opened(
@@ -2625,7 +2868,7 @@ describe("a chat's own page", () => {
       expect(buttonNamed("Review")).toBeDefined();
     });
     await press(buttonNamed("Review"));
-    const without = {
+    const workflow = {
       sheet: document
         .querySelector('[role="dialog"]')
         ?.textContent.includes("Just me"),
@@ -2638,6 +2881,7 @@ describe("a chat's own page", () => {
         holding(2, {
           ...planned,
           callId: "call-again",
+          parts: [{ kind: "app", name: "Desk", does: "Open questions." }],
           markdown: "A desk of questions.",
         })
       );
@@ -2647,12 +2891,12 @@ describe("a chat's own page", () => {
     await settled();
 
     expect({
-      without,
+      workflow,
       at: router.state.location.href,
       beside: activeChat(newAppSlot),
       chat: chatLaidOut(),
     }).toStrictEqual({
-      without: { sheet: true, at: "/chats/chat-a" },
+      workflow: { sheet: true, at: "/chats/chat-a" },
       at: "/apps/new?chat=chat-a",
       beside: "chat-a",
       chat: { open: true, expanded: false },
@@ -3049,7 +3293,7 @@ describe("a chat's own page", () => {
       asked,
       kept: kept?.textContent.endsWith("Not answered"),
       box: box()?.textContent,
-      files: seen.chat?.composer.files.map(({ name }) => name),
+      files: seen.box?.files.map(({ name }) => name),
     }).toStrictEqual({
       withPicture: { stop: false, send: true, working: false },
       stoppable: { stop: true, send: false, working: true },
@@ -3059,6 +3303,72 @@ describe("a chat's own page", () => {
       files: ["rows.csv"],
     });
   });
+
+  it.each([
+    { tool: "proposeRoutine", kind: "routine" as const },
+    { tool: "webSearch", kind: "webSearch" as const },
+  ])(
+    "never says the $tool step stopped while its card waits for a yes",
+    async ({ tool, kind }) => {
+      await opened("chat-a", undefined, async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        const routine = {
+          id: "7d0c1c1e-0f3f-4e5e-9d5e-0d6c4f3a2b10",
+          teammateId: teammateIdSchema.parse(
+            "tm_7d0c1c1e-0f3f-4e5e-9d5e-0d6c4f3a2b11"
+          ),
+          name: "Morning inbox",
+          task: "Sum up what came in.",
+          days: "daily" as const,
+          time: "08:00",
+          timeZone: null,
+        };
+        onUpdate({
+          ...answering([]),
+          messages: [
+            ...answering([]).messages,
+            {
+              id: 2,
+              role: "assistant",
+              text: "",
+              code: [],
+              tools: [{ callId: "ask", tool, codeBefore: 0, input: {} }],
+              at: "2026-11-01T08:01:00.000Z",
+              end: "done",
+            },
+          ],
+          partial: null,
+          running: false,
+          waits: {
+            at: 1,
+            waiting: [
+              kind === "routine"
+                ? {
+                    kind,
+                    item: { id: "ask-1", act: "make", was: null, routine },
+                  }
+                : { kind, item: { id: "ask-1", queries: ["NAVO"] } },
+            ],
+            more: {},
+            refused: [],
+          },
+        });
+        return await Promise.withResolvers<never>().promise;
+      });
+      await settled();
+      for (const button of document.querySelectorAll<HTMLElement>(
+        'button[aria-expanded="false"]'
+      )) {
+        if (/Worked|Propos|Search/u.test(button.textContent)) {
+          // oxlint-disable-next-line no-await-in-loop -- one press after the other, as a person does
+          await press(button);
+        }
+      }
+      await settled();
+      expect(document.body.textContent).toContain("Waiting for you");
+      expect(document.body.textContent).not.toContain("Stopped");
+    }
+  );
 
   it("shows each public query verbatim and approves only the waiting search by ID", async () => {
     const queries = ["Attio  pricing", "NAVO news"];
@@ -3101,15 +3411,20 @@ describe("a chat's own page", () => {
   });
 
   it.each([
-    { where: "its Soul's chat", with: {}, soul: [], line: "Morning inbox" },
     {
-      where: "any other chat, with its Soul",
-      with: { soul: "Finn" },
+      where: "its Soul's chat, the rest of its brief one press away",
+      with: {},
+      soul: [],
+      line: "Morning inbox",
+    },
+    {
+      where: "any other chat, with its Soul and whole where core says so",
+      with: { soul: "Finn", whole: true as const },
       soul: ["Finn"],
       line: "Morning inbox · Finn",
     },
   ])(
-    "shows a routine proposed in $where, the rest of its brief one press away, keeps it on a yes at the page's own time, and then says so in one line",
+    "shows a routine proposed in $where, keeps it on a yes at the page's own time, and then says so in one line",
     async ({ with: named, soul, line }) => {
       const ask = {
         id: "ask-1",
@@ -3155,7 +3470,10 @@ describe("a chat's own page", () => {
           (node) => node.textContent
         );
       const facts = factsShown();
-      await press(buttonNamed("Show more"));
+      const folded = !("whole" in named);
+      if (folded) {
+        await press(buttonNamed("Show more"));
+      }
       const brief = factsShown().at(-1);
       const { stop } = offered();
       await press(buttonNamed("Create"));
@@ -3226,9 +3544,11 @@ describe("a chat's own page", () => {
           ask.routine.name,
           ...soul,
           "Weekdays at 08:00",
-          "What came in overnight, so you start calm.Show more",
+          folded
+            ? "What came in overnight, so you start calm.Show more"
+            : ask.routine.task,
         ],
-        brief: `${ask.routine.task}Show less`,
+        brief: `${ask.routine.task}${folded ? "Show less" : ""}`,
         stop: true,
       });
       expect(asked).toStrictEqual([
@@ -3823,8 +4143,48 @@ const typesOther = async (value: string) => {
   });
 };
 
+/** Whether the thread says that the Soul works. */
+const works = () => threadLog().textContent.includes("Thinking");
+
 describe("a chat with a Soul", () => {
   afterEach(leaves);
+
+  it("says it works from the moment it goes on under its own last answer, and no more once its last word is in", async () => {
+    const { push } = await talk("goes-on", twoTurns.slice(0, 2));
+    const runs = async (
+      messages: ChatMessage[],
+      partial: ChatUpdate["partial"] = null
+    ) => {
+      act(() => {
+        push({ ...answering([]), partial, messages });
+      });
+      await settled();
+      return works();
+    };
+    const before = works();
+
+    expect({
+      before,
+      // Once its person allowed what it asked for: nobody asked anew.
+      goesOn: await runs([]),
+      lastWord: await runs([message(4, "assistant")]),
+      // Allowed as it wrote that: the next turn follows with no pause seen.
+      again: await runs([], {
+        from: 0,
+        text: "",
+        code: [],
+        tools: [],
+        reasoning: { from: 0, text: "" },
+      }),
+      lastWordAgain: await runs([message(6, "assistant")]),
+    }).toStrictEqual({
+      before: false,
+      goesOn: true,
+      lastWord: false,
+      again: true,
+      lastWordAgain: false,
+    });
+  });
 
   it("asks in the Soul's own bubble, the box under it, and sends the choice that is pressed", async () => {
     const { asked } = await talk("asks", askingBack("Sure.", [which]));
