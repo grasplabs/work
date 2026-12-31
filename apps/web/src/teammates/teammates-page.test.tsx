@@ -3401,12 +3401,39 @@ describe("teammates", () => {
     expect(address()).toBe("/teammates?view=company");
     await pressGet();
     await until(() => {
-      expect(address()).toContain(`item=${copy}`);
+      expect(address()).toMatch(/^\/chats\//u);
     });
     expect(made).toStrictEqual([
       { blueprint: editionId(1), key: made[0]?.key },
       { blueprint: editionId(2), key: made[0]?.key },
     ]);
+  });
+
+  it("leaves the person where they went while their copy was being made", async () => {
+    const core = fakeCore();
+    const copied = Promise.withResolvers<Profile>();
+    const started = Promise.withResolvers<null>();
+    core.teammates.list = async () =>
+      await Promise.resolve(listOf([ada, finn]));
+    core.teammates.blueprints.create = async () => {
+      started.resolve(null);
+      return await copied.promise;
+    };
+    const { address, go } = await open(core, "?view=company");
+    const get = 'button[aria-label="Get Finn"]:not(:disabled)';
+    await until(() => {
+      expect(document.querySelectorAll(get)).toHaveLength(1);
+    });
+    await act(async () => {
+      document.querySelector<HTMLElement>(get)?.click();
+      await started.promise;
+    });
+    await go("");
+    await act(async () => {
+      copied.resolve({ ...profile, teammateId: another(3, "Finn").teammateId });
+      await copied.promise;
+    });
+    expect(address()).toBe("/teammates");
   });
 
   it("shows what else a colleague shares under their Soul", async () => {
@@ -3946,7 +3973,8 @@ describe("teammates", () => {
     });
   });
 
-  it("has a ready-made Soul born at a press, and keeps one half made for later", async () => {
+  it("opens a ready-made Soul's own chat at a press, and keeps one half made for later", async () => {
+    vi.useFakeTimers();
     wantStillness();
     const core = fakeCore();
     const made: Input<"create">[] = [];
@@ -3964,7 +3992,7 @@ describe("teammates", () => {
           },
         ])
       );
-    const { go } = await open(core, "?view=new");
+    const { address, go } = await open(core, "?view=new");
     await say(asksName, "Mila");
     await go("");
     await until(() => {
@@ -3975,6 +4003,10 @@ describe("teammates", () => {
       expect(pageText()).toContain(
         "Hi, I’m Bram. What I do: Price each request."
       );
+    });
+    expect(address()).not.toContain("/chats/");
+    await until(() => {
+      expect(address()).toContain("/chats/");
     });
     expect(made).toMatchObject([
       {
@@ -3993,6 +4025,7 @@ describe("teammates", () => {
   });
 
   it("makes a ready-made Soul once, though its card is pressed again while core still writes", async () => {
+    vi.useFakeTimers();
     wantStillness();
     const core = fakeCore();
     const made: Input<"create">[] = [];
@@ -4002,7 +4035,7 @@ describe("teammates", () => {
       await saved.promise;
       return { ...profile, name: input.name };
     };
-    const { go } = await open(core, "");
+    const { address, go } = await open(core, "");
     await until(() => {
       expect(buttonsNamed("Bram")).toHaveLength(1);
     });
@@ -4013,13 +4046,15 @@ describe("teammates", () => {
     );
     await press("Bram");
     await until(() => {
-      expect(pageText()).toContain("Bram knows the work already.");
+      expect(pageText()).toContain("I’m reading up on your company first.");
     });
     await go("");
     await press("Bram");
     await until(() => {
-      expect(pageText()).toContain("Bram knows the work already.");
+      expect(pageText()).toContain("I’m reading up on your company first.");
     });
+    // It speaks for itself from the start: nobody makes it with Stephen.
+    expect(names()).toStrictEqual(["Bram"]);
     // What it says next is added to what was said: a screen reader reads out
     // only what comes into a log that was there.
     const log = document.querySelector('[role="log"]');
@@ -4031,6 +4066,9 @@ describe("teammates", () => {
       expect(pageText()).toContain("Hi, I’m Bram.");
     });
     expect(document.querySelector('[role="log"]')).toBe(log);
+    await until(() => {
+      expect(address()).toContain("/chats/");
+    });
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
   });
 

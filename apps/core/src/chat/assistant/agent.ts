@@ -100,7 +100,7 @@ ${brainResults}`;
 
 export const preamble = preambleFor(false);
 
-const language = `- Write in the language of the person's own latest words, not of a text they pasted or you read. When those are too short to tell, keep the chat's language, or in a new chat the one \`<profile>\` says they want. That wish comes before their words only when it says always. Address them as they address you; in Dutch "je", in Spanish "tú".
+const language = `- Write in the language of the person's own latest words, not of a text they pasted or you read: even a short greeting counts ("hi" is English, "hoi" Dutch), and never guess from a name or the company. Only when their words don't show a language, keep the chat's language, or in a new chat the one \`<profile>\` says they want. That wish comes before their words only when it says always. Address them as they address you; in Dutch "je", in Spanish "tú".
 The company's and the person's own instructions on language, tone, length and format come before these.`;
 
 const style = `<style>

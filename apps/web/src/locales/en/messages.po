@@ -1697,10 +1697,6 @@ msgstr "{name} it is. What should {name} do for you?"
 msgid "{name} keeps to this from now on."
 msgstr "{name} keeps to this from now on."
 
-#: src/teammates/creator.tsx
-msgid "{name} knows the work already. One moment."
-msgstr "{name} knows the work already. One moment."
-
 #: src/onboarding/leads-step.tsx
 msgid "{name} leads the team"
 msgstr "{name} leads the team"
@@ -14199,6 +14195,10 @@ msgstr "I’m done"
 #: src/onboarding/forget-teams.tsx
 msgid "I’m erasing your teams from your Brain. It isn’t finished yet, and I finish it by myself."
 msgstr "I’m erasing your teams from your Brain. It isn’t finished yet, and I finish it by myself."
+
+#: src/teammates/creator.tsx
+msgid "I’m reading up on your company first. One moment."
+msgstr "I’m reading up on your company first. One moment."
 
 #: src/interview/guide.tsx
 msgid "I’m ready"

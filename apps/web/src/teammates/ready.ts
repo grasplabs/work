@@ -9,7 +9,8 @@ import type { Told } from "./told.ts";
 import { keep, keptAs } from "./unsent-drafts.ts";
 
 // The Souls somebody can take as they are: what New Soul asks was answered for
-// them already, so a press on one has it born at once (creator.tsx).
+// them already, so a press on one opens its chat, where it reads up on the
+// company before it says hello (creator.tsx).
 
 interface Words {
   /** Its job in a few words, as on a business card. */
