@@ -11,6 +11,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
@@ -105,10 +106,11 @@ export const GetSoul = ({
 }: {
   blueprint: BlueprintId;
   name: string;
-  /** Where it stands: on the Soul's own page, and in a talk, it says whom. */
-  place: "card" | "page" | "row" | "talk";
+  /** Where it stands: on the Soul's own page it says whom. */
+  place: "card" | "page" | "row";
 }) => {
   const { t } = useLingui();
+  const router = useRouter();
   const { chatWith } = useChatWith();
   const { busy, run } = useCoreAction();
   // One key however often it is pressed, so a press made again after a dropped connection makes no second one.
@@ -116,6 +118,7 @@ export const GetSoul = ({
   const [key] = useState(() => crypto.randomUUID());
   const label = t`Get ${name}`;
   const get = async () => {
+    const visit = router.latestLocation.state.__TSR_key;
     const got = await run(
       async (session) =>
         await session.teammates.blueprints.create({ blueprint, key }),
@@ -124,7 +127,7 @@ export const GetSoul = ({
       },
       { repeatable: true }
     );
-    if (got !== undefined) {
+    if (got !== undefined && router.latestLocation.state.__TSR_key === visit) {
       // Nobody talked with it before: a chat of its own, from the start.
       await chatWith(got, { fresh: true });
     }
@@ -135,7 +138,7 @@ export const GetSoul = ({
     void get();
   };
   const words =
-    place === "page" || place === "talk"
+    place === "page"
       ? label
       : t({ message: "Get", context: "get your own copy of a Soul" });
   return place === "row" ? (

@@ -1,6 +1,6 @@
 import { interviewLocaleSchema } from "@grasp-os/shared/onboarding";
 import { nameTrouble } from "@grasp-os/shared/soul-names";
-import type { Profile, Public, Suggested } from "@grasp-os/shared/teammates";
+import type { Profile, Suggested } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import type { Look } from "@grasp-os/souls/design";
 import { Button } from "@grasp-os/ui/components/button";
@@ -18,7 +18,7 @@ import { ringInsetMarker } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { flushSync } from "react-dom";
 
@@ -45,7 +45,6 @@ import { page as pageStyles } from "./page-styles.ts";
 import { Failed } from "./parts.tsx";
 import type { ReadySoulId } from "./ready-souls.ts";
 import { toldOf, useReady } from "./ready.ts";
-import { SoulTold } from "./soul-cards.tsx";
 import { tellDesks } from "./sync.ts";
 import { ALL, lookOf, newPlace, readyPlace, unsaidAt } from "./told.ts";
 import type { Told } from "./told.ts";
@@ -423,31 +422,18 @@ const useMaking = ({
     keep(core, unsaidAt(place));
     await bear(create(all));
   };
-  /** Called once it is known whether a question fits what was said, and whose does it already. */
-  const thought = useRef<Record<"alike" | "fits", () => void>>({
-    alike: nothing,
-    fits: nothing,
-  });
+  /** Called once it is known whether a question fits what was said. */
+  const thought = useRef(nothing);
   const tell = async (answer: string) => {
     const next =
       told.answers.length === ALL
         ? { ...told, wishes: [...(told.wishes ?? []), answer] }
         : { ...told, answers: [...told.answers, answer] };
     const all = next.answers.length === ALL;
-    const fitting = Promise.withResolvers<null>();
-    const alike = Promise.withResolvers<null>();
-    thought.current = {
-      alike: () => {
-        alike.resolve(null);
-      },
-      fits: () => {
-        fitting.resolve(null);
-      },
+    const thinks = Promise.withResolvers<null>();
+    thought.current = () => {
+      thinks.resolve(null);
     };
-    // Whose does it already is looked for once: as soon as it is known what it does.
-    if (next.answers.length !== KNOWN) {
-      alike.resolve(null);
-    }
     flushSync(() => {
       setPhase("hears");
       setTold(next);
@@ -457,10 +443,7 @@ const useMaking = ({
       await after(GROWS);
     }
     if (!all && next.answers.length >= KNOWN) {
-      await Promise.race([
-        Promise.all([fitting.promise, alike.promise]),
-        after(THINKS),
-      ]);
+      await Promise.race([thinks.promise, after(THINKS)]);
     }
     setPhase(all ? "offers" : "asks");
   };
@@ -609,7 +592,7 @@ const useFitting = (
       if (answer.state === "ready" && answer.data !== null) {
         put(answer.data);
       }
-      thought.current.fits();
+      thought.current();
     };
     void start();
     return () => {
@@ -619,61 +602,8 @@ const useFitting = (
   return { line, offers, spoken };
 };
 
-/** Whose does already what this one is to do, and after how many answers Stephen says so. */
-interface Alike {
-  soul: Public;
-  after: number;
-}
-
-/**
- * Looks once, as soon as it is known what it does, whether a Soul here does
- * that already. Nothing waits for it: known before the next question is asked,
- * Stephen says it first, else before the one after that.
- */
-const useAlike = ({
-  told: { answers, ready },
-  phase,
-  thought,
-}: ReturnType<typeof useMaking>): Alike | undefined => {
-  const core = useCore();
-  const [alike, setAlike] = useState<Alike>();
-  const known = answers.length;
-  const what = known >= KNOWN && ready === undefined ? answers[1] : undefined;
-  const put = useEffectEvent((soul: Public) => {
-    setAlike({ soul, after: phase === "hears" ? known : known + 1 });
-  });
-  useEffect(() => {
-    if (what === undefined) {
-      return nothing;
-    }
-    const gone = new AbortController();
-    const compare = async () => {
-      const answer = await loadFromCore(
-        core,
-        async ({ teammates }) => await teammates.alike({ what }),
-        gone.signal
-      );
-      if (
-        !gone.signal.aborted &&
-        answer.state === "ready" &&
-        answer.data !== null
-      ) {
-        put(answer.data);
-      }
-      if (!gone.signal.aborted) {
-        thought.current.alike();
-      }
-    };
-    void compare();
-    return () => {
-      gone.abort();
-    };
-  }, [core, thought, what]);
-  return alike;
-};
-
-/** Something said, and the Soul it is about, which stands under it; `waits`, so long after the one before it, in ms. */
-type Line = Said & { soul?: Public; waits?: number };
+/** Something said; `waits`, so long after the one before it, in ms. */
+type Line = Said & { waits?: number };
 
 /** Said together, one after the other. */
 const inTurn = (lines: readonly Line[]): Line[] => {
@@ -687,28 +617,6 @@ const inTurn = (lines: readonly Line[]): Line[] => {
 
 /** So long until `line` is said to the end, in ms. */
 const endOf = ({ words, waits = 0 }: Line): number => waits + spokenIn(words);
-
-/** What Stephen says of it. */
-const useAlikeWords = (
-  alike: Alike | undefined,
-  you: string
-): (Line & { after: number }) | undefined => {
-  const { t } = useLingui();
-  if (alike === undefined) {
-    return undefined;
-  }
-  const { soul } = alike;
-  const { ownerId, ownerName, name } = soul;
-  const words = (): string => {
-    if (ownerId === you) {
-      return t`You already have ${name} for this. You can go to ${name}, or carry on here.`;
-    }
-    return ownerName === null
-      ? t`There is already ${name} for this. You can ask ${name}, or carry on and make your own.`
-      : t`${ownerName} already has ${name} for this. You can ask ${name}, or carry on and make your own.`;
-  };
-  return { by: "stephen", words: words(), soul, after: alike.after };
-};
 
 /** Over the chat, whom it is with: a light as long as nobody is there. */
 const Pill = ({
@@ -776,10 +684,8 @@ const useSaid = (
     job,
     phase,
   }: Pick<ReturnType<typeof useMaking>, "job" | "made" | "phase" | "told">,
-  ask: ReturnType<typeof useQuestions>,
-  /** What Stephen says before he asks what comes after so many answers. */
-  first: (Line & { after: number }) | undefined
-): Line[] => {
+  ask: ReturnType<typeof useQuestions>
+): Said[] => {
   const { t } = useLingui();
   const greeting = useGreeting();
   const { answers, wishes = [], ready } = told;
@@ -836,19 +742,19 @@ const useSaid = (
         : failed),
     ];
   }
-  const asks = (nth: number): Line[] => [
-    ...(first?.after === nth ? [first] : []),
-    { by: "stephen", words: askedAt(told, nth, ask) },
-  ];
-  const said = answers.flatMap((words, nth): Line[] => [
-    ...asks(nth),
+  const asks = (nth: number): Said => ({
+    by: "stephen",
+    words: askedAt(told, nth, ask),
+  });
+  const said = answers.flatMap((words, nth): Said[] => [
+    asks(nth),
     { by: "you", words },
   ]);
   if (phase === "hears" && wishes.length === 0) {
     return said;
   }
   if (answers.length < ALL) {
-    return [...said, ...asks(answers.length)];
+    return [...said, asks(answers.length)];
   }
   const known: Line[] = [
     ...said,
@@ -1064,47 +970,34 @@ const Bar = ({
 const Rows = ({
   making: { told, phase },
   shown,
-  you,
   children,
 }: {
   making: ReturnType<typeof useMaking>;
   shown: readonly Line[];
-  you: string;
   children: ReactNode;
 }) => {
   const [name = ""] = told.answers;
   return (
     <div {...stylex.props(styles.said, phase === "fades" && styles.gone)}>
       <MadeRows role="log">
-        {shown.map(({ by, words, soul, waits }, nth) => (
-          <Fragment key={`${by} ${nth}`}>
-            <MadeBubble
-              by={by}
-              fresh
-              lasts={by === "you" ? 0 : spokenIn(words)}
-              name={speakerOf(shown, nth, name)}
-              soul={lookOf(told)}
-              waits={waits}
-            >
-              {by === "you" ? (
-                words
-              ) : (
-                <Says key={words} waits={waits}>
-                  {words}
-                </Says>
-              )}
-            </MadeBubble>
-            {soul === undefined ? null : (
-              <div
-                {...stylex.props(
-                  speakerRoom,
-                  styles.word(`${spokenIn(words)}ms`)
-                )}
-              >
-                <SoulTold teammate={soul} you={you} />
-              </div>
+        {shown.map(({ by, words, waits }, nth) => (
+          <MadeBubble
+            by={by}
+            fresh
+            key={`${by} ${nth}`}
+            lasts={by === "you" ? 0 : spokenIn(words)}
+            name={speakerOf(shown, nth, name)}
+            soul={lookOf(told)}
+            waits={waits}
+          >
+            {by === "you" ? (
+              words
+            ) : (
+              <Says key={words} waits={waits}>
+                {words}
+              </Says>
             )}
-          </Fragment>
+          </MadeBubble>
         ))}
         {children}
       </MadeRows>
@@ -1146,8 +1039,7 @@ const Talk = ({
   /** The names it can't have, each with what Stephen said to it: here alone, never in the chat it gets. */
   const [refused, setRefused] = useState<readonly Said[]>([]);
   const no = useNo();
-  const alike = useAlike(making);
-  const said = useSaid(making, ask, useAlikeWords(alike, you));
+  const said = useSaid(making, ask);
   const shown = lives ? said : said.toSpliced(1, 0, ...refused);
   const { line, offers, spoken } = useFitting(making, question.line);
   const last = shown.at(-1);
@@ -1217,7 +1109,7 @@ const Talk = ({
       >
         <div ref={talk} {...stylex.props(readingStyles.underPill, styles.talk)}>
           <Standing>
-            <Rows making={making} shown={shown} you={you}>
+            <Rows making={making} shown={shown}>
               <Offers
                 making={making}
                 offers={offers}

@@ -1944,10 +1944,6 @@ msgstr "{owner} can answer"
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} adds the times"
 
-#: src/teammates/creator.tsx
-msgid "{ownerName} already has {name} for this. You can ask {name}, or carry on and make your own."
-msgstr "{ownerName} already has {name} for this. You can ask {name}, or carry on and make your own."
-
 #: src/chat/cards/reply-card.tsx
 #: src/teammates/profile.tsx
 msgid "{ownerName} will check it."
@@ -28511,10 +28507,6 @@ msgstr "There are no workflows to link yet."
 msgid "There is a team with this name already."
 msgstr "There is a team with this name already."
 
-#: src/teammates/creator.tsx
-msgid "There is already {name} for this. You can ask {name}, or carry on and make your own."
-msgstr "There is already {name} for this. You can ask {name}, or carry on and make your own."
-
 #: src/workflows/step-fields.tsx
 msgid "There is no list yet. Add one to the trigger, or a step before this one that gives a list."
 msgstr "There is no list yet. Add one to the trigger, or a step before this one that gives a list."
@@ -34179,10 +34171,6 @@ msgstr "You"
 msgid "You agreed to an interview without recording. New calls require recording. Ask for a new invitation to take part."
 msgstr "You agreed to an interview without recording. New calls require recording. Ask for a new invitation to take part."
 
-#: src/teammates/creator.tsx
-msgid "You already have {name} for this. You can go to {name}, or carry on here."
-msgstr "You already have {name} for this. You can go to {name}, or carry on here."
-
 #: src/errors/error-words.ts
 msgid "You already have 20 topics to leave out. Remove one in Home preferences first."
 msgstr "You already have 20 topics to leave out. Remove one in Home preferences first."
@@ -35221,7 +35209,6 @@ msgstr "Your work map"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/composer/mentions.tsx
-#: src/teammates/soul-cards.tsx
 msgid "Yours"
 msgstr "Yours"
 

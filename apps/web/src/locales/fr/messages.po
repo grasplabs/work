@@ -1944,10 +1944,6 @@ msgstr "{owner} peut répondre"
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} ajoute les créneaux"
 
-#: src/teammates/creator.tsx
-msgid "{ownerName} already has {name} for this. You can ask {name}, or carry on and make your own."
-msgstr "{ownerName} a déjà {name} pour cela. Vous pouvez demander à {name}, ou continuer et créer le vôtre."
-
 #: src/chat/cards/reply-card.tsx
 #: src/teammates/profile.tsx
 msgid "{ownerName} will check it."
@@ -28511,10 +28507,6 @@ msgstr "Il n’y a pas encore de workflows à lier."
 msgid "There is a team with this name already."
 msgstr "Une équipe porte déjà ce nom."
 
-#: src/teammates/creator.tsx
-msgid "There is already {name} for this. You can ask {name}, or carry on and make your own."
-msgstr "Il y a déjà {name} pour cela. Vous pouvez demander à {name}, ou continuer et créer le vôtre."
-
 #: src/workflows/step-fields.tsx
 msgid "There is no list yet. Add one to the trigger, or a step before this one that gives a list."
 msgstr "Il n’y a pas encore de liste. Ajoutez-en une au déclencheur, ou une étape avant celle-ci qui renvoie une liste."
@@ -34179,10 +34171,6 @@ msgstr "Vous"
 msgid "You agreed to an interview without recording. New calls require recording. Ask for a new invitation to take part."
 msgstr "Vous avez accepté un entretien sans enregistrement. Les nouveaux appels nécessitent un enregistrement. Demandez une nouvelle invitation pour participer."
 
-#: src/teammates/creator.tsx
-msgid "You already have {name} for this. You can go to {name}, or carry on here."
-msgstr "Vous avez déjà {name} pour cela. Vous pouvez aller voir {name}, ou continuer ici."
-
 #: src/errors/error-words.ts
 msgid "You already have 20 topics to leave out. Remove one in Home preferences first."
 msgstr "Vous avez déjà 20 sujets à écarter. Retirez-en un dans les préférences de l’accueil."
@@ -35221,7 +35209,6 @@ msgstr "Votre carte du travail"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/composer/mentions.tsx
-#: src/teammates/soul-cards.tsx
 msgid "Yours"
 msgstr "Les vôtres"
 

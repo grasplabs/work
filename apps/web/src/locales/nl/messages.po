@@ -1944,10 +1944,6 @@ msgstr "{owner} kan antwoorden"
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} voegt de tijden toe"
 
-#: src/teammates/creator.tsx
-msgid "{ownerName} already has {name} for this. You can ask {name}, or carry on and make your own."
-msgstr "{ownerName} heeft hier al {name} voor. Je kunt het {name} vragen, of doorgaan en je eigen Soul maken."
-
 #: src/chat/cards/reply-card.tsx
 #: src/teammates/profile.tsx
 msgid "{ownerName} will check it."
@@ -28511,10 +28507,6 @@ msgstr "Er zijn nog geen workflows om te koppelen."
 msgid "There is a team with this name already."
 msgstr "Er is al een team met deze naam."
 
-#: src/teammates/creator.tsx
-msgid "There is already {name} for this. You can ask {name}, or carry on and make your own."
-msgstr "Hier is {name} al voor. Je kunt het {name} vragen, of doorgaan en je eigen Soul maken."
-
 #: src/workflows/step-fields.tsx
 msgid "There is no list yet. Add one to the trigger, or a step before this one that gives a list."
 msgstr "Er is nog geen lijst. Voeg er een toe aan de trigger, of een stap hiervoor die een lijst geeft."
@@ -34179,10 +34171,6 @@ msgstr "Jou"
 msgid "You agreed to an interview without recording. New calls require recording. Ask for a new invitation to take part."
 msgstr "Je hebt ingestemd met een interview zonder opname. Nieuwe gesprekken worden altijd opgenomen. Vraag een nieuwe uitnodiging aan om mee te doen."
 
-#: src/teammates/creator.tsx
-msgid "You already have {name} for this. You can go to {name}, or carry on here."
-msgstr "Je hebt hier al {name} voor. Je kunt naar {name} gaan, of hier doorgaan."
-
 #: src/errors/error-words.ts
 msgid "You already have 20 topics to leave out. Remove one in Home preferences first."
 msgstr "Je hebt al 20 onderwerpen om weg te laten. Verwijder er eerst een in de Home-voorkeuren."
@@ -35221,7 +35209,6 @@ msgstr "Je werkkaart"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/composer/mentions.tsx
-#: src/teammates/soul-cards.tsx
 msgid "Yours"
 msgstr "Van jou"
 
