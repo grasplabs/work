@@ -212,6 +212,10 @@ const styles = stylex.create({
     boxShadow: "none",
     [cardLine.width]: "0px",
     [panelFoot.room]: space["4"],
+    [panelFoot.ground]: {
+      default: colors.sidebar,
+      [NARROW]: colors.sidebarCard,
+    },
     transitionProperty: "opacity, translate, background-color, box-shadow",
     transitionDuration: motionVars.ui,
     transitionTimingFunction: duration.ease,
@@ -237,6 +241,11 @@ const styles = stylex.create({
       default: space["4"],
       [CROWDED]: size.appShellPageInline,
       [NARROW]: space["4"],
+    },
+    [panelFoot.ground]: {
+      default: colors.sidebar,
+      [CROWDED]: colors.sidebarCard,
+      [NARROW]: colors.sidebarCard,
     },
   },
   headLine: {

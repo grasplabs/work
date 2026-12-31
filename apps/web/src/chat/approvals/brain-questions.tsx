@@ -38,14 +38,15 @@ const styles = stylex.create({
   section: {
     display: "grid",
     gap: space["2"],
-    flexShrink: 0,
     maxHeight: "12rem",
     overflowY: "auto",
+    borderRadius: "inherit",
     paddingInline: space["3"],
     paddingBlock: space["2"],
   },
   // As wide as the box under it.
   overBox: {
+    flexShrink: 0,
     marginInline: { default: panelFoot.room, [media.maxSm]: space["3"] },
   },
   inColumn: {

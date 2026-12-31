@@ -10,6 +10,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
+
 // A chat's thread, and over its foot the box to ask in. Nothing is painted
 // round the box, as round the pills over the thread's top (chat-bar.tsx):
 // what is said goes behind it, sharp and whole, and the last of it comes to
@@ -128,9 +130,10 @@ export const ownGround = stylex.create({
 }).ground;
 
 /**
- * With `ownGround`, for a card as wide as the box, right over it: ground from
- * its own round corners down to behind the box, so that no half words show in
- * the gap between them.
+ * With `ownGround`, for a card as wide as the box, right over it: masks the
+ * thread from the card's bottom corners down to behind the box in the thread's
+ * own surface (`panelFoot.ground`), so no half words show in the gap between
+ * them without painting a band of card colour or catching pointers.
  */
 export const groundToBox = stylex.create({
   under: {
@@ -142,7 +145,8 @@ export const groundToBox = stylex.create({
       insetBlockStart: `calc(100% - ${radius.xl})`,
       insetBlockEnd: `calc(-1 * (${space["2"]} + ${HALF}))`,
       zIndex: -1,
-      backgroundColor: colors.card,
+      backgroundColor: panelFoot.ground,
+      pointerEvents: "none",
     },
   },
 }).under;
