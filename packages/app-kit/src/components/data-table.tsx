@@ -48,8 +48,8 @@ import {
   ChevronDownIcon,
   MoreHorizontalIcon,
 } from "lucide-react";
-import { useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import {
   draftOf,
@@ -101,6 +101,10 @@ export type { DataTableText } from "../internal/data-table-text.ts";
 //   above the table, as an edit's is in its cell.
 // - A failed query blanking the page: the data table shows the failure in its
 //   place, with Try again, and the search and filters stay usable.
+// - A cell left as it was though it should show something else: a cell is
+//   drawn again whenever its value isn't the very same, so one holding an
+//   object is at every push, and a column's own `cell` at every push too,
+//   as it may read anything.
 
 /** A query a data table reads its records with: one that answers pages. */
 type AnyQuery = FunctionReference<"query">;
@@ -321,21 +325,26 @@ const messageOf = (error: unknown, text: DataTableText): string =>
     ? error.message
     : text.actionFailed;
 
-/** A cell as the query declares its field: formatted, or rich text. */
+/**
+ * A cell as its column shows the record, or as the query declares its
+ * field: formatted, or rich text.
+ */
 const CellValue = <Row,>({
-  row,
+  value,
+  whole,
   column,
   text,
 }: {
-  row: Row;
+  value: unknown;
+  whole: Row | undefined;
   column: ReadColumn<Row>;
   text: DataTableText;
 }): ReactNode => {
-  if (column.cell !== undefined) {
-    return column.cell(row);
+  if (column.cell !== undefined && whole !== undefined) {
+    return column.cell(whole);
   }
   return shownCell(
-    valueOf(row, column.field),
+    value,
     column.descriptor,
     text,
     documentLanguage(),
@@ -355,19 +364,22 @@ const inputTypes: Readonly<Record<EditorKind, string>> = {
 
 /** A cell the person can edit in place, saving through its column's `edit`. */
 const EditableCell = <Row,>({
-  row,
+  value,
+  whole,
+  latest,
   rowLabel,
   column,
   kind,
   text,
 }: {
-  row: Row;
+  value: unknown;
+  whole: Row | undefined;
+  latest: RefObject<Row>;
   rowLabel: string;
   column: ReadColumn<Row>;
   kind: EditorKind;
   text: DataTableText;
 }): React.JSX.Element => {
-  const value = valueOf(row, column.field);
   const { descriptor } = column;
   const [draft, setDraft] = useState<string>();
   // The value an edit of the cell is saving, one at a time: the cell's
@@ -394,7 +406,7 @@ const EditableCell = <Row,>({
     setDraft(undefined);
     let failed: string | undefined;
     try {
-      await column.edit(row, next);
+      await column.edit(latest.current, next);
     } catch (error) {
       failed = messageOf(error, text);
     }
@@ -468,8 +480,13 @@ const EditableCell = <Row,>({
         >
           <CellValue
             column={column}
-            row={busy ? { ...row, [column.field]: saving.value } : row}
             text={text}
+            value={busy ? saving.value : value}
+            whole={
+              busy && whole !== undefined
+                ? { ...whole, [column.field]: saving.value }
+                : whole
+            }
           />
         </Button>
         {failureShown}
@@ -578,16 +595,22 @@ const EditableCell = <Row,>({
 /** A cell of a row: editable where its column saves and its field can be edited. */
 const RowCell = <Row,>({
   row,
+  latest,
   rowLabel,
   column,
   text,
 }: {
   row: Row;
+  latest: RefObject<Row>;
   rowLabel: string;
   column: ReadColumn<Row>;
   text: DataTableText;
 }): React.JSX.Element => {
   const kind = editorKindOf(column.descriptor, column.day);
+  const value = valueOf(row, column.field);
+  // The whole record only for a column that shows it itself: any other
+  // cell shows its value, and one the same as before isn't drawn again.
+  const whole = column.cell === undefined ? undefined : row;
   // Only a record with an `_id` is edited: one without has no key that
   // holds still while the list moves.
   return (
@@ -595,17 +618,159 @@ const RowCell = <Row,>({
       {column.edit === undefined ||
       kind === undefined ||
       idOf(row) === undefined ? (
-        <CellValue column={column} row={row} text={text} />
+        <CellValue column={column} text={text} value={value} whole={whole} />
       ) : (
         <EditableCell
           column={column}
           kind={kind}
+          latest={latest}
+          rowLabel={rowLabel}
+          text={text}
+          value={value}
+          whole={whole}
+        />
+      )}
+    </TableCell>
+  );
+};
+
+/** The box that selects row `id`. */
+const RowCheckbox = ({
+  id,
+  rowLabel,
+  selected,
+  onSelect,
+  text,
+}: {
+  id: string;
+  rowLabel: string;
+  selected: boolean;
+  onSelect: (id: string, chosen: boolean) => void;
+  text: DataTableText;
+}): React.JSX.Element => (
+  <Checkbox
+    aria-label={text.selectRow(rowLabel)}
+    checked={selected}
+    onCheckedChange={(checked) => {
+      onSelect(id, checked);
+    }}
+  />
+);
+
+/** The menu of what a person can do to one row. */
+const RowMenu = <Row,>({
+  latest,
+  rowLabel,
+  actions,
+  onAct,
+  text,
+}: {
+  latest: RefObject<Row>;
+  rowLabel: string;
+  actions: readonly DataTableRowAction<Row>[];
+  onAct: (act: () => unknown) => Promise<boolean>;
+  text: DataTableText;
+}): React.JSX.Element => (
+  <DropdownMenu>
+    <DropdownMenuTrigger
+      render={
+        <Button
+          aria-label={text.rowActions(rowLabel)}
+          size="icon-sm"
+          variant="ghost"
+        />
+      }
+    >
+      <MoreHorizontalIcon aria-hidden />
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end">
+      {actions.map((action) => (
+        <DropdownMenuItem
+          key={action.label}
+          onClick={() => {
+            void onAct(() => action.onSelect(latest.current));
+          }}
+          variant={action.destructive === true ? "destructive" : "default"}
+        >
+          {action.label}
+        </DropdownMenuItem>
+      ))}
+    </DropdownMenuContent>
+  </DropdownMenu>
+);
+
+/**
+ * One row. Core pushes a query's whole result again whatever changed in it,
+ * so every row gets a new record each time. The row hands its parts the
+ * values they show, and those shown already aren't drawn again; what an edit
+ * or action of the App's is called with is the latest record itself
+ * (`latest`).
+ */
+const DataRow = <Row,>({
+  row,
+  rowLabel,
+  columns,
+  rowActions,
+  selectable,
+  selected,
+  onSelect,
+  onAct,
+  text,
+}: {
+  row: Row;
+  rowLabel: string;
+  columns: readonly ReadColumn<Row>[];
+  rowActions: readonly DataTableRowAction<Row>[];
+  selectable: boolean;
+  selected: boolean;
+  onSelect: (id: string, chosen: boolean) => void;
+  onAct: (act: () => unknown) => Promise<boolean>;
+  text: DataTableText;
+}): React.JSX.Element => {
+  const id = idOf(row);
+  const latest = useRef(row);
+  useLayoutEffect(() => {
+    latest.current = row;
+  }, [row]);
+  return (
+    <TableRow data-state={selected ? "selected" : undefined}>
+      {selectable ? (
+        <TableCell>
+          {id === undefined ? null : (
+            <RowCheckbox
+              id={id}
+              onSelect={onSelect}
+              rowLabel={rowLabel}
+              selected={selected}
+              text={text}
+            />
+          )}
+        </TableCell>
+      ) : null}
+      {columns.map((column) => (
+        <RowCell
+          column={column}
+          key={column.field}
+          latest={latest}
           row={row}
           rowLabel={rowLabel}
           text={text}
         />
-      )}
-    </TableCell>
+      ))}
+      {rowActions.length > 0 ? (
+        <TableCell className="w-0">
+          {id === undefined ? null : (
+            <RowMenu
+              actions={rowActions}
+              latest={latest}
+              onAct={onAct}
+              rowLabel={rowLabel}
+              text={text}
+            />
+          )}
+        </TableCell>
+      ) : null}
+    </TableRow>
   );
 };
 
@@ -737,6 +902,18 @@ const DataTableRows = <Reference extends AnyQuery>({
     setFailure(failed);
     return failed === undefined;
   };
+  /** Selects row `id`, or no longer. */
+  const select = (id: string, choose: boolean): void => {
+    setSelected((now) => {
+      const next = new Set(now);
+      if (choose) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
+  };
   /** Runs `action` on the rows chosen, and chooses none once it is done. */
   const runBulk = async (
     action: DataTableBulkAction<PageItemOf<Reference>>
@@ -778,76 +955,18 @@ const DataTableRows = <Reference extends AnyQuery>({
     );
   } else {
     body = rows.map(({ id, key, label: rowLabel, row }) => (
-      <TableRow
-        data-state={
-          id !== undefined && selected.has(id) ? "selected" : undefined
-        }
+      <DataRow
+        columns={columns}
         key={key}
-      >
-        {selectable ? (
-          <TableCell>
-            {id === undefined ? null : (
-              <Checkbox
-                aria-label={text.selectRow(rowLabel)}
-                checked={selected.has(id)}
-                onCheckedChange={(checked) => {
-                  const next = new Set(selected);
-                  if (checked) {
-                    next.add(id);
-                  } else {
-                    next.delete(id);
-                  }
-                  setSelected(next);
-                }}
-              />
-            )}
-          </TableCell>
-        ) : null}
-        {columns.map((column) => (
-          <RowCell
-            column={column}
-            key={column.field}
-            row={row}
-            rowLabel={rowLabel}
-            text={text}
-          />
-        ))}
-        {rowActions.length > 0 && id === undefined ? (
-          <TableCell className="w-0" />
-        ) : null}
-        {rowActions.length > 0 && id !== undefined ? (
-          <TableCell className="w-0">
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    aria-label={text.rowActions(rowLabel)}
-                    size="icon-sm"
-                    variant="ghost"
-                  />
-                }
-              >
-                <MoreHorizontalIcon aria-hidden />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {rowActions.map((action) => (
-                  <DropdownMenuItem
-                    key={action.label}
-                    onClick={() => {
-                      void run(() => action.onSelect(row));
-                    }}
-                    variant={
-                      action.destructive === true ? "destructive" : "default"
-                    }
-                  >
-                    {action.label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </TableCell>
-        ) : null}
-      </TableRow>
+        onAct={run}
+        onSelect={select}
+        row={row}
+        rowActions={rowActions}
+        rowLabel={rowLabel}
+        selectable={selectable}
+        selected={id !== undefined && selected.has(id)}
+        text={text}
+      />
     ));
   }
   return (
@@ -1003,6 +1122,39 @@ const DataTableFailure = ({
 /** How long typing settles before a search reaches the query. */
 const searchSettleMs = 300;
 
+/**
+ * The search box, if the page asked for one, handing on what is typed once
+ * it settles. What is being typed is its own, so a key draws the box and
+ * nothing else of the table.
+ */
+const SearchBox = ({
+  label,
+  placeholder,
+  onSearch,
+}: {
+  label: string;
+  placeholder: string | undefined;
+  onSearch: (search: string) => void;
+}): React.JSX.Element | null => {
+  const [typed, setTyped] = useState("");
+  const settled = useSettled(typed, searchSettleMs).trim();
+  useEffect(() => {
+    onSearch(settled);
+  }, [onSearch, settled]);
+  return placeholder === undefined ? null : (
+    <Input
+      aria-label={label}
+      className="max-w-sm"
+      onChange={(event) => {
+        setTyped(event.target.value);
+      }}
+      placeholder={placeholder}
+      type="search"
+      value={typed}
+    />
+  );
+};
+
 /** The bulk actions a data table of `Row` takes: only of rows it can select by `_id`. */
 type BulkActionsOf<Row> = [Row] extends [KeyedRow]
   ? readonly DataTableBulkAction<Row>[]
@@ -1108,8 +1260,7 @@ export const DataTable = <Reference extends AnyQuery>({
   const client = useClient();
   const fields = recordFieldsOf(declaredReturns(client, query));
   const columns = specs.map((spec) => readColumn(spec, fields));
-  const [typed, setTyped] = useState("");
-  const search = useSettled(typed, searchSettleMs);
+  const [search, setSearch] = useState("");
   const [sort, setSort] = useState<TableState["sort"]>(initialSort);
   const [filters, setFilters] = useState<Readonly<Record<string, string>>>({});
   const [hidden, setHidden] = useState<ReadonlySet<string>>(
@@ -1118,7 +1269,7 @@ export const DataTable = <Reference extends AnyQuery>({
         columns.filter((column) => column.hidden).map(({ field }) => field)
       )
   );
-  const state: TableState = { search: search.trim(), sort, filters };
+  const state: TableState = { search, sort, filters };
   const shown = columns.filter((column) => !hidden.has(column.field));
   const filtered = columns.filter((column) => column.filter !== undefined);
   const narrowed = state.search !== "" || Object.keys(filters).length > 0;
@@ -1129,18 +1280,11 @@ export const DataTable = <Reference extends AnyQuery>({
   return (
     <div className="flex flex-col gap-3" data-slot="data-table">
       <div className="flex flex-wrap items-center gap-2">
-        {searchPlaceholder === undefined ? null : (
-          <Input
-            aria-label={text.search}
-            className="max-w-sm"
-            onChange={(event) => {
-              setTyped(event.target.value);
-            }}
-            placeholder={searchPlaceholder}
-            type="search"
-            value={typed}
-          />
-        )}
+        <SearchBox
+          label={text.search}
+          onSearch={setSearch}
+          placeholder={searchPlaceholder}
+        />
         {filtered.map((column) => (
           <NativeSelect
             aria-label={column.label}
