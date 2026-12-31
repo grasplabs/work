@@ -4,7 +4,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { addSource, eraseSource } from "../src/brain/index.ts";
+import {
+  addSource,
+  changeSourceReaders,
+  eraseSource,
+} from "../src/brain/index.ts";
 import { teammateObject } from "../src/platform/durable-objects.ts";
 import { cleanupTeammates } from "../src/teammates/cleanup.ts";
 import {
@@ -18,7 +22,9 @@ import {
   toldTo,
   unlearned,
 } from "../src/teammates/lessons.ts";
-import { pausedReply, says } from "./agent-chat.ts";
+import { newTeam } from "./admin-teams.ts";
+import { pausedReply, says, setObjectEnv } from "./agent-chat.ts";
+import { namespaceFailing } from "./brain-erasures-failing.ts";
 import { newSource } from "./brain-leaks-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -936,6 +942,242 @@ describe("a line a correction teaches", () => {
       );
     }
   );
+
+  it.each([
+    { when: "before retry", edit: "role" },
+    { when: "before retry", edit: "playbook" },
+    { when: "while in flight", edit: "role" },
+    { when: "while in flight", edit: "playbook" },
+  ] as const)(
+    "stops or discards a lesson when the $edit changes $when",
+    async ({ when, edit }) => {
+      const owner = await signedInApi(idp, "user");
+      const api = owner.api.teammates;
+      const line = { rule: "Leave out closing phrases.", replaces: null };
+      const retry = when === "before retry";
+      const reached = Promise.withResolvers<null>();
+      const resume = Promise.withResolvers<null>();
+      const limited = async () => {
+        reached.resolve(null);
+        await resume.promise;
+        return { status: 429, headers: { "retry-after": "1" } };
+      };
+      const flight = pausedReply(
+        says(JSON.stringify({ ...line, from: [1] })),
+        3
+      );
+      const { looks } = await teaching(
+        ...(retry ? [limited, line] : [flight.reply])
+      );
+      const key = await soulOf(owner);
+      const draft = await asks(api, key);
+      await rewrite(api, draft, "No closing phrase.");
+      await copyOut(api, draft, "We are checking your order.");
+      try {
+        await (retry ? reached.promise : flight.reached);
+        if (edit === "role") {
+          const { playbook: _book, starter: _starter, ...profile } = setup;
+          await api.update({
+            ...key,
+            profile: { ...profile, role: "Billing Specialist" },
+          });
+        } else {
+          await api.savePlaybook({ ...key, version: 1, body: "Be brief." });
+        }
+      } finally {
+        if (retry) {
+          resume.resolve(null);
+        } else {
+          flight.release();
+        }
+      }
+      const { generation } = await api.get({ teammateId: key.teammateId });
+      const lesson = await askedLine(api, { ...key, generation });
+
+      expect({ requests: looks().length, lesson }).toStrictEqual({
+        requests: 1,
+        lesson: undefined,
+      });
+    }
+  );
+
+  it.each([
+    { when: "before retry", state: "withdrawn" },
+    { when: "before retry", state: "unavailable" },
+    { when: "before retry", state: "changed" },
+    { when: "while in flight", state: "withdrawn" },
+  ] as const)(
+    "handles a $state source $when while looking for a lesson",
+    async ({ when, state }) => {
+      const owner = await signedInApi(idp, "user");
+      const admin = await signedInApi(idp, "admin");
+      const api = owner.api.teammates;
+      const line = { rule: "Leave out closing phrases.", replaces: null };
+      const retry = when === "before retry";
+      const reached = Promise.withResolvers<null>();
+      const resume = Promise.withResolvers<null>();
+      const limited = async () => {
+        reached.resolve(null);
+        await resume.promise;
+        return { status: 429, headers: { "retry-after": "1" } };
+      };
+      const flight = pausedReply(
+        says(JSON.stringify({ ...line, from: [1] })),
+        3
+      );
+      const { held, looks } = await teaching(
+        ...(retry ? [limited, line] : [flight.reply])
+      );
+      const readers = { kind: "everyone" } as const;
+      const source = newSource();
+      await addSource(env, {
+        source,
+        readers,
+        text: "Benitoite ships in blue cartons.",
+        change: crypto.randomUUID(),
+      });
+      const teamId = await newTeam(admin, [admin]);
+      const key = await soulOf(owner);
+      held.push(answerFor(`In blue cartons. ${written}`, "en", { cited: [1] }));
+      const draft = await asks(api, key, { task: "How does Benitoite ship?" });
+      await rewrite(api, draft, "No closing phrase.");
+      await copyOut(api, draft, "We are checking your order.");
+      let restore: (() => Promise<void>) | undefined;
+      try {
+        try {
+          await (retry ? reached.promise : flight.reached);
+          if (state === "withdrawn") {
+            await changeSourceReaders(env, {
+              source,
+              readers: { kind: "team", teamId },
+              change: crypto.randomUUID(),
+            });
+          } else if (state === "unavailable") {
+            restore = await setObjectEnv(teammateObject(env, key.teammateId), {
+              BRAIN_STORE: namespaceFailing(
+                env.BRAIN_STORE,
+                "currentVersionRefs",
+                () => true
+              ),
+            });
+          } else {
+            await addSource(env, {
+              source,
+              readers,
+              text: "Benitoite ships in indigo cartons.",
+              change: crypto.randomUUID(),
+            });
+          }
+        } finally {
+          if (retry) {
+            resume.resolve(null);
+          } else {
+            flight.release();
+          }
+        }
+        await askedLine(api, key);
+      } finally {
+        await restore?.();
+      }
+      if (state === "withdrawn") {
+        await changeSourceReaders(env, {
+          source,
+          readers,
+          change: crypto.randomUUID(),
+        });
+      }
+      const { lesson } = await api.threads(key);
+
+      expect({ requests: looks().length, lesson }).toStrictEqual({
+        requests: state === "changed" ? 2 : 1,
+        lesson:
+          state === "changed" ? { ...line, draftId: draft.draftId } : undefined,
+      });
+    }
+  );
+
+  it("hides and refuses a pending line while its source is unavailable or withdrawn, while keeping one whose source only changed", async () => {
+    const owner = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const api = owner.api.teammates;
+    const line = { rule: "Leave out closing phrases.", replaces: null };
+    const { held } = await teaching(line);
+    const readers = { kind: "everyone" } as const;
+    const source = newSource();
+    await addSource(env, {
+      source,
+      readers,
+      text: "Jeremejevite ships in cedar cartons.",
+      change: crypto.randomUUID(),
+    });
+    const teamId = await newTeam(admin, [admin]);
+    const key = await soulOf(owner);
+    held.push(answerFor(`In cedar cartons. ${written}`, "en", { cited: [1] }));
+    const draft = await asks(api, key, { task: "How does Jeremejevite ship?" });
+    await rewrite(api, draft, "No closing phrase.");
+    await copyOut(api, draft, "We are checking your order.");
+    const initial = await askedLine(api, key);
+    const answer = { ...key, draftId: draft.draftId, ...line, keep: true };
+
+    let whileDown: { lesson: unknown; keep: string };
+    const restore = await setObjectEnv(teammateObject(env, key.teammateId), {
+      BRAIN_STORE: namespaceFailing(
+        env.BRAIN_STORE,
+        "currentVersionRefs",
+        () => true
+      ),
+    });
+    try {
+      const { lesson } = await api.threads(key);
+      whileDown = { lesson, keep: await outcome(api.learn(answer)) };
+    } finally {
+      await restore();
+    }
+    const { lesson: recovered } = await api.threads(key);
+
+    await changeSourceReaders(env, {
+      source,
+      readers: { kind: "team", teamId },
+      change: crypto.randomUUID(),
+    });
+    const { lesson: withdrawnLesson } = await api.threads(key);
+    const withdrawnKeep = await outcome(api.learn(answer));
+
+    await changeSourceReaders(env, {
+      source,
+      readers,
+      change: crypto.randomUUID(),
+    });
+    await addSource(env, {
+      source,
+      readers,
+      text: "Jeremejevite ships in maple cartons.",
+      change: crypto.randomUUID(),
+    });
+    const { lesson: changedLesson } = await api.threads(key);
+    const changedKeep = await outcome(api.learn(answer));
+    const { items } = await api.playbook(key);
+
+    expect({
+      initial,
+      whileDown,
+      recovered,
+      withdrawnLesson,
+      withdrawnKeep,
+      changedLesson,
+      changedKeep,
+      playbook: items[0]?.body,
+    }).toStrictEqual({
+      initial: { ...line, draftId: draft.draftId },
+      whileDown: { lesson: undefined, keep: "teammate.unavailable" },
+      recovered: { ...line, draftId: draft.draftId },
+      withdrawnLesson: undefined,
+      withdrawnKeep: "teammate.not_found",
+      changedLesson: { ...line, draftId: draft.draftId },
+      changedKeep: "ok",
+      playbook: `${book}\n\n${line.rule}`,
+    });
+  });
 
   it("gives the model nothing of a file sent with the mail, also pasted into a wish, nor of a wish once refused by its owner after whoever made it is erased, also before the cleanup", async () => {
     const owner = await signedInApi(idp, "user");

@@ -1287,8 +1287,8 @@ export class Teammate extends CoreObject {
       owner,
       replies.flatMap((each) => proofOf(each)?.pins ?? [])
     );
-    if (state === "erased") {
-      refuse("not_found");
+    if (state !== "current" && state !== "changed") {
+      refuse(state === "unavailable" ? "unavailable" : "not_found");
     }
     const row = await requireTeammate(
       this.env,
@@ -1430,15 +1430,23 @@ export class Teammate extends CoreObject {
       check: async (from) => {
         // Somebody may be erased since they were read.
         await Promise.all(refused.map(async (each) => await check(each.from)));
-        await check(from);
+        const currentRow = await check(from);
         // Cleanup can erase a refused rule or a single remark while
-        // leaving a valid correction by somebody else. Check both snapshots
-        // together after the last permission read, including on retries.
+        // leaving a valid correction by somebody else, and a role or
+        // playbook edit can make pending instructions stale. Check these
+        // snapshots together after the last permission read, including on
+        // retries.
         const current = this.#refused();
         const used = corrected.filter((each) => from.includes(each.id));
         const now = used.map(({ id: source }) =>
           this.#corrected(this.#draft(source))
         );
+        if (
+          currentRow.role !== row.role ||
+          this.#book().version !== book.version
+        ) {
+          refuse("conflict");
+        }
         if (
           refused.some(
             (each) =>
@@ -1460,7 +1468,7 @@ export class Teammate extends CoreObject {
       if (await asks()) {
         return;
       }
-      await check(lesson.from);
+      const currentRow = await check(lesson.from);
       const rests = corrected.filter((each) => lesson.from.includes(each.id));
       const drafts = rests.map((each) => this.#draft(each.id));
       const now = drafts.map((each) => this.#corrected(each));
@@ -1468,6 +1476,7 @@ export class Teammate extends CoreObject {
         // One that taught a line meanwhile was answered for already.
         drafts.some((each) => each.lesson !== null) ||
         JSON.stringify(now) !== JSON.stringify(rests) ||
+        currentRow.role !== row.role ||
         this.#book().version !== book.version ||
         // They said no to something since, which the model wasn't told.
         this.#refused().some(({ draftId }) =>
