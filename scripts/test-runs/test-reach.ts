@@ -30,15 +30,15 @@ export const reaches = (changed: readonly string[], project: string): boolean =>
   );
 
 /**
- * The files that differ between `base` and HEAD. Without rename detection:
- * with it, a file moved out of core into the web app shows as the web
- * app's alone.
+ * The files that differ between `base` and HEAD, in the repository `cwd`
+ * is in. Without rename detection: with it, a file moved out of core into
+ * the web app shows as the web app's alone.
  */
-export const changedSince = (base: string): string[] =>
+export const changedSince = (base: string, cwd = process.cwd()): string[] =>
   execFileSync(
     "git",
     ["diff", "--name-only", "--no-renames", "-z", base, "HEAD"],
-    { encoding: "utf-8" }
+    { cwd, encoding: "utf-8" }
   )
     .split("\0")
     .filter((file) => file !== "");

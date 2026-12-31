@@ -405,7 +405,10 @@ jobs:
         env:
           # In the merge queue, core's tests are left out when nothing the
           # change touches can reach them (scripts/test-runs/test-reach.ts): its
-          # shards then end in seconds. The nightly run and one by hand
+          # shards then end in seconds. HEAD^1 is all the change is against
+          # only as the queue lands each entry as one commit, and each
+          # entry passes a run of its own: test-reach.test.ts fails when
+          # .github/rulesets/main.json says otherwise. The nightly run and one by hand
           # name no base, and run every test.
           GRASP_CHANGED_SINCE: ${{ github.event_name == 'merge_group' && 'HEAD^1' || '' }}
           # Below the step's timeout, so the reporter says what still runs
