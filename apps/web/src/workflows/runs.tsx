@@ -1,4 +1,5 @@
 import { aiProviderIdSchema, aiProviders } from "@grasp-os/shared/ai-providers";
+import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import type {
   ListedRun,
   RunAiProviderWait,
@@ -38,10 +39,11 @@ import { exactlyWhen } from "./when-words.ts";
 
 // Runs as Workflows › Runs lists them: one calm row a run, at the sidebar's
 // and the chats window's size (14px, regular), on the page's own ground with
-// no box round it. A small mark says how it stands (red only where it
-// failed, amber where it waits for someone), then its workflow, how it
-// stands and what started it in words, who it ran for, how long it took and
-// when it started, the figures set to the end in quiet ink. The row is its
+// no box round it, a hairline between rows. A small mark says how it stands
+// (green where it is done, red where it failed, amber where it waits for
+// someone), then its workflow, how it stands and what started it in words,
+// who it ran for, how long it took and when it started, the figures set to
+// the end in quiet ink. The row is its
 // run's link, which opens the run over the list (run-panel.tsx): under
 // the pointer it fills at once and lets go in a short fade, as a sidebar
 // row does, and nothing in it moves; the open run's row stays filled. The
@@ -91,7 +93,12 @@ const narrow = "@container (width < 36rem)";
 
 const look = stylex.create({
   // The list's width, which its columns follow.
-  box: { containerType: "inline-size" },
+  // Its rows' words on the page's edge, their fill and ends past it, as the
+  // pills over them stand.
+  box: {
+    containerType: "inline-size",
+    marginInline: `calc(-1 * ${space["3"]})`,
+  },
   // The rows' columns, shared by every row (subgrid), so the figures line up:
   // the mark, the name, how it stands and what started it, who it ran for,
   // how long it took, when it started. On a phone, the mark, the name and
@@ -99,8 +106,7 @@ const look = stylex.create({
   list: {
     display: "grid",
     gridTemplateColumns: {
-      default:
-        "auto minmax(0, 1fr) minmax(0, 17rem) minmax(0, 10rem) auto auto",
+      default: "auto minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3fr) auto auto",
       [narrow]: "auto minmax(0, 1fr) auto",
     },
     margin: 0,
@@ -139,6 +145,18 @@ const look = stylex.create({
     outlineWidth: size.ringWidth,
     outlineColor: colors.ring,
     outlineOffset: 0,
+  },
+  // A hairline over each row after the first, inset to its words, so the
+  // rows read as a list at a glance.
+  divided: {
+    "::before": {
+      content: "''",
+      position: "absolute",
+      insetBlockStart: 0,
+      insetInline: space["3"],
+      height: size.hairline,
+      backgroundColor: colors.border,
+    },
   },
   // The run open beside the list.
   opened: {
@@ -208,9 +226,13 @@ const look = stylex.create({
 });
 
 /** Each status's mark. */
-const marks: Readonly<
-  Record<RunStatus, ComponentProps<typeof RunMark>["look"]>
+export const runLooks: Readonly<
+  Record<
+    RunStatus | WorkflowResourceRun["status"],
+    ComponentProps<typeof RunMark>["look"]
+  >
 > = {
+  starting: "going",
   queued: "going",
   running: "going",
   paused: "going",
@@ -227,6 +249,7 @@ const RunRow = ({
   workflows,
   now,
   open,
+  divided,
 }: {
   run: ListedRun;
   names: Names;
@@ -234,13 +257,17 @@ const RunRow = ({
   now: Date;
   /** Whether it is the run open beside the list. */
   open: boolean;
+  /** Whether a row stands over it. */
+  divided: boolean;
 }) => {
   const { t } = useLingui();
   const took = tookMs(run);
   const stands = useId();
   return (
-    <li {...stylex.props(look.row, open && look.opened)}>
-      <RunMark look={marks[run.status]} />
+    <li
+      {...stylex.props(look.row, divided && look.divided, open && look.opened)}
+    >
+      <RunMark look={runLooks[run.status]} />
       <span {...stylex.props(look.name)}>
         <Link
           aria-current={open ? "true" : undefined}
@@ -386,9 +413,10 @@ export const RunsList = ({
   return (
     <div {...stylex.props(look.box)}>
       <ul ref={list} aria-label={t`Runs`} {...stylex.props(look.list)}>
-        {runs.map((run) => (
+        {runs.map((run, at) => (
           <RunRow
             key={run.id}
+            divided={at > 0}
             names={names}
             now={now}
             open={opened?.run === run.id && opened.workflow === run.workflowId}

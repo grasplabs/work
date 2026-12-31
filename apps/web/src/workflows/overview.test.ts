@@ -43,7 +43,6 @@ interface Core {
   resources?: () => Promise<
     {
       id: string;
-      process: string | null;
       paused: boolean;
       triggers?: ListedTrigger[] | null;
     }[]
@@ -243,7 +242,7 @@ describe("the Workflows page's rows", () => {
     ]);
   });
 
-  it("carries what core says of each: the name people see, its owner, its process, whether it is paused (and so not running), and its runs this week once it ran", async () => {
+  it("carries what core says of each: the name people see, its owner, whether it is paused (and so not running), and its runs this week once it ran", async () => {
     const read = await overviewOf({
       overview: async () =>
         await Promise.resolve([
@@ -256,9 +255,7 @@ describe("the Workflows page's rows", () => {
           }),
         ]),
       resources: async () =>
-        await Promise.resolve([
-          { id: "id-intake", process: "o2c", paused: true },
-        ]),
+        await Promise.resolve([{ id: "id-intake", paused: true }]),
     });
 
     expect(read.state === "ready" ? read.data : read.state).toStrictEqual([
@@ -271,7 +268,6 @@ describe("the Workflows page's rows", () => {
         unapproved: 0,
         triggers: null,
         role: null,
-        process: "o2c",
         owner: "Ada Lovelace",
         madeAt: null,
         runs: 12,
@@ -289,7 +285,6 @@ describe("the Workflows page's rows", () => {
         unapproved: 0,
         triggers: null,
         role: null,
-        process: null,
         owner: null,
         madeAt: null,
         runs: null,
@@ -314,7 +309,6 @@ describe("the Workflows page's rows", () => {
         await Promise.resolve([
           {
             id: "id-Archive",
-            process: null,
             paused: false,
             triggers: [
               enabled(
@@ -325,7 +319,6 @@ describe("the Workflows page's rows", () => {
           },
           {
             id: "id-Intake",
-            process: null,
             paused: false,
             triggers: [
               enabled({ start: "revoked" }),
@@ -341,8 +334,8 @@ describe("the Workflows page's rows", () => {
               ),
             ],
           },
-          { id: "id-Ledger", process: null, paused: false, triggers: [] },
-          { id: "id-Refunds", process: null, paused: false, triggers: null },
+          { id: "id-Ledger", paused: false, triggers: [] },
+          { id: "id-Refunds", paused: false, triggers: null },
         ]),
     };
 

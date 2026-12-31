@@ -48,8 +48,8 @@ const refused: ProviderReply = {
   errorType: "invalid_request_error",
 };
 
-/** The Soul asks its person which of two they mean, which ends its turn. */
-const asksBack = toolStep("askQuestions", {
+/** A call for the question form, which a chat with a Soul doesn't offer: a stray one, as a model may still make. */
+const strayQuestion = toolStep("askQuestions", {
   questions: [
     {
       kind: "choice",
@@ -316,10 +316,10 @@ describe("a chat with a Soul its person left", slow, () => {
     });
   });
 
-  it("says that it asks something, though its person looked, until they answered", async () => {
+  it("shows a question it asks in words as its answer, and its next one once its person replied", async () => {
     const ann = await member(idp);
     const paused = pausedReply(says("The first, then."), 4);
-    await fakeProvider(asksBack, paused.reply);
+    await fakeProvider(says("The first or the second?"), paused.reply);
     const chatId = await asksAndLeaves(ann, await soulOf(ann));
     const asked = await told(ann);
     await looksAt(ann, chatId);
@@ -333,8 +333,8 @@ describe("a chat with a Soul its person left", slow, () => {
     const done = await told(ann);
     await looksAt(ann, chatId);
 
-    expect(asked).toMatchObject([{ chatId, state: "asks" }]);
-    expect(looked).toStrictEqual(asked);
+    expect(asked).toMatchObject([{ chatId, state: "done" }]);
+    expect(looked).toStrictEqual([]);
     expect(answered).toStrictEqual([]);
     expect(done).toMatchObject([{ chatId, state: "done" }]);
     await expect(homeOf(ann)).resolves.toStrictEqual([]);
@@ -374,13 +374,13 @@ describe("a chat with a Soul its person left", slow, () => {
     const binding = `MAIL_${crypto.randomUUID().replaceAll("-", "").toUpperCase()}`;
     await heldMail(idp, binding);
     const mailCall = codeStep(sendMailCode(binding));
-    // Even if the same reply also asks a question, Home shows the held write alone.
+    // A stray call beside it is refused, and changes nothing of what waits.
     await fakeProvider(
       {
         ...mailCall,
         toolCalls: [
           ...(mailCall.toolCalls ?? []),
-          ...(asksBack.toolCalls ?? []),
+          ...(strayQuestion.toolCalls ?? []),
         ],
       },
       says("Not sent.")

@@ -10,6 +10,7 @@ import {
   dayInWords,
   organizationTimeZone,
 } from "../src/organization/company-day.ts";
+import { TeammatesRpc } from "../src/teammates/rpc.ts";
 import { readTrialMails } from "../src/teammates/trial.ts";
 import { says, steeredObjects } from "./agent-chat.ts";
 import { storeCallHeld } from "./brain-erasures-failing.ts";
@@ -91,6 +92,115 @@ const switchedOff = async (
 };
 
 describe("a new teammate's trial", slow, () => {
+  it("tries the owner's saved rules on their own mail, without teaching or creating a draft", async () => {
+    const { api } = await someoneWith(answered(asked));
+    const backup = await signedInApi(idp, "user");
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+      backupId: backup.userId,
+    });
+    const key = { teammateId, generation };
+    const saved = { ...key, bookVersion: 1 };
+    const provider = await fakeProvider(
+      picks(0),
+      answerFor("Let me check the date for you.")
+    );
+    const [first] = await api.trial(saved);
+    const mail = first?.mail ?? { id: "", version: 1 };
+    await expect(api.rehearse({ ...saved, mail })).resolves.toMatchObject({
+      outcome: "written",
+      sample: { message: asked.body },
+    });
+    expect(first?.yours).toBe(answerText);
+    expect(
+      JSON.stringify(provider.requests.map(({ body }) => body))
+    ).not.toContain(answerText);
+    const denied = await outcome(backup.api.teammates.trial(saved));
+    await api.savePlaybook({ ...key, version: 1, body: "Always say please." });
+    const stale = await outcome(api.rehearse({ ...saved, mail }));
+    expect({ denied, stale, calls: provider.requests.length }).toStrictEqual({
+      denied: "teammate.forbidden",
+      stale: "teammate.conflict",
+      calls: 2,
+    });
+    const { items } = await api.threads(key);
+    expect(items).toHaveLength(0);
+  });
+
+  it("keeps a forgotten customer out of selection and rehearsal for a saved Soul", async () => {
+    const { api } = await someoneWith(answered(asked));
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const saved = { teammateId, generation, bookVersion: 1 };
+    const provider = await fakeProvider(picks(0));
+    const [first] = await api.trial(saved);
+    const mail = first?.mail ?? { id: "", version: 1 };
+    await api.eraseContact({
+      teammateId,
+      generation,
+      address: "bob@customer.test",
+    });
+    await expect(api.trial(saved)).resolves.toStrictEqual([]);
+    await expect(outcome(api.rehearse({ ...saved, mail }))).resolves.toBe(
+      "teammate.excluded"
+    );
+    expect(provider.requests).toHaveLength(1);
+  });
+
+  it("withholds the trial when the owner forgets a sender during selection", async () => {
+    const { api } = await someoneWith(answered(asked));
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const provider = await answeringProvider(async () => {
+      await api.eraseContact({
+        teammateId,
+        generation,
+        address: "bob@customer.test",
+      });
+      return picks(0);
+    });
+    const result = await outcome(
+      api.trial({ teammateId, generation, bookVersion: 1 })
+    );
+    expect({ result, calls: provider.requests.length }).toStrictEqual({
+      result: "teammate.not_found",
+      calls: 1,
+    });
+  });
+
+  it("sends no mail to a model when the saved playbook changes while mail is read", async () => {
+    const { api, person } = await someoneWith(answered(asked));
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const by = await person.api.whoami();
+    const provider = await fakeProvider(picks(0));
+    const held = storeCallHeld("readVersion");
+    const rpc = new TeammatesRpc(
+      held.env,
+      async () => await Promise.resolve(by)
+    );
+    const trying = outcome(
+      rpc.trial({ teammateId, generation, bookVersion: 1 })
+    );
+    await held.reached;
+    await api.savePlaybook({
+      teammateId,
+      generation,
+      version: 1,
+      body: "Always say please.",
+    });
+    held.release();
+    await expect(trying).resolves.toBe("teammate.conflict");
+    expect(provider.requests).toHaveLength(0);
+  });
+
   it("shows what came in and what the person sent back, and tells no model their answer", async () => {
     const { api, person } = await someoneWith(answered(asked));
     const provider = await fakeProvider(

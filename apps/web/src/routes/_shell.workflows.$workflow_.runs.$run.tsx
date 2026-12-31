@@ -7,7 +7,11 @@ import { createFileRoute } from "@tanstack/react-router";
 import { chatPresence } from "../chat/chat-presence.ts";
 import { loadFromCore } from "../core/load-from-core.tsx";
 import { PageLoading, PageNotLoaded } from "../frame/page-states.tsx";
-import { readWorkflowNames } from "../workflows/reads.ts";
+import {
+  labelsOf,
+  readWorkflowNames,
+  workflowVersions,
+} from "../workflows/reads.ts";
 import { RunPage } from "../workflows/run-page.tsx";
 
 // One run of an independent workflow, on its own page (workflows/run-page.tsx):
@@ -17,7 +21,7 @@ import { RunPage } from "../workflows/run-page.tsx";
 const WorkflowRun = () => {
   const { t } = useLingui();
   const { identity } = Route.useRouteContext();
-  const { workflow, run, names } = Route.useLoaderData();
+  const { workflow, run, names, versions } = Route.useLoaderData();
   const { workflow: id } = Route.useParams();
   const crumbs = [
     { label: t`Workflows`, to: "/workflows" } as const,
@@ -50,6 +54,7 @@ const WorkflowRun = () => {
       key={`${run.data.id} ${workflow.data.role}`}
       admin={isAdmin(identity.role)}
       builder={workflow.data.role === "builder"}
+      labels={labelsOf(versions)}
       name={workflowLabel(workflow.data)}
       names={{
         people: names.state === "ready" ? names.data.people : new Map(),
@@ -69,7 +74,9 @@ export const Route = createFileRoute("/_shell/workflows/$workflow_/runs/$run")({
   staticData: { chat: chatPresence.hidden },
   pendingComponent: PageLoading,
   loader: async ({ context: { core }, params: { workflow, run } }) => {
-    const [resource, read, names] = await Promise.all([
+    // Its versions for their labels, which name its version as everywhere:
+    // by its number where they can't be read.
+    const [resource, read, names, versions] = await Promise.all([
       loadFromCore(
         core,
         async (session) => await session.workflowResources.get(workflow)
@@ -79,8 +86,12 @@ export const Route = createFileRoute("/_shell/workflows/$workflow_/runs/$run")({
         async (session) => await session.workflowResources.run(workflow, run)
       ),
       loadFromCore(core, readWorkflowNames),
+      loadFromCore(
+        core,
+        async (session) => await workflowVersions(session, workflow)
+      ),
     ]);
-    return { workflow: resource, run: read, names };
+    return { workflow: resource, run: read, names, versions };
   },
   component: WorkflowRun,
 });

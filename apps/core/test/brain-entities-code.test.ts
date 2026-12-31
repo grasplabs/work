@@ -1963,7 +1963,7 @@ const askedOfReviewer = async (
       )
         .bind(runId)
         .first<{ id: string }>();
-      const waiting = await waitingDecisions(env, reviewer);
+      const { items: waiting } = await waitingDecisions(env, reviewer);
       const id = row?.id ?? "";
       expect(waiting.map((decision) => decision.id)).toContain(id);
       return id;
@@ -1982,7 +1982,7 @@ const askReadBy = async (
   names: readonly string[]
 ) => {
   const page = await decisionFor(env, reviewer, decision);
-  const waiting = await waitingDecisions(env, reviewer);
+  const { items: waiting } = await waitingDecisions(env, reviewer);
   const inbox = waiting.filter(({ id }) => id === decision);
   const review = await reviewDecision(env, reviewer, decision, {
     approved: false,

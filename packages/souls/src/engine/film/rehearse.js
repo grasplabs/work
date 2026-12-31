@@ -1,6 +1,6 @@
 // The first time anything runs in a browser it is slow: the browser only reads what stands there, and makes something quick of it once it
 // has gone through it often enough. So that this does not happen while he comes in, a double whom nobody sees goes through his
-// introduction before, a little in every frame in which he waits anyway. And before many of them play a scene, doubles of all do.
+// introduction before, a little in every frame in which he waits anyway.
 import { camera } from "./math.js";
 import { createSoul } from "./soul.js";
 
@@ -31,7 +31,7 @@ export function rehearse(name, take, watch = null) {
 }
 
 /**
- * For what takes longer than a frame has room for, such as finding out where everybody stands in a hug. making: a generator that stops
+ * For what takes longer than a frame has room for, such as finding out where everybody lies at Home. making: a generator that stops
  * (`yield`) every now and then, and gives back how it begins. What comes out of here is called like it and gives { go, begin }: go(ms)
  * goes on with it for about so long and says whether something is left; begin() does what is left, and begins.
  */
@@ -45,71 +45,3 @@ export const inSteps = (making) => (...what) => {
   };
   return { go, begin: () => (go(), begin()) };
 };
-
-/**
- * The same as `rehearse` for a whole scene, such as a hug. prepare: what `inSteps` has made of it. people, options: what it is called
- * with; each of the people has a `soul`. The scene has step(dt), its `time`, and how `long` it is.
- */
-export function rehearseScene(prepare, people, options) {
-  const doubles = [];
-  let ready = null;
-  let scene = null;
-  return (ms) => {
-    const end = performance.now() + ms;
-    while (doubles.length < people.length) {
-      const one = people[doubles.length];
-      doubles.push({ ...one, soul: createSoul(one.soul.name, { seed: 3 + doubles.length }) });
-      if (performance.now() >= end) return true;
-    }
-    ready ??= prepare(doubles, options);
-    if (ready.go(end - performance.now())) return true;
-    scene ??= ready.begin();
-    while (scene.time < scene.long && performance.now() < end) scene.step(STEP);
-    return scene.time < scene.long;
-  };
-}
-
-const known = new Set(); // the scenes that doubles have gone through on this page, or that somebody has seen: once is enough
-
-/**
- * Scenes that the same people can play, made ready before anybody asks for one of them. scenes: { name: what `inSteps` has made of it }.
- * now(): the people and the options as they are at this moment, [people, options], or null while there is nothing to be made ready.
- */
-export function readiness(scenes, now) {
-  const all = Object.entries(scenes);
-  const ready = new Map(); // by name: { like: what it was made of, scene }
-  let rehearsal = null;
-  return {
-    /** Goes on with it for so many milliseconds: first all of them are worked out, then doubles go through them. Says whether something is left. */
-    go(ms) {
-      for (const [name, prepare] of all) {
-        if (!ready.has(name)) {
-          const like = now();
-          if (!like) return false;
-          ready.set(name, { like, scene: prepare(...like) });
-        }
-        if (ready.get(name).scene.go(ms)) return true;
-      }
-      for (const [name, prepare] of all) {
-        if (known.has(prepare)) continue;
-        rehearsal ??= rehearseScene(prepare, ...ready.get(name).like);
-        if (!rehearsal(ms)) {
-          rehearsal = null;
-          known.add(prepare);
-        }
-        return true;
-      }
-      return false;
-    },
-    /** Begins one of them with who is there now, `like`. same(a, b): whether what is ready was made of the same. */
-    begin(name, like, same = () => true) {
-      const mine = ready.get(name);
-      ready.delete(name);
-      known.add(scenes[name]);
-      rehearsal = null;
-      return (mine && same(mine.like, like) ? mine.scene : scenes[name](...like)).begin();
-    },
-    /** They stand somewhere else now, or somebody else does. */
-    forget() { ready.clear(); },
-  };
-}

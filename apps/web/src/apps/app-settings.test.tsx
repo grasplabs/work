@@ -87,7 +87,6 @@ const fakeCore = (role: ViewedApp["role"], owner = "user-1") => {
     owner,
     responsible: "user-1",
     audience: null,
-    process: null,
     blueprint: null,
     currentVersion: 1,
     liveLabel: "26.11.1",

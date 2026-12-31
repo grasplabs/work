@@ -864,19 +864,46 @@ const addSoul = async () => {
   });
   await press("Add to my Souls");
 };
-/** Goes to the ready-made Soul `name` by its card. */
-const meet = async (name: string) => {
-  const card = () =>
-    [...document.querySelectorAll<HTMLElement>('a[href*="ready="]')].find(
-      ({ textContent }) => textContent === name
+/** The box to ask Stephen in. */
+const box = () =>
+  document.querySelector<HTMLElement>('[contenteditable="true"]');
+/** What throws away a Soul that wasn't finished. */
+const throwsAway = () =>
+  document.querySelectorAll<HTMLElement>('button[aria-label^="Throw away"]');
+/** Presses the link whose name begins with `name`, once it is there. */
+const follow = async (name: string) => {
+  const link = () =>
+    [...document.querySelectorAll<HTMLElement>("a")].find((each) =>
+      (each.getAttribute("aria-label") ?? each.textContent).startsWith(name)
     );
   await until(() => {
-    expect(card()).toBeDefined();
+    expect(link()).toBeDefined();
   });
   await act(async () => {
-    card()?.click();
+    link()?.click();
     await Promise.resolve();
   });
+};
+const companyTab = () =>
+  [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+    ({ textContent }) => textContent === "Company"
+  );
+/** Goes to the company's Souls from the person's own. */
+const toCompany = async () => {
+  await until(() => {
+    expect(companyTab()).toBeDefined();
+  });
+  await act(async () => {
+    companyTab()?.click();
+    await Promise.resolve();
+  });
+};
+/** The ready-made Souls on the page, each with what it is for. */
+const readyMade = () => namesOf('ul[aria-label="Ready-made Souls"] a');
+/** Goes to the ready-made Soul `name` from the first page, by the company's. */
+const meet = async (name: string) => {
+  await toCompany();
+  await follow(name);
 };
 /** On a clock of the test's own, so many ms go by. */
 const passes = async (ms: number) => {
@@ -1680,13 +1707,14 @@ describe("teammates", () => {
   });
 
   it.each([
-    { state: "sending", says: "Sending…", waits: false },
-    { state: "unknown", says: "Check if sent", waits: true },
+    { state: "sending", says: "Sending…" },
+    // Whether it went is for them to find out.
+    { state: "unknown", says: "1 ready for you" },
   ] as const)(
-    "says $says on the first page of a reply that is $state",
-    async ({ state, says, waits }) => {
+    "says $says under a Soul on the first page while its reply is $state",
+    async ({ state, says }) => {
       const feed = waitingOn(1, "Jess");
-      const { address } = await open(fakeCore(), "", {
+      await open(fakeCore(), "", {
         ...feed,
         items: feed.items.map((item) =>
           item.kind === "teammateDraft"
@@ -1695,31 +1723,7 @@ describe("teammates", () => {
         ),
       });
       await until(() => {
-        expect(pageText()).toContain(says);
-      });
-      expect(address()).toBe("/teammates");
-      // On its way out it waits on no one.
-      expect(pageText().includes("1 ready for you")).toBe(waits);
-    }
-  );
-
-  it.each([
-    { asks: 1, says: "Needs 1 thing" },
-    { asks: 2, says: "Needs 2 things" },
-  ])(
-    "says how much a reply still needs on the first page: $says",
-    async ({ asks, says }) => {
-      const feed = waitingOn(1, "Jess");
-      await open(fakeCore(), "", {
-        ...feed,
-        items: feed.items.map((item) =>
-          item.kind === "teammateDraft"
-            ? { ...item, draft: { ...item.draft, asks } }
-            : item
-        ),
-      });
-      await until(() => {
-        expect(pageText()).toContain(says);
+        expect(pageText()).toContain(`Ada${says}`);
       });
     }
   );
@@ -1892,6 +1896,7 @@ describe("teammates", () => {
         { why: "nowhere", shown: "5 working" },
         { why: "customer", shown: "Example Office Ltd" },
         { why: "price", shown: "9 euros" },
+        { why: "counted", shown: "13 January", from: "14 December" },
       ],
     });
     await open(core, at1);
@@ -1908,6 +1913,9 @@ describe("teammates", () => {
     );
     expect(pageText()).toContain(
       "No price list says this: 9 euros. Is it the price for this customer?"
+    );
+    expect(pageText()).toContain(
+      "13 January is counted from 14 December, a day only their mail gives. Is that day right?"
     );
     expect(pageText()).toContain(
       "A price in this quote is meant for Example Office Ltd. Is this mail really from them?"
@@ -1988,7 +1996,7 @@ describe("teammates", () => {
     await press("Write it with this");
     await until(() => {
       expect(redrafts).toMatchObject([
-        { instruction: "whether we pay the taxi: Yes, with the receipt" },
+        { instruction: "whether we pay the taxi?: Yes, with the receipt" },
       ]);
     });
   });
@@ -3029,8 +3037,10 @@ describe("teammates", () => {
     await until(() => {
       expect(pageText()).toContain("Finn");
     });
+    // The directory, and the person's own: no ready-made one is offered twice.
     expect(core.asked.toSorted()).toStrictEqual([
       "capabilities",
+      "list",
       "list",
       "people",
     ]);
@@ -3210,17 +3220,91 @@ describe("teammates", () => {
     });
   });
 
-  it("leads from a reply that is ready straight to it", async () => {
-    const { go } = await open(fakeCore(), "", waitingOn(2, "Liv"));
-    const theirs = 'a[aria-label^="Look at"]';
+  it("has Stephen on the first page, and says which Soul has something ready", async () => {
+    await open(fakeCore(), "", waitingOn(2, "Liv"));
     await until(() => {
-      expect(document.querySelector(theirs)).not.toBeNull();
+      expect(pageText()).toContain("Ada1 ready for you");
     });
-    const href = document.querySelector(theirs)?.getAttribute("href") ?? "";
-    await go(href.replace("/teammates", ""));
+    expect(
+      document
+        .querySelector('a[aria-label="Stephen, your Chief of Staff"]')
+        ?.getAttribute("href")
+    ).toBe("/?with=stephen");
+    expect(document.querySelector('a[href="/inbox"]')).toBeNull();
+  });
+
+  it("omits exact ready counts and offers the Inbox when more drafts wait than the feed read", async () => {
+    await open(fakeCore(), "", {
+      ...waitingOn(2, "Liv"),
+      teammateDrafts: { toCheck: 25, whole: false },
+    });
     await until(() => {
-      expect(field()?.value).toBe("Hello Liv");
+      expect(pageText()).toContain("AdaReady for you");
     });
+    expect(pageText()).not.toContain("1 ready for you");
+    const inbox = document.querySelector<HTMLAnchorElement>('a[href="/inbox"]');
+    expect(inbox?.textContent).toBe("Review in Inbox");
+  });
+
+  it("keeps the search field open through clearing after blur and refocus on My Souls", async () => {
+    const core = fakeCore();
+    const own = [
+      ada,
+      ...["Bea", "Cleo", "Dora", "Elsa", "Faye"].map((name, n) => ({
+        ...another(n, name),
+        ownerId: anna.userId,
+        ownerName: anna.name,
+      })),
+    ];
+    core.teammates.list = async () => await Promise.resolve(listOf(own));
+    await open(core, "");
+    const searchButton = 'button[aria-label="Search your Souls"]';
+    await until(() => {
+      expect(document.querySelector(searchButton)).not.toBeNull();
+    });
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>(searchButton)?.click();
+      await Promise.resolve();
+    });
+    await writeIn(seeks(), "Ada");
+    act(() => {
+      seeks()?.blur();
+    });
+    expect(seeks()?.value).toBe("Ada");
+    act(() => {
+      seeks()?.focus();
+    });
+    await writeIn(seeks(), "");
+    expect({
+      open: seeks() !== null,
+      focused: document.activeElement === seeks(),
+    }).toStrictEqual({ open: true, focused: true });
+    await writeIn(seeks(), "Bea");
+    await until(() => {
+      expect(pageText()).toContain("Bea");
+      expect(pageText()).not.toContain("Cleo");
+    });
+    await writeIn(seeks(), "");
+    act(() => {
+      seeks()?.blur();
+    });
+    expect({
+      field: seeks(),
+      button: document.querySelector(searchButton) !== null,
+    }).toStrictEqual({ field: null, button: true });
+  });
+
+  it("leaves everything as it is for who goes to ask Stephen something", async () => {
+    await open(fakeCore(), "");
+    await until(() => {
+      expect(pageText()).toContain("AdaCustomer questions");
+      expect(box()).not.toBeNull();
+    });
+    const before = pageText();
+    act(() => {
+      box()?.focus();
+    });
+    expect(pageText()).toBe(before);
   });
 
   it("lists the Souls of one team's people alone, and keeps that in the address", async () => {
@@ -3279,13 +3363,120 @@ describe("teammates", () => {
     });
   });
 
-  it("says what a Soul is to someone who has none", async () => {
+  it("says what a Soul is to someone who has none, and leads to the ready-made ones", async () => {
     const none = fakeCore();
     none.teammates.list = async () => await Promise.resolve(listOf([]));
-    await open(none, "");
+    const { address } = await open(none, "");
     await until(() => {
       expect(pageText()).toContain("A Soul is a teammate with one job");
     });
+    await follow("Choose a ready-made Soul");
+    expect(address()).toBe("/teammates?view=ready");
+    await until(() => {
+      expect(readyMade()).toHaveLength(16);
+    });
+    // Back is where they came from: from the company's page, that one.
+    await follow("Back to Souls");
+    expect(address()).toBe("/teammates");
+    await toCompany();
+    await follow("See all: Ready-made Souls");
+    await follow("Back to Souls");
+    expect(address()).toBe("/teammates?view=company");
+  });
+
+  it("finds every ready-made Soul that fits, also where the company has none yet", async () => {
+    const core = fakeCore();
+    core.teammates.list = async () => await Promise.resolve(listOf([]));
+    await open(core, "?view=company");
+    await until(() => {
+      expect(readyMade()).toHaveLength(6);
+    });
+    expect(pageText()).toContain("Nobody here has a Soul yet.");
+    const search = document.querySelector<HTMLInputElement>(
+      'input[type="search"]'
+    );
+    await writeIn(search, "draft");
+    expect(readyMade()).toHaveLength(12);
+    expect(pageText()).not.toContain("See all");
+  });
+
+  it("offers no ready-made Soul while it isn't known which the person has", async () => {
+    const core = fakeCore();
+    let reads = false;
+    // Their own come in two pages, the second at first not at all.
+    core.teammates.list = async ({ view, cursor }) => {
+      await Promise.resolve();
+      if (view !== "mine") {
+        return { items: [finn], next: "more" };
+      }
+      if (cursor === undefined) {
+        return { items: [ada], next: "more" };
+      }
+      if (!reads) {
+        throw internalErrors.create("internal.unexpected");
+      }
+      return listOf([{ ...another(1, "Bram"), role: "Quotes" }]);
+    };
+    await open(core, "?view=company");
+    await until(() => {
+      expect(pageText()).toContain("Finn");
+      expect(pageText()).toContain("This couldn’t be read just now.");
+    });
+    expect(readyMade()).toStrictEqual([]);
+    reads = true;
+    await press("Try again");
+    await until(() => {
+      expect(readyMade()).toHaveLength(6);
+    });
+    expect(readyMade()).not.toContain("Bram, Quotes");
+    // Only the first of the company's were looked through: that is said.
+    const search = document.querySelector<HTMLInputElement>(
+      'input[type="search"]'
+    );
+    await writeIn(search, "tenders");
+    expect(readyMade()).toStrictEqual(["Maeve, Tenders"]);
+    expect(pageText()).toContain(
+      "Searched the first 1. Show more to look further."
+    );
+  });
+
+  it("offers a few ready-made Souls among the company's, but none the person has", async () => {
+    const core = fakeCore();
+    core.teammates.list = async ({ view }) =>
+      await Promise.resolve(
+        listOf([
+          ...(view === "mine" ? [] : [finn]),
+          { ...ada, name: "Bram", role: "Quotes" },
+        ])
+      );
+    const { readAgain } = await open(core, "?view=company");
+    await until(() => {
+      expect(readyMade()).toStrictEqual([
+        "Noor, Customer questions",
+        "Ines, Demos and appointments",
+        "Femi, Complaints",
+        "Marit, Payment reminders",
+        "Tomek, Quote follow-up",
+        "Priya, Applicant replies",
+      ]);
+    });
+    // A search finds them too, also by what they do.
+    const search = document.querySelector<HTMLInputElement>(
+      'input[type="search"]'
+    );
+    await writeIn(search, "tenders");
+    expect(readyMade()).toHaveLength(1);
+    expect(pageText()).not.toContain("No Soul fits.");
+
+    // Who may have none of their own is offered none.
+    core.teammates.capabilities = async () =>
+      await Promise.resolve({ canCreate: false });
+    await writeIn(search, "");
+    await readAgain();
+    await until(() => {
+      expect(readyMade()).toStrictEqual([]);
+    });
+    expect(pageText()).toContain("Finn");
   });
 
   it("shows Get to know them for someone without a Soul of their own and exposes its list role", async () => {
@@ -3368,7 +3559,7 @@ describe("teammates", () => {
     expect(address()).toMatch(/^\/chats\//u);
   });
 
-  it("says once what a Soul does: in the role someone wrote, or in its job's words", async () => {
+  it("says what a Soul does: in the role someone wrote, or in its job's words", async () => {
     const core = fakeCore();
     const mira = { ...ada, teammateId: another(4, "Mira").teammateId };
     core.teammates.list = async ({ view }) =>
@@ -3382,9 +3573,7 @@ describe("teammates", () => {
     await open(core, "");
     await until(() => {
       expect(pageText()).toContain("AdaCustomer questions");
-      expect(pageText()).toContain(
-        "MiraAnswer WriterAnswers customer questions"
-      );
+      expect(pageText()).toContain("MiraAnswer Writer");
     });
   });
 
@@ -3642,7 +3831,11 @@ describe("teammates", () => {
         removeListener: vi.fn<() => void>(),
       });
     });
-    await open(fakeCore(), "?view=company");
+    // Without a Soul of their own to take there is little to look among.
+    const core = fakeCore();
+    core.teammates.capabilities = async () =>
+      await Promise.resolve({ canCreate: false });
+    await open(core, "?view=company");
     await until(() => {
       expect(seeks()).not.toBeNull();
     });
@@ -4263,7 +4456,10 @@ describe("teammates", () => {
       expect(boxFor("Lily it is. What should Lily do for you?")).not.toBeNull();
     });
     await go("");
-    await press("Throw away");
+    await act(async () => {
+      throwsAway()[0]?.click();
+      await Promise.resolve();
+    });
 
     expect(inBox).toBe("sorry naam moet lily zijn");
     // What they say again still answers what was asked before.
@@ -4512,9 +4708,12 @@ describe("teammates", () => {
     await typeFor("Tell Stephen", "Above 500 euros");
     await go("");
     await until(() => {
-      expect(buttonsNamed("Throw away")).toHaveLength(1);
+      expect(throwsAway()).toHaveLength(1);
     });
-    await press("Throw away");
+    await act(async () => {
+      throwsAway()[0]?.click();
+      await Promise.resolve();
+    });
     await go("?view=new");
     await act(async () => {
       second.resolve({
@@ -4644,13 +4843,9 @@ describe("teammates", () => {
     await say(asksName, "Mila");
     await go("");
     // Whoever hears the page is told what it does before they go there.
-    const does = document
-      .querySelector('a[href*="ready=quotes"]')
-      ?.getAttribute("aria-describedby");
-    expect(document.querySelector(`#${does}`)?.textContent).toBe(
-      "I turn requests into priced draft quotes."
-    );
-    await meet("Bram");
+    await toCompany();
+    await follow("See all: Ready-made Souls");
+    await follow("Bram, I turn requests into priced draft quotes.");
     await until(() => {
       expect(pageText()).toContain(
         "I turn requests into priced draft quotes. Nothing goes out before you’ve checked it."
@@ -4663,7 +4858,7 @@ describe("teammates", () => {
     await go("");
     expect(made).toHaveLength(0);
     // The one they gave a name is still there.
-    expect(buttonsNamed("Throw away")).toHaveLength(1);
+    expect(throwsAway()).toHaveLength(1);
   });
 
   it("makes a ready-made Soul with what they still want different, once it is added", async () => {
@@ -4724,17 +4919,14 @@ describe("teammates", () => {
     await until(() => {
       expect(pageText()).toContain("Not finished yet");
     });
-    await act(async () => {
-      document
-        .querySelector<HTMLElement>('[data-soul-row] a[href*="ready=quotes"]')
-        ?.click();
-      await Promise.resolve();
-    });
+    await follow("Bram, Not finished yet");
     await until(() => {
       expect(pageText()).toContain("Always with a drawing");
     });
     await go("");
-    await press("Throw away");
+    act(() => {
+      throwsAway()[0]?.click();
+    });
     expect(pageText()).not.toContain("Not finished yet");
     await meet("Bram");
     await until(() => {
@@ -4769,9 +4961,10 @@ describe("teammates", () => {
     await go("");
     await meet("Bram");
     await until(() => {
-      expect(made).toHaveLength(3);
+      expect(pageText()).toContain("I’m reading up on your company first.");
     });
-    expect(pageText()).toContain("I’m reading up on your company first.");
+    // It is the same one they wait for.
+    expect(made).toHaveLength(2);
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
   });
 
@@ -4801,7 +4994,7 @@ describe("teammates", () => {
     expect(made).toHaveLength(1);
   });
 
-  it("holds a Soul as made once core says so, whatever became of another time it was asked for", async () => {
+  it("says the same of a Soul to whoever left and came back, and asks for a new one only after it failed", async () => {
     wantStillness();
     const core = fakeCore();
     const asked: PromiseWithResolvers<Profile>[] = [];
@@ -4815,23 +5008,25 @@ describe("teammates", () => {
     await addSoul();
     await go("");
     await go("?view=new&ready=quotes");
-    await until(() => {
-      expect(asked).toHaveLength(2);
-    });
-    await go("");
     await act(async () => {
       asked[0]?.reject(internalErrors.create("internal.unexpected"));
       await Promise.resolve();
     });
-    // The second is still on its way.
+    await until(() => {
+      expect(pageText()).toContain("That didn’t work. Shall we try again?");
+    });
+    await press("Try again");
+    await go("");
     expect(pageText()).not.toContain("Not finished yet");
+    await go("?view=new&ready=quotes");
     await act(async () => {
-      asked[1]?.reject(internalErrors.create("internal.unexpected"));
+      asked[1]?.resolve({ ...profile, name: "Bram" });
       await Promise.resolve();
     });
     await until(() => {
-      expect(pageText()).toContain("Not finished yet");
+      expect(pageText()).toContain("Hi, I’m Bram 👋");
     });
+    expect(asked).toHaveLength(2);
   });
 
   it("takes no more wishes than core can keep, and leaves the one too many in the box", async () => {

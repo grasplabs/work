@@ -21,7 +21,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { CoreDroppedError } from "../core/core-dropped-error.ts";
-import { StartIndependentRun } from "./start-run.tsx";
+import { RunButton } from "./run-control.tsx";
 
 // Starting a workflow by hand from its page, against core's RPC as the
 // page reaches it, faked: an independent workflow starts at the version
@@ -31,7 +31,9 @@ import { StartIndependentRun } from "./start-run.tsx";
 // the page loads; a field it can't send stops the start before core is asked; one core
 // gives no version for has no Run. A start form core can't give
 // says why there is no Run; a start refused for an unapproved binding
-// says what to do and leads to where it is approved.
+// says what to do and leads to where it is approved. Once one started, Enter
+// starts nothing more; while the workflow is paused nothing starts, and the
+// button and an open dialog say so.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -65,8 +67,29 @@ const typed = (): string[] =>
     .map(({ value }) => value)
     .filter((value) => ["Ada", "2"].includes(value));
 
+/** The open dialog's field for a text. */
+const who = (): HTMLTextAreaElement | null =>
+  document.querySelector<HTMLTextAreaElement>(
+    '[role="dialog"] textarea:not([aria-hidden])'
+  );
+
+/** Submits the open form as Enter in one of its fields does, whatever its button is now. */
+const enter = async (): Promise<void> => {
+  await act(async () => {
+    document
+      .querySelector("[role='dialog'] form")
+      ?.dispatchEvent(
+        new SubmitEvent("submit", { bubbles: true, cancelable: true })
+      );
+    await settled();
+  });
+};
+
 /** What a read of the page waits for before it answers. */
 let pageHeld: Promise<unknown> = Promise.resolve();
+
+/** What a start waits for before core answers it. */
+let startHeld: Promise<unknown> = Promise.resolve();
 
 /**
  * `page` shown with core faked, its start form `given` or refused with it,
@@ -107,8 +130,8 @@ const shown = async (
       workflow: string,
       start: { expected: number; args: unknown; key: string }
     ) => {
-      await Promise.resolve();
       keys.push(start.key);
+      await startHeld;
       const refusal = refusals.shift();
       if (refusal !== undefined) {
         throw refusal;
@@ -119,7 +142,7 @@ const shown = async (
         input: start.args,
         keyed: start.key.length > 0,
       });
-      return { runId: "run-1" };
+      return { id: "run-1" };
     },
   };
   const core = {
@@ -324,6 +347,29 @@ const named = (name: string): HTMLButtonElement | null =>
   button(name) ??
   document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
 
+/** Run on a page where someone pauses the workflow and resumes it, paused at first. */
+const PausedPage = () => {
+  const [paused, setPaused] = useState(true);
+  return (
+    <>
+      <button
+        onClick={() => {
+          setPaused(!paused);
+        }}
+        type="button"
+      >
+        Pause or resume
+      </button>
+      <RunButton
+        live={3}
+        name="Invoice review"
+        paused={paused}
+        workflow="workflow-1"
+      />
+    </>
+  );
+};
+
 describe("starting a workflow by hand", () => {
   afterEach(() => {
     act(() => {
@@ -336,9 +382,10 @@ describe("starting a workflow by hand", () => {
   it("says which workflow it starts, and starts it at core's version with exactly the input its form makes, after a field it can't send", async () => {
     const { asked } = await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -383,9 +430,10 @@ describe("starting a workflow by hand", () => {
   it("says the run started without waiting for the page to be read again", async () => {
     await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -404,9 +452,10 @@ describe("starting a workflow by hand", () => {
   it("starts at nothing made up, sends a No and a 0 that were chosen, and leaves out what was not", async () => {
     const { asked } = await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -437,9 +486,10 @@ describe("starting a workflow by hand", () => {
   it("lets an optional fixed literal field be added and removed again", async () => {
     const { asked } = await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -484,9 +534,10 @@ describe("starting a workflow by hand", () => {
   it("asks for an input that nests part by part, marks what is missing before core is asked, and sends exactly what was filled in", async () => {
     const { asked } = await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -528,9 +579,10 @@ describe("starting a workflow by hand", () => {
   it("has a person picked from a search, never typed, for a field that takes one: a person, a team or a role, read only once Run opens", async () => {
     const { asked, peopleRead } = await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -609,9 +661,10 @@ describe("starting a workflow by hand", () => {
   it("searches for a person beside a list too, and sends the two together", async () => {
     const { asked, peopleRead } = await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -663,9 +716,10 @@ describe("starting a workflow by hand", () => {
     const person = { type: "string", "x-grasp-value": { kind: "person" } };
     const { asked, peopleRead } = await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -727,9 +781,10 @@ describe("starting a workflow by hand", () => {
   it("still offers roles when people's names can't be read, and Try again names them with everything filled in kept", async () => {
     const { asked, peopleRead } = await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -784,9 +839,10 @@ describe("starting a workflow by hand", () => {
   it("says beside its field what is wrong with an address, and asks for a day again once it is cleared", async () => {
     const { asked } = await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -831,9 +887,10 @@ describe("starting a workflow by hand", () => {
   it("takes money as an amount and a currency, sent in that currency's smallest unit, and one of a few choices, with none made for the person", async () => {
     const { asked } = await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -896,9 +953,10 @@ describe("starting a workflow by hand", () => {
   it("has a moment a workflow waits for picked as a day and a time, sent as the milliseconds they are here, and asked for again once cleared", async () => {
     const { asked } = await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -945,9 +1003,10 @@ describe("starting a workflow by hand", () => {
   it("reads a number and an amount as the page's language writes them, holds them to their limits, and refuses one that may be another", async () => {
     const { asked } = await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -1010,9 +1069,10 @@ describe("starting a workflow by hand", () => {
   it("tells the parts of a date with a time and of money apart by name, in a group of their field's, and marks them where it is wrong", async () => {
     await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -1065,9 +1125,10 @@ describe("starting a workflow by hand", () => {
   it("names the person picked apart from someone of the same name, with no Teams heading where the organization has no teams", async () => {
     await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -1109,9 +1170,10 @@ describe("starting a workflow by hand", () => {
   it("sends the same input again under its key after a start whose answer was lost, and input changed since under a new one", async () => {
     const { asked, keys, peopleRead } = await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -1153,12 +1215,13 @@ describe("starting a workflow by hand", () => {
     });
   });
 
-  it("offers no Run for a workflow core gives no version to start", async () => {
+  it("starts nothing for a workflow core gives no version to start, and says so", async () => {
     await shown(
       () => (
-        <StartIndependentRun
-          name="Invoice review"
+        <RunButton
           live={1}
+          name="Invoice review"
+          paused={false}
           workflow="workflow-1"
         />
       ),
@@ -1167,58 +1230,61 @@ describe("starting a workflow by hand", () => {
         args: null,
       }
     );
+    await press("Run");
 
-    expect(button("Run")).toBeUndefined();
+    expect({
+      why: said().includes("There is no live version to run."),
+      off: button("Start the run")?.disabled,
+    }).toStrictEqual({ why: true, off: true });
   });
 
-  it.each(["words", "icon"] as const)(
-    "says why it can't offer Run when core can't say how the workflow starts, and offers it once tried again, as %s",
-    async (face) => {
-      let unread = true;
-      await shown(
-        () => (
-          <StartIndependentRun
-            face={face}
-            name="Invoice review"
-            live={1}
-            workflow="workflow-1"
-          />
-        ),
-        () => {
-          if (unread) {
-            throw workflowResourceErrors.create(
-              "workflow.resource_unavailable"
-            );
-          }
-          return form;
+  it("says in its dialog why it can't start while core can't say how the workflow starts, and asks what it starts with once tried again", async () => {
+    let unread = true;
+    await shown(
+      () => (
+        <RunButton
+          live={1}
+          name="Invoice review"
+          paused={false}
+          workflow="workflow-1"
+        />
+      ),
+      () => {
+        if (unread) {
+          throw workflowResourceErrors.create("workflow.resource_unavailable");
         }
-      );
-      const before = named("Run");
-      const why = said();
-      unread = false;
-      act(() => {
-        named("Try again")?.focus();
-      });
-      await click(named("Try again"));
+        return form;
+      }
+    );
+    await press("Run");
+    const before = {
+      why: said().includes("This workflow doesn't exist or was deleted."),
+      off: button("Start the run")?.disabled,
+      asks: document.querySelectorAll('[role="dialog"] :is(input, textarea)')
+        .length,
+    };
+    unread = false;
+    act(() => {
+      named("Try again")?.focus();
+    });
+    await click(named("Try again"));
+    await type("Who", "Ada");
+    await type("Times", "2");
 
-      expect({
-        before,
-        why: why.includes(
-          "Run isn't available: This workflow doesn't exist or was deleted."
-        ),
-        tryAgain: named("Try again"),
-        run: named("Run") !== null,
-        focused: document.activeElement === named("Run"),
-      }).toStrictEqual({
-        before: null,
-        // The icon's tooltip says it, once pointed at.
-        why: face === "words",
-        tryAgain: null,
-        run: true,
-        focused: true,
-      });
-    }
-  );
+    expect({
+      before,
+      tryAgain: named("Try again"),
+      off: button("Start the run")?.disabled,
+      typed: typed(),
+      focused: document.activeElement?.closest('[role="dialog"]') !== null,
+    }).toStrictEqual({
+      before: { why: true, off: true, asks: 0 },
+      tryAgain: null,
+      off: false,
+      typed: ["Ada", "2"],
+      focused: true,
+    });
+  });
 
   it("keeps the dialog and what was typed when another version goes live and how it starts can't be read, and takes its form once a start was refused", async () => {
     let unread = false;
@@ -1237,9 +1303,10 @@ describe("starting a workflow by hand", () => {
           >
             Publish v4
           </button>
-          <StartIndependentRun
+          <RunButton
             name="Invoice review"
             live={live}
+            paused={false}
             workflow="workflow-1"
           />
         </>
@@ -1294,9 +1361,10 @@ describe("starting a workflow by hand", () => {
           >
             Publish v4
           </button>
-          <StartIndependentRun
+          <RunButton
             name="Invoice review"
             live={live}
+            paused={false}
             workflow="workflow-1"
           />
         </>
@@ -1331,9 +1399,10 @@ describe("starting a workflow by hand", () => {
     const shownFiles: string[] = [];
     await shown(
       () => (
-        <StartIndependentRun
+        <RunButton
           name="Invoice review"
           live={1}
+          paused={false}
           onFiles={() => {
             shownFiles.push("files");
           }}
@@ -1363,6 +1432,180 @@ describe("starting a workflow by hand", () => {
     });
   });
 
+  it("starts one run however often Enter is pressed, and another only for another input", async () => {
+    const opened: string[] = [];
+    const { asked, keys } = await shown(
+      () => (
+        <RunButton
+          live={1}
+          name="Invoice review"
+          onOpenRun={(id) => {
+            opened.push(id);
+          }}
+          paused={false}
+          workflow="workflow-1"
+        />
+      ),
+      {
+        version: 3,
+        args: {
+          type: "object",
+          properties: { who: { type: "string" } },
+          required: ["who"],
+        },
+      }
+    );
+    await press("Run");
+    await type("Who", "Ada");
+    await enter();
+    const started = said().includes("The run started.");
+    await enter();
+    const again = keys.length;
+    await type("Who", "Bo");
+    await enter();
+
+    expect({
+      started,
+      again,
+      asked: asked.map(({ input }) => input),
+      opened,
+      next: button("Start the run"),
+    }).toStrictEqual({
+      started: true,
+      again: 1,
+      asked: [{ who: "Ada" }, { who: "Bo" }],
+      opened: [],
+      next: undefined,
+    });
+  });
+
+  it.each(["starts", "fails"] as const)(
+    "takes no other input while a start is under way, then says how it went beside what was sent, with focus back in its field (%s)",
+    async (goes) => {
+      const { asked } = await shown(
+        () => (
+          <RunButton
+            live={1}
+            name="Invoice review"
+            paused={false}
+            workflow="workflow-1"
+          />
+        ),
+        {
+          version: 3,
+          args: {
+            type: "object",
+            properties: {
+              who: { type: "string" },
+              urgent: { type: "boolean" },
+              approver: { type: "string", "x-grasp-value": { kind: "person" } },
+            },
+            required: ["who", "urgent", "approver"],
+          },
+        },
+        goes === "fails" ? [new Error("Core isn't answering.")] : [],
+        { people: [{ id: "user-ada", name: "Ada Lovelace" }], teams: [] }
+      );
+      const inUse = () => ({
+        who: who()?.disabled === false,
+        urgent:
+          document
+            .querySelector('[role="switch"]')
+            ?.getAttribute("aria-disabled") !== "true",
+        approver:
+          document.querySelector<HTMLInputElement>('[role="combobox"]')
+            ?.disabled === false,
+      });
+      const { promise, resolve } = Promise.withResolvers<null>();
+      await press("Run");
+      await type("Who", "Ada");
+      await click(choiceButtons()[0]);
+      await choose("Ada Lovelace");
+      const before = inUse();
+      startHeld = promise;
+      act(() => {
+        who()?.focus();
+      });
+      await enter();
+      const under = inUse();
+      await type("Who", "Bo");
+      act(() => {
+        // As a browser does with a field that goes out of use.
+        who()?.blur();
+      });
+      await act(async () => {
+        resolve(null);
+        await settled();
+      });
+      startHeld = Promise.resolve();
+      const after = {
+        ...inUse(),
+        holds: who()?.value,
+        focused: document.activeElement === who(),
+        started: said().includes("The run started."),
+      };
+      await type("Who", "Bo");
+      await enter();
+
+      const input = { urgent: false, approver: "person:user-ada" };
+      expect({ before, under, after }).toStrictEqual({
+        before: { who: true, urgent: true, approver: true },
+        under: { who: false, urgent: false, approver: false },
+        after: {
+          who: true,
+          urgent: true,
+          approver: true,
+          holds: "Ada",
+          focused: true,
+          started: goes === "starts",
+        },
+      });
+      expect(asked.map((each) => each.input)).toStrictEqual([
+        ...(goes === "starts" ? [{ ...input, who: "Ada" }] : []),
+        { ...input, who: "Bo" },
+      ]);
+    }
+  );
+
+  it("starts nothing while the workflow is paused, paused under an open dialog too, says so, and starts once it is resumed", async () => {
+    const why =
+      "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it.";
+    const { asked } = await shown(PausedPage, form);
+    const run = button("Run");
+    await press("Run");
+    act(() => {
+      run?.focus();
+    });
+    await settled();
+    const atRest = {
+      off: run?.getAttribute("aria-disabled"),
+      focused: document.activeElement === run,
+      dialog: document.querySelector('[role="dialog"]'),
+    };
+    await press("Pause or resume");
+    await press("Run");
+    await type("Who", "Ada");
+    await type("Times", "2");
+    await press("Pause or resume");
+    await enter();
+    const paused = {
+      asked: asked.length,
+      says: said().includes(why),
+      off: button("Start the run")?.disabled,
+      typed: typed(),
+    };
+    await press("Pause or resume");
+    const resumed = said().includes(why);
+    await enter();
+
+    expect({ atRest, paused, resumed, asked: asked.length }).toStrictEqual({
+      atRest: { off: "true", focused: true, dialog: null },
+      paused: { asked: 0, says: true, off: true, typed: ["Ada", "2"] },
+      resumed: false,
+      asked: 1,
+    });
+  });
+
   it("loads people when a new live version adds a person field while the Run dialog is open", async () => {
     let currentForm: WorkflowStartForm = form;
     const personForm: WorkflowStartForm = {
@@ -1389,9 +1632,10 @@ describe("starting a workflow by hand", () => {
           >
             Publish v4
           </button>
-          <StartIndependentRun
+          <RunButton
             name="Invoice review"
             live={live}
+            paused={false}
             workflow="workflow-1"
           />
         </>

@@ -53,7 +53,6 @@ const appNamed = (id: string, name: string): App => ({
   liveLabel: "26.11.1",
   archived: false,
   link: null,
-  process: null,
   createdAt: "2026-10-01T09:00:00.000Z",
 });
 
@@ -67,7 +66,6 @@ const workflowNamed = (id: string, name: string): WorkflowResource => ({
   currentVersion: 1,
   liveLabel: "26.12.1",
   role: "builder",
-  process: null,
   paused: false,
   createdAt: "2026-10-01T09:00:00.000Z",
 });

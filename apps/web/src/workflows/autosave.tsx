@@ -134,6 +134,9 @@ type WordsIn = (key: string, text: string) => readonly string[];
 
 const noWords: WordsIn = () => [];
 
+/** What is typed on over a save reads as it was typed. */
+const asTyped = (_key: string, text: string): string => text;
+
 /** What a panel still holds, with what its fields held in the draft then. */
 interface Held {
   typed: Typed;
@@ -594,6 +597,19 @@ const over = (
   };
 };
 
+/** `texts`, typed on while `saved` was on its way, as they read once that went through (`onward`). */
+const typedOn = (
+  texts: Texts,
+  saved: Texts,
+  onward: (key: string, text: string, saved: string) => string
+): Texts =>
+  Object.fromEntries(
+    Object.entries(texts).map(([key, text]) => {
+      const before = saved[key];
+      return [key, before === undefined ? text : onward(key, text, before)];
+    })
+  );
+
 /**
  * `typed` as a panel opens on it again: what only has still to be saved, or
  * asked about, is, by itself; what couldn't be stays for its builder.
@@ -617,6 +633,7 @@ export const useAutosave = ({
   place,
   has,
   wordsIn = noWords,
+  onward = asTyped,
   write,
 }: {
   at: number | string;
@@ -626,6 +643,8 @@ export const useAutosave = ({
   has: (key: string, text: string) => boolean;
   /** For a panel whose step someone else may take out: what is then offered back of it. */
   wordsIn?: WordsIn;
+  /** What `text`, typed on in field `key` while `saved` was on its way, reads as once that went through: what it meant then may mean something else over the draft that has it. */
+  onward?: (key: string, text: string, saved: string) => string;
   write: (edits: Texts, anyway: boolean) => Promise<Outcome>;
 }) => {
   // oxlint-disable-next-line react/hook-use-state -- made once, never set: a panel with no editor round it
@@ -690,8 +709,9 @@ export const useAutosave = ({
     }
     const ended = (now: Typed): Typed => {
       if (outcome === "saved") {
-        // Typed or chosen since: still to save.
-        const since = besides(now.edits, edits);
+        // Typed or chosen since: still to save, over the draft that holds
+        // what was just saved.
+        const since = typedOn(besides(now.edits, edits), edits, onward);
         return {
           ...nothing,
           overtaken: now.overtaken,
@@ -739,6 +759,19 @@ export const useAutosave = ({
     }
   };
 
+  /** Writes `texts` in their fields, as typed. */
+  const type = (texts: Texts): void => {
+    writeAnew(texts);
+    setTyped((now) => ({
+      ...written(now, texts),
+      // Typed anew, it may read and may go through: leaving it saves
+      // again, so nothing offers to throw it away meanwhile.
+      invalid: without(now.invalid, Object.keys(texts)),
+      failed: false,
+      asking: false,
+    }));
+  };
+
   const save = async (also: Texts = {}, anyway = false): Promise<void> => {
     const { edits } = written(typed, also);
     if (!isEmpty(also)) {
@@ -769,14 +802,21 @@ export const useAutosave = ({
    * nothing changes long after it was asked for. Asked for again meanwhile,
    * it comes once. Kept by the editor, it comes though the panel closes
    * first, and so hands its change on (workflow-flow.tsx `later`) rather
-   * than make it itself.
+   * than make it itself. `also` is written in its fields first, over what
+   * was typed there.
    */
-  const handleAfter = (action: () => void): void => {
+  const handleAfter = (action: () => void, also: Texts = {}): void => {
     if (isStuck(typed) || !isEmpty(typed.overtaken)) {
       kept.drop(place);
     }
-    void save();
-    kept.after(place, stillToSave(typed), action);
+    if (!isEmpty(also)) {
+      // Written over what was typed there, as if typed: what was wrong with
+      // that, or didn't go through, is no more, and the save that ends
+      // keeps `also`, not what it replaced.
+      type(also);
+    }
+    void save(also);
+    kept.after(place, stillToSave(written(typed, also)), action);
   };
 
   // What waited goes once it can, one after another.
@@ -846,17 +886,7 @@ export const useAutosave = ({
     /** What is typed can't be saved as it is, or wasn't. */
     unsaved: typed.failed || !isEmpty(typed.invalid),
     failed: typed.failed,
-    type: (texts: Texts) => {
-      writeAnew(texts);
-      setTyped((now) => ({
-        ...written(now, texts),
-        // Typed anew, it may read and may go through: leaving it saves
-        // again, so nothing offers to throw it away meanwhile.
-        invalid: without(now.invalid, Object.keys(texts)),
-        failed: false,
-        asking: false,
-      }));
-    },
+    type,
     save,
     handleLeave,
     handleAfter,

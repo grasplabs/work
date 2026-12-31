@@ -16,7 +16,7 @@ import type { ConnectionId } from "./ids.ts";
 import { oneLineText } from "./one-line-text.ts";
 import { runFileLimits } from "./run-file-limits.ts";
 import { syncResponses } from "./sync-limits.ts";
-import type { Card, Public, Reason } from "./teammates.ts";
+import type { Card, NoteProposal, Public, Reason } from "./teammates.ts";
 
 // What a person chose for their Home: the topics to show them and to leave
 // out, and the connections Home may read for them. Their own, kept only in
@@ -569,7 +569,7 @@ export const homePreparedSchema = z.strictObject({
   sender: z.string().min(3).max(254).nullable(),
   /** What the company knows that it was written with, by title, or a fact's own words. */
   sources: z.array(z.string().min(1).max(homeBriefLimits.maxSourceTitle)),
-  /** The person's own Soul that wrote it; none for Home's own. What it learns, it learns on its page. */
+  /** The person's own Soul that wrote it; none for Home's own. */
   writer: z.custom<HomeWriter>().optional(),
 });
 export type HomePrepared = z.output<typeof homePreparedSchema>;
@@ -637,6 +637,8 @@ export const rewriteDraftSchema = z
       }),
       z.strictObject({
         tone: z.literal("other"),
+        /** Also preview this instruction as a lasting rule for the Soul that wrote the card. */
+        suggestRule: z.literal(true).optional(),
         text: z
           .string()
           .trim()
@@ -747,9 +749,12 @@ export interface HomeMutedSimilar {
 
 /** The signed-in person's Home. */
 export interface HomeApi {
-  rewriteDraft: (
-    input: z.input<typeof rewriteDraftSchema>
-  ) => Promise<z.output<typeof rewriteResultSchema>>;
+  rewriteDraft: (input: z.input<typeof rewriteDraftSchema>) => Promise<
+    z.output<typeof rewriteResultSchema> & {
+      /** Only the owner's own words. Nothing is kept until the owner confirms via teammates.tell. */
+      proposal?: NoteProposal;
+    }
+  >;
   uploadAttachment: (
     input: z.input<typeof uploadAttachmentSchema>
   ) => Promise<{ attachmentId: string; name: string }>;

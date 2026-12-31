@@ -1,6 +1,5 @@
-import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
-import { HashIcon, Icon, TagIcon } from "@grasp-os/ui/lib/icons";
+import { HashIcon } from "@grasp-os/ui/lib/icons";
 import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -13,9 +12,8 @@ import { AddButton, RemoveButton } from "./field-parts.tsx";
 import { DataPicker } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
 import { NumberWord } from "./number-box.tsx";
-import { reach } from "./reach.styles.ts";
 import { namedIn } from "./rule-editor.tsx";
-import { ChoiceWord, Sentence, Word } from "./sentence.tsx";
+import { ChoiceWord, ChooseDataWord, Sentence, Word } from "./sentence.tsx";
 
 // A calculation as lines to change where they stand, done from the top down:
 // "Amount", "plus Shipping", "times 1.21", "Rounded to 2 decimals". Each
@@ -43,7 +41,10 @@ const styles = stylex.create({
     alignItems: "start",
     columnGap: space["2"],
   },
+  // There at rest as quietly as Insert data, in the middle of the line.
   remove: {
+    display: "inline-flex",
+    alignItems: "center",
     minHeight: {
       default: size.controlXs,
       [media.pointerCoarse]: size.tapTarget,
@@ -76,7 +77,6 @@ const AmountWord = ({
   // A number just asked for in place of data is there to be typed.
   const [asked, setAsked] = useState(false);
   const item = "item" in amount ? amount.item : undefined;
-  const choose = t`Choose data`;
   const picker =
     data.length === 0 || (locked && item === undefined) ? null : (
       <DataPicker
@@ -98,15 +98,7 @@ const AmountWord = ({
         }}
         trigger={
           item === undefined ? (
-            <Button
-              aria-label={`${label}: ${choose}`}
-              size="icon-xs"
-              tooltip={choose}
-              type="button"
-              variant="ghost"
-            >
-              <Icon icon={TagIcon} />
-            </Button>
+            <ChooseDataWord disabled={locked} label={label} />
           ) : (
             <Word
               aria-label={`${label}: ${item.label}`}
@@ -203,10 +195,7 @@ export const CalculationField = ({
             );
           };
           return (
-            <li
-              key={index}
-              {...stylex.props(styles.line, stylex.defaultMarker())}
-            >
+            <li key={index} {...stylex.props(styles.line)}>
               <Sentence>
                 <ChoiceWord
                   choices={sums.map((each) => ({
@@ -232,7 +221,7 @@ export const CalculationField = ({
               </Sentence>
               {/* With nothing done to an amount there is no calculation. */}
               {steps.length === 1 ? null : (
-                <span {...stylex.props(reach.tool, styles.remove)}>
+                <span {...stylex.props(styles.remove)}>
                   <RemoveButton
                     label={t`Remove amount ${number}`}
                     locked={locked}
