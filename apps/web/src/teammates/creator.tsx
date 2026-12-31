@@ -73,9 +73,6 @@ const arrives = stylex.keyframes({
   "60%": { opacity: 1, transform: "scale(1.06)" },
   "100%": { transform: "none" },
 });
-/** A phone with its keyboard open: what is asked keeps its place there. */
-const low = "@container chat-page (height < 36rem)";
-
 const styles = stylex.create({
   // As a chat's own page (chat-page.tsx).
   page: {
@@ -114,13 +111,8 @@ const styles = stylex.create({
   offers: {
     pointerEvents: "auto",
     display: "flex",
-    flexWrap: { default: "wrap", [low]: "nowrap" },
-    gap: space["2"],
+    flexWrap: "wrap",
     marginBlockStart: space["1"],
-    overflowX: { default: null, [low]: "auto" },
-    scrollbarWidth: "none",
-  },
-  add: {
     alignItems: "center",
     gap: space["3"],
     marginBlockEnd: space["2"],
@@ -281,6 +273,19 @@ const playbookOf = (all: Told): string => {
     ...(all.wishes ?? []),
   ].join("\n");
 };
+
+/** Retrying the last message should not add another copy to the chat. */
+const withMessage = (
+  told: Told,
+  spoken: readonly Line[],
+  words: string
+): Told =>
+  isMissed(told, words)
+    ? told
+    : {
+        ...told,
+        talk: [...told.talk, ...spoken, { by: "you", words }],
+      };
 
 const useMaking = ({
   you,
@@ -497,10 +502,7 @@ const useMaking = ({
     question: string
   ): Promise<boolean> => {
     const naming = told.answers.length === 0;
-    const before: Told = {
-      ...told,
-      talk: [...told.talk, ...spoken, { by: "you", words }],
-    };
+    const before = withMessage(told, spoken, words);
     const answer = answeredBy(before, words);
     if (naming && words.split(" ").length <= NAMES) {
       if (answer.heard !== undefined) {
@@ -712,10 +714,16 @@ const useReply = () => {
     all: boolean
   ): string[] => {
     if (typeof heard === "object") {
+      if ("reply" in heard) {
+        return [heard.reply];
+      }
+      if (!heard.unavailable && name === "") {
+        return [question];
+      }
       return [
-        "reply" in heard
-          ? heard.reply
-          : t`I couldn’t read that. Can you send it once more?`,
+        heard.unavailable
+          ? t`I can’t process your message right now. Try again later.`
+          : t`Try describing the job in a few words, like “answer customer emails”.`,
       ];
     }
     if (heard === "ready") {
@@ -842,7 +850,7 @@ const Offers = ({
   }
   if (phase === "offers") {
     return (
-      <div {...stylex.props(styles.offers, styles.add, ringInsetMarker)}>
+      <div {...stylex.props(styles.offers, ringInsetMarker)}>
         <Button
           onClick={() => {
             void make(spoken);

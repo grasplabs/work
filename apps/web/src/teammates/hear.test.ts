@@ -35,7 +35,7 @@ describe(understood, () => {
       understood(
         none,
         "noem haar maar Lily",
-        heard({ changes: { name: "Lily" } })
+        heard({ changes: { name: "Lily" }, reply: "Lily it is!" })
       ),
       understood(
         none,
@@ -61,6 +61,26 @@ describe(understood, () => {
       { answers: [], heard: "rude" },
       { answers: ["Maria del Carmen"], heard: undefined },
     ]);
+  });
+
+  it("acknowledges the job when a correction also gives the first task", () => {
+    const before = told({ answers: ["Sam"] });
+    const answer = "handle invoices";
+    const words = "call her Ida and handle invoices";
+    const changes = { name: "Ida" };
+    const reply = "Ida will draft replies for you to review.";
+    expect(
+      understood(before, words, heard({ changes, answer, reply }))
+    ).toMatchObject({
+      answers: ["Ida", answer],
+      heard: { reply },
+    });
+    expect(
+      understood(before, words, heard({ changes, answer, reply: "How?" }))
+    ).toMatchObject({
+      answers: ["Ida", answer],
+      heard: undefined,
+    });
   });
 
   it("keeps a job and wishes through a rename, including a wish beside a correction", () => {
@@ -179,7 +199,7 @@ describe(unheard, () => {
     const missed = unheard(before, request);
     expect(unheard(missed, request)).toStrictEqual({
       ...before,
-      heard: { missed: request },
+      heard: { missed: request, unavailable: true },
     });
     expect(
       understood(missed, request, heard({ changes: { name: "Lily" } }))
@@ -187,7 +207,7 @@ describe(unheard, () => {
     const done = told();
     expect(unheard(unheard(done, "make it"), "make it")).toStrictEqual({
       ...done,
-      heard: { missed: "make it" },
+      heard: { missed: "make it", unavailable: true },
     });
   });
 });

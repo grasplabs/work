@@ -132,7 +132,7 @@ describe("making a Soul", () => {
     closePage();
   });
 
-  it("asks one question at a time: the one that fits what was said, and for their words once more where that takes too long", async () => {
+  it("keeps the job editable when a follow-up times out and ignores its late answer", async () => {
     const which = "What should Mila do with the mail?";
     const fits = Promise.withResolvers<Suggested>();
     const late = Promise.withResolvers<Suggested>();
@@ -157,7 +157,9 @@ describe("making a Soul", () => {
     expect(waiting).not.toContain(which);
     expect(asked).toContain(which);
     expect(page()).not.toContain("Add to my Souls");
-    expect(page()).toContain("Can you send it once more?");
+    expect(page()).toContain(
+      "I can’t process your message right now. Try again later."
+    );
     expect(page()).not.toContain("Who decides on a refund?");
   });
 

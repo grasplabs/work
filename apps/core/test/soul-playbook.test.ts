@@ -657,6 +657,39 @@ describe("what is asked while a Soul is being made", () => {
     });
   });
 
+  it("keeps template instructions and answers about the current Soul without renaming it", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const reply = "Pip zet een antwoord klaar. Jij verstuurt het.";
+    await listens(
+      { changes: { what: "alleen spoedmail" } },
+      { changes: { name: "Pip", what: "facturen" } },
+      { changes: { name: "Pip" }, next: reply }
+    );
+    const hear = async (words: string, job?: string) =>
+      await api.teammates.suggest({
+        ...typed,
+        what: job,
+        done: true,
+        said: words,
+      });
+
+    await expect(hear("graag alleen spoedmail")).resolves.toStrictEqual({
+      changes: {},
+      answer: "alleen spoedmail",
+      reply: null,
+    });
+    await expect(hear("Pip doet nu facturen", what)).resolves.toStrictEqual({
+      changes: { what: "facturen" },
+      answer: null,
+      reply: null,
+    });
+    await expect(hear("Kan Pip zelf versturen?", what)).resolves.toStrictEqual({
+      changes: {},
+      answer: null,
+      reply,
+    });
+  });
+
   it("keeps a clarification separate from an answer, and a renamed Soul out of stale questions", async () => {
     const { api } = await signedInApi(idp, "user");
     const slip = "Je toetsenbord doet ook mee 😄";

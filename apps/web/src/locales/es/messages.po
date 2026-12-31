@@ -14072,6 +14072,10 @@ msgstr "Desgloso licitaciones y preparo las respuestas."
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
 msgstr "No puedo planificar ese día. Escribe uno como {example}, del {earliest} al {latest}."
 
+#: src/teammates/creator.tsx
+msgid "I can’t process your message right now. Try again later."
+msgstr "Ahora no puedo procesar tu mensaje. Inténtalo más tarde."
+
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
 msgid "I could not find the columns. The first row should name them: name, email, team and job."
@@ -14097,10 +14101,6 @@ msgstr "No pude leer este archivo. Sirve un archivo CSV o Excel."
 #: src/onboarding/company-step.tsx
 msgid "I could not read who works where from {signIn}. Connect it again with an administrator’s account."
 msgstr "No pude leer en {signIn} quién trabaja dónde. Vuelve a conectarlo con una cuenta de administrador."
-
-#: src/teammates/creator.tsx
-msgid "I couldn’t read that. Can you send it once more?"
-msgstr "No pude leer tu mensaje. ¿Puedes enviarlo otra vez?"
 
 #: src/onboarding/documents-step.tsx
 msgid "I couldn’t read this one"
@@ -30923,6 +30923,10 @@ msgstr "Prueba a gritar eso en la oficina. ¿Cuál será su nombre de verdad?"
 msgctxt "words a workflow step is searched by, apart by spaces"
 msgid "try catch fail error retry"
 msgstr "intentar capturar fallo error reintentar try catch"
+
+#: src/teammates/creator.tsx
+msgid "Try describing the job in a few words, like “answer customer emails”."
+msgstr "Describe la tarea en pocas palabras, por ejemplo, «responder a los correos de clientes»."
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/connections/connector-page/stephen-perch.tsx

@@ -45,8 +45,28 @@ export const isMissed = ({ heard }: Told, words: string): boolean =>
 // rename must never silently become the job if the provider is down.
 export const unheard = (told: Told, words: string): Told => ({
   ...told,
-  heard: { missed: words },
+  heard: { missed: words, unavailable: true },
 });
+
+const confirmation = (reply: string | null) =>
+  reply !== null && !/[?？]/u.test(reply) ? { reply } : undefined;
+
+const respond = (
+  next: Told,
+  words: string,
+  reply: string | null,
+  answer: string | null
+): Told => {
+  if (canAdd(next)) {
+    return { ...next, heard: confirmation(reply) ?? next.heard ?? "ready" };
+  }
+  if (reply !== null) {
+    return { ...next, heard: { reply } };
+  }
+  return answer === null
+    ? { ...next, heard: { missed: words, unavailable: false } }
+    : next;
+};
 
 /** Only the parts core could place in the person's own words count. */
 export const understood = (
@@ -81,14 +101,14 @@ export const understood = (
     const added = answeredBy(next, answer);
     next = { ...added, heard: next.heard ?? added.heard };
   }
+  if (changes.name !== undefined && !canAdd(next)) {
+    return next;
+  }
+  if (job === undefined && canAdd(next)) {
+    return { ...next, heard: confirmation(reply) };
+  }
   if (next.heard === "renamed" || next.heard === "changed") {
     return next;
   }
-  if (reply !== null && (!canAdd(next) || !/[?？]/u.test(reply))) {
-    return { ...next, heard: { reply } };
-  }
-  if (answer === null && changes.name === undefined) {
-    return canAdd(next) ? { ...next, heard: "ready" } : unheard(told, words);
-  }
-  return next;
+  return respond(next, words, reply, answer);
 };

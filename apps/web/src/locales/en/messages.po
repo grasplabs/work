@@ -14072,6 +14072,10 @@ msgstr "I break down tenders and draft answers."
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
 msgstr "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
 
+#: src/teammates/creator.tsx
+msgid "I can’t process your message right now. Try again later."
+msgstr "I can’t process your message right now. Try again later."
+
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
 msgid "I could not find the columns. The first row should name them: name, email, team and job."
@@ -14097,10 +14101,6 @@ msgstr "I could not read this file. A CSV or an Excel file works."
 #: src/onboarding/company-step.tsx
 msgid "I could not read who works where from {signIn}. Connect it again with an administrator’s account."
 msgstr "I could not read who works where from {signIn}. Connect it again with an administrator’s account."
-
-#: src/teammates/creator.tsx
-msgid "I couldn’t read that. Can you send it once more?"
-msgstr "I couldn’t read that. Can you send it once more?"
 
 #: src/onboarding/documents-step.tsx
 msgid "I couldn’t read this one"
@@ -30923,6 +30923,10 @@ msgstr "Try calling that across the office. What’s a real name for it?"
 msgctxt "words a workflow step is searched by, apart by spaces"
 msgid "try catch fail error retry"
 msgstr "try catch fail error retry"
+
+#: src/teammates/creator.tsx
+msgid "Try describing the job in a few words, like “answer customer emails”."
+msgstr "Try describing the job in a few words, like “answer customer emails”."
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/connections/connector-page/stephen-perch.tsx

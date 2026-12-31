@@ -4198,7 +4198,7 @@ describe("teammates", () => {
     });
   });
 
-  it("asks for a new name once more where nobody could tell what was said, and never takes it for the job", async () => {
+  it("keeps a correction editable during an outage and accepts it after recovery", async () => {
     wantStillness();
     const core = fakeCore();
     let reached = false;
@@ -4215,9 +4215,17 @@ describe("teammates", () => {
     await say(asksName, "Mila");
     await say(asksWhat, "sorry naam moet lily zijn");
     await until(() => {
-      expect(pageText()).toContain("Can you send it once more?");
+      expect(pageText()).toContain(
+        "I can’t process your message right now. Try again later."
+      );
     });
     const inBox = boxFor(asksWhat)?.textContent;
+    await replaceAndSay(asksWhat, "sorry naam moet lily zijn");
+    await until(() => {
+      expect(asked).toHaveLength(2);
+      expect(boxFor(asksWhat)?.textContent).toBe(inBox);
+    });
+    expect(pageText().split("sorry naam moet lily zijn")).toHaveLength(3);
     reached = true;
     await act(async () => {
       boxFor(asksWhat)?.closest("form")?.requestSubmit();
@@ -4691,8 +4699,6 @@ describe("teammates", () => {
     await until(() => {
       expect(buttonsNamed("Try again")).toHaveLength(1);
     });
-    // What it was to be told is ours: nobody said it.
-    expect(buttonsNamed("Try again")).toHaveLength(1);
     await press("Try again");
     await until(() => {
       expect(made).toHaveLength(2);

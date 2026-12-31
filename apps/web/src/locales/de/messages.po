@@ -14072,6 +14072,10 @@ msgstr "Ich zerlege Ausschreibungen und entwerfe Antworten."
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
 msgstr "Diesen Tag kann ich nicht planen. Geben Sie einen wie {example} ein, vom {earliest} bis zum {latest}."
 
+#: src/teammates/creator.tsx
+msgid "I can’t process your message right now. Try again later."
+msgstr "Ich kann Ihre Nachricht gerade nicht verarbeiten. Versuchen Sie es später noch einmal."
+
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
 msgid "I could not find the columns. The first row should name them: name, email, team and job."
@@ -14097,10 +14101,6 @@ msgstr "Ich konnte diese Datei nicht lesen. Eine CSV- oder Excel-Datei funktioni
 #: src/onboarding/company-step.tsx
 msgid "I could not read who works where from {signIn}. Connect it again with an administrator’s account."
 msgstr "Ich konnte aus {signIn} nicht lesen, wer wo arbeitet. Verbinden Sie es noch einmal mit einem Administratorkonto."
-
-#: src/teammates/creator.tsx
-msgid "I couldn’t read that. Can you send it once more?"
-msgstr "Ich konnte Ihre Nachricht nicht lesen. Können Sie sie noch einmal schicken?"
 
 #: src/onboarding/documents-step.tsx
 msgid "I couldn’t read this one"
@@ -30923,6 +30923,10 @@ msgstr "Rufen Sie das mal durchs Büro. Wie soll Ihr Soul wirklich heißen?"
 msgctxt "words a workflow step is searched by, apart by spaces"
 msgid "try catch fail error retry"
 msgstr "versuchen abfangen fehlschlagen fehler erneut wiederholen try catch"
+
+#: src/teammates/creator.tsx
+msgid "Try describing the job in a few words, like “answer customer emails”."
+msgstr "Beschreiben Sie die Aufgabe in wenigen Worten, etwa „Kundenanfragen per E-Mail beantworten“."
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/connections/connector-page/stephen-perch.tsx

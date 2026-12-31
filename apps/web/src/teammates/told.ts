@@ -15,7 +15,7 @@ export interface Told {
   talk: readonly Line[];
   /** What to say back. Only the person's job and explicit wishes go into the playbook. */
   heard?:
-    | { missed: string }
+    | { missed: string; unavailable: boolean }
     | { reply: string }
     | "changed"
     | "nonsense"

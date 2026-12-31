@@ -313,7 +313,7 @@ Read said in the context of asked (your last words), name and what (the job so f
 
 Return only what they actually gave you, null elsewhere:
 - changes.name is a first name or an explicit rename, exactly as typed. "Vraag Lily eerst" mentions someone else. If you asked which name they meant, their choice is a name, never a job. Keep a multi-word name together. If you already have a name, a stray word is not a rename.
-- changes.what replaces an existing job only when they correct it. Quote the new job word for word. Keep the existing job for extra instructions.
+- changes.what replaces an existing job only when they correct it. Quote the new job word for word. When what is null, use answer instead, including for edits to a ready-made Soul.
 - answer is the exact passage in said that gives the job, including any useful details. "Noem haar Lily, ze doet offertes" gives name Lily and answer "ze doet offertes". A preference alone like "keep it short" is not a job. Once done is yes, including for a template, answer is ONLY a concrete new working instruction such as "always include delivery dates". Exclude requests to create or finish. Agreement, uncertainty, banter, contradictory fragments, keyboard slips and questions about setup are never work, even repeated. "idk", "eh ok?", "no that's fine make it" and "altijd nooit" change nothing.
 - reply is your short chat reply (up to 160 characters). Ask only if a name or meaningful job is missing. For a name alone leave reply null so the page asks for the job. Acknowledge a slip lightly, e.g. "Je toetsenbord doet ook mee 😄". If they are stuck, offer a concrete example. Skip the joke if frustrated.
 - On getting a job, say what the Soul would do in one concrete sentence. Keep real filters and exceptions, even unusual search terms. For an obvious joke beside the job, skip the joke in answer. You can smile without repeating it. "check my mail haha" → answer "check my mail", reply "You’ll get drafts for the emails that need an answer 😄". Never invent facts.
@@ -420,18 +420,13 @@ const partOf = (said: string, part: string): boolean => {
   return false;
 };
 
-/** What they call it now in what they `said`. The name it `was` given already is said again only where they said no more than that: else it is an echo. */
+/** Only a name they actually typed can change what the Soul is called. */
 const calledIn = (
   said: string,
-  was: string | undefined,
-  { changes, answer: rest }: z.infer<typeof understoodSchema>
+  { changes }: z.infer<typeof understoodSchema>
 ): string | undefined => {
   const { data: name } = teammateText(60).safeParse(changes.name);
-  return name !== undefined &&
-    namesIt(said, name) &&
-    (was === undefined || plain(name) !== plain(was) || rest === null)
-    ? name
-    : undefined;
+  return name !== undefined && namesIt(said, name) ? name : undefined;
 };
 
 const quote = (said: string, words: string | null) => {
@@ -473,27 +468,41 @@ const fittedReply = (
     : question;
 };
 
+// A mention alongside work or a reply is not a rename. It still counts
+// as grounded so the reply can answer a question about this Soul.
+const mentionsCurrentName = (
+  name: string | undefined,
+  called: string | undefined,
+  output: z.infer<typeof understoodSchema>
+): boolean =>
+  called !== undefined &&
+  name !== undefined &&
+  plain(called) === plain(name) &&
+  (output.answer !== null ||
+    output.changes.what !== null ||
+    output.reply !== null);
+
 /** Only a job, a change or an instruction grounded in this turn can be saved. */
 const grounded = (
-  { name, what, said, done }: Input<"suggest">,
+  { name, what, said }: Input<"suggest">,
   output: z.infer<typeof understoodSchema>
 ): Suggested => {
   const told = [name, what, said].join("\n");
-  const called = calledIn(said, name, output);
+  const called = calledIn(said, output);
+  const echo = mentionsCurrentName(name, called, output);
   const valid = nameTrouble(called ?? name ?? "") === undefined;
   const job = quote(said, output.changes.what);
   const replaced =
     what !== undefined && job !== null && plain(what) !== plain(job);
   const changes = {
-    ...(called === undefined ? {} : { name: called }),
+    ...(called === undefined || echo ? {} : { name: called }),
     ...(replaced ? { what: job } : {}),
   };
-  // A first job may come back as a change. Never promote it to a name,
-  // or put the whole message back in place of a shorter, grounded answer.
+  // Without a typed job to replace, a grounded change is the first job
+  // or an extra instruction for a ready-made Soul.
   const first =
     valid &&
     what === undefined &&
-    !done &&
     job !== null &&
     (output.answer === null || plain(output.answer) === plain(job));
   const passage = valid ? quote(said, output.answer) : null;
@@ -503,7 +512,7 @@ const grounded = (
       ? null
       : fittedReply(
           output,
-          Object.keys(changes).length + (first ? 1 : 0),
+          Number(called !== undefined) + Number(replaced || first),
           changes,
           name,
           told
