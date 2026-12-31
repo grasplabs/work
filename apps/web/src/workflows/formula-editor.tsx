@@ -26,6 +26,7 @@ import { textFieldAdapter } from "@ui-sdk/react/trigger-menu";
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 
+import { corners } from "./corners.stylex.ts";
 import { methods, named } from "./formula-reading.ts";
 import type { Method } from "./formula-reading.ts";
 import { formulaSuggestions, nameRest, words } from "./formula-suggestions.ts";
@@ -122,7 +123,7 @@ const styles = stylex.create({
     maxHeight: size.textareaHeight,
     appearance: "none",
     borderColor: "currentColor",
-    borderRadius: `min(${radius.xl}, calc(${size.controlDefault} / 2))`,
+    borderRadius: corners.field,
     cornerShape: radius.shape,
     backgroundColor: colors.inputBg,
     color: colors.foreground,

@@ -169,6 +169,11 @@ const heldTo = (
     : Math.min(most, Math.max(least, wanted));
 };
 
+/** Where the view stands across `drawing` at `zoom` in a frame `width` wide: centred where it fits, else from its left edge. */
+const acrossAt = (zoom: number, drawing: SpatialRect, width: number): number =>
+  Math.max(ROOM_SIDES, (width - (drawing.right - drawing.left) * zoom) / 2) -
+  drawing.left * zoom;
+
 /** The shift of `[start, end]` that is least and brings it between `from` and `to`; its start wins where it can't fit. */
 const leastShift = (
   start: number,
@@ -222,12 +227,18 @@ export const canvasBehaviour = definePrimitive({
     // after, it stays where they left it. Either way a step open stays in
     // view (`settle`).
     let moved = false;
+    // Whether the view has stood on the drawing yet (`showAt`): a step
+    // open as the canvas opens (a link to it) is made room for from where
+    // the drawing stands across the frame, never from its corner.
+    let placed = false;
     const viewport = createViewport(context, {
       key: "viewport",
       surface: () => context.element("root"),
       set: (value, { reason }) => {
         if (reason !== "imperative") {
+          // Where the person put it, it stands: never placed over again.
           moved = true;
+          placed = true;
         }
         // The browser scrolls the pane for what it finds or focuses, as far
         // as it likes: never past the drawing, as in any scroller.
@@ -301,14 +312,14 @@ export const canvasBehaviour = definePrimitive({
       if (bounds === undefined || size === undefined) {
         return;
       }
-      const width = (bounds.right - bounds.left) * zoom;
       const spare =
         size.height -
         roomAbove -
         ROOM_BELOW -
         (bounds.bottom - bounds.top) * zoom;
+      placed = true;
       viewport.setViewport({
-        x: Math.max(ROOM_SIDES, (size.width - width) / 2) - bounds.left * zoom,
+        x: acrossAt(zoom, bounds, size.width),
         y: roomAbove + Math.max(0, spare) * OVER - bounds.top * zoom,
         zoom,
       });
@@ -514,6 +525,17 @@ export const canvasBehaviour = definePrimitive({
         }
         // Someone works on it: the view stays theirs from here.
         moved = true;
+        // Placed first, at once: it glides from where the drawing stands,
+        // never from the frame's corner.
+        const size = frame();
+        if (!placed && bounds !== undefined && size !== undefined) {
+          const now = shown();
+          placed = true;
+          viewport.setViewport({
+            ...now,
+            x: acrossAt(now.zoom, bounds, size.width),
+          });
+        }
         glide(() => {
           bring(rect, room);
         });

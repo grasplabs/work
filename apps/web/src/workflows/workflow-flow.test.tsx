@@ -247,13 +247,11 @@ const rows = (): [string, string | null][] =>
     ),
   ].map((each) => [each.textContent, each.getAttribute("aria-expanded")]);
 
-/** The button of the open step's panel's row named `name`. */
-const row = (name: string): HTMLElement | undefined =>
-  [
-    ...document.querySelectorAll<HTMLElement>(
-      "[aria-label='Step'] [data-slot='panel-row'] button[aria-expanded]:not([aria-haspopup])"
-    ),
-  ].find((each) => each.textContent.startsWith(name));
+/** The open step's panel's menu of actions. */
+const panelMenu = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>(
+    "[aria-label='Step'] button[aria-label='More actions']"
+  );
 
 /** Escape pressed on `where`, as a key press lands; whether it was used. */
 const escapeOn = async (where: Element | null): Promise<boolean> => {
@@ -1206,6 +1204,7 @@ describe("a workflow's Flow", () => {
       drawn: ["Greet", "Finished"],
       starts: true,
       opened: [false, true],
+      // Its rule for whether it runs, as every step but a branch has.
       rows: [["More options", "false"]],
       essentials: true,
       count: "1",
@@ -1761,9 +1760,7 @@ describe("a workflow's Flow", () => {
       copied: await inFlow(withStop(["ada", "halt"]), async () => {
         await chooseIn("More for Halt", "Duplicate");
       }),
-      said: said.mock.calls.flatMap(([title]) =>
-        typeof title === "string" ? [title] : []
-      ),
+      said: [...said.mock.calls],
       freed: await inFlow(withStop(["halt", "ada", "bo"]), async () => {
         await dropped("Ada", "Halt");
       }),
@@ -1782,7 +1779,13 @@ describe("a workflow's Flow", () => {
         "Nothing can run after “Stop”",
         "Nothing can run after “Finish”",
         "Nothing can run after “Halt”",
-      ],
+      ].map((title) => [
+        title,
+        {
+          description:
+            "It always ends the run. Put it last or in a branch, or add a rule under More options first.",
+        },
+      ]),
       freed: [["ada", "halt", "bo"]],
       last: [["ada", "stop"]],
       again: 4,
@@ -2347,7 +2350,7 @@ describe("a workflow's Flow", () => {
     const name = document.querySelector(
       "[aria-label='Step'] h2 button"
     )?.textContent;
-    await chooseIn("More actions", "Delete the whole choice");
+    await chooseIn("More actions", "Delete the whole branch");
 
     expect({
       name,
@@ -2997,9 +3000,9 @@ describe("a workflow's Flow", () => {
     it("pressed in the panel closes it and gives focus back to its step", async () => {
       await greetOpened();
       await act$(() => {
-        row("More options")?.focus();
+        panelMenu()?.focus();
       });
-      const from = document.activeElement === row("More options");
+      const from = document.activeElement === panelMenu();
       await escapeOn(document.activeElement);
 
       expect({
@@ -3086,7 +3089,7 @@ describe("a workflow's Flow", () => {
     });
     expect(panel()).toContain("Read only");
     expect(panel()).toContain("What it does1 minute");
-    expect(document.body.textContent).toContain("Gives back a result");
+    expect(document.body.textContent).toContain("Returns a value");
     expect({
       drawn: drawn(),
       said: document.body.textContent.includes(

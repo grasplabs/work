@@ -23,15 +23,16 @@ import { branchOnAnswer, partNoReply } from "./answer-branch.ts";
 import { KeepUnsaved } from "./autosave.tsx";
 import { firstPathOf } from "./choice-paths.ts";
 import { documentOf, stepRecordAt } from "./draft-document.ts";
+import { withEarlyEnds } from "./early-ends.ts";
 import { EndInspector } from "./end-inspector.tsx";
-import type { EndFields } from "./end-inspector.tsx";
+import type { EndFields } from "./ending-field.tsx";
 import { loadExpressionParser } from "./expression-reads.ts";
 import type { Soul } from "./souls.ts";
 import { StepInspector } from "./step-inspector.tsx";
 import { TriggerInspector } from "./trigger-inspector.tsx";
 import { ActionsProvider } from "./workflow-actions.ts";
 import type { ActionSource } from "./workflow-actions.ts";
-import { updateStep } from "./workflow-edit.ts";
+import { updateStep, updateTop } from "./workflow-edit.ts";
 
 // The panels of the canvas, every one built alike: a quiet head with the
 // kind and its title; what defines it up front; the rest in one row, More
@@ -156,8 +157,16 @@ const Harness = ({
   onUnderYes,
   onSoul,
   soulRefused = false,
+  onOpen,
+  summaries,
+  ends,
+  external,
 }: {
   workflow?: string;
+  /** The draft as someone else writes it, once they do. */
+  external?: string;
+  /** What Edit fields saved of the workflow, where it may. */
+  ends?: EndFields[];
   /** Whether core refuses this save. */
   refuses?: () => boolean;
   /** What a save waits for before it is there. */
@@ -170,6 +179,10 @@ const Harness = ({
   onSoul?: (soul: Soul) => void;
   /** Whether core found that its Soul takes no work now. */
   soulRefused?: boolean;
+  /** Opens another panel, by what opens it. */
+  onOpen?: (open: string) => void;
+  /** What each step says of itself, by its ID. */
+  summaries?: ReadonlyMap<string, string>;
   task: DiagramTask;
   /** What it is opened by, where that isn't the step's ID. */
   open?: string;
@@ -182,6 +195,14 @@ const Harness = ({
     drafts = [initial];
     return { source: initial, revision: 1 };
   });
+  const [seen, setSeen] = useState(external);
+  if (external !== seen) {
+    setSeen(external);
+    if (external !== undefined) {
+      drafts.push(external);
+      setDraft((was) => ({ source: external, revision: was.revision + 1 }));
+    }
+  }
   return (
     <StepInspector
       catalog={new Map()}
@@ -213,13 +234,39 @@ const Harness = ({
         confirming: false,
         onConfirming: () => {},
         fieldReaders,
+        saveEnd:
+          ends === undefined
+            ? undefined
+            : async (fields, renames, step = {}) => {
+                ends.push(fields);
+                const last = drafts.at(-1) ?? initial;
+                // The step's own fields first, in the same change.
+                const own = Object.keys(step).length > 0;
+                if (own) {
+                  saved.push(step);
+                }
+                const before = own
+                  ? updateStep(last, task.pointer, step)
+                  : last;
+                const source = withEarlyEnds(
+                  updateTop(before, fields),
+                  before,
+                  undefined,
+                  renames
+                );
+                drafts.push(source);
+                setDraft((was) => ({ source, revision: was.revision + 1 }));
+                return await Promise.resolve(true);
+              },
       }}
       onClose={() => {}}
+      onOpen={onOpen}
       problems={[]}
       revision={draft.revision}
       soulRefused={soulRefused}
       source={draft.source}
       step={stepRecordAt(draft.source, task.pointer) ?? {}}
+      summaries={summaries}
       task={task}
       workflow={id}
     />
@@ -242,6 +289,62 @@ const Start = ({ initial, saved }: { initial: unknown; saved: unknown[] }) => {
     />
   );
 };
+
+/**
+ * End's panel over a draft kept as core keeps it, held while a save is on
+ * its way (`until`): each save changes it and makes its next revision.
+ * `external` is the draft as someone else writes it, once they do.
+ */
+const End = ({
+  initial,
+  ended,
+  until,
+  external,
+}: {
+  initial: string;
+  ended: EndFields[];
+  until?: () => Promise<void>;
+  external?: string;
+}) => {
+  const [draft, setDraft] = useState({ source: initial, revision: 1 });
+  const [seen, setSeen] = useState(external);
+  const [locked, setLocked] = useState(false);
+  if (external !== seen) {
+    setSeen(external);
+    if (external !== undefined) {
+      setDraft((was) => ({ source: external, revision: was.revision + 1 }));
+    }
+  }
+  return (
+    <EndInspector
+      locked={locked}
+      onClose={() => {}}
+      onSave={async (fields, renames) => {
+        setLocked(true);
+        await until?.();
+        setLocked(false);
+        ended.push(fields);
+        setDraft((was) => ({
+          source: withEarlyEnds(
+            updateTop(was.source, fields),
+            was.source,
+            undefined,
+            renames
+          ),
+          revision: was.revision + 1,
+        }));
+        return true;
+      }}
+      problems={[]}
+      revision={draft.revision}
+      source={draft.source}
+    />
+  );
+};
+
+/** A draft of no steps that returns `returns`, End giving `result`. */
+const endDraft = (returns: unknown, result: unknown): string =>
+  JSON.stringify({ returns, result, steps: [] });
 
 /** The kinds offered for the field `name`. */
 const kindsOf = (name: string): string[] =>
@@ -393,6 +496,10 @@ const named = (name: string): HTMLInputElement[] => [
   ...document.querySelectorAll<HTMLInputElement>(`input[aria-label='${name}']`),
 ];
 
+/** The names of the fields Edit fields shows, as typed. */
+const fieldNames = (): string[] =>
+  named("Field name").map(({ value }) => value);
+
 /** The text field whose label reads `label`. */
 const fieldOf = (
   label: string
@@ -431,6 +538,16 @@ const infoOf = (label: string): string | undefined => {
         .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
         .join(" ");
 };
+
+/** Whether `words` stand in the panel as a line of their own, not only behind an info mark. */
+const saidInline = (words: string): boolean =>
+  [
+    ...document.querySelectorAll(
+      "[aria-label='Step'] p, [aria-label='Step'] div"
+    ),
+  ]
+    .filter((each) => each.closest("[role='tooltip']") === null)
+    .some((each) => each.childElementCount === 0 && each.textContent === words);
 
 /** The unit a time is in, as its select says it. */
 const unit = (): string | undefined =>
@@ -682,6 +799,19 @@ const showFormula = async (label: string): Promise<void> => {
   await pick(`Edit “${label}” as a formula`);
 };
 
+/** Opens More options, the panel's last row. */
+const openMore = async (): Promise<void> => {
+  await act$(() => {
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        "[data-slot='panel-row'] button[aria-expanded]:not([aria-haspopup])"
+      ),
+    ]
+      .at(-1)
+      ?.click();
+  });
+};
+
 /** What the End of a workflow that says it gives back `returns` says under its name. */
 const endSays = async (returns?: unknown) => {
   await draw(
@@ -812,7 +942,7 @@ const pathShows = async (task: DiagramTask, open: string) => {
   const offers = options();
   await pick(offers[0] ?? "");
   await act$(() => heading?.querySelector("button")?.click());
-  const name = textbox("Name of this path") ?? textbox("Title of this choice");
+  const name = textbox("Name of this path") ?? textbox("Title of this branch");
   await typeInto(name, "Tiny");
   await leave(name);
   return { ...opened, offers, saved };
@@ -821,24 +951,6 @@ const pathShows = async (task: DiagramTask, open: string) => {
 /** Whether the open path says that no run takes it. */
 const takesNone = () =>
   document.body.textContent.includes("No rule yet, so no run takes this path.");
-
-/** Where a first step that finishes the run says to set what it gives back, while that is nothing. */
-const endHint = async (finish: Record<string, unknown>) => {
-  const { returns: _returns, ...draft } = documentOf(
-    withFirst({ id: "finish", type: "end", ...finish })
-  );
-  await draw(
-    <I18nProvider i18n={i18n}>
-      <Harness
-        initial={JSON.stringify(draft)}
-        key={JSON.stringify(finish)}
-        saved={[]}
-        task={taskOf("finish", "end", 0)}
-      />
-    </I18nProvider>
-  );
-  return /set it in .+? first/u.exec(document.body.textContent)?.[0];
-};
 
 /** A Soul who takes work, told from others by `n`. */
 const soul = (n: number, name: string): Soul => ({
@@ -875,7 +987,6 @@ const panelErrors = () =>
     document.querySelectorAll("[role='alert'], [data-slot='field-error']"),
     (each) => each.textContent
   );
-
 describe("a panel of the canvas", () => {
   beforeAll(async () => {
     await loadExpressionParser();
@@ -912,7 +1023,7 @@ describe("a panel of the canvas", () => {
       rows: [
         ["What it readsCustomer", "false"],
         ["What it answersBrief and Urgent", "false"],
-        ["More optionsGives up after 2 hours", "false"],
+        ["More optionsStops trying after 2 hours", "false"],
       ],
       saving: false,
     });
@@ -943,7 +1054,10 @@ describe("a panel of the canvas", () => {
       [
         ["What it reads", "true"],
         ["What it answersBrief and Urgent", "false"],
-        ["More optionsGives up after 2 hours · Not always run", "false"],
+        [
+          "More optionsStops trying after 2 hours · Runs only sometimes",
+          "false",
+        ],
       ],
       [
         ["What it reads", "true"],
@@ -956,6 +1070,307 @@ describe("a panel of the canvas", () => {
         ["More options", "true"],
       ],
     ]);
+  });
+
+  it.each([
+    {
+      kind: "Ask AI",
+      written: ["What it reads"],
+      step: {
+        type: "generate",
+        instructions: "Summarise the request",
+        input: {},
+        returns: { kind: "string" },
+      },
+    },
+    {
+      kind: "a connected action",
+      written: ["What it's given"],
+      step: {
+        type: "call",
+        connection: "mail",
+        action: "mail.send",
+        args: {},
+      },
+    },
+    {
+      kind: "Prepare data",
+      written: ["What later steps can use"],
+      step: { type: "value", value: { total: 1 } },
+    },
+    {
+      kind: "Stop",
+      written: [],
+      step: {
+        type: "raise",
+        error: { code: "invoice.rejected", message: "Rejected" },
+      },
+    },
+    {
+      kind: "Finish",
+      written: ["What it returns"],
+      step: { type: "end", result: {} },
+    },
+    { kind: "a wait", written: [], step: { type: "wait", for: "1 day" } },
+  ])(
+    "has the rule of $kind under More options, not in its menu, and saves one added and taken out there",
+    async ({ step, written }) => {
+      const saved: Record<string, unknown>[] = [];
+      await shown(
+        <Harness
+          initial={withStep({ ...step, id: "it" })}
+          saved={saved}
+          task={taskOf("it", step.type, 3)}
+        />
+      );
+      const closed = rows().at(-1);
+      await press("More actions");
+      const offered = options();
+      const lines = [...document.querySelectorAll("[role='menu'] > *")].map(
+        (each) => each.getAttribute("role")
+      );
+      await press("More options");
+      const rest = ["Runs only when", "Always runs.", "Add rule"].filter(
+        (words) => document.body.textContent.includes(words)
+      );
+      await press("Add rule");
+      await pick("Customer");
+      const ruled = document.body.textContent.includes("Always runs.");
+      await press("Remove this rule");
+
+      expect({
+        closed,
+        offered,
+        lines,
+        rest,
+        ruled,
+        cleared: document.body.textContent.includes("Always runs."),
+        saved,
+      }).toStrictEqual({
+        closed: ["More options", "false"],
+        offered: [
+          "Duplicate",
+          ...written.map((label) => `Edit “${label}” as a formula`),
+          "Copy its name for formulas",
+          "Delete",
+        ],
+        lines: [
+          "menuitem",
+          "separator",
+          ...written.map(() => "menuitem"),
+          "menuitem",
+          "separator",
+          "menuitem",
+        ],
+        rest: ["Runs only when", "Always runs.", "Add rule"],
+        ruled: false,
+        cleared: true,
+        saved: [{ if: { $expr: 'args.customer == ""' } }, { if: undefined }],
+      });
+    }
+  );
+
+  it("keeps a rule of its own added and not saved as the panel closes and opens again, to save by Try again", async () => {
+    const saved: Record<string, unknown>[] = [];
+    const summarize = taskOf("summarize", "generate", 0);
+    let refused = true;
+    const editor = (open: boolean) => (
+      <I18nProvider i18n={i18n}>
+        <KeepUnsaved source={workflow}>
+          {open ? (
+            <Harness
+              key={summarize.id}
+              refuses={() => refused}
+              saved={saved}
+              task={summarize}
+            />
+          ) : null}
+        </KeepUnsaved>
+      </I18nProvider>
+    );
+    await shown(null);
+    await draw(editor(true));
+    await openMore();
+    await press("Add rule");
+    await pick("Customer");
+    await draw(editor(false));
+    await draw(editor(true));
+    await openMore();
+    const kept = document.body.textContent.includes("Runs only when");
+    refused = false;
+    await press("Try again");
+
+    expect({
+      kept,
+      saved: saved.map((fields) => Object.keys(fields)),
+    }).toStrictEqual({ kept: true, saved: [["if"]] });
+  });
+
+  it("gives a branch no rule of its own to set, and shows one the draft holds until it is taken out", async () => {
+    const saved: Record<string, unknown>[] = [];
+    await shown(<Harness saved={[]} task={taskOf("check", "if", 1)} />);
+    const bare = rows();
+    await draw(
+      <I18nProvider i18n={i18n}>
+        <Harness
+          initial={updateStep(workflow, "/steps/1", {
+            if: { $expr: "args.customer != ''" },
+          })}
+          key="ruled"
+          saved={saved}
+          task={taskOf("check", "if", 1)}
+        />
+      </I18nProvider>
+    );
+    const ruled = rows();
+    await openMore();
+    const shows = document.body.textContent.includes("Runs only when");
+    await press("Remove this rule");
+
+    expect({ bare, ruled, shows, saved, after: rows() }).toStrictEqual({
+      bare: [],
+      ruled: [["More optionsRuns only sometimes", "false"]],
+      shows: true,
+      saved: [{ if: undefined }],
+      after: [],
+    });
+  });
+
+  it.each([
+    {
+      how: "finished, and the rule then taken out",
+      settle: async () => {
+        await typeInto(numbers()[0], "9");
+        await leave(numbers()[0]);
+        await press("Remove this rule");
+      },
+      saves: [{ if: { $expr: "args.amount > 9" } }, { if: undefined }],
+    },
+    {
+      how: "thrown away",
+      settle: async () => {
+        await press("Discard");
+      },
+      saves: [],
+    },
+  ])(
+    "keeps a branch's rule in place while what is typed in it is unsaved, though someone else takes the rule out, until it is $how",
+    async ({ settle, saves }) => {
+      const saved: Record<string, unknown>[] = [];
+      const ruled = withFirst({
+        id: "check",
+        type: "if",
+        if: { $expr: "args.amount > 5" },
+        condition: { $expr: "true" },
+        // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+        then: [],
+      });
+      const bare = updateStep(ruled, "/steps/0", { if: undefined });
+      const page = (external?: string) => (
+        <I18nProvider i18n={i18n}>
+          <Harness
+            external={external}
+            initial={ruled}
+            saved={saved}
+            task={taskOf("check", "if", 0)}
+          />
+        </I18nProvider>
+      );
+      const guard = () => ({
+        rows: rows(),
+        shown: document.body.textContent.includes("Runs only when"),
+        number: numbers()[0]?.value,
+      });
+      await shown(null);
+      await draw(page());
+      await openMore();
+      await typeInto(numbers()[0], "-");
+      await draw(page(bare));
+      const taken = guard();
+      await press("Use what I typed");
+      const used = guard();
+      await settle();
+
+      expect({ taken, used, saved, after: rows() }).toStrictEqual({
+        taken: {
+          rows: [["More options", "true"]],
+          shown: true,
+          number: undefined,
+        },
+        used: { rows: [["More options", "true"]], shown: true, number: "-" },
+        saved: saves,
+        after: [],
+      });
+    }
+  );
+
+  it("shows a rule of its own the draft holds on any step, and keeps its place to add to once its last rule is taken out", async () => {
+    const saved: Record<string, unknown>[] = [];
+    await shown(
+      <Harness
+        initial={withFirst({
+          id: "finish",
+          type: "end",
+          if: { $expr: "args.amount > 5" },
+          result: {},
+        })}
+        saved={saved}
+        task={taskOf("finish", "end", 0)}
+      />
+    );
+    const closed = rows();
+    await act$(() => {
+      document
+        .querySelector<HTMLElement>("[data-slot='panel-row'] button")
+        ?.click();
+    });
+    await press("Remove this rule");
+
+    expect({
+      closed,
+      open: rows(),
+      saved,
+      always: document.body.textContent.includes("Always runs."),
+    }).toStrictEqual({
+      closed: [["More optionsRuns only sometimes", "false"]],
+      open: [["More options", "true"]],
+      saved: [{ if: undefined }],
+      always: true,
+    });
+  });
+
+  it("says what a field is for behind the info mark beside its name, and what is still needed in the panel itself", async () => {
+    await shown(null);
+    await draw(
+      panelOf({
+        id: "it",
+        type: "raise",
+        error: { code: "invoice.rejected", message: "Rejected" },
+      })
+    );
+    const why = infoOf("Why it stops");
+    // Closed, its More options says nothing only formulas read.
+    const stopRows = rows();
+    const inline = saidInline(
+      "The workflow stops here and shows this message. Inside a Try step, its other path takes over."
+    );
+    await draw(panelOf({ id: "it", type: "forEach", items: { $expr: "" } }));
+
+    expect({
+      why,
+      inline,
+      noList: saidInline(
+        "There is no list yet. Add one to the trigger, or a step before this one that gives a list."
+      ),
+      loop: infoOf("Goes through"),
+      stopRows,
+    }).toStrictEqual({
+      why: "The workflow stops here and shows this message. Inside a Try step, its other path takes over.",
+      inline: false,
+      noList: true,
+      loop: "The steps inside run once for each item, one after another.",
+      stopRows: [["More options", "false"]],
+    });
   });
 
   it("opens the row that waits for its builder, says a kind once, and folds away what an approval may do without", async () => {
@@ -1106,13 +1521,15 @@ describe("a panel of the canvas", () => {
         fields: [],
         rule: [],
         order: true,
-        rows: ["More options"],
-        offers: ["Duplicate the whole choice", "Delete the whole choice"],
+        // A choice is a rule already: no empty rule of its own waits under it.
+        rows: [],
+        offers: ["Duplicate the whole branch", "Delete the whole branch"],
         saved: [{ title: "Tiny" }],
       },
       first: {
         name: "Small",
-        kind: undefined,
+        // A path says the branch it is of, under its own name.
+        kind: "Path of “Choose a size”",
         fields: [],
         rule: ["Takes this path when"],
         order: false,
@@ -1125,7 +1542,7 @@ describe("a panel of the canvas", () => {
       },
       later: {
         name: "Large",
-        kind: undefined,
+        kind: "Path of “Choose a size”",
         fields: [],
         rule: ["If no earlier path matches"],
         order: false,
@@ -1136,6 +1553,43 @@ describe("a panel of the canvas", () => {
         ],
         saved: [{ case: "Tiny" }],
       },
+    });
+  });
+
+  it("lists a branch's paths in the order they are checked, each with what takes it, then Otherwise, and opens each path from there", async () => {
+    const opened: string[] = [];
+    const later = pathTask("larger", "Large", "/steps/1/else/0", []);
+    const first = pathTask("check", "Small", "/steps/1", [later]);
+    await shown(
+      <Harness
+        initial={choice}
+        onOpen={(open) => {
+          opened.push(open);
+        }}
+        saved={[]}
+        summaries={
+          new Map([
+            ["check", "Size = small"],
+            ["larger", "Size = large"],
+          ])
+        }
+        task={{ ...first, label: "Choose a size" }}
+      />
+    );
+    const paths = [
+      ...document.querySelectorAll("ol[aria-label='Paths'] > li"),
+    ].map((each) => [each.textContent, each.querySelector("button") !== null]);
+    await press("SmallSize = small");
+    await press("LargeSize = large");
+
+    expect({ paths, opened }).toStrictEqual({
+      paths: [
+        ["SmallSize = small", true],
+        ["LargeSize = large", true],
+        // It opens nothing of its own: what runs then is on the canvas.
+        ["OtherwiseWhen no path above matches", false],
+      ],
+      opened: [firstPathOf("check"), "larger"],
     });
   });
 
@@ -1622,6 +2076,8 @@ describe("a panel of the canvas", () => {
         task={taskOf("send", "call", 3)}
       />
     );
+    // What it does in its app, without the app's name said twice.
+    const kind = document.querySelector("h2")?.nextElementSibling?.textContent;
     const formula = textbox("Total")?.value;
     const subject = textbox("Subject");
     await typeInto(subject, "Hello there");
@@ -1633,10 +2089,12 @@ describe("a panel of the canvas", () => {
     });
 
     expect({
+      kind,
       formula,
       last: saved.at(-1),
       checked: checked(saved),
     }).toStrictEqual({
+      kind: "Mail · Send",
       formula: "1 ** 1",
       last: {
         args: {
@@ -2243,14 +2701,14 @@ describe("a panel of the canvas", () => {
       waits,
       wrong,
       hears,
-      stops: document.body.textContent.includes(
-        "The run fails here and says this."
+      stops: infoOf("Why it stops")?.startsWith(
+        "The workflow stops here and shows this message."
       ),
     }).toStrictEqual({
       waits: { "Waits for": ["How it waits", "How many", "Unit"] },
       wrong: "true",
       hears: {
-        "Only the event whose": ["Detail of the event", "is"],
+        "Match a specific event": ["Detail of the event", "is"],
         "Stops waiting after": ["How many", "Unit"],
       },
       stops: true,
@@ -2280,7 +2738,7 @@ describe("a panel of the canvas", () => {
       />
     );
     const said = document.body.textContent.includes(
-      "“Send invoice” may run without a yes."
+      "“Send invoice” runs even if it isn't approved."
     );
     // One way on: what mends it.
     const plain = hasButton("Branch on the answer");
@@ -2337,7 +2795,7 @@ describe("a panel of the canvas", () => {
       isEmpty ||=
         document.querySelector("[data-slot='alert-action']:empty") !== null;
       return [
-        document.body.textContent.includes("without a yes"),
+        document.body.textContent.includes("even if it isn't approved"),
         hasButton("Run only after a yes"),
         hasButton("Branch on the answer"),
       ];
@@ -2521,7 +2979,8 @@ describe("a panel of the canvas", () => {
     const log = { id: "log", type: "wait", for: "1 minute" };
     const quiet = { warns: undefined, branch: true };
     const goesOn = {
-      warns: "The workflow may continue without a yes.Branch on the answer",
+      warns:
+        "The workflow continues even if it isn't approved.Branch on the answer",
       branch: true,
     };
     await shown(null);
@@ -2580,17 +3039,18 @@ describe("a panel of the canvas", () => {
       onlyData: goesOn,
       ruledOutside: { warns: undefined, branch: false },
       several: {
-        warns: "2 later steps may run without a yes.Run only after a yes",
+        warns:
+          "2 later steps run even if it isn't approved.Run only after a yes",
         branch: false,
       },
       readOutside: {
         warns:
-          "“Send it” may run without a yes.Running later steps only after a yes could leave the workflow's result without data.Branch on the answer",
+          "“Send it” runs even if it isn't approved.Running later steps only after a yes could leave the workflow's result without data.Branch on the answer",
         branch: true,
       },
       severalReadOutside: {
         warns:
-          "2 later steps may run without a yes.Running later steps only after a yes could leave the workflow's result without data.Branch on the answer",
+          "2 later steps run even if it isn't approved.Running later steps only after a yes could leave the workflow's result without data.Branch on the answer",
         branch: true,
       },
     });
@@ -3224,7 +3684,7 @@ describe("a panel of the canvas", () => {
         saved={saved}
       />
     );
-    const kinds = [kindsOf("Boss"), kindsOf("Sku"), kindsOf("Tags")];
+    const kinds = [kindsOf("Boss"), kindsOf("SKU"), kindsOf("Tags")];
     await choose("Kind of Boss", "person");
     await choose("Kind of Due", "timestamp");
     await press("Remove Extra");
@@ -3559,16 +4019,163 @@ describe("a panel of the canvas", () => {
     });
   });
 
-  it("says where to set what a run gives back while that is nothing, by the name its card has", async () => {
-    await shown(null);
+  it("returns nothing at a Finish step until Return data, which opens its fields with a first to name, and Done shows each with its value", async () => {
+    const ends: EndFields[] = [];
+    const {
+      returns: _returns,
+      result: _result,
+      ...draft
+    } = documentOf(withFirst({ id: "finish", type: "end" }));
+    await shown(
+      <Harness
+        ends={ends}
+        initial={JSON.stringify(draft)}
+        saved={[]}
+        task={taskOf("finish", "end", 0)}
+      />
+    );
+    const calm = document.body.textContent.includes(
+      "This step finishes the workflow without returning data."
+    );
+    await press("Return data");
+    const typing = document.activeElement === textbox("Field name");
+    await typeInto(textbox("Field name"), "summary");
+    await leave(textbox("Field name"));
+    await press("Done");
 
-    expect([
-      await endHint({}),
-      await endHint({ if: { $expr: "args.amount > 5" } }),
-    ]).toStrictEqual([
-      "set it in “What it gives back” first",
-      "set it in End first",
-    ]);
+    expect({
+      calm,
+      typing,
+      ends,
+      finish: stepRecordAt(drafts.at(-1) ?? "", "/steps/0")?.result,
+      values: [hasButton("Edit fields"), textbox("Summary")?.value],
+      passes: checkWorkflow(documentOf(drafts.at(-1) ?? "")).ok,
+    }).toStrictEqual({
+      calm: true,
+      typing: true,
+      ends: [
+        {
+          returns: objectOf({ field: { kind: "string" } }),
+          result: { field: "" },
+        },
+        {
+          returns: objectOf({ summary: { kind: "string" } }),
+          result: { summary: "" },
+        },
+      ],
+      finish: { summary: "" },
+      values: [true, ""],
+      passes: true,
+    });
+  });
+
+  it("edits the fields a Finish step returns in place, says every Finish step shares them, and returns nothing once none are left", async () => {
+    const ends: EndFields[] = [];
+    const finish = { id: "finish", type: "end", result: { paid: 1 } };
+    const { steps: _steps, ...rest } = documentOf(withFirst(finish));
+    const initial = JSON.stringify({
+      ...rest,
+      steps: [
+        {
+          id: "large",
+          type: "if",
+          condition: { $expr: "true" },
+          // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+          then: [finish],
+          else: [{ ...finish, id: "small", result: { paid: 2 } }],
+        },
+      ],
+    });
+    await shown(
+      <Harness
+        ends={ends}
+        initial={initial}
+        saved={[]}
+        task={{ ...taskOf("finish", "end", 0), pointer: "/steps/0/then/0" }}
+      />
+    );
+    await press("Edit fields");
+    const shared = document.body.textContent.includes(
+      "Shared across all 2 Finish steps."
+    );
+    await typeInto(textbox("Field name"), "total");
+    await leave(textbox("Field name"));
+    const renamed = documentOf(drafts.at(-1) ?? "");
+    await press("Remove Total");
+    await press("Done");
+
+    expect({
+      shared,
+      ends,
+      renamed: [renamed.returns, renamed.result],
+      none: documentOf(drafts.at(-1) ?? "").returns,
+      calm: document.body.textContent.includes(
+        "This step finishes the workflow without returning data."
+      ),
+    }).toStrictEqual({
+      shared: true,
+      ends: [
+        {
+          returns: objectOf({ total: { kind: "number" } }),
+          result: { total: { $expr: "args.amount" } },
+        },
+        { returns: undefined, result: undefined },
+      ],
+      renamed: [
+        objectOf({ total: { kind: "number" } }),
+        { total: { $expr: "args.amount" } },
+      ],
+      none: undefined,
+      calm: true,
+    });
+  });
+
+  it("returns nothing from a Finish step's menu where the workflow returns one value, through what is typed there though that isn't JSON", async () => {
+    const ends: EndFields[] = [];
+    const finish = { id: "finish", type: "end", result: "Early" };
+    await shown(
+      <Harness
+        ends={ends}
+        initial={JSON.stringify({
+          ...documentOf(withFirst(finish)),
+          returns: { kind: "string" },
+          result: "Done",
+        })}
+        saved={[]}
+        task={taskOf("finish", "end", 0)}
+      />
+    );
+    await showFormula("What it returns");
+    const formula =
+      document.querySelector<HTMLTextAreaElement>(
+        "[aria-label='Step'] textarea"
+      ) ?? undefined;
+    await typeInto(formula, '"Early');
+    await leave(formula);
+    const invalid = document.body.textContent.includes(
+      "This isn't valid JSON."
+    );
+    await press("More actions");
+    await pick("Return nothing");
+    const after = documentOf(drafts.at(-1) ?? "");
+
+    expect({
+      invalid,
+      ends,
+      after: [after.returns, after.result],
+      finish: stepRecordAt(drafts.at(-1) ?? "", "/steps/0"),
+      calm: document.body.textContent.includes(
+        "This step finishes the workflow without returning data."
+      ),
+      passes: checkWorkflow(after).ok,
+    }).toStrictEqual({
+      invalid: true,
+      ends: [{ returns: undefined, result: undefined }],
+      after: [undefined, undefined],
+      finish: { id: "finish", type: "end" },
+      calm: true,
+      passes: true,
+    });
   });
 
   it("leaves out what an early finish isn't given, text left blank too, and keeps a nothing someone chose", async () => {
@@ -3587,6 +4194,12 @@ describe("a panel of the canvas", () => {
         task={taskOf("finish", "end", 0)}
       />
     );
+    // One line each, as a short value is, with Leave empty on its name's line.
+    const lines = textbox("Note")?.getAttribute("rows");
+    const leaves = buttonNamed("Leave Reason empty");
+    const besideName = [...document.querySelectorAll("span")]
+      .find(({ textContent }) => textContent === "Reason")
+      ?.parentElement?.contains(leaves ?? null);
     await typeInto(textbox("Note"), "Small");
     await leave(textbox("Note"));
     await press("Leave Reason empty");
@@ -3594,11 +4207,15 @@ describe("a panel of the canvas", () => {
     await leave(textbox("Note"));
 
     expect({
+      lines,
+      besideName,
       saved,
       needed: document.body.textContent.includes(
         "Still needed before it can run: Note."
       ),
     }).toStrictEqual({
+      lines: "1",
+      besideName: true,
       saved: [
         { result: { note: "Small" } },
         { result: { note: "Small", reason: null } },
@@ -3608,7 +4225,40 @@ describe("a panel of the canvas", () => {
     });
   });
 
-  it("says at the End what it gives back by name, the first of many, and by kind where it names nothing", async () => {
+  it("names a list an early finish gives back, as any value it gives, its items under that name", async () => {
+    await shown(
+      <Harness
+        initial={JSON.stringify({
+          ...documentOf(
+            withFirst({
+              id: "finish",
+              type: "end",
+              result: { tags: ["urgent", "billing"] },
+            })
+          ),
+          returns: objectOf({
+            tags: { kind: "array", item: { kind: "string" }, optional: true },
+          }),
+        })}
+        saved={[]}
+        task={taskOf("finish", "end", 0)}
+      />
+    );
+    const leaves = buttonNamed("Leave Tags empty");
+    const name = [...document.querySelectorAll("span")].find(
+      ({ textContent }) => textContent === "Tags"
+    );
+
+    expect({
+      besideName: name?.parentElement?.contains(leaves ?? null),
+      items: ["Tags 1", "Tags 2"].map((label) => textbox(label)?.value),
+    }).toStrictEqual({
+      besideName: true,
+      items: ["urgent", "billing"],
+    });
+  });
+
+  it("says at the End how many fields it returns, that it returns a value, or that it finishes", async () => {
     const text = { kind: "string" };
     await shown(null);
 
@@ -3620,62 +4270,282 @@ describe("a panel of the canvas", () => {
       unknown: await endSays({ kind: "json" }),
       nothing: await endSays(),
     }).toStrictEqual({
-      two: "Gives back Supplier and Total amount",
-      many: "Gives back Supplier and 2 more",
-      unnamed: "Gives back fields",
-      list: "Gives back a list",
-      unknown: "Gives back a result",
+      two: "Returns 2 fields",
+      many: "Returns 3 fields",
+      unnamed: "Returns 0 fields",
+      list: "Returns a value",
+      unknown: "Returns a value",
       nothing: "Workflow finishes",
     });
   });
 
-  it("builds what starts it and its End alike, the End's result taking a pick from the steps", async () => {
+  it("builds what starts it and its End alike: the End returns nothing until Return data, then the fields named in place", async () => {
     const ended: EndFields[] = [];
+    const {
+      returns: _returns,
+      result: _result,
+      ...draft
+    } = documentOf(workflow);
     await shown(
       <>
         <TriggerInspector onClose={() => {}} source={workflow} trigger={null} />
-        <EndInspector
-          locked={false}
-          onClose={() => {}}
-          onSave={async (fields) => {
-            ended.push(fields);
-            return await Promise.resolve(true);
-          }}
-          problems={[]}
-          revision={1}
-          source={workflow}
-        />
+        <End ended={ended} initial={JSON.stringify(draft)} />
       </>
     );
     const starts = document.querySelector(
       "[aria-label='What starts it']"
     )?.textContent;
-    await press("What it gives back: Empty");
-    const listed = options();
-    await pick("Brief");
+    const calm = document.body.textContent.includes(
+      "The workflow finishes here without returning data."
+    );
+    await press("Return data");
+    await typeInto(textbox("Field name"), "brief");
+    await leave(textbox("Field name"));
 
     expect({
       starts: starts?.includes("Information it starts withCustomer"),
-      listed,
+      calm,
       ended,
     }).toStrictEqual({
       starts: true,
-      listed: [
-        "Text",
-        "Number",
-        "Yes or no",
-        "List",
-        "Customer",
-        "Brief",
-        "Urgent",
-        "Its whole result",
-      ],
+      calm: true,
       ended: [
         {
-          result: { $expr: "summarize.brief" },
-          returns: { kind: "string" },
+          returns: objectOf({ field: { kind: "string" } }),
+          result: { field: "" },
+        },
+        {
+          returns: objectOf({ brief: { kind: "string" } }),
+          result: { brief: "" },
         },
       ],
     });
+  });
+
+  it("closes Edit fields by Done pressed as a name is left, while that save is on its way, and keeps the value under its new name", async () => {
+    const ended: EndFields[] = [];
+    const gate = Promise.withResolvers<boolean>();
+    await shown(
+      <End
+        ended={ended}
+        initial={withFirst({ id: "prepared", type: "value", value: {} })}
+        until={async () => {
+          await gate.promise;
+        }}
+      />
+    );
+    await press("Edit fields");
+    const landed = document.activeElement?.textContent;
+    await typeInto(textbox("Field name"), "total");
+    // Leaving the name is the press's own first half.
+    await act$(() => {
+      textbox("Field name")?.dispatchEvent(
+        new FocusEvent("focusout", { bubbles: true })
+      );
+      [...document.querySelectorAll<HTMLButtonElement>("button")]
+        .find(({ textContent }) => textContent === "Done")
+        ?.click();
+    });
+    const open = fieldNames();
+    await act$(() => {
+      gate.resolve(true);
+    });
+
+    expect({
+      landed,
+      open,
+      ended,
+      closed: hasButton("Edit fields"),
+      back: document.activeElement?.textContent,
+    }).toStrictEqual({
+      landed: "Done",
+      open: ["Total"],
+      ended: [
+        {
+          returns: objectOf({ total: { kind: "number" } }),
+          result: { total: { $expr: "args.amount" } },
+        },
+      ],
+      closed: true,
+      back: "Edit fields",
+    });
+  });
+
+  it("saves a field name still being typed as End's panel closes, as Escape closes it", async () => {
+    const ended: EndFields[] = [];
+    await shown(
+      <End
+        ended={ended}
+        initial={withFirst({ id: "prepared", type: "value", value: {} })}
+      />
+    );
+    await press("Edit fields");
+    await typeInto(textbox("Field name"), "total");
+    await draw(null);
+
+    expect(ended).toStrictEqual([
+      {
+        returns: objectOf({ total: { kind: "number" } }),
+        result: { total: { $expr: "args.amount" } },
+      },
+    ]);
+  });
+
+  it("shows the newest fields where someone else changes them while a name is typed, offers what was typed back, and saves nothing over theirs", async () => {
+    const ended: EndFields[] = [];
+    const initial = withFirst({ id: "prepared", type: "value", value: {} });
+    await shown(<End ended={ended} initial={initial} />);
+    await press("Edit fields");
+    await typeInto(textbox("Field name"), "total");
+    const theirs = updateTop(initial, {
+      returns: objectOf({
+        paid: { kind: "number" },
+        note: { kind: "string" },
+      }),
+      result: { paid: { $expr: "args.amount" }, note: "" },
+    });
+    await draw(
+      <I18nProvider i18n={i18n}>
+        <End ended={ended} external={theirs} initial={initial} />
+      </I18nProvider>
+    );
+    const shownThen = fieldNames();
+    await leave(textbox("Field name"));
+    await press("Keep the newest");
+
+    expect({
+      shownThen,
+      said: shownThen.length > 0,
+      ended,
+      after: fieldNames(),
+    }).toStrictEqual({
+      shownThen: ["Paid", "Note"],
+      said: true,
+      ended: [],
+      after: ["Paid", "Note"],
+    });
+  });
+
+  it("keeps End worked out as a whole by a formula as a Finish step renames a field, and that step's value under its new name", async () => {
+    const ends: EndFields[] = [];
+    const initial = updateTop(
+      withFirst({ id: "finish", type: "end", result: { paid: 3 } }),
+      { result: { $expr: "args" } }
+    );
+    await shown(
+      <Harness
+        ends={ends}
+        initial={initial}
+        saved={[]}
+        task={taskOf("finish", "end", 0)}
+      />
+    );
+    await press("Edit fields");
+    await typeInto(textbox("Field name"), "total");
+    await leave(textbox("Field name"));
+    const draft = documentOf(drafts.at(-1) ?? "");
+
+    expect({
+      ends,
+      end: draft.result,
+      finish: stepRecordAt(drafts.at(-1) ?? "", "/steps/0")?.result,
+    }).toStrictEqual({
+      ends: [
+        {
+          returns: objectOf({ total: { kind: "number" } }),
+          result: { $expr: "args" },
+        },
+      ],
+      end: { $expr: "args" },
+      finish: { total: 3 },
+    });
+  });
+
+  it("gives a field renamed as another is removed its own value, never the removed one's", async () => {
+    const ends: EndFields[] = [];
+    const initial = updateTop(
+      withFirst({
+        id: "finish",
+        type: "end",
+        result: { first: "A", second: "B" },
+      }),
+      {
+        returns: objectOf({
+          first: { kind: "string" },
+          second: { kind: "string" },
+        }),
+        result: { first: "a", second: "b" },
+      }
+    );
+    await shown(
+      <Harness
+        ends={ends}
+        initial={initial}
+        saved={[]}
+        task={taskOf("finish", "end", 0)}
+      />
+    );
+    await press("Edit fields");
+    await typeInto(named("Field name")[1], "renamed");
+    await press("Remove First");
+
+    expect({
+      ends,
+      finish: stepRecordAt(drafts.at(-1) ?? "", "/steps/0")?.result,
+    }).toStrictEqual({
+      ends: [
+        {
+          returns: objectOf({ renamed: { kind: "string" } }),
+          result: { renamed: "b" },
+        },
+      ],
+      finish: { renamed: "B" },
+    });
+  });
+
+  it("keeps text cleared at the End empty, never leaving out what it must give", async () => {
+    const ended: EndFields[] = [];
+    await shown(
+      <End
+        ended={ended}
+        initial={endDraft(objectOf({ note: { kind: "string" } }), {
+          note: "Hi",
+        })}
+      />
+    );
+    await typeInto(textbox("Note"), "");
+    await leave(textbox("Note"));
+    await draw(
+      <I18nProvider i18n={i18n}>
+        <End
+          ended={ended}
+          initial={endDraft({ kind: "string" }, "Hi")}
+          key="one"
+        />
+      </I18nProvider>
+    );
+    await typeInto(textbox("What it returns"), "");
+    await leave(textbox("What it returns"));
+
+    expect({
+      ended,
+      quiet: !document.body.textContent.includes("This isn't valid JSON."),
+    }).toStrictEqual({
+      ended: [{ result: { note: "" } }, { result: "" }],
+      quiet: true,
+    });
+  });
+
+  it("offers no menu at the End once all it offered is taken, as its value is edited as a formula", async () => {
+    await shown(
+      <End
+        ended={[]}
+        initial={withFirst({ id: "prepared", type: "value", value: {} })}
+      />
+    );
+    await press("More actions");
+    await pick("Edit “What it returns” as a formula");
+
+    expect(buttonNamed("More actions")).toBeUndefined();
   });
 });

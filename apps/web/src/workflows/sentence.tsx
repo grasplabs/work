@@ -29,9 +29,9 @@ import { popup } from "./popup.styles.ts";
 // quiet ground of its own where it stands: pressed for a few choices, or
 // typed over, as the fields beside it are and with their corners. In a
 // finger's reach on a touch screen, and at a size its browser doesn't zoom
-// in on. Set in a field's well (a rule's frame), every word of it stands a
-// space-1 in from the well's edge, so the well is a field's height and each
-// word's target a finger's all the same.
+// in on. Set in a field's well (a rule's frame, who is asked), every word of
+// it stands a space-1 in from the well's edge, so the well is a field's
+// height and each word's target a finger's all the same.
 
 const COARSE = media.pointerCoarse;
 const HOVER = media.hover;
@@ -210,16 +210,19 @@ export const PlainWord = ({
 export const Word = ({
   children,
   strong = false,
+  inWell = false,
   icon,
   tooltip,
   ...rest
 }: Omit<ComponentProps<"button">, "type" | "className" | "style"> & {
   strong?: boolean;
+  /** It stands in a field's well, a space-1 in from its edge (who is asked), as every word of a Sentence `inWell` does. */
+  inWell?: boolean;
   /** What kind of thing it names, before it. */
   icon?: IconData;
   tooltip?: string;
 }) => {
-  const well = use(InWell);
+  const well = use(InWell) || inWell;
   return (
     <ControlTooltip iconOnly={children === undefined} tooltip={tooltip}>
       <button

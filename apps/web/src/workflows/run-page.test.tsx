@@ -484,7 +484,7 @@ describe("a run's page", () => {
         way: null,
         says: [
           "Sort the mail",
-          "Takes the first path that fits",
+          "Takes the first path that matches",
           "Invoice",
           "Otherwise",
         ],

@@ -11,7 +11,7 @@ import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
-import type { ComponentProps, KeyboardEvent } from "react";
+import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 
 import { humanized } from "./canvas/step-words.ts";
 import { AddButton, RemoveButton } from "./field-parts.tsx";
@@ -58,6 +58,15 @@ const styles = stylex.create({
     gap: space["2"],
   },
   choices: { gridColumn: "1 / -1" },
+  // Add field at its start, what is done with them all at its end.
+  foot: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["2"],
+    minWidth: 0,
+  },
   // What each item of a list holds, set in under the list's name.
   details: {
     gridColumn: "1 / -1",
@@ -85,6 +94,8 @@ export interface OutputRow {
   key: string;
   name: string;
   type: unknown;
+  /** The name it had as the rows were read from the draft: none for one added since. */
+  was?: string;
   /** The details of each item, where it is a list of such: they stand for those `type` says. */
   rows?: OutputRow[];
 }
@@ -142,10 +153,24 @@ export const outputRowsOf = (returns: unknown): OutputRow[] | undefined => {
   ) {
     return undefined;
   }
-  return Object.entries(returns.fields).map(([name, type], index) =>
-    rowOf(`#${String(index)}`, name, type)
-  );
+  return Object.entries(returns.fields).map(([name, type], index) => ({
+    ...rowOf(`#${String(index)}`, name, type),
+    was: name,
+  }));
 };
+
+/** The fields of `rows` renamed from one `before` has: each new name with its old. */
+export const renamesIn = (
+  rows: readonly OutputRow[],
+  before: Readonly<Record<string, unknown>>
+): ReadonlyMap<string, string> =>
+  new Map(
+    rows.flatMap(({ name, was }): [string, string][] =>
+      was === undefined || was === name.trim() || !Object.hasOwn(before, was)
+        ? []
+        : [[name.trim(), was]]
+    )
+  );
 
 /** The rows as their field keeps them while they are typed. */
 export const outputText = (rows: readonly OutputRow[]): string =>
@@ -155,6 +180,7 @@ const isRow = (value: unknown): value is OutputRow =>
   isRecord(value) &&
   typeof value.key === "string" &&
   typeof value.name === "string" &&
+  (value.was === undefined || typeof value.was === "string") &&
   (value.rows === undefined ||
     (Array.isArray(value.rows) && value.rows.every((each) => isRow(each))));
 
@@ -168,6 +194,32 @@ export const outputRowsIn = (text: string): OutputRow[] | undefined => {
   } catch {
     return undefined;
   }
+};
+
+/**
+ * The rows of `text`, typed on while those of `saved` were on their way,
+ * once the draft has those: each row `saved` has too, by its key, was then
+ * the name it was saved as, so a rename typed on over one still renames
+ * the field the draft has now. Text that holds no rows stays as it is.
+ */
+export const rowsOnward = (text: string, saved: string): string => {
+  const rows = outputRowsIn(text);
+  if (rows === undefined) {
+    return text;
+  }
+  const savedRows = new Map(
+    (outputRowsIn(saved) ?? []).map((row) => [row.key, row])
+  );
+  return outputText(
+    rows.map((row) => {
+      const before = savedRows.get(row.key);
+      // Only a row with the same origin (`was`) is the same field: a brand-new
+      // row that reused a removed row's key (`was === undefined`) must stay new.
+      return before !== undefined && before.was === row.was
+        ? { ...row, was: before.name.trim() }
+        : row;
+    })
+  );
 };
 
 /** Names no field may have: they reach an object's prototype (the runtime's `unsafeKeys`). */
@@ -320,6 +372,15 @@ const nextKey = (rows: readonly OutputRow[]): string => {
   return `#${String(count)}`;
 };
 
+/** `rows` with one more, added anew, and its key. */
+export const withNewRow = (
+  rows: readonly OutputRow[]
+): { rows: OutputRow[]; key: string } => {
+  const name = keyFor(newName, new Set(rows.map((row) => row.name)));
+  const key = nextKey(rows);
+  return { rows: [...rows, { key, name, type: newType }], key };
+};
+
 /** `name` as its field shows it: in words, unless another of `names` reads the same. */
 const nameWords = (name: string, names: readonly string[]): string =>
   names.filter((each) => humanized(each) === humanized(name)).length > 1
@@ -406,6 +467,8 @@ export const OutputFields = ({
   kindWords,
   empty,
   flagged,
+  fresh,
+  foot,
   onText,
   onLeave,
   onCommit,
@@ -419,6 +482,10 @@ export const OutputFields = ({
   empty?: string;
   /** They couldn't be saved as they are: each row that keeps them from it is marked, and says why. */
   flagged: boolean;
+  /** The key of a row added as they opened, its name there to be typed over. */
+  fresh?: string;
+  /** What is done with them all, at the end of Add field's line (Return nothing). */
+  foot?: ReactNode;
   onText: (text: string) => void;
   onLeave: () => void;
   onCommit: (text: string) => void;
@@ -427,7 +494,7 @@ export const OutputFields = ({
   const id = useId();
   const wordsOf = useRowWords();
   // The one just added, by its key.
-  const [added, setAdded] = useState<string>();
+  const [added, setAdded] = useState(fresh);
   // With one taken out, focus stays among them: on what adds one.
   const [removed, setRemoved] = useState<number>();
   const adds = useRef<HTMLButtonElement>(null);
@@ -450,10 +517,9 @@ export const OutputFields = ({
   const withDetails = (key: string, next: string): OutputRow[] =>
     rowsWith(key, (row) => ({ ...row, rows: outputRowsIn(next) ?? [] }));
   const add = () => {
-    const name = keyFor(newName, new Set(rows.map((row) => row.name)));
-    const key = nextKey(rows);
-    setAdded(key);
-    onCommit(outputText([...rows, { key, name, type: newType }]));
+    const made = withNewRow(rows);
+    setAdded(made.key);
+    onCommit(outputText(made.rows));
   };
   return (
     <div {...stylex.props(styles.stack)}>
@@ -502,13 +568,16 @@ export const OutputFields = ({
                     if (picked !== undefined) {
                       onCommit(
                         outputText(
-                          rowsWith(row.key, (each) =>
-                            rowOf(
+                          rowsWith(row.key, (each) => ({
+                            ...rowOf(
                               each.key,
                               each.name,
                               descriptorFor(picked, each.type)
-                            )
-                          )
+                            ),
+                            ...(each.was === undefined
+                              ? {}
+                              : { was: each.was }),
+                          }))
                         )
                       );
                     }
@@ -602,9 +671,12 @@ export const OutputFields = ({
           })}
         </ul>
       )}
-      <AddButton disabled={locked} onClick={add} ref={adds}>
-        {within ? t`Add detail` : t`Add field`}
-      </AddButton>
+      <div {...stylex.props(styles.foot)}>
+        <AddButton disabled={locked} onClick={add} ref={adds}>
+          {within ? t`Add detail` : t`Add field`}
+        </AddButton>
+        {foot}
+      </div>
     </div>
   );
 };
