@@ -10,7 +10,7 @@ import type {
 import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -52,15 +52,8 @@ import { TodayLanes } from "../workflows/today-lanes.tsx";
 
 const styles = stylex.create({
   log: { display: "grid", gap: space["3"] },
-  // "All runs", and the workflow to show at its end.
-  head: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space["3"],
-  },
-  workflow: { width: "16rem", maxWidth: "100%" },
+  // At the end of the pills' line; under it on a phone, as wide as the rows.
+  workflow: { width: { default: "16rem", [media.maxSm]: "100%" } },
   pills: { marginBlockEnd: space["2"] },
 });
 
@@ -255,7 +248,7 @@ const RunsLogRead = ({
     },
     {
       value: "waiting",
-      label: t({ message: "Waiting on someone", context: "a filter of runs" }),
+      label: t({ message: "Waiting", context: "a filter of runs" }),
     },
     {
       value: "done",
@@ -292,29 +285,9 @@ const RunsLogRead = ({
   const filtered = status !== undefined || workflow !== undefined;
   return (
     <section aria-labelledby={headingId} {...stylex.props(styles.log)}>
-      <div {...stylex.props(styles.head)}>
-        <Heading id={headingId} level={2} size="xs">
-          {t`All runs`}
-        </Heading>
-        <Combobox
-          aria-label={t`Workflow`}
-          items={choices}
-          onValueChange={(chosen) => {
-            void navigate({
-              search: (before) => ({
-                ...before,
-                workflow: chosen ?? undefined,
-              }),
-            });
-          }}
-          placeholder={t`All workflows`}
-          size="sm"
-          style={styles.workflow}
-          value={workflow ?? null}
-        >
-          <ComboboxEmpty>{t`No workflow found.`}</ComboboxEmpty>
-        </Combobox>
-      </div>
+      <Heading id={headingId} level={2} size="xs">
+        {t`All runs`}
+      </Heading>
       <PillTabs
         label={t`Status`}
         onChange={(chosen) => {
@@ -328,6 +301,26 @@ const RunsLogRead = ({
         }}
         style={styles.pills}
         tabs={statuses}
+        trailing={
+          <Combobox
+            aria-label={t`Workflow`}
+            items={choices}
+            onValueChange={(chosen) => {
+              void navigate({
+                search: (before) => ({
+                  ...before,
+                  workflow: chosen ?? undefined,
+                }),
+              });
+            }}
+            placeholder={t`All workflows`}
+            size="sm"
+            style={styles.workflow}
+            value={workflow ?? null}
+          >
+            <ComboboxEmpty>{t`No workflow found.`}</ComboboxEmpty>
+          </Combobox>
+        }
         value={status ?? all}
       >
         {current ? null : <RunsListLoading />}

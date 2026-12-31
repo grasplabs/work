@@ -18,6 +18,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
 import { LoadingLines } from "../frame/page-states.tsx";
+import { humanized } from "../humanized.ts";
 import {
   actionFieldsOf,
   filesIn,
@@ -30,7 +31,6 @@ import {
 } from "./action-fields.ts";
 import type { ActionField } from "./action-fields.ts";
 import { AppFunctionAccess } from "./app-function-access.tsx";
-import { humanized } from "./canvas/step-words.ts";
 import {
   AddButton,
   FieldParts,

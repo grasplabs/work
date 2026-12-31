@@ -24,9 +24,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
-import { fieldLabel } from "../components/json-fields.tsx";
 import { ErrorText } from "../errors/error-text.tsx";
 import { formatList } from "../format.ts";
+import { humanized } from "../humanized.ts";
 import { useFocusLanding } from "./focus-landing.ts";
 import type { WorkflowPeople } from "./people-names.ts";
 import { PeopleUnread, PersonField } from "./person-field.tsx";
@@ -143,6 +143,7 @@ export const InputFields = ({
   name,
   people,
   fault,
+  disabled = false,
   onChange,
 }: {
   args: Record<string, unknown> | null;
@@ -151,10 +152,12 @@ export const InputFields = ({
   name: string;
   people: WorkflowStartPeople | null;
   fault: SampleFault | undefined;
+  disabled?: boolean;
   onChange: (value: FixedInput) => void;
 }) => (
   <>
     <SampleFields
+      disabled={disabled}
       draft={value.draft}
       fault={fault}
       name={name}
@@ -169,6 +172,7 @@ export const InputFields = ({
       .map((ask) => (
         <PersonField
           ask={ask}
+          disabled={disabled}
           fault={fault}
           key={ask.name}
           onChange={(picked) => {
@@ -240,7 +244,7 @@ const NamedValue = ({
   onChange,
 }: Omit<SourceProps, "people"> & { name: string }) => {
   const { t } = useLingui();
-  const label = fieldLabel(ask.name);
+  const label = humanized(ask.name);
   return (
     <Field {...(fault === undefined ? {} : { "data-invalid": true })}>
       <FieldLabel>{t`Name of the value for ${label}`}</FieldLabel>
@@ -271,7 +275,7 @@ const FixedValue = ({
   onChange,
 }: SourceProps & { draft: SampleDraft }) => {
   const { t } = useLingui();
-  const label = fieldLabel(ask.name);
+  const label = humanized(ask.name);
   return (
     <SampleFields
       draft={draft}
@@ -316,7 +320,7 @@ const SourceField = ({
   source: Source | undefined;
 }) => {
   const { t, i18n } = useLingui();
-  const label = fieldLabel(ask.name);
+  const label = humanized(ask.name);
   const mine = fault?.path[0] === ask.name ? fault : undefined;
   const items = [
     ...valuesFor(ask, values).map((value) => ({
@@ -438,7 +442,7 @@ export const MappingFields = ({
     />
   );
   const matched = asks?.filter(isMatched) ?? [];
-  const filled = formatList(matched.map(({ name }) => fieldLabel(name)));
+  const filled = formatList(matched.map(({ name }) => humanized(name)));
   const faulty = matched.some(({ name }) => name === fault?.path[0]);
   return (
     <Group

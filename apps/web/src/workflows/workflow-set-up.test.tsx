@@ -1,17 +1,26 @@
 // @vitest-environment happy-dom
 
+import type { BindingApproval } from "@grasp-os/shared/binding-approvals";
 import type {
   ChatMessage,
   ChatSummary,
   ChatUpdate,
   ChatWork,
 } from "@grasp-os/shared/chat";
+import type { DecisionView } from "@grasp-os/shared/decisions";
 import type { DraftRead } from "@grasp-os/shared/drafts";
+import {
+  runIdSchema,
+  workflowIdSchema,
+  workflowResourceIdSchema,
+} from "@grasp-os/shared/ids";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   WorkflowDraft,
   WorkflowResource,
+  WorkflowResourceVersion,
+  WorkflowVersionBinding,
 } from "@grasp-os/shared/workflow-resources";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { toast, Toaster } from "@grasp-os/ui/components/toast";
@@ -43,13 +52,16 @@ import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { Route } from "../routes/_shell.workflows.$workflow.tsx";
 import { wordsOf } from "../testing/test-words.ts";
 import { loadExpressionParser } from "./expression-reads.ts";
+import { pageOf } from "./test-waiting.ts";
 
 // A new workflow Build it made, on its own page, while Grasp's agent builds
 // it in the chat docked beside it, as a new App's workspace shows it
 // (frame/setting-up.tsx): two states only. Being set up while the agent
 // works on it; else the page as it is, its canvas as soon as a draft
 // passes, an empty one when nothing came of it, never a failure screen of
-// its own: the chat beside it says what happened. Core's reads are faked
+// its own: the chat beside it says what happened. And once it is published:
+// what waits in it, for an approval or for an answer, is said over the page as
+// it stands. Core's reads are faked
 // at the page's boundary; the clock is faked, so nothing waits on time.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -208,6 +220,66 @@ const afterwards = (overrides: Partial<ChatUpdate> = {}): ChatUpdate => ({
   ...overrides,
 });
 
+/** The AI a live version uses. */
+const ai: WorkflowVersionBinding = {
+  alias: "model",
+  kind: "model",
+  contractId: "contract/model",
+  fingerprint: "hash-model",
+};
+
+/** Its version `version`, live, which uses the AI or nothing. */
+const versionAt = (
+  version: number,
+  usesAi: boolean
+): WorkflowResourceVersion => ({
+  kind: "workflow",
+  resourceId: workflow,
+  version,
+  contractVersion: `1.0.${version}`,
+  label: `26.12.${version}`,
+  definitionHash: "d",
+  contractHash: "c",
+  manifestHash: "m",
+  bindings: usesAi ? [ai] : [],
+  modelSteeredWrites: [],
+  build: { hash: "b" },
+  author: "user-1",
+  createdAt: "2026-10-20T08:00:00.000Z",
+});
+
+/** An admin's approval of that AI. */
+const approval: BindingApproval = {
+  id: "approval-1",
+  subject: { type: "workflow", id: workflow },
+  alias: ai.alias,
+  kind: ai.kind,
+  contractId: ai.contractId,
+  declarationHash: ai.fingerprint,
+  fingerprint: null,
+  target: { kind: "connector", permissionId: "p", contract: "ai@1" },
+  reviewedVersion: 1,
+  status: "active",
+  approvedBy: "admin",
+  approvedAt: "2026-10-20T08:00:00.000Z",
+  revokedBy: null,
+  revokedAt: null,
+};
+
+/** Its definition with one step that asks the AI. */
+const asksAi = (): WorkflowDraft => {
+  const passing = definitionAt(1, true);
+  return {
+    ...passing,
+    diagram: {
+      tasks: (passing.diagram?.tasks ?? []).map((step) => ({
+        ...step,
+        kind: "generate",
+      })),
+    },
+  };
+};
+
 /** Core's `chats.watch`: what it sends, through `received`. */
 type Watch = (
   chatId: string,
@@ -301,6 +373,8 @@ const opened = async ({
   definition = () => definitionAt(0, false),
   live = null,
   edit,
+  uses,
+  waiting = [],
 }: {
   role?: WorkflowResource["role"];
   watch: Watch;
@@ -310,6 +384,10 @@ const opened = async ({
   live?: number | null;
   /** Core's save of its draft; refused unless given. */
   edit?: (id: string, input: { source: string }) => Promise<WorkflowDraft>;
+  /** The approvals of the AI its live version uses, as core has them now; it uses nothing unless given. */
+  uses?: () => BindingApproval[];
+  /** The answers its runs wait for from the reader. */
+  waiting?: DecisionView[];
 }): Promise<void> => {
   let title: string | null = null;
   const known = {
@@ -351,6 +429,20 @@ const opened = async ({
                 ]
           ),
       },
+    },
+    versions: {
+      list: async () =>
+        await Promise.resolve(
+          live === null ? [] : [versionAt(live, uses !== undefined)]
+        ),
+    },
+    bindingApprovals: {
+      list: async () => await Promise.resolve(uses?.() ?? []),
+      asks: async () => await Promise.resolve([]),
+    },
+    decisions: {
+      waiting: async (_workflow: string, _run?: string, cursor?: string) =>
+        await Promise.resolve(pageOf(waiting, cursor)),
     },
     drafts: {
       get: async () =>
@@ -450,18 +542,18 @@ const sidebarButton = (): HTMLElement | undefined =>
     ...document.querySelectorAll<HTMLElement>('[data-slot="sidebar-trigger"]'),
   ].find((each) => each.closest("[inert]") === null);
 
-/** What floats over the canvas: where its way back leads, the name after it, and its buttons. */
+/** What floats over the canvas: where its links lead, the name after the way back, and whether it offers their recent runs. */
 const overCanvas = () => {
   const bar = document.querySelector('[data-slot="app-shell-header"]');
   return {
-    back: [...(bar?.querySelectorAll("a") ?? [])].map(
+    links: [...(bar?.querySelectorAll("a") ?? [])].map(
       (each) =>
         `${each.getAttribute("aria-label") ?? ""} ${each.getAttribute("href") ?? ""}`
     ),
     named:
       bar?.querySelector('a[aria-label^="Back to"] + [title]')?.textContent ??
       null,
-    menu: bar?.querySelector('[aria-label="Workflow menu"]') !== null,
+    runs: bar?.querySelector('[aria-label="Recent runs"]') !== null,
   };
 };
 
@@ -495,42 +587,47 @@ const drawn = { settingUp: false, badge: false, canvas: true, empty: false };
 /** Shown as it is: its empty canvas, which asks for the steps in the chat. */
 const empty = { settingUp: false, badge: false, canvas: false, empty: true };
 
-describe("a new workflow's page while Grasp builds it", () => {
-  beforeEach(() => {
-    ended = false;
-    vi.useFakeTimers({
-      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
-    });
+/** Before each page: a clock of its own. */
+const begin = (): void => {
+  ended = false;
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
   });
+};
 
-  afterEach(async () => {
-    ended = true;
-    const last = acting;
-    acting = Promise.resolve();
-    // An act that never settles keeps React's act scope open for good, so
-    // no later test in the file could render whatever this did: it waits,
-    // and fails at the hook's timeout, naming the stuck test.
-    await last;
-    // Takes the page down, and lets the chat's watch go, as it does a
-    // moment after: each step runs, whatever the one before it threw.
+/** After each page: takes it down. */
+const finish = async (): Promise<void> => {
+  ended = true;
+  const last = acting;
+  acting = Promise.resolve();
+  // An act that never settles keeps React's act scope open for good, so
+  // no later test in the file could render whatever this did: it waits,
+  // and fails at the hook's timeout, naming the stuck test.
+  await last;
+  // Takes the page down, and lets the chat's watch go, as it does a
+  // moment after: each step runs, whatever the one before it threw.
+  try {
+    act(() => {
+      root?.unmount();
+      toast.dismiss();
+    });
+  } finally {
+    root = undefined;
     try {
-      act(() => {
-        root?.unmount();
-        toast.dismiss();
+      await act(async () => {
+        await vi.runOnlyPendingTimersAsync();
       });
     } finally {
-      root = undefined;
-      try {
-        await act(async () => {
-          await vi.runOnlyPendingTimersAsync();
-        });
-      } finally {
-        document.body.replaceChildren();
-        vi.useRealTimers();
-        forgetActiveChats();
-      }
+      document.body.replaceChildren();
+      vi.useRealTimers();
+      forgetActiveChats();
     }
-  });
+  }
+};
+
+describe("a new workflow's page while Grasp builds it", () => {
+  beforeEach(begin);
+  afterEach(finish);
 
   it("sets it up calmly while Grasp builds it: its name, Setting up, Share off, and nothing of the canvas", async () => {
     const { watch } = watchSending(update({ running: true }));
@@ -811,15 +908,148 @@ describe("a new workflow's page while Grasp builds it", () => {
       over: overCanvas(),
     }).toStrictEqual({
       over: {
-        back: ["Back to Workflows /workflows"],
+        links: [
+          "Back to Workflows /workflows",
+          "Settings /workflows/wf-invoices?view=settings",
+        ],
         named: "Invoices",
-        menu: true,
+        runs: true,
       },
       settingUp: false,
       badge: false,
       canvas: false,
       empty: false,
       notLive: true,
+    });
+  });
+});
+
+/** Presses the button that starts with `name`, the one on top. */
+const press = async (name: string): Promise<void> => {
+  await acted(async () => {
+    [...document.querySelectorAll<HTMLElement>("button")]
+      .findLast((each) => wordsOf(each).startsWith(name))
+      ?.click();
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Presses `label`'s icon in the open panel. */
+const pressIcon = async (label: string): Promise<void> => {
+  await acted(async () => {
+    document
+      .querySelector<HTMLElement>(
+        `[data-slot="popover-content"] button[aria-label="${label}"]`
+      )
+      ?.click();
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Presses Escape where focus is. */
+const escape = async (): Promise<void> => {
+  await acted(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+describe("a published workflow's page, to its builder", () => {
+  beforeEach(begin);
+  afterEach(finish);
+
+  it.each([
+    [
+      "Back",
+      async () => {
+        await pressIcon("Back");
+      },
+    ],
+    ["Escape", escape],
+    [
+      "Close",
+      async () => {
+        await pressIcon("Close");
+      },
+    ],
+  ])(
+    "says in its bar what waits for approval as it stands once What it may use is left in Publish by %s, approved or revoked meanwhile",
+    async (_way, left) => {
+      const { watch } = watchSending(update());
+      let approvals: BindingApproval[] = [];
+      await opened({
+        watch,
+        live: 1,
+        shared: () => ({ ...sharedAt(1), base: 1 }),
+        definition: asksAi,
+        uses: () => approvals,
+      });
+      const waits = [says("Needs approval")];
+      for (const next of [[approval], []]) {
+        // oxlint-disable-next-line no-await-in-loop -- one visit after another
+        await press("Publish");
+        // oxlint-disable-next-line no-await-in-loop -- one visit after another
+        await press("What it may use");
+        // An admin answers elsewhere, while the part is open.
+        approvals = next;
+        // oxlint-disable-next-line no-await-in-loop -- one visit after another
+        await left();
+        waits.push(says("Needs approval"));
+        if (document.querySelector('[data-slot="popover-content"]') !== null) {
+          // oxlint-disable-next-line no-await-in-loop -- one visit after another
+          await pressIcon("Close");
+        }
+      }
+
+      expect(waits).toStrictEqual([true, false, true]);
+    }
+  );
+
+  it("counts on Runs the answers that wait for the reader, and holds the way to each there, however old its run", async () => {
+    const { watch } = watchSending(update());
+    await opened({
+      watch,
+      live: 1,
+      definition: () => definitionAt(1, true),
+      waiting: Array.from({ length: 51 }, (_, index) => ({
+        id: `decision-${index + 1}`,
+        workflowResource: {
+          id: workflowResourceIdSchema.parse(workflow),
+          name: "Invoices",
+        },
+        workflow: workflowIdSchema.parse(workflow),
+        run: runIdSchema.parse(`run-${index + 1}`),
+        description: `Pay invoice ${index + 1}?`,
+        status: "open",
+        expiresAt: "2026-12-20T09:00:00.000Z",
+        revision: "revision-asked",
+      })),
+    });
+    await press("Show more");
+    await press("Show more");
+
+    expect({
+      counted: document.querySelector(
+        'button[aria-label="Runs, 51 things waiting for you"]'
+      )?.textContent,
+      leads: [
+        ...document.querySelectorAll('ul[aria-label="Waiting for you"] a'),
+      ].map((each) => each.getAttribute("href")),
+    }).toStrictEqual({
+      counted: "Runs51",
+      leads: Array.from(
+        { length: 51 },
+        (_, index) => `/decisions/decision-${index + 1}`
+      ),
     });
   });
 });

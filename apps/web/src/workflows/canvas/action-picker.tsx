@@ -55,6 +55,7 @@ import { connectorKey } from "../../connections/connectors.ts";
 import { ErrorText } from "../../errors/error-text.tsx";
 import { failureText } from "../../errors/error-words.ts";
 import { belowPhone } from "../../hooks/use-narrow.ts";
+import { humanized } from "../../humanized.ts";
 import type { CallableMember } from "../insert-action.ts";
 import type { Soul } from "../souls.ts";
 import type { ActionChoice, FileAction } from "../step-bindings.ts";
@@ -71,7 +72,6 @@ import { stepAppOf } from "./step-app.tsx";
 import type { StepApp, StepCatalog } from "./step-app.tsx";
 import { groupOf, kindIconOf, Mark, toneOf } from "./step-mark.tsx";
 import type { StepGroup, StepTone } from "./step-mark.tsx";
-import { humanized } from "./step-words.ts";
 
 // What a builder adds where a `+` was pressed: a searchable list, its
 // field focused as it opens, the arrows, Enter and Escape as a command

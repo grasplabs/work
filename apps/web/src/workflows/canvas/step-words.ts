@@ -4,77 +4,11 @@ import type {
 } from "@grasp-os/shared/workflow-diagrams";
 import { i18n } from "@lingui/core";
 
+import { humanized } from "../../humanized.ts";
+
 // A step's name as its card, its panel and every list of steps say it, and
 // how two of one name are told apart: by a number after it, the same one
 // everywhere.
-
-/**
- * Words an ID writes in lower case that read only as their capitals: none
- * that is also an everyday English word ("it", "us", "to"), so a name never
- * shouts one.
- */
-const acronyms: ReadonlyMap<string, string> = new Map(
-  [
-    "AI",
-    "API",
-    "BCC",
-    "CC",
-    "CRM",
-    "CSV",
-    "DNS",
-    "ERP",
-    "FAQ",
-    "HTML",
-    "HTTP",
-    "HTTPS",
-    "IBAN",
-    "ID",
-    "IDs",
-    "JSON",
-    "KPI",
-    "LLM",
-    "MCP",
-    "PDF",
-    "ROI",
-    "SKU",
-    "SLA",
-    "SMS",
-    "SQL",
-    "SSO",
-    "URI",
-    "URL",
-    "URLs",
-    "UTC",
-    "UUID",
-    "VAT",
-    "XML",
-  ].map((acronym) => [acronym.toLowerCase(), acronym])
-);
-
-/** "urgentGermanDecision", "send_reply", "mail.send" or "sla" read as words: "Urgent german decision", "Send reply", "Mail send", "SLA". */
-export const humanized = (id: string): string => {
-  const words = id
-    .replaceAll(/[._-]+/gu, " ")
-    .replaceAll(/(?<lower>[a-z0-9])(?<upper>[A-Z])/gu, "$<lower> $<upper>")
-    // An acronym before a word ("HTMLParser"), but not one made plural
-    // ("userIDs", "apiURLs"), whose "s" ends it.
-    .replaceAll(
-      /(?<upper>[A-Z])(?<next>[A-Z](?!s(?![a-z]))[a-z])/gu,
-      "$<upper> $<next>"
-    )
-    .trim()
-    .split(/\s+/u)
-    .map(
-      (word, index) =>
-        acronyms.get(word.toLowerCase()) ??
-        // Keep a word in capitals (an acronym, plural too) as it is.
-        (index === 0 || /^[A-Z0-9]{2,}s?$/u.test(word)
-          ? word
-          : word.toLowerCase())
-    );
-  const text = words.join(" ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
-};
 
 /** A time span, as the format writes one: a count and its unit. */
 const spanWritten = /^(?<count>\d+) (?<unit>second|minute|hour|day|week)s?$/u;

@@ -30,6 +30,7 @@ import { noChatWork, useDraft } from "../drafts/use-draft.ts";
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
 import { documentOf, stepRecordAt } from "./draft-document.ts";
 import { loadExpressionParser } from "./expression-reads.ts";
+import { TestControl, useTestLink } from "./run-control.tsx";
 import { useLeaveUnsaved } from "./use-leave-unsaved.ts";
 import { useCanvasDraft } from "./use-workflow-draft.ts";
 import { DraftFlow } from "./workflow-flow.tsx";
@@ -318,6 +319,7 @@ type Fake = ReturnType<typeof fakeCore>;
 /** The bar and the canvas as the workflow's page has them, its draft as the page loaded it (`loaded`). */
 const Page = ({ loaded }: { loaded: Loaded<WorkflowDraft> }) => {
   const core = useCore();
+  const test = useTestLink();
   const { draft, unread, reread, wrote } = useDraft(subject, noChatWork);
   const canvas = useCanvasDraft(subject.id, loaded, draft?.revision, () => {
     // The canvas shows already.
@@ -330,6 +332,18 @@ const Page = ({ loaded }: { loaded: Loaded<WorkflowDraft> }) => {
   };
   return (
     <>
+      <TestControl
+        blocked={undefined}
+        link={test}
+        live={null}
+        name="Invoices"
+        onTest={() => {
+          test.toggle.current?.();
+        }}
+        paused={false}
+        shown
+        workflow={subject.id}
+      />
       <ShareWithTeam
         draft={draft}
         unread={unread}
@@ -369,6 +383,7 @@ const Page = ({ loaded }: { loaded: Loaded<WorkflowDraft> }) => {
               )
             ),
         }}
+        test={test}
         trigger={null}
         workflow={subject.id}
       />
@@ -734,10 +749,12 @@ const goneUntold = async (fake: Fake) => {
 const fieldName = (): HTMLInputElement | null =>
   document.querySelector("input[aria-label='Field name']");
 
-/** What the popover open says of the draft, and whether what it does can be pressed. */
+/** What Publish's popover, or Test's window, says of the draft open, and whether what it does can be pressed. */
 const says = (does: string) => {
   const text =
-    document.querySelector('[data-slot="popover-content"]')?.textContent ?? "";
+    document.querySelector(
+      '[data-slot="popover-content"], [data-slot="test-window"]'
+    )?.textContent ?? "";
   return {
     words: [
       "Saving…",
@@ -1786,13 +1803,17 @@ describe("a step changed on the way to Publish or Test", () => {
   });
 
   it("publishes and tests nothing while a field can't be saved as it is, leads back to it from a closed panel, and does once it is put right", async () => {
+    // Laid out wide, as happy-dom doesn't: Test docks beside the canvas's frame.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ width: 1280, height: 800 })
+    );
     const fake = fakeCore();
     await opened(fake);
     await openStep();
     await typeInto(fieldName(), "");
     await press("Close");
     await press("Test");
-    const test = says("Run example");
+    const test = says("Run test");
     await press("Show me");
     const inline = document
       .querySelector("[aria-label='Step']")
@@ -1805,7 +1826,7 @@ describe("a step changed on the way to Publish or Test", () => {
     const after = says("Publish");
     await press("Close");
     await press("Test");
-    await press("Run example");
+    await press("Run test");
 
     expect({
       test,

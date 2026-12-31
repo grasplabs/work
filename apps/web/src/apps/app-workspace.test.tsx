@@ -816,6 +816,17 @@ const publishButton = (): HTMLButtonElement => button("Publish");
 /** What Publish opens beside its button, once open. */
 const panel = (): HTMLElement | null => dialogTitled("Publish");
 
+/** What opens all the App's changes in Publish, with how many of what under its name. */
+const whatChanges = (): HTMLButtonElement => {
+  const found = [...(panel()?.querySelectorAll("button") ?? [])].find((each) =>
+    nameOf(each).startsWith("What changes")
+  );
+  if (found === undefined) {
+    throw new Error("No What changes in Publish's popover");
+  }
+  return found;
+};
+
 /** The button in Publish's popover called `name`. */
 const panelButton = (name: string): HTMLButtonElement => {
   const found = [...(panel()?.querySelectorAll("button") ?? [])].find(
@@ -1632,7 +1643,7 @@ const accessShown = async (changes: Partial<Reviewed>): Promise<string> => {
   );
   await settled();
   await press(publishButton());
-  await press(panelButton("What changes"));
+  await press(whatChanges());
   const access = [...(panel()?.querySelectorAll("section") ?? [])].find(
     (section) => section.querySelector("h3")?.textContent === "Access"
   );

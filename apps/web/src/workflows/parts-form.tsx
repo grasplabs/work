@@ -6,8 +6,8 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { humanized } from "../humanized.ts";
 import { AfterAnswer, AfterBranch, AnswerWays } from "./after-step.tsx";
-import { humanized } from "./canvas/step-words.ts";
 import { Missing } from "./field-parts.tsx";
 import type { FormState } from "./form-state.ts";
 import type { Part, ShapeRow } from "./kind-parts.tsx";
