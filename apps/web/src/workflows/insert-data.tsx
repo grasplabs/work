@@ -422,6 +422,7 @@ export const InsertData = ({
       trigger={
         <AddButton
           aria-label={t`Insert data into ${label}`}
+          compact
           disabled={locked}
           icon={TagIcon}
           inline

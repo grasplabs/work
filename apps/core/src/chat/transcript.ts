@@ -15,7 +15,7 @@ import { firstPagesIn, typedKeysOf } from "./addresses.ts";
 import { resultRunId, textOf, withheldResult } from "./assistant/agent.ts";
 import { questionText } from "./assistant/chat-agent.ts";
 import { proposeRoutineName } from "./assistant/messages.ts";
-import { isCardAnswer } from "./entries.ts";
+import { isCardAnswer, isRoutineKey } from "./entries.ts";
 import {
   chatMessageOf,
   planNameOf,
@@ -362,6 +362,8 @@ interface AnswerGroup {
   rows: number;
   through: number;
   failed?: boolean;
+  /** What it said of it that stands, whatever it says after. */
+  stands?: string;
 }
 
 /**
@@ -380,7 +382,18 @@ const foldAnswer = (
   group.rows += 1;
   group.through = id;
   if (message.role === "assistant") {
-    group.text = textOf(message).trim() || group.text;
+    const words = textOf(message).trim();
+    if (words !== "") {
+      group.text = [group.stands, words].filter(Boolean).join("\n\n");
+      // A routine answers whole before it waits on a change (held-steps.ts
+      // `answersFirst`): what became of that comes after its answer.
+      if (
+        message.stopReason === "stop" &&
+        isRoutineKey(group.question?.shown.key)
+      ) {
+        group.stands = group.text;
+      }
+    }
     group.failed =
       message.stopReason === "error" || message.stopReason === "aborted";
     return;

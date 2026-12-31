@@ -1351,7 +1351,6 @@ describe("a chat's recall that linked a private note to a shared card", () => {
       );
       provider.analysisReplies.push(
         recallDecision("search", relation ? `${question} overview` : null),
-        recallDecision("skip"),
         recallDecision("skip")
       );
       await ask(question);
@@ -1659,11 +1658,7 @@ describe("a chat's recall that linked a private note to a shared card", () => {
         says("Noted."),
         says("Understood.")
       );
-      provider.analysisReplies.push(
-        recallDecision("skip"),
-        recallDecision("search", follow),
-        recallDecision("skip")
-      );
+      provider.analysisReplies.push(recallDecision("search", follow));
       await ask("Hello!");
       await ask(question);
       const sent = () => JSON.stringify(provider.requests.at(-1)?.body);
@@ -1968,7 +1963,6 @@ describe("a destination of a chat that recalled a linked correction", () => {
       right
     );
     const chat = await chatOf(member.userId, says("Hello."));
-    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     let anna = "";
     const provider = await answeringProvider(() => says("Noted."), {

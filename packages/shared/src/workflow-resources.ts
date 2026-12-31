@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import type { BusinessProcess } from "./business-processes.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { EventSourcesApi } from "./event-sources.ts";
 import { resourceAliasPattern } from "./function-limits.ts";
@@ -761,11 +760,6 @@ export interface WorkflowResource {
   /** The caller's role in it. */
   role: MemberRole;
   /**
-   * The business process it serves, if a builder set one: what the UI
-   * shows its icon for and groups it by. It grants nothing.
-   */
-  process: BusinessProcess | null;
-  /**
    * Whether a builder paused it: it starts no runs until resumed, and
    * runs already going go on.
    */
@@ -1272,11 +1266,6 @@ export interface WorkflowResourcesApi {
    */
   list: () => Promise<ListedWorkflowResource[]>;
   get: (id: string) => Promise<WorkflowResource>;
-  /**
-   * Sets the business process it serves (`businessProcessSchema`), or
-   * clears it with null; for its builders, audited.
-   */
-  setProcess: (id: string, process: unknown) => Promise<WorkflowResource>;
   /**
    * Sets the name people see for it (`workflowTitleSchema`), or clears it
    * with null or an empty one; for its builders, audited with the title

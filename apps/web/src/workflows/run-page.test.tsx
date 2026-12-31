@@ -30,6 +30,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { RunPage } from "./run-page.tsx";
+import { pageOf } from "./test-waiting.ts";
 
 // What a reader can do on a run's page, against core's
 // workflowResources as the page reaches them over RPC, faked: a builder
@@ -88,7 +89,7 @@ const opened = async (
   let current = initial;
   const decisions = {
     waiting: async () =>
-      await Promise.resolve(decision === undefined ? [] : [decision]),
+      await Promise.resolve(pageOf(decision === undefined ? [] : [decision])),
     ...answers,
   };
   const stopped: { workflow: string; run: string }[] = [];
@@ -483,7 +484,7 @@ describe("a run's page", () => {
         way: null,
         says: [
           "Sort the mail",
-          "Takes the first path that fits",
+          "Takes the first path that matches",
           "Invoice",
           "Otherwise",
         ],

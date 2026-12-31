@@ -33,8 +33,9 @@ import type { Said } from "../chat/made-talk.tsx";
 import { readingStyles } from "../chat/reading.stylex.ts";
 import { soulStart, startIn, useGreeting } from "../chat/soul-start.ts";
 import { speakerRoom } from "../chat/thread/speaker.tsx";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
 import { loadFromCore } from "../core/load-from-core.tsx";
-import { useCoreAction } from "../core/use-core-action.ts";
 import { useKeepAlive } from "../core/use-core-reach.ts";
 import { useCore } from "../core/use-core.ts";
 import { keepRead } from "../frame/frame-read.ts";
@@ -309,6 +310,12 @@ const untouched = ({ ready, wishes }: Told): boolean =>
 /** The longest playbook core takes. */
 const PLAYBOOK = 20_000;
 
+/** What came of asking core for a Soul: it, or why there is none. */
+type Creation = { added: Profile } | { added?: undefined; why: string };
+
+/** What core is making now, by its key: whoever leaves and comes back waits for the same one. */
+const creations = new WeakMap<CoreConnection, Map<string, Promise<Creation>>>();
+
 const useMaking = ({
   you,
   owner,
@@ -322,7 +329,7 @@ const useMaking = ({
   const { t, i18n } = useLingui();
   const core = useCore();
   const page = useRef<HTMLDivElement>(null);
-  const { failure, run } = useCoreAction();
+  const [failure, setFailure] = useState<string>();
   const place =
     taken === undefined
       ? newPlace(owner.userId)
@@ -396,45 +403,83 @@ const useMaking = ({
       ...(owner.userId === you ? {} : { ownerId: owner.userId }),
     };
   };
-  const create = async (all: Told) => {
-    const added = await run(
-      async (session) => await session.teammates.create(setup(all)),
-      undefined,
-      { repeatable: true }
-    );
-    // What they said is kept until there is a Soul of it. Another may have been
-    // begun meanwhile, and this one asked for again, where they left and came
-    // back: only the last time it was asked for can fail, and any can succeed.
+  /** What is kept at this place now. */
+  const keptNow = (): Told | undefined =>
     // SAFETY: nothing else is ever kept there.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    const now = keptAs(core, place) as Told | undefined;
-    if (added !== undefined) {
-      if (now?.key === all.key) {
+    keptAs(core, place) as Told | undefined;
+  const create = async (all: Told): Promise<Creation> => {
+    let creation: Creation;
+    try {
+      creation = {
+        added: await core.withSession(
+          async (session) => await session.teammates.create(setup(all)),
+          undefined,
+          { repeatable: true }
+        ),
+      };
+    } catch (error) {
+      creation = { why: changeFailureText(error) };
+    }
+    // What they said is kept until there is a Soul of it. Another may have been
+    // begun meanwhile: that one stays as it is.
+    const now = keptNow();
+    if (now?.key === all.key) {
+      if (creation.added === undefined) {
+        setKept({ ...now, asked: "fails" }, untouched(now));
+      } else {
         keep(core, place);
       }
-      void tellDesks();
-    } else if (now === all) {
-      setKept({ ...all, asked: "fails" }, untouched(all));
     }
-    return added;
+    if (creation.added !== undefined) {
+      void tellDesks();
+    }
+    return creation;
   };
-  /** There, once core has it; `creating`, what core answers. */
-  const bear = async (creating: ReturnType<typeof create>) => {
+  /** What comes of `all`: of the one core is making already, or a new one. */
+  const created = async (all: Told): Promise<Creation> => {
+    const pending = creations.get(core) ?? new Map<string, Promise<Creation>>();
+    creations.set(core, pending);
+    const creating = pending.get(all.key) ?? create(all);
+    pending.set(all.key, creating);
+    const creation = await creating;
+    // Asked for again after it failed, it is a new one.
+    if (pending.get(all.key) === creating) {
+      pending.delete(all.key);
+    }
+    return creation;
+  };
+  /** There, once core has it; `creating`, what core answers; `left`, when nobody waits here any more. */
+  const bear = async (creating: Promise<Creation>, left: () => boolean) => {
     const said = reduced ? undefined : after(spokenIn(writing(told)));
-    const added = await creating;
+    const creation = await creating;
+    if (left()) {
+      return;
+    }
+    const { added } = creation;
     if (added === undefined) {
+      setFailure(creation.why);
       setPhase("fails");
       return;
     }
     // Its chat opens with the same words: they are known before it speaks.
     const starts = soulStart(added.teammateId);
     const start = await starts.read(core);
+    if (left()) {
+      return;
+    }
     keepRead(core, starts, start);
     // However quick core was, what is being said is said to the end.
     await said;
+    if (left()) {
+      return;
+    }
     if (!reduced) {
       setPhase("fades");
       await after(FADES);
+      if (left()) {
+        return;
+      }
     }
     // Together: until its hello is there, nothing else takes the place of what was said last.
     setMade(added);
@@ -444,17 +489,21 @@ const useMaking = ({
   /** Core has it from here on, also where nobody stays to see it born. */
   const ask = async () => {
     const all: Told = { ...told, asked: "waits" };
+    setFailure(undefined);
     setTold(all);
     // Come back to before core answers, it is this one.
     setKept(all, untouched(all));
     // What stands in the box goes along to its own chat.
     keep(core, unsaidAt(place));
-    return await create(all);
+    return await created(all);
   };
+  /** Whether this page is gone, a new one each time it is there. */
+  const here = useRef({ gone: false });
   /** They pressed for it. */
   const make = async () => {
+    const at = here.current;
     setPhase("makes");
-    await bear(ask());
+    await bear(ask(), () => at.gone);
   };
   /** Called once it is known whether a question fits what was said. */
   const thought = useRef(nothing);
@@ -481,25 +530,32 @@ const useMaking = ({
     }
     setPhase(all ? "offers" : "asks");
   };
-  // One they pressed for, and left before core had answered: core makes one
-  // Soul by a key, however often it is asked.
+  // One they pressed for, and left before core had answered. After a reload
+  // nothing is known of that any more: core makes one Soul by a key, however
+  // often it is asked.
   const goOn = useEffectEvent(async (left: () => boolean) => {
-    const creating = ask();
-    if (!left()) {
-      await bear(creating);
+    const now = keptNow();
+    // It may have failed after this page read it and before the effect ran:
+    // leave trying again to the person.
+    if (now?.key === told.key && now.asked === "fails") {
+      setTold(now);
+      setPhase("fails");
+      return;
     }
+    await bear(ask(), left);
   });
   const unborn = useEffectEvent(() => phase === "makes");
   useEffect(() => {
-    let gone = false;
+    const at = { gone: false };
+    here.current = at;
     const start = async () => {
-      await goOn(() => gone);
+      await goOn(() => at.gone);
     };
     if (unborn()) {
       void start();
     }
     return () => {
-      gone = true;
+      at.gone = true;
     };
   }, []);
   const forget = () => {

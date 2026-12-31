@@ -204,7 +204,6 @@ const fakeApps = ({
     owner: "user-1",
     responsible: "user-1",
     audience: null,
-    process: null,
     blueprint: null,
     currentVersion,
     liveLabel: currentVersion === null ? null : `26.11.${currentVersion}`,
@@ -863,10 +862,6 @@ const placeholder = (): string | null | undefined =>
   document
     .querySelector<HTMLElement>('[role="textbox"]')
     ?.getAttribute("aria-placeholder");
-
-/** The line under the bar of changes only the builders see, if shown. */
-const changesLine = (): HTMLElement | null =>
-  document.querySelector('section[aria-label="Unpublished changes"]');
 
 /** The versions available in Preview, with the selected one marked. */
 const previewVersions = (): string[] =>
@@ -1714,23 +1709,15 @@ const viewIn = (name: string): HTMLElement => {
   return found;
 };
 
-/** Each "\u2026" there is, its items, as a press opens it. */
-const moreMenus = async (): Promise<string[][]> => {
-  const seen: string[][] = [];
-  for (const more of [...document.querySelectorAll("button")].filter(
-    (each) => nameOf(each) === "More"
-  )) {
-    // oxlint-disable-next-line no-await-in-loop -- one menu at a time
-    await press(more);
-    seen.push(
-      [...document.querySelectorAll('[role="menuitem"]')].map((item) =>
-        `${item.textContent?.trim() ?? ""} ${item.getAttribute("href") ?? ""}`.trim()
-      )
-    );
-    // oxlint-disable-next-line no-await-in-loop -- one menu at a time
-    await press(more);
+/** The bar's Settings, out of its views' row. */
+const settingsButton = (): HTMLElement => {
+  const found = document.querySelector<HTMLElement>(
+    '[data-slot="site-header-end"] button[aria-label="Settings"]'
+  );
+  if (found === null) {
+    throw new Error("No Settings in the bar");
   }
-  return seen;
+  return found;
 };
 
 /** Which chat each place holds, opening the App from an address that hands over `handed`, bound as `binding`. */
@@ -2030,7 +2017,7 @@ describe(AppWorkspace, () => {
       ["changes", ["src/routes/index.tsx"], false, false],
       // Its data model changed, and no file: changes all the same.
       ["definitionOnly", [], true, false],
-      // Shared, even when the line of changes is present.
+      // Shared, with changes only its builders see.
       ["changesShared", ["src/routes/index.tsx"], false, true],
     ] as const) {
       const core = new PreviewingCore();
@@ -2070,46 +2057,6 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("keeps Reload, the full page and Fix with Grasp in the preview's menu, and Fix with Grasp alone in Data's", async () => {
-    socketsTo(new PreviewingCore());
-    const { router } = await opened(
-      fakeApps().apps,
-      builder,
-      undefined,
-      undefined,
-      undefined,
-      async () => await Promise.resolve(draftOf("invoice-desk", [])),
-      undefined,
-      undefined,
-      "draft",
-      undefined,
-      "desktop"
-    );
-    await settled();
-    const go = async (to: string) => {
-      await act(async () => {
-        router.history.push(to);
-        await router.load();
-      });
-      await settled();
-    };
-    const preview = await moreMenus();
-    await go("/apps/invoice-desk?width=desktop&env=live");
-    const theirs = await moreMenus();
-    await go("/apps/invoice-desk?view=data");
-    const data = await moreMenus();
-
-    expect({ preview, theirs, data }).toStrictEqual({
-      preview: [
-        ["Reload", "Open full page /apps/invoice-desk/draft", "Fix with Grasp"],
-      ],
-      theirs: [
-        ["Reload", "Open full page /apps/invoice-desk/full", "Fix with Grasp"],
-      ],
-      data: [["Fix with Grasp"]],
-    });
-  });
-
   it("opens the builders' draft in a tab of its own, and offers none for a checkpoint or a version shown read-only, which has no page of its own", async () => {
     const seen: Record<string, unknown> = {};
     for (const [name, shown] of [
@@ -2136,14 +2083,11 @@ describe(AppWorkspace, () => {
       await settled();
       seen[name] = {
         versions: previewVersions(),
-        // The bar's own controls, then its "…".
         tab: [
           ...document.querySelectorAll<HTMLElement>(
             'fieldset[aria-label="Preview"] a'
           ),
         ].map((link) => `${nameOf(link)} ${link.getAttribute("href") ?? ""}`),
-        // oxlint-disable-next-line no-await-in-loop -- one page at a time
-        more: await moreMenus(),
       };
       takenDown();
     }
@@ -2152,23 +2096,14 @@ describe(AppWorkspace, () => {
       draft: {
         versions: ["Draft*", "Live"],
         tab: ["Open in a new tab /apps/invoice-desk/draft"],
-        more: [
-          [
-            "Reload",
-            "Open full page /apps/invoice-desk/draft",
-            "Fix with Grasp",
-          ],
-        ],
       },
       point: {
         versions: ["Draft*", "Live"],
         tab: [],
-        more: [["Reload", "Fix with Grasp"]],
       },
       version: {
         versions: ["Draft*", "Live"],
         tab: [],
-        more: [["Reload", "Fix with Grasp"]],
       },
     });
   });
@@ -3754,7 +3689,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("goes between Preview, Code, Data and General from the bar's start, keeping the width asked, General with a tab for each of the App's settings' sections, which keep it too", async () => {
+  it("goes between Preview, Code and Data from the bar's start and to Settings and back by its icon, keeping the width asked, Settings with a tab for each of its sections, which keep it too", async () => {
     socketsTo(new PreviewingCore(undefined, deskOfVersion1));
     const { router } = await opened(
       fakeApps({ currentVersion: 1 }).apps,
@@ -3773,11 +3708,12 @@ describe(AppWorkspace, () => {
     const at = () => ({
       search: router.state.location.searchStr,
       views: barLayout().views,
+      settings: settingsButton().getAttribute("aria-pressed"),
     });
     await press(viewIn("Code"));
     const code = at();
-    await press(viewIn("General"));
-    const general = {
+    await press(settingsButton());
+    const settings = {
       ...at(),
       sections: [
         ...document.querySelectorAll<HTMLAnchorElement>(
@@ -3788,16 +3724,21 @@ describe(AppWorkspace, () => {
           `${each.textContent}${each.getAttribute("aria-current") === "page" ? "*" : ""} ${each.getAttribute("href") ?? ""}`
       ),
     };
-    await press(viewIn("Preview"));
+    await press(settingsButton());
+    const closed = at();
+    await press(settingsButton());
+    await press(viewIn("Data"));
 
-    expect({ code, general, preview: at() }).toStrictEqual({
+    expect({ code, settings, closed, data: at() }).toStrictEqual({
       code: {
         search: "?width=tablet&view=code",
-        views: ["Preview", "Code*", "Data", "General"],
+        views: ["Preview", "Code*", "Data"],
+        settings: "false",
       },
-      general: {
+      settings: {
         search: "?width=tablet&view=settings",
-        views: ["Preview", "Code", "Data", "General*"],
+        views: ["Preview", "Code", "Data"],
+        settings: "true",
         sections: [
           "General* /apps/invoice-desk?width=tablet&view=settings&section=general",
           "Sharing /apps/invoice-desk?width=tablet&view=settings&section=sharing",
@@ -3806,10 +3747,62 @@ describe(AppWorkspace, () => {
           "Webhooks /apps/invoice-desk?width=tablet&view=settings&section=webhooks",
         ],
       },
-      preview: {
+      closed: {
         search: "?width=tablet",
-        views: ["Preview*", "Code", "Data", "General"],
+        views: ["Preview*", "Code", "Data"],
+        settings: "false",
       },
+      data: {
+        search: "?width=tablet&view=data",
+        views: ["Preview", "Code", "Data*"],
+        settings: "false",
+      },
+    });
+  });
+
+  it("ends its bar with Settings, Share and Publish, Settings saying its name on keyboard focus", async () => {
+    const warned = vi.spyOn(console, "warn");
+    socketsTo(new PreviewingCore(undefined, deskOfVersion1));
+    await opened(
+      fakeApps({ currentVersion: 1 }).apps,
+      builder,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "draft"
+    );
+    await settled();
+    // Publish is drawn twice, for a wide bar and a narrow one.
+    const actions = new Set(
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-slot="site-header-end"] button'
+        ),
+      ].map(nameOf)
+    );
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+      );
+      settingsButton().focus();
+      await Promise.resolve();
+    });
+    const said = document.querySelector(
+      '[role="tooltip"][data-open]'
+    )?.textContent;
+    // UI SDK says there what a control or its tooltip is short of.
+    const warnings = warned.mock.calls
+      .flat()
+      .filter((each) => String(each).includes("[ui-sdk]"));
+    warned.mockRestore();
+
+    expect({ actions: [...actions], said, warnings }).toStrictEqual({
+      actions: ["Settings", "Share", "Publish"],
+      said: "Settings",
+      warnings: [],
     });
   });
 
@@ -5655,54 +5648,62 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("shows the line of unpublished changes once it is shared and something changed", async () => {
+  it("highlights Publish while the live App has changes, its data model's alone included, whoever it is shared with, and offers to discard them there", async () => {
     const seen: Record<string, unknown> = {};
-    const cases = {
-      notShared: fakeApps({ currentVersion: null }),
-      sharedWithNobody: fakeApps(),
-      sharedWithTeam: fakeApps({ sharedWith: [memberOf("team", "t-fin")] }),
-      changedSinceShared: fakeApps({
-        sharedWith: [memberOf("team", "t-fin"), memberOf("person", "p-bo")],
-      }),
-    };
-    for (const [name, fake] of Object.entries(cases)) {
+    const page = ["src/routes/index.tsx"];
+    const cases: [string, Parameters<typeof fakeApps>[0], string[], boolean][] =
+      [
+        ["neverLive", { currentVersion: null }, page, false],
+        ["nothingChanged", {}, [], false],
+        ["sharedWithNobody", {}, page, false],
+        ["shared", { sharedWith: [memberOf("team", "t-fin")] }, page, false],
+        ["dataModelOnly", {}, [], true],
+      ];
+    for (const [name, options, changed, definitionChanged] of cases) {
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await opened(
-        fake.apps,
+        fakeApps(options).apps,
         builder,
         `chat-${name}`,
         async () => await Promise.resolve(watching()),
         undefined,
         async () =>
-          await Promise.resolve(
-            draftOf(
-              "invoice-desk",
-              name === "changedSinceShared" ? ["src/routes/index.tsx"] : []
-            )
-          )
+          await Promise.resolve({
+            ...draftOf("invoice-desk", changed),
+            definitionChanged,
+          })
       );
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await settled();
-      seen[name] = changesLine() !== null;
+      const main = highlighted(publishButton());
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await press(publishButton());
+      seen[name] = {
+        main,
+        discards: [...(panel()?.querySelectorAll("button") ?? [])].some(
+          (each) => nameOf(each) === "Discard"
+        ),
+      };
       takenDown();
     }
 
     expect(seen).toStrictEqual({
-      notShared: false,
-      sharedWithNobody: false,
-      sharedWithTeam: false,
-      changedSinceShared: true,
+      neverLive: { main: true, discards: false },
+      nothingChanged: { main: false, discards: false },
+      sharedWithNobody: { main: true, discards: true },
+      shared: { main: true, discards: true },
+      dataModelOnly: { main: true, discards: true },
     });
   });
 
-  it("says under the bar how many unpublished changes there are and of what, and publishes them with the bar's Publish", async () => {
+  it("publishes the App's changes from the bar's Publish", async () => {
     const fake = fakeApps({ sharedWith: [memberOf("team", "t-fin")] });
     let drafted = true;
     const published: unknown[][] = [];
     await opened(
       fake.apps,
       builder,
-      "chat-changes-line",
+      "chat-changes",
       async () => await Promise.resolve(watching()),
       undefined,
       async () =>
@@ -5743,66 +5744,40 @@ describe(AppWorkspace, () => {
         )
     );
     await settled();
-    const line = changesLine()?.textContent ?? "";
-    const main = highlighted(publishButton());
+    const before = highlighted(publishButton());
 
     await press(publishButton());
     await press(panelButton("Publish changes"));
 
     expect({
-      count: line.includes("2 unpublished changes"),
-      what: line.includes("What changed: 2 pages."),
-      showing: line.includes("You’re seeing your version."),
-      main,
+      before,
       published,
       calls: fake.calls,
-      gone: changesLine(),
       toasts: toasts(),
     }).toStrictEqual({
-      count: true,
-      what: true,
-      showing: true,
-      main: true,
+      before: true,
       published: [["invoice-desk", 1]],
       // Nobody new: publishing shares it with nobody.
       calls: [],
-      gone: null,
       // Live over a version the team had: nothing but a publish changes
       // what is live, so no Undo.
       toasts: ["Invoices is live"],
     });
   });
 
-  it("says under the bar there is an unpublished change when only the App's data model changed", async () => {
-    await opened(
-      fakeApps({ sharedWith: [memberOf("team", "t-fin")] }).apps,
-      builder,
-      "chat-definition-only",
-      async () => await Promise.resolve(watching()),
-      undefined,
-      async () =>
-        await Promise.resolve({
-          ...draftOf("invoice-desk", []),
-          definitionChanged: true,
-        })
-    );
-    await settled();
-
-    const line =
-      document.querySelector('section[aria-label="Unpublished changes"]')
-        ?.textContent ?? "";
-    expect(line).toContain("1 unpublished change");
-  });
-
-  it("undoes the unpublished changes from the line under the bar, once the person confirms", async () => {
+  it("discards the App's changes from Publish once the person confirms, and closes it", async () => {
+    withTopLayer();
     const fake = fakeApps({ sharedWith: [memberOf("team", "t-fin")] });
     await opened(
       fake.apps,
       builder,
-      "chat-undo-changes",
+      "chat-discard-changes",
       async () => await Promise.resolve(watching()),
       undefined,
-      async () => await Promise.resolve(draftOf("invoice-desk")),
+      async () =>
+        await Promise.resolve(
+          draftOf("invoice-desk", fake.calls.length === 0 ? undefined : [])
+        ),
       undefined,
       async () =>
         await Promise.resolve(
@@ -5811,15 +5786,26 @@ describe(AppWorkspace, () => {
     );
     await settled();
 
-    await press(button("Undo"));
-    const asked = says("Discard all unpublished changes?");
-    const before = [...fake.calls];
+    await press(publishButton());
+    await press(panelButton("Discard"));
+    const asked = {
+      asks: says("Discard all unpublished changes?"),
+      over: panel() !== null,
+      calls: [...fake.calls],
+    };
     await press(button("Discard changes"));
+    await settled();
 
-    expect({ asked, before, calls: fake.calls }).toStrictEqual({
-      asked: true,
-      before: [],
+    expect({
+      asked,
+      calls: fake.calls,
+      open: panel() !== null,
+      main: highlighted(publishButton()),
+    }).toStrictEqual({
+      asked: { asks: true, over: true, calls: [] },
       calls: ["discard over 1"],
+      open: false,
+      main: false,
     });
   });
 
@@ -6025,14 +6011,19 @@ describe(AppWorkspace, () => {
         .filter(
           (each) =>
             frame !== null &&
-            each.childElementCount === 0 &&
             each.closest('[aria-label="Chat"]') === null &&
             // oxlint-disable-next-line no-bitwise -- a DOM position mask
             (each.compareDocumentPosition(frame) &
               Node.DOCUMENT_POSITION_FOLLOWING) !==
               0
         )
-        .map((each) => each.textContent)
+        // Its own words, whatever mark stands beside them.
+        .map((each) =>
+          [...each.childNodes]
+            .filter(({ nodeType }) => nodeType === Node.TEXT_NODE)
+            .map(({ textContent }) => textContent)
+            .join("")
+        )
         .filter((text) => text !== "");
     const whileWorking = { tip: says(tip), over: over() };
     await act(async () => {
@@ -6052,7 +6043,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("says what is unpublished over the preview before the preview shows, however late who uses the App is read, so the line never comes in over a preview in use", async () => {
+  it("shows the preview of its changes while who uses the App is still read", async () => {
     const core = new PreviewingCore(undefined, deskOfVersion1);
     socketsTo(core);
     const fake = fakeApps({ sharedWith: [memberOf("team", "t-fin")] });
@@ -6069,64 +6060,21 @@ describe(AppWorkspace, () => {
       "chat-members-late",
       async () => await Promise.resolve(watching())
     );
-    await settled();
-    const whileRead = {
-      preview: document.querySelector("iframe") !== null,
-      line: changesLine() !== null,
-    };
-    await act(async () => {
-      membersRead.resolve(true);
-      await Promise.resolve();
-    });
     await act(async () => {
       await core.reached;
     });
     await settled();
     const frame = document.querySelector("iframe");
-    const line = changesLine();
-
-    expect({
-      whileRead,
-      // Both at once, the line over the preview from the start.
-      shown: {
-        preview: frame !== null,
-        lineOver:
-          frame !== null &&
-          line !== null &&
-          // oxlint-disable-next-line no-bitwise -- a DOM position mask
-          (line.compareDocumentPosition(frame) &
-            Node.DOCUMENT_POSITION_FOLLOWING) !==
-            0,
-      },
-    }).toStrictEqual({
-      whileRead: { preview: false, line: false },
-      shown: { preview: true, lineOver: true },
-    });
-  });
-
-  it("shows the preview without the line under the bar when who uses the App can't be read", async () => {
-    const core = new PreviewingCore(undefined, deskOfVersion1);
-    socketsTo(core);
-    const fake = fakeApps({ sharedWith: [memberOf("team", "t-fin")] });
-    // Who uses it is lost on the way, as a dropped connection loses it.
-    fake.apps.members.list = async () => {
-      await Promise.resolve();
-      throw new Error("Peer closed WebSocket: 1006");
-    };
-    await opened(
-      fake.apps,
-      builder,
-      "chat-members-lost",
-      async () => await Promise.resolve(watching())
-    );
     await act(async () => {
-      await core.reached;
+      membersRead.resolve(true);
+      await Promise.resolve();
     });
     await settled();
+
     expect({
-      preview: document.querySelector("iframe") !== null,
-      line: changesLine() !== null,
-    }).toStrictEqual({ preview: true, line: false });
+      whileRead: frame !== null,
+      sameFrame: document.querySelector("iframe") === frame,
+    }).toStrictEqual({ whileRead: true, sameFrame: true });
   });
 
   it("stays in set-up while a new App waits for package approval before any page exists, then resumes calmly on approval", async () => {
@@ -6574,10 +6522,10 @@ describe(AppWorkspace, () => {
     expect({ folded, preview, live, otherViews }).toStrictEqual({
       folded: {
         back: null,
-        views: ["Preview*", "Code", "Data", "General"],
+        views: ["Preview*", "Code", "Data"],
       },
       preview: {
-        views: ["Preview*", "Code", "Data", "General"],
+        views: ["Preview*", "Code", "Data"],
         slots: ["site-header-start", "site-header-center", "site-header-end"],
         wayBack: null,
         versions: ["Draft*", "Live"],
@@ -6587,7 +6535,7 @@ describe(AppWorkspace, () => {
         publishInEnd: true,
       },
       live: {
-        views: ["Preview*", "Code", "Data", "General"],
+        views: ["Preview*", "Code", "Data"],
         slots: ["site-header-start", "site-header-center", "site-header-end"],
         wayBack: null,
         versions: ["Draft", "Live*"],
@@ -6598,7 +6546,7 @@ describe(AppWorkspace, () => {
       },
       otherViews: {
         code: {
-          views: ["Preview", "Code*", "Data", "General"],
+          views: ["Preview", "Code*", "Data"],
           slots: ["site-header-start", "site-header-center", "site-header-end"],
           wayBack: null,
           versions: ["Draft*", "Live"],
@@ -6609,7 +6557,7 @@ describe(AppWorkspace, () => {
           keptPublishNode: true,
         },
         data: {
-          views: ["Preview", "Code", "Data*", "General"],
+          views: ["Preview", "Code", "Data*"],
           slots: ["site-header-start", "site-header-center", "site-header-end"],
           wayBack: null,
           versions: ["Draft*", "Live"],
@@ -6620,7 +6568,7 @@ describe(AppWorkspace, () => {
           keptPublishNode: true,
         },
         settings: {
-          views: ["Preview", "Code", "Data", "General*"],
+          views: ["Preview", "Code", "Data"],
           slots: ["site-header-start", "site-header-center", "site-header-end"],
           wayBack: null,
           versions: ["Draft*", "Live"],
