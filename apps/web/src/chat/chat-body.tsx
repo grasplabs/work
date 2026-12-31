@@ -81,10 +81,8 @@ import { SoulReady } from "./soul-ready.tsx";
 import { askAbout, useGreeting, useSoulStart } from "./soul-start.ts";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
 import type { SoulAsking } from "./thread/soul-asks.tsx";
-import { lookOf } from "./thread/soul-line.tsx";
 import type { ThreadSoul } from "./thread/soul-line.tsx";
 import { ChatSources } from "./thread/sources.tsx";
-import { Speaker, speakerRoom } from "./thread/speaker.tsx";
 import type { ChatThread as ChatThreadType } from "./thread/thread.tsx";
 import { useMarkRead } from "./unread.ts";
 import { useStephenIn } from "./with-stephen.ts";
@@ -633,8 +631,8 @@ export const Hello = ({
   const { name } = soul;
   const greeting = useGreeting();
   return (
-    <div {...stylex.props(speakerRoom, styles.hello, soulSays)}>
-      <Speaker look={lookOf(soul)} name={name} />
+    <div {...stylex.props(styles.hello, soulSays)}>
+      <span {...stylex.props(visuallyHidden)}>{name}</span>
       {greeting(name, job).map((words, nth) => (
         <Bubble key={nth} variant="tinted">
           <BubbleContent>{words}</BubbleContent>

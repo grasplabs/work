@@ -894,11 +894,11 @@ const asksWhat = "Mila it is. What should Mila do for you?";
 const asksWay =
   "How do you do that today? Tell it as you would to a new colleague.";
 
-/** The heads of whoever speaks as a Soul is made. */
-const speakers = () => [
-  ...document.querySelectorAll<HTMLElement>("[role=log] button[aria-label]"),
-];
-const names = () => speakers().map((each) => each.getAttribute("aria-label"));
+/** Who says something in the talk, for who hears the page. */
+const names = () =>
+  [
+    ...document.querySelectorAll<HTMLElement>("[data-said] > span:first-child"),
+  ].map(({ textContent }) => textContent);
 
 describe("teammates", () => {
   beforeEach(() => {
@@ -4230,22 +4230,17 @@ describe("teammates", () => {
     expect(made[0]?.playbook.split(wish)).toHaveLength(10);
   });
 
-  it("shows who says what by their head, and the name of who is pressed", async () => {
+  it("says who says what, with no head beside it", async () => {
     wantStillness();
     const core = fakeCore();
     core.teammates.create = async ({ name }) =>
       await Promise.resolve({ ...profile, name });
     await open(core, "?view=new");
     expect(names()).toStrictEqual(["Stephen"]);
-    await act(async () => {
-      speakers()[0]?.click();
-      await Promise.resolve();
-    });
-    await until(() => {
-      expect(document.querySelector("[role=tooltip]")?.textContent).toBe(
-        "Stephen"
-      );
-    });
+    // No head stands beside what is said.
+    expect(
+      document.querySelector("[role=log] [data-slot=soul-head]")
+    ).toBeNull();
     await say(asksName, "Mila");
     await say(asksWhat, "Answer my mail");
     await say(asksWay, "Short and warm");

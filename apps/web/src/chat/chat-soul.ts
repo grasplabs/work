@@ -42,7 +42,8 @@ const styles = stylex.create({
     "--damsko-bubble-tinted": `color-mix(in srgb, ${colors.foreground} 6%, ${colors.background})`,
   },
   inGrey: {
-    "--damsko-bubble-tinted": "var(--soul-wash)",
+    // Until the colour is known, a stronger grey than the bubble's.
+    "--damsko-bubble-tinted": `var(--soul-wash, color-mix(in srgb, ${colors.foreground} 16%, ${colors.background}))`,
     display: "contents",
   },
 });

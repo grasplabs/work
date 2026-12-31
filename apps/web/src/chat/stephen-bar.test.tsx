@@ -23,8 +23,22 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
-/** The bar over a chat with Stephen, for someone with `role`, who presses his name. */
-const pressed = async (role: Role) => {
+/** Core as far as the bar asks it: whether the person may make a Soul. */
+const coreThat = (canCreate: boolean) => {
+  const session = {
+    teammates: {
+      capabilities: async () => await Promise.resolve({ canCreate }),
+    },
+  };
+  return {
+    withSession: async <T,>(
+      run: (reached: typeof session) => Promise<T>
+    ): Promise<T> => await run(session),
+  };
+};
+
+/** The bar over a chat with Stephen, for someone with `role`, who may make a Soul or not, and presses his name. */
+const pressed = async (role: Role, canCreate = true) => {
   const top = createRootRoute();
   const shell = createRoute({
     getParentRoute: () => top,
@@ -47,6 +61,7 @@ const pressed = async (role: Role) => {
   });
   const router = createRouter({
     routeTree: top.addChildren([shell.addChildren([chat])]),
+    context: { core: coreThat(canCreate) },
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   const host = document.createElement("div");
@@ -99,4 +114,9 @@ describe("the bar over a chat with Stephen", () => {
       });
     }
   );
+
+  it("offers no new Soul to who may not make one", async () => {
+    const { leads } = await pressed("user", false);
+    expect(leads).toStrictEqual(["/brain", "/connectors"]);
+  });
 });

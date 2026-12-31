@@ -33,7 +33,6 @@ import { MadeBubble, MadeRows, speakerOf } from "../chat/made-talk.tsx";
 import type { Said } from "../chat/made-talk.tsx";
 import { readingStyles } from "../chat/reading.stylex.ts";
 import { soulStart, startIn, useGreeting } from "../chat/soul-start.ts";
-import { speakerRoom } from "../chat/thread/speaker.tsx";
 import { loadFromCore } from "../core/load-from-core.tsx";
 import { useCoreAction } from "../core/use-core-action.ts";
 import { useKeepAlive } from "../core/use-core-reach.ts";
@@ -847,7 +846,7 @@ const Offers = ({
   }
   if (phase === "offers") {
     return (
-      <div {...stylex.props(speakerRoom, styles.glides(`${said}ms`))}>
+      <div {...stylex.props(styles.glides(`${said}ms`))}>
         <div
           {...stylex.props(
             styles.offers,
@@ -1015,9 +1014,7 @@ const Rows = ({
               fresh={!stands}
               // Its hello is new, whatever stood in its place.
               key={`${phase === "lives" ? "hello" : by} ${nth}`}
-              lasts={plain ? 0 : spokenIn(words)}
               name={speakerOf(shown, nth, name)}
-              soul={lookOf(told)}
               waits={stands ? 0 : waits}
             >
               {plain ? (

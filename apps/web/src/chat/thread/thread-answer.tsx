@@ -17,6 +17,7 @@ import {
   InfoIcon,
   RefreshCwIcon,
 } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
@@ -52,9 +53,7 @@ import { OwnReaction, ReactionPicker, useReaction } from "./reactions.tsx";
 import { SentAt } from "./sent-at.tsx";
 import { SoulSays } from "./soul-asks.tsx";
 import type { SoulAsking } from "./soul-asks.tsx";
-import { lookOf } from "./soul-line.tsx";
 import type { ThreadSoul } from "./soul-line.tsx";
-import { Speaker } from "./speaker.tsx";
 import { TalkBubble, TalkContext } from "./talk-bubble.tsx";
 import type { TalkActions } from "./talk-bubble.tsx";
 import { talkRow } from "./talk-row-styles.ts";
@@ -358,11 +357,7 @@ const AnswerBody = ({
           actions={actions}
           speaker={
             context.soul === undefined ? null : (
-              <Speaker
-                look={lookOf(context.soul)}
-                name={context.soul.name}
-                speaking={turn.live}
-              />
+              <span {...stylex.props(visuallyHidden)}>{context.soul.name}</span>
             )
           }
         >

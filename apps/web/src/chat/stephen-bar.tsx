@@ -12,8 +12,12 @@ import { focusRing } from "@grasp-os/ui/lib/styles";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useMatch } from "@tanstack/react-router";
+import { useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
+import { useReadAgain } from "../teammates/sync.ts";
 import { ChatBar } from "./chat-bar.tsx";
 import { PillPanel, ReadSources, rows } from "./pill-panel.tsx";
 
@@ -63,14 +67,38 @@ const LooksIn = () => {
           <li key={to}>
             <Link to={to} {...stylex.props(rows.row, rows.leads, focusRing)}>
               <Icon icon={icon} />
-              <span {...stylex.props(rows.name, rows.what)}>{name}</span>
-              <span {...stylex.props(rows.stands)}>{holds}</span>
+              <span {...stylex.props(rows.name, rows.what, rows.whole)}>
+                {name}
+              </span>
+              <span {...stylex.props(rows.holds)}>{holds}</span>
             </Link>
           </li>
         ))}
       </ul>
     </SidePanelSection>
   );
+};
+
+/** Whether the person may make a Soul, as core says it for the page that leads to; not until it has. */
+const useMakesSouls = (): boolean => {
+  const core = useCore();
+  const [makes, setMakes] = useState(false);
+  useReadAgain(
+    async (signal) => {
+      const answer = await loadFromCore(
+        core,
+        async (session) => await session.teammates.capabilities(),
+        signal
+      );
+      // Where core couldn't say, what it said before stays.
+      if (!signal.aborted && answer.state === "ready") {
+        setMakes(answer.data.canCreate);
+      }
+    },
+    { onReturn: true },
+    "capabilities"
+  );
+  return makes;
 };
 
 export const StephenBar = ({
@@ -84,15 +112,18 @@ export const StephenBar = ({
   const { t } = useLingui();
   const role = useMatch({ from: "/_shell", shouldThrow: false })?.context
     .identity.role;
+  const makes = useMakesSouls();
   const builds = role !== undefined && canBuild(role);
   return (
     <ChatBar back={<BackToSouls />} menu={menu}>
       <PillPanel
         action={
-          <Link search={{ view: "new" }} to="/teammates">
-            <Icon icon={PlusIcon} />
-            <Trans>New Soul</Trans>
-          </Link>
+          makes ? (
+            <Link search={{ view: "new" }} to="/teammates">
+              <Icon icon={PlusIcon} />
+              <Trans>New Soul</Trans>
+            </Link>
+          ) : undefined
         }
         does={
           builds

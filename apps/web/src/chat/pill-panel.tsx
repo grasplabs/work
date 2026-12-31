@@ -73,6 +73,15 @@ export const rows = stylex.create({
     },
   },
   what: { flexGrow: 1 },
+  // A longer one goes on under itself, before the name beside it gives way.
+  whole: { flexShrink: 0, maxWidth: "100%" },
+  holds: {
+    minWidth: 0,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    textAlign: "end",
+    color: colors.mutedForeground,
+  },
   stands: {
     flexShrink: 0,
     fontSize: font.textXs,
