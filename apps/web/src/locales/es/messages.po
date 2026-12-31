@@ -1777,10 +1777,6 @@ msgstr "{name} lo escribirá en cuanto se resuelva."
 msgid "{name}, {when}"
 msgstr "{name}, {when}"
 
-#: src/teammates/creator.tsx
-msgid "{name}, are you ready?"
-msgstr "{name}, ¿todo listo?"
-
 #: src/apps/app-workspace.tsx
 msgid "{name}, as your team sees it"
 msgstr "{name}, como lo ve tu equipo"
@@ -1943,10 +1939,6 @@ msgstr "{owner} puede responder"
 #: src/teammates/composer.tsx
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} añade los horarios"
-
-#: src/teammates/creator.tsx
-msgid "{ownerName} already has {name} for this. You can ask {name}, or carry on and make your own."
-msgstr "{ownerName} ya tiene a {name} para esto. Puedes preguntarle a {name}, o seguir y crear el tuyo."
 
 #: src/chat/cards/reply-card.tsx
 #: src/teammates/profile.tsx
@@ -27225,6 +27217,10 @@ msgstr "Son más personas de las que puedo admitir: hasta {most}."
 msgid "That’s more people than I can take: up to {peopleMost} in up to {teamsMost} teams."
 msgstr "Son más personas de las que puedo admitir: hasta {peopleMost} en hasta {teamsMost} equipos."
 
+#: src/teammates/creator.tsx
+msgid "That’s more than I can remember. Can you make it shorter?"
+msgstr "Es más de lo que puedo recordar. ¿Puedes acortarlo?"
+
 #: src/onboarding/team-step.tsx
 msgid "That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link."
 msgstr "Por eso esta semana recibirás un enlace personal para una conversación con Stephen, el entrevistador de IA de Grasp. Stephen te hará algunas preguntas concretas sobre tu trabajo diario y sobre lo que más te gustaría hacer más fácil o más rápido. La conversación dura unos 20 minutos y puedes hablar o escribir. Intenta terminar la entrevista en la semana siguiente a recibir el enlace."
@@ -28486,10 +28482,6 @@ msgstr "Aún no hay flujos de trabajo que vincular."
 #: src/settings/teams.tsx
 msgid "There is a team with this name already."
 msgstr "Ya hay un equipo con este nombre."
-
-#: src/teammates/creator.tsx
-msgid "There is already {name} for this. You can ask {name}, or carry on and make your own."
-msgstr "Ya está {name} para esto. Puedes preguntarle a {name}, o seguir y crear el tuyo."
 
 #: src/workflows/step-fields.tsx
 msgid "There is no list yet. Add one to the trigger, or a step before this one that gives a list."
@@ -34151,10 +34143,6 @@ msgstr "Ti"
 msgid "You agreed to an interview without recording. New calls require recording. Ask for a new invitation to take part."
 msgstr "Aceptaste una entrevista sin grabación. Las llamadas nuevas requieren grabación. Pide otra invitación para participar."
 
-#: src/teammates/creator.tsx
-msgid "You already have {name} for this. You can go to {name}, or carry on here."
-msgstr "Ya tienes a {name} para esto. Puedes ir a {name}, o seguir aquí."
-
 #: src/errors/error-words.ts
 msgid "You already have 20 topics to leave out. Remove one in Home preferences first."
 msgstr "Ya tienes 20 temas en No mostrarme. Quita uno primero en Preferencias de Inicio."
@@ -35193,7 +35181,6 @@ msgstr "Tu mapa de trabajo"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/composer/mentions.tsx
-#: src/teammates/soul-cards.tsx
 msgid "Yours"
 msgstr "Tuyos"
 

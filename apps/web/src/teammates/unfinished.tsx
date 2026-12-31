@@ -22,7 +22,9 @@ export const Unfinished = ({ you }: { you: string }) => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const told = kept.get(one.place) as Told | undefined;
     // One that core is making now is on its way to be theirs.
-    return told === undefined || told.asked === true ? [] : [{ ...one, told }];
+    return told === undefined || told.asked === "waits"
+      ? []
+      : [{ ...one, told }];
   });
   return begun.length === 0 ? null : (
     <QuietSection name={t`Not finished yet`}>

@@ -13,8 +13,8 @@ export interface Told {
   wishes?: readonly string[];
   /** The job of one that was ready made, and what it says of itself; none where somebody said it in their own words. */
   ready?: { role: string; starter: Starter; about: string; first: string };
-  /** They pressed to have it: core is making it. */
-  asked?: boolean;
+  /** They pressed to have it: core is making it, or didn't say that it did. Nothing of it changes from then on, as core may have it by its key. */
+  asked?: "fails" | "waits";
   /** Core makes it once by this, however often it is asked. */
   key: string;
   /** Its look, where that isn't made from its key. */
