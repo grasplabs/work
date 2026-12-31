@@ -240,15 +240,38 @@ describe(quote, () => {
       ["Machine: 1234,500 euros\nDelivery: 50 euros", ""],
       ["Desk, 80 cm: on request", ""],
     ]);
-    // A CSV cell without a currency sign still reveals decimal usage.
-    const csvMixed = cargos(
-      "two Harbour Cargo",
-      "Product;Price\nHarbour Cargo;3,490 EUR\nScrew;0,125\nDesk;129.00",
-      "Harbour Cargo;3,490 EUR",
-      "3,490",
-      "list.csv"
-    );
-    expect(csvMixed.block).toBe("");
+    // A CSV cell without a currency sign still reveals decimal usage, while
+    // non-price columns (such as weights) and other currencies never determine a price's separator.
+    const isolated = [
+      cargos(
+        "two Harbour Cargo",
+        "Product;Price\nHarbour Cargo;3,490 EUR\nScrew;0,125\nDesk;129.00",
+        "Harbour Cargo;3,490 EUR",
+        "3,490",
+        "list.csv"
+      ),
+      cargos(
+        "two Harbour Cargo",
+        "Product;Price;Weight\nHarbour Cargo;3,490 EUR;\nDesk;;12.50",
+        "Harbour Cargo;3,490 EUR;",
+        "3,490",
+        "list.csv"
+      ),
+      cargos(
+        "two Harbour Cargo",
+        "Product;Price EUR;Price USD\nHarbour Cargo;3,490;\nDesk;;12.50",
+        "Harbour Cargo;3,490;",
+        "3,490",
+        "list.csv"
+      ),
+      cargos(
+        "two Harbour Cargo",
+        "Harbour Cargo: 3,490 EUR\nDesk: 12.50 USD",
+        "Harbour Cargo: 3,490 EUR",
+        "3,490"
+      ),
+    ];
+    expect(isolated.map(({ block }) => block)).toStrictEqual(["", "", "", ""]);
     // A 3-decimal currency (KWD) must not treat three trailing digits as thousands.
     const kwd = made(
       "two Harbour Cargo",
@@ -304,7 +327,10 @@ describe(quote, () => {
         "two Harbour Cargo bikes",
         `# Bikes\nDesk;EUR;80\n${bikesUnder("Product;Currency;Price")}`,
       ],
-      // An exclusion note or sentence is no product kind.
+      // An exclusion note, negative heading or sentence is no product kind.
+      ["two Harbour Cargo bikes", bikesUnder("Excluding bikes")],
+      ["two Harbour Cargo bikes", bikesUnder("No bikes")],
+      ["two Harbour Cargo bikes", bikesUnder("Excluding bikes (incl. VAT)")],
       [
         "two Harbour Cargo delivery",
         `# Price list 2027\nExcl. delivery\nHarbour City;EUR;2150\nHarbour Cargo;EUR;3490`,
@@ -320,6 +346,10 @@ describe(quote, () => {
         ["missing"],
       ]);
     }
+    // A positive heading that mentions VAT still names its kind.
+    expect(
+      cargoAsk("two Harbour Cargo bikes", bikesUnder("Bikes (excl. VAT)"))
+    ).toStrictEqual([]);
     // Which of the bikes, it doesn't say.
     expect(cargoAsk("two Harbour bikes", bikesUnder("Bikes"))).toStrictEqual([
       "several",

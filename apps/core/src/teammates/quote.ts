@@ -289,6 +289,8 @@ const pricesIn = (text: string) => {
         start,
         end: stop,
         shown: text.slice(start, stop),
+        value,
+        fits: mark.fits,
         key: `${currency} ${money(value, currency)?.minor ?? value}`,
       },
     ];
@@ -398,8 +400,8 @@ interface Row {
   kinds: string[];
   /** What the file's own currency can be, for a row that names none. */
   currencies: string[];
-  /** What its file surely groups thousands with, if anything. */
-  thousands: string | null;
+  /** What its file surely groups thousands with for a currency, if anything. */
+  thousands: (currency: string) => string | null;
   /** The lines of its file that say VAT for all of it, and its headings. */
   notes: string[];
   headings: Pick<Row, "at" | "cells">[];
@@ -802,21 +804,16 @@ const currenciesIn = (lines: Line[]) => {
   );
   return (from: number) => byTable.get(from) ?? all;
 };
-/**
- * What the prices of a file group their thousands with, where they show it.
- * "3,490 euros" is three thousand beside "129.00 euros", and beside a whole
- * "129 euros" as well: whoever writes a decimal's last zero writes "129,000".
- * "1,125 euros" there, or either beside "12,50", can be both, and is asked about.
- */
-const thousandsIn = (lines: Line[]): string | null => {
-  const amounts = lines.flatMap(({ line, cells, isRow }) =>
-    isRow
-      ? [
-          ...pricesIn(line).map(({ shown }) => shown),
-          ...cells.filter((cell) => /^\d+[.,]\d\d$/u.test(cell)),
-        ].flatMap((shown) => numbersOf(shown).map(({ value }) => value))
-      : []
-  );
+const resolveFits = (
+  fits: ReadonlySet<string>,
+  tableCurrencies: string[]
+): ReadonlySet<string> =>
+  tableCurrencies.length === 1 &&
+  tableCurrencies[0] !== undefined &&
+  fits.has(tableCurrencies[0])
+    ? new Set([tableCurrencies[0]])
+    : fits;
+const thousandsMarkOf = (amounts: string[]): string | null => {
   const marks = new Set(
     amounts.flatMap((value) => twoWays.exec(value)?.groups?.mark ?? [])
   );
@@ -824,14 +821,8 @@ const thousandsIn = (lines: Line[]): string | null => {
   if (mark === undefined || more.length > 0) {
     return null;
   }
-  const checked = [
-    ...amounts,
-    ...lines.flatMap(({ cells, isRow }) =>
-      isRow ? cells.filter((cell) => /^\d+(?:[.,]\d+)+$/u.test(cell)) : []
-    ),
-  ];
   const other = mark === "," ? "." : ",";
-  const isDecimal = checked.some((value) => {
+  const isDecimal = amounts.some((value) => {
     if (value.startsWith(`0${mark}`)) {
       return true;
     }
@@ -859,15 +850,148 @@ const thousandsIn = (lines: Line[]): string | null => {
   );
   return isShown && !isDecimal ? mark : null;
 };
+const inlinePriceColsOf = (lines: Line[]) => {
+  const byTable = new Map<number, Set<number>>();
+  for (const { from, cells, isRow } of lines) {
+    if (!isRow || cells.length <= 1) {
+      continue;
+    }
+    for (const [col, cell] of cells.entries()) {
+      if (pricesIn(cell).length > 0) {
+        const cols = byTable.get(from) ?? new Set<number>();
+        cols.add(col);
+        byTable.set(from, cols);
+      }
+    }
+  }
+  return byTable;
+};
+const cellCurrenciesOf = (
+  colHeads: string[],
+  rowCurrencies: string[],
+  tableCurrencies: string[]
+) => {
+  const colMarks = colHeads.flatMap(anyMarks);
+  if (colMarks.length > 0) {
+    return currenciesOf(colMarks);
+  }
+  if (rowCurrencies.length > 0) {
+    return rowCurrencies;
+  }
+  return tableCurrencies;
+};
+const rowPriceEntriesOf = (
+  { cells }: Line,
+  tableHeads: Line[],
+  tableCurrencies: string[],
+  inlineCols: ReadonlySet<number> | undefined
+) => {
+  const entries: { value: string; fits: ReadonlySet<string> }[] = [];
+  const rowCurrencies = currenciesOf(
+    cells.flatMap((cell) => (/\d/u.test(cell) ? [] : marksIn(cell)))
+  );
+  const numericCells = cells.filter((cell) => /\d/u.test(cell)).length;
+  for (const [col, cell] of cells.entries()) {
+    const inline = pricesIn(cell);
+    if (inline.length > 0) {
+      for (const { value, fits } of inline) {
+        entries.push({ value, fits: resolveFits(fits, tableCurrencies) });
+      }
+      continue;
+    }
+    if (!/^\d+(?:[.,]\d+)*$/u.test(cell)) {
+      continue;
+    }
+    const colHeads = tableHeads.flatMap(({ cells: { [col]: head = "" } }) =>
+      head === "" ? [] : [head]
+    );
+    const isPriceColumn =
+      tableHeads.length > 0
+        ? colHeads.some(isPriceName)
+        : (rowCurrencies.length === 1 && numericCells === 1) ||
+          (inlineCols?.has(col) ?? false);
+    if (!isPriceColumn) {
+      continue;
+    }
+    const cellCurrencies = cellCurrenciesOf(
+      colHeads,
+      rowCurrencies,
+      tableCurrencies
+    );
+    if (cellCurrencies.length > 0) {
+      entries.push({ value: cell, fits: new Set(cellCurrencies) });
+    }
+  }
+  return entries;
+};
+const priceEntriesOf = (
+  lines: Line[],
+  currenciesAt: (from: number) => string[],
+  headings: Line[]
+) => {
+  const inlinePriceCols = inlinePriceColsOf(lines);
+  const entries: { value: string; fits: ReadonlySet<string> }[] = [];
+  for (const row of lines) {
+    if (!row.isRow) {
+      continue;
+    }
+    const tableCurrencies = currenciesAt(row.from);
+    if (row.cells.length === 1) {
+      for (const { value, fits } of pricesIn(row.line)) {
+        entries.push({ value, fits: resolveFits(fits, tableCurrencies) });
+      }
+      continue;
+    }
+    const tableHeads = headings.filter(
+      (heading) => heading.from === row.from && heading.at < row.at
+    );
+    entries.push(
+      ...rowPriceEntriesOf(
+        row,
+        tableHeads,
+        tableCurrencies,
+        inlinePriceCols.get(row.from)
+      )
+    );
+  }
+  return entries;
+};
+/**
+ * What the prices of a file group their thousands with for a given currency,
+ * where prices in that currency show it.
+ * "3,490 euros" is three thousand beside "129.00 euros", and beside a whole
+ * "129 euros" as well: whoever writes a decimal's last zero writes "129,000".
+ * "1,125 euros" there, or either beside "12,50", can be both, and is asked about.
+ * Non-price columns (such as weights) and other currencies never count.
+ */
+const thousandsIn = (
+  lines: Line[],
+  currenciesAt: (from: number) => string[],
+  headings: Line[]
+): ((currency: string) => string | null) => {
+  const entries = priceEntriesOf(lines, currenciesAt, headings);
+  const cache = new Map<string, string | null>();
+  const lookup = (currency: string): string | null => {
+    const cached = cache.get(currency);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const found = thousandsMarkOf(
+      entries.filter(({ fits }) => fits.has(currency)).map(({ value }) => value)
+    );
+    cache.set(currency, found);
+    return found;
+  };
+  return lookup;
+};
 /** What a title says besides what it is of: "Price list bikes 2027". */
 const listWords = new Set(
   "list,lijst,liste,lista,listado,prijslijst,preisliste,catalogue,catalog,catalogus,katalog,catalogo".split(
     ","
   )
 );
-const exclusionWord =
-  /^(?:excl|exkl|without|zonder|ohne|sin|hors|no|not|niet|geen|nicht|non)$/u;
-const taxWord = /^(?:btw|vat|mwst|ust|tva|iva|ht|ttc)$/u;
+const negativeWord =
+  /^(?:ex|excl\p{L}*|exkl\p{L}*|except\p{L}*|without|zonder|ohne|sin|hors|sans|sauf|salvo|uitgezonderd|behoudens|ausgenommen|no|not|niet|geen|nicht|kein\p{L}*|non|ningun\p{L}*)$/u;
 /** The one kind of product a line says that all below it is, "" where it says more than that, or null where it says nothing of it. */
 const kindIn = ({ line, cells, isHead }: Line): string | null => {
   const [first = "", ...others] = cells;
@@ -879,14 +1003,15 @@ const kindIn = ({ line, cells, isHead }: Line): string | null => {
     return "";
   }
   const said = undated(isTable({ cells }) ? first : line);
-  const words = wordsOf(said);
-  if (
-    words.some((word) => exclusionWord.test(word)) &&
-    !words.some((word) => taxWord.test(word))
-  ) {
+  let withoutTax = said;
+  for (const [, form] of taxForms) {
+    withoutTax = withoutTax.replaceAll(new RegExp(form.source, "giu"), " ");
+  }
+  // Reject negative headings before `wordsOf` discards short words like "no" or "ex".
+  if (allOf(withoutTax).some((word) => negativeWord.test(word))) {
     return "";
   }
-  const kinds = words.filter(
+  const kinds = wordsOf(said).filter(
     (word) =>
       isTelling(word) &&
       !(
@@ -933,7 +1058,6 @@ const rowsOf = ({ type, text }: Reference, file: number): Row[] => {
   const lines = linesOf(type, text);
   const currenciesAt = currenciesIn(lines);
   const kinds = kindsIn(lines);
-  const thousands = thousandsIn(lines);
   // "All prices excl. 21% VAT" goes for each row too, and "per 100" for its
   // column. "Incl. VAT" among the rows may go for the one above it alone.
   const notes = lines.flatMap((each) => {
@@ -947,6 +1071,7 @@ const rowsOf = ({ type, text }: Reference, file: number): Row[] => {
       : [];
   });
   const headings = lines.filter(({ isHead }) => isHead);
+  const thousands = thousandsIn(lines, currenciesAt, headings);
   const unsure = lines.filter(
     ({ isHead, cells }) => !isHead && isHeading(cells)
   );
@@ -1017,7 +1142,7 @@ const priced = (row: Row) => {
   const value =
     currency === undefined || amount === undefined
       ? null
-      : money(amount.value, currency, row.thousands);
+      : money(amount.value, currency, row.thousands(currency));
   if (currency === undefined || amount === undefined || value === null) {
     return null;
   }
@@ -1371,7 +1496,7 @@ const amountIn = (line: QuoteLine, row: Row) => {
   const fits = marks.length > 0 ? currenciesOf(marks) : row.currencies;
   const value =
     found && more.length === 0 && fits.includes(currency)
-      ? money(found.value, currency, row.thousands)
+      ? money(found.value, currency, row.thousands(currency))
       : null;
   return found && value
     ? {
