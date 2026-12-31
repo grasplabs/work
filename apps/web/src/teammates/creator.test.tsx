@@ -38,7 +38,7 @@ let root: Root | undefined;
 const letsGo = vi.fn<() => void>();
 const keepAlive = vi.fn<() => () => void>(() => letsGo);
 
-const suggest = vi.fn<() => Promise<Suggested | null>>();
+const suggest = vi.fn<(input: { said: string }) => Promise<Suggested | null>>();
 
 /** New Soul, in which `rights` are what who makes it may do with it; where the page is. */
 const opens = async (rights: readonly string[] = []) => {
@@ -120,7 +120,10 @@ describe("making a Soul", () => {
     openPage();
     suggest
       .mockReset()
-      .mockResolvedValue({ question: null, changes: {}, answer: null });
+      .mockImplementation(
+        async ({ said }) =>
+          await Promise.resolve({ question: null, changes: {}, answer: said })
+      );
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
   });

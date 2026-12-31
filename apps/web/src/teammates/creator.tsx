@@ -663,10 +663,14 @@ const useQuestions = (
   return ({
     answers,
     fitting,
+    heard,
   }: Told): {
     line: string;
     placeholder: string;
   } => {
+    if (typeof heard === "object") {
+      return { line: heard.reply, placeholder: t`Tell Stephen` };
+    }
     const [name = "", ...rest] = answers;
     if (name === "") {
       return {
@@ -771,6 +775,9 @@ const useReply = () => {
     question: string,
     all: boolean
   ): string[] => {
+    if (typeof heard === "object") {
+      return [heard.reply];
+    }
     if (isNameTrouble(heard)) {
       return [no(heard)];
     }

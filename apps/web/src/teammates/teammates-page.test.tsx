@@ -4000,6 +4000,75 @@ describe("teammates", () => {
     }
   );
 
+  it("keeps a possible new name and stray keystrokes out of the job, then takes a clear correction", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const turns: Input<"suggest">[] = [];
+    const made: Input<"create">[] = [];
+    const replies = new Map([
+      ["ida", "Welke naam wil je gebruiken?"],
+      ["wed", "Ik volg je even niet. Wat wil je dat Bo doet?"],
+      ["aeefafsd", "Je toetsenbord doet ook mee 😄"],
+      ["haha", "😄"],
+    ]);
+    core.teammates.suggest = async (input) => {
+      turns.push(input);
+      const reply = replies.get(input.said);
+      if (reply !== undefined) {
+        return await Promise.resolve({
+          question: reply,
+          changes: {},
+          answer: null,
+        });
+      }
+      if (input.said === "noem haar Ida, ze beantwoordt klantvragen") {
+        return await Promise.resolve({
+          changes: { name: "Ida" },
+          answer: "ze beantwoordt klantvragen",
+          question: "Hoe pakt Ida een klacht aan?",
+        });
+      }
+      return await takesAll(input);
+    };
+    core.teammates.create = async (input) => {
+      made.push(input);
+      return await Promise.resolve({ ...profile, name: input.name });
+    };
+    await open(core, "?view=new");
+    await say(asksName, "Bo");
+    let prompt = "Bo it is. What should Bo do for you?";
+    const clarify = async (words: string) => {
+      const reply = replies.get(words) ?? "";
+      await say(prompt, words);
+      await until(() => {
+        expect(pageText()).toContain(reply);
+      });
+      expect(buttonsNamed("Add to my Souls")).toHaveLength(0);
+      prompt = reply;
+    };
+    await clarify("ida");
+    await clarify("wed");
+    await clarify("aeefafsd");
+    await say(prompt, "noem haar Ida, ze beantwoordt klantvragen");
+    prompt = "Hoe pakt Ida een klacht aan?";
+    await clarify("haha");
+    await say(prompt, "Kort en aardig");
+    await say("One last thing. When should Ida ask you first?", "Altijd");
+    await addSoul();
+    await until(() => {
+      expect(made).toHaveLength(1);
+    });
+    expect(
+      turns.slice(0, 4).map(({ name, what }) => [name, what])
+    ).toStrictEqual(Array.from({ length: 4 }, () => ["Bo", undefined]));
+    expect(made[0]).toMatchObject({
+      name: "Ida",
+      role: "ze beantwoordt klantvragen",
+      playbook:
+        "ze beantwoordt klantvragen\nHoe pakt Ida een klacht aan? Kort en aardig\nAsk me first: Altijd",
+    });
+  });
+
   it("takes another name at any moment, in what is asked, saved and said, and is on top once it is there", async () => {
     wantStillness();
     const core = fakeCore();

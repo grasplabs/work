@@ -635,11 +635,11 @@ export type Card = Decision & {
 };
 /** What a person who makes a Soul said last, as it was understood, and what they are asked next. */
 export interface Suggested {
-  /** None where nothing fits. */
+  /** The next question, or a reply that leaves the current step open. */
   question: string | null;
   /** What they take back of what they told before, each as it is now. */
   changes: { name?: string; what?: string; way?: string; when?: string };
-  /** What else they said, beside `changes`: nothing where they only took something back. */
+  /** The answer in their own words. With no answer or changes, stay on the same step. */
   answer: string | null;
 }
 export interface List<T> {

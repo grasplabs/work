@@ -115,6 +115,17 @@ export const understood = (
   words: string,
   suggested: Suggested
 ): Told => {
+  // A clarification belongs in the conversation, never in the playbook.
+  if (
+    suggested.answer === null &&
+    Object.keys(suggested.changes).length === 0
+  ) {
+    return {
+      ...told,
+      heard:
+        suggested.question === null ? "missed" : { reply: suggested.question },
+    };
+  }
   const [called, ...rest] = told.answers;
   if (called === undefined) {
     return firstUnderstood(told, words, suggested);
