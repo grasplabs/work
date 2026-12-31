@@ -643,17 +643,24 @@ export const draftVisibility = async (
 };
 // An address erased from a teammate stays excluded even if hired later.
 // Only explain the refusal to the caller, never return the matching address.
+export const excludedAddresses = async (
+  env: Env,
+  id: string,
+  hashes: string[]
+) => {
+  const { results } = await env.DB.prepare(
+    "select lookup from teammate_erasures where teammate_id=? and kind='address' and lookup in (select value from json_each(?)) and phase!='touched'"
+  )
+    .bind(id, JSON.stringify(hashes))
+    .all<{ lookup: string }>();
+  return new Set(results.map(({ lookup }) => lookup));
+};
 export const checkAddresses = async (env: Env, id: string, edges: Edge[]) => {
   const keys = edges
     .filter((edge) => edge.kind === "address")
     .map((edge) => edge.lookup);
-  if (
-    await env.DB.prepare(
-      "select 1 from teammate_erasures where teammate_id=? and kind='address' and lookup in (select value from json_each(?)) and phase!='touched'"
-    )
-      .bind(id, JSON.stringify(keys))
-      .first()
-  ) {
+  const excluded = await excludedAddresses(env, id, keys);
+  if (excluded.size > 0) {
     refuse("excluded");
   }
 };
