@@ -1083,6 +1083,8 @@ describe("what in a draft stands in nothing its writer was given", () => {
     "€190, €55 and €6: €251 excl. VAT, €301.20 incl. VAT.",
     "€190, €55 and €6, plus 20% VAT. That makes €301.20.",
     "€190, €55 and €6: €251 (VAT is separate).",
+    "€190, €55 and €6: €301.20 including VAT (no hidden fees).",
+    "€190, €55 and €6: €301.20 with VAT. €115, €55 and €6: €211.20 including VAT.",
     "It's €170 plus VAT (€204): €115 and €55 call-out.",
     "€190, €55 and €6 is €251, less 10%: €225.90.",
     // An amount off.
@@ -1122,6 +1124,13 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ["$190, $55 and $6: $251.", "$251"],
     ["€190, €55 and €6: €301.20 (VAT is separate).", "€301.20"],
     ["€190, €55 and €6: €301.20 VAT not included.", "€301.20"],
+    ["€190, €55 and €6: €301.20 plus VAT.", "€301.20"],
+    ["€190, €55 and €6: €301.20 (VAT extra).", "€301.20"],
+    ["It's €251 including VAT (no extra fees): €190, €55 and €6.", "€251"],
+    [
+      "€190, €55 and €6: €301.20 with VAT. €115, €55 and €6: €176 including VAT.",
+      "€176",
+    ],
     ["€190, $55 and €6: €251.", "€251"],
     ["€190 and €55: £245.", "£245"],
     // The tax twice, or a total with it that is without.
@@ -1168,6 +1177,12 @@ describe("what in a draft stands in nothing its writer was given", () => {
       mail: ["€190"],
       cited: ["€55"],
     };
+    expect(
+      unfoundedIn("It's €251: €190, €55 and €6 (or CHF 10).", {
+        ...quote,
+        mail: [],
+      })
+    ).toStrictEqual([]);
     expect(unfoundedIn("Total: $245.", quote)).toStrictEqual([
       { why: "nowhere", shown: "$245" },
     ]);

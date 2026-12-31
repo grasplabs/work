@@ -532,7 +532,7 @@ const takenOffIn = (remark: string, unit: string): number[] =>
 const saysTax = /(?<!\p{L})(?:VAT|btw|MwSt|USt|TVA|IVA)(?!\p{L})/iu;
 /** Says that a price is without its tax, in five languages: "excluding 20% VAT", "TVA 20 % en sus". */
 const untaxed =
-  /(?<!\p{L})(?:(?:excl\p{L}*|exkl\p{L}*|plus|without|before|zonder|zzgl|zuzüglich|ohne|hors|sin|más)\.?\s(?:(?!in[ck]l)[^\s,]+\s){0,3}(?:VAT|btw|MwSt|USt|TVA|IVA)(?:\s*\(?\s*\d{1,2}(?:[.,]\d{1,2})?\s*%\)?)?|(?:VAT|TVA|IVA)(?:\s[^\s,]+){0,3}\s(?:extra|on top|en sus|aparte))/iu;
+  /(?<!\p{L})(?:(?:excl\p{L}*|exkl\p{L}*|plus|without|before|zonder|zzgl|zuzüglich|ohne|hors|sin|más)\.?\s(?:(?!in[ck]l)[^\s,]+\s){0,3}(?:VAT|btw|MwSt|USt|TVA|IVA)(?:\s*\(?\s*\d{1,2}(?:[.,]\d{1,2})?\s*%\)?)?|(?:VAT|TVA|IVA)(?:\s(?:is|est|es|\d{1,2}(?:[.,]\d{1,2})?\s*%)){0,2}\s(?:extra|on top|en sus|aparte))/iu;
 const untaxedAll = new RegExp(untaxed.source, "giu");
 /** Says that tax is already included in the price, in five languages. */
 const taxed =
@@ -586,7 +586,11 @@ const taxAt = (...labels: string[]) => {
       ? "added"
       : "excluded";
   }
-  if (refuses.test(named) || /(?:separate|separately)(?!\p{L})/iu.test(named)) {
+  if (
+    /(?<!\p{L})(?:not|nicht|niet|pas|no|non)\s+(?:in[ck]l\p{L}*|inbegrepen|enthalten|compris\p{L}*)|(?:VAT|btw|MwSt|USt|TVA|IVA)\s+(?:is\s+)?separate(?:ly)?(?!\p{L})/iu.test(
+      named
+    )
+  ) {
     return "excluded";
   }
   return taxed.test(named) ||
@@ -602,7 +606,7 @@ const amountsIn = (texts: readonly string[]) => {
     .flatMap((text) =>
       seen(text).split(/(?<=(?<![ckg]l)[.!?])[^\S\n]+|\n\s*\n/u)
     )
-    .flatMap((part) => {
+    .flatMap((part, sentence) => {
       let rest = part;
       const previous = carry;
       carry = "";
@@ -627,6 +631,16 @@ const amountsIn = (texts: readonly string[]) => {
               rest
             ) ?? [];
           const around = `${clause} ${after}`;
+          const suffix =
+            next === undefined ? rest : (rest.split(next.shown, 1)[0] ?? "");
+          // "€251 plus VAT" still names the net amount. The addition
+          // applies to the next total, or to one quoted before its parts.
+          const tax = taxAt(
+            suffix,
+            before,
+            at === 0 ? previous : "",
+            at === 0 && length > 1 ? rest : ""
+          );
           return {
             fact,
             value: fact.value ?? 0,
@@ -635,13 +649,8 @@ const amountsIn = (texts: readonly string[]) => {
               after.replaceAll(nonCountBeside, " "),
             ]),
             isOff: comesOff.test(around) && !refuses.test(around),
-            tax: taxAt(
-              next === undefined ? rest : (rest.split(next.shown, 1)[0] ?? ""),
-              before,
-              at === 0 ? previous : "",
-              at === 0 && length > 1 ? rest : ""
-            ),
-            isLast: at === length - 1,
+            tax: tax === "added" && saysTax.test(suffix) ? "excluded" : tax,
+            sentence,
           };
         });
     });
@@ -690,7 +699,7 @@ const totalsIn = (
   const totals: number[] = [];
   const untaxedTotals: number[] = [];
   type Amount = (typeof amounts)[number];
-  let taxes = [...ourTaxRates];
+  const taxes = [...ourTaxRates];
   let sum = 0;
   let taxedSum = false;
   let ahead: Amount[] = [];
@@ -700,7 +709,7 @@ const totalsIn = (
     [
       ...(tax === "included" && taxes.length > 0 ? [] : [0]),
       ...usableShares.flatMap((share) => [share, 100 - share]),
-      ...(tax === "added" || tax === "included"
+      ...(!taxedSum && (tax === "added" || tax === "included")
         ? taxes.map((share) => -share)
         : []),
     ].some((less) => Math.abs(sum * (1 - less / 100) - value) < 0.0051);
@@ -709,7 +718,6 @@ const totalsIn = (
     const isSum = matches(entry);
     // It comes on top once.
     if (isSum && value > sum + 0.0051) {
-      taxes = [];
       taxedSum = true;
     }
     return isSum;
@@ -739,8 +747,8 @@ const totalsIn = (
       ahead = [];
     }
   };
-  for (const entry of amounts) {
-    const { fact, value, beside, isOff, isLast } = entry;
+  for (const [index, entry] of amounts.entries()) {
+    const { fact, value, beside, isOff } = entry;
     if (isOwn(fact)) {
       if (taxedSum) {
         // An untaxed price can't be added directly onto a total that already includes tax.
@@ -767,7 +775,7 @@ const totalsIn = (
         ahead.push(entry);
       }
     }
-    if (isLast) {
+    if (entry.sentence !== amounts[index + 1]?.sentence) {
       settle();
     }
   }
