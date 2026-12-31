@@ -30,16 +30,13 @@ const hear = (arrival: ReturnType<typeof useArrival>) => {
 };
 
 const Page = ({
-  id,
   shape = "orb",
   asleep = false,
 }: {
-  id: string;
   shape?: Look["shape"];
   asleep?: boolean;
 }) => {
   const arrival = useArrival({
-    id,
     design: designOf({ shape, hue: "mint" }),
     asleep,
   });
@@ -135,8 +132,8 @@ describe("a Soul on its own page", () => {
     vi.restoreAllMocks();
   });
 
-  it("arrives the first time it is opened in this window, and only rises after that", async () => {
-    open(<Page id="first" />);
+  it("arrives each time its page is opened", async () => {
+    open(<Page />);
     expect(phase()).toBe("waits");
     await draw();
     play(0.5);
@@ -147,14 +144,15 @@ describe("a Soul on its own page", () => {
       0,
       undefined,
     ]);
-    open(<Page id="first" />);
+    open(<Page />);
     const again = phase();
-    open(<Page id="another" />);
-    expect([again, phase()]).toStrictEqual(["rises", "waits"]);
+    await draw();
+    play(0.5);
+    expect([again, phase()]).toStrictEqual(["waits", "comes"]);
   });
 
   it("never arrives asleep, nor where the person wants less motion", () => {
-    open(<Page asleep id="asleep" />);
+    open(<Page asleep />);
     const asleep = phase();
     vi.spyOn(window, "matchMedia").mockImplementation((query) =>
       Object.assign(new EventTarget(), {
@@ -165,21 +163,21 @@ describe("a Soul on its own page", () => {
         removeListener: vi.fn<() => void>(),
       })
     );
-    open(<Page id="calm" />);
+    open(<Page />);
     expect([asleep, phase()]).toStrictEqual(["rises", "rises"]);
   });
 
   it("stands there for good once it is paused half-way, also as it wakes", async () => {
-    open(<Page id="paused" />);
+    open(<Page />);
     await draw();
     play(0.5);
     const before = phase();
     act(() => {
-      root?.render(<Page asleep id="paused" />);
+      root?.render(<Page asleep />);
     });
     const paused = phase();
     act(() => {
-      root?.render(<Page id="paused" />);
+      root?.render(<Page />);
     });
     expect([before, paused, phase(), around(), now?.entrance]).toStrictEqual([
       "comes",
@@ -191,18 +189,18 @@ describe("a Soul on its own page", () => {
   });
 
   it("stands there in a new shape at once, and still arrives in one nobody has seen", async () => {
-    open(<Page id="shaped" />);
+    open(<Page />);
     await draw();
     const inFirst = now?.entrance;
     act(() => {
-      root?.render(<Page id="shaped" shape="pill" />);
+      root?.render(<Page shape="pill" />);
     });
     const unseen = [phase(), around(), now?.entrance !== inFirst];
     await ready();
     play(0.5);
     const before = phase();
     act(() => {
-      root?.render(<Page id="shaped" shape="cloud" />);
+      root?.render(<Page shape="cloud" />);
     });
     expect([unseen, before]).toStrictEqual([["waits", 2, true], "comes"]);
     expect([phase(), around(), now?.entrance]).toStrictEqual([
@@ -212,15 +210,15 @@ describe("a Soul on its own page", () => {
     ]);
   });
 
-  it("rises when what brings it in takes too long, and arrives another time", () => {
+  it("rises when what brings it in takes too long, and waits for it again another time", () => {
     vi.useFakeTimers();
-    open(<Page id="slow" />);
+    open(<Page />);
     act(() => {
       // Its first frame, and as long as it may take from there.
       vi.advanceTimersByTime(16 + 4000);
     });
     const late = phase();
-    open(<Page id="slow" />);
+    open(<Page />);
     expect([late, phase()]).toStrictEqual(["rises", "waits"]);
   });
 
