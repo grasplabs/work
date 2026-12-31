@@ -21,10 +21,11 @@ import { readWorkflowTitles, titledDecision } from "../workflows/reads.ts";
 import { markShownRead } from "./notifications-page.ts";
 
 // What Home reads (home/home-page.tsx) and what the sidebar counts of it
-// (waiting-feed.tsx): core's feed of what waits on the person, in one
-// read, as someone of their role is shown it. Home reads more beside it:
-// the names permission requests are shown with, and the workflows its
-// items name by the titles the reader may read. What happened is Settings' audit trail.
+// (waiting-feed.tsx): core's feed of what waits on the person, with every
+// page of its decisions, as someone of their role is shown it. Home reads
+// more beside it: the names permission requests are shown with, and the
+// workflows its items name by the titles the reader may read. What happened
+// is Settings' audit trail.
 
 /** The kinds only the organization's admins decide. */
 const adminKinds: ReadonlySet<WaitingKind> = new Set([
@@ -46,6 +47,39 @@ export const feedFor = (feed: WaitingFeed, viewer: Viewer): WaitingFeed =>
         items: feed.items.filter(({ kind }) => !adminKinds.has(kind)),
       };
 
+/**
+ * `feed` with every decision that waits: core lists a page of them, and the
+ * rest are read a page at a time, each on its own (`loadFromCore`), as what
+ * they ask about is too much for one answer. A page that couldn't be read
+ * leaves the feed saying so, with those read.
+ */
+const withAllDecisions = async (
+  core: Pick<CoreConnection, "withSession">,
+  { nextDecisions, ...feed }: WaitingFeed
+): Promise<WaitingFeed> => {
+  const older: WaitingItem[] = [];
+  const unread = [...feed.unread];
+  let next = nextDecisions ?? null;
+  while (next !== null) {
+    const cursor: string = next;
+    // oxlint-disable-next-line no-await-in-loop -- each page names the next
+    const page = await loadFromCore(
+      core,
+      async (session) => await session.waiting.decisions(cursor)
+    );
+    if (page.state === "ready") {
+      older.push(...page.data.items);
+      ({ next } = page.data);
+    } else {
+      unread.push({ part: "decisions", code: "internal.unexpected" });
+      next = null;
+    }
+  }
+  // Where core lists the first of them.
+  const after = feed.items.findLastIndex(({ kind }) => kind === "decision") + 1;
+  return { ...feed, items: feed.items.toSpliced(after, 0, ...older), unread };
+};
+
 /** Core's feed of what waits on the person, as their role shows it, marking nothing read. */
 export const readWaitingFeed = async (
   core: Pick<CoreConnection, "withSession">,
@@ -58,7 +92,10 @@ export const readWaitingFeed = async (
       await session.waiting.list(isLocale(locale) ? locale : undefined)
   );
   return feed.state === "ready"
-    ? { state: "ready", data: feedFor(feed.data, viewer) }
+    ? {
+        state: "ready",
+        data: feedFor(await withAllDecisions(core, feed.data), viewer),
+      }
     : feed;
 };
 

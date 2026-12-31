@@ -527,42 +527,39 @@ type Outcome =
 /**
  * Has `draftId` written again as `instruction` says, by the rights of its
  * card's own Redraft; still being written, it starts over with that. Once
- * more where it was finished just as it was asked.
+ * more where it was finished just as it was asked, but only while the same
+ * people check the teammate's drafts as when the caller looked: `generation`
+ * is the one it read them with.
  */
 const changed = async (
   env: Env,
   person: Pick<Member, "userId" | "staff">,
-  teammateId: Key["teammateId"],
+  by: Pick<Key, "teammateId" | "generation">,
   { draftId, instruction }: { draftId: string; instruction: string },
   again = true
 ): Promise<Outcome> => {
   const { userId } = person;
-  const { generation } = await requireTeammate(
-    env,
-    userId,
-    { teammateId },
-    "review"
-  );
-  const teammate = teammateObject(env, teammateId);
-  const key = { teammateId, generation, draftId };
-  const { card } = await teammate.draftForChat(userId, key);
-  if (card.state !== "writing" && !card.actions.includes("redraft")) {
-    return {
-      ok: false,
-      reason: "teammate.settled",
-      message:
-        "Nothing was changed: that reply was approved, sent or put away, or you may not write to them any more. Say so, and that they can look at it on its card.",
-    };
-  }
-  const asks = teammateInputs.redraft.safeParse({
-    ...key,
-    revision: card.revision,
-    instruction,
-  });
-  if (!asks.success) {
-    throw teammateErrors.create("teammate.invalid");
-  }
   try {
+    await requireTeammate(env, userId, by, "review");
+    const teammate = teammateObject(env, by.teammateId);
+    const key = { ...by, draftId };
+    const { card } = await teammate.draftForChat(userId, key);
+    if (card.state !== "writing" && !card.actions.includes("redraft")) {
+      return {
+        ok: false,
+        reason: "teammate.settled",
+        message:
+          "Nothing was changed: that reply was approved, sent or put away, or you may not write to them any more. Say so, and that they can look at it on its card.",
+      };
+    }
+    const asks = teammateInputs.redraft.safeParse({
+      ...key,
+      revision: card.revision,
+      instruction,
+    });
+    if (!asks.success) {
+      throw teammateErrors.create("teammate.invalid");
+    }
     const { subject, to } = await teammate.decide(person, asks.data, "redraft");
     return { ok: true, written: { draftId, subject, to, existing: true } };
   } catch (error) {
@@ -579,12 +576,12 @@ const changed = async (
       throw error;
     }
     return again
-      ? await changed(env, person, teammateId, { draftId, instruction }, false)
+      ? await changed(env, person, by, { draftId, instruction }, false)
       : {
           ok: false,
           reason: "teammate.conflict",
           message:
-            "Nothing was changed: somebody else has that reply changed right now. Say so, and that they can ask again once it is there.",
+            "Nothing was changed: somebody else has that reply changed right now, or who checks your replies just changed. Say so, and that they can ask again.",
         };
   }
 };
@@ -593,18 +590,20 @@ const applyChange = async (
   env: Env,
   scope: AgentScope,
   person: Pick<Member, "userId" | "staff">,
-  teammateId: Key["teammateId"],
+  by: Pick<Key, "teammateId" | "generation">,
   change: { draftId: string; instruction: string; question: number },
-  othersRead: boolean,
   fileIds: readonly string[]
 ): Promise<Outcome> => {
-  // Even for a sole owner, tainted chat context must not trigger a redraft on an unrelated turn.
-  if (!othersRead && (await mustConfirmForOthers(env, scope))) {
+  // Nobody typed it. Whatever else the chat has read, a change is no more than
+  // what the person typed themselves, right after the reply (`changeIn`), and
+  // only who checks that reply sees it; with a second reader the caller asks
+  // first (`mustConfirmForOthers`).
+  if (scope.unattended === true) {
     return {
       ok: false,
-      reason: "teammate.tainted",
+      reason: "teammate.unattended",
       message:
-        "This chat read outside or private content, so it can't change a reply from here. Ask the person to change it on its card.",
+        "Nobody is here to ask for that change, so nothing was changed. The person can change the reply on its card.",
     };
   }
   const given = await chatSession(env, scope).files(person.userId);
@@ -616,7 +615,7 @@ const applyChange = async (
         message:
           "Nothing was changed: a file can't go along with a change. Say so, and that they can paste the mail again with it.",
       }
-    : await changed(env, person, teammateId, change);
+    : await changed(env, person, by, change);
 };
 
 /** The tool that has teammate `teammateId`, the one the chat is with, answer a mail. */
@@ -628,7 +627,7 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
       name: teammateWriteName,
       callers: ["model"],
       description:
-        "Writes your reply to a mail or a request the person gave you in this chat, as a draft on your desk that a person checks before it goes out. Always use it when they paste a mail to answer, rather than writing the reply here: it follows your playbook, checks each fact and price, and keeps the draft. Use it too, with `earlier`, when they ask to have that reply changed: it changes the draft that stands there. It takes the person's own message as they typed it, so give it none of the text. Where that message holds more than one mail that are no answers to each other, don't call it and write neither reply here: say whose they are, and ask for each in a message of its own. It sends nothing. The page says by itself that you are writing, then shows the draft, and your turn ends with this call. So say nothing with it, except where they asked something else too: answer only that, in the same response, before the call. Never say what the reply says: you haven't read it.",
+        "Writes your reply to a mail or a request the person gave you in this chat, as a draft on your desk that a person checks before it goes out. Always use it when they paste a mail to answer, rather than writing the reply here: it follows your playbook, checks each fact and price, and keeps the draft. Only where they gave you what to say and want just that, as a line or two to paste themselves (\"only the text, one sentence\"), don't use it: write exactly that here, at the length they requested, with no fact, price or promise they didn't give. Use it too, with `earlier`, when they ask to have that reply changed: it changes the draft that stands there. It takes the person's own message as they typed it, so give it none of the text. Where that message holds more than one mail that are no answers to each other, don't call it and write neither reply here: say whose they are, and ask for each in a message of its own. It sends nothing. The page says by itself that you are writing, then shows the draft, and your turn ends with this call. So say nothing with it, except where they asked something else too: answer only that, in the same response, before the call. Never say what the reply says: you haven't read it.",
       endsTurn: true,
       parameters: obj({
         earlier: opt(
@@ -720,9 +719,8 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
                 env,
                 scope,
                 person,
-                teammateId,
+                { teammateId, generation: row.generation },
                 change,
-                othersRead,
                 fileIds
               );
             }

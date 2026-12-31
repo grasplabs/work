@@ -16,11 +16,6 @@ import {
 } from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-} from "@grasp-os/ui/components/empty";
-import {
   Table,
   TableBody,
   TableCell,
@@ -38,8 +33,8 @@ import type { Loaded } from "../core/load-from-core.tsx";
 import { useCoreAction } from "../core/use-core-action.ts";
 import { formatDateTime } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
+import { GroupLine, SettingsGroup } from "../settings/section.tsx";
 import { useHeldDialog } from "./held-dialog.ts";
-import { SectionCard } from "./section-card.tsx";
 
 // What a workflow keeps between its runs (core's workflows/state.ts): each
 // key with its value, the run that set it last and when, for its builders
@@ -51,7 +46,7 @@ import { SectionCard } from "./section-card.tsx";
 const styles = stylex.create({
   // A value is JSON of any length: it breaks anywhere rather than widen the table.
   value: { overflowWrap: "anywhere", whiteSpace: "normal" },
-  failure: { paddingInline: space["4"], paddingBlockEnd: space["4"] },
+  failure: { padding: space["4"] },
 });
 
 /** Kilobytes, rounded up, as the page says a size. */
@@ -112,7 +107,7 @@ const KeptEntries = ({
       async (session) => await session.workflowResources.resetState(workflow)
     );
     if (emptied === undefined) {
-      // The dialog stays open; why is said on the card.
+      // The dialog stays open; why is said under it.
       throw new Error("It wasn't reset.");
     }
     setReset({ of: loaded, answer: emptied });
@@ -121,51 +116,52 @@ const KeptEntries = ({
     await dialog.hold(emptyAll);
   };
 
+  const resetting =
+    editable && state.entries.length > 0 ? (
+      <AlertDialog onOpenChange={dialog.handleOpenChange} open={dialog.open}>
+        <AlertDialogTrigger asChild>
+          <Button disabled={busy} size="xs" variant="outline">
+            {t`Reset what it keeps`}
+          </Button>
+        </AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t`Reset what it keeps?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t`Runs that start after this read nothing kept. Runs already going keep what they read. This can't be undone.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel />
+            <Button
+              errorText={t`Not reset`}
+              onClick={resetAll}
+              variant="destructive"
+            >
+              {t`Reset`}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    ) : undefined;
   return (
-    <SectionCard
-      actions={
-        editable && state.entries.length > 0 ? (
-          <AlertDialog
-            onOpenChange={dialog.handleOpenChange}
-            open={dialog.open}
-          >
-            <AlertDialogTrigger asChild>
-              <Button disabled={busy} size="sm" variant="outline">
-                {t`Reset what it keeps`}
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>{t`Reset what it keeps?`}</AlertDialogTitle>
-                <AlertDialogDescription>
-                  {t`Runs that start after this read nothing kept. Runs already going keep what they read. This can't be undone.`}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel />
-                <Button
-                  errorText={t`Not reset`}
-                  onClick={resetAll}
-                  variant="destructive"
-                >
-                  {t`Reset`}
-                </Button>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        ) : null
-      }
-      description={t`It uses ${used} KB of ${cap} KB.`}
+    <SettingsGroup
       flush
+      headOnEdge
+      actions={resetting}
+      aside={
+        // How full it is matters once it holds something.
+        state.entries.length === 0 ? undefined : (
+          <Text as="span" color="muted" size="sm">
+            {t`${used} KB of ${cap} KB`}
+          </Text>
+        )
+      }
       info={t`What its steps keep for later runs, which each run reads as it starts.`}
       title={t`Kept between runs`}
     >
       {state.entries.length === 0 ? (
-        <Empty size="sm">
-          <EmptyHeader>
-            <EmptyDescription>{t`Nothing is kept yet.`}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <GroupLine>{t`Nothing is kept yet.`}</GroupLine>
       ) : (
         <Table aria-label={t`Kept between runs`}>
           <TableHeader>
@@ -197,7 +193,7 @@ const KeptEntries = ({
           </Alert>
         </div>
       )}
-    </SectionCard>
+    </SettingsGroup>
   );
 };
 

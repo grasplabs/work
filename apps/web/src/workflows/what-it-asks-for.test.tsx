@@ -13,7 +13,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useState } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -49,6 +49,8 @@ const declared: WorkflowParams = {
       sensitive: false,
       set: true,
       value: "Purchases",
+      hasDefault: false,
+      defaultValue: null,
       schema: { type: "string" },
     },
     {
@@ -57,6 +59,8 @@ const declared: WorkflowParams = {
       sensitive: false,
       set: false,
       value: null,
+      hasDefault: true,
+      defaultValue: false,
       schema: { type: "boolean" },
     },
   ],
@@ -78,6 +82,8 @@ const numbers: WorkflowParams = {
     label: param.name,
     sensitive: false,
     set: true,
+    hasDefault: false,
+    defaultValue: null,
   })),
 };
 
@@ -121,6 +127,8 @@ const structured: WorkflowParams = {
     label: param.name,
     sensitive: false,
     set: param.value !== undefined,
+    hasDefault: false,
+    defaultValue: null,
     ...param,
     value: param.value ?? null,
   })),
@@ -142,13 +150,42 @@ const given: { args: Record<string, unknown> | null } = { args: invoiceArgs };
 /** What core says as it refuses a save. */
 const refusal = workflowResourceErrors.create("workflow.params_conflict");
 
-/** Renders `content` on a page whose core holds the parameters `held`, and records what is asked of it. */
+/** Parameters nothing is set for: one with no default, and defaults of each kind, one of them withheld. */
+const unset: WorkflowParams = {
+  revision: 3,
+  params: [
+    { name: "account", schema: { type: "string" } },
+    {
+      name: "ledger",
+      schema: { type: "string" },
+      defaultValue: "Purchases",
+    },
+    { name: "limit", schema: { type: "number" }, defaultValue: 1500 },
+    { name: "strict", schema: { type: "boolean" }, defaultValue: true },
+    { name: "recipients", schema: texts, defaultValue: ["ops@acme.test"] },
+    {
+      name: "token",
+      schema: { type: "string" },
+      sensitive: true,
+      hasDefault: true,
+    },
+  ].map((param) => ({
+    label: param.name,
+    sensitive: false,
+    set: false,
+    value: null,
+    hasDefault: param.defaultValue !== undefined,
+    ...param,
+    defaultValue: param.defaultValue ?? null,
+  })),
+};
+
+/** Renders `content` on a page whose core holds the parameters `held`, answering a save only once `until` is, and records what is asked of it. */
 const shown = async (
   content: ReactElement,
   held: WorkflowParams & {
     refused?: boolean;
-    /** What a save waits for. */
-    until?: Promise<boolean>;
+    until?: Promise<null>;
   } = declared
 ) => {
   const asked: unknown[] = [];
@@ -159,7 +196,11 @@ const shown = async (
     },
     setParams: async (
       id: string,
-      input: { expectedRevision: number; values: Record<string, unknown> }
+      input: {
+        expectedRevision: number;
+        values: Record<string, unknown>;
+        reset?: string[];
+      }
     ): Promise<WorkflowParams> => {
       asked.push({ id, ...input });
       await held.until;
@@ -168,11 +209,14 @@ const shown = async (
       }
       return {
         revision: input.expectedRevision + 1,
-        params: held.params.map((param) =>
-          param.name in input.values
+        params: held.params.map((param) => {
+          if (input.reset?.includes(param.name) === true) {
+            return { ...param, set: false, value: null };
+          }
+          return param.name in input.values
             ? { ...param, set: true, value: input.values[param.name] }
-            : param
-        ),
+            : param;
+        }),
       };
     },
   };
@@ -201,6 +245,35 @@ const shown = async (
     await settled();
   });
   return { asked };
+};
+
+/** The parameters `first` on a page that then loads `next`, as it does once a version is published. */
+const PublishedPage = ({
+  first,
+  next,
+}: {
+  first: WorkflowParams;
+  next: WorkflowParams;
+}) => {
+  const [published, setPublished] = useState(false);
+  return (
+    <>
+      <button
+        onClick={() => {
+          setPublished(true);
+        }}
+        type="button"
+      >
+        Publish
+      </button>
+      <ResourceParams
+        editable
+        live={published ? 3 : 2}
+        loaded={published ? next : first}
+        workflow="workflow-1"
+      />
+    </>
+  );
 };
 
 /** The values a save asked core to set. */
@@ -270,7 +343,7 @@ const fields = () => [
   ),
 ];
 
-/** What the parameters `numbers` first show on a page in `locale`, what saving each as it is and then two typed values sends, and how an unclear one is refused. */
+/** What the parameters `numbers` first show on a page in `locale`, what sending each as it is and then two typed values asks of core, and how an unclear one is refused. */
 const inLanguage = async (
   locale: string,
   [limit, amount, unclear]: readonly [string, string, string]
@@ -425,84 +498,7 @@ describe("what a workflow asks for, on its page", () => {
     });
   });
 
-  it("keeps what is typed while a save is on its way, to be saved next", async () => {
-    const gate = Promise.withResolvers<boolean>();
-    const { asked } = await shown(
-      <ResourceParams
-        editable
-        live={2}
-        loaded={declared}
-        workflow="workflow-1"
-      />,
-      { ...declared, until: gate.promise }
-    );
-    const [ledger] = fields();
-    const type = async (value: string): Promise<void> => {
-      await act(async () => {
-        Reflect.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
-          "value"
-        )?.set?.call(ledger, value);
-        ledger?.dispatchEvent(new Event("input", { bubbles: true }));
-        await settled();
-      });
-    };
-    const save = async (): Promise<void> => {
-      await act(async () => {
-        ledger?.form?.requestSubmit();
-        await settled();
-      });
-    };
-    await type("Salse");
-    await save();
-    await type("Sales");
-    await act(async () => {
-      gate.resolve(true);
-      await settled();
-    });
-    const kept = ledger?.value;
-    await save();
-
-    expect({ kept, asked }).toStrictEqual({
-      kept: "Sales",
-      asked: [
-        { id: "workflow-1", expectedRevision: 3, values: { ledger: "Salse" } },
-        { id: "workflow-1", expectedRevision: 4, values: { ledger: "Sales" } },
-      ],
-    });
-  });
-
-  it("keeps the text typed for a value while a save is on its way, though what it saved would fit ordinary fields", async () => {
-    const gate = Promise.withResolvers<boolean>();
-    await shown(
-      <ResourceParams
-        editable
-        live={2}
-        loaded={structured}
-        workflow="workflow-1"
-      />,
-      { ...structured, until: gate.promise }
-    );
-    const since = [...document.querySelectorAll("form")].at(-1);
-    const later = '{"at":"2026-01-06T09:00:00.000Z"}';
-    await change(
-      since?.querySelector("textarea"),
-      '{"at":"2026-01-05T09:00:00.000Z"}'
-    );
-    await press(since, "Save");
-    await change(since?.querySelector("textarea"), later);
-    await act(async () => {
-      gate.resolve(true);
-      await settled();
-    });
-
-    expect({
-      kept: since?.querySelector("textarea")?.value,
-      canSave: canSave(since),
-    }).toStrictEqual({ kept: later, canSave: true });
-  });
-
-  it("shows and takes numbers and money as the page's language writes them, saves each unchanged to its last digit, and refuses one that may be another", async () => {
+  it("shows and takes numbers and money as the page's language writes them, saves none left as it is, and refuses one that may be another", async () => {
     const english = await inLanguage("en", ["1,000", "12.5", "1,5"]);
     const dutch = await inLanguage("nl", ["1.000", "12,5", "1.5"]);
     i18n.loadAndActivate({ locale: "en", messages: {} });
@@ -512,9 +508,6 @@ describe("what a workflow asks for, on its page", () => {
       ["1.234,5", "0,004", "5000,50", "EUR"],
     ]);
     const values = [
-      { limit: 1234.5 },
-      { rate: 0.004 },
-      { budget: { minorUnits: 500_050, currency: "EUR" } },
       { limit: 1000 },
       { budget: { minorUnits: 1250, currency: "EUR" } },
     ];
@@ -536,19 +529,13 @@ describe("what a workflow asks for, on its page", () => {
     const names = fields().map((each) => nameOf(each));
     const ids = new Set(fields().map(({ id }, at) => id || String(at)));
     const amount = fields().find((each) => nameOf(each) === "Amount");
+    await change(amount, "6000.00");
     await act(async () => {
       amount?.form?.requestSubmit();
       await settled();
     });
     const refused = parts();
-    await act(async () => {
-      Reflect.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value"
-      )?.set?.call(amount, "lots");
-      amount?.dispatchEvent(new Event("input", { bubbles: true }));
-      await settled();
-    });
+    await change(amount, "lots");
 
     expect(names).toStrictEqual(["limit", "rate", "Amount", "Currency"]);
     expect(ids.size).toBe(4);
@@ -620,6 +607,328 @@ describe("what a workflow asks for, on its page", () => {
     ]);
   });
 
+  it("shows of one that isn't set its default, or that it is required, and offers the way back to a default only where there is one", async () => {
+    await shown(
+      <ResourceParams
+        editable
+        live={2}
+        loaded={{
+          ...unset,
+          params: [
+            ...unset.params,
+            ...unset.params.slice(0, 2).map((param) => ({
+              ...param,
+              name: `${param.name}Set`,
+              set: true,
+              value: "Sales",
+            })),
+          ],
+        }}
+        workflow="workflow-1"
+      />
+    );
+    const rows = [...document.querySelectorAll("form")].map((form) => {
+      const row = form.closest('[data-slot="field"]') ?? form.parentElement;
+      const field = form.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        "input:not([type=hidden], [type=checkbox]), textarea"
+      );
+      return {
+        says: ["Required", "Default", "Sensitive"].filter((word) =>
+          [...(row?.querySelectorAll('[data-slot="badge"]') ?? [])].some(
+            (badge) => badge.textContent === word
+          )
+        ),
+        holds: field?.value ?? null,
+        stands: field?.getAttribute("placeholder") ?? null,
+        on:
+          form.querySelector("[role=switch]")?.getAttribute("aria-checked") ??
+          null,
+        resets: form.textContent.includes("Use the default"),
+      };
+    });
+    const plain = { holds: "", stands: null, on: null, resets: false };
+
+    expect(rows).toStrictEqual([
+      { ...plain, says: ["Required"] },
+      { ...plain, says: ["Default"], stands: "Purchases" },
+      { ...plain, says: ["Default"], stands: "1,500" },
+      { ...plain, says: ["Default"], holds: null, on: "true" },
+      { ...plain, says: ["Default"], holds: "ops@acme.test" },
+      { ...plain, says: ["Default", "Sensitive"] },
+      { ...plain, says: [], holds: "Sales" },
+      { ...plain, says: [], holds: "Sales", resets: true },
+    ]);
+  });
+
+  it("asks nothing of core as Enter is pressed in a field left as it is, so a default is never replaced by nothing", async () => {
+    const { asked } = await shown(
+      <ResourceParams editable live={2} loaded={unset} workflow="workflow-1" />,
+      unset
+    );
+    await act(async () => {
+      for (const form of document.querySelectorAll("form")) {
+        form.requestSubmit();
+      }
+      await settled();
+    });
+
+    expect(asked).toStrictEqual([]);
+  });
+
+  it.each([
+    ["a text", 1, "Sales", { ledger: "Sales" }, "stays"],
+    ["a text", 1, "Sales", { ledger: "Sales" }, "moves"],
+    ["a list", 4, "bo@acme.test", { recipients: ["bo@acme.test"] }, "stays"],
+    ["a list", 4, "bo@acme.test", { recipients: ["bo@acme.test"] }, "moves"],
+  ] as const)(
+    "takes no newer typing in %s while its save is under way, then gives focus back to its row, unless the person went elsewhere meanwhile",
+    async (_kind, at, typed, values, goes) => {
+      const { promise, resolve } = Promise.withResolvers<null>();
+      const { asked } = await shown(
+        <ResourceParams
+          editable
+          live={2}
+          loaded={unset}
+          workflow="workflow-1"
+        />,
+        { ...unset, until: promise }
+      );
+      const form = document.querySelectorAll("form")[at];
+      const other = document.querySelector<HTMLInputElement>("form input");
+      const field = (): HTMLInputElement | null =>
+        form?.querySelector("input:not([type=hidden]), textarea") ?? null;
+      await change(field(), typed);
+      await act(async () => {
+        field()?.focus();
+        form?.requestSubmit();
+        await settled();
+      });
+      const under = { closed: field()?.disabled, others: other?.disabled };
+      if (goes === "moves") {
+        other?.focus();
+      }
+      await act(async () => {
+        resolve(null);
+        await settled();
+      });
+
+      expect({
+        ...under,
+        asked: asked.map((each) => valuesOf(each)),
+        open: field()?.disabled === false,
+        holds: field()?.value,
+        inRow: form?.contains(document.activeElement),
+        atOther: document.activeElement === other,
+      }).toStrictEqual({
+        closed: true,
+        others: false,
+        asked: [values],
+        open: true,
+        holds: typed,
+        inRow: goes === "stays",
+        atOther: goes === "moves",
+      });
+    }
+  );
+
+  it.each(["stays", "moves"] as const)(
+    "gives focus to Add item once a list is put back to an empty one, unless the person went elsewhere meanwhile (%s)",
+    async (goes) => {
+      const held: WorkflowParams = {
+        revision: 3,
+        params: [
+          {
+            name: "recipients",
+            label: "recipients",
+            schema: texts,
+            sensitive: false,
+            set: true,
+            value: ["ann@acme.test"],
+            hasDefault: true,
+            defaultValue: [],
+          },
+          ...unset.params.filter(({ name }) => name === "ledger"),
+        ],
+      };
+      const { promise, resolve } = Promise.withResolvers<null>();
+      const { asked } = await shown(
+        <ResourceParams
+          editable
+          live={2}
+          loaded={held}
+          workflow="workflow-1"
+        />,
+        { ...held, until: promise }
+      );
+      const [form, others] = document.querySelectorAll("form");
+      const other = others?.querySelector("input");
+      const reset = [...(form?.querySelectorAll("button") ?? [])].find(
+        (each) => each.textContent.trim() === "Use the default"
+      );
+      reset?.focus();
+      await press(form, "Use the default");
+      if (goes === "moves") {
+        other?.focus();
+      }
+      await act(async () => {
+        resolve(null);
+        await settled();
+      });
+
+      expect({
+        asked,
+        fields: form?.querySelectorAll("input").length,
+        resets: form?.textContent.includes("Use the default"),
+        focused:
+          document.activeElement === other
+            ? "other"
+            : document.activeElement?.textContent.trim(),
+      }).toStrictEqual({
+        asked: [
+          {
+            id: "workflow-1",
+            expectedRevision: 3,
+            values: {},
+            reset: ["recipients"],
+          },
+        ],
+        fields: 0,
+        resets: false,
+        focused: goes === "stays" ? "Add item" : "other",
+      });
+    }
+  );
+
+  it("shows the defaults of a version published since at the same revision where nothing was changed, and keeps what was", async () => {
+    const strict = { schema: { type: "boolean" } };
+    const recipients = { schema: texts };
+    const withDefaults = (on: boolean, to: string): WorkflowParams => ({
+      revision: 3,
+      params: [
+        { name: "strict", ...strict, defaultValue: on },
+        { name: "recipients", ...recipients, defaultValue: [to] },
+        { name: "strictEdited", ...strict, defaultValue: on },
+        { name: "recipientsEdited", ...recipients, defaultValue: [to] },
+      ].map((param) => ({
+        ...param,
+        label: param.name,
+        sensitive: false,
+        set: false,
+        value: null,
+        hasDefault: true,
+      })),
+    });
+    const next = withDefaults(false, "new@acme.test");
+    const { asked } = await shown(
+      <PublishedPage first={withDefaults(true, "ops@acme.test")} next={next} />,
+      next
+    );
+    const forms = [...document.querySelectorAll("form")];
+    const [, listForm, strictEdited, listEdited] = forms;
+    const rows = () =>
+      forms.map((form) => ({
+        holds:
+          form.querySelector("[role=switch]")?.getAttribute("aria-checked") ??
+          [...form.querySelectorAll("textarea, input")].map((each) =>
+            each instanceof HTMLInputElement ||
+            each instanceof HTMLTextAreaElement
+              ? each.value
+              : ""
+          ),
+        saves: canSave(form),
+      }));
+    await act(async () => {
+      strictEdited?.querySelector<HTMLElement>("[role=switch]")?.click();
+      await settled();
+    });
+    await change(listEdited?.querySelector("textarea"), "bo@acme.test");
+    const before = rows();
+    await act(async () => {
+      document.querySelector("button")?.click();
+      await settled();
+    });
+    const after = rows();
+    // An item added to the untouched list joins the new default.
+    await press(listForm, "Add item");
+    await change(
+      [...(listForm?.querySelectorAll("textarea") ?? [])].at(-1),
+      "cy@acme.test"
+    );
+    await press(listForm, "Save");
+    // Saved by another row meanwhile, the edits still save, with no conflict.
+    await press(strictEdited, "Save");
+    await press(listEdited, "Save");
+
+    expect({ before, after }).toStrictEqual({
+      before: [
+        { holds: "true", saves: false },
+        { holds: ["ops@acme.test"], saves: false },
+        { holds: "false", saves: true },
+        { holds: ["bo@acme.test"], saves: true },
+      ],
+      after: [
+        { holds: "false", saves: false },
+        { holds: ["new@acme.test"], saves: false },
+        { holds: "false", saves: true },
+        { holds: ["bo@acme.test"], saves: true },
+      ],
+    });
+    expect(asked).toStrictEqual([
+      {
+        id: "workflow-1",
+        expectedRevision: 3,
+        values: { recipients: ["new@acme.test", "cy@acme.test"] },
+      },
+      {
+        id: "workflow-1",
+        expectedRevision: 4,
+        values: { strictEdited: false },
+      },
+      {
+        id: "workflow-1",
+        expectedRevision: 5,
+        values: { recipientsEdited: ["bo@acme.test"] },
+      },
+    ]);
+  });
+
+  it("refuses a builder's change to a switch on by default that another builder saved as on meanwhile", async () => {
+    const onlyStrict = unset.params.filter(({ name }) => name === "strict");
+    const first: WorkflowParams = { revision: 3, params: onlyStrict };
+    const pinned: WorkflowParams = {
+      revision: 4,
+      params: onlyStrict.map((param) => ({ ...param, set: true, value: true })),
+    };
+    const { asked } = await shown(
+      <PublishedPage first={first} next={pinned} />,
+      { ...pinned, refused: true }
+    );
+    const form = document.querySelector("form") ?? undefined;
+    const toggle = form?.querySelector<HTMLElement>("[role=switch]");
+    await act(async () => {
+      toggle?.click();
+      await settled();
+    });
+    // The page reads the parameters again, with the other builder's save.
+    await act(async () => {
+      document.querySelector("button")?.click();
+      await settled();
+    });
+    await press(form, "Save");
+
+    // Over the revision it was changed at, which core refuses.
+    expect(asked).toStrictEqual([
+      { id: "workflow-1", expectedRevision: 3, values: { strict: false } },
+    ]);
+    expect({
+      on: toggle?.getAttribute("aria-checked"),
+      told: document.querySelector("[data-slot=field-error]")?.textContent,
+    }).toStrictEqual({
+      on: "false",
+      told: "Someone else changed these settings since you opened them. Reload the page, then try again.",
+    });
+  });
+
   it("says in one line where parameters come from when there are none", async () => {
     const unpublished = await emptyLine(null, true);
     const unpublishedReader = await emptyLine(null, false);
@@ -627,10 +936,10 @@ describe("what a workflow asks for, on its page", () => {
     const reader = await emptyLine(2, false);
 
     expect({ unpublished, unpublishedReader, builder, reader }).toStrictEqual({
-      unpublished: ["Publish it to set its parameters."],
+      unpublished: ["Publish it to change these settings."],
       unpublishedReader: ["It isn't published yet."],
       builder: ["None yet. Ask Grasp in its chat to add one."],
-      reader: ["Its live version has no parameters."],
+      reader: ["Its live version has no settings."],
     });
   });
 

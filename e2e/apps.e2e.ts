@@ -259,12 +259,9 @@ test("a builder finds an App in the list, opens it and uses its page with live d
   await counter.getByRole("button", { name: "Add one" }).click();
   await expect(counter.getByRole("status", { name: "Count" })).toHaveText("1");
 
-  // Its settings, its studio's General view beside the chat, their
+  // Its settings, from their icon in the bar, beside the chat, their
   // sections down its rail: what it is, its connections and its members.
-  await page
-    .getByRole("group", { name: "Views" })
-    .getByRole("button", { name: "General" })
-    .click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByLabel("What it is for")).toHaveValue("Counts clicks");
   const sections = page.getByRole("navigation", { name: "Settings sections" });
   // A builder sees the connections it uses; this one uses none.

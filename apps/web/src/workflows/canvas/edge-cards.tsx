@@ -3,14 +3,11 @@ import {
   CableIcon,
   CalendarIcon,
   CheckIcon,
-  Icon,
   LinkIcon,
   MailIcon,
   PlayIcon,
-  SettingsIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -81,7 +78,7 @@ export const useStartWords = (): ((
   };
 };
 
-/** What starts it on one line: the first thing that does and how many more do, or that none of it can. */
+/** What starts it on one line: the first thing that does and how many more do, or that none of it can yet, before what it is. */
 export const useStartLine = (): ((
   first: string,
   more?: number,
@@ -89,8 +86,9 @@ export const useStartLine = (): ((
 ) => string) => {
   const { t } = useLingui();
   return (first, more = 0, blocked = false) => {
+    // What matters most first: a narrow card cuts the line's end off.
     if (blocked) {
-      return t`${first} · Not active yet`;
+      return t`Not active yet · ${first}`;
     }
     return more === 0
       ? first
@@ -181,8 +179,8 @@ const endReached = (
   lines.some(({ id, to }) => to === END_ID && path.lines.has(id));
 
 /**
- * The End. One no way comes to is no place in the flow, only what the workflow
- * gives back: named so, and there only for who may set it.
+ * The End, where a run that goes on past every step finishes. None where
+ * every way stops before it: each Finish step says what it returns.
  */
 export const EndCard = ({
   layout,
@@ -198,50 +196,21 @@ export const EndCard = ({
   "chosen" | "pressable" | "unsaved"
 >) => {
   const { t } = useLingui();
-  const said = useId();
-  const { apart: isApart, ...box } = layout.end;
-  const line = ending ?? t`Workflow finishes`;
-  if (!isApart) {
-    return (
-      <EdgeCard
-        {...card}
-        box={box}
-        id={END_ID}
-        line={line}
-        mark={<Mark icon={CheckIcon} tone="end" />}
-        reached={endReached(layout, path)}
-        title={t({
-          message: "End",
-          context: "where a workflow's run ends",
-        })}
-      />
-    );
+  if (layout.end === undefined) {
+    return null;
   }
-  return card.pressable ? (
-    <PressableEdge
-      described={said}
+  return (
+    <EdgeCard
+      {...card}
+      box={layout.end}
       id={END_ID}
-      label={t`What it gives back`}
-      look={stylex.props(
-        styles.placed,
-        styles.card,
-        styles.gives,
-        card.chosen && styles.cardChosen,
-        place.at(box.x, box.y),
-        place.size(box.width, box.height)
-      )}
-    >
-      {card.unsaved?.includes(END_ID) === true ? (
-        <NotSaved />
-      ) : (
-        <>
-          <Icon icon={SettingsIcon} />
-          <span {...stylex.props(styles.cutName)}>{t`What it gives back`}</span>
-        </>
-      )}
-      <span id={said} {...stylex.props(visuallyHidden)}>
-        {line}
-      </span>
-    </PressableEdge>
-  ) : null;
+      line={ending ?? t`Workflow finishes`}
+      mark={<Mark icon={CheckIcon} tone="end" />}
+      reached={endReached(layout, path)}
+      title={t({
+        message: "End",
+        context: "where a workflow's run ends",
+      })}
+    />
+  );
 };
