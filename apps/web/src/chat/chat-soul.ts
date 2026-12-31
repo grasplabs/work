@@ -2,6 +2,7 @@ import { errorCodeOf } from "@grasp-os/shared/errors";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import type { HeadDesign, Look } from "@grasp-os/souls/design";
+import { bubbleRoom } from "@grasp-os/ui/components/bubble.stylex";
 import { toast } from "@grasp-os/ui/components/toast";
 import { colors } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -32,6 +33,8 @@ declare module "@tanstack/react-router" {
 
 const styles = stylex.create({
   tint: (colour: string) => ({
+    [bubbleRoom.block]: "0.375rem",
+    [bubbleRoom.inline]: "0.75rem",
     "--damsko-bubble-tinted": "var(--soul-wash)",
     "--soul-wash": `color-mix(in srgb, ${colour} 16%, ${colors.background})`,
   }),
@@ -49,7 +52,7 @@ export const soulSays = styles.grey;
 /** Around the words in that bubble: what is picked there has the Soul's colour. */
 export const inSoulSays = styles.inGrey;
 
-/** In a chat with a Soul, the person's own words stand on a wash of its colour. */
+/** In a chat with a Soul, the person's own words stand on a wash of its colour, and every bubble is a tight one. */
 export const tintOf = ({ colours }: Pick<HeadDesign, "colours">) =>
   styles.tint(colours[2]);
 export const soulTint = (soul: Look | undefined) =>
