@@ -80,16 +80,43 @@ const asDotTime = (figures: string): string | undefined => {
 };
 /** The day of a date alone, as "the 12th" can mean the one of any month. */
 const dayKey = (day: number | string) => `day ${day}`;
-const inKnown = (
-  { kind, key, asTime, date }: Pick<Fact, "kind" | "key" | "asTime" | "date">,
-  known: ReadonlySet<string>
-) =>
-  known.has(key) ||
-  (asTime !== undefined && known.has(asTime)) ||
-  // "12 February" is as good as a 12 that may be of any month, and never as "12 January". Its year stands on its own: no loose 12 says which.
-  (kind === "other" &&
-    key !== date?.year &&
-    known.has(date ? String(date.day) : dayKey(key)));
+// A numeric match alone cannot convert an amount to a different currency.
+// Keep ambiguous signs (especially "$") distinct from specific codes.
+const moneyMark = new RegExp(currency, "iu");
+const unitOf = ({ shown }: Fact) => {
+  const mark = moneyMark.exec(shown)?.[0].toLowerCase();
+  if (mark === undefined) {
+    return "";
+  }
+  if (/^(?:€|euros?)$/u.test(mark)) {
+    return "eur";
+  }
+  if (/^(?:£|pounds?|pfund|pond|libras?|livres?)$/u.test(mark)) {
+    return "gbp";
+  }
+  if (/^(?:frank(?:en)?|francs?|francos?)$/u.test(mark)) {
+    return "chf";
+  }
+  if (/^(?:dollars?|d[oó]lar(?:es)?)$/u.test(mark)) {
+    return "$";
+  }
+  return mark;
+};
+
+const inKnown = (fact: Fact, known: ReadonlySet<string>) => {
+  const { kind, key, asTime, date } = fact;
+  if (kind === "money" && known.has(`money ${key}`)) {
+    return known.has(`${unitOf(fact)} ${key}`);
+  }
+  return (
+    known.has(key) ||
+    (asTime !== undefined && known.has(asTime)) ||
+    // "12 February" is as good as a 12 that may be of any month, and never as "12 January". Its year stands on its own: no loose 12 says which.
+    (kind === "other" &&
+      key !== date?.year &&
+      known.has(date ? String(date.day) : dayKey(key)))
+  );
+};
 
 /** The months as our five languages write them, whole or short, January first. */
 const months = [
@@ -427,7 +454,12 @@ const writtenIn = (text: string): number[] =>
 const knownIn = (texts: readonly string[]): Set<string> => {
   const known = new Set<string>();
   for (const text of texts) {
-    for (const { kind, key, asTime, date, value } of factsOf(text)) {
+    for (const fact of factsOf(text)) {
+      const { kind, key, asTime, date, value } = fact;
+      if (kind === "money") {
+        known.add(`money ${key}`);
+        known.add(`${unitOf(fact)} ${key}`);
+      }
       known.add(key);
       if (date?.day !== undefined) {
         known.add(dayKey(date.day));
@@ -482,14 +514,17 @@ const comesOff =
 const refuses =
   /(?<!\p{L})(?:no(?!\.)|(?:can)?not|\p{L}+n['’]t|never|without|niet|nooit|geen|zonder|nicht|nie|kein\p{L}{0,2}|ohne|nunca|sin|ning(?:ún|una)|tampoco|pas|jamais|sans|aucune?)(?!\p{L})/iu;
 /** What a reviewer takes off in each part of `remark`, the lower amount of "285 euros less 30": "add 30 euros", "no 30 euros off" and "30 euros off?" take off nothing. */
-const takenOffIn = (remark: string): number[] =>
+const takenOffIn = (remark: string, unit: string): number[] =>
   seen(remark)
     .split(/(?<=[.!?;])\s+|\n+/u)
     .filter((sentence) => !sentence.includes("?"))
     .flatMap((sentence) => sentence.split(/,\s+/u))
     .filter((part) => comesOff.test(part) && !refuses.test(part))
     .flatMap((part) =>
-      valuesOf(["money"], factsOf(part))
+      valuesOf(
+        ["money"],
+        factsOf(part).filter((fact) => unitOf(fact) === unit)
+      )
         .toSorted((one, other) => one - other)
         .slice(0, 1)
     );
@@ -537,51 +572,40 @@ const countsIn = (texts: readonly string[]): number[] =>
 const nonCountBeside =
   /(?<!\p{L})(?:(?:within|after|before|binnen|na|voor|innerhalb(?:\s+von)?|nach|vor|dentro\s+de|después\s+de|antes\s+de|sous|après|avant)\s+\d{1,3}[\s-](?:(?:working|business)[\s-]days?|werktage?n?|arbeitstage?n?|werkdag(?:en)?|días?\s(?:hábil(?:es)?|laborables?)|jours?\s(?:ouvrés?|ouvrables?)|days?|tage?n?|dag(?:en)?|días?|jours?|weeks?|wochen?|weken|semanas?|semaines?|months?|monate?n?|maand(?:en)?|mes(?:es)?|mois|years?|jahre?n?|jaar|jaren|años?|ans?|années?)|(?:rooms?|kamer|zimmer|raum|sala|salle)\s+\d{1,4})(?![\p{L}\d])/giu;
 
-/** The amounts in `texts`, each with the numbers said beside it ("2 windows at €68", "€68 x 2"), whether it comes off, and whether its sentence or list ends with it. */
-// A numeric match alone cannot convert an amount to a different currency.
-// Keep ambiguous signs (especially "$") distinct from specific codes.
-const moneyMark = new RegExp(currency, "iu");
-const unitOf = ({ shown }: Fact) => {
-  const mark = moneyMark.exec(shown)?.[0].toLowerCase();
-  if (mark === undefined) {
-    return "";
-  }
-  if (/^(?:€|euros?)$/u.test(mark)) {
-    return "eur";
-  }
-  if (/^(?:£|pounds?|pfund|pond|libras?|livres?)$/u.test(mark)) {
-    return "gbp";
-  }
-  return mark;
-};
-
-const oneCurrency = (facts: Fact[]) =>
-  new Set(facts.filter(({ kind }) => kind === "money").map(unitOf)).size <= 1;
-
-// A tax can be added to this amount only where its own wording says so.
-// "plus VAT" can also stand after the parts of a total given first.
-const taxAt = (before: string, after: string, parts: string) => {
-  const local = [before, after].join(" ");
-  const named = saysTax.test(local) ? local : parts;
-  if (!saysTax.test(named)) {
+// A total's own suffix takes precedence over a label on the previous amount.
+const taxAt = (...labels: string[]) => {
+  const named = labels.find((label) => saysTax.test(label));
+  if (named === undefined) {
     return "none";
   }
-  if (
-    untaxed.test(named) &&
-    !/(?:plus|zzgl|zuzüglich|más|en sus|on top|extra|aparte)(?!\p{L})/iu.test(
-      untaxed.exec(named)?.[0] ?? ""
+  const excluded = untaxed.exec(named)?.[0];
+  if (excluded !== undefined) {
+    return /(?:plus|zzgl|zuzüglich|más|en sus|on top|extra|aparte)(?!\p{L})/iu.test(
+      excluded
     )
-  ) {
+      ? "added"
+      : "excluded";
+  }
+  if (refuses.test(named) || /(?:separate|separately)(?!\p{L})/iu.test(named)) {
     return "excluded";
   }
-  return untaxed.test(named) ? "added" : "included";
+  return taxed.test(named) ||
+    /(?<!\p{L})(?:with|met|mit|avec|con)(?!\p{L})/iu.test(named)
+    ? "included"
+    : "none";
 };
 
-const amountsIn = (texts: readonly string[]) =>
-  texts
-    .flatMap((text) => seen(text).split(/(?<=[.!?])[^\S\n]+|\n\s*\n/u))
+/** The amounts in `texts`, each with the numbers said beside it ("2 windows at €68", "€68 x 2"), whether it comes off, and whether its sentence or list ends with it. */
+const amountsIn = (texts: readonly string[]) => {
+  let carry = "";
+  return texts
+    .flatMap((text) =>
+      seen(text).split(/(?<=(?<![ckg]l)[.!?])[^\S\n]+|\n\s*\n/u)
+    )
     .flatMap((part) => {
       let rest = part;
+      const previous = carry;
+      carry = "";
       return factsOf(part)
         .filter(({ kind }) => kind === "money")
         .map((fact, at, list) => {
@@ -589,6 +613,9 @@ const amountsIn = (texts: readonly string[]) =>
           const next = list[at + 1];
           const [before = ""] = rest.split(fact.shown, 1);
           rest = rest.slice(before.length + fact.shown.length);
+          if (next === undefined && taxAt(rest) === "added") {
+            carry = rest;
+          }
           const [clause = ""] = before
             // An aside, and the 2 of "m²".
             .replaceAll(/\([^()]*\)|\p{L}\d+/gu, "")
@@ -609,14 +636,16 @@ const amountsIn = (texts: readonly string[]) =>
             ]),
             isOff: comesOff.test(around) && !refuses.test(around),
             tax: taxAt(
-              before,
               next === undefined ? rest : (rest.split(next.shown, 1)[0] ?? ""),
+              before,
+              at === 0 ? previous : "",
               at === 0 && length > 1 ? rest : ""
             ),
             isLast: at === length - 1,
           };
         });
     });
+};
 /**
  * The totals in `draft` that its amounts come to: always all of them since the
  * last total, so that none is forgotten, each as often as the reply says
@@ -624,7 +653,7 @@ const amountsIn = (texts: readonly string[]) =>
  * in the next one, and can also come before them.
  */
 const totalsIn = (
-  draft: string,
+  amounts: ReturnType<typeof amountsIn>,
   ours: readonly string[],
   shares: number[],
   isOwn: (fact: Fact) => boolean
@@ -660,7 +689,6 @@ const totalsIn = (
       : shares;
   const totals: number[] = [];
   const untaxedTotals: number[] = [];
-  const amounts = amountsIn([draft]);
   type Amount = (typeof amounts)[number];
   let taxes = [...ourTaxRates];
   let sum = 0;
@@ -1130,32 +1158,59 @@ export const unfoundedIn = (
         ({ kind, date }) => kind === "money" || date !== undefined
       ).length <= listed
   );
-  const parts = {
-    prices: valuesOf(["money"], [...facts, ...mailed].filter(isOwn)),
-    cited: valuesOf(["money"], pieces.flatMap(factsOf)),
-    shares: [
-      ...valuesOf(["percent"], facts.filter(isOwn)),
-      ...new Set([
-        ...partsIn(draft).filter((share) => ourParts.has(share)),
-        ...pieces.flatMap(partsIn),
-      ]),
-    ],
-    counts: [
-      ...countsIn([draft, ...mail]),
-      // "€84 a month, so €1,008 a year".
-      ...(saysYear.test(draft) ? [12] : []),
-    ],
-    all: valuesOf(["money"], given),
-    off: remarks.flatMap(takenOffIn),
-  };
-  // A price the mail names too can be the customer's word for it.
-  const claimed = valuesOf(["money"], mailed);
-  const { totals, untaxed: untaxedTotals } = totalsIn(
-    draft,
-    ours,
-    parts.shares,
-    (fact) => isOwn(fact) && !claimed.includes(fact.value ?? 0)
-  );
+  const sums = new Set<Fact>();
+  const amounts = amountsIn([draft]);
+  for (const [unit, money] of Map.groupBy(
+    facts.filter((fact) => fact.kind === "money"),
+    unitOf
+  )) {
+    const same = (fact: Fact) => fact.kind === "money" && unitOf(fact) === unit;
+    const pricesIn = (items: Fact[]) => valuesOf(["money"], items.filter(same));
+    const parts = {
+      prices: pricesIn([...facts, ...mailed].filter(isOwn)),
+      cited: pricesIn(pieces.flatMap(factsOf)),
+      shares: [
+        ...valuesOf(["percent"], facts.filter(isOwn)),
+        ...new Set([
+          ...partsIn(draft).filter((share) => ourParts.has(share)),
+          ...pieces.flatMap(partsIn),
+        ]),
+      ],
+      counts: [
+        ...countsIn([draft, ...mail]),
+        // "€84 a month, so €1,008 a year".
+        ...(saysYear.test(draft) ? [12] : []),
+      ],
+      all: pricesIn(given),
+      off: remarks.flatMap((remark) => takenOffIn(remark, unit)),
+    };
+    // A price the mail names too can be the customer's word for it.
+    const claimed = pricesIn(mailed);
+    const { totals, untaxed: untaxedTotals } = totalsIn(
+      amounts.filter(({ fact }) => same(fact)),
+      ours,
+      parts.shares,
+      (fact) => isOwn(fact) && !claimed.includes(fact.value ?? 0)
+    );
+    // A total can be the basis of another calculation in the same currency.
+    // Already taxed sums cannot have an untaxed price added to them.
+    const extra = money.flatMap(({ value }) =>
+      value !== undefined &&
+      (addsUp(value, parts) || untaxedTotals.includes(value))
+        ? [value]
+        : []
+    );
+    parts.prices.push(...new Set(extra));
+    for (const fact of money) {
+      if (
+        fact.value !== undefined &&
+        (addsUp(fact.value, parts) || totals.includes(fact.value))
+      ) {
+        sums.add(fact);
+      }
+    }
+  }
+  const isSum = (fact: Fact) => sums.has(fact);
   // The days on which a term of the company's ends, from today or a day of the
   // company's that the reply names: "within 30 days, so by 11 February", and
   // "by 11 February" alone, as a short reply has it. Never from any day the
@@ -1255,25 +1310,6 @@ export const unfoundedIn = (
       );
     })?.shown;
   };
-  const consistent = oneCurrency(facts);
-  const isSum = ({ kind, value }: Fact) =>
-    consistent &&
-    kind === "money" &&
-    value !== undefined &&
-    (addsUp(value, parts) || totals.includes(value));
-  // A sum the reply names can be gone on from: "135 euros, half of it now, 67.50".
-  // Tax-included totals stay out so untaxed prices aren't added onto them.
-  parts.prices.push(
-    ...valuesOf(
-      ["money"],
-      facts.filter(
-        ({ kind, value }) =>
-          kind === "money" &&
-          value !== undefined &&
-          (addsUp(value, parts) || untaxedTotals.includes(value))
-      )
-    )
-  );
   // "620 euros now and the other 620 within 30 days": the second is the first
   // again, unless the reply counts days or months by that number.
   const again = new Set(facts.filter(isSum).map(({ key }) => key));

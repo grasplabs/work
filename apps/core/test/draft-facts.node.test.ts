@@ -1079,6 +1079,10 @@ describe("what in a draft stands in nothing its writer was given", () => {
     // A share on top, also by its name alone, and one off.
     "€115 plus €55 call-out, so €170, plus 20% VAT makes €204.",
     "It's €301.20: €190, €55 and €6, plus 20% VAT.",
+    "€190, €55 and €6 (excluding VAT): €301.20 including VAT.",
+    "€190, €55 and €6: €251 excl. VAT, €301.20 incl. VAT.",
+    "€190, €55 and €6, plus 20% VAT. That makes €301.20.",
+    "€190, €55 and €6: €251 (VAT is separate).",
     "It's €170 plus VAT (€204): €115 and €55 call-out.",
     "€190, €55 and €6 is €251, less 10%: €225.90.",
     // An amount off.
@@ -1115,6 +1119,9 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ["VAT is separate. €190, €55 and €6: €301.20.", "€301.20"],
     ["€190, €55 and €6: $251", "$251"],
     ["$251: €190, €55 and €6.", "$251"],
+    ["$190, $55 and $6: $251.", "$251"],
+    ["€190, €55 and €6: €301.20 (VAT is separate).", "€301.20"],
+    ["€190, €55 and €6: €301.20 VAT not included.", "€301.20"],
     ["€190, $55 and €6: €251.", "€251"],
     ["€190 and €55: £245.", "£245"],
     // The tax twice, or a total with it that is without.
@@ -1152,6 +1159,24 @@ describe("what in a draft stands in nothing its writer was given", () => {
     expect(
       unfoundedIn(draft, prices).filter((note) => note.shown === shown)
     ).toStrictEqual([{ why: "nowhere", shown }]);
+  });
+
+  it("uses only prices in the currency of each total", () => {
+    const quote = {
+      ...prices,
+      ours: [...prices.ours, "CHF 10, CHF 20."],
+      mail: ["€190"],
+      cited: ["€55"],
+    };
+    expect(unfoundedIn("Total: $245.", quote)).toStrictEqual([
+      { why: "nowhere", shown: "$245" },
+    ]);
+    expect(
+      unfoundedIn(
+        "€190 and €55: €245. 10 francs and CHF 20: 30 Franken.",
+        quote
+      )
+    ).toStrictEqual([]);
   });
 
   const parts = "Roof light €190. Call-out €55. Key €6.";
