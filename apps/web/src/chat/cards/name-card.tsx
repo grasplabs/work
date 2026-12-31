@@ -70,10 +70,14 @@ const Asked = ({
   proposal: NameProposal;
   soul: Profile;
 }) => {
-  const { busy, failure, change } = useChange();
-  /** What it was called as they pressed: what went wrong then says nothing of a Soul called otherwise since. */
+  const { busy, failure, change, clear } = useChange();
+  /** What it was called as they pressed: cleared once it is called otherwise, so a later return never brings an old failure back. */
   const [pressed, setPressed] = useState<string>();
   const now = soul.name;
+  if (pressed !== now && (pressed !== undefined || failure !== undefined)) {
+    setPressed(undefined);
+    clear();
+  }
   const goes = now === called;
   if (!goes && now !== name) {
     return (

@@ -243,13 +243,18 @@ describe(NameCard, () => {
     }
   );
 
-  it("says nothing went wrong where another device gave it that name first", async () => {
+  it("says nothing went wrong where another device gave it that name first, or changes it back", async () => {
     const { elsewhere, sent } = await render();
     await elsewhere("Lily", false);
     await press("Yes, change it");
+    const renamed = shown();
+    const renamedAlert = document.querySelector("[role=alert]");
+    await elsewhere("Bodien", true);
 
     expect(sent).toStrictEqual([]);
-    expect(shown()).toContain("Bodien is called Lily now.");
+    expect(renamed).toContain("Bodien is called Lily now.");
+    expect(renamedAlert).toBeNull();
+    expect(shown()).toContain("Rename Bodien to Lily?");
     expect(document.querySelector("[role=alert]")).toBeNull();
   });
 
