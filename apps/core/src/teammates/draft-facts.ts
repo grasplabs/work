@@ -529,7 +529,10 @@ const takenOffIn = (remark: string, unit: string): number[] =>
         .slice(0, 1)
     );
 
-const saysTax = /(?<!\p{L})(?:VAT|btw|MwSt|USt|TVA|IVA)(?!\p{L})/iu;
+type TaxLabel = "added" | "excluded" | "included" | "none";
+
+const taxWord = String.raw`(?:VAT|btw|MwSt|USt|TVA|IVA)`;
+const saysTax = new RegExp(String.raw`(?<!\p{L})${taxWord}(?!\p{L})`, "iu");
 /** Says that a price is without its tax, in five languages: "excluding 20% VAT", "TVA 20 % en sus". */
 const untaxed =
   /(?<!\p{L})(?:(?:excl\p{L}*|exkl\p{L}*|plus|without|before|zonder|zzgl|zuzüglich|ohne|hors|sin|más)\.?\s(?:(?!in[ck]l)[^\s,]+\s){0,3}(?:VAT|btw|MwSt|USt|TVA|IVA)(?:\s*\(?\s*\d{1,2}(?:[.,]\d{1,2})?\s*%\)?)?|(?:VAT|TVA|IVA)(?:\s(?:is|est|es|\d{1,2}(?:[.,]\d{1,2})?\s*%)){0,2}\s(?:extra|on top|en sus|aparte))/iu;
@@ -540,6 +543,24 @@ const taxed =
 /** A tax rate named beside VAT/btw/MwSt/TVA/IVA, so it is not read as a discount or deposit share. */
 const taxRate =
   /(?<!\p{L})(?:\d{1,2}(?:[.,]\d{1,2})?\s*%\s+)?(?:VAT|btw|MwSt|USt|TVA|IVA)(?:\s*\(?\s*\d{1,2}(?:[.,]\d{1,2})?\s*%\)?)?/giu;
+const taxAmount = String.raw`(?:${taxWord}\.?(?:\s*(?:\(\s*)?\d{1,2}(?:[.,]\d{1,2})?\s*%\)?)?)`;
+const taxGap = String.raw`(?:(?:\d{1,2}(?:[.,]\d{1,2})?\s*%|\p{L}+(?:['’]\p{L}+)?)\s+){0,3}`;
+const taxAdded = new RegExp(
+  String.raw`(?<!\p{L})(?:(?:plus|zzgl|zuzüglich|más)\.?\s+(?:(?!in[ck]l)(?:\d{1,2}(?:[.,]\d{1,2})?\s*%|\p{L}+(?:['’]\p{L}+)?)\s+){0,3}${taxAmount}|${taxAmount}(?:\s+(?:is|est|es|\d{1,2}(?:[.,]\d{1,2})?\s*%)){0,2}\s+(?:extra|on top|en sus|aparte))(?!\p{L})`,
+  "iu"
+);
+const taxNegWord = String.raw`(?:not|nicht|niet|pas|no|non|\p{L}+n['’]t)`;
+const taxNegAdv = String.raw`(?:yet|already|currently|still|noch|mehr|meer|encore|nog|al|todavía|aún|está|es|se|ist|is|est|wordt|wird)`;
+const taxInclStem = String.raw`(?:in[ck]l\p{L}*|inbegr(?:ep|iff)\p{L}*|enthalt\p{L}*|compris\p{L}*|comprend\p{L}*)`;
+const taxExclStem = String.raw`(?:excl\p{L}*|exkl\p{L}*)`;
+const taxExcluded = new RegExp(
+  String.raw`(?<!\p{L})(?:(?:${taxExclStem}|without|before|zonder|ohne|hors|sans|sin)\.?\s+(?:(?!in[ck]l|with|met|mit|avec|con)(?:\d{1,2}(?:[.,]\d{1,2})?\s*%|\p{L}+(?:['’]\p{L}+)?)\s+){0,3}${taxAmount}|(?:no(?!\.)|geen|kein\p{L}{0,2})\s+(?:\d{1,2}(?:[.,]\d{1,2})?\s*%\s+)?${taxAmount}|(?:${taxNegWord}\s+(?:${taxNegAdv}\s+)?${taxInclStem}|(?:n['’]inclut|ne\s+comprend)\s+pas|${taxInclStem}\s+(?:pas\s+(?:la|de)|kein\p{L}{0,2}))\.?\s+${taxGap}${taxAmount}|${taxAmount}\s+(?:(?:is|are|est|es|está|ist|wordt|wird)\s+)?(?:(?:(?:nog|noch|todavía|aún)\s+)?${taxNegWord}\s+(?:${taxNegAdv}\s+){0,2}${taxInclStem}|n['’]est\s+pas\s+(?:encore\s+)?${taxInclStem}|${taxExclStem}\.?|separate(?:ly)?))(?!\p{L})`,
+  "iu"
+);
+const taxIncluded = new RegExp(
+  String.raw`(?<!\p{L})(?:ttc|brutto|(?:in[ck]l\p{L}*|with|met|mit|avec|con)\.?\s+${taxGap}${taxAmount}|${taxAmount}\s+(?:(?:is|are|est|es|está|ist|wordt|wird)\s+)?${taxInclStem}\.?)(?!\p{L})`,
+  "iu"
+);
 /** The tax that comes on top of the prices in `texts`: none where one names it and doesn't say so. */
 const taxesOn = (texts: readonly string[]): number[] => {
   const named = texts
@@ -572,36 +593,59 @@ const countsIn = (texts: readonly string[]): number[] =>
 const nonCountBeside =
   /(?<!\p{L})(?:(?:within|after|before|binnen|na|voor|innerhalb(?:\s+von)?|nach|vor|dentro\s+de|después\s+de|antes\s+de|sous|après|avant)\s+\d{1,3}[\s-](?:(?:working|business)[\s-]days?|werktage?n?|arbeitstage?n?|werkdag(?:en)?|días?\s(?:hábil(?:es)?|laborables?)|jours?\s(?:ouvrés?|ouvrables?)|days?|tage?n?|dag(?:en)?|días?|jours?|weeks?|wochen?|weken|semanas?|semaines?|months?|monate?n?|maand(?:en)?|mes(?:es)?|mois|years?|jahre?n?|jaar|jaren|años?|ans?|années?)|(?:rooms?|kamer|zimmer|raum|sala|salle)\s+\d{1,4})(?![\p{L}\d])/giu;
 
-// A total's own suffix takes precedence over a label on the previous amount.
-const taxAt = (...labels: string[]) => {
-  const named = labels.find((label) => saysTax.test(label));
-  if (named === undefined) {
-    return "none";
+// Classify tax phrases clause by clause so negation or "with" on another item
+// (e.g. "delivery not included", "with delivery") never leaks onto VAT.
+const taxInClause = (clause: string): TaxLabel => {
+  if (taxAdded.test(clause)) {
+    return "added";
   }
-  const excluded = untaxed.exec(named)?.[0];
-  if (excluded !== undefined) {
-    return /(?:plus|zzgl|zuzüglich|más|en sus|on top|extra|aparte)(?!\p{L})/iu.test(
-      excluded
-    )
-      ? "added"
-      : "excluded";
-  }
-  if (
-    /(?<!\p{L})(?:not|nicht|niet|pas|no|non|\p{L}+n['’]t)\s+(?:(?:yet|already|currently|still|noch|mehr|meer|encore)\s+)?(?:in[ck]l\p{L}*|inbegrepen|enthalten|compris\p{L}*)|(?:VAT|btw|MwSt|USt|TVA|IVA)\s+(?:is\s+)?separate(?:ly)?(?!\p{L})/iu.test(
-      named
-    )
-  ) {
+  if (taxExcluded.test(clause)) {
     return "excluded";
   }
-  return taxed.test(named) ||
-    /(?<!\p{L})(?:with|met|mit|avec|con)(?!\p{L})/iu.test(named)
-    ? "included"
-    : "none";
+  if (taxIncluded.test(clause)) {
+    return "included";
+  }
+  return "none";
+};
+
+const taxOf = (text: string, fromEnd = false): TaxLabel => {
+  const clauses = text.split(
+    /[,;:\n]|\((?!\s*\d{1,2}(?:[.,]\d{1,2})?\s*%\s*\))/u
+  );
+  if (fromEnd) {
+    clauses.reverse();
+  }
+  for (const clause of clauses) {
+    const found = taxInClause(clause);
+    if (found !== "none") {
+      return found;
+    }
+  }
+  return "none";
+};
+
+const taxLabelOf = (
+  suffixTax: TaxLabel,
+  prefixTax: TaxLabel,
+  opening: TaxLabel,
+  previous: TaxLabel
+): TaxLabel => {
+  // "€251 plus VAT" still names the net amount; the addition applies to the next total.
+  if (suffixTax !== "none") {
+    return suffixTax === "added" ? "excluded" : suffixTax;
+  }
+  if (prefixTax !== "none") {
+    return prefixTax;
+  }
+  if (opening !== "none") {
+    return opening;
+  }
+  return previous;
 };
 
 /** The amounts in `texts`, each with the numbers said beside it ("2 windows at €68", "€68 x 2"), whether it comes off, and whether its sentence or list ends with it. */
 const amountsIn = (texts: readonly string[]) => {
-  let carry = "";
+  let carry: TaxLabel = "none";
   return texts
     .flatMap((text) =>
       seen(text).split(/(?<=(?<![ckg]l)[.!?])[^\S\n]+|\n\s*\n/u)
@@ -609,16 +653,17 @@ const amountsIn = (texts: readonly string[]) => {
     .flatMap((part, sentence) => {
       let rest = part;
       const previous = carry;
-      carry = "";
+      carry = "none";
+      let opening: TaxLabel = "none";
+      let carriedPrefix: TaxLabel = "none";
       return factsOf(part)
         .filter(({ kind }) => kind === "money")
         .map((fact, at, list) => {
-          const { length } = list;
           const next = list[at + 1];
           const [before = ""] = rest.split(fact.shown, 1);
           rest = rest.slice(before.length + fact.shown.length);
-          if (next === undefined && taxAt(rest) === "added") {
-            carry = rest;
+          if (at === 0) {
+            opening = taxOf(before, true);
           }
           const [clause = ""] = before
             // An aside, and the 2 of "m²".
@@ -631,16 +676,30 @@ const amountsIn = (texts: readonly string[]) => {
               rest
             ) ?? [];
           const around = `${clause} ${after}`;
-          const suffix =
+          const gap =
             next === undefined ? rest : (rest.split(next.shown, 1)[0] ?? "");
-          // "€251 plus VAT" still names the net amount. The addition
-          // applies to the next total, or to one quoted before its parts.
-          const tax = taxAt(
-            suffix,
-            before,
-            at === 0 ? previous : "",
-            at === 0 && length > 1 ? rest : ""
-          );
+          const [ownSuffix = ""] =
+            next === undefined
+              ? [gap]
+              : (/^(?:\s*\([^():;\n,]+(?=[,;])|(?:[^,;:\n(]|\([^()]*\))*)/u.exec(
+                  gap
+                ) ?? []);
+          const suffixTax = taxOf(ownSuffix);
+          const prefixTax = at === 0 ? opening : carriedPrefix;
+          if (next === undefined) {
+            if (taxOf(rest, true) === "added") {
+              carry = "added";
+            }
+          } else {
+            const nextPrefixTax = taxOf(gap.slice(ownSuffix.length), true);
+            if (nextPrefixTax !== "none") {
+              carriedPrefix = nextPrefixTax;
+            } else if (suffixTax === "added") {
+              carriedPrefix = "added";
+            } else {
+              carriedPrefix = "none";
+            }
+          }
           return {
             fact,
             value: fact.value ?? 0,
@@ -649,12 +708,41 @@ const amountsIn = (texts: readonly string[]) => {
               after.replaceAll(nonCountBeside, " "),
             ]),
             isOff: comesOff.test(around) && !refuses.test(around),
-            tax: tax === "added" && saysTax.test(suffix) ? "excluded" : tax,
+            tax: taxLabelOf(
+              suffixTax,
+              prefixTax,
+              opening,
+              at === 0 ? previous : "none"
+            ),
+            tailTax: next === undefined ? taxOf(rest, true) : suffixTax,
             sentence,
           };
         });
     });
 };
+/** A VAT rate is never a discount or deposit share unless the company also names it apart from tax. */
+const usableSharesOf = (
+  ours: readonly string[],
+  taxRateSet: ReadonlySet<number>,
+  shares: number[]
+): number[] => {
+  if (taxRateSet.size === 0 || !shares.some((share) => taxRateSet.has(share))) {
+    return shares;
+  }
+  const nonTaxShares = new Set([
+    ...valuesOf(
+      ["percent"],
+      ours.flatMap((text) =>
+        factsOf(seen(text).replaceAll(untaxedAll, " ").replaceAll(taxRate, " "))
+      )
+    ),
+    ...ours.flatMap(partsIn),
+  ]);
+  return shares.filter(
+    (share) => !taxRateSet.has(share) || nonTaxShares.has(share)
+  );
+};
+
 /**
  * The totals in `draft` that its amounts come to: always all of them since the
  * last total, so that none is forgotten, each as often as the reply says
@@ -664,86 +752,94 @@ const amountsIn = (texts: readonly string[]) => {
 const totalsIn = (
   amounts: ReturnType<typeof amountsIn>,
   ours: readonly string[],
+  ourTaxRates: readonly number[],
   shares: number[],
   isOwn: (fact: Fact) => boolean
-): { totals: number[]; untaxed: number[] } => {
+): { totals: Set<(typeof amounts)[number]>; untaxed: number[] } => {
   // The 8 of "8 yard skip: £290" is the company's name for it.
   const names = new Set(
     amountsIn(ours).flatMap(({ value, beside }) =>
       beside.map((name) => `${name} ${value}`)
     )
   );
-  // A VAT rate is never a discount or deposit share unless the company also names it apart from tax.
-  const ourTaxRates = new Set(taxesOn(ours));
-  const usableShares =
-    ourTaxRates.size > 0 && shares.some((share) => ourTaxRates.has(share))
-      ? (() => {
-          const nonTaxShares = new Set([
-            ...valuesOf(
-              ["percent"],
-              ours.flatMap((text) =>
-                factsOf(
-                  seen(text)
-                    .replaceAll(untaxedAll, " ")
-                    .replaceAll(taxRate, " ")
-                )
-              )
-            ),
-            ...ours.flatMap(partsIn),
-          ]);
-          return shares.filter(
-            (share) => !ourTaxRates.has(share) || nonTaxShares.has(share)
-          );
-        })()
-      : shares;
-  const totals: number[] = [];
-  const untaxedTotals: number[] = [];
+  const taxRateSet = new Set(ourTaxRates);
+  const usableShares = usableSharesOf(ours, taxRateSet, shares);
   type Amount = (typeof amounts)[number];
-  const taxes = [...ourTaxRates];
+  const totals = new Set<Amount>();
+  const untaxedTotals: number[] = [];
+  const taxes = [...taxRateSet];
   let sum = 0;
+  let netSum = 0;
   let taxedSum = false;
+  let settled = false;
+  let partTax: TaxLabel = "none";
   let ahead: Amount[] = [];
   let isLost = false;
-  const matches = ({ value, tax }: Amount) =>
-    sum !== 0 &&
-    [
-      ...(!taxedSum && tax === "included" && taxes.length > 0 ? [] : [0]),
-      ...usableShares.flatMap((share) => [share, 100 - share]),
-      ...(!taxedSum && (tax === "added" || tax === "included")
+  const reset = () => {
+    sum = 0;
+    netSum = 0;
+    taxedSum = false;
+    settled = false;
+    partTax = "none";
+  };
+  const restatesNet = (value: number, label: TaxLabel) =>
+    taxedSum &&
+    netSum !== 0 &&
+    label !== "included" &&
+    Math.abs(netSum - value) < 0.0051;
+  const matches = ({ value, tax }: Amount, fallback: TaxLabel = "none") => {
+    const label = tax === "none" ? fallback : tax;
+    if (sum === 0) {
+      return false;
+    }
+    if (restatesNet(value, label)) {
+      return true;
+    }
+    return [
+      ...((!taxedSum && label === "included" && taxes.length > 0) ||
+      (taxedSum && label === "excluded")
+        ? []
+        : [0, ...usableShares.flatMap((share) => [share, 100 - share])]),
+      ...(!taxedSum && (label === "added" || label === "included")
         ? taxes.map((share) => -share)
         : []),
     ].some((less) => Math.abs(sum * (1 - less / 100) - value) < 0.0051);
-  const record = (value: number, includesTax: boolean) => {
-    totals.push(value);
+  };
+  const record = (entry: Amount, includesTax: boolean) => {
+    totals.add(entry);
     if (!includesTax) {
-      untaxedTotals.push(value);
+      untaxedTotals.push(entry.value);
     }
   };
   const settle = () => {
-    if (sum !== 0) {
+    if (sum !== 0 && ahead.length > 0) {
       // Each leading amount describes the same parts. Checking a gross
       // total must not turn the net sum of those parts into a gross sum.
       for (const entry of ahead) {
-        if (matches(entry)) {
-          record(entry.value, taxedSum || entry.value > sum + 0.0051);
+        if (matches(entry, partTax)) {
+          record(entry, taxedSum || entry.value > sum + 0.0051);
         } else {
           isLost = true;
         }
       }
       ahead = [];
+      settled = true;
     }
   };
   for (const [index, entry] of amounts.entries()) {
     const { fact, value, beside, isOff } = entry;
     if (isOwn(fact)) {
-      if (taxedSum) {
-        // An untaxed price can't be added directly onto a total that already includes tax.
-        sum = 0;
-        taxedSum = false;
+      if (taxedSum || settled) {
+        // Start a fresh sum after a taxed total or a settled leading total.
+        reset();
+        isLost = false;
       }
       sum += beside
         .filter((count) => !names.has(`${count} ${value}`))
         .reduce((product, count) => product * count, isOff ? -value : value);
+      if (entry.tailTax !== "none") {
+        partTax = entry.tailTax;
+      }
     } else {
       if (ahead.length === 0 || matches(entry)) {
         settle();
@@ -753,12 +849,21 @@ const totalsIn = (
         ahead = [];
       }
       if (!isLost && matches(entry)) {
-        taxedSum ||= value > sum + 0.0051;
-        sum = value;
-        record(value, taxedSum);
+        if (restatesNet(value, entry.tax)) {
+          sum = value;
+          taxedSum = false;
+          settled = true;
+          record(entry, false);
+        } else {
+          if (!taxedSum && value > sum + 0.0051) {
+            netSum = sum;
+            taxedSum = true;
+          }
+          sum = value;
+          record(entry, taxedSum);
+        }
       } else {
-        sum = 0;
-        taxedSum = false;
+        reset();
         ahead.push(entry);
       }
     }
@@ -1155,6 +1260,7 @@ export const unfoundedIn = (
   );
   const sums = new Set<Fact>();
   const amounts = amountsIn([draft]);
+  const ourTaxRates = taxesOn(ours);
   for (const [unit, money] of Map.groupBy(
     facts.filter((fact) => fact.kind === "money"),
     unitOf
@@ -1181,25 +1287,39 @@ export const unfoundedIn = (
     };
     // A price the mail names too can be the customer's word for it.
     const claimed = pricesIn(mailed);
+    const unitAmounts = amounts.filter(({ fact }) => same(fact));
     const { totals, untaxed: untaxedTotals } = totalsIn(
-      amounts.filter(({ fact }) => same(fact)),
+      unitAmounts,
       ours,
+      ourTaxRates,
       parts.shares,
       (fact) => isOwn(fact) && !claimed.includes(fact.value ?? 0)
     );
+    const amountAt = (fact: Fact, index: number) =>
+      unitAmounts[index]?.fact.shown === fact.shown
+        ? unitAmounts[index]
+        : unitAmounts.find(({ fact: other }) => other.shown === fact.shown);
+    // Fallback arithmetic never adds tax, so it cannot justify an "included" total
+    // when company prices exclude tax.
+    const allowsUntaxed = (entry: (typeof unitAmounts)[number] | undefined) =>
+      ourTaxRates.length === 0 || entry?.tax !== "included";
     // A total can be the basis of another calculation in the same currency.
     // Already taxed sums cannot have an untaxed price added to them.
-    const extra = money.flatMap(({ value }) =>
-      value !== undefined &&
-      (addsUp(value, parts) || untaxedTotals.includes(value))
+    const extra = money.flatMap((fact, index) => {
+      const { value } = fact;
+      return value !== undefined &&
+        ((allowsUntaxed(amountAt(fact, index)) && addsUp(value, parts)) ||
+          untaxedTotals.includes(value))
         ? [value]
-        : []
-    );
+        : [];
+    });
     parts.prices.push(...new Set(extra));
-    for (const fact of money) {
+    for (const [index, fact] of money.entries()) {
+      const entry = amountAt(fact, index);
       if (
         fact.value !== undefined &&
-        (addsUp(fact.value, parts) || totals.includes(fact.value))
+        ((entry !== undefined && totals.has(entry)) ||
+          (allowsUntaxed(entry) && addsUp(fact.value, parts)))
       ) {
         sums.add(fact);
       }
