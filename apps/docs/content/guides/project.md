@@ -197,10 +197,4 @@ At runtime, a function reference is a small frozen object containing only its pa
 
 Never edit files in `server/_generated/`. Grasp rejects writes to that folder and regenerates it from the version's code and definition on every save and publish.
 
-## Update an older draft
-
-If a build reports that an SDK import has moved, update the import in the file it names. Use `@grasp-os/sdk/app` for validators and types, `@grasp-os/sdk/app/react` for hooks and `@grasp-os/sdk/app/testing` for tests. Keep `@server/_generated/*` imports as they are. Check the draft again before publishing.
-
-A published version keeps the SDK it was built with. Restoring an older version to a draft brings back its source, so check those imports too.
-
 Continue to [Server functions](/guides/server-functions), [Data](/guides/data), [Pages](/guides/pages) or [Testing](/guides/testing) to extend this Tasks App.

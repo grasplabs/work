@@ -13,6 +13,7 @@ import {
   drive,
   graphId,
   graphPage,
+  isSameDrive,
   next,
   nextOf,
   positionOf,
@@ -79,7 +80,7 @@ const select = Object.keys(driveItemFields).join(",");
  * shared from elsewhere; only the bound drive's are passed on.
  */
 const isIn = (inDrive: string, item: Item): boolean =>
-  item.parentReference?.driveId === inDrive;
+  isSameDrive(item.parentReference?.driveId, inDrive);
 
 /** A page of Graph's driveItems as a list tool answers it: the drive's own. */
 const itemsIn = (
@@ -142,8 +143,7 @@ const ownSelect = Object.keys(ownItemFields).join(",");
  * A file of the person's own OneDrive, checked before its content is asked
  * for: in that drive, as Graph names its ID (an item of another drive, or
  * of none, is refused), no shortcut to an item of someone else's, and a
- * file, not a folder. Drive IDs are matched whatever their case, as
- * Graph's own pages write one ID in more than one.
+ * file, not a folder.
  */
 const ownFile = async (api: Api, item: string): Promise<Item> => {
   const own = await api.get(ownDriveRoute, {
@@ -155,10 +155,8 @@ const ownFile = async (api: Api, item: string): Promise<Item> => {
     query: { $select: ownSelect },
     returns: OwnItem,
   });
-  const inDrive = found.parentReference?.driveId;
   if (
-    typeof inDrive !== "string" ||
-    inDrive.toLowerCase() !== own.id.toLowerCase() ||
+    !isSameDrive(found.parentReference?.driveId, own.id) ||
     (found.remoteItem !== undefined && found.remoteItem !== null)
   ) {
     throw new ToolError("Your OneDrive has no such file of your own", {

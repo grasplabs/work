@@ -18,7 +18,7 @@ import { ChatAppsSection } from "./chat-accounts.tsx";
 
 // Settings › Security › Chat apps › Your conversations in chat apps: the
 // person deletes what Grasp keeps of their conversations with Stephen in
-// chat apps (`channelAccounts.forgetConversations`), against core's API as
+// chat apps (`channelAccounts.deleteConversations`), against core's API as
 // the page reaches it over RPC, faked to answer as `answer` says.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -53,7 +53,7 @@ const shown = async (
   const asked: number[] = [];
   const session = {
     channelAccounts: {
-      forgetConversations: async (): Promise<number> => {
+      deleteConversations: async (): Promise<number> => {
         asked.push(asked.length + 1);
         return await answer();
       },

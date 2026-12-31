@@ -25,7 +25,13 @@ import { Fragment } from "react";
 import { isRefused, participate } from "./api.ts";
 import { tool } from "./frame.tsx";
 import { forgetGuided } from "./guide.tsx";
-import { isHeld, keepNow, progressNow, update } from "./kept.ts";
+import {
+  approveWhenKept,
+  isHeld,
+  keepNow,
+  progressNow,
+  update,
+} from "./kept.ts";
 import { startLoop, stopLoop } from "./loop.ts";
 import { begun, freshProgress } from "./progress.ts";
 
@@ -317,6 +323,14 @@ const jumpedTo = (jump: Jump, was: InterviewProgress): InterviewProgress => {
     : progressAt(jump, was);
 };
 
+/** Keeps a jump at once; to the end, with their agreement to it, as finishing does. */
+const keepJump = (jump: Jump): void => {
+  keepNow();
+  if (jump === "done") {
+    approveWhenKept();
+  }
+};
+
 /**
  * Jumps the interview to `jump`, kept in core as any change
  * is; core is told they take part first, so what it keeps isn't refused.
@@ -338,7 +352,7 @@ const jumpTo = async (jump: Jump, onJumped?: () => void): Promise<void> => {
     forgetGuided();
   }
   update(() => jumpedTo(jump, was));
-  keepNow();
+  keepJump(jump);
   onJumped?.();
   if (jump !== "start" && jump !== "guide" && jump !== "done") {
     // Started again where it now stands; the page starts it too when it
@@ -387,7 +401,7 @@ export const jumpOnOpen = async (): Promise<void> => {
     forgetGuided();
   }
   update(() => jumpedTo(asked, was));
-  keepNow();
+  keepJump(asked);
 };
 
 const label = "Jump through the interview (local only)";

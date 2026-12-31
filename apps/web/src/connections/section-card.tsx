@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 
 import { InfoTip } from "../frame/info-tip.tsx";
 
-// One part of the Integrations pages on a card, as #2503's library
+// One part of the Connectors pages on a card, as #2503's library
 // SectionCard drew it, composed from Damsko's Card, SectionHeader and
 // Separator (Damsko folds the section card into Card and leaves its
 // header-with-a-count to the product):

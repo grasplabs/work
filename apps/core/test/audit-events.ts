@@ -5,30 +5,25 @@ import {
   auditProvenanceMaxItems,
 } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import type {
-  AuditApi,
-  AuditExportOptions,
-  AuditFilter,
-  ChainVerification,
-} from "@grasp-os/shared/audit-log";
+import { auditExportPath } from "@grasp-os/shared/audit-log";
+import type { AuditApi, ChainVerification } from "@grasp-os/shared/audit-log";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Subject } from "@grasp-os/shared/subject";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
-import { chainHash } from "../src/audit-chain.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import type { AuditLog } from "../src/audit-log.ts";
-import { auditLog } from "../src/audit-log.ts";
-import { drainObjectOutbox } from "../src/audit-outbox.ts";
-import { AuditRpc } from "../src/audit-rpc.ts";
-import { identify } from "../src/auth/identity.ts";
+import { chainHash } from "../src/audit/chain.ts";
+import type { AuditLog } from "../src/audit/log.ts";
+import { auditLog } from "../src/audit/log.ts";
+import { drainObjectOutbox } from "../src/audit/outbox.ts";
+import { auditExportResponse } from "../src/audit/rpc.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   appPreview,
   connectorDraft,
   draftWatch,
-} from "../src/durable-objects.ts";
-import { onboardingStore } from "../src/onboarding/store-stub.ts";
+} from "../src/platform/durable-objects.ts";
 
 /** The log's events after position `after`, oldest first, with positions. */
 const entriesAfter = async (
@@ -116,7 +111,7 @@ export const eventsAfter = async (after: number): Promise<AuditEvent[]> => {
 /**
  * Every event in the deployment's log, oldest first, outboxes drained:
  * also those of the workflows' draft objects `drafts` names, which each
- * drain their own in the background after a change (draft-store.ts).
+ * drain their own in the background after a change (apps/drafts/store.ts).
  */
 export const allEvents = async (
   ...drafts: readonly Subject[]
@@ -139,24 +134,25 @@ export const logHead = async (): Promise<number> => {
 /**
  * The JSON export `session` asks for, read here in the Worker a chunk at a
  * time, as a client pulls it: a connection reads ahead, so this is how a
- * test changes something between two reads. The session is checked on
- * every read, as a connection checks it.
+ * test changes something between two reads. `query` is the filter's fields,
+ * and `archive`.
  */
 export const exportReader = async (
   session: string,
-  filter: AuditFilter,
-  options?: AuditExportOptions
+  query: Record<string, string>
 ): Promise<ReadableStreamDefaultReader<Uint8Array>> => {
-  const headers = new Headers({ cookie: session });
-  const rpc = new AuditRpc(env, async () => {
-    const identity = await identify(env, headers);
-    if (!identity) {
-      throw new Error("Session ended");
-    }
-    return identity;
-  });
-  const stream = await rpc.export(filter, "json", options);
-  return stream.getReader();
+  const params = new URLSearchParams({ ...query, format: "json" });
+  const { body } = await auditExportResponse(
+    new Request(`https://core.test${auditExportPath}?${params.toString()}`, {
+      headers: { cookie: session },
+    }),
+    env,
+    crypto.randomUUID()
+  );
+  if (body === null) {
+    throw new Error("The export has no body");
+  }
+  return body.getReader();
 };
 
 const full = "r".repeat(auditIdentifierMaxLength);

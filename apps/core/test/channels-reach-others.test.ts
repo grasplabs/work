@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { confirmAction } from "../src/channels/cards.tsx";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -13,14 +13,14 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { routed, signedInApi, unique } from "./sign-in.ts";
+import { carriedOn } from "./teams-press.ts";
 import {
   messageFrom,
   post,
   reached,
   teamsPerson,
   watched,
-} from "./teams-door.ts";
-import { carriedOn } from "./teams-press.ts";
+} from "./teams-webhook.ts";
 import { testBinding } from "./test-env.ts";
 
 // Reach others in a Teams chat (GRA-726): off by default, turned on per

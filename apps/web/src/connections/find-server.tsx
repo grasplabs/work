@@ -1,5 +1,6 @@
-import { websiteHostOf } from "@grasp-os/shared/connect";
-import type { ConnectorExists, ServerSearch } from "@grasp-os/shared/connect";
+import type { ConnectorExists } from "@grasp-os/shared/connections-api";
+import { websiteHostOf } from "@grasp-os/shared/connectors";
+import type { ServerSearch } from "@grasp-os/shared/connectors";
 import {
   Alert,
   AlertDescription,
@@ -35,15 +36,15 @@ import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { useCoreAction } from "../core/use-core-action.ts";
 import { EmptySoul } from "../souls/empty-soul.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { AddConnector } from "./add-connector.tsx";
 import { AlreadyAdded, existingOf, NotReviewed } from "./connector-form.tsx";
-import { integrationKey } from "./integrations.ts";
+import { connectorKey } from "./connectors.ts";
 
 // A search of the catalog that found nothing, for an admin: they type the
 // app's website, and on their press core has connect look for the vendor's
-// own MCP server there (connect's src/server-lookup.ts, with the threats).
+// own MCP server there (connect's src/mcp/server-lookup.ts, with the threats).
 // Nothing is sent while they type, nor for what the page's address holds.
 // What is found leads with its exact address and where people sign in,
 // never with a name or logo of the server's, which a look-alike would have
@@ -174,8 +175,8 @@ const SearchResult = ({
           name={name}
           onOpen={() => {
             void navigate({
-              to: "/connectors/$integration",
-              params: { integration: integrationKey("connector", connector) },
+              to: "/connectors/$connector",
+              params: { connector: connectorKey("connector", connector) },
             });
           }}
         >

@@ -1,11 +1,11 @@
 /**
- * The on-prem profile's R2: core's R2 buckets (`FILES`, `AUDIT_ARCHIVE`) on
+ * The on-prem profile's R2: core's R2 buckets on
  * plain workerd, which has R2's client but no R2 service behind it.
  *
  * Core never sees this module. On Cloudflare its R2 bindings are real R2.
  * On-prem, the workerd config binds each of them as an `r2Bucket` binding
  * whose service is this Worker, with the bucket's binding name as its props
- * (scripts/workerd-r2.ts). So the R2 binding is the adapter interface, and
+ * (scripts/workerd/workerd-r2.ts). So the R2 binding is the adapter interface, and
  * this is the on-prem implementation of it, answering workerd's R2 client
  * the way Miniflare's bucket object does for Wrangler's local dev and the
  * tests: `GET /` carries a head, get or list as JSON in `cf-r2-request`;
@@ -211,6 +211,7 @@ const rangeFieldsOf = (value: unknown): Range | undefined =>
       }
     : undefined;
 
+/** Its own, as this file is served unbundled (scripts/workerd/workerd-r2.ts). */
 const base64Bytes = (text: string): Uint8Array =>
   Uint8Array.from(atob(text), (char) => char.codePointAt(0) ?? 0);
 

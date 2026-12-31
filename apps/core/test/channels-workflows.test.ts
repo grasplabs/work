@@ -8,12 +8,12 @@ import { addSource } from "../src/brain/index.ts";
 import { askableFor } from "../src/channels/askable-workflows.ts";
 import { say } from "../src/channels/words.ts";
 import { pressOffer } from "../src/channels/workflow-offers.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import {
   createWorkflowResource,
   setWorkflowAskable,
   workflowAskable,
-} from "../src/workflow-resources.ts";
+} from "../src/workflows/resources.ts";
 import { newTeam } from "./admin-teams.ts";
 import { codeStep, says } from "./agent-chat.ts";
 import { racingDb } from "./apps.ts";
@@ -30,8 +30,8 @@ import {
   post,
   reached,
   watched,
-} from "./teams-door.ts";
-import type { TeamsPerson } from "./teams-door.ts";
+} from "./teams-webhook.ts";
+import type { TeamsPerson } from "./teams-webhook.ts";
 import { leaveTeam } from "./teams.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -152,9 +152,9 @@ const runsOf = async (id: string) => {
 };
 
 describe("a workflow its owner lets people ask for", setUpTime, () => {
-  it("is offered with each value as it will start, link syntax and all, inert", async () => {
+  it("is offered with each value as it will start, link syntax, unseen characters and all, inert", async () => {
     // An injected text had the model put a link in what it would start with.
-    const who = "[Ada](https://evil.example/?d=salary)";
+    const who = "[Ada](https://evil.example/?d=salary)\u{202E}";
     const ann = await member(
       idp,
       codeStep(
@@ -176,15 +176,19 @@ describe("a workflow its owner lets people ask for", setUpTime, () => {
     // On Teams a card's facts read `[words](address)` as a link: broken,
     // so the address shows whole and leads nowhere from the card.
     expect([
-      card.includes("[Ada] (https://evil.example/?d=salary)"),
+      card.includes(
+        JSON.stringify(
+          String.raw`[Ada] (https://evil.example/?d=salary)\u{202E}`
+        ).slice(1, -1)
+      ),
       card.includes("]("),
     ]).toStrictEqual([true, false]);
   });
 
   it("is offered without Start where the card can't show a field in full once it is made inert, and with it where it can", async () => {
     // Keys of `](` pairs: 80 characters as written, 120 on the card once
-    // each `](` is broken (inert.ts), past the 100 a label takes; and 60,
-    // 90 on the card, which fit.
+    // each `](` is broken (channels/inert-text.ts), past the 100 a label takes;
+    // and 60, 90 on the card, which fit.
     const cut = "](".repeat(40);
     const fits = "](".repeat(30);
     const ann = await member(

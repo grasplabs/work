@@ -1,8 +1,8 @@
 import { issuesOf } from "@grasp-os/shared/errors";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 
-import { resolveCatalogKeys } from "../workflow-catalog.ts";
 import { acceptedBy } from "./accepted-values.ts";
+import { resolveCatalogKeys } from "./catalog.ts";
 import type { StoredEvent } from "./event-envelopes.ts";
 
 // The event contracts a run's start pinned, as the events admitted to its

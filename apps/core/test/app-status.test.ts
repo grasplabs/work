@@ -1,13 +1,11 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { addMember } from "../src/app-members.ts";
-import { setArchived } from "../src/app-status.ts";
-import { deleteStore } from "../src/data-stores.ts";
-import {
-  repairResourceStarts,
-  stopRunsStartedBy,
-} from "../src/workflows/resource-runs.ts";
+import { addMember } from "../src/apps/members.ts";
+import { setArchived } from "../src/apps/status.ts";
+import { deleteStore } from "../src/data-stores/data-stores.ts";
+import { repairResourceStarts } from "../src/workflows/resource-run-starts.ts";
+import { stopRunsStartedBy } from "../src/workflows/resource-run-stops.ts";
 import { publishApp, withFiles, writeApp } from "./app-definitions.ts";
 import { commitApp, publishDefined, racingDb, settlingStop } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -31,7 +29,7 @@ import { person as acting } from "./sealed-apps.ts";
 import { firstVersion, outcome, signedInApi } from "./sign-in.ts";
 
 // An App is open to the people it is shared with once a version of it
-// is live, and to nobody once archived (app-status.ts). These tests
+// is live, and to nobody once archived (apps/status.ts). These tests
 // start from the ways that can fail: someone who only uses an App reaching
 // one that isn't live yet or an archived one by any way in, or learning
 // one exists; a trigger or a run outliving the archive; an archive or a
@@ -147,13 +145,6 @@ const startedFrom = async (
   startedOf(await called(await pageOf(person, app), startCommand(reference)))
     .runId;
 
-/** A run of the App's workflow, started from its page, asleep in its hold. */
-const holdingRun = async (holding: Holding): Promise<string> => {
-  const runId = await startedFrom(holding, holding.builder);
-  await sleeping(runId, "hold:task");
-  return runId;
-};
-
 /** Run `runId`'s status, as the workflow's builder reads it. */
 const statusOf = async ({ builder, workflow }: Holding, runId: string) => {
   const { status } = await runFor(builder, workflow, runId);
@@ -173,6 +164,17 @@ const reached = async (
     (read) => read.status === status
   );
   return run.status;
+};
+
+/**
+ * A run of the App's workflow, started from its page, asleep in its hold,
+ * its row running.
+ */
+const holdingRun = async (holding: Holding): Promise<string> => {
+  const runId = await startedFrom(holding, holding.builder);
+  await sleeping(runId, "hold:task");
+  await reached(holding, runId, "running");
+  return runId;
 };
 
 describe("an App's archive", () => {
@@ -339,10 +341,10 @@ describe("an App's archive", () => {
     await runMinuteTasks({}, new Date());
     const racedStatus = await reached(holding, raced, "cancelled");
     const logged = await allEvents();
-    const cancelled = logged
+    const asked = logged
       .filter(
         ({ action, target }) =>
-          action === "workflow.run.terminated" &&
+          action === "workflow.run.stop_requested" &&
           (target?.id === found || target?.id === raced)
       )
       .map(({ target, actor }) => ({ run: target?.id, actor }));
@@ -350,11 +352,11 @@ describe("an App's archive", () => {
     expect({
       late,
       statuses: [foundStatus, racedStatus],
-      cancelled,
+      asked,
     }).toStrictEqual({
       late: 0,
       statuses: ["cancelled", "cancelled"],
-      cancelled: [
+      asked: [
         { run: found, actor: { type: "person", userId: builder.userId } },
         { run: raced, actor: { type: "person", userId: builder.userId } },
       ],
@@ -680,14 +682,12 @@ describe("an App's archive", () => {
     await expect(statusOf(holding, runId)).resolves.toBe("running");
   });
 
-  it("keeps an archived App's page data and sharing as they are, an archive raced in included", async () => {
-    const [builder, admin, user] = await Promise.all([
+  it("keeps an archived App's sharing as it is, an archive raced in included", async () => {
+    const [builder, user] = await Promise.all([
       signedInApi(idp, "builder"),
-      signedInApi(idp, "admin"),
       signedInApi(idp, "user"),
     ]);
     const app = await liveApp(builder);
-    const { generation } = await admin.api.dataPolicy.read(app);
     const by = await builder.api.whoami();
     const archive = async (): Promise<void> => {
       await archivedRaw(app);
@@ -703,18 +703,13 @@ describe("an App's archive", () => {
       )
     );
     const members = await builder.api.apps.members.list(app);
-    const classified = await outcome(
-      admin.api.dataPolicy.classify(app, "ordinary", generation)
-    );
 
     expect({
       shared,
       members: members.map(({ id }) => id),
-      classified,
     }).toStrictEqual({
       shared: "app.archived",
       members: [],
-      classified: "app.archived",
     });
   });
 });

@@ -15,21 +15,19 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { mayReadWorkflowData } from "../app-provenance.ts";
-import { auditedBatch, outboxed } from "../audit-outbox.ts";
+import { mayReadWorkflowData } from "../apps/provenance.ts";
+import { auditedBatch, outboxed } from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
   workflowItemTests,
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { draftText } from "../workflow-editor.ts";
-import {
-  candidateBuildOf,
-  requireWorkflowRole,
-} from "../workflow-resources.ts";
 import { candidateRunFor, startCandidateRun } from "./candidate-runs.ts";
+import { draftText } from "./editor.ts";
+import { requireWorkflowRole } from "./resources.ts";
 import { detailsRemoved } from "./retention.ts";
+import { candidateBuildOf } from "./versions.ts";
 
 // A test of a workflow's draft over recent real items (GRA-513): the
 // draft runs once on the input of each of the tester's most recent

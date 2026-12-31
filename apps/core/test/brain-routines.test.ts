@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { drainObjectOutbox } from "../src/audit-outbox.ts";
+import { drainObjectOutbox } from "../src/audit/outbox.ts";
 import {
   codeEntitiesAs,
   memoriesAs,
@@ -33,11 +33,12 @@ import {
   team,
   told,
   zendeskClaim,
+  turnOf,
 } from "./onboarding-team.ts";
 import type { Ids, Key, PartJudge } from "./onboarding-team.ts";
 import type { ProviderReply } from "./provider-streams.ts";
 
-// A team's routines in the new Brain (GRA-1749): the drawing of a piece
+// A team's routines in the Brain (GRA-1749): the drawing of a piece
 // of its work, handed to the Brain, filed as a `routine` entity with its
 // steps, figures and evidence, resting on the drawing's version. The ways
 // it can fail, tried here:
@@ -276,9 +277,9 @@ const byText = (one: string, other: string): number => one.localeCompare(other);
 
 /** What the next interview about the tickets is told to ask, as Mo's turn is given it. */
 const asksOf = async (ids: Ids): Promise<string> => {
-  const context = await onboardingStore(env).contextOf(ids.mo);
+  const context = await turnOf(ids.mo);
   return (
-    context?.known
+    context.known
       .split("\n")
       .find((line) => line.startsWith("Nobody has said yet")) ?? ""
   );
@@ -311,7 +312,7 @@ const ownAndTeam =
 /** How often, as the next interview is asked it. */
 const howOften = "how many the whole team does, in a week or a month";
 
-describe("routines in the new Brain", { timeout: 120_000 }, () => {
+describe("routines in the Brain", { timeout: 120_000 }, () => {
   eachAloneInTheStore();
 
   it("file a team's piece of work as a routine every member reads, with its steps, its figures, its team and what it rests on, never how many told it", async () => {
@@ -457,7 +458,7 @@ describe("routines in the new Brain", { timeout: 120_000 }, () => {
           return cursor;
         });
       });
-      await store.contextOf(ids.mo);
+      await turnOf(ids.mo);
       await runInDurableObject(store, (_instance, state) => {
         Reflect.deleteProperty(state.storage.sql, "exec");
       });

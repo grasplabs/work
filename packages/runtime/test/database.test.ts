@@ -2,9 +2,9 @@ import { queryRequestSchema } from "@grasp-os/shared/store-queries";
 import type { ReadRequest } from "@grasp-os/shared/store-queries";
 import { describe, expect, test } from "vite-plus/test";
 
-import { defineSchema } from "../src/app/define-schema.ts";
-import { defineTable } from "../src/app/define-table.ts";
 import { databaseReader } from "../src/app/host.ts";
+import { defineSchema } from "../src/app/schema/define-schema.ts";
+import { defineTable } from "../src/app/schema/define-table.ts";
 import { QueryDefinitionError } from "../src/app/server.ts";
 import type { QueryDefinitionCode } from "../src/app/server.ts";
 import type { Id } from "../src/common/value-types.ts";
@@ -273,12 +273,20 @@ describe("a query's descriptor", () => {
 
   test("refuses a huge filter list before building its members", () => {
     const { db } = recording([]);
-    const huge = Array.from({ length: 1_000_000 }, () => ({ title: "a" }));
-    const started = Date.now();
+    let read = 0;
+    const huge = new Proxy(
+      Array.from({ length: 1000 }, () => ({ title: "a" })),
+      {
+        get: (members, key, receiver): unknown => {
+          read += Number(typeof key === "string" && /^\d+$/u.test(key));
+          return Reflect.get(members, key, receiver);
+        },
+      }
+    );
     expect(() => db.query("notes").filter({ OR: huge })).toThrow(
       QueryDefinitionError
     );
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(read).toBe(0);
   });
 
   test("counts a query's earlier filters against the same 64 nodes", () => {

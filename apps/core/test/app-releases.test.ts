@@ -16,15 +16,14 @@ import {
   loadDraftRelease,
   loadRelease,
   readBackRelease,
-  sealDraftRelease,
-  sealRelease,
-} from "../src/app-releases.ts";
+} from "../src/apps/versions/releases.ts";
+import { sealDraftRelease, sealRelease } from "../src/apps/versions/sealing.ts";
 import {
   appReleaseStores,
-  sdkReleaseManifests,
-  sdkResourceBindings,
+  releaseManifests,
+  resourceBindings,
 } from "../src/db/core/schema.ts";
-import { readAppVersion } from "../src/versions.ts";
+import { readAppVersion } from "../src/versions/versions.ts";
 import { appOf, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { appFiles, approved, chart, mathsOf } from "./app-packages-harness.ts";
@@ -190,8 +189,8 @@ describe("sealing a release", { timeout: 120_000 }, () => {
         .where(eq(appReleaseStores.appId, fixture.app)),
       drizzle(env.DB)
         .select()
-        .from(sdkResourceBindings)
-        .where(eq(sdkResourceBindings.resourceId, fixture.app)),
+        .from(resourceBindings)
+        .where(eq(resourceBindings.resourceId, fixture.app)),
     ]);
     expect({ stores, declared }).toStrictEqual({
       stores: [
@@ -199,8 +198,6 @@ describe("sealing a release", { timeout: 120_000 }, () => {
           appId: fixture.app,
           version: 1,
           storeId: fixture.store,
-          // The store's first definition (business_store_versions).
-          storeVersion: 1,
           schemaHash: release.manifest.schemaHash,
           manifestHash: release.manifestHash,
         },
@@ -737,12 +734,12 @@ describe("a sealed release that changed", { timeout: 120_000 }, () => {
       artifactTrust: "approved",
     });
     await drizzle(env.DB)
-      .update(sdkReleaseManifests)
+      .update(releaseManifests)
       .set({ manifest: forged })
       .where(
         and(
-          eq(sdkReleaseManifests.appId, fixture.app),
-          eq(sdkReleaseManifests.version, 1)
+          eq(releaseManifests.appId, fixture.app),
+          eq(releaseManifests.version, 1)
         )
       );
     await expect(
@@ -755,9 +752,9 @@ describe("a sealed release that changed", { timeout: 120_000 }, () => {
     const release = await seal(fixture);
     const forged = JSON.stringify({ ...release.manifest, bindings: [] });
     await drizzle(env.DB)
-      .update(sdkReleaseManifests)
+      .update(releaseManifests)
       .set({ manifest: forged, manifestHash: await sha256Hex(forged) })
-      .where(eq(sdkReleaseManifests.appId, fixture.app));
+      .where(eq(releaseManifests.appId, fixture.app));
     await expect(
       failure(async () => await loadRelease(env, fixture.app, 1))
     ).resolves.toBe("version.manifest_corrupt");
@@ -1130,7 +1127,7 @@ describe("server code a seal type-checks", { timeout: 120_000 }, () => {
     ],
     [
       "a path into the kit's packages, for its types",
-      'import type { runPage } from "../node_modules/@grasp-os/runtime/src/app/page-runtime.ts";\nexport type Reached = typeof runPage;\n',
+      'import type { runPage } from "../node_modules/@grasp-os/runtime/src/app/page/page-runtime.ts";\nexport type Reached = typeof runPage;\n',
     ],
     [
       "a module of the kit's pages, for its types",

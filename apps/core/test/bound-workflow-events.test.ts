@@ -1,7 +1,7 @@
 import { v } from "@grasp-os/runtime/app";
 import { describe, expect, it } from "vite-plus/test";
 
-import { boundEventsOf } from "../src/bound-workflows.ts";
+import { boundEventsOf } from "../src/bindings/bound-workflows.ts";
 
 // What an App's references carry of a bound workflow's events (spec
 // 10.4.6): pure logic over a pinned version's event bindings and listen

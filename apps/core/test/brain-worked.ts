@@ -3,8 +3,8 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
 import { brainWorkOverview } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { warmQuestionEmbedder } from "../src/embedder.ts";
+import { warmQuestionEmbedder } from "../src/models/embedder.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   alarmsRunByTests,
   brainWorkTasks,

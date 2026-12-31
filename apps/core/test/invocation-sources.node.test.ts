@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   invocationSources,
   provenanceMaxResources,
-} from "../src/resource-adapter.ts";
+} from "../src/bindings/resource-adapter.ts";
 
 // What an invocation read through its resources, as it goes back to the
 // caller (pure logic): bounded, and saying when it is.

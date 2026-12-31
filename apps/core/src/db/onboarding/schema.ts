@@ -14,6 +14,8 @@ import {
   text,
 } from "drizzle-orm/sqlite-core";
 
+export { auditOutbox } from "../object-outbox.ts";
+
 /**
  * The onboarding as a whole, one row: the plan, the agreements, and
  * whether Grasp paused the interviews. A plan, once saved, is what links
@@ -92,12 +94,12 @@ export const teams = sqliteTable("teams", {
   mappedDoes: text("mapped_does"),
   off: integer({ mode: "boolean" }).notNull(),
   /**
-   * Whether core made its id for the list (GRA-2055, staff-list-teams.ts
-   * `intoMembersTeams`): only under such an id does a confirm make a
-   * members' team, so a team deleted in Settings never comes back under
-   * its old id, with what was shared with it. Every row this code writes
-   * sets it (true only for an id core made, false for a members' team's).
-   * The default, minted, is for rows written before this column: they
+   * Whether core made its id for the list (GRA-2055,
+   * organization/staff-list-teams.ts `intoMembersTeams`): only under such an id
+   * does a confirm make a members' team, so a team deleted in Settings never
+   * comes back under its old id, with what was shared with it. Every row this
+   * code writes sets it (true only for an id core made, false for a members'
+   * team's). The default, minted, is for rows written before this column: they
    * keep their ids and what hangs on them, and an id the list has made a
    * team of before is still refused, in the statement that makes one
    * (`retired_team_ids`). Such a row holds whatever team id the admin's
@@ -170,9 +172,9 @@ export const links = sqliteTable("links", {
   /** When they deleted their interview: a copy left open can't save it back. */
   deletedAt: text("deleted_at"),
   /**
-   * When core erased them (person-erasure.ts): their link is closed for
-   * good. No code is made for it again, so nothing is saved under the
-   * entry that stays on the list, until an admin takes them off it.
+   * When core erased them (organization/erasure/person-erasure.ts): their link
+   * is closed for good. No code is made for it again, so nothing is saved under
+   * the entry that stays on the list, until an admin takes them off it.
    */
   erasedAt: text("erased_at"),
   /**
@@ -209,7 +211,7 @@ export const links = sqliteTable("links", {
    * claims for them. None before it was opened, and again after a new
    * start or their erasure.
    */
-  account: text("user_id").unique(),
+  userId: text("user_id").unique(),
   /**
    * The address, folded to lower case, the link (or a reminder carrying
    * it) was last sent to while it belonged to no account, or the one it
@@ -217,7 +219,7 @@ export const links = sqliteTable("links", {
    * a link no mail carried (the list's address counts then), and after
    * their erasure.
    */
-  sentTo: text("sent_to_email"),
+  sentToEmail: text("sent_to_email"),
   /**
    * When what the Brain holds of their interview was last decided
    * (`interviewDueSql`, store.ts): it is decided again while this differs.
@@ -435,7 +437,7 @@ export const kickoff = sqliteTable(
 
 /**
  * Documents the company's admin shared (onboarding/documents.ts), by their
- * file's upload in the Brain (brain-uploads.ts): Stephen's reading of each
+ * file's upload in the Brain (brain/uploads.ts): Stephen's reading of each
  * (JSON, `DocumentReading`). The file itself is the Brain's.
  */
 export const documents = sqliteTable("documents", {
@@ -508,41 +510,11 @@ export const drawnWorks = sqliteTable("drawn_works", {
 /**
  * The pieces of work the company asked to hear more people about
  * (GRA-1253, `brain.askMorePeople`): whoever is asked about a piece of
- * work next is asked about these first. Who asked is the audit log's,
- * never kept here.
+ * work next is asked about these first. Who asked is in the logs (the
+ * audit log and `events`), never kept here.
  */
 export const moreVoices = sqliteTable("more_voices", {
   work: text().primaryKey(),
-  at: text().notNull(),
-});
-
-/**
- * How the company's admin settled a piece of work told two ways that
- * nobody could explain: both ways kept, or which way holds, the way most
- * told it (`first`) or the other. Apart from the drawing, so drawing it
- * again keeps it; it goes with the piece of work.
- */
-export const settledWorks = sqliteTable("settled_works", {
-  work: text().primaryKey(),
-  holds: text({ enum: ["both", "first", "other"] }).notNull(),
-  at: text().notNull(),
-});
-
-/**
- * The pieces of work whose step told two ways the brain's intake checked
- * five or more people behind, each way (GRA-1084, drawing-support.ts),
- * and the drawing it checked: the review shows that difference only while
- * that drawing stands, and only as it was checked, the two ways with every
- * name the roster had then taken out (`way`, `other`), so a name changed
- * on the roster since never brings one back. Goes with the piece of work.
- */
-export const checkedDifferences = sqliteTable("checked_differences", {
-  work: text().primaryKey(),
-  drawnAt: text("drawn_at").notNull(),
-  /** The step as one way tells it, names taken out. */
-  way: text().notNull(),
-  /** The other way, names taken out. */
-  other: text().notNull(),
   at: text().notNull(),
 });
 
@@ -589,10 +561,6 @@ export const brainSent = sqliteTable(
 );
 
 /**
- * Drawings that failed and wait to be tried again: what (`team:<id>` or
- * `work:<id>`), how often it failed, and when it may be tried again (ISO 8601).
- */
-/**
  * Someone who said the work they were asked about isn't theirs and agreed
  * to it at the read-back (GRA-1285): who does what is put right from what
  * they agreed to (referral.ts), before work is drawn, then the row goes.
@@ -603,15 +571,15 @@ export const referrals = sqliteTable("referrals", {
 });
 
 /**
- * The addresses of someone core erased (person-erasure.ts) that the store
- * still had when the erasure ran (GRA-2194 for one it no longer had), as the keyed
- * hash core keeps of one (erased-people.ts `emailHashOf`), never the
- * address (GRA-2189): what the store's own transactions decide by, which
- * can't wait on core's database. A save writes such an address blank
- * while it isn't released. Who it was kept out for (`userId`) and whether
- * an admin released it since order a release and an erasure of one
- * address: an attempt of that erasure finding it released writes nothing
- * by it.
+ * The addresses of someone core erased (organization/erasure/person-erasure.ts)
+ * that the store still had when the erasure ran (GRA-2194 for one it no longer
+ * had), as the keyed hash core keeps of one (auth/erased-people.ts
+ * `emailHashOf`), never the address (GRA-2189): what the store's own
+ * transactions decide by, which can't wait on core's database. A save writes
+ * such an address blank while it isn't released. Who it was kept out for
+ * (`userId`) and whether an admin released it since order a release and an
+ * erasure of one address: an attempt of that erasure finding it released writes
+ * nothing by it.
  */
 export const erasedAddresses = sqliteTable("erased_addresses", {
   hash: text().primaryKey(),
@@ -627,7 +595,7 @@ export const erasedAddresses = sqliteTable("erased_addresses", {
 
 /**
  * The addresses of an entry that left the list, whose link an account had
- * opened (GRA-2194): as the keyed hash core keeps of one (erased-people.ts
+ * opened (GRA-2194): as the keyed hash core keeps of one (auth/erased-people.ts
  * `emailHashOf`), never the address, under that account. Leaving the list
  * deletes the entry's link, the one tie between the account and the
  * addresses it went to; this keeps that tie for an erasure of the account
@@ -657,6 +625,10 @@ export const interviewReviews = sqliteTable("interview_reviews", {
   at: text().notNull(),
 });
 
+/**
+ * Drawings that failed and wait to be tried again: what (`team:<id>` or
+ * `work:<id>`), how often it failed, and when it may be tried again (ISO 8601).
+ */
 export const drawFailures = sqliteTable("draw_failures", {
   item: text().primaryKey(),
   tries: integer().notNull(),
@@ -685,10 +657,10 @@ export const usage = sqliteTable(
 /**
  * Seconds of voice said today (`/api/speech`, onboarding/speech.ts), by
  * whom they were said for: `link:<person>` for someone's interview link,
- * `admin:<user>` for an admin; and of what was heard
- * (onboarding/transcription.ts), `link:<person>:heard` and, for anyone
- * signed in, `user:<user>:heard`. Only today's are kept: each count
- * deletes the days before it.
+ * `admin:<user>` for an admin; and of what was heard,
+ * `link:<person>:heard` in their interview (onboarding/voice.ts) and
+ * `user:<user>:heard` as they dictate (onboarding/transcription.ts). Only
+ * today's are kept: each count deletes the days before it.
  */
 export const voiceUse = sqliteTable(
   "voice_use",
@@ -735,23 +707,12 @@ export const voiceConversations = sqliteTable(
 );
 
 /**
- * Audit events of changes here, each stored in the same transaction as its
- * change, until the object has delivered it to the audit log
- * (`drainObjectOutbox` in audit-outbox.ts).
- */
-export const auditOutbox = sqliteTable("audit_outbox", {
-  id: text().primaryKey(),
-  event: text().notNull(),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-});
-
-/**
- * The voice's lines still to be taken out of the cache (speech-cache.ts),
- * by their stored keys (`storedKeyOf`): hashes, never what was said. Each
- * goes once the cache confirms it; the alarm tries what is left again
- * until none is (GRA-329). `queued` counts each time a key is queued
- * again: a row goes only as it was read before the cache was asked, so a
- * key queued again meanwhile is asked once more (GRA-1897).
+ * The voice's lines still to be taken out of the cache
+ * (models/voice/speech-cache.ts), by their stored keys (`storedKeyOf`): hashes,
+ * never what was said. Each goes once the cache confirms it; the alarm tries
+ * what is left again until none is (GRA-329). `queued` counts each time a key
+ * is queued again: a row goes only as it was read before the cache was asked,
+ * so a key queued again meanwhile is asked once more (GRA-1897).
  */
 export const linesToForget = sqliteTable("forget_lines", {
   key: text().primaryKey(),
@@ -759,9 +720,9 @@ export const linesToForget = sqliteTable("forget_lines", {
 });
 
 /**
- * The voice cache's key (speech-cache.ts `storedKeyOf`: a hash, never the
- * words) of every text the voice was asked to say for someone, as it was
- * asked (GRA-1897): `who` as the voice counts them (`link:<person>` for an
+ * The voice cache's key (models/voice/speech-cache.ts `storedKeyOf`: a hash,
+ * never the words) of every text the voice was asked to say for someone, as it
+ * was asked (GRA-1897): `who` as the voice counts them (`link:<person>` for an
  * interview, `admin:<user>` for an admin's onboarding). What erasing
  * anything of theirs takes out of the cache, whole: what was said, as
  * said, a sentence or a story at a time.
@@ -776,8 +737,8 @@ export const spokenKeys = sqliteTable(
 );
 
 /**
- * Mail the onboarding sends (mail-outbox.ts), each once, by its key: a mail
- * queued again under a key it holds already is not sent again. A mail with
+ * Mail the onboarding sends (platform/mail-outbox.ts), each once, by its key: a
+ * mail queued again under a key it holds already is not sent again. A mail with
  * someone's link names whose (`fill`) and holds a slot for it, filled in
  * only as it is sent, so no link goes to someone no longer on the list.
  */
@@ -826,7 +787,7 @@ export const brainInterviews = sqliteTable(
     source: text().primaryKey(),
     person: text().notNull(),
     /** The account that reads it. */
-    account: text("user_id").notNull(),
+    userId: text("user_id").notNull(),
     /**
      * What it stands for (`#interviewWanted`, store.ts): the account and
      * each approved fact at its revision, so a mark that moved makes a new
@@ -836,7 +797,7 @@ export const brainInterviews = sqliteTable(
     /** Whether it is to be erased: set once, never cleared. */
     erase: integer({ mode: "boolean" }).notNull().default(false),
     /**
-     * Whether core added it to the new Brain (onboarding/brain-bridge.ts):
+     * Whether core added it to the Brain (onboarding/brain-bridge.ts):
      * until then core adds it, right after the person's request and on its
      * clock. Core adds it itself, not through the hand-over, whose audit
      * events the company reads.
@@ -878,7 +839,7 @@ export const brainClaims = sqliteTable(
     text: text().notNull(),
     /**
      * The ISO week (`2026-W42`) of the newest approval of the facts it was
-     * checked to rest on, as noted (brain-intake.ts `intakeOf`): how old it
+     * checked to rest on, as noted (brain-intake.ts `buildIntake`): how old it
      * is, never a day or whose. None where that is not known.
      */
     heard: text(),
@@ -970,7 +931,7 @@ export const opinionCandidates = sqliteTable(
  * (`team:<id>`, a team's candidates; `merge`, the company's merge), so an
  * input that didn't change asks no model again. A hash over people's
  * lines and ids: it goes whenever what it was taken over loses one of
- * them (the store's `#forgetOpinionsOf`), and all of it once the company
+ * them (`OnboardingOpinions.forget`), and all of it once the company
  * can have no opinions.
  */
 export const opinionInputs = sqliteTable("opinion_inputs", {

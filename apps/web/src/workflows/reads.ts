@@ -8,9 +8,9 @@ import type {
   WorkflowSummary,
 } from "@grasp-os/shared/workflows";
 
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
+import { nullIfRefused } from "../core/load-from-core.tsx";
 import { listedOrNone, readPeople } from "../directory.ts";
-import { nullIfRefused } from "../load-from-core.tsx";
 
 // Lists core refuses to the user role while sharing Apps is switched off:
 // such a person has no App to list, so a refusal reads as none, not as
@@ -26,13 +26,6 @@ export const listWorkflows = async (
 ): Promise<WorkflowSummary[]> =>
   await noneIfRefused(session.workflows.overview());
 
-/**
- * Who and what a workflow's runs name, by ID, for names only: people as
- * the directory lists them for an admin, with each workflow's owner beside
- * them (core names the owner to anyone who has the workflow, where the
- * directory is an admin's alone); and each workflow by the name people see
- * (`workflowLabel`). Either read refused or slow leaves its names out.
- */
 /**
  * Each workflow's title, by its ID, where the reader may read it
  * (`workflows.overview`). Anything else core names by its name, its slug,
@@ -59,6 +52,13 @@ export const titledDecision = (
     : { ...decision, workflowResource: { ...workflowResource, name: title } };
 };
 
+/**
+ * Who and what a workflow's runs name, by ID, for names only: people as
+ * the directory lists them for an admin, with each workflow's owner beside
+ * them (core names the owner to anyone who has the workflow, where the
+ * directory is an admin's alone); and each workflow by the name people see
+ * (`workflowLabel`). Either read refused or slow leaves its names out.
+ */
 export const readWorkflowNames = async (
   session: Session
 ): Promise<{

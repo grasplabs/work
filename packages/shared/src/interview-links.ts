@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { sha256Hex } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { sha256Schema } from "./ids.ts";
 import type { VoiceOpen, VoiceSessionJoin } from "./interview-voice.ts";
 import { canonicalJson } from "./json.ts";
 import { interviewerSchema } from "./onboarding.ts";
@@ -381,9 +382,6 @@ export const participationNotice = {
     "company.team_work_and_anonymous_views;grasp.company_wide_interview_ratings",
 } as const;
 
-/** A fact's revision: the SHA-256 (hex) of exactly what was read back and what the record keeps. */
-export const interviewRevisionSchema = z.string().regex(/^[0-9a-f]{64}$/u);
-
 /**
  * The revision of a fact as it stands: what approving it binds to. Any
  * change to its kind, to what was read back, to what the record keeps or
@@ -410,10 +408,24 @@ export const factRevision = async ({
     )
   );
 
+/** The standing facts of `progress` that `ids` name, each at its revision: what approving them names. */
+export const approvalOf = async (
+  { facts }: InterviewProgress,
+  ids: readonly string[]
+): Promise<ApprovedFact[]> =>
+  await Promise.all(
+    facts
+      .filter(({ id, out }) => out !== true && ids.includes(id))
+      .map(async (fact) => ({
+        id: fact.id,
+        revision: await factRevision(fact),
+      }))
+  );
+
 /** One fact as read back and approved: which, at which revision. */
 export const approvedFactSchema = z.strictObject({
   id: interviewFactSchema.shape.id,
-  revision: interviewRevisionSchema,
+  revision: sha256Schema,
 });
 export type ApprovedFact = z.output<typeof approvedFactSchema>;
 
@@ -423,12 +435,18 @@ export type ApprovedFact = z.output<typeof approvedFactSchema>;
  * it, with how many saves it sent with this one: a later save of the page
  * that made the version kept goes on from it, though the version it made
  * never reached the page (its answer lost, or still on its way as the page
- * closed).
+ * closed). `agreed` names the facts in it they agreed to that core hasn't
+ * answered yet, which only the last save of a page that goes does: kept, it
+ * approves them as they stand in it, as `InterviewApi.approve` would.
  */
 export const interviewSaveSchema = z.strictObject({
   version: z.int().min(0),
   progress: interviewProgressSchema,
   page: z.strictObject({ id: z.uuid(), save: z.int().min(1) }).optional(),
+  agreed: z
+    .array(interviewFactSchema.shape.id)
+    .max(interviewLimits.facts)
+    .optional(),
 });
 export type InterviewSave = z.input<typeof interviewSaveSchema>;
 
@@ -594,7 +612,8 @@ export const interviewErrors = defineErrorFamily({
   "interview.sign_in": "Sign in with your work account to open your interview.",
   "interview.deleted":
     "You deleted this interview. Start again to talk with Stephen.",
-  "interview.limited": "You're going a bit fast. Wait a minute, then continue.",
+  "interview.rate_limited":
+    "You're going a bit fast. Wait a minute, then continue.",
   "interview.invalid": "That isn't something an interview takes.",
   "interview.not_participating":
     "Read what this interview is for and agree to take part first.",
@@ -619,6 +638,8 @@ export const interviewErrors = defineErrorFamily({
     "Your last conversation is still closing. Try again in a minute.",
   "interview.voice_spent":
     "That is as long as the interview can run today. Come back tomorrow to go on.",
+  "interview.voice_limit_reached":
+    "This interview has reached its limit, so it can't go on. What you said is kept.",
   "interview.voice_not_started": "The interview could not start. Try again.",
 });
 export type InterviewErrorCode = Parameters<typeof interviewErrors.create>[0];

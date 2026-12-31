@@ -16,7 +16,7 @@ import {
 // Steering a client's onboarding from Grasp's admin, and setting what
 // Grasp's AI runs on for it: every change staff make to a company's
 // onboarding, or to its Grasp's AI, is a command, one envelope core applies
-// in one place (core's admin-command.ts), audited as the staff member
+// in one place (core's staff/command.ts), audited as the staff member
 // Cloudflare Access let into the admin. Steering is part of setting up a
 // deployment, so it lives in the admin, never in the company's own Grasp:
 // the agreements with the company included (the DPA and the rest, with
@@ -274,5 +274,5 @@ export const graspAiErrors = defineErrorFamily({
   "grasp_ai.hold_not_releasable":
     "Nothing was released. Only a reservation from this month, over an hour old and with no recorded usage, can be released. Check its ID.",
   "grasp_ai.hold_not_settleable":
-    "Nothing was settled. Only a reservation from this month, over an hour old, with estimated usage and this provider request ID can be settled, at counts that cost no more than it holds. Check both IDs and the counts.",
+    "Nothing was settled. Only a reservation from this month, over an hour old, with estimated usage and this provider request ID can be settled, at counts that cost no more than was reserved for it. Check both IDs and the counts.",
 });

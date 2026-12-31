@@ -1,5 +1,6 @@
-import type { CompanyToolClass, PendingAction } from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";

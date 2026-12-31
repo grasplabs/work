@@ -20,7 +20,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
+import { auditedBatch, outboxed, outboxedIfChanged } from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
   eventSourceCounts,
@@ -28,11 +28,8 @@ import {
   eventSources,
 } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
-import {
-  liveSource,
-  sourceEntry,
-  sourceUnavailable,
-} from "../event-sources.ts";
+import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
+import { liveSource, sourceEntry, sourceNotFound } from "./event-sources.ts";
 
 // What an event source received, for its admins to see (GRA-1997): after
 // adding a source an admin couldn't tell whether anything arrived, what it
@@ -188,8 +185,8 @@ interface Kept {
   triggers: number;
 }
 
-/** The row of `kept`, written only while its source is live. */
-const keptRow = (db: DrizzleD1Database, kept: Kept, now: number) =>
+/** The row of `kept`, written only while its source is live, and `holds`. */
+const keptRow = (db: DrizzleD1Database, kept: Kept, now: number, holds?: SQL) =>
   insertWhere(
     db,
     eventSourceDeliveries,
@@ -202,7 +199,7 @@ const keptRow = (db: DrizzleD1Database, kept: Kept, now: number) =>
       triggers: kept.triggers,
       payload: JSON.stringify(kept.data),
     },
-    liveSql(kept.source)
+    and(liveSql(kept.source), holds)
   );
 
 /** Deletes all but source `source`'s newest `perSource` deliveries. */
@@ -306,8 +303,9 @@ const viewOf = (
 });
 
 /**
- * Keeps the test event `kept` that `by` sent its source, marked a test,
- * audited in the batch that keeps it: how it is listed. Counted nowhere.
+ * Keeps the test event `kept` that `by`, still an admin as it is written,
+ * sent its source, marked a test, audited in the batch that keeps it: how
+ * it is listed. Counted nowhere.
  */
 export const recordTest = async (
   env: Env,
@@ -319,7 +317,12 @@ export const recordTest = async (
   const id = crypto.randomUUID();
   const now = Date.now();
   await auditedBatch(env, db, [
-    keptRow(db, { ...kept, id, test: true, triggers: 0 }, now),
+    keptRow(
+      db,
+      { ...kept, id, test: true, triggers: 0 },
+      now,
+      stillAdminSql(env, by)
+    ),
     outboxedIfChanged(
       db,
       sourceEntry(by, "event_source.test_sent", kept.source, {
@@ -335,9 +338,10 @@ export const recordTest = async (
     .from(eventSourceDeliveries)
     .where(eq(eventSourceDeliveries.id, id))
     .get();
-  // Its source was deleted as it was sent.
+  // Its source was deleted, or their role taken away, as it was sent.
   if (row === undefined) {
-    throw sourceUnavailable();
+    await requireStillAdmin(env, by);
+    throw sourceNotFound();
   }
   return viewOf(row, now);
 };
@@ -351,7 +355,7 @@ const adminSource = async (
   requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   return source.id;
 };
@@ -379,7 +383,7 @@ export const listDeliveries = async (
   const after =
     page === undefined
       ? undefined
-      : eventSourceErrors.parse("webhook.page_invalid", pageSchema, page);
+      : eventSourceErrors.parse("event_source.page_invalid", pageSchema, page);
   const now = Date.now();
   const rows = await drizzle(env.DB)
     .select(listed)
@@ -450,7 +454,7 @@ export const readDelivery = async (
         .get()
     : undefined;
   if (row === undefined) {
-    throw eventSourceErrors.create("webhook.delivery_unavailable");
+    throw eventSourceErrors.create("event_source.delivery_not_found");
   }
   const view = viewOf(row, now);
   if (!view.payloadHeld || row.payload === null) {

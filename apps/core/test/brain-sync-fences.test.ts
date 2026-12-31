@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { runSync } from "../src/brain/sync.ts";
+import { runSync } from "../src/brain/sync/index.ts";
 import {
   pick,
   pickedLibrary,
@@ -19,7 +19,7 @@ import {
   setUpTime,
   takeKeysStatement,
 } from "./brain-sync-world.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
 import { mockIdpWith } from "./idp.ts";
 
 mockIdpWith(idp);
@@ -48,6 +48,26 @@ describe("overlapping syncs of picked places", setUpTime, () => {
     });
     await settle(connectionId);
     await expect(heldOf(connectionId)).resolves.toStrictEqual([]);
+  });
+
+  it("answers a place's erase that fails as failed, until a run finishes it", async () => {
+    const { admin, connectionId } = await pickedLibrary();
+    await settle(connectionId);
+    await pick(admin, connectionId, []);
+    const failing = interleaving(
+      { pattern: takeKeysStatement, bound: connectionId },
+      async () => {
+        await Promise.reject(new Error("held by the test"));
+      }
+    );
+    const failed = [
+      await runOnce(connectionId, failing),
+      await runOnce(connectionId),
+    ];
+    expect({ failed, held: await heldOf(connectionId) }).toStrictEqual({
+      failed: [1, 0],
+      held: [],
+    });
   });
 
   it.each([

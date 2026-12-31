@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { revokeBinding } from "../src/binding-approvals.ts";
+import { revokeBinding } from "../src/bindings/approvals.ts";
 import { bindingApprovals } from "../src/db/core/schema.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -95,7 +95,7 @@ describe("model binding spend", { timeout: 120_000 }, () => {
           ? Math.abs(oneSpent - 2 * otherSpent) < 1e-9 && otherSpent > 0
           : false,
       idle: idleSpent,
-      month: read.month,
+      month: /^\d{4}-\d{2}$/u.test(read.month),
     }).toStrictEqual({
       listed: [
         {
@@ -119,7 +119,7 @@ describe("model binding spend", { timeout: 120_000 }, () => {
       ],
       twice: true,
       idle: 0,
-      month: read.month,
+      month: true,
     });
 
     // A revoked binding isn't listed; one whose target can't be read

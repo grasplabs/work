@@ -1,6 +1,6 @@
 import { addDays } from "@grasp-os/shared/admin/org-record";
 import type { AiProvidersListing } from "@grasp-os/shared/ai-providers";
-import type { CatalogSource } from "@grasp-os/shared/connect";
+import type { CatalogSource } from "@grasp-os/shared/connector-catalog";
 import type { Plan } from "@grasp-os/shared/onboarding";
 import type { DocumentSourceId } from "@grasp-os/shared/onboarding-choices";
 import type { OnboardingContext } from "@grasp-os/shared/onboarding-context";
@@ -31,13 +31,13 @@ export const isStep = (value: unknown): value is SetupStep =>
 export const stepIndex = (step: SetupStep, path: SetupPath = steps): number =>
   path.indexOf(step);
 
-/** A place where a company keeps its documents, and the integration Grasp connects it through. */
+/** A place where a company keeps its documents, and the connector Grasp connects it through. */
 export interface DocumentSource {
   id: DocumentSourceId;
   name: string;
   /** A suite's own places come with its sign-in, by its provider; the others connect on their own. */
   suite: string | null;
-  integration: { source: CatalogSource; id: string };
+  connector: { source: CatalogSource; id: string };
 }
 
 /** Where a company keeps its documents, as the onboarding names them. */
@@ -46,25 +46,25 @@ export const documentSources: readonly DocumentSource[] = [
     id: "sharepoint",
     name: "SharePoint",
     suite: "microsoft",
-    integration: { source: "native", id: "microsoft" },
+    connector: { source: "native", id: "microsoft" },
   },
   {
     id: "onedrive",
     name: "OneDrive",
     suite: "microsoft",
-    integration: { source: "native", id: "microsoft" },
+    connector: { source: "native", id: "microsoft" },
   },
   {
     id: "teams",
     name: "Microsoft Teams",
     suite: "microsoft",
-    integration: { source: "native", id: "microsoft" },
+    connector: { source: "native", id: "microsoft" },
   },
   {
     id: "drive",
     name: "Google Drive",
     suite: "google",
-    integration: { source: "native", id: "google" },
+    connector: { source: "native", id: "google" },
   },
   {
     id: "confluence",
@@ -72,13 +72,13 @@ export const documentSources: readonly DocumentSource[] = [
     suite: null,
     // A built-in by the name it would take: none of this release, so the
     // catalog lists none and Confluence is noted, never connected here.
-    integration: { source: "connector", id: "confluence" },
+    connector: { source: "connector", id: "confluence" },
   },
   {
     id: "notion",
     name: "Notion",
     suite: null,
-    integration: { source: "connector", id: "notion" },
+    connector: { source: "connector", id: "notion" },
   },
 ];
 
@@ -205,17 +205,6 @@ export const waysFrom = (
 });
 
 /**
- * What only the admin can settle, by id (the prototype's `reviewItems`):
- * letting Grasp's mail through their mail filter, so their people's links
- * don't land in spam. Core keeps none of it; the admin says when it's done.
- */
-export const reviewItems = ["mail"] as const;
-export type ReviewItemId = (typeof reviewItems)[number];
-
-export const isReviewItem = (value: unknown): value is ReviewItemId =>
-  reviewItems.some((item) => item === value);
-
-/**
  * What Grasp's AI has to call, as the AI step reads it: the providers an
  * admin can connect with their models, those connected, and whether a
  * model is ready for calls. Only the admin can make it ready, on the AI
@@ -277,41 +266,11 @@ export const afterAi = (
   return path[Math.max(asked, next)] ?? path[next];
 };
 
-/**
- * What still needs the admin: every item they haven't settled. Where
- * Grasp sends no mail (`mailSends`), there's no mail to let through.
- */
-export const openItems = (
-  settled: readonly ReviewItemId[],
-  mailSends: boolean
-): ReviewItemId[] =>
-  reviewItems.filter(
-    (item) => !settled.includes(item) && (item !== "mail" || mailSends)
-  );
-
-/** What this browser keeps of an admin's onboarding: the furthest step they reached, the message they wrote, and what they settled. */
+/** What this browser keeps of an admin's onboarding: the furthest step they reached, and the message they wrote. */
 export interface Kept {
   reached: number;
   message: string | null;
-  settled: ReviewItemId[];
 }
-
-/** What is kept once `item` is settled, or open again. The same object when nothing changed. */
-export const settledAs = (
-  kept: Kept,
-  item: ReviewItemId,
-  settled: boolean
-): Kept => {
-  if (kept.settled.includes(item) === settled) {
-    return kept;
-  }
-  return {
-    ...kept,
-    settled: settled
-      ? [...kept.settled, item]
-      : kept.settled.filter((each) => each !== item),
-  };
-};
 
 /**
  * What is kept once the admin is on step `index`: the furthest step stays

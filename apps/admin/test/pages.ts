@@ -20,6 +20,20 @@ import type { Part } from "../src/admin/settled.tsx";
 
 const origin = "https://ops.grasp.test";
 
+/**
+ * A request to the admin at `url`, as Access passes on a staff member's:
+ * signed in to its MCP's application at `/mcp`, to its pages' elsewhere.
+ */
+export const asStaff = async (url: string, init: RequestInit = {}) => {
+  const headers = new Headers(init.headers);
+  const application = new URL(url).pathname === "/mcp" ? "mcp" : "pages";
+  headers.set(
+    "cf-access-jwt-assertion",
+    await accessJwt("staff@grasp.test", { application })
+  );
+  return new Request(url, { ...init, headers });
+};
+
 /** A page's scripts: not what it shows. */
 const scripts = /<script\b[^>]*>[\s\S]*?<\/script>/gu;
 
@@ -41,16 +55,24 @@ export const documentOf = async (
  * `element`'s markup once everything it waits on is in, rendered inside a
  * router of its own, as the page would show it: for a section whose words
  * come from rich records the Worker answers (an organization's Setup),
- * tested from those real answers rather than copies of them. The pages
- * themselves render in the browser (test/app.tsx).
+ * tested from those real answers rather than copies of them. `frameData`
+ * is what the frame's own loader gave (src/routes/__root.tsx), for a
+ * section that reads it. The pages themselves render in the browser
+ * (test/app.tsx).
  */
 /** The admin's frame around a page: its sidebar's provider (Damsko's). */
 const framed = (children: ReactElement): ReactElement =>
   createElement(SidebarProvider, null, children);
 
-export const rendered = async (element: ReactElement): Promise<string> => {
+export const rendered = async (
+  element: ReactElement,
+  frameData?: unknown
+): Promise<string> => {
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => framed(element) }),
+    routeTree: createRootRoute({
+      component: () => framed(element),
+      loader: () => frameData,
+    }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   await router.load();

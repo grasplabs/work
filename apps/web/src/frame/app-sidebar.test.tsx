@@ -2,6 +2,7 @@
 import type {
   ChatListUpdate,
   ChatSummary,
+  SubjectChatsOptions,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
 import { catalogGroups } from "@grasp-os/shared/connect-names";
@@ -34,10 +35,10 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { buildBrain } from "../brain/brain.ts";
 import { testWorkspace } from "../brain/test-workspace.ts";
 import { ChatMoreMenu } from "../chat/chat-more.tsx";
-import { CoreConnection } from "../core-connection.ts";
+import { CoreConnection } from "../core/core-connection.ts";
 import { tellDesks } from "../teammates/sync.ts";
-import { coreStandIn } from "../test-core.ts";
-import { untilGone, untilShown } from "../test-dom.ts";
+import { coreStandIn } from "../testing/test-core.ts";
+import { untilGone, untilShown } from "../testing/test-dom.ts";
 import { AppSidebar } from "./app-sidebar.tsx";
 
 // The sidebar's rows mark the page being opened, from the click on
@@ -100,6 +101,8 @@ const withFinn: ChatSummary = {
   title: "Late deliveries",
   about: { kind: "teammate", id: finn.teammateId },
 };
+/** One only their routine with Finn asked in. */
+const ofRoutine: ChatSummary = { ...withFinn, id: "chat-routine" };
 /** An earlier one. */
 const longAgo: ChatSummary = { ...withFinn, id: "chat-old" };
 
@@ -150,9 +153,15 @@ const coreListing = (
     },
   };
   const chats = {
-    listForSubject: async (about: ChatAbout) => {
+    listForSubject: async (
+      about: ChatAbout,
+      { asked = false }: SubjectChatsOptions = {}
+    ) => {
       await souls.chatsHeld;
-      return about.id === finn.teammateId ? [withFinn] : [];
+      // Its routine asked last, in a chat of its own.
+      return about.id === finn.teammateId
+        ? [...(asked ? [] : [ofRoutine]), withFinn]
+        : [];
     },
     watch: async (
       chatId: string,
@@ -492,6 +501,7 @@ const sidebarOn = async (
             component: () => <p data-page="The Brain">The Brain</p>,
           }),
           page(brain, "sources", "Sources"),
+          page(brain, "$noteId", "A note"),
           slow(
             brain,
             "opportunities",
@@ -685,6 +695,15 @@ describe("the sidebar's rows", () => {
       await go("/brain", { space: "stem" });
     });
     const stem = currentRows();
+    // A note's own page, and an address that is no note's, though a row of the tree has that key.
+    await act(async () => {
+      await go("/brain/team-service");
+    });
+    const note = currentRows();
+    await act(async () => {
+      await go("/brain/tools");
+    });
+    const noNote = currentRows();
     await act(async () => {
       await go("/apps/invoices", { view: "code" });
     });
@@ -701,6 +720,8 @@ describe("the sidebar's rows", () => {
       deletedSpace,
       oldRegion,
       stem,
+      note,
+      noNote,
       appCode,
     }).toStrictEqual({
       chat: ["Chat"],
@@ -712,6 +733,8 @@ describe("the sidebar's rows", () => {
       deletedSpace: ["Brain"],
       oldRegion: ["Brain"],
       stem: ["Sources"],
+      note: ["Customer service"],
+      noNote: [],
       appCode: ["Apps"],
     });
   });

@@ -3,7 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
 import { roleLabel } from "../labels.ts";
 import { usePeopleApart } from "../people/people-apart.ts";
 import type { PeopleAndTeams } from "../people/people-teams-picker.tsx";

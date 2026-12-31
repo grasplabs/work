@@ -1,4 +1,4 @@
-import type { LoadedBuild } from "../workflow-builds.ts";
+import type { LoadedBuild } from "./builds.ts";
 
 // The engine steps a run of a sealed build runs on the run host
 // (sealed-run.ts), as what reads its journal (its waits, run-waits.ts; its

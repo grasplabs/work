@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-import { usualHostProviders } from "@grasp-os/shared/ai-providers";
 import { appsFrameSource } from "@grasp-os/shared/app-addresses";
 import {
   frontendDirectives,
@@ -55,7 +54,7 @@ const devScriptPaths = [
 ];
 
 /**
- * Core's policy of the frontend (security-headers.ts), with what the dev
+ * Core's policy of the frontend (http/security-headers.ts), with what the dev
  * server alone needs, so what production refuses is refused here too.
  * Its HMR websocket is to this origin, which `connect-src 'self'`
  * already allows. React Refresh's preamble is an inline script, let
@@ -69,22 +68,15 @@ const preamble = createHash("sha256")
   .digest("base64");
 
 /**
- * The providers core behind this dev server sends to their usual host:
- * `PLATFORM_AI_USUAL_HOSTS` from the environment `vp run dev` starts with,
- * which core's `dev:start` passes on to core (apps/core/package.json).
- */
-const usualHosts = usualHostProviders(process.env.PLATFORM_AI_USUAL_HOSTS);
-
-/**
  * The Apps' addresses core gives the frames it opens behind this dev
- * server (`APPS_ORIGIN`, scripts/dev.ts): each its own origin below
+ * server (`APPS_ORIGIN`, scripts/dev/dev.ts): each its own origin below
  * `apps.localhost`, at core's own port.
  */
 const devApps = appsFrameSource("http://*.apps.localhost:8787");
 
 const devPolicy = (origin: string, pathname: string): string => {
   const production = isInterviewPagePath(pathname)
-    ? interviewDirectives(origin, usualHosts)
+    ? interviewDirectives(origin)
     : frontendDirectives(origin, devApps);
   const scripts = devScriptPaths.map((path) => `${origin}${path}`).join(" ");
   return policy({
@@ -295,7 +287,7 @@ export default defineConfig(({ command, isSsrBuild }) => {
     build: {
       // Fonts are always files of their own: Vite would inline one under
       // 4 KiB as a `data:` URL, which the page's CSP refuses (font-src is
-      // default-src, 'self'; core's security-headers.ts). The ElevenLabs
+      // default-src, 'self'; core's http/security-headers.ts). The ElevenLabs
       // SDK's audio worklets and the theme script too (interview/live.ts,
       // src/theme.js): they are scripts, and script-src takes none from
       // `data:`.
@@ -316,7 +308,7 @@ export default defineConfig(({ command, isSsrBuild }) => {
         : {},
     },
     test: {
-      setupFiles: ["./src/test-setup.ts"],
+      setupFiles: ["./src/testing/test-setup.ts"],
       // Tests draw whole pages, beside core's on the same CI runner, where
       // some took longer than Vitest's 5 s default. Such a test goes on
       // beside the tests after it, and they fail with it (December 2026).
@@ -326,8 +318,8 @@ export default defineConfig(({ command, isSsrBuild }) => {
     server: {
       // Core (wrangler dev) serves the API and Cap'n Web.
       proxy: {
-        // With its WebSockets: the interview's live line to the transcriber
-        // (/api/transcription) is one, and without `ws` it never opens here.
+        // With its WebSockets: a chat's dictation (/api/transcription)
+        // is one, and without `ws` it never opens here.
         "/api": { target: "http://localhost:8787", ws: true },
         "/rpc": { target: "ws://localhost:8787", ws: true },
         // The SDK docs, which core's build adds to its static files.

@@ -1,4 +1,5 @@
-import type { CatalogEntry, ListedConnection } from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { CatalogEntry } from "@grasp-os/shared/connector-catalog";
 import {
   homePreferencesErrors,
   homePreferencesLimits,
@@ -9,7 +10,7 @@ import type {
   ChoosableConnection,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
-import { oneLineText } from "@grasp-os/shared/members";
+import { oneLineText } from "@grasp-os/shared/one-line-text";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -43,14 +44,14 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
-import type { Integration } from "../connections/integrations.ts";
+import { Why } from "../components/why-tooltip.tsx";
+import type { Connector } from "../connections/connectors.ts";
 import { suitesOf } from "../connections/personal-suite.ts";
-import type { CoreConnection } from "../core-connection.ts";
-import { ErrorText } from "../error-text.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
-import { Why } from "../why-tooltip.tsx";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { Part, Sources } from "./home-preferences-parts.tsx";
 import type { HomeSourceConnection } from "./home-preferences-parts.tsx";
 import { RulePills, ruleLooks } from "./home-rule-pills.tsx";
@@ -97,7 +98,7 @@ interface Read {
   unreadable: boolean;
   sources: HomeSourceConnection[];
   /** The work accounts to suggest while the person has nothing to choose. */
-  suites: Integration[];
+  suites: Connector[];
 }
 
 /** Each connection the person may choose, marked as the catalog marks its app. */

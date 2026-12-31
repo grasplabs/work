@@ -24,9 +24,9 @@ import {
   teamsPerson,
   toMicrosoft,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
-// Who gets in through the door (src/channels/door.ts), as Teams posts to
+// Who gets in through the door (src/channels/webhook.ts), as Teams posts to
 // it through the Worker: a known person's private message is taken, once,
 // and its conversation kept; everyone else gets one line, sent through
 // connect to the fake Bot Connector behind it (test/bot-connector-fake.ts),
@@ -243,7 +243,7 @@ describe("someone who isn't one of the client's people", () => {
   });
 
   it("is never taken for someone else by a name or an email", async () => {
-    const { teams } = await member(idp);
+    const { person } = await member(idp);
     const impostor = teamsPerson();
     await onRoster(impostor, { userRole: "user", tenantId: acmeTenant });
 
@@ -252,8 +252,8 @@ describe("someone who isn't one of the client's people", () => {
         from: {
           id: impostor.userId,
           aadObjectId: impostor.aadObjectId,
-          name: teams.userId,
-          email: "person@acme.test",
+          name: person.name,
+          email: person.email,
         },
       })
     );

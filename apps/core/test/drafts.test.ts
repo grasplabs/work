@@ -1,24 +1,27 @@
 import { definitionText } from "@grasp-os/runtime/definition";
-import { readOnlyRevision } from "@grasp-os/shared/chat";
 import { listedCheckpoints } from "@grasp-os/shared/drafts";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, ChatId } from "@grasp-os/shared/ids";
 import { frameSocketCloseCodes } from "@grasp-os/shared/page-limits";
+import { readOnlyRevision } from "@grasp-os/shared/previews";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { turnCheck } from "../src/agent-builds.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
 import {
   appDrafted,
   appDraftedAt,
   draftOf,
   saveDraft,
-} from "../src/app-drafted.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { appPreview } from "../src/durable-objects.ts";
-import { fileOfObject, writeToObject } from "../src/object-drafts.ts";
+} from "../src/apps/drafts/drafted.ts";
+import {
+  fileOfObject,
+  writeToObject,
+} from "../src/apps/drafts/object-drafts.ts";
+import { turnCheck } from "../src/chat/assistant/builds.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { appPreview } from "../src/platform/durable-objects.ts";
 import { gatedFilesDuring } from "./agent-builds-harness.ts";
 import type { FilesGate } from "./agent-builds-harness.ts";
 import { changesOf, testApp, withFiles } from "./app-definitions.ts";
@@ -36,8 +39,8 @@ import { outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
 // A draft is one per App, shared by every builder of the App and by the
-// agents of their chats (drafts.ts). Each agent turn's writes are one
-// checkpoint, as the turn left the draft; a restore is one too. These
+// agents of their chats (apps/drafts/drafts.ts). Each agent turn's writes are
+// one checkpoint, as the turn left the draft; a restore is one too. These
 // tests start from the ways it can fail: two writers overwriting each
 // other (two people's chats writing from the same read), a turn's writes
 // split into checkpoints or folded into another's, a restore that
@@ -75,8 +78,8 @@ const framedOf = async (framed: Framed) => {
 /**
  * The code a preview's frame runs: each module's content address. Not its
  * frame's artifact, which a point opened read-only has of its own
- * (page-frame.ts, `previewFrame`), whatever code it runs. Read once per
- * open: a frame opens with its code once.
+ * (apps/pages/frame/staged.ts, `previewFrame`), whatever code it runs. Read
+ * once per open: a frame opens with its code once.
  */
 const codeOf = async (framed: Framed): Promise<string> => {
   const { code } = await framedOf(framed);
@@ -168,8 +171,8 @@ const agentWrites = async (
     { changes: { "src/routes/index.tsx": desk(marker) } },
     await chatWriting(person, chatId, { kind: "app", id: app }, turnId)
   );
-  // The build of its preview the write starts (drafts.ts `preparePreview`),
-  // waited for: the test's next open finds it.
+  // The build of its preview the write starts (apps/drafts/drafts.ts
+  // `preparePreview`), waited for: the test's next open finds it.
   await appPreview(env, app).prepare();
 };
 
@@ -447,7 +450,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
         callId: "call-turn-1",
       },
       // Its three writes amend one checkpoint: what each wrote over goes
-      // as it is written over, nothing else holding it (draft-store.ts).
+      // as it is written over, nothing else holding it (apps/drafts/store.ts).
       afterFirst: {
         checkpoints: 1,
         blobs: 1,
@@ -1109,7 +1112,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     });
     const { revision } = await draftOf(env, app);
     await builder.api.apps.archive(app);
-    await builder.api.apps.remove(app);
+    await builder.api.apps.delete(app);
 
     const late = await outcome(
       writeToObject(await appDraftedAt(env, app), await builder.api.whoami(), {
@@ -1251,6 +1254,66 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     });
   });
 
+  it("is told of at its chat's turn's answer though another App's check can't run", async () => {
+    const owner = await signedInApi(idp, "builder");
+    const broken = await deskOf(owner);
+    const unchecked = await deskOf(owner);
+    const chatId = await chatOf(owner);
+    await agentWrites(
+      owner,
+      { app: broken, chatId },
+      "turn-1",
+      "{undeclaredName}"
+    );
+    await agentWrites(owner, { app: unchecked, chatId }, "turn-1", "Other");
+    const warned = vi.spyOn(console, "warn").mockReturnValue();
+    onTestFinished(() => {
+      warned.mockRestore();
+    });
+    const down: Env = {
+      ...env,
+      APP_PREVIEWS: new Proxy(env.APP_PREVIEWS, {
+        get: (previews, key): unknown =>
+          key === "getByName"
+            ? (name: string) => {
+                const preview = previews.getByName(name);
+                return name === unchecked
+                  ? new Proxy(preview, {
+                      get: (object, method): unknown =>
+                        method === "checked"
+                          ? () => {
+                              throw new Error("down");
+                            }
+                          : Reflect.get(object, method),
+                    })
+                  : preview;
+              }
+            : Reflect.get(previews, key),
+      }),
+    };
+
+    const check = await turnCheck(
+      down,
+      {
+        workspaceId: personalWorkspaceId(owner.userId),
+        chatId,
+        agentId: chatAgentId,
+        personId: owner.userId,
+      },
+      "turn-1"
+    );
+
+    expect({
+      told: check?.notice?.includes(broken),
+      other: check?.notice?.includes(unchecked),
+      logged: warned.mock.calls.flat(),
+    }).toMatchObject({
+      told: true,
+      other: false,
+      logged: [{ event: "agent.draft_check_failed", app: unchecked }],
+    });
+  });
+
   it("is checked at its chat's turn's answer while it stands, and no more once removed, beside the turn's other App, its ID all that is left of it in the chat", async () => {
     const owner = await signedInApi(idp, "builder");
     const app = await deskOf(owner);
@@ -1273,7 +1336,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     );
 
     await owner.api.apps.archive(app);
-    await owner.api.apps.remove(app);
+    await owner.api.apps.delete(app);
     const removed = await turnCheck(env, scope, "turn-1");
     const worked = await workedOf(owner.api.chats, chatId);
     const listed = await owner.api.apps.list();

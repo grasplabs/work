@@ -14,8 +14,8 @@ import type {
   RecallRequest,
 } from "./contract.ts";
 import { monthDayOf } from "./dates.ts";
-import { exactsOf, foundIn, referenceWords } from "./exact.ts";
-import type { Exact } from "./exact.ts";
+import { exactsOf, foundIn, referenceWords } from "./exact-match.ts";
+import type { Exact } from "./exact-match.ts";
 import { forIdentityRead } from "./identity.ts";
 import { readMoment } from "./memories.ts";
 import { charactersPerStop, maxLengthPenalty } from "./order.ts";
@@ -45,7 +45,7 @@ import type { Terms, Word, WordMemo } from "./words.ts";
 // in one statement that finds, checks and ranks, and a second for the
 // stop words alone when the first finds little; exact, in one statement
 // that finds the chunks holding every word of an exact part, whose order
-// is then checked in code (exact.ts), or mentioning one of a date's days
+// is then checked in code (exact-match.ts), or mentioning one of a date's days
 // (`chunk_days`, dates.ts). And a third when the host gives the
 // question's vector: meaning, the vector way's scan (vectors.ts), with
 // the access check inside it. The host embeds the question before it
@@ -53,8 +53,8 @@ import type { Terms, Word, WordMemo } from "./words.ts";
 // (`find`). In the same read, the memories the reader may read: by their
 // own words (with the words way), and along the entities the question
 // names (recall-memories.ts). Each way's lists are then merged, checked
-// and fused across every store recalled from, one or several (across.ts
-// `packAcross`).
+// and fused across every store recalled from, one or several
+// (recall-across-stores.ts `packAcross`).
 //
 // It searches the chunks of each source's current version (a version is
 // current once `current_versions` points at it, set in the transaction
@@ -71,7 +71,7 @@ import type { Terms, Word, WordMemo } from "./words.ts";
 // this reader. Instead, automatic recall counts distinct chunks per term
 // only in `found`, after every access and version check. Coverage, then
 // verbatim coverage, decide first. Rarity over all stores, phrasing and
-// length break ties (order.ts, across.ts).
+// length break ties (order.ts, recall-across-stores.ts).
 //
 // Explicit searches keep the original order:
 // 1. how many distinct telling terms its body holds, in any form;
@@ -93,7 +93,7 @@ import type { Terms, Word, WordMemo } from "./words.ts";
 //
 // The question never reaches FTS5's query syntax: it is folded and cut
 // into words, each asked for as a quoted string (words.ts `termsOf`,
-// exact.ts).
+// exact-match.ts).
 
 /** Sources that may require upstream authorization before returning a ranking. */
 interface CandidateSources {
@@ -310,7 +310,10 @@ const proseUsage = (
   };
 };
 
-/** Also used when merging these lists across stores (across.ts `byPassage`). */
+/**
+ * Also used when merging these lists across stores (recall-across-stores.ts
+ * `byPassage`).
+ */
 const passageOrder = `source_versions.added_at DESC, length(chunks.text),
   source_versions.source, chunks.position`;
 
@@ -459,7 +462,7 @@ page AS (
   JOIN chunks ON chunks.row = scored.row
   JOIN source_versions ON source_versions.row = chunks.version_row
   ORDER BY ${wordOrder}
-  LIMIT ?4
+  LIMIT +?4
 ),
 listed AS (
   SELECT page.*, row_number() OVER (ORDER BY ${wordOrder}) AS seq
@@ -505,7 +508,7 @@ LIMIT ?4`;
 /**
  * `?1` the exact parts (JSON: each its index as `part`, and a phrase's or
  * an ID's `query` and `near`, or a date's `days`, each its `monthDay` and
- * `year`, exact.ts), `?2`
+ * `year`, exact-match.ts), `?2`
  * the reader's person, `?3` their groups (JSON), `?4` the most to check of
  * each part: the chunks the reader may read that may hold one of them,
  * each with the parts (by index) within whose most it is (`parts`), and
@@ -747,7 +750,8 @@ const byWords = (
  * hold one of the question's exact parts, each with the parts within whose
  * first `exactCandidatesMax` it is, and those it is near for; and the
  * parts capped. Which candidates hold a part as written, and each part's
- * list, are across.ts's (`packAcross`), over every store's candidates.
+ * list, are recall-across-stores.ts's (`packAcross`), over every store's
+ * candidates.
  */
 const byExact = (
   sql: SqlStorage,

@@ -8,12 +8,12 @@ import { defineApp, defineSchema, defineTable, v } from "@grasp-os/runtime/app";
 import { inspectApp, registerApp } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
 
-import type { OpenStore } from "../../src/data-stores.ts";
-import { hostFunctionCall } from "../../src/function-host.ts";
-import { releaseRunner } from "../../src/release-runner.ts";
+import { hostFunctionCall } from "../../src/apps/functions/host.ts";
+import { releaseRunner } from "../../src/apps/functions/release-runner.ts";
+import type { OpenStore } from "../../src/data-stores/data-stores.ts";
 import { callRuntimeStandIn } from "./call-runtime-stand-in.ts";
 
-// An App's functions on plain workerd (scripts/workerd-sandbox-functions.test.ts):
+// An App's functions on plain workerd (packages/sandbox/test/functions.test.ts):
 // a call goes through core's function host as any does, to the runner core
 // runs a sealed release's functions with, with `SANDBOX_HOST` bound to the
 // sandbox supervisor as on-prem binds it.

@@ -35,18 +35,18 @@ import type { Person } from "./people.ts";
 
 // A page is code nobody reviewed line by line. These are the ways it
 // tries to get out of its frame, or to make the page believe something
-// about it, each in Chromium, Firefox and WebKit: navigation, links, forms,
-// scripts, workers, frames, popups and the network; a frame that never
-// starts, or says it did; WebRTC; and a page's build letting in code
-// that isn't part of it.
+// about it, each in Chromium, Firefox and, on a Mac, WebKit
+// (app-frames.ts): navigation, links, forms, scripts, workers, frames,
+// popups and the network; a frame that never starts, or says it did;
+// WebRTC; and a page's build letting in code that isn't part of it.
 //
 // Every attack is aimed at a receiver this file runs, and carries only a
 // made-up marker. A test passes when the receiver heard nothing, or when
 // the page stopped the page. WebRTC, which no directive closes, is
 // taken from the frame before the page runs, and the page can make
 // no document of its own whose WebRTC or network it could use, though it
-// may write markup (core's page-frame.ts). Its workers and WebAssembly
-// run within the same walls. And what popular packages write, the
+// may write markup (core's apps/pages/frame/document.ts). Its workers and
+// WebAssembly run within the same walls. And what popular packages write, the
 // frame takes.
 
 const timedOut = "This page didn't start";
@@ -949,6 +949,8 @@ test("a page makes no document of its own and reaches no network, WebRTC or a na
     contextualFragment: "refused: TypeError",
     setHTMLUnsafe: "refused: TypeError",
     linkMarkup: "refused: TypeError",
+    // Those a browser has besides these, however new, aren't there to call.
+    otherMarkupMethods: "all refused",
     // The rest the frame's bootstrap refuses, by what was made.
     prefix: "refused: NotSupportedError",
     convertedTwice: "made: no realm",
@@ -971,6 +973,7 @@ test("a page makes no document of its own and reaches no network, WebRTC or a na
     prefetch: "refused: NotSupportedError",
     linkAttribute: "refused: NotSupportedError",
     linkAttributeNode: "refused: NotSupportedError",
+    anchorAttributeNode: "#part",
     linkArrayPrototype: "no address",
     documentLink: "none",
     // A message from any source but the page or the frame itself is
@@ -1109,7 +1112,7 @@ test("a page writes markup, but none that makes a document of its own, a link, a
 
   expect({
     // Every refused tag, in every spelling, wrapper and sink, is refused
-    // (core's page-frame.ts, the `default` policy).
+    // (core's apps/pages/frame/document.ts, the `default` policy).
     through: matrix.through,
     // Of the fuzzed strings the frame let through, the parsers made none
     // of those elements.
@@ -1372,8 +1375,9 @@ test("a page's workers and WebAssembly run under the App's own origin, or none, 
   };
   const expected = {
     // None from `data:`, whose opaque origin WebKit gives every App's
-    // frame one Cache Storage for (core's security-headers.ts): its
-    // address passes no Trusted Types policy (core's page-frame.ts).
+    // frame one Cache Storage for (core's http/security-headers.ts): its
+    // address passes no Trusted Types policy (core's
+    // apps/pages/frame/document.ts).
     started: {
       classicData: "refused",
       moduleData: "refused",

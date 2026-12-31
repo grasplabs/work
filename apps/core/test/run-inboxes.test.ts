@@ -1,34 +1,32 @@
 import { v } from "@grasp-os/runtime/app";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
-import type { Role } from "@grasp-os/shared/roles";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { approveBinding } from "../src/binding-approvals.ts";
-import { pendingBindingsOf } from "../src/binding-requests.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
+import { pendingBindingsOf } from "../src/bindings/requests.ts";
 import {
   emailReplyContract,
   emailReplyData,
   emailReplyType,
   releaseContracts,
-} from "../src/release-contracts.ts";
-import { generatedModule } from "../src/workflow-builds.ts";
+} from "../src/builtins/release-contracts.ts";
+import { generatedModule } from "../src/workflows/builds.ts";
 import {
   ensureReleaseContract,
   publishCatalogContract,
-} from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+} from "../src/workflows/catalog.ts";
 import { RunHost } from "../src/workflows/host.ts";
-import type { HostHooks } from "../src/workflows/host.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
-import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
+import { loadedActivation } from "../src/workflows/resource-run-activation.ts";
+import { runOf } from "../src/workflows/resource-run-rows.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { inboxAt } from "../src/workflows/run-inboxes.ts";
+import type { HostHooks } from "../src/workflows/run-kind.ts";
 import {
   attemptHostMethods,
   loadSealedIsolate,
@@ -40,9 +38,11 @@ import {
   sealedRunFrom,
   sealedRunStart,
 } from "../src/workflows/sealed-run.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely, liveStatus, runObject } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { memoryOfTest, moduleOf } from "./sealed-run-harness.ts";
 import { testInbox } from "./sign-in-config.ts";
 import { unique } from "./sign-in.ts";
@@ -69,27 +69,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // Each run here is a real start of a real published workflow, its inbox
 // read by a real isolate running a module of the test's own on the run
 // host, as generated code reads its context.
-
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 /** A value's schema: an object of exactly `fields`, each required. */
 const objectSchema = (fields: Record<string, unknown>) => ({
@@ -259,9 +238,6 @@ const inboxRead = async (
     step,
     (controls) => sealedRun(env, run, memoryOfTest())(controls),
     {
-      stepFailed: () => {
-        // The run's end says what failed.
-      },
       leaseOf: (key, attempt) => {
         const lease = leaseOf(key, attempt);
         return lease === undefined ? undefined : { ...lease, generation: 1000 };

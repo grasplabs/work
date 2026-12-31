@@ -441,7 +441,7 @@ export const typeCheckerName = `check:${version}`;
 /**
  * The App compiler's or the bundler's code as bytes, for the
  * on-prem sandbox host, which loads it in a process of its own
- * (apps/core/src/platform-sandbox.ts): its modules, whether it needs
+ * (apps/core/src/sandbox/platform-sandbox.ts): its modules, whether it needs
  * `nodejs_compat`, and the CPU time a call may use, as `isolateSettings`
  * and `bundlerSettings` give them a Loader isolate.
  */

@@ -1,12 +1,10 @@
 import type { BindingApproval } from "@grasp-os/shared/binding-approvals";
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import type { WorkflowVersionBinding } from "@grasp-os/shared/workflow-resources";
 import { describe, expect, it } from "vite-plus/test";
 
-import { integrationsOf, stateOf } from "../connections/integrations.ts";
+import { connectorsOf, stateOf } from "../connections/connectors.ts";
 import { workflowAppsOf } from "./workflow-apps.ts";
 
 // The apps a workflow's What it may use dialog lists: only the apps whose
@@ -77,7 +75,7 @@ const approval = (
   revokedAt: null,
 });
 
-const integrations = integrationsOf(
+const connectors = connectorsOf(
   [entry("hubspot", "HubSpot"), entry("microsoft", "Microsoft 365")],
   [connection("c-hubspot", "hubspot"), connection("c-microsoft", "microsoft")]
 );
@@ -86,7 +84,7 @@ describe(workflowAppsOf, () => {
   it("counts as connected only the apps whose connections serve this workflow", () => {
     const apps = workflowAppsOf({
       workflow: "w1",
-      integrations,
+      connectors,
       uses: [
         {
           connectionId: "c-hubspot",
@@ -112,7 +110,7 @@ describe(workflowAppsOf, () => {
     };
     const apps = workflowAppsOf({
       workflow: "w1",
-      integrations: integrationsOf(
+      connectors: connectorsOf(
         [entry("hubspot", "HubSpot")],
         [connection("c-hubspot", "hubspot"), expired]
       ),
@@ -131,9 +129,9 @@ describe(workflowAppsOf, () => {
       approvals: [approval("crm", 2)],
     });
     expect(
-      apps.connected.map((integration) => ({
-        name: integration.name,
-        state: stateOf(integration),
+      apps.connected.map((connector) => ({
+        name: connector.name,
+        state: stateOf(connector),
       }))
     ).toStrictEqual([{ name: "HubSpot", state: "shared" }]);
   });
@@ -141,7 +139,7 @@ describe(workflowAppsOf, () => {
   it("keeps a binding no approval for the current version serves as not connected", () => {
     const apps = workflowAppsOf({
       workflow: "w1",
-      integrations,
+      connectors,
       uses: [],
       currentVersion: 3,
       bindings: [

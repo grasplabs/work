@@ -6,6 +6,6 @@ export default defineConnector({
   // tools that read until the person picks more.
   id: "baserow",
   name: "Baserow",
-  catalog: { category: "Projects and tasks", tags: ["Database"] },
+  catalog: { category: "Projects and tasks", tags: ["Databases"] },
   mcp: { url: "https://api.baserow.io/mcp", registration: "dcr" },
 });

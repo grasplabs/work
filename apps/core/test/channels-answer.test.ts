@@ -4,10 +4,10 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { refusalOf } from "../src/channels/answer.ts";
-import { inTeams } from "../src/channels/inert.ts";
+import { inTeams } from "../src/channels/inert-text.ts";
 import { say } from "../src/channels/words.ts";
-import { ChatTranscript } from "../src/chat-transcript.ts";
-import { DeliveryMarks } from "../src/delivery-marks.ts";
+import { ChatTranscript } from "../src/chat/transcript.ts";
+import { DeliveryMarks } from "../src/platform/delivery-marks.ts";
 import { codeStep, keptAnswersOf, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
@@ -31,14 +31,14 @@ import {
   throttles,
   turnOverIn,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
 // A member's Teams message answered by the organization's agent in their
 // own Teams chat in Grasp (src/channels/answer.ts): the turn runs in their
 // own Workspace object, with the model provider faked behind connect, and the
 // answer goes back through connect to the fake Bot Connector
 // (test/bot-connector-fake.ts) on one card, the model's words as written,
-// with every link form Teams reads broken (src/channels/inert.ts).
+// with every link form Teams reads broken (src/channels/inert-text.ts).
 
 const idp = mockIdp();
 
@@ -47,7 +47,10 @@ watched();
 /** Signing people in and granting permissions can be slow on CI. */
 const setUpTime = { timeout: 60_000 };
 
-/** The person's conversations in chat apps (channel-threads.ts), with where they are. */
+/**
+ * The person's conversations in chat apps (channels/threads.ts), with where
+ * they are.
+ */
 const chatsOf = async (userId: string) => {
   const { results } = await env.DB.prepare(
     "SELECT chat_id AS id, platform, direct FROM channel_threads WHERE user_id = ?"
@@ -69,7 +72,10 @@ const answersIn = async (conversation: string): Promise<string[]> => {
   );
 };
 
-/** A conversation's delivery mark (delivery-marks.ts), as far as the tests here read it. */
+/**
+ * A conversation's delivery mark (platform/delivery-marks.ts), as far as the
+ * tests here read it.
+ */
 const markSchema = z.looseObject({ at: z.number() });
 
 /**

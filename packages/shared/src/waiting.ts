@@ -1,15 +1,11 @@
 import { z } from "zod";
 
 import type { PendingBindings } from "./binding-approvals.ts";
-import type {
-  CatalogSource,
-  ListedConnection,
-  PendingAction,
-  UnknownOutcome,
-} from "./connect.ts";
-import { unknownOutcomeKeySchema } from "./connect.ts";
+import type { ListedConnection } from "./connections.ts";
+import type { CatalogSource } from "./connector-catalog.ts";
 import type { DecisionView } from "./decisions.ts";
 import { defineErrorFamily } from "./errors.ts";
+import type { PendingAction } from "./held-actions.ts";
 import type { HeldStart } from "./held-starts.ts";
 import type { HomeBriefEntry, HomePrepared } from "./home-preferences.ts";
 import { identifierMaxLength, identifierSchema } from "./ids.ts";
@@ -29,9 +25,11 @@ import type { Permission } from "./permissions.ts";
 import type { ChatOutcome, RoutineNews } from "./routines.ts";
 import type { SkillShare } from "./skills.ts";
 import type { Card, Decision, Public } from "./teammates.ts";
+import type { UnknownOutcome } from "./unknown-outcomes.ts";
+import { unknownOutcomeKeySchema } from "./unknown-outcomes.ts";
 
-// What waits on a person (core's waiting-rpc.ts): one feed of everything
-// that stops until they decide or do something, each item of a kind,
+// What waits on a person (core's decisions/waiting-rpc.ts): one feed of
+// everything that stops until they decide or do something, each item of a kind,
 // with the verdicts it takes there and then. Core reads every kind
 // through its own API, as the person may read it, so the feed shows
 // nobody anything they couldn't see already, and a verdict acts through
@@ -196,7 +194,7 @@ export interface SignInAgainItem extends ItemBase {
   verdicts: never[];
   connection: ListedConnection;
   /** Its catalog entry, by the name the catalog gives it (its provider's ID when it lists none). */
-  integration: { source: CatalogSource; id: string; name: string };
+  connector: { source: CatalogSource; id: string; name: string };
 }
 
 /** A decision a workflow's run waits for the person to answer: reviewed and confirmed on its page. */
@@ -251,14 +249,6 @@ export interface BriefItem extends ItemBase {
   mailbox?: string;
 }
 
-/**
- * Format of a brief item's keyed ID: `brief:` followed by 64 lowercase hex
- * digits, derived inside the person's own Workspace object via HMAC-SHA256
- * keyed by a per-person secret (`workspace.ts`), so D1 `home_item_state`
- * stores only the keyed digest.
- */
-export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
-
 export interface TeammateHandoverItem extends ItemBase {
   kind: "teammateHandover";
   verdicts: [];
@@ -286,6 +276,8 @@ export interface TeammateDraftItem extends ItemBase {
       state: "writing" | "review";
       /** Held back until a problem passes or its Soul wakes. */
       waiting?: true;
+      /** To check, and how many things its Soul still needs; absent where that is none. */
+      asks?: number;
       reviewerRole: "owner" | "backup";
       contact: string | null;
       failure: Card["failure"];
@@ -476,7 +468,7 @@ export interface BriefSyncIssue {
   /** What it reaches, as people know it (e.g. Google Workspace, Microsoft 365). */
   name: string;
   status: "failing" | "stale";
-  /** When it last synced successfully (ISO 8601), or null if never. */
+  /** When it last synced successfully (ISO 8601), or null if never or not known now. */
   lastSuccessAt: string | null;
 }
 

@@ -1,20 +1,17 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { waitingOf } from "@grasp-os/shared/chat";
-import type {
-  ChatHeldStep,
-  ChatUpdate,
-  ChatWaits,
-} from "@grasp-os/shared/chat";
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type { ChatUpdate, ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { withheldResult } from "../src/agent.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import {
   activeTurnIn,
   chatOf,
@@ -47,6 +44,7 @@ import {
   stepIn,
   waitsOf,
 } from "./chat-follow.ts";
+import { chatIn } from "./contexts.ts";
 import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
@@ -56,7 +54,7 @@ import { outcome as settledOutcome, signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 // A code step that held a call for its person ends with it, and its run
-// waits on their decision (src/held-steps.ts): connect decides it,
+// waits on their decision (src/chat/held/steps.ts): connect decides it,
 // whoever presses (the chat's card, the Inbox), and the run that waited
 // is told what became of it, and goes on.
 // These tests start from the ways it can fail: the model is asked again
@@ -595,7 +593,7 @@ describe("a step that held calls", setUpTime, () => {
       inbox: stillListed.map(({ id }) => id),
     };
     // Declined on a Teams card or in the Inbox: connect decides it, and
-    // tells the chat (pending-actions.ts `tellChat`).
+    // tells the chat (connections/held-actions/pending-actions.ts `tellChat`).
     await person.api.pendingActions.decline(one.id);
     await endOf(chat, asked);
     await toldNow(told, null);
@@ -1219,7 +1217,7 @@ describe("a step that held calls", setUpTime, () => {
       held: [held],
     } = await waitingStep(person, chat.chat.id, 1);
 
-    const deleted = await settledOutcome(person.api.chats.remove(chat.chat.id));
+    const deleted = await settledOutcome(person.api.chats.delete(chat.chat.id));
 
     expect({
       outcome: waiting.outcome,
@@ -1252,7 +1250,7 @@ describe("a step that held calls", setUpTime, () => {
       person.api.chats.decide(chat.chat.id, [approve(held)])
     );
     await serverHolds(mail);
-    const deleted = await settledOutcome(person.api.chats.remove(chat.chat.id));
+    const deleted = await settledOutcome(person.api.chats.delete(chat.chat.id));
     await mail.release();
     await deciding;
 
@@ -1944,7 +1942,7 @@ describe("a step that held calls", setUpTime, () => {
     );
     const asked = await chat.ask("Send Ben the mail.");
     const held = await waitingOne(person, chat.chat.id);
-    const other = await chat.stub.createChat("Elsewhere", person.userId);
+    const other = await chatIn(chat.stub, "Elsewhere", person.userId);
     const throughOther = await person.api.chats.decide(other.id, [
       approve(held),
     ]);

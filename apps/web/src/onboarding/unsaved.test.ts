@@ -3,9 +3,9 @@ import { noContext } from "@grasp-os/shared/onboarding-context";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { choiceOfPlan } from "./send-plan.ts";
+import { aiDraft, orgDraft, planDraft } from "./setup-drafts.ts";
 import type { AiReadiness } from "./setup.ts";
 import { aiFrom, unsavedIn } from "./unsaved.ts";
-import { aiDraft, orgDraft, planDraft } from "./visit.ts";
 
 // Whether the setup holds a change core doesn't have (unsaved.ts), read
 // from the drafts the steps keep against what core has now: a change

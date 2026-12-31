@@ -1,9 +1,7 @@
 // @vitest-environment happy-dom
-import {
-  connectionCallbackPath,
-  connectionErrors,
-} from "@grasp-os/shared/connect";
-import type { ServerCheck } from "@grasp-os/shared/connect";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
+import type { ServerCheck } from "@grasp-os/shared/connectors";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -17,7 +15,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { CoreDroppedError } from "../core-dropped-error.ts";
+import { CoreDroppedError } from "../core/core-dropped-error.ts";
 import { AddConnector } from "./add-connector.tsx";
 
 // Adding a custom MCP against core's connections as the page reaches them

@@ -1,9 +1,7 @@
-// Content Security Policies core sends (apps/core/src/security-headers.ts),
-// here so the frontend's dev server sends the frontend's too
-// (apps/web/vite.config.ts), and a fault it refuses shows in development.
-
-import { platformHostOf } from "./ai-providers.ts";
-import type { AiProviderId } from "./ai-providers.ts";
+// Content Security Policies core sends
+// (apps/core/src/http/security-headers.ts), here so the frontend's dev server
+// sends the frontend's too (apps/web/vite.config.ts), and a fault it refuses
+// shows in development.
 
 /** A policy of `directives`, each a name and its sources. */
 export const policy = (directives: Record<string, string>): string =>
@@ -50,7 +48,7 @@ export const frontendAssets = "/assets/";
  *   doesn't govern, so form-action needs no IdP hosts.
  * - Pages (App UIs) run in sandboxed frames at their Apps' own addresses
  *   (./app-addresses.ts), each its own origin apart from this one, with a
- *   policy of their own (core's page-frame.ts): `apps`, the source that
+ *   policy of their own (core's apps/pages/frame/document.ts): `apps`, the source that
  *   matches every App's address, is all it frames. Nothing of this origin
  *   is framed, and a frame sent elsewhere loads nothing.
  *
@@ -95,32 +93,14 @@ const interviewVoiceSources = [
 ];
 
 /**
- * The same at ElevenLabs's EU data residency hosts, added only where
- * Grasp's own key for ElevenLabs is sent there (`platformHostOf` with the
- * deployment's `usual` providers).
- */
-const interviewVoiceEuSources = [
-  "wss://livekit.rtc.eu.residency.elevenlabs.io",
-  "https://livekit.rtc.eu.residency.elevenlabs.io",
-  "wss://api.eu.residency.elevenlabs.io",
-];
-
-/**
- * The interview page adds the voice hosts for the deployment's ElevenLabs
- * route. Research explicitly selects the standard hosts for its own key.
- * The web app loads the interview's route tree separately (lean-pages.ts),
- * so navigating to it loads the page under this policy.
+ * The interview page's: the frontend's, but it reaches its voice
+ * conversation's hosts too, and frames nothing. The web app loads the
+ * interview's route tree separately (lean-pages.ts), so navigating to it
+ * loads the page under this policy.
  */
 export const interviewDirectives = (
-  origin: string,
-  route: readonly AiProviderId[] | "us"
+  origin: string
 ): Record<string, string> => ({
   ...frontendDirectives(origin),
-  "connect-src": [
-    "'self'",
-    ...(route !== "us" &&
-    platformHostOf("elevenlabs", route) === "api.eu.residency.elevenlabs.io"
-      ? interviewVoiceEuSources
-      : interviewVoiceSources),
-  ].join(" "),
+  "connect-src": ["'self'", ...interviewVoiceSources].join(" "),
 });

@@ -33,8 +33,13 @@ import {
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { mayReadWorkflowData, readableWorkflows } from "../app-provenance.ts";
-import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
+import { mayReadWorkflowData, readableWorkflows } from "../apps/provenance.ts";
+import {
+  newSeal,
+  releaseSealQuietly,
+  sealReferencedSql,
+} from "../apps/versions/sealed-artifacts.ts";
+import { auditedBatch, outboxed, outboxedIfChanged } from "../audit/outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import {
   runLineageAttempts,
@@ -45,53 +50,37 @@ import {
   workflowResources,
 } from "../db/core/schema.ts";
 import { notNullFailed } from "../db/d1.ts";
-import {
-  newSeal,
-  releaseSealQuietly,
-  sealReferencedSql,
-} from "../sealed-artifacts.ts";
-import {
-  loadCandidateBuild,
-  releaseBuild,
-  storeBuild,
-} from "../workflow-builds.ts";
-import { draftText } from "../workflow-editor.ts";
-import { workflowManifestFormat } from "../workflow-manifests.ts";
-import { candidateParams } from "../workflow-params.ts";
-import {
-  candidateBuildOf,
-  liveWorkflow,
-  requireWorkflowRole,
-} from "../workflow-resources.ts";
-import type { CandidateBuild } from "../workflow-resources.ts";
-import { sourceAudienceHolds } from "../workflow-source-access.ts";
-import {
-  acceptedInput,
-  writersAdmitted,
-  writersHeldSql,
-} from "../workflow-starts.ts";
-import { readableStateOf } from "../workflow-state.ts";
+import { loadCandidateBuild, releaseBuild, storeBuild } from "./builds.ts";
 import { candidateAnswers } from "./candidate-answers.ts";
+import { draftText } from "./editor.ts";
 import { runEngine, tellRunFollowersOf } from "./engine.ts";
 import type { PinnedCandidateRun } from "./engine.ts";
 import { modelCallLimitOf } from "./host.ts";
-import type { RunStep } from "./host.ts";
+import { workflowManifestFormat } from "./manifests.ts";
+import { candidateParams } from "./params.ts";
 import { endedRunResultWithheld } from "./resource-reads.ts";
+import { runActivation } from "./resource-run-activation.ts";
+import type {
+  HostedActivation,
+  ResourceRunMemory,
+} from "./resource-run-activation.ts";
 import { tracedSteps } from "./resource-run-trace.ts";
-import {
-  engineResultOf,
-  keptFailureOf,
-  runActivation,
-} from "./resource-runs.ts";
-import type { HostedActivation, ResourceRunMemory } from "./resource-runs.ts";
+import { engineResultOf, keptFailureOf } from "./resource-runs.ts";
+import { liveWorkflow, requireWorkflowRole } from "./resources.ts";
+import type { RunStep } from "./run-kind.ts";
 import type { EngineStatus } from "./runs.ts";
 import type { HostedResourceRun } from "./sealed-run.ts";
+import { sourceAudienceHolds } from "./source-access.ts";
+import { acceptedInput, writersAdmitted, writersHeldSql } from "./starts.ts";
 import { snapshotFrom, snapshotOf, snapshotStored } from "./state-snapshots.ts";
+import { readableStateOf } from "./state.ts";
+import { candidateBuildOf } from "./versions.ts";
+import type { CandidateBuild } from "./versions.ts";
 
 // Test runs of a workflow's draft, never published (GRA-815,
 // spec 13.10 and 22.7): a builder runs the exact revision they checked,
 // before anyone else's runs can, to see what it does. Threat model, each
-// tried in candidate-runs.test.ts:
+// tried in workflow-candidate-runs.test.ts:
 //
 // - A test with an effect. A test run calls nothing: every named call it
 //   makes, a task's or an action's (connector, operation, model,
@@ -374,7 +363,7 @@ export const startCandidateRun = async (
   const inputText = acceptedInput(JSON.stringify(built.contract.args), given);
   const paramsText = candidateParams(built.contract, params);
   // What the workflow keeps between its runs that its builder may read
-  // (workflow-state.ts `readableStateOf`), read once and frozen with the
+  // (state.ts `readableStateOf`), read once and frozen with the
   // row, as a start's receipt freezes it: the test reads it, and writes
   // nothing back (sealed-run.ts, `stepRecording`). The runs that set its
   // keys are recorded as a start records them (`writersAdmitted`), so what
@@ -387,7 +376,8 @@ export const startCandidateRun = async (
   const readable = await readableStateOf(env, workflow.id, by.userId);
   const snapshot = await snapshotFrom(readable.values);
   const runId = crypto.randomUUID();
-  // Its build's own seal (sealed-artifacts.ts), which its row names.
+  // Its build's own seal (apps/versions/sealed-artifacts.ts), which its row
+  // names.
   const reservation = newSeal();
   const manifest = canonicalJson({
     formatVersion: workflowManifestFormat,
@@ -440,7 +430,8 @@ export const startCandidateRun = async (
         draftRevision: revision,
         manifest,
         // Only while its seal references every artifact its build names:
-        // otherwise NULL, which fails the batch (sealed-artifacts.ts).
+        // otherwise NULL, which fails the batch
+        // (apps/versions/sealed-artifacts.ts).
         manifestHash: sql`(SELECT ${manifestHash} WHERE ${sealReferencedSql(reservation, manifest, "$.build.artifacts")})`,
         buildHash: built.compiled.build.hash,
         reservation,
@@ -775,15 +766,12 @@ export const candidateRunFor = async (
   // they were never recorded (`endedRunResultWithheld`, GRA-1996), its
   // status and times shown.
   if (
-    await endedRunResultWithheld(
-      env,
-      {
-        runId: row.id,
-        workflowId: row.workflowResourceId,
-        principal: row.principalId,
-      },
-      row.stateHash
-    )
+    await endedRunResultWithheld(env, {
+      runId: row.id,
+      workflowId: row.workflowResourceId,
+      principal: row.principalId,
+      stateHash: row.stateHash,
+    })
   ) {
     return {
       ...run,
@@ -1051,7 +1039,8 @@ const removed = async (
         .delete(workflowItemTests)
         .where(eq(workflowItemTests.candidateRunId, id)),
     ]);
-    // What a failure leaves, the sweep takes (sealed-artifacts.ts).
+    // What a failure leaves, the sweep takes
+    // (apps/versions/sealed-artifacts.ts).
     await releaseSealQuietly(env, reservation);
     return true;
   } catch (error) {
@@ -1069,8 +1058,8 @@ const removed = async (
  * kept (`endOverdue`), then removes those that ended and are older, oldest
  * first, batch after batch for as long as the sweep's time allows: each
  * with its engine record and lineage, and its row, whose build's
- * references go with it (sealed-artifacts.ts). From the clock, for the
- * time `at`.
+ * references go with it (apps/versions/sealed-artifacts.ts). From the clock,
+ * for the time `at`.
  */
 export const sweepCandidateRuns = async (
   env: Env,

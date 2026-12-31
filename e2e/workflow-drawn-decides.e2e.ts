@@ -192,16 +192,13 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   await start.getByLabel("invoice").fill("INV-42");
   // Picked from the organization's people, never typed as an ID. Everyone
   // the stack signs in is called Person, and a starter sees names, not
-  // emails: told apart by the end of the ID each goes by.
+  // emails: told apart by the end of the ID each goes by, and found by it,
+  // as a long list draws only its first people until one scrolls.
   const approver = start.getByRole("combobox", { name: "approver" });
-  await start.getByRole("button", { name: "Show the choices" }).click();
-  await page
-    .getByRole("option")
-    .filter({ hasText: `ID …${decider.userId.slice(-6)}` })
-    .click();
-  await expect(approver).toHaveValue(
-    `Person (ID …${decider.userId.slice(-6)})`
-  );
+  const idEnd = decider.userId.slice(-6);
+  await approver.fill(idEnd);
+  await page.getByRole("option", { name: `ID …${idEnd}` }).click();
+  await expect(approver).toHaveValue(`Person (ID …${idEnd})`);
   await start.getByRole("button", { name: "Start the run" }).click();
   await expect(
     start.getByText("The run started. It is listed with the workflow's runs.")

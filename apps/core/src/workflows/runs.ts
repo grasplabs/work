@@ -19,7 +19,7 @@ export const unended: WorkflowRunStatus[] = ["starting", "running", "paused"];
 
 /**
  * Whether a run goes on (starting or running): the runs a step of which
- * may wait in the queue for a share (admission.ts, `runActive`).
+ * may be held for its AI provider (admission.ts, `queuedRuns`).
  */
 export const goesOn = (status: WorkflowRunStatus): boolean =>
   status === "starting" || status === "running";
@@ -42,9 +42,9 @@ export const jsonBytes = (value: unknown): number =>
 
 /**
  * A run as it reads while held for its AI provider (admission.ts,
- * `queuedRuns`): `queued`, with since when, while it would otherwise read
- * as running, or as waiting the way the engine has a step that sleeps
- * between asks. A run that is paused or has ended waits for nothing.
+ * `aiWaitsByRun`): `queued`, with since when, while it would otherwise read
+ * as running, or as waiting the way the engine has a step that sleeps between
+ * asks. A run that is paused or has ended waits for nothing.
  */
 export const queuedRun = <
   Run extends Pick<WorkflowRun, "status" | "aiProvider">,

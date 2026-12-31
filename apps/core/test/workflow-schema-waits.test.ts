@@ -5,16 +5,16 @@ import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { createApp } from "../src/apps.ts";
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
-import { releaseContracts } from "../src/release-contracts.ts";
+import { createApp } from "../src/apps/apps.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
+import { releaseContracts } from "../src/builtins/release-contracts.ts";
 import {
   ensureReleaseContract,
   publishCatalogContract,
-} from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/workflows/catalog.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import { eventTypeKey } from "../src/workflows/event-envelopes.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { admitRunEvent } from "../src/workflows/run-events.ts";
 import { readAnythingOf } from "../src/workflows/run-evidence.ts";
 import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";
@@ -22,6 +22,7 @@ import { allEvents } from "./audit-events.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { appConnection } from "./mail-connection.ts";
 import { connectModels } from "./model-provider.ts";
+import { person } from "./sealed-apps.ts";
 import {
   allowedModel,
   deadlinePasses,
@@ -33,7 +34,6 @@ import {
   mailInput,
   mailOutput,
   newerEngine,
-  person,
   ranAs,
   retryingEngine,
   sealedRunOf,
@@ -361,7 +361,7 @@ const replyingWorkflow = async () => {
   return { by, workflow, mail, replyType: reply.type };
 };
 
-/** A run's reply address, as `WorkflowContext.inbox` has it. */
+/** A run's reply address, as `WorkflowCtx.inbox` has it. */
 const replyAddress = /^[^@+]+\+r-[a-z2-7]{26}@/u;
 
 /** A reply from `address`, as the run's inbox takes one by email. */

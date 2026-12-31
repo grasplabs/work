@@ -1,20 +1,20 @@
 import { personalBrainOf } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { memberOf } from "../src/auth/identity.ts";
 import { addSource, rememberAs } from "../src/brain/index.ts";
 import { startAction, undoAction } from "../src/channels/cards.tsx";
-import { inertOn } from "../src/channels/inert.ts";
+import { inertOn } from "../src/channels/inert-text.ts";
 import { say } from "../src/channels/words.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import {
   createWorkflowResource,
   setWorkflowAskable,
-} from "../src/workflow-resources.ts";
+} from "../src/workflows/resources.ts";
 import { codeStep, keptAnswersOf, says, toolStep } from "./agent-chat.ts";
 import { chatIdsOf } from "./code-step-trace.ts";
 import { mockIdp } from "./idp.ts";
@@ -31,7 +31,7 @@ import {
   pressFrom,
   linkedPerson,
   marker,
-} from "./slack-door.ts";
+} from "./slack-webhook.ts";
 import { startedThrough } from "./started-chats.ts";
 import {
   memberAnsweredBy,
@@ -39,7 +39,7 @@ import {
   post as postToTeams,
   reached,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 const idp = mockIdp();
@@ -321,7 +321,8 @@ describe("a linked person's answer in Slack", () => {
       // display, so none of the bracketed links, mentions or broadcasts
       // the model wrote stands; a bare `@U…` stays text, as the adapter
       // makes a mention of one only in a text post, never in a card's
-      // blocks. A plain `@here` Slack itself would still parse (inert.ts).
+      // blocks. A plain `@here` Slack itself would still parse
+      // (channels/inert-text.ts).
       answer,
       unescaped: [answer, String(posts[0]?.fields.text)].filter((text) =>
         unescapedInSlack.test(text)
@@ -389,7 +390,7 @@ const offerOf = (fields: Record<string, unknown>): string | undefined => {
 };
 
 describe("a workflow started from Slack", () => {
-  it("is said to have started on a card, where the adapter adds no mention to what it names", async () => {
+  it("is said to have started, and then to have finished, on a card, where the adapter adds no mention to what it names", async () => {
     const { userId, slackUser } = await linkedPerson(idp);
     const workflow = await askableWorkflow(userId);
     await fakeProvider(
@@ -414,33 +415,49 @@ describe("a workflow started from Slack", () => {
       { form: true }
     );
 
-    const sent = await slackSawIn(message.event.channel);
-    const said = sent.at(-1);
-    expect([
-      said?.method,
-      firstBlockText(said?.fields.blocks),
-      said?.fields.unfurl_links,
-    ]).toStrictEqual([
+    const said = await vi.waitFor(
+      async () => {
+        const sent = await slackSawIn(message.event.channel);
+        const since = sent.slice(offered.length);
+        expect(since).toHaveLength(2);
+        return since;
+      },
+      { timeout: 60_000, interval: 200 }
+    );
+    // The run may end before the press is answered.
+    const line = (name: "started" | "runCompleted") => [
       "chat.postMessage",
-      say("started", "en", { workflow: workflow.name }),
+      say(name, "en", { workflow: workflow.name }),
       "false",
-    ]);
+    ];
+    expect(
+      new Set(
+        said.map(({ method, fields }) => [
+          method,
+          firstBlockText(fields.blocks),
+          fields.unfurl_links,
+        ])
+      )
+    ).toStrictEqual(new Set([line("started"), line("runCompleted")]));
   });
 });
 
 describe("a workflow offered in Slack", () => {
-  it("is offered without Start where the card can't show a field in full once it is escaped, and with it where it can", async () => {
+  it("is offered without Start where the card can't show a field in full, its name once it is escaped or its value past what Slack shows, and with it where it can", async () => {
     // Keys of `<&>`: 30 characters as written, 130 on the card as
-    // `&lt;&amp;&gt;` (inert.ts), past the 100 a label takes; and 21, 91
-    // on the card, which fit.
+    // `&lt;&amp;&gt;` (channels/inert-text.ts), past the 100 a label takes; and
+    // 21, 91 on the card, which fit.
     const cut = "<&>".repeat(10);
     const fits = "<&>".repeat(7);
+    // Slack cuts a field at 2,000 characters.
+    const long = "Ada ".repeat(500);
     const { userId, slackUser } = await linkedPerson(idp);
     await askableWorkflow(userId, anyNamesOf());
     await fakeProvider(
       codeStep(
         `const [first] = await tools.workflowsAskable();
   await tools.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(cut)}: "Ada" } });
+  await tools.workflowsOffer({ workflow: first.id, args: { name: ${JSON.stringify(long)} } });
   return await tools.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(fits)}: "Ada" } });`
       ),
       says("There are cards for it.")
@@ -462,6 +479,7 @@ describe("a workflow offered in Slack", () => {
         line: blocks.includes(say("startTooLong", "en")),
       }))
     ).toStrictEqual([
+      { start: false, line: true },
       { start: false, line: true },
       { start: true, line: false },
     ]);

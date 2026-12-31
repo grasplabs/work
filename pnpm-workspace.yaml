@@ -61,7 +61,7 @@ catalog:
   # Reads the built pages for the hashes of their inline code (apps/docs),
   # and HTML as a browser does: web pages in core's file extractor, OneNote
   # pages and Teams messages in the Microsoft 365 connector.
-  parse5: 8.1.0
+  parse5: 8.1.1
   # XML 1.0 with namespaces, strictly, as a stream of events, and no DTD
   # expanded: Word documents' parts in the Microsoft 365 connector.
   saxes: 6.0.0
@@ -71,13 +71,13 @@ catalog:
   # Signs the release upload to R2's S3 API (scripts/release).
   aws4fetch: 1.0.20
   # Reads a catalog logo's pixels to judge it before it is saved
-  # (scripts/built-in-logos.ts).
+  # (scripts/connectors/built-in-logos.ts).
   pngjs: 7.0.0
   "@types/pngjs": 6.0.5
   secretlint: 14.1.0
   # Reads the platform build's archive in the deploy, which takes it as
-  # untrusted (scripts/platform-artifact.ts).
-  tar: 8.0.5
+  # untrusted (scripts/deploy/platform-artifact.ts).
+  tar: 8.2.2
   typescript: 7.0.2
   ultracite: 7.12.0
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0
@@ -100,15 +100,15 @@ catalog:
   # recorded vendor answers (apps/connect/build.ts): the one Wrangler runs.
   miniflare: 5.20261129.0-beta
   # Bundle core's release as Wrangler bundles a Worker, split into modules
-  # (apps/core/bundle.ts): the esbuild, unenv and Cloudflare unenv preset
-  # Wrangler runs: Renovate moves them with it (its "cloudflare toolchain"
-  # group), and scripts/release/core-toolchain.test.ts fails when they differ.
+  # (apps/core/build-steps/bundle.ts): the esbuild, unenv and Cloudflare unenv
+  # preset Wrangler runs: Renovate moves them with it (its "cloudflare
+  # toolchain" group), and scripts/release/core-toolchain.test.ts fails when
+  # they differ.
   esbuild: 0.28.2
   unenv: 2.0.0-rc.24
   "@cloudflare/unenv-preset": 2.16.2
 
   # Workers runtime and data
-  "@cloudflare/vite-plugin": 1.66.0
   # Pins its own miniflare: the same as the catalog's Wrangler runs, so
   # tests run the workerd deploys run with. Bump them together.
   "@cloudflare/vitest-plugin": 1.10.2
@@ -165,7 +165,7 @@ catalog:
   # Vite's lexer.
   es-module-lexer: 3.0.4
   # Where in an App's server code its module threw, read back through the
-  # module's source map (core's app-inspection.ts).
+  # module's source map (core's apps/versions/inspection.ts).
   "@jridgewell/trace-mapping": 0.3.31
   # Text of uploaded files, extracted in core: PDF, Word and Excel.
   fflate: 0.8.3
@@ -175,7 +175,7 @@ catalog:
   webvtt-parser: 2.2.0
   # Whether a proposed package's peer version meets the range it states
   # (core's src/dependencies/peers.ts): npm's own range rules.
-  semver: 7.8.5
+  semver: 7.8.6
   "@types/semver": 7.8.0
   # Calendar arithmetic for the dates a memory names ("next Friday"), in
   # the Brain (packages/brain extraction): the Temporal standard,
@@ -184,51 +184,52 @@ catalog:
   temporal-polyfill: 1.0.8
   # Hardened JavaScript (Endo's SES, Apache-2.0): freezes JavaScript's
   # built-ins in an App's server isolate once its modules have loaded
-  # (the runtime's app/hardening.ts).
+  # (the runtime's app/isolate/hardening.ts).
   ses: 2.3.0
   zod: 4.6.7
   # The types of Standard Schema, which the SDK's value schemas implement.
   "@standard-schema/spec": 1.1.0
-  # JSON Schema 2020-12 in workerd (MIT): only the Open Workflow profile's
-  # tests use it, to check accepted definitions against the vendored upstream
-  # schema. Nothing ships a general JSON Schema validator.
+  # JSON Schema in workerd (MIT): the admin's MCP server checks tool calls
+  # with it (apps/admin/src/admin/mcp.ts), and tests check the published
+  # definition schemas (scripts/definition-schemas.test.ts) and a client's
+  # Teams manifest.
   "@cfworker/json-schema": 4.1.1
 
   # Identity, agents, connections
   # Better Auth's core, for its IP normalisation in the router; same release
   # as better-auth.
-  "@better-auth/core": 1.7.14
+  "@better-auth/core": 1.7.31
   # Patched to keep the IdP's keys between sign-ins (patchedDependencies
   # below): a new release takes the patch along until it does so itself.
-  "@better-auth/sso": 1.7.14
+  "@better-auth/sso": 1.7.31
   "@earendil-works/pi-ai": 1.6.1
   # The registrable domain of a URL-made connector's server host, from the
-  # Public Suffix List's ICANN section (connect's logo-domain.ts).
+  # Public Suffix List's ICANN section (connect's logos/logo-domain.ts).
   # The release Better Auth's SSO plugin already brings.
   tldts: 7.4.13
   # pi's durable agent runtime (MIT, marked experimental: pinned exactly,
   # moved with pi-ai), and Chord, its document state and contexts: the chat
-  # agent as a pi-durable extension (apps/core/src/chat-agent.ts).
+  # agent as a pi-durable extension (apps/core/src/chat/assistant/chat-agent.ts).
   "@earendil-works/pi-durable": 1.6.1
   "@earendil-works/chord": 1.6.1
   # pi's code mode, moved with pi-durable: the declarations of the chat
   # agent's capabilities are rendered from their schemas by its renderer
-  # (apps/core/src/agent-capabilities.ts).
+  # (apps/core/src/chat/assistant/capabilities.ts).
   "@earendil-works/pi-codemode": 1.6.1
   # pi's JSON Schema builders and validator, moved with pi-durable: the
   # schemas of the chat agent's capabilities
-  # (apps/core/src/agent-capabilities.ts), checked without echoing their
+  # (apps/core/src/chat/assistant/capabilities.ts), checked without echoing their
   # input.
   "@earendil-works/pi-schema": 1.6.1
   "@modelcontextprotocol/sdk": 1.32.2
-  better-auth: 1.7.14
+  better-auth: 1.7.31
   # The admin's Cloudflare Access check, and the sign-in broker's ID
   # tokens and sealed codes (apps/router).
   jose: 6.2.12
   # The sign-in broker's client side towards Google and Entra
   # (apps/router): the code exchange, PKCE, nonce and ID token checks.
   oauth4webapi: 3.8.9
-  # The interview (apps/web): Stephen as Grasp's ElevenLabs agent, joined
+  # The interview (apps/web) and its recorder (apps/research): Stephen as Grasp's ElevenLabs agent, joined
   # with a conversation token core asks for on Grasp's key.
   "@elevenlabs/client": 1.37.1
   # Vercel's Chat SDK (MIT): one bot on Teams and Slack, its
@@ -240,7 +241,7 @@ catalog:
   # What the Teams and Slack adapters send through, on the version they
   # resolve; core types its hook on their requests with it
   # (apps/core/src/channels/through-connect.ts).
-  axios: 1.20.0
+  axios: 1.23.0
 
   # Frontend
   "@base-ui/react": 1.8.0
@@ -300,7 +301,7 @@ catalog:
   # Flags beside the languages and a provider's region in Settings
   # (frame/flag.tsx), as the reference draws them.
   country-flag-icons: 1.6.20
-  # A chat's full emoji grid (chat/emoji-grid.tsx): an unstyled picker, and
+  # A chat's full emoji grid (chat/thread/emoji-grid.tsx): an unstyled picker, and
   # every emoji with its names in the page's languages, which the web build
   # bundles: the picker's own default fetches them from a CDN.
   frimousse: 0.4.0
@@ -381,8 +382,7 @@ catalogs:
   # The admin deploys with Cloudflare's cf CLI, whose Vite builds need the
   # Cloudflare Vite plugin's v2, still a release candidate
   # (apps/admin/cloudflare.config.ts), at the version cf pins the same
-  # miniflare and @cloudflare/config with. Core, connect and the web stay on
-  # the catalog's v1 until v2 is stable.
+  # miniflare and @cloudflare/config with.
   cf:
     "@cloudflare/vite-plugin": 2.0.0-rc.5
     cf: 1.0.0-rc.6
@@ -407,5 +407,5 @@ peerDependencyRules:
 patchedDependencies:
   # Keeps the IdP's keys between sign-ins (the patch says why). Filed
   # upstream: https://github.com/better-auth/better-auth/issues/13071
-  "@better-auth/sso@1.7.14": patches/@better-auth__sso@1.7.14.patch
+  "@better-auth/sso@1.7.31": patches/@better-auth__sso@1.7.31.patch
   esbuild-wasm@0.28.2: patches/esbuild-wasm@0.28.2.patch

@@ -9,7 +9,7 @@ import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { callAppFunction } from "../src/app-functions.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
@@ -147,7 +147,7 @@ const call = async (
       args: input,
     }),
     "workflow",
-    Date.now() + 30_000
+    { deadline: Date.now() + 30_000 }
   );
   return answer.result.ok
     ? { ok: true, value: answer.result.value }

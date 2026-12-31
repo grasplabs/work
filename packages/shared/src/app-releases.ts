@@ -2,13 +2,15 @@ import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
 import { resourceAliasPattern } from "./function-limits.ts";
+import { sha256Schema } from "./ids.ts";
 import { releaseArtifacts } from "./packages.ts";
 
 // A sealed release of an App (spec 16): the immutable manifest that pins
 // everything one version runs with, and the content-addressed artifacts it
-// names. Core seals it once per version (apps/core/src/app-releases.ts) and
-// every invocation runs from it, never from source again: a source edit
-// makes a new version and a new manifest, never a change to a sealed one.
+// names. Core seals it once per version
+// (apps/core/src/apps/versions/sealing.ts) and every invocation runs from it,
+// never from source again: a source edit makes a new version and a new
+// manifest, never a change to a sealed one.
 //
 // The manifest grants nothing. Its store binding is routing, and whether
 // anyone may use any of it is decided against current grants on every
@@ -16,20 +18,13 @@ import { releaseArtifacts } from "./packages.ts";
 // host's own record of its hash.
 
 /**
- * The format of `ReleaseManifest`, of the check evidence it names and of
+ * The format of `AppVersionManifest`, of the check evidence it names and of
  * the contracts it seals (runtime's `contractsFormatVersion`, which
- * changes with it: 11 since those seal the workflow each binding names,
- * not a version it pinned; 12 since the files of an App's packages are
- * artifacts of their own, by address, which its modules import, never
- * code inside them; 13 since an App's manifest holds `bindings` by
- * `~binding`, and no name, and the release lists its pages). A release sealed in another format is
- * refused as such (`version.outdated`), sealing it again
- * included, since its manifest is stored for good: a new version
- * replaces it, and none is read as this.
+ * changes with it). A release sealed in another format is refused as such
+ * (`version.outdated`), sealing it again included, since its manifest is
+ * stored for good: a new version replaces it, and none is read as this.
  */
 export const releaseFormatVersion = 13;
-
-const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /** One artifact of a release: its path, and its bytes by their hash. */
 export const releaseArtifactSchema = z.strictObject({
@@ -79,7 +74,8 @@ export const migrationFixtureReasons = [
  * failure names the fixture (by its index in the migration's `fixtures`,
  * or null when none is to blame) and why; fixtures are the App's own
  * data, never real records. Only a migration whose fixtures all passed
- * runs on records or is made current (apps/core/src/migration-run.ts).
+ * runs on records or is made current
+ * (apps/core/src/apps/versions/migration-run.ts).
  */
 export const migrationEvidenceSchema = z
   .strictObject({
@@ -106,7 +102,7 @@ export const migrationEvidenceSchema = z
 export type MigrationEvidence = z.infer<typeof migrationEvidenceSchema>;
 
 /** A release's manifest (spec 16.1). */
-export const releaseManifestSchema = z.strictObject({
+export const appVersionManifestSchema = z.strictObject({
   formatVersion: z.literal(releaseFormatVersion),
   resourceId: z.string().min(1).max(128),
   resourceVersion: z.int().min(1),
@@ -146,7 +142,7 @@ export const releaseManifestSchema = z.strictObject({
   pages: z.array(z.string()),
 });
 
-export type ReleaseManifest = z.infer<typeof releaseManifestSchema>;
+export type AppVersionManifest = z.infer<typeof appVersionManifestSchema>;
 
 /** Where a release's check evidence is among its artifacts. */
 export const checkEvidencePath = ".grasp/verification.json";
@@ -159,8 +155,8 @@ export const checkEvidencePath = ".grasp/verification.json";
  * hash the manifest names (`verificationReportHash`); loading recomputes
  * every hash it can from the sealed artifacts and refuses the release
  * unless each, and each identity, is the manifest's
- * (apps/core/src/check-evidence.ts). Strict: no field a report adds, such
- * as a trust it claims, is ever read.
+ * (apps/core/src/apps/versions/check-evidence.ts). Strict: no field a report
+ * adds, such as a trust it claims, is ever read.
  */
 export const checkEvidenceSchema = z.strictObject({
   formatVersion: z.literal(releaseFormatVersion),

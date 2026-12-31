@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { shown, watch } from "../src/app/preview-reveal.ts";
+import { shown, watch } from "../src/app/page/preview-reveal.ts";
 
 // A preview's update reveal (preview-reveal.ts) in a real page: what an
 // update changes, as React leaves it in the DOM, is what fades in, and

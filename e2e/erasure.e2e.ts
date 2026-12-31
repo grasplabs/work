@@ -93,9 +93,9 @@ test("an admin removes someone, erases them by typing their name, follows it to 
     .getByRole("textbox", { name: "The address" })
     .fill(leaving.email);
   await release.getByRole("button", { name: "Let it in" }).click();
-  await expect(release.getByRole("status")).toHaveText(
-    "The address can sign in again."
-  );
+  await expect(
+    release.getByText("The address can sign in again.")
+  ).toBeVisible();
   await release
     .getByRole("button", { name: "Close", exact: true })
     .first()

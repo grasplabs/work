@@ -12,9 +12,9 @@ import type {
 
 import { dayOnClock } from "../day-on-clock.ts";
 import type { Directory } from "../directory.ts";
-import type { WaitingRead } from "../inbox/read-waiting.ts";
-import type { Target } from "../inbox/target-link.tsx";
 import { itemText } from "./home-item-text.ts";
+import type { WaitingRead } from "./read-waiting.ts";
+import type { Target } from "./target-link.tsx";
 
 // Home's items, as core's feed of what waits on the person makes them
 // (`session.waiting.list`), with what the person set aside of them

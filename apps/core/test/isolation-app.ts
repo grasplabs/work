@@ -3,9 +3,9 @@ import type { TestApp } from "./app-definitions.ts";
 
 // An App of spec 8's layout whose functions show what one call has of
 // its own in the isolate every call of its server code shares
-// (release-runner.ts): who calls and what of theirs it reads (`tell`,
-// `hold`), its errors (`fail`), what it writes with `console` (`say`), its
-// host calls (`spend`), its writes (`writeHeld`), a mutation's time
+// (apps/functions/release-runner.ts): who calls and what of theirs it reads
+// (`tell`, `hold`), its errors (`fail`), what it writes with `console` (`say`),
+// its host calls (`spend`), its writes (`writeHeld`), a mutation's time
 // (`clockHeld`, `letGo`). Others show what calls of one kind share: what
 // the App's code keeps in module state (`count`, `remember`) or on
 // `globalThis` (`rememberGlobally`). Others try to carry one call's

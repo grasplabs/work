@@ -1,6 +1,6 @@
 import type { PreviewApplied, PreviewLoad } from "@grasp-os/runtime/page";
-import type { PreviewAt, PreviewRefresh } from "@grasp-os/shared/chat";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import type { PreviewAt, PreviewRefresh } from "@grasp-os/shared/previews";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { PreviewUpdates } from "./preview-updates.ts";

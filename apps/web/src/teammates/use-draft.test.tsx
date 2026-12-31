@@ -20,7 +20,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { tabOn } from "../test-core.ts";
+import { tabOn } from "../testing/test-core.ts";
 import { tellDesks, useReadAgain, waitingMs, writingMs } from "./sync.ts";
 import { useDraft } from "./use-draft.ts";
 import type { DraftRead } from "./use-draft.ts";

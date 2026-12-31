@@ -19,7 +19,7 @@ import type { CurrentVersion, QuoteIndex } from "./quotes.ts";
 // unjudged (quotes.ts), so an out memory reads current no longer than the
 // catch-up takes. A source is unjudged when its pointer's `judged_row` is
 // not its `version_row`: after a restore (restored pointers have none),
-// after new word rules (words.ts `reindexWords` clears every one), or
+// after new word rules (word-index.ts `reindexWords` clears every one), or
 // after a migration that makes `memories` anew (which must clear them,
 // schema.ts). The index `current_versions_unjudged_idx` lists them. And a
 // memory resting on an earlier version of a judged source is found above
@@ -67,9 +67,9 @@ export interface CatchUpLimits {
  * its invocation's subrequests:
  * - a source with nothing on an earlier version is marked judged without
  *   a read, at about a row read a source, so 10,000 take a few ms;
- * - a file read is a subrequest, of the 1,000 an invocation may make (on
- *   Workers' paid plan) that the tick's other steps share: the catch-up
- *   takes a tenth;
+ * - a file read is a subrequest, of those an invocation may make (10,000
+ *   by default on Workers' paid plan) that the tick's other steps share:
+ *   the catch-up takes a hundredth;
  * - judging an ordinary memory takes about 20 µs (part 1's full passes),
  *   so 10,000 take about 0.2 s; a step of the matcher about 10 ns, so 30
  *   million take about 0.3 s, which bounds a tick of long quotes of

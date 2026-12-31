@@ -8,22 +8,23 @@ export {
   definitionManifest,
   readDefinition,
   tryReadDefinition,
-} from "./definition-app.ts";
+} from "./definition/definition-app.ts";
 export {
   canonicalDefinition,
   definitionSchema,
   definitionText,
   isFunctionPath,
-} from "./definition-json.ts";
-export { emptyDefinition, generatedFiles } from "./definition-types.ts";
+} from "./definition/definition-json.ts";
+export {
+  emptyDefinition,
+  generatedFiles,
+} from "./definition/definition-types.ts";
 export type {
   AppDefinition,
-  DefinedBindings,
   DefinedField,
   DefinedRule,
   DefinedTable,
-  DefinedWorkflow,
-} from "./definition-types.ts";
+} from "./definition/definition-types.ts";
 export type {
   FrozenJson,
   ValueDescriptor,
@@ -32,14 +33,17 @@ export {
   applyOperation,
   tryOperation,
   withExportedFunctions,
-} from "./definition-operations.ts";
-export type { DefinitionOperation } from "./definition-operations.ts";
-export { definitionSources, validatorSource } from "./definition-source.ts";
+} from "./definition/definition-operations.ts";
+export type { DefinitionOperation } from "./definition/definition-operations.ts";
+export {
+  definitionSources,
+  validatorSource,
+} from "./definition/definition-source.ts";
 export {
   generatedServerSources,
   serverFunctionsIn,
   undeclaredFunctions,
-} from "./server-syntax.ts";
+} from "./host/server-syntax.ts";
 // What an App's code takes of its approved npm packages, read from its
 // syntax as oxc parses it: what the package builder builds them down to.
-export { packageImportsOf } from "./package-imports.ts";
+export { packageImportsOf } from "./host/package-imports.ts";

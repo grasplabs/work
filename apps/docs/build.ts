@@ -11,7 +11,7 @@
  *
  * Usage: node build.ts [<dir>]: with a directory, the site is copied
  * there too; core's build passes `../web/dist/docs`, so the frontend's
- * static files carry it and core serves it at `/docs` (src/docs.ts).
+ * static files carry it and core serves it at `/docs` (its src/http/docs.ts).
  * Core's build is the one place the docs are built: they have no `build`
  * script, so `vp run -r build` builds them once.
  */
@@ -39,7 +39,7 @@ const sdk = path.join(root, "../../packages/sdk");
 const reference = path.join(root, "content/reference");
 const site = path.join(root, "dist");
 
-/** Where the site's inline hashes are, as core reads them (src/docs.ts). */
+/** Where the site's inline hashes are, as core reads them (src/http/docs.ts). */
 const inlineHashesFile = "inline-hashes.json";
 
 // TypeDoc uses the source file's name for its page. Show the import

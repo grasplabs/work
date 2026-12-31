@@ -10,8 +10,7 @@ import type {
 import type {
   ConnectionScope,
   ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connections";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,
@@ -62,40 +61,37 @@ import { Link as RouterLink, useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import type { ReactElement } from "react";
 
-import { PendingBindingList } from "../binding-approvals.tsx";
-import type { PendingBinding } from "../binding-approvals.tsx";
-import { changeThenRefresh } from "../change-then-refresh.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
-import type { Session } from "../core.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import type { Session } from "../core/core.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { PendingBindingList } from "../decisions/binding-approvals.tsx";
+import type { PendingBinding } from "../decisions/binding-approvals.tsx";
 import { formatList } from "../format.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import {
-  connectBrainResource,
-  connectConnectorResource,
   connectorDisplay,
   eligibleConnections,
   parseConnectorContract,
-  requestBrainResource,
-  requestConnectorResource,
 } from "./binding-connect.ts";
 import type {
+  CatalogEntry,
   ConnectorDisplay,
   ParsedConnectorContract,
 } from "./binding-connect.ts";
 import { brainGrantName } from "./brain-grant-name.ts";
+import { useResourceAccess } from "./resource-access.ts";
+import type { ShownResource } from "./resource-access.ts";
 
 // What an App's actions reach through its declared resources (core's
-// resource-bindings.ts): the models, integrations and the Brain
+// bindings/resource-bindings.ts): the models, connectors and the Brain
 // its current version declares, whether an approval serves each now and,
 // when it doesn't, why. An admin approves what serves each one that
-// waits, as the inbox and a workflow's page do (binding-approvals.tsx),
-// grants and binds an unbound connector or Brain in one click, and
-// revokes an approval. Non-admin builders can request access in one click
-// with the exact tools declared. Core decides who may and checks every
-// approval again.
-
-type CatalogEntry = OfferedCatalog["entries"][number];
+// waits, as the inbox and a workflow's page do
+// (decisions/binding-approvals.tsx), grants and binds an unbound connector or
+// Brain in one click, and revokes an approval. Non-admin builders can request
+// access in one click with the exact tools declared. Core decides who may and
+// checks every approval again.
 
 /** An App's resources, what of them waits, and the teams to name them by. */
 export interface ResourcesPage {
@@ -194,8 +190,8 @@ const styles = stylex.create({
 type Decide = (change: (session: Session) => Promise<unknown>) => Promise<void>;
 
 /**
- * A connection as an admin binds it: "<account> on <integration>" (its
- * integration's name for an account it has none of), with the one
+ * A connection as an admin binds it: "<account> on <connector>" (its
+ * connector's name for an account it has none of), with the one
  * resource a permission is limited to, where it is.
  */
 const useConnectorName = () => {
@@ -394,6 +390,7 @@ const ConnectorQuickResolve = ({
   decide: Decide;
 }) => {
   const { t } = useLingui();
+  const access = useResourceAccess(app);
   const [chosenId, setChosenId] = useState<string>(eligible[0]?.id ?? "");
   if (resource.actions.length === 0 || (!decides && !builds)) {
     return null;
@@ -406,8 +403,8 @@ const ConnectorQuickResolve = ({
       <div {...stylex.props(styles.actionRow)}>
         <Button size="sm" variant="outline" asChild>
           <RouterLink
-            params={{ integration: parsed.integrationKey }}
-            to="/connectors/$integration"
+            params={{ connector: parsed.connectorKey }}
+            to="/connectors/$connector"
           >
             {t`Connect ${providerLabel}`}
           </RouterLink>
@@ -419,6 +416,8 @@ const ConnectorQuickResolve = ({
   const single = eligible.length === 1 ? eligible[0] : undefined;
   const account =
     single === undefined ? undefined : accountLabelOf(single, providerLabel);
+  const connectLabel =
+    account === undefined ? t`Connect` : t`Connect ${account}`;
   const isPersonal = selected?.scope === "personal";
 
   return (
@@ -431,58 +430,30 @@ const ConnectorQuickResolve = ({
           parsed={parsed}
           value={selected?.id ?? null}
         />
-        {decides ? (
-          <Button
-            disabled={busy || selected === undefined}
-            onClick={() => {
-              if (selected === undefined) {
-                return;
-              }
-              void decide(async (session) => {
-                await connectConnectorResource(session, {
-                  appId: app,
-                  version,
-                  alias: resource.alias,
-                  contract: parsed.contract,
-                  actions: resource.actions,
-                  connectionId: selected.id,
-                });
-                toast.success(t`Connected ${providerLabel}`);
-              });
-            }}
-            size="sm"
-            variant="default"
-          >
-            {account === undefined ? t`Connect` : t`Connect ${account}`}
-          </Button>
-        ) : (
-          <Button
-            disabled={busy || selected === undefined}
-            onClick={() => {
-              if (selected === undefined) {
-                return;
-              }
-              void decide(async (session) => {
-                const outcome = await requestConnectorResource(session, {
-                  appId: app,
-                  alias: resource.alias,
-                  contract: parsed.contract,
-                  actions: resource.actions,
-                  connectionId: selected.id,
-                });
-                toast.success(
-                  outcome.alreadyExists
-                    ? t`Access for ${providerLabel} is already waiting for approval.`
-                    : t`Requested access to ${providerLabel}`
-                );
-              });
-            }}
-            size="sm"
-            variant="outline"
-          >
-            {t`Request access`}
-          </Button>
-        )}
+        <Button
+          disabled={busy || selected === undefined}
+          onClick={() => {
+            if (selected === undefined) {
+              return;
+            }
+            const connector = {
+              contract: parsed.contract,
+              connectionId: selected.id,
+              label: providerLabel,
+            };
+            void decide(async (session) => {
+              toast.success(
+                decides
+                  ? await access.connect(session, version, resource, connector)
+                  : await access.request(session, resource, connector)
+              );
+            });
+          }}
+          size="sm"
+          variant={decides ? "default" : "outline"}
+        >
+          {decides ? connectLabel : t`Request access`}
+        </Button>
       </div>
       {isPersonal ? (
         <Text color="muted" size="xs">
@@ -497,7 +468,7 @@ const ConnectorQuickResolve = ({
 const BrainQuickResolve = ({
   app,
   version,
-  alias,
+  resource,
   decides,
   builds,
   busy,
@@ -505,38 +476,16 @@ const BrainQuickResolve = ({
 }: {
   app: string;
   version: number;
-  alias: string;
+  resource: ShownResource;
   decides: boolean;
   builds: boolean;
   busy: boolean;
   decide: Decide;
 }) => {
   const { t } = useLingui();
+  const access = useResourceAccess(app);
   if (!decides && !builds) {
     return null;
-  }
-  if (decides) {
-    return (
-      <div {...stylex.props(styles.actionRow)}>
-        <Button
-          disabled={busy}
-          onClick={() => {
-            void decide(async (session) => {
-              await connectBrainResource(session, {
-                appId: app,
-                version,
-                alias,
-              });
-              toast.success(t`Connected the Brain`);
-            });
-          }}
-          size="sm"
-          variant="default"
-        >
-          {t`Connect the Brain`}
-        </Button>
-      </div>
-    );
   }
   return (
     <div {...stylex.props(styles.actionRow)}>
@@ -544,21 +493,17 @@ const BrainQuickResolve = ({
         disabled={busy}
         onClick={() => {
           void decide(async (session) => {
-            const outcome = await requestBrainResource(session, {
-              appId: app,
-              alias,
-            });
             toast.success(
-              outcome.alreadyExists
-                ? t`Brain access is already waiting for approval.`
-                : t`Requested access to the Brain`
+              decides
+                ? await access.connect(session, version, resource)
+                : await access.request(session, resource)
             );
           });
         }}
         size="sm"
-        variant="outline"
+        variant={decides ? "default" : "outline"}
       >
-        {t`Request access`}
+        {decides ? t`Connect the Brain` : t`Request access`}
       </Button>
     </div>
   );
@@ -648,12 +593,12 @@ const ResourceQuickResolve = ({
   if (resource.kind === "brain") {
     return (
       <BrainQuickResolve
-        alias={resource.alias}
         app={app}
         builds={builds}
         busy={busy}
         decide={decide}
         decides={decides}
+        resource={resource}
         version={version}
       />
     );
@@ -930,12 +875,14 @@ export const ResourceBindings = ({
     if (binding.kind === "brain") {
       return (
         <BrainQuickResolve
-          alias={binding.alias}
           app={app}
           builds={builds}
           busy={busy}
           decide={decide}
           decides={decides}
+          resource={
+            resource ?? { alias: binding.alias, actions: [], approval: null }
+          }
           version={reviewedVersion}
         />
       );
@@ -952,7 +899,7 @@ export const ResourceBindings = ({
               info={
                 decides
                   ? t`The App's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it.`
-                  : t`The App's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves.`
+                  : t`The App's actions reach a model, a connector or the Brain only through a binding an admin of your company approves.`
               }
             >
               <CardTitle level={3}>{t`Resources`}</CardTitle>

@@ -1,18 +1,18 @@
 import { deriveClientSecret } from "@grasp-os/shared/client-secrets";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { connections, connectionTokens, oauthFlows } from "../src/db/schema.ts";
-import { finishConnection, resealFlows } from "../src/oauth.ts";
+import { finishConnection } from "../src/credentials/oauth.ts";
 import {
   accessTokenFor,
   grantedScopesOf,
   resealTokens,
-} from "../src/tokens.ts";
-import { VaultError, vaultFor } from "../src/vault.ts";
+} from "../src/credentials/tokens.ts";
+import { VaultError, vaultFor } from "../src/credentials/vault.ts";
+import { connections, connectionTokens, oauthFlows } from "../src/db/schema.ts";
 import {
   agentFor,
   auditEvents,
@@ -220,11 +220,9 @@ describe("sealed tokens", () => {
       TOKEN_ENCRYPTION_KEY: newKey,
       TOKEN_ENCRYPTION_KEY_PREVIOUS: env.TOKEN_ENCRYPTION_KEY,
     };
-    await resealFlows(rotating);
-    const rotated = { ...env, TOKEN_ENCRYPTION_KEY: newKey };
     await expect(
       outcome(
-        finishConnection(rotated, {
+        finishConnection(rotating, {
           person,
           ...classesNow,
           state: stateOf(url),
@@ -648,7 +646,8 @@ describe("disconnecting", () => {
       tokenRow(google),
     ]);
     // Microsoft has no revocation endpoint: nothing is owed. Google's
-    // revoke is owed (src/revocations.ts), with a sealed copy of its own.
+    // revoke is owed (src/credentials/revocations.ts), with a sealed copy of
+    // its own.
     const owed = await env.DB.prepare(
       "SELECT connection_id AS id FROM token_revocations WHERE connection_id IN (?, ?)"
     )

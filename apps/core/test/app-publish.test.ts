@@ -6,23 +6,30 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
-import { addMember, removeMember } from "../src/app-members.ts";
-import { appSteps } from "../src/app-publish.ts";
-import { loadRelease, sealRelease } from "../src/app-releases.ts";
-import { activateVersion, appKind, findApp } from "../src/apps.ts";
+import { appKind, findApp } from "../src/apps/apps.ts";
+import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
+import { addMember, removeMember } from "../src/apps/members.ts";
+import { activateVersion } from "../src/apps/versions/activation.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import { sealRelease } from "../src/apps/versions/sealing.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { publish, restoreVersion } from "../src/publish.ts";
-import { revokeRelease } from "../src/release-retention.ts";
+import { publish, restoreVersion } from "../src/versions/publish.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
-import { commitDefined, failingDb, markPublished, racingDb } from "./apps.ts";
+import {
+  commitDefined,
+  failingDb,
+  markPublished,
+  racingDb,
+  setRole,
+} from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { makeLive } from "./live-version.ts";
 import { appWith, artifactKey, failure, person } from "./sealed-apps.ts";
 
-// Publishing (app-publish.ts), from its threat model: no path makes code
-// current that didn't pass. Each way it could fail, broken on purpose: a
+// Publishing (apps/versions/publish.ts), from its threat model: no path makes
+// code current that didn't pass. Each way it could fail, broken on purpose: a
 // base that changed, a build or a test that fails, two publishes at once,
 // a crash midway, bytes changed in storage, and someone without the right.
 
@@ -88,26 +95,16 @@ const publishedOf = async (app: AppId, version: number): Promise<unknown> => {
   return row === null ? undefined : row.hash !== null;
 };
 
-/** The audit entries of `app` that say a publish of it failed: none. */
-const failuresAudited = async (app: AppId): Promise<unknown[]> => {
-  const events = await allEvents();
-  return events.filter(
-    ({ action, target }) => target?.id === app && action.includes("fail")
-  );
-};
-
-/** What the audit log says of publishing `app`: each entry's action and version. */
+/**
+ * Every entry of the audit log on `app` past its making and its commits:
+ * its action, and the version and code it names.
+ */
 const publishingOf = async (app: AppId): Promise<unknown[][]> => {
   const events = await allEvents();
   return events
     .filter(
       ({ action, target }) =>
-        target?.id === app &&
-        [
-          "app.release.sealed",
-          "app.version.built",
-          "version.published",
-        ].includes(action)
+        target?.id === app && !["app.created", "app.committed"].includes(action)
     )
     .map(({ action, detail }) => [
       action,
@@ -187,7 +184,7 @@ describe("publishing a version", { timeout: 120_000 }, () => {
     });
   });
 
-  it("refuses a version whose test fails, marks it failed, and leaves the current one", async () => {
+  it("refuses a version whose test fails, auditing nothing past its seal, and leaves the current one", async () => {
     const { owner, app } = await appWith(
       withFiles(helloFiles(), {
         ...helloTest("hello"),
@@ -203,7 +200,6 @@ describe("publishing a version", { timeout: 120_000 }, () => {
       published: await publishedOf(app, failing),
       byHand: await refusedByHand(app, failing),
       audited: await publishingOf(app),
-      failures: await failuresAudited(app),
     }).toStrictEqual({
       refused: "version.tests_failed",
       current: 1,
@@ -215,7 +211,6 @@ describe("publishing a version", { timeout: 120_000 }, () => {
         ["version.published", 1],
         ["app.release.sealed", 2],
       ],
-      failures: [],
     });
   });
 
@@ -359,7 +354,7 @@ export const hello = query({
     const { owner, app } = await builtNotLive();
     // Deleted past core's sweep: the version's own columns untouched.
     await env.DB.prepare(
-      "DELETE FROM sdk_release_manifests WHERE app_id = ? AND version = 2"
+      "DELETE FROM release_manifests WHERE app_id = ? AND version = 2"
     )
       .bind(app)
       .run();
@@ -430,7 +425,7 @@ export const hello = query({
     // The copy sealed and made live just before the revocation writes.
     const racing = racingDb(async () => {
       await makeLive(env, owner, app, copy);
-    }, /update "sdk_release_manifests"/iu);
+    }, /update "release_manifests"/iu);
 
     await revokeRelease(
       { ...env, DB: racing },
@@ -448,12 +443,11 @@ export const hello = query({
           ({ action, target }) =>
             action === "app.release.revoked" && target?.id === app
         )
-        .map(({ detail }) => Number(detail.version))
-        .toSorted((left, right) => left - right),
+        .map(({ detail }) => [detail.version, detail.versions]),
     }).toStrictEqual({
       live: copy,
       loads: "version.revoked",
-      audited: [1, copy],
+      audited: [[1, 2]],
     });
   });
 
@@ -515,10 +509,11 @@ export const hello = query({
     });
   });
 
-  it("records a failure no code names as an unexpected one, and leaves the current version", async () => {
+  it("passes on a failure no code names, auditing nothing, and leaves the current version", async () => {
     const { owner, app } = await appWith(helloFiles("one"));
     await makeLive(env, owner, app, 1);
     const next = await committed(owner, app, helloFiles("two"));
+    const before = await publishingOf(app);
     const put = env.FILES.put.bind(env.FILES);
     Reflect.set(env.FILES, "put", async () => {
       await Promise.resolve();
@@ -532,16 +527,17 @@ export const hello = query({
     } finally {
       Reflect.set(env.FILES, "put", put);
     }
+    const after = await publishingOf(app);
     expect({
       refused,
       current: await currentOf(app),
       published: await publishedOf(app, next),
-      failed: await failuresAudited(app),
+      audited: after.slice(before.length),
     }).toStrictEqual({
       refused: "Error: R2 is unavailable",
       current: 1,
       published: false,
-      failed: [],
+      audited: [],
     });
   });
 
@@ -569,6 +565,33 @@ export const hello = query({
       current: null,
       published: false,
       sealed: "version.not_sealed",
+    });
+  });
+
+  it("is refused to someone demoted while it builds, and as it goes live", async () => {
+    const { owner, app } = await appWith(helloFiles());
+    // Their role taken away as `write` lands; their session said builder.
+    const refusedAt = async (write: RegExp) => {
+      await setRole(owner.userId, "builder");
+      const racing = racingDb(async () => {
+        await setRole(owner.userId, "user");
+      }, write);
+      return {
+        refused: await failure(
+          async () => await makeLive({ ...env, DB: racing }, owner, app, 1)
+        ),
+        current: await currentOf(app),
+      };
+    };
+    expect({
+      built: await refusedAt(/update "app_versions" set "published/iu),
+      live: await refusedAt(/update "apps" set "current_version"/iu),
+      published: await audited(app, "version.published"),
+    }).toStrictEqual({
+      // Never live, it is there for its builders alone.
+      built: { refused: "app.not_found", current: null },
+      live: { refused: "app.not_found", current: null },
+      published: [],
     });
   });
 
@@ -600,20 +623,6 @@ export const hello = query({
       replaced: replaced.includes("apps are made current"),
       current: await currentOf(app),
     }).toStrictEqual({ inserted: true, replaced: true, current: 1 });
-  });
-
-  it("treats non-outdated expected release errors as not outdated", async () => {
-    const { owner, app } = await appWith(helloFiles());
-    const unsealed = await appSteps.outdated(env, app, 1);
-    await makeLive(env, owner, app, 1);
-    const admin = await person("admin");
-    await revokeRelease(env, admin, { app, version: 1 }, "Leaks data");
-    const revoked = await appSteps.outdated(env, app, 1);
-
-    expect({ unsealed, revoked }).toStrictEqual({
-      unsealed: false,
-      revoked: false,
-    });
   });
 
   it("caps app.draft_failed problems to draftCheckMaxProblems", async () => {

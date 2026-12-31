@@ -1,5 +1,4 @@
 import { needsAnswer } from "@grasp-os/shared/home-preferences";
-import type { HomePreferences } from "@grasp-os/shared/home-preferences";
 import type { Card as TeammateCard } from "@grasp-os/shared/teammates";
 import { dismissItemSchema } from "@grasp-os/shared/waiting";
 import type { HomeItemStateEntry } from "@grasp-os/shared/waiting";
@@ -10,11 +9,11 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import type { z } from "zod";
 
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
+import { useCore } from "../core/use-core.ts";
 import type { Directory } from "../directory.ts";
 import { undoDraft } from "../teammates/undo-draft.ts";
-import { useCore } from "../use-core.ts";
-import { give } from "./give-core.ts";
+import { giveToCore } from "./give-core.ts";
 import { HomeActionBody } from "./home-action-body.tsx";
 import { CardSlot } from "./home-card-slot.tsx";
 import { cardStyles } from "./home-card-styles.ts";
@@ -24,17 +23,18 @@ import type { DepartStage } from "./home-departed.ts";
 import { HomeDraftBody } from "./home-draft-body.tsx";
 import { HomeHandoverBody } from "./home-handover-body.tsx";
 import type { HomeItem } from "./home-items.ts";
-import { HomeMailBody } from "./home-mail-body.tsx";
-import { CardTray, MailRow } from "./home-mail-card.tsx";
-import type { Disclosure } from "./home-mail-card.tsx";
-import { isMail } from "./home-mail-stack.ts";
-import type { MailReply } from "./home-mail-stack.ts";
 import { HomeMeetingBody } from "./home-meeting-body.tsx";
 import { HomeNoticeBody } from "./home-notice-body.tsx";
-import type { SentReply } from "./home-send-grace.ts";
+import { isToCheck } from "./home-writer.tsx";
+import { HomeMailBody } from "./mail/mail-body.tsx";
+import { CardTray, MailRow } from "./mail/mail-card.tsx";
+import type { Disclosure } from "./mail/mail-card.tsx";
+import { isMail, pickedOf } from "./mail/mail-stack.ts";
+import type { MailReply } from "./mail/mail-stack.ts";
+import type { SentReply } from "./mail/send-grace.ts";
 import { hasLiveFocus, useRestsIn } from "./use-rests-in.ts";
 
-// A card on Home, in the contrast tray (home-mail-card.tsx): its head, its
+// A card on Home, in the contrast tray (home/mail/mail-card.tsx): its head, its
 // body by its kind, and at its foot its answers and its own tools (ask in
 // chat, remind me later, mark done), with why core refused what was asked
 // under them; pressed again, it tries again. Settled, it is the one line it
@@ -69,8 +69,6 @@ export type CardOutcome =
       kind: "muted";
       rule: string;
       added: boolean;
-      preferences: HomePreferences;
-      version: number;
       state: HomeItemStateEntry;
     };
 
@@ -254,18 +252,24 @@ const HomeCardBody = ({
   </div>
 );
 
-/** What a folded mail still needs, in a word or two: a choice, or a moment; nothing once its reply is ready, or while the person has to ask for it. */
+/** What a folded mail still needs, in a word or two: a choice, a look at what its Soul wasn't sure of, or a moment; nothing once its reply is ready, or while the person has to ask for it. */
 const useNeeds = (reply: MailReply | undefined): string | undefined => {
   const { t } = useLingui();
   if (reply === undefined) {
     return undefined;
   }
-  const { prepared, preparing, canPrepare } = reply;
+  const { prepared, preparing, canPrepare, work } = reply;
   if (prepared === null) {
     return canPrepare && preparing.state === "busy" ? t`Preparing…` : undefined;
   }
-  return needsAnswer(prepared) || prepared.options.length > 0
-    ? t({ message: "Your choice", context: "a mail that needs a decision" })
+  if (needsAnswer(prepared) || prepared.options.length > 0) {
+    return t({
+      message: "Your choice",
+      context: "a mail that needs a decision",
+    });
+  }
+  return isToCheck(prepared, pickedOf(prepared, work).text)
+    ? t`To check`
     : undefined;
 };
 
@@ -380,7 +384,7 @@ export const HomeCard = ({
   ): Promise<string | undefined> => {
     const { focusFrom: from } = focusNow();
     update({ busy: true, undoing });
-    const given = await give(core, work);
+    const given = await giveToCore(core, work);
     if (!given.went) {
       update({
         busy: false,
@@ -467,14 +471,12 @@ export const HomeCard = ({
   const mute = () => {
     void attempt(
       async (session) => await session.home.muteSimilar({ itemId }),
-      async ({ rule, preferences, version, added, updatedAt }) => {
+      async ({ rule, added, updatedAt }) => {
         await finish(
           {
             kind: "muted",
             rule,
             added,
-            preferences,
-            version,
             state: { status: "dismissed", updatedAt },
           },
           t`Added to Don't show me: ${rule}`
@@ -495,15 +497,7 @@ export const HomeCard = ({
           return;
         }
         if (outcome?.kind === "muted" && outcome.added) {
-          await session.home.setPreferences(
-            {
-              ...outcome.preferences,
-              muteRules: outcome.preferences.muteRules.filter(
-                (each) => each !== outcome.rule
-              ),
-            },
-            outcome.version
-          );
+          await session.home.removeMuteRule({ rule: outcome.rule });
         }
         await session.waiting.reopen({ itemId });
       },
@@ -592,6 +586,7 @@ export const HomeCard = ({
         receipt={receipt}
         ref={cardRef}
         word={word}
+        writer={reply?.prepared?.writer}
       >
         {body}
       </MailRow>

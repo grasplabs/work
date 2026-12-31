@@ -2,13 +2,13 @@ import { appLimits } from "@grasp-os/shared/app-limits";
 import { appMaxFunctions } from "@grasp-os/shared/function-limits";
 import { describe, expect, test } from "vite-plus/test";
 
-import { emptyDefinition } from "../src/app/definition-types.ts";
-import { declaredFunctionsIn } from "../src/app/server-modules.ts";
-import type { Declared } from "../src/app/server-modules.ts";
+import { emptyDefinition } from "../src/app/definition/definition-types.ts";
 import {
   generatedServerSources,
   serverFunctionsIn,
-} from "../src/app/server-syntax.ts";
+} from "../src/app/host/server-syntax.ts";
+import { declaredFunctionsIn } from "../src/app/server-modules.ts";
+import type { Declared } from "../src/app/server-modules.ts";
 import { parseProgram } from "../src/common/oxc-parse.ts";
 
 // The functions an App's server modules declare, read from their syntax

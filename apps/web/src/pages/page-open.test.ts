@@ -9,10 +9,11 @@ import type { RpcStub } from "capnweb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { CoreConnection } from "../core-connection.ts";
-import { coreStandIn } from "../test-core.ts";
-import { runPage, runPreview } from "./page-host.ts";
-import type { PageState } from "./page-host.ts";
+import { CoreConnection } from "../core/core-connection.ts";
+import { coreStandIn } from "../testing/test-core.ts";
+import { runPage } from "./page-host.ts";
+import type { PageState } from "./page-state.ts";
+import { runPreview } from "./preview-host.ts";
 
 // An App's page, or a preview of its draft, opening in its frame, on a
 // stand-in core that records each thing it is asked, in order: core opens

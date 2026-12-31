@@ -1,18 +1,18 @@
 import type { ChatWork } from "@grasp-os/shared/chat";
 import type { Draft, DraftRead, DraftTold } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { follow } from "../chat/follow-chat.ts";
-import type { CoreConnection } from "../core-connection.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCore } from "../core/use-core.ts";
 
 // The draft of an App or a workflow, shared by everyone who builds it
-// (core's drafts.ts), as its page reads it: again whenever core says it
-// was written, whoever wrote it (`drafts.watch`), whenever the chat beside
-// it says its agent wrote (`worked`), and whenever the page changed it
+// (core's apps/drafts/drafts.ts), as its page reads it: again whenever core
+// says it was written, whoever wrote it (`drafts.watch`), whenever the chat
+// beside it says its agent wrote (`worked`), and whenever the page changed it
 // itself (`reread`). So another builder's writes come into the page at
 // once, an App's preview and a workflow's Flow alike. The watch tells the
 // revision each write made: that is handed on at once (`revision`), so a
@@ -229,6 +229,12 @@ interface Built {
   told: Required<DraftTold>;
 }
 
+/** The draft heard at `revision`, with its last build told of, if any. */
+const heardAt = (revision: number, built: DraftHeard["built"]): DraftHeard => ({
+  revision,
+  ...(built === undefined ? {} : { built }),
+});
+
 /**
  * The subject's draft as read last, the newest revision of it the page
  * knows (`revision`: the watch's, ahead of the read of it), and what it
@@ -326,21 +332,11 @@ export const useDraft = (
       ? undefined
       : Math.max(draft?.revision ?? -1, heard ?? -1);
   const ofSubject = isOf(built, kind, id) ? built?.told : undefined;
-  const heardOf = useMemo(
-    (): DraftHeard | undefined =>
-      revision === undefined
-        ? undefined
-        : {
-            revision,
-            ...(ofSubject === undefined ? {} : { built: ofSubject }),
-          },
-    [revision, ofSubject]
-  );
   return {
     draft,
     unread: draft === undefined ? whyOf(unread, kind, id) : undefined,
     revision,
-    told: heardOf,
+    told: revision === undefined ? undefined : heardAt(revision, ofSubject),
     reread: () => {
       reader.current?.read();
     },

@@ -22,9 +22,9 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
+import { useCoreAction } from "../core/use-core-action.ts";
 import { StatusBadge } from "../drafts/status-badge.tsx";
-import { ErrorText } from "../error-text.tsx";
-import { useCoreAction } from "../use-core-action.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { useHeldDialog } from "./held-dialog.ts";
 import type { TriggerBlock } from "./overview.ts";
 import { triggerBlockText } from "./trigger-block.ts";

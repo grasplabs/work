@@ -14,38 +14,36 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appFor } from "../src/apps.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { permissionsOpenTo } from "../src/permissions-open.ts";
+import { appFor } from "../src/apps/apps.ts";
+import { permissionsOpenTo } from "../src/permissions/open.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import {
-  createTriggerResource,
-  setTriggerEnabled,
-} from "../src/trigger-resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
-} from "../src/workflow-members.ts";
-import {
-  createWorkflowResource,
-  deleteWorkflowResource,
-} from "../src/workflow-resources.ts";
+} from "../src/workflows/members.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   admitWorkflowStart,
   decideWorkflowStart,
   isStaleRefusal,
   startWorkflow,
-} from "../src/workflow-starts.ts";
+} from "../src/workflows/starts.ts";
 import type {
   StartAuthorization,
   StartInvoker,
-} from "../src/workflow-starts.ts";
-import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+} from "../src/workflows/starts.ts";
+import {
+  createTriggerResource,
+  setTriggerEnabled,
+} from "../src/workflows/trigger-resources.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -58,14 +56,14 @@ import {
 import { configuredLimits } from "./quota-limits.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { alteredVersion, publishDefinition } from "./workflow-publishing.ts";
 
-// Starting an independent workflow (workflow-starts.ts), and the
-// permissions of independent resources it relies on (permissions.ts),
-// from their threat model: who may start a workflow and as whom, a stale
-// or revoked grant, "latest", team membership and revocation changing
-// under a start, and the triggers that start one on their own. Each test
-// makes its own people, workflows and grants.
+// Starting an independent workflow (workflows/starts.ts), and the
+// permissions of independent resources it relies on
+// (permissions/permissions.ts), from their threat model: who may start a
+// workflow and as whom, a stale or revoked grant, "latest", team membership and
+// revocation changing under a start, and the triggers that start one on their
+// own. Each test makes its own people, workflows and grants.
 
 type Person = Identity;
 
@@ -449,17 +447,9 @@ describe("a person starting a workflow", () => {
       ...z.looseObject({}).parse(JSON.parse(row?.manifest ?? "{}")),
       formatVersion: 1,
     });
-    await env.DB.batch([
-      env.DB.prepare(
-        "DROP TRIGGER workflow_resource_versions_immutable_update"
-      ),
-      env.DB.prepare(
-        "UPDATE workflow_resource_versions SET manifest = ?, manifest_hash = ? WHERE workflow_resource_id = ? AND version = 1"
-      ).bind(earlier, await sha256Hex(earlier), workflow.id),
-      env.DB.prepare(
-        // Back as migration 0346 left it: only a version's label changes.
-        "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
-      ),
+    await alteredVersion(workflow.id, "manifest = ?, manifest_hash = ?", [
+      earlier,
+      await sha256Hex(earlier),
     ]);
     expect({
       again: await startWorkflow(env, personOf(ada), workflow.id, first),

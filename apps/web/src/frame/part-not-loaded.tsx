@@ -12,8 +12,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
 
-import { notLoadedText } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import { notLoadedText } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { shownFailure } from "./page-states.tsx";
 
 // How a part of a page says it didn't load, as #2503's frame says it for

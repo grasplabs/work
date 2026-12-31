@@ -12,7 +12,7 @@ import {
   linearMcpUrl,
 } from "../../connect/test/linear-mcp-fake.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
-import { personOf } from "../src/connections.ts";
+import { personOf } from "../src/connections/person.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   codeResults,
@@ -22,6 +22,7 @@ import {
   returnedOf,
   says,
   returnedText,
+  turnEnded,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
@@ -131,7 +132,7 @@ const liveShared = async (connector: string): Promise<string[]> => {
 /**
  * Connects `person` to `connector` end to end: the connection's ID. The
  * company's shared connection to a connector is one account
- * (connector-providers.ts `ownAccount`), so connect refuses a second while
+ * (mcp/server-providers.ts `ownAccount`), so connect refuses a second while
  * one is live: an admin connecting it shared first disconnects the one an
  * earlier test left, so each test connects its own, whatever ran before.
  * (Not at the test's end: its sockets close in `afterEach`, before
@@ -184,7 +185,7 @@ const lapse = async (person: Person, connectionId: string) => {
     ): item is Extract<WaitingFeed["items"][number], { kind: "signInAgain" }> =>
       item.kind === "signInAgain" && item.connection.id === connectionId
   );
-  return waiting.map(({ integration }) => integration);
+  return waiting.map(({ connector }) => connector);
 };
 
 /**
@@ -687,7 +688,7 @@ describe("a connector made from a URL", slow, () => {
     const shared = await connect(admin, id, "shared");
     await chooseAudience(admin.api, shared, { kind: "everyone" });
     const app = await admin.api.apps.create({ name: "Issue board" });
-    await admin.api.apps.integrations.add(app.id, { source: "connector", id });
+    await admin.api.apps.connectors.add(app.id, { source: "connector", id });
     await admin.api.connections.setOffered("connector", id, false);
 
     const refused = {
@@ -704,7 +705,7 @@ describe("a connector made from a URL", slow, () => {
     const coreRows = await env.DB.prepare(
       `SELECT
         (SELECT COUNT(*) FROM hidden_connectors WHERE connector_id = ?1) AS hidden,
-        (SELECT COUNT(*) FROM app_integrations WHERE connector_id = ?1) AS integrations`
+        (SELECT COUNT(*) FROM app_connectors WHERE connector_id = ?1) AS connectors`
     )
       .bind(id)
       .first();
@@ -743,7 +744,7 @@ describe("a connector made from a URL", slow, () => {
         { by: member.userId, outcome: "refused" },
         { by: admin.userId, outcome: "ok" },
       ],
-      coreRows: { hidden: 0, integrations: 0 },
+      coreRows: { hidden: 0, connectors: 0 },
       listed: false,
       mine: false,
       again: { another: true, connected: true },
@@ -925,7 +926,8 @@ describe("a connector made from a URL", slow, () => {
       codeStep(
         'const { output } = await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } }); return output;'
       ),
-      says("Found them.")
+      says("Found them."),
+      says("Those are all.")
     );
     const chat = await chats.newChat();
     await chat.ask("Which issues are open in Linear?");
@@ -935,7 +937,8 @@ describe("a connector made from a URL", slow, () => {
     );
     expect(request?.name).toBe("Linear");
     await person.api.chats.grantConnection(chat.chat.id, request?.id ?? "");
-    const { provenance } = await chat.ask("Now look.");
+    await turnEnded({ ...chats, chat: chat.chat });
+    const { provenance } = await chat.ask("Are those all?");
 
     const steps = await codeResults(chats.stub, chat.chat.id);
     const [, called] = steps.map(({ text }) => text);
@@ -951,7 +954,7 @@ describe("a connector made from a URL", slow, () => {
     ).toStrictEqual([{ source: connectionId, name: "Linear" }]);
   });
 
-  it("shared, is used by the chats of those its audience holds for the tools its admin allowed alone, as they chose them (GRA-2383)", async () => {
+  it("shared, is used by the chats of those its audience holds for the tools its admin allowed alone, as they chose them", async () => {
     const id = await linear();
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
@@ -1026,7 +1029,7 @@ describe("a connector made from a URL", slow, () => {
       ({ text }): unknown => readResult(text).returned
     );
     // A connection to a connector names no account (connect's
-    // connector-providers.ts `ownAccount`): none, open to them or not.
+    // mcp/server-providers.ts `ownAccount`): none, open to them or not.
     const closed = {
       name: "Linear",
       provider: id,
@@ -1227,7 +1230,8 @@ describe("the built-in Linear", slow, () => {
       codeStep(
         'const { output } = await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } }); return output;'
       ),
-      says("Found them.")
+      says("Found them."),
+      says("Those are all.")
     );
     const chat = await chats.newChat();
     await chat.ask("Which issues are open in Linear?");
@@ -1237,7 +1241,8 @@ describe("the built-in Linear", slow, () => {
     );
     expect(request?.name).toBe("Linear");
     await person.api.chats.grantConnection(chat.chat.id, request?.id ?? "");
-    const { provenance } = await chat.ask("Now look.");
+    await turnEnded({ ...chats, chat: chat.chat });
+    const { provenance } = await chat.ask("Are those all?");
 
     const steps = await codeResults(chats.stub, chat.chat.id);
     const [, called] = steps.map(({ text }) => text);
@@ -1279,10 +1284,11 @@ const failedListing = async (
   const chat = await chats.newChat();
   await chat.ask("Which issues are open for my team?");
   const [request] = await connectionRequestsOf(person.api.chats, chat.chat.id);
-  await person.api.chats.grantConnection(chat.chat.id, request?.id ?? "");
   return {
+    // Allowed, it looks by itself.
     look: async () => {
-      await chat.ask("Now look.");
+      await person.api.chats.grantConnection(chat.chat.id, request?.id ?? "");
+      await turnEnded({ ...chats, chat: chat.chat });
       const read = await codeResults(chats.stub, chat.chat.id);
       const [, modelRead = ""] = read.map(({ text }) => text);
       // The step's card shows its result as the person's page gets it.
@@ -1310,7 +1316,7 @@ const failedListing = async (
 
 /**
  * Blanks just short of the mebibyte connect reads of an MCP server's
- * answer (apps/connect/src/mcp.ts), so the whole of them reaches core.
+ * answer (apps/connect/src/mcp/mcp.ts), so the whole of them reaches core.
  */
 const nearlyMiBOfBlanks = " ".repeat(1024 * 1024 - 4096);
 

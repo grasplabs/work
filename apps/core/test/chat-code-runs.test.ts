@@ -5,17 +5,16 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { connectionRead } from "../src/agent-scope.ts";
-import { withheldResult } from "../src/agent.ts";
 import { addSource, eraseSource } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
-import { endedRunsKept } from "../src/chat-code-runs.ts";
-import { chatSession } from "../src/durable-objects.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
+import { endedRunsKept } from "../src/chat/assistant/chat-code-runs.ts";
+import { connectionRead } from "../src/chat/assistant/scope.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import {
   chatOf,
   conversationIn,
   personalChatsOf,
-  restartObject,
   says,
   testRunOpening,
   transcriptIn,
@@ -25,11 +24,11 @@ import { followChat, openedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi, signedInWithRole } from "./sign-in.ts";
 
-// A chat's code runs in the chat's own object (chat-code-runs.ts): the
-// behaviour its Workspace's runs have (agent-code-run-leases.test.ts,
-// agent-code-output.test.ts, agent-code-runs-cut-short.test.ts,
-// agent.test.ts, chat-history.test.ts, chat-erased-recall.test.ts),
-// asserted again where they now live.
+// A chat's code runs in the chat's own object
+// (chat/assistant/chat-code-runs.ts): the behaviour its Workspace's runs have
+// (agent-code-run-leases.test.ts, agent-code-output.test.ts,
+// agent-code-runs-cut-short.test.ts, agent.test.ts, chat-history.test.ts,
+// chat-erased-recall.test.ts), asserted again where they now live.
 
 const idp = mockIdp();
 
@@ -461,36 +460,6 @@ describe("what a chat's own object shows of what it read from the Brain", () => 
       });
     }
   );
-
-  it("wakes legacy companyBrain chat DO facts cleanly without forcing privateRead", async () => {
-    const { object, ref, userId } = await chatFor();
-    await runInDurableObject(object, (_instance, state) => {
-      state.storage.kv.put("chat", {
-        personId: userId,
-        via: "web",
-        thread: null,
-        companyBrain: true,
-        privateRead: false,
-      });
-    });
-    await restartObject(object);
-    const reopened = await runInDurableObject(
-      chatSession(env, ref),
-      async (instance) => ({
-        facts: conversationIn(instance).transcript.facts,
-        privateRead: await conversationIn(instance).isPrivateRead(),
-      })
-    );
-    expect(reopened).toStrictEqual({
-      facts: {
-        personId: userId,
-        via: "web",
-        thread: null,
-        privateRead: false,
-      },
-      privateRead: false,
-    });
-  });
 
   it("pins earlier active sources onto a decided write run for withholding without polluting its readFrom", async () => {
     const { object, userId, open } = await chatFor();

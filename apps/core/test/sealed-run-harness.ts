@@ -1,10 +1,9 @@
 import { kitModuleName } from "@grasp-os/compiler";
 import { v } from "@grasp-os/runtime/app";
 import { jsonSchemaOf, schemaFromDescriptor } from "@grasp-os/runtime/host";
-import type { ConnectorContract } from "@grasp-os/shared/connect";
+import type { ConnectorContract } from "@grasp-os/shared/connector-contracts";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowDuration } from "@grasp-os/workerflow/contracts";
 import { namedError } from "@grasp-os/workerflow/errors";
@@ -13,24 +12,27 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appFor } from "../src/apps.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { appFor } from "../src/apps/apps.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import {
   answerDecision,
   confirmDecision,
   reviewDecision,
 } from "../src/decisions/decisions.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { generatedModule } from "../src/workflow-builds.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { generatedModule } from "../src/workflows/builds.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { RunHost } from "../src/workflows/host.ts";
-import type { HostHooks, RunStep } from "../src/workflows/host.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
-import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
+import { loadedActivation } from "../src/workflows/resource-run-activation.ts";
+import { runOf } from "../src/workflows/resource-run-rows.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import type { HostHooks, RunStep } from "../src/workflows/run-kind.ts";
 import {
   attemptHostMethods,
   loadSealedIsolate,
@@ -48,10 +50,12 @@ import type {
   SealedRunKind,
   SealedRunMemory,
 } from "../src/workflows/sealed-run.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { allEvents } from "./audit-events.ts";
 import { appConnection } from "./mail-connection.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely, liveStatus } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
@@ -63,28 +67,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 
 /** The model the organization chose, the one the model binding names. */
 export const allowedModel = "mistral/mistral-large-latest";
-
-/** A member of the organization with `role`, as their session has them. */
-export const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 /** A value's schema: an object of exactly `fields`, each required. */
 export const objectOf = (fields: Record<string, unknown>) => ({
@@ -384,7 +366,8 @@ export const waitingRun = async ({
 
 /**
  * What an activation of run `runId` runs, as the dispatcher loads it
- * (resource-runs.ts, `loadedActivation`, through the pin its row has).
+ * (resource-run-activation.ts, `loadedActivation`, through the pin its row
+ * has).
  */
 export const activationOf = async (runId: string) => {
   const row = await runOf(serving, runId);
@@ -443,8 +426,8 @@ export default Object.freeze({
       listen: async (name, options) => await engine.listen(named(name, options)),
       decision: async (name, options) => {
         const task = named(name, options);
-        const { decision, deadline } = await engine.do(task, { input: { from: options.from } }, async () => await engine.openDecision({ step: task, from: options.from, description: options.description, timeout: msOf(options.timeout) }));
-        await engine.do(task + "#ask", { input: { from: options.from } }, async () => { await engine.askDecision(decision); });
+        const { decision, deadline } = await engine.do(task, {}, async () => await engine.openDecision({ step: task, from: options.from, description: options.description, timeout: msOf(options.timeout) }));
+        await engine.do(task + "#ask", {}, async () => { await engine.askDecision(decision); });
         const askedAt = await engine.do(task + "#asked", {}, async () => Date.now());
         const answer = await engine.waitForDecision(task + "#answer", { decision, timeout: Math.max(deadline - askedAt, 0), last: true });
         return answer.answered ? { timedOut: false, approved: answer.approved, by: answer.by, payload: answer.payload } : { timedOut: true };
@@ -747,9 +730,6 @@ export const ranAs = async (
       return kind;
     },
     {
-      stepFailed: () => {
-        // The run's end says what failed.
-      },
       leaseOf,
       tampered: (error) => {
         tampered.push(error.code ?? error.message);

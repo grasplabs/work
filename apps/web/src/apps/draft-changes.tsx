@@ -309,7 +309,7 @@ export const AccessChanges = ({
           <Icon icon={UsersIcon} />
           <Text as="span" size="sm">
             <Trans>
-              Reads your organization&apos;s people: names, emails and teams.
+              Reads your company&apos;s people: names, emails and teams.
             </Trans>
           </Text>
         </div>
@@ -317,8 +317,7 @@ export const AccessChanges = ({
       {changes.readsPeople === null ? (
         <Unread>
           <Trans>
-            It may read the name, email and teams of everyone in the
-            organization.
+            It may read the name, email and teams of everyone in the company.
           </Trans>
         </Unread>
       ) : null}

@@ -9,10 +9,10 @@ import {
   post,
   reached,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
 // Stephen at a 500-person client, its door's path at rate (GRA-732): 50
-// people writing at once through the door (src/channels/door.ts), each
+// people writing at once through the door (src/channels/webhook.ts), each
 // turn in their own Workspace, each answer back through the real connect
 // to the fake Bot Connector. The model echoes each question's own mark,
 // so an answer that reached the wrong person, or none, shows.

@@ -7,7 +7,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { recordEvents } from "../src/brain/index.ts";
+import { recordEvents as recordBrainEvents } from "../src/brain/index.ts";
 import { eraseOwedOnboardingSources } from "../src/onboarding/brain-bridge.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
@@ -17,12 +17,14 @@ import {
   listOpportunities,
   restoreOpportunity,
   proposerOf,
-} from "../src/opportunities.ts";
+} from "../src/opportunities/opportunities.ts";
 import { publishApp } from "./app-definitions.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { intakesWith } from "./brain-intakes.ts";
+import { routinesReadAnew } from "./brain-routines.ts";
 import { consentCode } from "./connect-providers.ts";
+import { racingDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import {
   answering,
@@ -48,7 +50,6 @@ import {
 } from "./onboarding-team.ts";
 import type { Ids, Key } from "./onboarding-team.ts";
 import type { ProviderReply } from "./provider-streams.ts";
-import { racingDb } from "./racing-db.ts";
 import { seedResourceRun } from "./runs.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
@@ -444,6 +445,38 @@ const assessing =
         minutes,
       })
     );
+
+/** Records `events`, seen by the next read of the routines. */
+const recordEvents: typeof recordBrainEvents = async (...events) => {
+  await recordBrainEvents(...events);
+  await routinesReadAnew();
+};
+
+/**
+ * How a routine sending the answer as `last` says differs from what its
+ * team was seen doing: read in Zendesk, then mailed from Microsoft 365.
+ */
+const differsOf = async (last: string) => {
+  const { ids } = await drawnTeam(last);
+  const admin = await signedInApi(idp, "admin");
+  const ops = await membersOf(5);
+  await teamAs(ids.team, "Ops", ...ops);
+  await recordEvents(
+    env,
+    eachTook(
+      ops,
+      { step: "tickets.read", system: "zendesk", writes: false },
+      { step: "mail.send", system: "microsoft", writes: true }
+    )
+  );
+  const { tickets } = await ticketsOf(admin.api, ids);
+  // What was seen goes with its people, so no later routine meets it.
+  for (const person of ops) {
+    // oxlint-disable-next-line no-await-in-loop -- one person at a time
+    await erasedBy(admin, person);
+  }
+  return { basis: tickets?.basis, differs: tickets?.differs };
+};
 
 const observedMail = async () => {
   const admin = await signedInApi(idp, "admin");
@@ -1248,6 +1281,73 @@ describe("opportunities", { timeout: 120_000 }, () => {
     });
   });
 
+  it("size no routine when nobody's own count fits a working week, by their own time or the others'", async () => {
+    const ids = await team(seven);
+    await mapped(ids);
+    await told(ids);
+    const sam = await agree(ids.sam, [
+      fact("s1", "step", "Answers the phone."),
+    ]);
+    const reply = fiveToldReply(ids);
+    if (!("text" in reply)) {
+      throw new Error("A drawing is a text reply.");
+    }
+    const drawn = z
+      .object({ numbers: z.array(z.record(z.string(), z.unknown())) })
+      .loose()
+      .parse(JSON.parse(reply.text));
+    // Max said no time of his own; at Mia's 30 minutes his count is no one's week either.
+    const numbers = [
+      { person: ids.max, minutes: [] },
+      { person: ids.mia, minutes: [20, 30, 40] },
+    ].map((given) => ({
+      of: "me",
+      per: "week",
+      quiet: 300,
+      busy: 400,
+      wrong: -1,
+      ...given,
+    }));
+    const draw = async () =>
+      await answering(
+        [{ ...reply, text: JSON.stringify({ ...drawn, numbers }) }],
+        async () => await onboardingStore(env).drawNext()
+      );
+    await draw();
+    await intake(ids, [zendeskClaim]);
+    const { api } = await signedInApi(idp, "admin");
+    const sizeNow = async () => {
+      const { tickets } = await ticketsOf(api, ids);
+      const { routine = "", casesPerWeek, hoursPerWeek } = tickets ?? {};
+      const own = await onboardingStore(env).ownCountsOfWorkflows();
+      return { own: own[routine], casesPerWeek, hoursPerWeek };
+    };
+    const checked = await sizeNow();
+    // Drawn anew, the counts wait for the next check, and the drawing of
+    // before still stands.
+    await agree(
+      ids.sam,
+      [
+        fact("s1", "step", "Answers the phone."),
+        fact("s2", "step", "Closes the ticket once answered."),
+      ],
+      sam
+    );
+    await draw();
+
+    expect({ checked, drawnAnew: await sizeNow() }).toStrictEqual({
+      checked: {
+        own: [
+          { weekly: 350, minutes: null },
+          { weekly: 350, minutes: 30 },
+        ],
+        casesPerWeek: null,
+        hoursPerWeek: null,
+      },
+      drawnAnew: { own: undefined, casesPerWeek: null, hoursPerWeek: null },
+    });
+  });
+
   it("size no routine from own counts the interviews don't back", async () => {
     const ids = await team(seven);
     await mapped(ids);
@@ -1339,6 +1439,15 @@ describe("opportunities", { timeout: 120_000 }, () => {
     ).resolves.toStrictEqual({
       pending: false,
       highlight: null,
+    });
+    // Nor does an admin's decision on one of its cards.
+    const standing = await onboardingStore(env).standingDrawings();
+    const tickets = standing.find(
+      ({ team: of, name }) => of === ids.team && name === "handling new tickets"
+    );
+    await api.opportunities.dismiss({
+      routine: tickets?.workflow ?? "",
+      evidence: tickets?.source ?? "",
     });
     const other = await signedInApi(idp, "admin");
     const cached = await other.api.whoami();
@@ -2253,6 +2362,40 @@ describe("opportunities", { timeout: 120_000 }, () => {
     }
   );
 
+  it("hides activity by its evidence without reading what the company connected", async () => {
+    const { admin, people, cards } = await observedMail();
+    const [card] = await cards();
+    if (card === undefined) {
+      throw new Error("No activity is listed.");
+    }
+    const { routine, evidence } = card;
+    const person = await admin.api.whoami();
+    const connect = new Proxy(env.CONNECT, {
+      get: (target, name): unknown => {
+        if (name === "listConnections") {
+          return async () => {
+            await Promise.reject(new Error("Connections were read"));
+          };
+        }
+        const value: unknown = Reflect.get(target, name);
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      },
+    });
+
+    await dismissOpportunity({ ...env, CONNECT: connect }, person, {
+      routine,
+      evidence,
+    });
+
+    await expect(cards()).resolves.toMatchObject([
+      { routine, evidence, dismissed: true },
+    ]);
+    // Four people's activity shows nothing: none is left for other tests.
+    await erasedBy(admin, people[0] ?? "");
+  });
+
   it("suggests exploring only observed actions offered by active shared connections", async () => {
     const { admin, people, read, get, cards } = await observedMail();
     await expect(cards()).resolves.toMatchObject([
@@ -2991,6 +3134,27 @@ describe("opportunities", { timeout: 120_000 }, () => {
       // Which systems the description names isn't known yet.
       before: { basis: "both", differs: { seenOnly: [], toldOnly: null } },
       after: { basis: "both", differs: { seenOnly: [], toldOnly: ["Excel"] } },
+    });
+  });
+
+  it("count a system seen as described where the text names it or a product it reaches whole, before any proposal", async () => {
+    const named = { basis: "both", differs: { seenOnly: [], toldOnly: null } };
+    const unnamed = {
+      basis: "both",
+      differs: { seenOnly: ["Microsoft 365"], toldOnly: null },
+    };
+
+    expect({
+      outlook: await differsOf("Send the answer by Outlook."),
+      microsoftTeams: await differsOf("Send the answer in Microsoft Teams."),
+      // A word of a product's name, or the connector's id alone, is not it.
+      teams: await differsOf("Send the answer across the teams."),
+      microsoft: await differsOf("Send the answer by Microsoft."),
+    }).toStrictEqual({
+      outlook: named,
+      microsoftTeams: named,
+      teams: unnamed,
+      microsoft: unnamed,
     });
   });
 

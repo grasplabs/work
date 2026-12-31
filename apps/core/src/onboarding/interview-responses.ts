@@ -1,14 +1,14 @@
 import { requestErrors } from "@grasp-os/shared/errors";
+import type { CodedError } from "@grasp-os/shared/errors";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import type { InterviewErrorCode } from "@grasp-os/shared/interview-links";
 
-import { errorResponse } from "../errors.ts";
+import { errorResponse } from "../http/errors.ts";
 import type { NoCaller } from "./interview-caller.ts";
 
-// What the interview's plain routes answer: a recording written down
-// (hear.ts), a line said (speech.ts), its live transcription
-// (transcription.ts) and the page's farewell (leave.ts). Everything else of an interview goes over core's
-// connection (interview-rpc.ts).
+// What the interview's plain routes answer: a line said (speech.ts) and
+// the page's farewell (leave.ts). Everything else of an interview goes over
+// core's connection (interview-rpc.ts).
 
 /** The HTTP status of each refusal. */
 const statusFor: Record<InterviewErrorCode, number> = {
@@ -18,7 +18,7 @@ const statusFor: Record<InterviewErrorCode, number> = {
   "interview.paused": 423,
   "interview.closed": 410,
   "interview.deleted": 410,
-  "interview.limited": 429,
+  "interview.rate_limited": 429,
   "interview.invalid": 400,
   "interview.not_participating": 403,
   "interview.notice_changed": 409,
@@ -31,6 +31,7 @@ const statusFor: Record<InterviewErrorCode, number> = {
   "interview.voice_busy": 503,
   "interview.voice_closing": 409,
   "interview.voice_spent": 429,
+  "interview.voice_limit_reached": 409,
   "interview.voice_not_started": 502,
 };
 
@@ -48,14 +49,19 @@ const withInterviewHeaders = (response: Response): Response => {
   return response;
 };
 
+/** `error`, as an endpoint of an interview's answers it. */
+export const refused = (
+  status: number,
+  error: CodedError,
+  requestId: string
+): Response => withInterviewHeaders(errorResponse(status, error, requestId));
+
 /** Why someone's interview refused a request, as its answer. */
 export const interviewRefusal = (
   code: InterviewErrorCode,
   requestId: string
 ): Response =>
-  withInterviewHeaders(
-    errorResponse(statusFor[code], interviewErrors.create(code), requestId)
-  );
+  refused(statusFor[code], interviewErrors.create(code), requestId);
 
 /**
  * The answer to a request that names nobody who may open an interview
@@ -65,6 +71,4 @@ export const interviewRefusal = (
 export const noCallerRefusal = (why: NoCaller, requestId: string): Response =>
   why === "sign_in"
     ? interviewRefusal("interview.sign_in", requestId)
-    : withInterviewHeaders(
-        errorResponse(403, requestErrors.create("request.forbidden"), requestId)
-      );
+    : refused(403, requestErrors.create("request.forbidden"), requestId);

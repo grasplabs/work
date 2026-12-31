@@ -18,11 +18,11 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { formatSince } from "../format.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useTabShown } from "../use-tab-shown.ts";
+import { useTabShown } from "../hooks/use-tab-shown.ts";
 import { readNow, readUnlessFresh, useKept } from "./frame-read.ts";
 import type { FrameRead } from "./frame-read.ts";
 

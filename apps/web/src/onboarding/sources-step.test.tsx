@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
-import type {
-  ListedConnection,
-  OfferedCatalog,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connections";
+import type { OfferedCatalog } from "@grasp-os/shared/connector-catalog";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import { setupChoicesSchema } from "@grasp-os/shared/onboarding-choices";
 import type {
@@ -68,12 +66,9 @@ const data: SetupData = {
   view,
   links: [],
   documents: [],
-  sendingDomain: "mail.example.test",
   onGo: false,
-  review: { differences: [], mapped: 0 },
   directory: null,
   suites: [],
-  places: null,
   choices,
   signIn: ["microsoft"],
   ai: null,
@@ -124,10 +119,8 @@ const Step = ({ given }: { given: SetupData }) => {
       go={() => {}}
       message={null}
       onMessage={() => {}}
-      onSettle={() => {}}
       onward={async () => {}}
       path={steps}
-      settled={[]}
       step="sources"
       today="2026-11-23"
     />
@@ -559,6 +552,51 @@ describe("a place Grasp connects here, on the sources step", () => {
       closed: false,
       heard: [],
       kept: [],
+    });
+  });
+
+  it("finds an app under Something else by a product it reaches, and asks for none it holds", async () => {
+    await shown(
+      { ...data, choices: { sources: [], sourcesWanted: [], hr: null } },
+      {
+        live: true,
+        offered: [
+          ...catalog,
+          {
+            ...offeredConnector("acme-suite", "Acme Suite"),
+            products: ["Inkwell", "Ledgerly"],
+          },
+        ],
+      }
+    );
+    await pressPlace("Something else");
+    const search = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Search apps"]'
+    );
+    const typed = async (value: string): Promise<string[]> => {
+      await act(async () => {
+        if (search !== null) {
+          const prototype = Reflect.getPrototypeOf(search) ?? {};
+          Reflect.getOwnPropertyDescriptor(prototype, "value")?.set?.call(
+            search,
+            value
+          );
+          search.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        await Promise.resolve();
+      });
+      await settled();
+      return [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(
+        (each) => (each.textContent ?? "").trim()
+      );
+    };
+    expect({
+      product: await typed("Inkwell"),
+      unknown: await typed("Basecamp"),
+    }).toStrictEqual({
+      // Its logo's letter, then its name; and nothing to ask for.
+      product: ["AAcme Suite"],
+      unknown: ["Ask for “Basecamp”"],
     });
   });
 

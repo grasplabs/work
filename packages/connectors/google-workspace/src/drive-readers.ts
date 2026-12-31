@@ -1,8 +1,7 @@
 import { v } from "@grasp-os/sdk/connector";
 
 // Who may open a file of a person's own My Drive, as its permissions and
-// the folders above it say (own-drive-items.ts): the rule the native sync
-// of the person's own Drive gave each file, kept as it gave it.
+// the folders above it say (own-drive-items.ts).
 //
 // Readers come from the file's own `permissions`, which Google fills for
 // anyone who can share it, as an owner can: a user or a group by address;

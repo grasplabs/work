@@ -4,6 +4,8 @@
  * a file's syntax without compiling it (route-tree.ts, symbolic-modules.ts).
  */
 import { oxc } from "./oxc.ts";
+import { positionsIn } from "./positions.ts";
+import type { Position } from "./positions.ts";
 
 /** A node, as far as a reader reads one: its type, offsets and fields. */
 export type Node = Readonly<Record<string, unknown>> & {
@@ -55,9 +57,6 @@ export const walk = (
   }
 };
 
-/** What ends a line, as JavaScript counts lines. */
-const lineBreak = /\r\n?|[\n\u2028\u2029]/gu;
-
 /** A comment as oxc's parser gives it: a line comment's text after `//`, a block's between its markers. */
 interface Comment {
   readonly type: "Line" | "Block";
@@ -75,11 +74,11 @@ const isComment = (value: unknown): value is Comment =>
   typeof Reflect.get(value, "start") === "number" &&
   typeof Reflect.get(value, "end") === "number";
 
-/** A file's program, its comments, and where an offset of it is: a 1-based line and column. */
+/** A file's program, its comments, and where an offset of it is. */
 export interface Parsed {
   readonly program: Node;
   readonly comments: readonly Comment[];
-  readonly at: (offset: number) => { line: number; column: number };
+  readonly at: (offset: number) => Position;
 }
 
 /**
@@ -104,19 +103,9 @@ export const parsed = (path: string, source: string): Parsed | undefined => {
     typeof answer === "object" && answer !== null
       ? Reflect.get(answer, "comments")
       : undefined;
-  const starts = [
-    0,
-    ...Array.from(
-      source.matchAll(lineBreak),
-      ({ index, 0: found }) => index + found.length
-    ),
-  ];
   return {
     program,
     comments: Array.isArray(comments) ? comments.filter(isComment) : [],
-    at: (offset) => {
-      const line = starts.findLastIndex((start) => start <= offset);
-      return { line: line + 1, column: offset - (starts[line] ?? 0) + 1 };
-    },
+    at: positionsIn(source),
   };
 };

@@ -18,7 +18,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
-import { ErrorText } from "../error-text.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatDateTime } from "../format.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
 
@@ -54,7 +54,7 @@ const styles = stylex.create({
 /** Why an email started nothing, as core recorded it. */
 const refusalWords: Readonly<Record<ArrivalRefusal, MessageDescriptor>> = {
   automatic: msg`Didn't start a run: it was an automatic message.`,
-  own_inbox: msg`Didn't start a run: it came from your organization's own Grasp inbox.`,
+  own_inbox: msg`Didn't start a run: it came from your company's own Grasp inbox.`,
   loop: msg`Didn't start a run: a workflow sent it, and this could go on without end.`,
   paused: msg`Didn't start a run: the workflow was paused.`,
   input: msg`Didn't start a run: it didn't give what the workflow needs.`,
@@ -63,25 +63,28 @@ const refusalWords: Readonly<Record<ArrivalRefusal, MessageDescriptor>> = {
 };
 
 /** What came of an email, as core recorded it: no reason where it has none. */
-const arrivalWords = ({
-  outcome,
-  reason,
-}: TriggerArrival): MessageDescriptor => {
-  switch (outcome) {
+const arrivalWords = (arrival: TriggerArrival): MessageDescriptor => {
+  switch (arrival.outcome) {
     case "started": {
       return msg`Started a run`;
     }
     case "waiting": {
-      return msg`Waiting: too many emails came in this hour. Grasp tries it again.`;
+      return arrival.reason === null
+        ? msg`Waiting: too many emails came in this hour. Grasp tries it again.`
+        : msg`Waiting: the workflow can't start a run now. An approval or a setting may be missing, or too many runs haven't finished. Grasp tries it again.`;
     }
     case "dropped": {
-      return msg`Didn't start a run: it waited a day because too many emails came in.`;
+      return arrival.reason === null
+        ? msg`Didn't start a run: it waited a day because too many emails came in.`
+        : msg`Didn't start a run: it waited a day, and the workflow still couldn't start one. An approval or a setting may be missing, or too many runs haven't finished.`;
     }
     case "refused": {
-      return reason === null ? msg`Didn't start a run.` : refusalWords[reason];
+      return arrival.reason === null
+        ? msg`Didn't start a run.`
+        : refusalWords[arrival.reason];
     }
     default: {
-      return outcome satisfies never;
+      return arrival satisfies never;
     }
   }
 };

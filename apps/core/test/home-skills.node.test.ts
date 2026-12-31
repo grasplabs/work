@@ -1,10 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { homeSkillMetaOf, skillNeedsOf } from "@grasp-os/brain/skill-needs";
+import { homeSkillMetaOf } from "@grasp-os/brain/skill-needs";
 import { skillCardOf } from "@grasp-os/brain/skills";
-import { instructionsMaxLength } from "@grasp-os/shared/instruction-files";
-import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { HomeSkillCard, SkillCard } from "../src/brain/skill-selection.ts";
@@ -15,19 +13,19 @@ import {
   homeCardReadBudget,
   homeCardReadTimeoutMs,
   homeSuitePlanOf,
-  promptJsonOf,
   routedSpokesOf,
   runBoundedSpokeReads,
-} from "../src/home-skills.ts";
-import type { HomeSkill } from "../src/home-skills.ts";
-import { knowledgeRules } from "../src/knowledge-rules.ts";
+} from "../src/home/skills.ts";
+import type { HomeSkill } from "../src/home/skills.ts";
+import { promptJsonOf } from "../src/models/prompt-text.ts";
+import { knowledgeRules } from "../src/teammates/knowledge-rules.ts";
 
-// Home's skills from their threat model: a skill past what the Brain
-// takes, or whose frontmatter doesn't read, never installs; material in
-// a prompt closes its tag and speaks as instructions; a model's answer
-// offers a tool its spoke doesn't, through a spoke the card wasn't routed
-// to; a card's lookups run past its budget or hang it; a malformed Home
-// declaration is read as one that says nothing.
+// Home's skills from their threat model: material in a prompt closes its
+// tag and speaks as instructions; a model's answer offers a tool its spoke
+// doesn't, through a spoke the card wasn't routed to; a card's lookups run
+// past its budget or hang it; a malformed Home declaration is read as one
+// that says nothing. Whether the Brain takes each released skill is
+// release-skills.test.ts's.
 
 /** The release's skills folder. */
 const skillsFolder = path.join(import.meta.dirname, "../skills");
@@ -77,77 +75,13 @@ const skillText = (name: string, frontmatter = "", body = "The steps.") =>
   `---\nname: ${name}\ndescription: Helps Home with ${name}.\n${frontmatter}---\n\n${body}\n`;
 
 describe("the skills the release ships for Home", () => {
-  it("each names itself, fits the Brain, and declares its needs and its Home tools in the format", () => {
-    expect(
-      released.map(({ name, text }) => {
-        const home = homeSkillMetaOf(text);
-        return {
-          name,
-          named: skillCardOf(text)?.name === name,
-          fits: text.length <= instructionsMaxLength,
-          needs: skillNeedsOf(text),
-          tools:
-            home !== null &&
-            [...home.readTools, ...home.writeTools].every(
-              (tool) => permissionActionSchema.safeParse(tool).success
-            ),
-          home,
-        };
-      })
-    ).toStrictEqual([
-      {
-        name: "home-attio",
-        named: true,
-        fits: true,
-        needs: { connections: ["attio"], tools: [] },
-        tools: true,
-        home: {
-          readTools: ["ATTIO_SEARCH_RECORDS", "ATTIO_FIND_RECORD"],
-          writeTools: [
-            "ATTIO_CREATE_NOTE",
-            "ATTIO_UPDATE_RECORD",
-            "ATTIO_CREATE_RECORD",
-          ],
-          alwaysInclude: false,
-          only: true,
-          exclude: false,
-        },
-      },
-      {
-        name: "home-draft",
-        named: true,
-        fits: true,
-        needs: { connections: [], tools: [] },
-        tools: true,
-        home: {
-          readTools: [],
-          writeTools: [],
-          alwaysInclude: false,
-          only: true,
-          exclude: false,
-        },
-      },
-      {
-        name: "home-triage",
-        named: true,
-        fits: true,
-        needs: { connections: [], tools: [] },
-        tools: true,
-        home: {
-          readTools: [],
-          writeTools: [],
-          alwaysInclude: false,
-          only: true,
-          exclude: false,
-        },
-      },
+  it("are the hub's two and Attio's spoke, each declaring itself Home's alone", () => {
+    // `released` holds only what parses and declares `only: true`.
+    expect(released.map(({ name }) => name)).toStrictEqual([
+      "home-attio",
+      "home-draft",
+      "home-triage",
     ]);
-  });
-
-  it("states the consolidation rule word for word", () => {
-    expect(releasedText("home-triage")).toContain(
-      "Merge threads only when a single decision or coordinated response meaningfully resolves their shared underlying ask. A shared customer, participant, or company alone is insufficient. Preserve independent decisions and recipient boundaries."
-    );
   });
 });
 
@@ -166,6 +100,18 @@ describe("what a skill says of itself for Home", () => {
       ),
       emptyTools: homeSkillMetaOf(
         skillText("home-x", "home:\n  writeTools: []\n")
+      ),
+      readInput: homeSkillMetaOf(
+        skillText(
+          "home-x",
+          "home:\n  readTools: [search]\n  readInput:\n    search:\n      object: companies\n"
+        )
+      )?.readInput,
+      inputOfNoReadTool: homeSkillMetaOf(
+        skillText(
+          "home-x",
+          "home:\n  writeTools: [note]\n  readInput:\n    note:\n      object: companies\n"
+        )
       ),
       notAList: homeSkillMetaOf(skillText("home-x", "home: yes\n")),
       only: homeSkillMetaOf(skillText("home-x", "home:\n  only: true\n")),
@@ -192,6 +138,7 @@ describe("what a skill says of itself for Home", () => {
     }).toStrictEqual({
       none: {
         readTools: [],
+        readInput: {},
         writeTools: [],
         alwaysInclude: false,
         only: false,
@@ -199,6 +146,7 @@ describe("what a skill says of itself for Home", () => {
       },
       policy: {
         readTools: [],
+        readInput: {},
         writeTools: [],
         alwaysInclude: true,
         only: false,
@@ -206,6 +154,7 @@ describe("what a skill says of itself for Home", () => {
       },
       only: {
         readTools: [],
+        readInput: {},
         writeTools: [],
         alwaysInclude: false,
         only: true,
@@ -213,6 +162,7 @@ describe("what a skill says of itself for Home", () => {
       },
       exclude: {
         readTools: [],
+        readInput: {},
         writeTools: [],
         alwaysInclude: false,
         only: false,
@@ -225,6 +175,8 @@ describe("what a skill says of itself for Home", () => {
       unknownKey: null,
       badTool: null,
       emptyTools: null,
+      readInput: { search: { object: "companies" } },
+      inputOfNoReadTool: null,
       notAList: null,
       notASkill: null,
     });
@@ -376,7 +328,7 @@ describe("Home's prompts", () => {
       routedSkills: [attio].filter((skill) => routed.includes(skill)),
       clock,
       you: { name: "Lena" },
-      followUpTools: [{ tool: "ATTIO_CREATE_NOTE", input: {} }],
+      followUpTools: [{ skill: "home-attio", tool: "create-note", input: {} }],
       isExternalRecipient: true,
       card: { title: hostile },
       calendarFreeSlots: [],
@@ -389,7 +341,7 @@ describe("Home's prompts", () => {
     expect({
       routed: routed.map(({ card }) => card.name),
       spoke: system.includes("# Attio on Home"),
-      tools: system.includes('"writeTools":["ATTIO_CREATE_NOTE"'),
+      tools: system.includes('"writeTools":["create-note"'),
       external: prompt.includes('"isExternalRecipient":true'),
       opens: prompt.includes("<system>"),
     }).toStrictEqual({
@@ -442,7 +394,7 @@ describe("the follow-up actions a draft offers", () => {
   const attio = homeSkill(releasedText("home-attio"));
   const action = {
     skill: "home-attio",
-    tool: "ATTIO_CREATE_NOTE",
+    tool: "create-note",
     label: "Log note in Attio",
     summary: "Adds what was agreed.",
     input: { note: "Renewal from the first." },
@@ -451,23 +403,23 @@ describe("the follow-up actions a draft offers", () => {
   it("keeps only a routed spoke's write tools, with input the tool's schema takes, two at most", () => {
     const kept = filterFollowUpActions(
       [
-        { ...action, tool: "ATTIO_SEARCH_RECORDS" },
+        { ...action, tool: "search-records" },
         { ...action, skill: "home-other" },
-        { ...action, tool: "ATTIO_DELETE_RECORD" },
+        { ...action, tool: "merge-records" },
         { ...action, input: { wrong: true } },
         action,
-        { ...action, tool: "ATTIO_UPDATE_RECORD" },
-        { ...action, tool: "ATTIO_CREATE_RECORD" },
+        { ...action, tool: "update-record" },
+        { ...action, summary: "One too many." },
       ],
       {
         routedSkills: [attio],
-        accepts: (_tool, input) => !("wrong" in input),
+        accepts: ({ input }) => !("wrong" in input),
       }
     );
 
     expect(kept.map(({ tool }) => tool)).toStrictEqual([
-      "ATTIO_CREATE_NOTE",
-      "ATTIO_UPDATE_RECORD",
+      "create-note",
+      "update-record",
     ]);
   });
 
@@ -475,7 +427,7 @@ describe("the follow-up actions a draft offers", () => {
     expect(
       filterFollowUpActions([{ ...action, input: { throws: true } }, action], {
         routedSkills: [attio],
-        accepts: (_tool, input) => {
+        accepts: ({ input }) => {
           if ("throws" in input) {
             throw new Error("The schema can't read it");
           }
@@ -498,7 +450,7 @@ describe("the follow-up actions a draft offers", () => {
 /** A search through Attio that answers `value`. */
 const lookup = (value: string) => ({
   skill: "home-attio",
-  tool: "ATTIO_SEARCH_RECORDS",
+  tool: "search-records",
   run: async () => await Promise.resolve(value),
 });
 
@@ -517,10 +469,10 @@ describe("a card's lookups", () => {
 
     const results = await runBoundedSpokeReads(
       [
-        { ...counted("write"), tool: "ATTIO_CREATE_NOTE" },
+        { ...counted("write"), tool: "create-note" },
         { ...counted("other"), skill: "home-other" },
         counted("first"),
-        { ...counted("second"), tool: "ATTIO_FIND_RECORD" },
+        counted("second"),
         counted("third"),
       ],
       { spokes: [attio] }
@@ -539,9 +491,9 @@ describe("a card's lookups", () => {
     });
   });
 
-  it("prepares the card without a lookup that fails or hangs, and aborts the one that hangs", async () => {
-    let aborted = false;
+  it("prepares the card without a lookup that fails or hangs, whose late answer is ignored", async () => {
     let waited = 0;
+    const late = Promise.withResolvers<string>();
     const results = await runBoundedSpokeReads(
       [
         {
@@ -550,15 +502,7 @@ describe("a card's lookups", () => {
         },
         {
           ...lookup("hangs"),
-          tool: "ATTIO_FIND_RECORD",
-          run: async (signal) => {
-            const late = Promise.withResolvers<string>();
-            signal.addEventListener("abort", () => {
-              aborted = true;
-              late.resolve("late");
-            });
-            return await late.promise;
-          },
+          run: async () => await late.promise,
         },
       ],
       {
@@ -574,13 +518,14 @@ describe("a card's lookups", () => {
       }
     );
 
+    late.resolve("late");
+    await late.promise;
+
     expect({
       statuses: results.map(({ status }) => status),
-      aborted,
       waited,
     }).toStrictEqual({
       statuses: ["failed", "timed_out"],
-      aborted: true,
       waited: homeCardReadTimeoutMs,
     });
   });

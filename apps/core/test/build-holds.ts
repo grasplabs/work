@@ -1,8 +1,8 @@
-import { buildCachePrefix } from "../src/build-cache.ts";
+import { buildCachePrefix } from "../src/apps/versions/build-cache.ts";
 
 // Holding builds back, for tests of what waits on a build: a build reads
-// its entry in the cache before anything else (build-cache.ts), so a
-// bucket whose reads of the cache wait for the test holds every build at
+// its entry in the cache before anything else (apps/versions/build-cache.ts),
+// so a bucket whose reads of the cache wait for the test holds every build at
 // its start, as a slow build would.
 
 /** Core's bucket with every read of the build cache waiting for `held`. */

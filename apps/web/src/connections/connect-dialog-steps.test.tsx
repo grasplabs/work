@@ -14,8 +14,8 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ConnectDialog } from "./connect-dialog.tsx";
-import { integrationsOf } from "./integrations.ts";
-import type { Integration } from "./integrations.ts";
+import { connectorsOf } from "./connectors.ts";
+import type { Connector } from "./connectors.ts";
 
 // The connect dialog's steps against core's connections as the page
 // reaches them over RPC, faked: where each step stands as the admin goes
@@ -60,7 +60,7 @@ const entry = (source: "native" | "connector", id: string, name: string) => ({
   offered: true,
 });
 
-const [microsoft] = integrationsOf(
+const [microsoft] = connectorsOf(
   [entry("native", "microsoft", "Microsoft 365")],
   []
 );
@@ -88,11 +88,11 @@ const settled = async (): Promise<void> => {
 const opened = async (
   identity: Identity,
   start: (request?: { scope: string }) => Promise<{ url: string }>,
-  integration = microsoft,
+  connector = microsoft,
   more: Record<string, unknown> = {}
 ): Promise<void> => {
-  if (integration === undefined) {
-    throw new Error("No integration");
+  if (connector === undefined) {
+    throw new Error("No connector");
   }
   const connections = { start, ...more };
   const core = {
@@ -104,7 +104,7 @@ const opened = async (
     component: () => (
       <ConnectDialog
         identity={identity}
-        integration={integration}
+        connector={connector}
         onOpenChange={() => {
           // The test reads the dialog, not it closing.
         }}
@@ -177,9 +177,9 @@ const type = async (
   await settled();
 };
 
-/** What the company's scope card says to an admin connecting `integration`. */
-const companyCardOf = async (integration: Integration | undefined) => {
-  await opened(someone("admin"), waitingForever, integration);
+/** What the company's scope card says to an admin connecting `connector`. */
+const companyCardOf = async (connector: Connector | undefined) => {
+  await opened(someone("admin"), waitingForever, connector);
   const said = document.querySelector(
     `[id="${scopeRadio("For the company")?.getAttribute("aria-describedby") ?? ""}"]`
   )?.textContent;
@@ -242,7 +242,7 @@ describe("the connect dialog's steps", () => {
   });
 
   it("says on the company's card that the connection acts as the admin's account where they sign in, not where a key connects it", async () => {
-    const [notes, keyed] = integrationsOf(
+    const [notes, keyed] = connectorsOf(
       [
         entry("connector", "notes", "Notes"),
         { ...entry("connector", "keyed", "Keyed"), auth: "key" as const },
@@ -329,7 +329,7 @@ describe("the connect dialog's steps", () => {
       .mockImplementation(() => {
         // The browser stays here for the test to read.
       });
-    const [canva] = integrationsOf(
+    const [canva] = connectorsOf(
       [
         {
           ...entry("native", "canva", "Canva"),

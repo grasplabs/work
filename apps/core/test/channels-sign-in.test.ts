@@ -16,11 +16,11 @@ import {
   reached,
   teamsPerson,
   watched,
-} from "./teams-door.ts";
-import type { TeamsPerson } from "./teams-door.ts";
+} from "./teams-webhook.ts";
+import type { TeamsPerson } from "./teams-webhook.ts";
 
 // One of the client's own people whom Grasp hasn't seen, writing on Teams
-// (src/channels/door.ts): a link to the deployment's own sign-in, once a
+// (src/channels/webhook.ts): a link to the deployment's own sign-in, once a
 // day, that binds nothing by itself; once they sign in with the mock IdP,
 // their next message is answered, and the question they first asked with
 // it. Nobody from outside the client's tenant is ever sent the link.

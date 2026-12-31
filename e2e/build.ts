@@ -127,7 +127,7 @@ const bundleConfig = (mainModule: string): Record<string, unknown> => {
     find_additional_modules: true,
     base_dir: ".",
     rules: [
-      // The chunks `main` imports (apps/core/bundle.ts).
+      // The chunks `main` imports (apps/core/build-steps/bundle.ts).
       { type: "ESModule", globs: ["**/*.js"], fallthrough: false },
       ...config.rules.map((rule) => ({ ...rule, fallthrough: false })),
     ],

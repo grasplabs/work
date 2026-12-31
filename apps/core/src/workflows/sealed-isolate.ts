@@ -7,16 +7,16 @@ import { NonRetryableError } from "@grasp-os/workerflow/errors";
 import { tracing } from "cloudflare:workers";
 import type { RpcTarget } from "cloudflare:workers";
 
-import { envelopeModule, envelopeSource } from "../isolate-envelope.ts";
+import { sessionHost } from "../sandbox/host-client.ts";
+import { envelopeModule, envelopeSource } from "../sandbox/isolate-envelope.ts";
+import { sandbox } from "../sandbox/isolate-settings.ts";
 import {
   capability,
   noPlaceOf,
   passedCapability,
   runInSession,
   sandboxVerdictOf,
-} from "../sandbox-session.ts";
-import { sandbox } from "../sandbox.ts";
-import { sessionHost } from "../sandboxed.ts";
+} from "../sandbox/session.ts";
 import { attemptCallLabels } from "./attempt-host.ts";
 import type { AttemptHost } from "./attempt-host.ts";
 import {
@@ -27,7 +27,7 @@ import {
 import { cpuLimitKill } from "./host.ts";
 
 // A workflow run's isolate: a sealed build's generated module (sealed-run.ts,
-// resource-runs.ts), with the SDK's
+// resource-run-activation.ts), with the SDK's
 // modules it was built against, run in a Worker Loader isolate with no
 // network and an empty env, or on-prem in a sandbox session of its own.
 // Every binding is a call to core's host (host.ts, sealed-run.ts) over
@@ -111,8 +111,8 @@ export const sealedMainModule = "grasp-run.js";
  * the build's code has: the built-ins it keeps here (`Proxy`, `Error`,
  * `Object.hasOwn`) are the runtime's, whatever the workflow's module
  * puts in their place as it loads, as are the envelope's it rebuilds
- * failures with (isolate-envelope.ts), and it builds with nothing else a
- * module could replace (no array or object method, and no assignment a
+ * failures with (sandbox/isolate-envelope.ts), and it builds with nothing else
+ * a module could replace (no array or object method, and no assignment a
  * setter on `Object.prototype` would see). So nothing the build's code does
  * at load is handed the bindings as they are wrapped. It is the isolate's
  * own convenience all the same: every call a binding makes is checked and
@@ -193,7 +193,7 @@ interface RunDefinition {
  * The main module of a run of the workflow `definition` names: the engine
  * the SDK runs on,
  * each of its calls sent to core's host (host.ts), and each error in plain
- * data both ways (isolate-envelope.ts), its code read only where it is
+ * data both ways (sandbox/isolate-envelope.ts), its code read only where it is
  * its own; core keeps only a code the audit log may name
  * (`auditableCode`). Every binding (each a connection by its alias), and
  * what the SDK does inside a step (a decision), goes through the host of
@@ -261,7 +261,7 @@ export class Run extends WorkerEntrypoint {
  * The modules a run's isolate loads besides its workflow's and the SDK's:
  * its main module (`sealedMainModule`, `mainSource`), what builds its bindings
  * (`bindingsSource`) and the envelope both settle and rebuild with
- * (isolate-envelope.ts).
+ * (sandbox/isolate-envelope.ts).
  */
 export const sealedMainModules = (
   definition: RunDefinition
@@ -567,7 +567,7 @@ export interface SealedLoadOptions {
 
 /**
  * What a run's isolate is loaded with: a sealed build's (sealed-run.ts,
- * resource-runs.ts). Its main module's
+ * resource-run-activation.ts). Its main module's
  * `Run` entrypoint takes the host's calls and the run's start.
  */
 export interface SealedIsolate {

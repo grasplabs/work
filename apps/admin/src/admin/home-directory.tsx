@@ -43,7 +43,6 @@ import {
   WithSpend,
   dollarsOf,
   inView,
-  matches,
   missingWords,
   sortWords,
   sorted,
@@ -64,10 +63,11 @@ import { useListFilters } from "./list-filters.tsx";
 import { billingUnread, needCount } from "./needs.ts";
 import type { OrgNeed } from "./needs.ts";
 import { nearLimit } from "./platform-spend-sums.ts";
+import { matches } from "./search-words.ts";
 import {
   phaseOf,
-  standingTones,
-  standingWords,
+  orgStandingTones,
+  orgStandingWords,
   whereWords,
 } from "./standing.ts";
 import { plural } from "./words.ts";
@@ -144,8 +144,8 @@ const unreadLines: Readonly<
 /** How it stands: a toned dot and its word, over where it is within it. */
 const State = ({ row }: { row: Row }) => (
   <span {...stylex.props(styles.cell, styles.status)}>
-    <Badge dot variant={standingTones[row.standing]}>
-      {standingWords[row.standing]}
+    <Badge dot variant={orgStandingTones[row.standing]}>
+      {orgStandingWords[row.standing]}
     </Badge>
     <span {...stylex.props(styles.quiet)}>
       {row.entry.state === "answered"
@@ -299,7 +299,7 @@ const Ai = ({ row, spend }: { row: Row; spend: Spend }) => {
           ? "Limit unavailable"
           : `Requests ${dollarsOf(graspAi.spent)} of ${dollarsOf(graspAi.limit)} budget`}
       </span>
-      {graspAi !== null && graspAi.limit > 0 && nearLimit(own) ? (
+      {graspAi !== null && nearLimit(graspAi) ? (
         <Badge variant="warning">
           {graspAi.spent >= graspAi.limit ? "Limit reached" : "Near limit"}
         </Badge>
@@ -383,7 +383,7 @@ const columnsOf = (spend: SpendRead): DataColumn<Row>[] => [
     head: "Health",
     cell: (row) => <Health row={row} />,
     fact: (row) =>
-      row.health.words === standingWords[row.standing]
+      row.health.words === orgStandingWords[row.standing]
         ? null
         : row.health.words,
   },
@@ -461,7 +461,9 @@ export const Directory = ({
     filters: { query, view, sort },
     change,
   } = useListFilters("home");
-  const found = rows.filter((row) => matches(row, query));
+  const found = rows.filter((row) =>
+    matches(query, [row.name, row.id, row.hostname])
+  );
   const shown = sorted(
     found.filter((row) => inView(view, row)),
     sort

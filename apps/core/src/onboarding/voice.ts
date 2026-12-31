@@ -15,15 +15,15 @@ import { modelErrors } from "@grasp-os/shared/models";
 import { companyNameOf } from "@grasp-os/shared/organization";
 import { z } from "zod";
 
-import { derivedHmacKey } from "../derived-keys.ts";
-import { models } from "../models.ts";
-import { readOrganization } from "../organization.ts";
-import { platformAi } from "../platform-ai.ts";
-import { usualHostsOf } from "../platform-hosts.ts";
+import { platformAi } from "../models/platform-ai.ts";
+import { usualHostsOf } from "../models/platform-hosts.ts";
+import { voiceModels } from "../models/voice/gateway.ts";
+import { readOrganization } from "../organization/organization.ts";
+import { macHolds, macOf } from "../platform/derived-keys.ts";
 import { sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
-import type { LinkCaller, ListeningRefusal } from "./store.ts";
-import { maxSessionSeconds } from "./transcription.ts";
+import type { LinkCaller } from "./store.ts";
+import type { ListeningRefusal } from "./usage.ts";
 
 // An interview held as one live conversation with Grasp's ElevenLabs
 // agent (`platformAi.agent`), as the page asks for it over core's
@@ -79,7 +79,7 @@ import { maxSessionSeconds } from "./transcription.ts";
 //   interview, never something core relies on. So it holds only what is
 //   theirs to read: who they are and their team as the admin set them, a
 //   lead's own team, and what the team told of their work once two
-//   others did (told-work.ts), which every member reads in the Brain.
+//   others did (known-work.ts), which every member reads in the Brain.
 //   What the kickoff brought, what staff said to leave alone and the
 //   documents (the store's `known`) never go this way.
 //
@@ -122,15 +122,13 @@ const hungUpStatuses = new Set(["processing"]);
 const chargedAtLeast = 60;
 
 /**
- * Seconds of conversations a link may hold a day, against its listening
- * (shared with live transcription): two whole conversations held at once,
- * as one that just ended is held whole until ElevenLabs reports how long
- * it ran, and live transcription's hold as its socket opens. What is
- * really spent is what ElevenLabs reports as each settles. The amount
- * waits on Nick (review of #2669, 6.8).
+ * Seconds of conversations a link may hold a day: two whole conversations
+ * held at once, as one that just ended is held whole until ElevenLabs
+ * reports how long it ran, and a quarter of an hour for what the ones
+ * before them ran. What is really spent is what ElevenLabs reports as each
+ * settles. The amount waits on Nick (review of #2669, 6.8).
  */
-const conversationsRoom =
-  2 * platformAi.agent.maxConversationSeconds + maxSessionSeconds;
+const conversationsRoom = 2 * platformAi.agent.maxConversationSeconds + 15 * 60;
 
 // ---- The pass ----------------------------------------------------------
 
@@ -146,18 +144,10 @@ const passClaimsSchema = z.strictObject({
 });
 type PassClaims = z.input<typeof passClaimsSchema>;
 
-const passKey = async (env: Env, usage: "sign" | "verify") =>
-  await derivedHmacKey(env, passPurpose, [usage]);
-
 /** The pass for `claims`: what it says, and core's mark on it. */
 const passOf = async (env: Env, claims: PassClaims): Promise<string> => {
   const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    await passKey(env, "sign"),
-    new TextEncoder().encode(payload)
-  );
-  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+  return `${payload}.${await macOf(env, passPurpose, payload)}`;
 };
 
 /**
@@ -170,17 +160,11 @@ const heldByPass = async (
   account: string
 ): Promise<{ person: string; hold: string } | null> => {
   const [payload, mac, ...rest] = pass.split(".");
-  if (payload === undefined || mac === undefined || rest.length > 0) {
+  if (payload === undefined || rest.length > 0) {
     return null;
   }
   try {
-    const signed = await crypto.subtle.verify(
-      "HMAC",
-      await passKey(env, "verify"),
-      fromBase64Url(mac),
-      new TextEncoder().encode(payload)
-    );
-    if (!signed) {
+    if (!(await macHolds(env, passPurpose, payload, mac))) {
       return null;
     }
     const claims = passClaimsSchema.safeParse(
@@ -302,7 +286,7 @@ export const settle = async (
   const { agent } = platformAi;
   const settled = await Promise.all(
     held.map(async ({ hold, conversation }) => {
-      const read = await models(env).agentConversation(
+      const read = await voiceModels(env).agentConversation(
         `${agent.provider}/${agent.id}`,
         conversation
       );
@@ -352,10 +336,9 @@ export const openVoice = async (
   asked: z.output<typeof voiceOpenSchema>
 ): Promise<VoiceSessionJoin> => {
   const store = onboardingStore(env);
-  // A conversation listens as live transcription does, and from the same
-  // budget a day: each one opened is charged at the longest it can run,
-  // so an interview can't open them without end.
-  const listening = await store.transcriptionOnLink(caller.account);
+  // Each one opened is charged to the day's budget at the longest it can
+  // run, so an interview can't open them without end.
+  const listening = await store.listeningOnLink(caller.account);
   if (!listening.ok) {
     throw interviewErrors.create(listening.code);
   }
@@ -396,7 +379,7 @@ export const openVoice = async (
   const requestId = crypto.randomUUID();
   let answered: Response;
   try {
-    answered = await models(env).converse(
+    answered = await voiceModels(env).converse(
       {
         model: `${agent.provider}/${agent.id}`,
         purpose,
@@ -498,7 +481,7 @@ export const closeVoice = async (
   const store = onboardingStore(env);
   const listener = await store.listenerOf(closing.person);
   if (listener === "limited") {
-    throw interviewErrors.create("interview.limited");
+    throw interviewErrors.create("interview.rate_limited");
   }
   if (listener !== null) {
     await settle(

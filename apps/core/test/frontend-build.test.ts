@@ -1,10 +1,10 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { frontendBuild } from "../src/frontend.ts";
+import { frontendBuild } from "../src/http/frontend.ts";
 
 // Which build of the frontend core serves, as every connection's first
-// round trip tells the page (apps/web/src/newer-build.ts): read from the
+// round trip tells the page (apps/web/src/core/newer-build.ts): read from the
 // frontend's page in the static files, once per isolate.
 
 /** The static files, answering the frontend's page with each of `pages` in turn, and how often they were asked. */

@@ -6,7 +6,7 @@
 // out: every `example` (the vendor's sample answers name real people) and
 // `info`'s `description`, `contact` and `x-logo`. From the repo's root:
 //
-//   node scripts/connector-openapi.ts packages/connectors/bouwmakers/src \
+//   node scripts/connectors/connector-openapi.ts packages/connectors/bouwmakers/src \
 //     https://apidocs.bouwmakers.nl/bouwmakers.yml --file <the copy> \
 //     --scheme apikeyAuth --reach company --methods GET \
 //     --server 'https://{company}.bouwmakers.nl/api/v1' \

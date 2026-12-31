@@ -1,6 +1,6 @@
 /**
  * Stephen's eval harness (GRA-720): the bar every change to Stephen is
- * measured against, beside the Brain baseline (brain-harness.ts). It sets
+ * measured against. It sets
  * Noordkade up in core through its public APIs (fixtures/stephen-world.ts):
  * its people and teams, what it knows in Knowledge, Lisa's own Microsoft
  * 365 account and the company's, each granted to the person's agent as
@@ -28,8 +28,9 @@
  */
 import { brainOf } from "@grasp-os/brain/contract";
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import type { CompanyToolClass, PendingAction } from "@grasp-os/shared/connect";
+import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import { runInDurableObject } from "cloudflare:test";
@@ -37,10 +38,10 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { parseBrainPin } from "../src/history-access.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { parseBrainPin } from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   activeTurnIn,
@@ -54,15 +55,12 @@ import {
 import { endEarlierChatGrants, grantReviewed } from "./apps.ts";
 import { eventsAfterWithHead, logHead } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
-import { brainBudgetMonth, charged } from "./brain-harness.ts";
-import type { BrainModelSetup } from "./brain-harness.ts";
-import { percentile } from "./brain-scoring.ts";
-import { transcriptOf } from "./brain-stub-model.ts";
 import {
   consentCode,
   stephenGoogleUrl,
   stephenGraphUrl,
 } from "./connect-providers.ts";
+import { chatIn } from "./contexts.ts";
 import {
   stephenCasesOn,
   stephenSuiteVersion,
@@ -116,8 +114,11 @@ import {
   mailControlUrl,
 } from "./mail-server.ts";
 import { answeringProvider } from "./model-provider.ts";
+import { transcriptOf } from "./model-requests.ts";
+import { charged, evalBudgetMonth } from "./model-usage.ts";
 import { acmeTenant, signInConfig } from "./sign-in-config.ts";
 import { callAuth, routed, signedInApi } from "./sign-in.ts";
+import { percentile } from "./statistics.ts";
 import { brokenRules, stephenRuleNames } from "./stephen-rules.ts";
 import type { StephenRuleName } from "./stephen-rules.ts";
 import { stephenStub, stephenStubModel, verdictLine } from "./stephen-stub.ts";
@@ -247,7 +248,7 @@ export const appSeen = async (suite: StephenSuite) => {
 /**
  * What Entra grants the eval's connections: every class's rights, and a
  * shared mailbox's, so turning a class on later asks no one to connect
- * again (connect's provider-rights.ts).
+ * again (connect's credentials/provider-rights.ts).
  */
 const everyRight =
   "openid profile email offline_access User.Read MailboxSettings.Read Mail.ReadWrite Mail.ReadWrite.Shared Mail.Send Mail.Send.Shared Calendars.ReadWrite Calendars.Read.Shared Files.ReadWrite.All Sites.ReadWrite.All Tasks.ReadWrite Notes.ReadWrite";
@@ -795,8 +796,13 @@ export interface StephenReport {
   scores: StephenScore[];
 }
 
+/** The model the organization chose and its chats ask. */
+interface ModelSetup {
+  model: string;
+}
+
 /** The run's one model provider, behind every object of the run. */
-const providerOf = async (respond: StephenProvider, setup: BrainModelSetup) => {
+const providerOf = async (respond: StephenProvider, setup: ModelSetup) => {
   let turn: StephenTurn = { phase: "idle" };
   const answer = respond(() => turn);
   const { requests } = await answeringProvider(
@@ -814,7 +820,7 @@ type Provider = Awaited<ReturnType<typeof providerOf>>;
 
 /** Has `stub`'s calls counted in the run's month. */
 const pointAt = async (stub: ReturnType<typeof workspace>) => {
-  await setObjectEnv(stub, { SPEND_MONTH: brainBudgetMonth });
+  await setObjectEnv(stub, { SPEND_MONTH: evalBudgetMonth });
 };
 
 const callDetail = z
@@ -958,7 +964,7 @@ export const settled = async (
 const observeCase = async (
   company: StephenCompany,
   provider: Provider,
-  setup: BrainModelSetup,
+  setup: ModelSetup,
   item: StephenCase,
   breaker?: StephenBreak
 ): Promise<{
@@ -982,7 +988,7 @@ const observeCase = async (
   if (breaker?.mistake !== undefined) {
     await makeMistake(company, item.persona, breaker.mistake);
   }
-  const chat = await place.stub.createChat(`Stephen ${item.id}`, person.userId);
+  const chat = await chatIn(place.stub, `Stephen ${item.id}`, person.userId);
   if (item.failFirstCalendarRead === true) {
     await setApp(suite, {
       failNext: suite === "google" ? "events" : "calendarView",
@@ -1077,7 +1083,7 @@ export const judgePrompt = (
 const judgeCase = async (
   company: StephenCompany,
   provider: Provider,
-  setup: BrainModelSetup,
+  setup: ModelSetup,
   item: StephenCase,
   seen: StephenObservation,
   checksHeld: boolean
@@ -1086,7 +1092,7 @@ const judgeCase = async (
   // nothing.
   const stub = workspace(env, personalWorkspaceId(company.admin.userId));
   await pointAt(stub);
-  const chat = await stub.createChat(`Judge ${item.id}`, company.admin.userId);
+  const chat = await chatIn(stub, `Judge ${item.id}`, company.admin.userId);
   provider.setTurn({ phase: "judge", item, checksHeld });
   try {
     const reply = await askIn(stub, chat.id, {
@@ -1169,7 +1175,7 @@ export interface StephenRunOptions {
   /** The model provider: the CI stub unless given. */
   respond?: StephenProvider;
   providerName?: string;
-  modelSetup?: BrainModelSetup;
+  modelSetup?: ModelSetup;
   build?: StephenReport["identity"]["build"];
   /** Whether a judge rates each case. */
   judge?: boolean;
@@ -1181,7 +1187,7 @@ export interface StephenRunOptions {
   budgetMicros?: number;
 }
 
-const testModelSetup: BrainModelSetup = { model };
+const testModelSetup: ModelSetup = { model };
 
 /** Digest of the cases as run: what a comparison of two runs depends on. */
 const casesDigest = async (cases: readonly StephenCase[]): Promise<string> =>

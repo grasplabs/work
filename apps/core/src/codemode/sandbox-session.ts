@@ -1,12 +1,12 @@
 import type { CodemodeRemote } from "@earendil-works/pi-codemode/portable";
 
-import { codeLimits } from "../code-mode.ts";
-import { holdRunSession } from "../run-sessions.ts";
+import { codeLimits } from "../chat/assistant/code-mode.ts";
+import { holdRunSession } from "../sandbox/run-sessions.ts";
 import {
   functionCapability,
   runInSession,
   sandboxVerdictOf,
-} from "../sandbox-session.ts";
+} from "../sandbox/session.ts";
 import { quickjsModule } from "./asset.ts";
 
 // On-prem, where the runtime bounds no CPU, a script runs in a session of
@@ -34,7 +34,7 @@ const cpuExceeded = "Script exceeded CPU time limit.";
  * pi's remote end of a script of `owner`'s (`person:` and an ID), in a
  * session of the sandbox supervisor `host` that may take `wallMs`, held as
  * the session of the run `runId()` names while it is open: an App function
- * the script calls runs in a child of it (run-sessions.ts).
+ * the script calls runs in a child of it (sandbox/run-sessions.ts).
  */
 export const sessionRemote = (
   host: Fetcher,

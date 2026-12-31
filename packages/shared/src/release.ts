@@ -47,6 +47,8 @@
 import { z } from "zod";
 
 import { toHex } from "./encoding.ts";
+import { sha256Schema } from "./ids.ts";
+import { mapConcurrently } from "./map-concurrently.ts";
 import { releaseIdSchema } from "./release-id.ts";
 
 /**
@@ -107,7 +109,7 @@ export const MAX_MANIFEST_BYTES = 1_900_000;
 export const MAX_BLOBS_PER_RELEASE = 6000;
 
 /** A binding's name, as wrangler.jsonc and the Workers API take it. */
-export const bindingNameSchema = z.string().regex(/^[A-Z][A-Z0-9_]*$/u);
+export const workerBindingNameSchema = z.string().regex(/^[A-Z][A-Z0-9_]*$/u);
 
 /** Worker observability settings that mean the same in every account. */
 export const observabilitySchema = z.strictObject({
@@ -117,13 +119,12 @@ export const observabilitySchema = z.strictObject({
   traces: z.strictObject({ enabled: z.boolean().optional() }).optional(),
 });
 
-const sha256 = z.string().regex(/^[0-9a-f]{64}$/u);
 const assetHash = z.string().regex(/^[0-9a-f]{32}$/u);
 const size = z.int().nonnegative();
 
 const fileRef = z.strictObject({
   name: z.string(),
-  sha256,
+  sha256: sha256Schema,
   size,
   r2Key: z.string(),
 });
@@ -213,7 +214,7 @@ const workerEntrySchema = z.strictObject({
   /** Script-upload API bindings, account-specific values as placeholders. */
   bindings: z.array(
     z
-      .looseObject({ type: z.string(), name: bindingNameSchema })
+      .looseObject({ type: z.string(), name: workerBindingNameSchema })
       // A Workflow is created by its name in the account.
       .refine(
         (binding) =>
@@ -225,7 +226,7 @@ const workerEntrySchema = z.strictObject({
   /** Each D1 database: created by name, migrated in order before deploying. */
   d1Databases: z.array(
     z.strictObject({
-      binding: bindingNameSchema,
+      binding: workerBindingNameSchema,
       databaseName: workerNameSchema,
       migrations: z.array(fileRef),
     })
@@ -234,7 +235,7 @@ const workerEntrySchema = z.strictObject({
   durableObjectMigrations: z.array(z.looseObject({ tag: z.string() })),
   crons: z.array(z.string()),
   /** Secrets that must be set before this Worker can be deployed. */
-  requiredSecrets: z.array(bindingNameSchema),
+  requiredSecrets: z.array(workerBindingNameSchema),
   /** Keep the vars the admin set on the previous version. */
   keepVars: z.boolean(),
   workersDev: z.boolean(),
@@ -461,40 +462,6 @@ type Expectation =
 /** Blobs read at once while verifying, unless the caller says otherwise. */
 const VERIFY_CONCURRENCY = 8;
 
-/**
- * Runs `task` on each of `items`, at most `limit` at a time, and returns
- * the results in the order of `items`. The first failure stops it taking
- * more (the tasks already running finish) and is what it throws.
- */
-export const mapConcurrently = async <T, R>(
-  items: readonly T[],
-  limit: number,
-  task: (item: T) => Promise<R>
-): Promise<R[]> => {
-  const results: R[] = [];
-  // One iterator shared by every worker: each takes the next item.
-  const entries = items.entries();
-  let failed = false;
-  const work = async (): Promise<void> => {
-    for (const [index, item] of entries) {
-      if (failed) {
-        return;
-      }
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- each worker runs one task at a time
-        results[index] = await task(item);
-      } catch (error) {
-        failed = true;
-        throw error;
-      }
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, work)
-  );
-  return results;
-};
-
 /** A blob a release names, and what its bytes must be at each place it's named. */
 export interface ReleaseBlob {
   /** Its R2 key: its content address. */
@@ -706,13 +673,3 @@ export const verifyReleaseBlobs = async (
     await checkBlob(blob, await read(blob.key, blobSize(blob)));
   });
 };
-
-/**
- * Every blob key the manifest names, its model files' included. Blobs are
- * content-addressed, so releases share them: one may leave the bucket
- * only once no kept release names it.
- */
-export const blobKeys = (manifest: ReleaseManifest): string[] => [
-  ...expectationsOf(manifest).keys(),
-  ...manifest.modelFiles.map((file) => file.r2Key),
-];

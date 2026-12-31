@@ -9,7 +9,7 @@ import type { ReactElement } from "react";
 import { formatDate } from "../format.ts";
 
 // A member the directory's daily read suspended (GRA-2056; core's
-// directory-suspensions.ts): what their row in Settings › Members says.
+// directory/suspensions.ts): what their row in Settings › Members says.
 // Only the directory lifts a suspension (GRA-2141): someone it turned off
 // or deleted signs in through it too, so Grasp offers nothing to click,
 // and says where the way out is instead.

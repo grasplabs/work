@@ -4,22 +4,22 @@ import { RpcPromise, RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { PageFrameRpc } from "../src/app-frame-rpc.ts";
+import type { PageFrameRpc } from "../src/apps/pages/frame-rpc.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { connectionSession } from "../src/guest-access.ts";
-import { CoreRpcTarget } from "../src/rpc-target.ts";
+import { connectionSession } from "../src/organization/guest-access.ts";
 import { browserApi } from "../src/rpc.ts";
 import type { CoreRpc } from "../src/rpc.ts";
+import { CoreRpcTarget } from "../src/rpc/target.ts";
 import {
   sessionAreaNames,
   sessionAreas,
   SessionRpc,
 } from "../src/session-rpc.ts";
 import type { SessionArea, SessionAreaName } from "../src/session-rpc.ts";
-import { workflowDraft } from "../src/workflow-editor.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
 import { startCandidateRun } from "../src/workflows/candidate-runs.ts";
+import { workflowDraft } from "../src/workflows/editor.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { release } from "./apps.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { mockSessionIdp, openedApp } from "./page-client.ts";
@@ -30,7 +30,7 @@ import { startedThrough } from "./started-chats.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Every object a browser can call over core's connection, held to the
-// bounds every argument of a call gets (rpc-target.ts). How that could
+// bounds every argument of a call gets (rpc/target.ts). How that could
 // fail, each tried below or by the type check of `calls`:
 // - A getter hands out a target that derives from RpcTarget some other
 //   way: through another module (workerflow's `Subscription`), which the
@@ -49,7 +49,7 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 //   or an area is added that no getter hands out.
 //
 // So the objects are built as rpc.ts builds them for a connection
-// (`browserApi`), signed out and signed in, and as app-frame-rpc.ts
+// (`browserApi`), signed out and signed in, and as apps/pages/frame-rpc.ts
 // builds a frame's socket's (`PageFrameRpc`), and walked: every getter of
 // every target reached, read; each area of the session, built from the one
 // list of them its getters build from (`sessionAreas`), the check through
@@ -84,7 +84,7 @@ type Leaf =
   | ArrayBuffer
   | ArrayBufferView
   | Blob
-  // A download (`audit.export`): read, not called.
+  // A download (an App table's `export`): read, not called.
   | ReadableStream;
 
 /** How deep the check looks: past any data a call answers. */

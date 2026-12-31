@@ -196,7 +196,7 @@ const ownCaptureKeySchema = z.strictObject({
  * it, and for a store erased whole. A capture alone, the one kind core lets a person forget
  * by its key, in their own store alone, the only one that holds any: for
  * core's server code, to tell a capture of theirs from a key nothing ever
- * kept (capture-forgetting.ts), once they asked.
+ * kept (connections/captures/forgetting.ts), once they asked.
  */
 export const ownCaptureKeyState = async (
   env: BrainEnv,
@@ -308,7 +308,7 @@ export const eraseWriter = async (
  * Whether a person's erasure asked for at `askedAt` has had their own store
  * answer that it is still deleting for longer than the Brain allows
  * (`stillDeletingAtMostMs`: two graces and an item's time): then it is
- * stuck, and person-erasure.ts counts and logs it.
+ * stuck, and organization/erasure/person-erasure.ts counts and logs it.
  */
 export const stillDeletingTooLong = (
   askedAt: Date,

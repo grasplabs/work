@@ -77,7 +77,7 @@ export const runningClockTasks: ReadonlySet<string> = new Set([
 /**
  * The name of the clock of core's test Worker that runs every task, the
  * Brain's work included, for the clock's own tests (clock.test.ts), which
- * drive its alarm themselves: core's own is `clock` (src/clock.ts), which
+ * drive its alarm themselves: core's own is `clock` (src/clock/clock.ts), which
  * holds the Brain's work (held-objects.ts).
  */
 export const everyTaskClock = "every-task";

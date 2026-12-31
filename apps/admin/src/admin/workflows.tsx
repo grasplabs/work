@@ -16,14 +16,6 @@
  */
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import {
-  STANDINGS,
-  workflowListOf,
-} from "@grasp-os/shared/admin/admin-workflows";
-import type {
-  Standing,
-  WorkflowRow,
-} from "@grasp-os/shared/admin/admin-workflows";
-import {
   SETTLERS,
   STARTING_ORG_RULES,
 } from "@grasp-os/shared/admin/onboarding-admin";
@@ -85,9 +77,13 @@ import { useState } from "react";
 
 import { ActionRows } from "./action-rows.tsx";
 import type { ActionColumn } from "./action-rows.tsx";
+import { STANDINGS, workflowListOf } from "./admin-workflows.ts";
+import type { WorkflowRow, WorkflowStanding } from "./admin-workflows.ts";
 import { Choice } from "./choice.tsx";
 import { CommandMenu } from "./command-menu.tsx";
 import { CommandFailure, useCommand } from "./commands.tsx";
+import { matches } from "./search-words.ts";
+import { plural } from "./words.ts";
 
 const styles = stylex.create({
   // The page's parts, a step further apart than the lines within each.
@@ -139,7 +135,7 @@ const all = "all";
 const FILTER_FROM = 5;
 
 /** Each standing in words, as the figures, the list and its filter say it. */
-const standingWords: Record<Standing, string> = {
+const workflowStandingWords: Record<WorkflowStanding, string> = {
   known: "Complete",
   nearly: "Nearly complete",
   mapping: "Still mapping",
@@ -147,7 +143,7 @@ const standingWords: Record<Standing, string> = {
 };
 
 /** Each standing as a Badge: green once known, amber while it waits on a difference. */
-const standingTones: Record<Standing, BadgeVariant> = {
+const workflowStandingTones: Record<WorkflowStanding, BadgeVariant> = {
   known: "success",
   nearly: "info",
   mapping: "default",
@@ -155,7 +151,7 @@ const standingTones: Record<Standing, BadgeVariant> = {
 };
 
 /** What each standing's figure says under it. */
-const standingLines: Record<Standing, string> = {
+const workflowStandingLines: Record<WorkflowStanding, string> = {
   known: "Mapping finished",
   nearly: "New details taper off",
   mapping: "Gathering details",
@@ -175,10 +171,6 @@ const settlerWords: Record<Settler, string> = {
 
 /** So many of so many. */
 const of = (count: number, total: number): string => `${count} of ${total}`;
-
-/** One for one, many for the rest. */
-const plural = (count: number, one: string, other: string): string =>
-  count === 1 ? one : other;
 
 /**
  * What a piece of work still lacks, in words. Known or not, the count is
@@ -423,8 +415,10 @@ interface WorkLine {
 const StageBadge = ({ line }: { line: WorkLine }) => {
   const { work, standing } = line.row;
   return (
-    <Badge variant={work.byHand ? "success" : standingTones[standing]}>
-      {work.byHand ? "Marked complete by Grasp" : standingWords[standing]}
+    <Badge variant={work.byHand ? "success" : workflowStandingTones[standing]}>
+      {work.byHand
+        ? "Marked complete by Grasp"
+        : workflowStandingWords[standing]}
     </Badge>
   );
 };
@@ -498,15 +492,15 @@ const Figures = ({
   counts,
   total,
 }: {
-  counts: Record<Standing, number>;
+  counts: Record<WorkflowStanding, number>;
   total: number;
 }) => (
   <StatGroup aria-label={`Status across all ${total} workflows`} columns={4}>
     {STANDINGS.toReversed().map((standing) => (
       <Stat
-        change={standingLines[standing]}
+        change={workflowStandingLines[standing]}
         key={standing}
-        label={standingWords[standing]}
+        label={workflowStandingWords[standing]}
         value={of(counts[standing], total)}
         variant={
           standing === "blocked" && counts.blocked > 0 ? "warning" : "default"
@@ -522,12 +516,10 @@ const byPriority = (a: WorkflowRow, b: WorkflowRow): number =>
   b.missing - a.missing;
 
 /**
- * The section for `view`. Until the company's core draws the work from
- * its interviews at all (`view.unknown.works`), there is no work to list,
- * and the section says it isn't known yet rather than that none was found.
- * Once there is: the figures over all of it, then the list, what holds
- * work up first. A list longer than a glance is searched by name and
- * narrowed by standing and team; what it shows is counted against all.
+ * The section for `view`: the figures over all of the work, then the
+ * list, what holds work up first. A list longer than a glance is searched
+ * by name and narrowed by standing and team; what it shows is counted
+ * against all.
  */
 export const OrgWorkflows = ({
   view,
@@ -537,19 +529,14 @@ export const OrgWorkflows = ({
   clientId: string;
 }) => {
   const [team, setTeam] = useState<string>(all);
-  const [standing, setStanding] = useState<Standing | typeof all>(all);
+  const [standing, setStanding] = useState<WorkflowStanding | typeof all>(all);
   const [query, setQuery] = useState("");
   const [rulesOpen, setRulesOpen] = useState(false);
 
   if (view.works.length === 0) {
-    let none = "A team’s workflows appear here once its team lead names them.";
-    if (view.unknown.works) {
-      none =
-        "Not available yet: this organization’s Grasp doesn’t extract workflows from interviews yet.";
-    } else if (view.told) {
-      none =
-        "No workflows found yet. Workflows appear here as interviews come in.";
-    }
+    const none = view.told
+      ? "No workflows found yet. Workflows appear here as interviews come in."
+      : "A team’s workflows appear here once its team lead names them.";
     return (
       <Empty align="start" size="sm">
         <EmptyHeader>
@@ -573,21 +560,20 @@ export const OrgWorkflows = ({
       .filter((each) => rows.some((row) => row.work.team === each.team.id))
       .map((each) => ({ value: each.team.id, label: each.team.name })),
   ];
-  const wanted = query.trim().toLowerCase();
   const shown = rows.filter(
     (row) =>
       (team === all || row.work.team === team) &&
       (standing === all || row.standing === standing) &&
-      (wanted === "" || row.work.work.name.toLowerCase().includes(wanted))
+      matches(query, [row.work.work.name])
   );
   const filters = [
     { value: all, label: `All ${rows.length}` },
     ...STANDINGS.filter((each) => list.counts[each] > 0).map((each) => ({
       value: each,
-      label: `${standingWords[each]} ${list.counts[each]}`,
+      label: `${workflowStandingWords[each]} ${list.counts[each]}`,
     })),
   ];
-  const narrowed = team !== all || standing !== all || wanted !== "";
+  const narrowed = team !== all || standing !== all || query.trim() !== "";
   const clear = () => {
     setTeam(all);
     setStanding(all);

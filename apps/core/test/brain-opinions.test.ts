@@ -8,13 +8,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { drainObjectOutbox } from "../src/audit-outbox.ts";
+import { drainObjectOutbox } from "../src/audit/outbox.ts";
 import { recallAs, recallPassagesAs, workBrain } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { companyMayHaveOpinions } from "../src/onboarding/company-opinions.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
-import { retryErasures } from "../src/person-erasure.ts";
+import { retryErasures } from "../src/organization/erasure/person-erasure.ts";
 import { withRemovalsRefused } from "./brain-erasures-failing.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { mockIdp } from "./idp.ts";
@@ -150,7 +150,7 @@ const linesSchema = z.array(
   })
 );
 const viewsSchema = z.array(z.object({ id: z.string(), text: z.string() }));
-/** A backing check as sent (team-claims.ts `backingOf`): lines by label, and items each with the labels of their own. */
+/** A backing check as sent (team-claims.ts `findBackingLines`): lines by label, and items each with the labels of their own. */
 const backingSchema = z.object({
   about: z.string(),
   lines: z.array(z.object({ id: z.string(), text: z.string() })),

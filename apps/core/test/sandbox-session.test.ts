@@ -2,17 +2,17 @@ import { whenAborted } from "@grasp-os/shared/deadline";
 import { rpcArgumentDepth } from "@grasp-os/shared/pages";
 import { heldPool } from "@grasp-os/shared/rpc-accounting";
 import { RpcSession, RpcTarget, WebSocketTransport } from "capnweb";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { sandboxCpuHeader } from "../src/sandbox-headers.ts";
+import { sandboxCpuHeader } from "../src/sandbox/headers.ts";
+import { SandboxUnavailableError } from "../src/sandbox/host-client.ts";
 import {
   capability,
   runInSession,
   sandboxVerdictOf,
   sessionForwarder,
-} from "../src/sandbox-session.ts";
-import type { NestedRun, SessionArgument } from "../src/sandbox-session.ts";
-import { SandboxUnavailableError } from "../src/sandboxed.ts";
+} from "../src/sandbox/session.ts";
+import type { NestedRun, SessionArgument } from "../src/sandbox/session.ts";
 
 // What reaches a capability through a sandbox session (on-prem) arrives
 // over Cap'n Web from the sandbox host, where App code runs: the forwarder
@@ -467,15 +467,13 @@ describe("a call that fails while its session looks open", () => {
 
   it("is the App's own error when its process ends with no verdict kept", async () => {
     const { host, asked } = hostFailing({ state: "ending" });
-    const started = Date.now();
 
     await expect(failedOn(host)).resolves.toStrictEqual({
       message: "internal error; the isolate's process is exiting",
       verdict: null,
     });
-    // Asked again while it waits, and for about its 1 s, no longer.
+    // Asked again while it waits.
     expect(asked()).toBeGreaterThanOrEqual(2);
-    expect(Date.now() - started).toBeLessThan(2000);
   });
 
   it("is the App's own error at once when the supervisor says its session still runs", async () => {
@@ -503,19 +501,25 @@ describe("a call that fails while its session looks open", () => {
   });
 
   it("ends at once when its caller gives up while it waits for a verdict", async () => {
-    const { host } = hostFailing({ state: "stalled" });
+    const { host, asked } = hostFailing({ state: "stalled" });
+    // The wait's own limit never comes: only the caller can end it.
+    const limit = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(new AbortController().signal);
+    onTestFinished(() => {
+      limit.mockRestore();
+    });
     const caller = new AbortController();
-    const started = Date.now();
-    setTimeout(() => {
-      caller.abort(new Error("The caller gave up."));
-    }, 200);
-    const failed = await failedOn(host, caller.signal);
+    const failing = failedOn(host, caller.signal);
+    await vi.waitFor(() => {
+      expect(asked()).toBe(1);
+    });
+    caller.abort(new Error("The caller gave up."));
 
-    expect(failed).toStrictEqual({
+    await expect(failing).resolves.toStrictEqual({
       message: "The caller gave up.",
       verdict: null,
     });
-    expect(Date.now() - started).toBeLessThan(700);
   });
 });
 

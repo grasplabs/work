@@ -94,7 +94,7 @@ const openAiUse = async (graspAi: AdminGraspAi | (() => AdminGraspAi)) => {
     ...sectionReads,
     commandFn: (data: unknown) => {
       given.push(fieldOf(data, "command"));
-      return { refused: null, issuedAt: "2026-12-12T09:00:00.000Z" };
+      return { refused: null };
     },
   });
   return given;

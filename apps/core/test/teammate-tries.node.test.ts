@@ -2,8 +2,8 @@ import { modelErrors } from "@grasp-os/shared/models";
 import { teammateErrors } from "@grasp-os/shared/teammates";
 import { describe, expect, it } from "vite-plus/test";
 
-import { failureCodeOf, nextTry, triesMost } from "../src/teammate-tries.ts";
-import type { Hold } from "../src/teammate-tries.ts";
+import { failureCodeOf, nextTry, triesMost } from "../src/teammates/tries.ts";
+import type { Hold } from "../src/teammates/tries.ts";
 
 // What becomes of a draft that couldn't be written. The ways it can fail:
 //

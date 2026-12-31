@@ -112,7 +112,7 @@ const shown = async (
   let apps = listed;
   const session = {
     apps: {
-      remove: async (id: string): Promise<void> => {
+      delete: async (id: string): Promise<void> => {
         calls.push(`remove ${id}`);
         apps = apps.filter((each) => each.app.id !== id);
         await Promise.resolve();

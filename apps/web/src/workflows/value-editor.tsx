@@ -29,6 +29,7 @@ import {
   newCalculation,
 } from "./calculations.ts";
 import { humanized } from "./canvas/step-words.ts";
+import { expressionOf } from "./draft-document.ts";
 import { AddButton, RemoveButton } from "./field-parts.tsx";
 import { DataPicker, InsertData } from "./insert-data.tsx";
 import type { Literal, ShownData } from "./insert-data.tsx";
@@ -128,12 +129,9 @@ const unsafeNames: ReadonlySet<string> = new Set([
   "$expr",
 ]);
 
-const formulaOf = (value: unknown): string | undefined =>
-  isRecord(value) && typeof value.$expr === "string" ? value.$expr : undefined;
-
 /** Whether `value` is details by name, which are filled in one by one. */
 export const isDetails = (value: unknown): value is Record<string, unknown> =>
-  isRecord(value) && formulaOf(value) === undefined;
+  isRecord(value) && expressionOf(value) === undefined;
 
 /** Writes a value: kept while it is typed, or saved at once (`now`). */
 export type OnValue = (value: unknown, now: boolean) => void;
@@ -605,7 +603,7 @@ const ValueRow = ({
 }: ValueProps & { head: ReactNode; tools: ReactNode; among?: boolean }) => {
   const { t } = useLingui();
   const literals = useLiterals();
-  const formula = formulaOf(value);
+  const formula = expressionOf(value);
   const item = formula === undefined ? undefined : dataOf(data, formula);
   const { typing, words, named, handleWords } = useWords(value, data, onValue);
   const { isWritten, setWritten, calculation } = useFormula(formula, data);

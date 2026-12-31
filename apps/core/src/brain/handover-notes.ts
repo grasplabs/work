@@ -5,11 +5,11 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import type { Held, Outbox } from "../audit-outbox.ts";
-import { brainHandOvers, personErasures } from "../db/core/schema.ts";
+import type { Held, Outbox } from "../audit/outbox.ts";
+import { brainHandOvers } from "../db/core/schema.ts";
 import { inList, queriesPerInvocationMax, statementsWithin } from "../db/d1.ts";
 
-// What core has still to hand over to the new Brain: a source by its
+// What core has still to hand over to the Brain: a source by its
 // producer and id, never its content (brain/source-producers.ts reads that when the
 // Brain's queue runs the hand-over).
 //
@@ -17,7 +17,7 @@ import { inList, queriesPerInvocationMax, statementsWithin } from "../db/d1.ts";
 // core writes in the same batch as the change (core's outbox, or a
 // Durable Object's). The drain that takes the event to the log notes the
 // hand-over before the event leaves its outbox, and holds an event it
-// fails to note for the next drain (audit-outbox.ts): that event alone,
+// fails to note for the next drain (audit/outbox.ts): that event alone,
 // so a note that keeps failing keeps no other event from the log
 // (`handOverNotes`). So every change that was made is noted at least
 // once, and nothing else is: no person, App or agent can note one. A
@@ -64,7 +64,7 @@ export const handOverProducers = {
     target: "chat_turn",
   },
   // A turn of a person's direct message with the platform's assistant in
-  // a chat app, answered (channel-conversation.ts `#captured`), as `chat`
+  // a chat app, answered (channels/conversation.ts `#captured`), as `chat`
   // is for their chats in Grasp.
   channel: {
     actions: ["chat.channel_turn_noted"],
@@ -85,7 +85,7 @@ export const handOverProducers = {
     target: "onboarding_drawing",
   },
   // An opinion of the company's, as the onboarding decides it stands
-  // (onboarding/store.ts `#noteOpinions`): what five or more people across
+  // (onboarding/opinions.ts `#note`): what five or more people across
   // the company say, never a team's nor a person's (GRA-1987).
   opinion: {
     actions: ["onboarding.opinion.brain_source"],
@@ -199,14 +199,15 @@ const noted = async (
 
 /**
  * How many notes one drain tries alone, at most (`handOverNotes`): a tenth
- * of the queries D1 runs for one invocation, which every task of the
+ * of the queries one invocation may make, which every task of the
  * clock's shares, so a drain's tries alone leave nine tenths to the rest.
- * Beside them a drain makes three queries a batch (take, note, settle):
- * at the clock's 50 batches, 250 at the very most for core's outbox,
- * which is all the same clock drain (`drainAuditOutboxes`) asks of D1
- * (connect's outbox is drained over its binding). A tenth is also one
- * batch's notings (`auditOutboxTakeMax`), so a drain can try each of a
- * full batch alone.
+ * Beside them a drain makes three queries a batch (take, note, settle): at
+ * the clock's 50 batches, 250 at the very most for core's outbox. The same
+ * clock drain (`drainAuditOutboxes`) drains connect's over its binding, and
+ * asks D1 two queries a batch for its calls' teams (events.ts
+ * `recordEvents`), and more only for what its events change. A tenth is
+ * also one batch's notings (`auditOutboxTakeMax`), so a drain can try each
+ * of a full batch alone.
  */
 export const loneNotesPerDrain = queriesPerInvocationMax / 10;
 
@@ -216,7 +217,7 @@ const namesOf = (errors: readonly unknown[]): string[] =>
 
 /**
  * What a drain must do with an outbox's events before they leave it
- * (audit-outbox.ts `required`), for one drain, batch by batch: notes the
+ * (audit/outbox.ts `required`), for one drain, batch by batch: notes the
  * hand-overs `events` (audit events the log now has) call for, and
  * answers the events whose note failed, which the drain holds for the
  * next.
@@ -243,7 +244,7 @@ const namesOf = (errors: readonly unknown[]): string[] =>
  * notings without trying each, and the drain goes on: its events that
  * note nothing settle, so a newer sign-in still reaches the log behind
  * any number of notes that fail (up to the drain's own bound,
- * audit-outbox.ts `drain`), and a later drain tries the held ones alone
+ * audit/outbox.ts `drain`), and a later drain tries the held ones alone
  * again, oldest first. Ending the drain once the tries are spent would
  * keep the events behind them waiting for as long as that many notes keep
  * failing.
@@ -400,34 +401,3 @@ export const stillOpen = (taken: TakenHandOver): SQL =>
 /** The statement that ends `taken`'s hand-over, if it is still open as noted then. */
 export const endedHandOver = (db: DrizzleD1Database, taken: TakenHandOver) =>
   db.delete(brainHandOvers).where(stillNoted(taken));
-
-/**
- * Of `personIds`, those whose erasure core's records say has begun: one
- * statement however many, the list bound as one value.
- */
-export const erasuresBegun = async (
-  env: Pick<Env, "DB">,
-  personIds: readonly string[]
-): Promise<Set<string>> => {
-  if (personIds.length === 0) {
-    return new Set();
-  }
-  const rows = await drizzle(env.DB)
-    .select({ userId: personErasures.userId })
-    .from(personErasures)
-    .where(inList(personErasures.userId, [...new Set(personIds)]));
-  return new Set(rows.map(({ userId }) => userId));
-};
-
-/** Whether core's records say `personId`'s erasure has begun. */
-export const erasureBegun = async (
-  env: Pick<Env, "DB">,
-  personId: string
-): Promise<boolean> => {
-  const erasure = await drizzle(env.DB)
-    .select({ userId: personErasures.userId })
-    .from(personErasures)
-    .where(eq(personErasures.userId, personId))
-    .get();
-  return erasure !== undefined;
-};

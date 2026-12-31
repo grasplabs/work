@@ -6,8 +6,7 @@ import { standInBytes, standInPage } from "./connect-stand-in.ts";
 
 // The gateway's threat model (GRA-1217), tried here against a
 // stand-in for the clients' dispatch namespace: no dispatch namespace runs
-// locally. That it holds on Cloudflare itself is the GRA-430 run's
-// (scripts/qualify/run.ts, its `gateway` step).
+// locally, so whether it holds on Cloudflare itself this can't tell.
 // 1. A core reaches a script other than the one its binding's props name.
 // 2. A binding with no props, or props naming a script that isn't a client
 //    connect's, reaches anything.
@@ -107,7 +106,7 @@ const gatewayFor = (props: unknown, namespace: object = clients): object => {
   };
   const made: unknown = Reflect.construct(Gateway, [
     context,
-    { CLIENTS: namespace },
+    { CLIENT_DISPATCHER: namespace },
   ]);
   if (typeof made !== "object" || made === null) {
     throw new Error("expected the gateway");

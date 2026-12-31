@@ -8,45 +8,35 @@ import {
 } from "@grasp-os/shared/ids";
 import type { SourceEventDetail } from "@grasp-os/shared/notifications";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { maxLiveRunsPerPrincipal } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { noticeSources } from "../src/connector-source-notices.ts";
-import { teammateObject } from "../src/durable-objects.ts";
-import { encodeBrainPin, readableSources } from "../src/history-access.ts";
+import {
+  encodeBrainPin,
+  readableSources,
+} from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import {
   listNotifications,
   markNotificationsRead,
-} from "../src/notifications.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
+} from "../src/organization/notifications.ts";
 import {
   grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { createProfile } from "../src/teammate-access.ts";
-import { draftsShown, waitingDrafts } from "../src/teammate-lists.ts";
-import {
-  createTriggerResource,
-  deleteTriggerResource,
-  listConnectionEvents,
-  listWorkflowTriggers,
-  setTriggerEnabled,
-} from "../src/trigger-resources.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { pauseWorkflow, resumeWorkflow } from "../src/workflow-pause.ts";
-import {
-  createWorkflowResource,
-  deleteWorkflowResource,
-} from "../src/workflow-resources.ts";
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { teammateObject } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
+import { createProfile } from "../src/teammates/access.ts";
+import { draftsShown, waitingDrafts } from "../src/teammates/lists.ts";
 import { listenersOf } from "../src/workflows/connector-events.ts";
+import { noticeSources } from "../src/workflows/connector-source-notices.ts";
 import {
   holdsKeptMs,
   maxHeldMs,
@@ -54,23 +44,35 @@ import {
   sweptPerStatement,
   triggerListeners,
 } from "../src/workflows/connector-triggers.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import { stampedMail } from "../src/workflows/mail-stamps.ts";
-import {
-  resourceRunFor,
-  terminateResourceRun,
-} from "../src/workflows/resource-runs.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { pauseWorkflow, resumeWorkflow } from "../src/workflows/pause.ts";
+import { terminateResourceRun } from "../src/workflows/resource-run-stops.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
+import {
+  createTriggerResource,
+  deleteTriggerResource,
+  listConnectionEvents,
+  listWorkflowTriggers,
+  setTriggerEnabled,
+} from "../src/workflows/trigger-resources.ts";
 import { allEvents } from "./audit-events.ts";
 import { shareTestConnection } from "./brain-audiences.ts";
 import {
   delivered,
   deliveredAgain,
+  minute,
   outboxed,
   ownOutbox,
 } from "./connector-outbox.ts";
-import { interleaving } from "./d1-interleaving.ts";
+import { interleaving } from "./d1-faults.ts";
+import { brainAway, keptFromTheBrain } from "./kept-state.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { configuredLimits } from "./quota-limits.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { answerFor, setup } from "./teammate-review.ts";
 import { connectDb } from "./test-env.ts";
@@ -87,27 +89,6 @@ import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 // connection but its own, are refused; connect listens where it does;
 // and when connect stops hearing a source, the owners of the triggers
 // listening there are told, once, and nobody else.
-
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 const filingSchema = {
   kind: "object",
@@ -482,7 +463,8 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     await connectorTrigger(other, othersWorkflow.id, shared, {
       resource: "mailbox-ann",
     });
-    // As connect records it, at its tenth failure in a row (events.ts).
+    // As connect records it, at its tenth failure in a row
+    // (events/event-polling.ts).
     const stopped = createAuditEvent(
       {
         actor: { type: "system" },
@@ -576,9 +558,9 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       ),
     ]);
     // Nor does connect's record of a source the Brain reads at the same
-    // place (events.ts `sourceEntry`), a trigger listening there or not:
-    // that tells the connection's admins, as the Brain's
-    // (brain-sync-health.test.ts).
+    // place (connect's events/event-sources.ts `sourceEntry`), a trigger
+    // listening there or not: that tells the connection's admins, as the
+    // Brain's (brain-sync-health.test.ts).
     await noticeSources(env, [
       createAuditEvent(
         {
@@ -641,7 +623,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     await connectorTrigger(other, othersWorkflow.id, shared, {
       resource: "mailbox-ann",
     });
-    // A poll's one audit event, as connect records it (events.ts
+    // A poll's one audit event, as connect records it (events/event-polling.ts
     // `keepRead`): since when the source has been leaving records out.
     const poll = (droppingSince: number, kept = 0, source = "connect") =>
       createAuditEvent(
@@ -1102,7 +1084,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const workflow = await filing(admin);
     const shared = await connection();
     // A trigger on new files in `part` of the connection.
-    const onFilesIn = async (part: string) =>
+    const onFilesIn = async (part: string, input: object = mapping) =>
       await outcome(
         createTriggerResource(env, admin, {
           kind: "connector",
@@ -1110,15 +1092,18 @@ describe("connector triggers", { timeout: 120_000 }, () => {
           config: {
             connection: { connectionId: shared, resource: part },
             event: "m365.file.created",
-            input: mapping,
+            input,
           },
         })
       );
 
     expect({
+      // An input of nothing, which the live version doesn't take.
+      unfit: await onFilesIn("b!drive-ben", { fields: {}, defaults: {} }),
       aMailbox: await onFilesIn("mailbox-ben"),
       aDrive: await onFilesIn("b!drive-ben"),
     }).toStrictEqual({
+      unfit: "workflow.resource_invalid",
       aMailbox: "workflow.resource_invalid",
       aDrive: "ok",
     });
@@ -1206,9 +1191,15 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     const [run] = await runsOf(trigger.id);
 
     expect({
-      expressionField: await create({ fields: { subject: expression } }),
-      jqField: await create({ fields: { subject: ".payload.subject" } }),
-      otherKey: await create({ fields: {}, defaults: {}, eval: "1" }),
+      expressionField: await create({
+        ...mapping,
+        fields: { ...mapping.fields, subject: expression },
+      }),
+      jqField: await create({
+        ...mapping,
+        fields: { ...mapping.fields, subject: ".payload.subject" },
+      }),
+      otherKey: await create({ ...mapping, eval: "1" }),
       eventKind: await outcome(
         createTriggerResource(env, admin, {
           kind: "connector",
@@ -1530,7 +1521,100 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       pending: ["failed"],
       dayOn: ["done"],
       runs: 1,
-      dropped: ["hourly_limit"],
+      dropped: ["workflow.binding_unapproved"],
+    });
+  });
+
+  it("hold an event whose start is refused for what may pass, audited once, until it starts or its drop names why", async () => {
+    const admin = await person("admin");
+    const workflow = await createWorkflowResource(
+      env,
+      admin,
+      `waits-${unique()}`
+    );
+    await publishDefinition(
+      env,
+      admin,
+      workflow.id,
+      JSON.stringify({
+        ...filingDefinition,
+        steps: [{ id: "pause", type: "wait", for: "1 hour" }],
+      })
+    );
+    const shared = await connection();
+    const trigger = await connectorTrigger(admin, workflow.id, shared);
+    // As many unfinished runs as its person may have.
+    await outboxed(
+      Array.from({ length: maxLiveRunsPerPrincipal }, () => mailEvent(shared))
+    );
+    // One minute doesn't take them all.
+    await minute();
+    await minute();
+    const [first] = await runsOf(trigger.id);
+    const warned = vi.spyOn(console, "warn").mockReturnValue();
+
+    // What the workflow keeps can't be checked while the Brain is away: a
+    // failure of core's own, which holds nothing.
+    await keptFromTheBrain(env, workflow.id);
+    const away = await delivered(mailEvent(shared), { on: brainAway(env) });
+    const heldAway = await env.DB.prepare(
+      "SELECT held_for FROM connector_trigger_holds WHERE trigger_id = ?"
+    )
+      .bind(trigger.id)
+      .all();
+    const starts = await deliveredAgain();
+    const refusedAgain = await deliveredAgain();
+    await terminateResourceRun(env, admin, workflow.id, first?.id);
+    const started = await deliveredAgain();
+    const drops = await delivered(mailEvent(shared));
+    // An hour on without room, still held for the refusal.
+    await env.DB.prepare("DELETE FROM trigger_hour_slots WHERE trigger_id = ?")
+      .bind(trigger.id)
+      .run();
+    await fillHour(trigger.id);
+    const full = await deliveredAgain();
+    await env.DB.prepare(
+      "UPDATE connector_trigger_holds SET held_since = ? WHERE trigger_id = ?"
+    )
+      .bind(Date.now() - maxHeldMs - 1000, trigger.id)
+      .run();
+    await sweepConnectorTriggerHolds(env, new Date());
+    const dayOn = await deliveredAgain();
+    warned.mockRestore();
+    const runs = await runsOf(trigger.id);
+    const events = await allEvents();
+    const said = (action: string, id: string) =>
+      events.flatMap((event) =>
+        event.action === action && event.target?.id === id
+          ? [event.detail.reason]
+          : []
+      );
+
+    expect({
+      away,
+      heldAway: heldAway.results,
+      starts,
+      refusedAgain,
+      started,
+      drops,
+      full,
+      dayOn,
+      runs: runs.length,
+      // One for each of the two events, however often each was tried.
+      refused: said("workflow.start.refused", workflow.id),
+      dropped: said("workflow.event.dropped", trigger.id),
+    }).toStrictEqual({
+      away: "failed",
+      heldAway: [],
+      starts: ["failed"],
+      refusedAgain: ["failed"],
+      started: ["done"],
+      drops: "failed",
+      full: ["failed"],
+      dayOn: ["done"],
+      runs: maxLiveRunsPerPrincipal + 1,
+      refused: ["workflow.run_limit", "workflow.run_limit"],
+      dropped: ["workflow.run_limit"],
     });
   });
 

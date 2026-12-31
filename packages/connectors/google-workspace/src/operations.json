@@ -27,6 +27,7 @@
     "GET www.googleapis.com/calendar/v3/calendars/{calendarId}/events": "calendar.events.list",
     "GET www.googleapis.com/calendar/v3/calendars/{calendarId}/events/{eventId}": "calendar.events.get",
     "GET www.googleapis.com/calendar/v3/calendars/primary/events": null,
+    "GET www.googleapis.com/calendar/v3/calendars/primary/events/{eventId}": null,
     "GET www.googleapis.com/drive/v3/changes": "drive.changes.list",
     "GET www.googleapis.com/drive/v3/drives": "drive.drives.list",
     "GET www.googleapis.com/drive/v3/files": "drive.files.list",

@@ -1,7 +1,11 @@
 import { isGeneratedServerFile } from "@grasp-os/runtime/host";
 import type { AppRelease, FileDiff } from "@grasp-os/shared/apps";
 import { listedCheckpoints } from "@grasp-os/shared/drafts";
-import type { Draft, DraftCheckpoint, Version } from "@grasp-os/shared/drafts";
+import type {
+  Draft,
+  DraftCheckpoint,
+  SubjectVersion,
+} from "@grasp-os/shared/drafts";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Subject } from "@grasp-os/shared/subject";
 import {
@@ -64,18 +68,17 @@ import {
   ReleaseMenuItems,
 } from "../apps/release-controls.tsx";
 import type { ReleaseAction } from "../apps/release-controls.tsx";
-import type { CoreConnection } from "../core-connection.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { useCore } from "../core/use-core.ts";
+import { decidesRequests } from "../decisions/decides-requests.ts";
 import { readPeople } from "../directory.ts";
-import { ErrorText } from "../error-text.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatList, formatSince } from "../format.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
-import { decidesRequests } from "../inbox/waiting.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { useCore } from "../use-core.ts";
-import { isConflict, publishFailureText, settled } from "./publish-errors.ts";
+import { askCore, isConflict, publishFailureText } from "./publish-errors.ts";
 import { hasChanges, noChatWork, useDraft } from "./use-draft.ts";
 
 // The history of an App or a workflow, in its settings, as two lists with
@@ -117,14 +120,14 @@ const checkpointsShown = 5;
 const namedFiles = 3;
 
 /** What a version is called: its label, or, never live, that it wasn't. */
-const VersionName = ({ version }: { version: Version }) =>
+const VersionName = ({ version }: { version: SubjectVersion }) =>
   version.label ?? <Trans>Not shared yet</Trans>;
 
 /**
  * The version `version` was made from, to compare it with: an App's
  * parent, or a workflow's version before it; none for a first.
  */
-const parentOf = (version: Version): number | null => {
+const parentOf = (version: SubjectVersion): number | null => {
   if (version.kind === "app") {
     return version.parent;
   }
@@ -133,22 +136,22 @@ const parentOf = (version: Version): number | null => {
 
 // -- Changes only its builders see ----------------------------------------
 
-/** What changing the draft from here asks the person to confirm. */
-export type Asked =
+/**
+ * What changing the draft from here asks the person to confirm. `revision`
+ * is the draft's as the question opened, so a write made while it is open
+ * is refused as a conflict, never lost.
+ */
+export type Asked = { revision: number } & (
   | { kind: "restore"; number: number }
   | { kind: "version"; version: number }
-  | { kind: "discard" };
+  | { kind: "discard" }
+);
 
 /**
- * Restores checkpoint `number` of the draft, or discards the draft, over
- * `revision`, the one the person saw: `onChanged` once it did; the
- * refusal otherwise.
+ * Restores a checkpoint or a version as the draft, or discards the draft,
+ * as `Asked`: `onChanged` once it did; the refusal otherwise.
  */
-export const useDraftChange = (
-  subject: Subject,
-  revision: number,
-  onChanged: () => void
-) => {
+export const useDraftChange = (subject: Subject, onChanged?: () => void) => {
   const { t } = useLingui();
   const core = useCore();
   const [busy, setBusy] = useState(false);
@@ -156,7 +159,8 @@ export const useDraftChange = (
   const change = async (asked: Asked): Promise<void> => {
     setBusy(true);
     setFailure(undefined);
-    const done = await settled(core, async (session) => {
+    const { revision } = asked;
+    const done = await askCore(core, async (session) => {
       if (asked.kind === "restore") {
         await session.drafts.restore(subject, asked.number, revision);
       } else if (asked.kind === "version") {
@@ -170,16 +174,16 @@ export const useDraftChange = (
       setFailure(
         isConflict(done.error)
           ? t`Someone changed it meanwhile. Look at its history again, then try again.`
-          : changeFailureText(done.error)
+          : publishFailureText(done.error)
       );
       return;
     }
-    onChanged();
+    onChanged?.();
   };
   return { busy, failure, change };
 };
 
-/** Asks before restoring a checkpoint or discarding the draft. */
+/** Asks before restoring a checkpoint or a version, or discarding the draft. */
 export const ConfirmChange = ({
   asked,
   onConfirm,
@@ -343,7 +347,7 @@ const useCheckpoints = (subject: Subject, revision: number) => {
   useEffect(() => {
     let current = true;
     const load = async (): Promise<void> => {
-      const found = await settled(core, async (session) => {
+      const found = await askCore(core, async (session) => {
         const [page, people] = await Promise.all([
           session.drafts.checkpoints({ kind, id }),
           readPeople(session),
@@ -393,7 +397,7 @@ const useCheckpoints = (subject: Subject, revision: number) => {
       return;
     }
     setReading(key);
-    const found = await settled(
+    const found = await askCore(
       core,
       async (session) => await session.drafts.checkpoints({ kind, id }, oldest)
     );
@@ -526,11 +530,7 @@ const DraftCheckpoints = ({
     useCheckpoints(subject, draft.revision);
   const [shown, setShown] = useState(checkpointsShown);
   const [asked, setAsked] = useState<Asked>();
-  const { busy, failure, change } = useDraftChange(
-    subject,
-    draft.revision,
-    onChanged
-  );
+  const { busy, failure, change } = useDraftChange(subject, onChanged);
   const { listed: checkpoints, complete } =
     typeof read === "object"
       ? listedCheckpoints(read.checkpoints)
@@ -559,7 +559,7 @@ const DraftCheckpoints = ({
             <Button
               disabled={busy}
               onClick={() => {
-                setAsked({ kind: "discard" });
+                setAsked({ kind: "discard", revision: draft.revision });
               }}
               size="sm"
               variant="outline"
@@ -603,7 +603,11 @@ const DraftCheckpoints = ({
                   typeof read === "object" ? read.people : undefined
                 )}
                 onRestore={() => {
-                  setAsked({ kind: "restore", number: checkpoint.number });
+                  setAsked({
+                    kind: "restore",
+                    number: checkpoint.number,
+                    revision: draft.revision,
+                  });
                 }}
                 subject={subject}
               />
@@ -661,7 +665,7 @@ const VersionChanges = ({
   onClose,
 }: {
   subject: Subject;
-  version: Version;
+  version: SubjectVersion;
   onClose: () => void;
 }) => {
   const core = useCore();
@@ -747,7 +751,7 @@ const VersionMenu = ({
   items,
 }: {
   subject: Subject;
-  version: Version;
+  version: SubjectVersion;
   builds: boolean;
   /** Its kind's own items, after Restore. */
   items: ReactNode;
@@ -820,7 +824,7 @@ const VersionItem = ({
   details,
   menu,
 }: {
-  version: Version;
+  version: SubjectVersion;
   live: boolean;
   release: AppRelease | undefined;
   /** Who published it, as the list names them. */
@@ -872,9 +876,9 @@ interface VersionsOf {
   builds: boolean;
   identity: Pick<Identity, "userId" | "role">;
   /** What its kind says of a version besides, under its line. */
-  renderDetails?: ((version: Version) => ReactNode) | undefined;
+  renderDetails?: ((version: SubjectVersion) => ReactNode) | undefined;
   /** What its kind does with a version besides, in its menu: a workflow's source. */
-  renderMenuItems?: ((version: Version) => ReactNode) | undefined;
+  renderMenuItems?: ((version: SubjectVersion) => ReactNode) | undefined;
 }
 
 /**
@@ -897,7 +901,7 @@ const VersionsView = ({
   onMore,
   onRelease,
 }: VersionsOf & {
-  versions: readonly Version[];
+  versions: readonly SubjectVersion[];
   /** Each sealed version's release, by version: read for admins only. */
   releases: ReadonlyMap<number, AppRelease>;
   /** People's names, by ID. */
@@ -912,51 +916,30 @@ const VersionsView = ({
 }) => {
   const { t } = useLingui();
   const router = useRouter();
-  const core = useCore();
   const { busy: asking, failure: askFailure, run } = useCoreAction();
-  const [moving, setMoving] = useState(false);
-  const [moveFailure, setMoveFailure] = useState<string>();
+  const {
+    busy: moving,
+    failure: moveFailure,
+    change,
+  } = useDraftChange(subject);
   const busy = asking || moving;
   const failure = askFailure ?? moveFailure;
   /** A version to restore as the draft, over the draft's revision then. */
-  const [restoring, setRestoring] = useState<{
-    version: number;
-    revision: number;
-  }>();
+  const [restoring, setRestoring] = useState<Asked>();
   const [asked, setAsked] = useState<ReleaseAction | null>(null);
-  const [showing, setShowing] = useState<Version>();
+  const [showing, setShowing] = useState<SubjectVersion>();
   // An App's admins revoke and hold its releases from the menu too.
   const acts = builds || (subject.kind === "app" && decidesRequests(identity));
   const askRestore = (version: number): void => {
     void run(async (session) => {
       const draft = await session.drafts.get(subject);
-      setRestoring({ version, revision: draft.revision });
+      setRestoring({ kind: "version", version, revision: draft.revision });
     });
   };
-  const restore = async ({
-    version,
-    revision,
-  }: {
-    version: number;
-    revision: number;
-  }): Promise<void> => {
-    setRestoring(undefined);
-    setMoving(true);
-    setMoveFailure(undefined);
-    const restored = await settled(
-      core,
-      async (session) =>
-        await session.versions.restore(subject, version, revision)
-    );
-    setMoving(false);
+  // Read again though it was refused: what moved meanwhile shows.
+  const restore = async (confirmed: Asked): Promise<void> => {
+    await change(confirmed);
     await router.invalidate({ sync: true });
-    if (!restored.ok) {
-      setMoveFailure(
-        isConflict(restored.error)
-          ? t`Someone changed it meanwhile. Look at its history again, then try again.`
-          : publishFailureText(restored.error)
-      );
-    }
   };
   if (versions.length === 0) {
     return (
@@ -1015,18 +998,13 @@ const VersionsView = ({
         </Button>
       )}
       <ConfirmChange
-        asked={
-          restoring === undefined
-            ? undefined
-            : { kind: "version", version: restoring.version }
-        }
+        asked={restoring}
         onCancel={() => {
           setRestoring(undefined);
         }}
-        onConfirm={() => {
-          if (restoring !== undefined) {
-            void restore(restoring);
-          }
+        onConfirm={(confirmed) => {
+          setRestoring(undefined);
+          void restore(confirmed);
         }}
       />
       {showing === undefined ? null : (
@@ -1088,7 +1066,7 @@ const Published = (of: VersionsOf) => {
   const { subject, live, identity } = of;
   const { kind, id } = subject;
   const core = useCore();
-  const [pages, setPages] = useState<Loaded<Version[]>[]>([]);
+  const [pages, setPages] = useState<Loaded<SubjectVersion[]>[]>([]);
   const [people, setPeople] = useState<ReadonlyMap<string, string>>(new Map());
   // The releases' reads, a page at a time, kept to show one that failed.
   const [releaseReads, setReleaseReads] = useState<Loaded<AppRelease[]>[]>([]);

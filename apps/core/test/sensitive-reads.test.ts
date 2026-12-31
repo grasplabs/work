@@ -13,9 +13,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { AppDataRpc } from "../src/app-data.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
+import { AppDataRpc } from "../src/apps/data.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { identify } from "../src/auth/identity.ts";
 import { testApp, withSensitive } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
@@ -33,8 +33,8 @@ import {
 import { signedInApi } from "./sign-in.ts";
 
 // Reads of a table its schema declares sensitive (core's
-// sensitive-reads.ts), from its threat model: every read App code makes
-// of one is recorded, once a call for each function and table however
+// data-stores/sensitive-reads.ts), from its threat model: every read App code
+// makes of one is recorded, once a call for each function and table however
 // many reads and records, with who read, through which function and how
 // many records; a read of any other table records nothing; a read that
 // answered none is recorded too; a live query's every push is; and App
@@ -244,7 +244,7 @@ const call = async (
       args: input,
     }),
     "workflow",
-    Date.now() + 30_000
+    { deadline: Date.now() + 30_000 }
   );
   return result;
 };

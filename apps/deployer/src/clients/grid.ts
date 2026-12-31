@@ -10,17 +10,17 @@
  */
 import type { DeployedLive } from "@grasp-os/shared/deployer";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
-import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
+import { configuredClientDomain } from "@grasp-os/shared/deployer/client-domain";
 import {
   defaultLiveReadLimits,
-  eachLimited,
-  within,
+  answerWithin,
 } from "@grasp-os/shared/deployer/live-reads";
 import type { LiveReadLimits } from "@grasp-os/shared/deployer/live-reads";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import type { Rollout } from "@grasp-os/shared/deployer/rollout";
 import { ifStored } from "@grasp-os/shared/deployer/secrets-store";
 import { log } from "@grasp-os/shared/log";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { asc, eq } from "drizzle-orm";
 
 import { adminDatabase } from "../db/act.ts";
@@ -37,11 +37,11 @@ import { deploySecrets } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import type { DeploySecrets } from "../deploy/secrets.ts";
 import { needsAttentionOf } from "../hosting/attention.ts";
-import { operationStateOf } from "../hosting/operation.ts";
+import { operationStateOf } from "../hosting/operation/state.ts";
 import { notStartedOf } from "../provision/queries.ts";
 import { targetOf } from "../rollout/desired.ts";
 import type { ChannelReleases } from "../rollout/desired.ts";
-import { driftOf } from "../rollout/drift.ts";
+import { readClientDrift } from "../rollout/drift.ts";
 import { standingOf } from "../rollout/plan.ts";
 import { currentRollouts } from "../rollout/progress.ts";
 import { sharedSecretsStatus, storeCheck } from "../rollout/shared-secrets.ts";
@@ -316,7 +316,7 @@ const setupOf = async (
   if (last.state !== "failed") {
     // Its run read within a short deadline, a failure this row's alone: a
     // slow or failing read never stalls or breaks the grid (`unread`).
-    const read = await within(
+    const read = await answerWithin(
       runReadMs,
       async () => ({ run: await currentRun(env, row.id) }),
       null
@@ -346,7 +346,7 @@ export const clientGrid = async (
   env: Env,
   only?: string
 ): Promise<GridRow[]> => {
-  const domain = clientDomain(env);
+  const domain = configuredClientDomain(env);
   const db = adminDatabase(env.DB);
   const [recorded, failed, targets, stopped, built] = await Promise.all([
     recordedClients(db, only),
@@ -399,12 +399,12 @@ const liveOf = async (
 ): Promise<DeployedLive> => {
   const drift = await orElse(
     async () =>
-      await driftOf(
+      await readClientDrift(
         db,
         clientId,
         secrets === null
           ? undefined
-          : { dispatcher: env.DISPATCHER, secrets, signal }
+          : { dispatcher: env.CLIENT_DISPATCHER, secrets, signal }
       ),
     null,
     "grid.drift_unread",
@@ -446,13 +446,13 @@ export const deployedLive = async (
     secrets,
     store: secrets === null ? null : await storeCheck(secrets),
   };
-  const read = await eachLimited(
+  const read = await mapConcurrently(
     clientIds,
     limits.concurrency,
     async (clientId) =>
       [
         clientId,
-        await within(
+        await answerWithin(
           limits.rowDeadlineMs,
           async (signal) => await liveOf(sources, clientId, signal),
           unknownLive

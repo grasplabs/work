@@ -2,7 +2,7 @@ import { Input } from "@grasp-os/ui/components/input";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
-import { useCoreAction } from "../use-core-action.ts";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { SettingRow } from "./section.tsx";
 import type { SettingRowState } from "./section.tsx";
 

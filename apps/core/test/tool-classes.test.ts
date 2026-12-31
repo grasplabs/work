@@ -1,7 +1,5 @@
-import {
-  connectErrors,
-  defaultToolClassAudiences,
-} from "@grasp-os/shared/connect";
+import { connectErrors } from "@grasp-os/shared/connect";
+import { defaultToolClassAudiences } from "@grasp-os/shared/tool-classes";
 import { env } from "cloudflare:workers";
 import {
   beforeEach,
@@ -13,8 +11,12 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
-import { checkedClassOf, classOff } from "../src/tool-classes.ts";
+import { nativeToolClasses } from "../src/connections/native-connectors.gen.ts";
+import {
+  checkedClassOf,
+  classOff,
+  withClassesOff,
+} from "../src/connections/tool-classes.ts";
 import {
   askSettled,
   chatOf,
@@ -32,9 +34,11 @@ import {
   googleHoldUrl,
   graphSentUrl,
 } from "./connect-providers.ts";
+import { withEarlierConnect } from "./earlier-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { auditedDuring, outcome, routed, signedInApi } from "./sign-in.ts";
+import { newTeam } from "./teams.ts";
 import { testBinding } from "./test-env.ts";
 
 // The classes a company turned on, as core keeps them, and the gate core
@@ -86,7 +90,7 @@ const connectShared = async (
     throw new Error("Expected the shared connection");
   }
   // Opened to everyone in the company, as the chat uses no shared one
-  // before an admin chooses who may (connection-audiences.ts).
+  // before an admin chooses who may (connections/audiences.ts).
   await chooseAudience(admin.api, connection.id, { kind: "everyone" });
   return { id: connection.id, mailbox };
 };
@@ -221,22 +225,6 @@ const heldAtGoogle = async (): Promise<void> => {
     await scheduler.wait(25);
   }
   throw new Error("The held call was never reached");
-};
-
-/** A team of the company's, with `userIds` in it. */
-const teamOf = async (...userIds: string[]): Promise<string> => {
-  const team = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO teams (id, name, organization_id, created_at) VALUES (?, 'Sales', 'organization', ?)"
-    ).bind(team, Date.now()),
-    ...userIds.map((userId) =>
-      env.DB.prepare(
-        "INSERT INTO team_members (id, team_id, user_id, created_at) VALUES (?, ?, ?, ?)"
-      ).bind(crypto.randomUUID(), team, userId, Date.now())
-    ),
-  ]);
-  return team;
 };
 
 /**
@@ -425,8 +413,10 @@ describe("the native tools on by default", () => {
       classes: ["change-own", "read-own"],
       tools: [
         "google calendar.calendars.events.create",
-        // The person's own primary calendar, by Google's keyword: the read
-        // action of the Brain's calendar sync.
+        // The person's own primary calendar, by Google's keyword: one event
+        // as they see it when they open it, and the read action of the
+        // Brain's calendar sync, whose text holds the same.
+        "google calendar.calendars.primary.events.get",
         "google calendar.calendars.primary.events.list",
         "google drive.changes.list",
         // The files the person owns in their My Drive, listed: metadata
@@ -734,6 +724,13 @@ describe("the classes a company turned on", setUpTime, () => {
       };
     };
     const connected = await toolsNow();
+    // Never shown without the marks, also in a rollback's moment, when
+    // connect is back on a release that doesn't say what a connection is to.
+    const { tools: marked } =
+      await admin.api.connections.connectionToolChoices(id);
+    await expect(
+      withClassesOff(withEarlierConnect(), id, marked)
+    ).rejects.toThrow("Connect is of an earlier release than core");
     await admin.api.connections.setToolClass("read-company", {
       who: "everyone",
     });
@@ -959,7 +956,7 @@ describe("the classes a company turned on", setUpTime, () => {
       someTeams: await outcome(
         admin.api.connections.setToolClass("reach-others", {
           who: "teams",
-          teams: [await teamOf(member.userId)],
+          teams: [await newTeam(member.userId)],
         })
       ),
       never: await outcome(

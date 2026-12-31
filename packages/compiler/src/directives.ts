@@ -9,7 +9,7 @@
  * oxc and refuse the same things through this file.
  *
  * It imports nothing: a standalone definition project
- * (scripts/package-definition-lib.ts) carries this very file beside its
+ * (scripts/package-definition/package-definition-lib.ts) carries this very file beside its
  * own check, so the two can't drift.
  */
 

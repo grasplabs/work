@@ -20,9 +20,7 @@
     "@stylexjs/stylex": "catalog:",
     "@tanstack/react-router": "catalog:",
     "@tanstack/react-start": "catalog:",
-    "@ui-sdk/react": "catalog:",
     "drizzle-orm": "catalog:",
-    "fflate": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "zod": "catalog:"
@@ -37,6 +35,7 @@
     "@vitejs/plugin-react": "catalog:",
     "cf": "catalog:cf",
     "drizzle-kit": "catalog:",
+    "fflate": "catalog:",
     "happy-dom": "catalog:",
     "jose": "catalog:",
     "lightningcss": "catalog:",

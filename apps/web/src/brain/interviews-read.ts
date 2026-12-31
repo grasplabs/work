@@ -1,9 +1,9 @@
 import type { LinkToSend, OnboardingView } from "@grasp-os/shared/onboarding";
 import type { Campaign } from "@grasp-os/shared/onboarding-campaign";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 
 // Brain › Interviews' reads, for its route's loader: a module of its
 // own, which imports nothing of the page, so the loader comes with the app

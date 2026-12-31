@@ -1,9 +1,9 @@
 /**
  * object-own-env (core): a Durable Object's own env is the one its
- * constructor makes with `objectEnv` (apps/core/src/durable-objects.ts),
- * which refuses a stub of the object itself. The runtime hands every
- * object one shared env, so the guard holds only through that one. This
- * rule closes the two ways to lose it:
+ * constructor makes with `objectEnv`
+ * (apps/core/src/platform/durable-objects.ts), which refuses a stub of the
+ * object itself. The runtime hands every object one shared env, so the guard
+ * holds only through that one. This rule closes the two ways to lose it:
  *
  * - The constructor of an object's class (one that extends another and
  *   takes `(ctx: DurableObjectState, env)`) hands `env` only to `super(…)`
@@ -14,33 +14,12 @@
  *   bindings and drops whose it is.
  */
 
-interface Node {
-  type: string;
-  name?: string;
-  kind?: string;
-  computed?: boolean;
-  key?: Node;
-  value?: Node;
-  object?: Node;
-  property?: Node;
-  callee?: Node;
-  argument?: Node;
-  params?: Node[];
-  parent?: Node;
-  superClass?: Node | null;
-  typeAnnotation?: Node;
-  typeName?: Node;
-  [key: string]: unknown;
-}
+import { isNode } from "./ast.ts";
+import type { Node } from "./ast.ts";
 
 interface Context {
   report: (report: { node: Node; messageId: string }) => void;
 }
-
-const isNode = (value: unknown): value is Node =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof Reflect.get(value, "type") === "string";
 
 /** Every node under `node`, each with its parent. */
 const walk = (node: Node, visit: (child: Node, parent: Node) => void): void => {
@@ -102,7 +81,7 @@ export const objectOwnEnv = {
   },
   create: (context: Context) => ({
     MethodDefinition: (node: Node): void => {
-      const constructor = node.value;
+      const constructor = isNode(node.value) ? node.value : undefined;
       const [state, env] = constructor?.params ?? [];
       if (
         node.kind !== "constructor" ||

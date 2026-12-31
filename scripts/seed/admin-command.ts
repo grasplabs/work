@@ -2,7 +2,7 @@
  * A command to the local stack's onboarding, as Grasp's admin delivers it
  * (apps/admin's src/clients/commands.ts), and the snapshot it reads back:
  * each signed with the key derived from the local core's admin call secret,
- * which `.dev.vars` holds (scripts/core-dev-vars.ts), for that purpose
+ * which `.dev.vars` holds (scripts/dev/core-dev-vars.ts), for that purpose
  * alone. A local stack takes
  * them without the router's secret. For the seeds and the lab only:
  * nothing but core on this machine is asked.
@@ -25,7 +25,7 @@ import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { toHex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 
-import { coreDevVarsPath, devAdminCallSecret } from "../core-dev-vars.ts";
+import { coreDevVarsPath, devAdminCallSecret } from "../dev/core-dev-vars.ts";
 
 /** Core as `vp run dev` runs it. */
 const localCore = "http://localhost:8787";

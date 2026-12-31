@@ -1,8 +1,8 @@
 import type { AppVersionPush, SubscriptionApi } from "@grasp-os/shared/pages";
 import { RpcStub } from "capnweb";
 
-import type { Session } from "../core.ts";
-import { isTransient, reconnectDelay, wait } from "../core.ts";
+import type { Session } from "../core/core.ts";
+import { isTransient, reconnectDelay, wait } from "../core/core.ts";
 
 // How a tab's frames hear that their App has another live version
 // (spec 11.5): one subscription per App on the tab's connection (core's

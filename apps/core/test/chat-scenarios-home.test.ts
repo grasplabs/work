@@ -5,10 +5,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import { codeStep, model, pausedReply, says, toolStep } from "./agent-chat.ts";
-import { routineAskedIn } from "./chat-follow.ts";
+import { connectionRequestsOf, routineAskedIn } from "./chat-follow.ts";
 import {
   ask,
   connectionOf,
@@ -21,6 +21,7 @@ import {
 } from "./chat-scenarios.ts";
 import type { Person } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
@@ -28,7 +29,7 @@ import { outcome } from "./sign-in.ts";
 import { setup } from "./teammate-review.ts";
 
 // What a person's Home says of a chat they asked a Soul in and left
-// (src/workspace.ts `teammateChatNews`), from the page's calls to core's
+// (src/chat/workspace.ts `teammateChatNews`), from the page's calls to core's
 // feed. The ways it can fail: nobody is told that it ended, stopped short
 // or waits on them; it is told twice, beside the change it waits on or the
 // routine that asked; it is told of a chat they looked at, or to someone
@@ -142,6 +143,33 @@ const lastReceived = (tab: Awaited<ReturnType<typeof openTab>>): number =>
   );
 
 describe("a chat with a Soul its person left", slow, () => {
+  it("is on Home once it went on by itself, after its person allowed a connection and left", async () => {
+    const ann = await member(idp);
+    const mail = await appConnection([], mailWithSearch, {
+      owner: ann.userId,
+    });
+    await fakeProvider(
+      codeStep(
+        `return await tools.requestConnection({ connectionId: ${JSON.stringify(mail.id)}, actions: ["mail.search"], binding: "MAIL", reason: "To look." })`
+      ),
+      says("It waits for you."),
+      says("Found it.")
+    );
+    const chatId = await asksAndLeaves(ann, await soulOf(ann));
+    const asked = await told(ann);
+    await looksAt(ann, chatId);
+    const looked = await homeOf(ann);
+    const [request] = await connectionRequestsOf(ann.api.chats, chatId);
+    await ann.api.chats.grantConnection(chatId, request?.id ?? "");
+    await settled(await openTab(ann.api.chats, chatId));
+
+    expect({ asked, looked, after: await homeOf(ann) }).toMatchObject({
+      asked: [{ state: "done" }],
+      looked: [],
+      after: [{ chatId, state: "done" }],
+    });
+  });
+
   it("is on Home once it is done, not while it works, and until its person opens it", async () => {
     const ann = await member(idp);
     const finn = await soulOf(ann);
@@ -523,7 +551,7 @@ describe("a chat with a Soul its person left", slow, () => {
       { timeout: 20_000, interval: 50 }
     );
     await ann.api.chats.archive(archived);
-    await ann.api.chats.remove(deleted);
+    await ann.api.chats.delete(deleted);
 
     expect(both.map(({ chatId }) => chatId)).toStrictEqual(
       expect.arrayContaining([archived, deleted])

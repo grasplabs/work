@@ -1,8 +1,6 @@
-import { brainSourcesSchema } from "@grasp-os/shared/connect";
-import type {
-  BrainSyncPlaces,
-  OutboxedConnectorEvent,
-} from "@grasp-os/shared/connect";
+import { brainSourcesSchema } from "@grasp-os/shared/brain-sync";
+import type { BrainSyncPlaces } from "@grasp-os/shared/brain-sync";
+import type { OutboxedConnectorEvent } from "@grasp-os/shared/connector-events";
 import type { SyncAbout, SyncContent } from "@grasp-os/shared/sync";
 import { env } from "cloudflare:workers";
 import { z } from "zod";

@@ -10,7 +10,7 @@ import { connectSend, throughConnect } from "./through-connect.ts";
 
 /**
  * Hands every request a Teams SDK client sends to connect, which sends it
- * on as the client's own bot (connect's src/channels.ts), or refuses it
+ * on as the client's own bot (connect's src/network/channels.ts), or refuses it
  * ({@link throughConnect}). Nothing the adapter sends leaves core any other
  * way.
  */

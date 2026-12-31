@@ -1,9 +1,9 @@
 import { isAdmin } from "@grasp-os/shared/roles";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
+import { loadFromCore } from "../core/load-from-core.tsx";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 import { EventSourcesSettings } from "../settings/event-sources.tsx";
 import { WebhooksHeader } from "../settings/webhooks-header.tsx";
 

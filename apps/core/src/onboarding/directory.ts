@@ -19,10 +19,10 @@ import { onboardingPeopleMax } from "@grasp-os/shared/onboarding";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { appendAuditEvent } from "../audit-outbox.ts";
+import { appendAuditEvent } from "../audit/outbox.ts";
 import { signInConfig } from "../auth/config.ts";
-import { tenantOf } from "../connections.ts";
-import { startOnboardingConnection } from "./connections.ts";
+import { tenantOf } from "../connections/provider-tenant.ts";
+import { startOnboardingConnection, workingFirst } from "./connections.ts";
 
 // Who works where, from the organization's directory (GRA-369): the admin
 // connects their Microsoft or Google sign-in in the onboarding's company
@@ -34,7 +34,7 @@ import { startOnboardingConnection } from "./connections.ts";
 
 /**
  * The directory connection the onboarding and the daily read
- * (directory-people.ts) read: one of the organization's own tenant, a
+ * (directory/people.ts) read: one of the organization's own tenant, a
  * working one before one that needs reconnecting, the newest first.
  * Another tenant's (the deployment's sign-in moved since) is never read.
  */
@@ -54,17 +54,13 @@ export const connectionOf = async (
         connection.tenant.toLowerCase() ===
           tenantOf(config, directorySuiteOf(connection.provider))?.toLowerCase()
     )
-    .toSorted(
-      (one, other) =>
-        Number(one.status !== "active") - Number(other.status !== "active") ||
-        other.connectedAt.localeCompare(one.connectedAt)
-    )[0];
+    .toSorted(workingFirst)[0];
 };
 
 /**
  * The Microsoft directory of the deployment's own Entra tenant, while it
  * can be read: what knows the people writing on Teams by their object id
- * (channels/who.ts). None while it needs reconnecting.
+ * (channels/writer.ts). None while it needs reconnecting.
  */
 export const entraDirectoryOf = async (
   env: Env
@@ -188,11 +184,7 @@ export const onboardingDirectoryAccounts = async (
     return [];
   }
   const connections = await env.CONNECT.directoryConnections();
-  const listed = connections.toSorted(
-    (one, other) =>
-      Number(one.status !== "active") - Number(other.status !== "active") ||
-      other.connectedAt.localeCompare(one.connectedAt)
-  );
+  const listed = connections.toSorted(workingFirst);
   const seen = new Set<string>();
   const accounts: OnboardingDirectoryAccount[] = [];
   for (const connection of listed) {
@@ -264,7 +256,7 @@ export const connectOtherDirectory = async (
   let tenant = tenantId;
   if (!byId && parsedDomain.success) {
     // At Microsoft, the tenant Microsoft's discovery names for the domain,
-    // asked through connect (its src/tenant-discovery.ts), as every call to
+    // asked through connect (its src/directory/tenant-discovery.ts), as every call to
     // the outside is.
     tenant =
       parsedSuite.data === "microsoft"

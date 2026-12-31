@@ -1,4 +1,4 @@
-import { chatPlatformName as placeName } from "@grasp-os/shared/chat";
+import { chatPlatformName as placeName } from "@grasp-os/shared/chat-platforms";
 import type {
   StephenPlaceSetting,
   StephenReach,
@@ -39,7 +39,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { placeMarks } from "../frame/brands.ts";
-import { useSavedSwitch } from "../use-saved-switch.ts";
+import { useSavedSwitch } from "../hooks/use-saved-switch.ts";
 import { AgentFailure } from "./agent-failure.tsx";
 import { SettingRow, SettingsGroup } from "./section.tsx";
 import {
@@ -55,7 +55,7 @@ import type { Change } from "./use-agent-change.ts";
 // company's chat apps and who can talk to him there (stephen-card.tsx),
 // then the places people reach him, each managed in a sheet. A place only
 // narrows the card over it; core holds him to both from the next message
-// (stephen-reach.ts). Every control saves at once, and only what it sets.
+// (channels/stephen-reach.ts). Every control saves at once, and only what it sets.
 
 const styles = stylex.create({
   // On a phone a place's state and "Manage" stay beside its name.

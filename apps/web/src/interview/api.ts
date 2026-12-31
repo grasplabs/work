@@ -1,9 +1,4 @@
-import {
-  hearAnswerSchema,
-  hearSecondsMax,
-  interviewHearPath,
-} from "@grasp-os/shared/interview-hear";
-import type { HearFields } from "@grasp-os/shared/interview-hear";
+import { errorCodeOf } from "@grasp-os/shared/errors";
 import {
   interviewLeaveMaxBytes,
   interviewLeavePath,
@@ -32,15 +27,17 @@ import type { InterviewCall } from "@grasp-os/shared/voice";
 import { t } from "@lingui/core/macro";
 import type { RpcStub } from "capnweb";
 
-import type { CoreConnection } from "../core-connection.ts";
-import { withTimeout } from "../core.ts";
-import { codeOf, failureText } from "../error-words.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { withTimeout } from "../core/core.ts";
+import { failureText } from "../errors/error-words.ts";
+import { noMetrics, noRecorder } from "./recorder.ts";
+import type { Metrics, Recorder } from "./recorder.ts";
 
 // The interview's page talks to core over the tab's connection, as every
 // page does: core's `interview()` (core's onboarding/interview-rpc.ts),
 // which reads the session in the connection's cookie on each call and
 // opens only the interview sent to that account (GRA-1790). As the page
-// goes, its farewell goes kept alive by the browser instead (`farewell`),
+// goes, its farewell goes kept alive by the browser instead (`sendLeave`),
 // as the connection is not.
 
 /** What a call that didn't work tells: why, core's code, and words for people. */
@@ -75,12 +72,16 @@ interface CoreReach {
   opened: Opened | undefined;
 }
 
-/** The research lab: its own interview API, its consent's version, and its erasure of one call. */
+/** The research lab: its own interview API and what it does as the conversation runs. */
 interface LabReach {
   lab: InterviewApi;
   inviteId: string;
+  /** Its consent's version. */
   notice: number;
-  discardVoice: ((pass: string) => Promise<unknown>) | undefined;
+  /** Erases a call with someone else than the participant. */
+  discardVoice?: ((pass: string) => Promise<unknown>) | undefined;
+  recorder: Recorder;
+  metrics: Metrics;
 }
 
 type Reach = CoreReach | LabReach;
@@ -91,6 +92,14 @@ export const labInviteId = (): string | null =>
   reach !== null && "lab" in reach ? reach.inviteId : null;
 
 export const inLab = (): boolean => labInviteId() !== null;
+
+/** What records the conversation: something in the lab alone. */
+export const interviewRecorder = (): Recorder =>
+  reach !== null && "lab" in reach ? reach.recorder : noRecorder;
+
+/** What measures the talk: something in the lab alone. */
+export const interviewMetrics = (): Metrics =>
+  reach !== null && "lab" in reach ? reach.metrics : noMetrics;
 
 /** Lets go of the interview `opened` holds, once it came. */
 const release = async (opened: Opened | undefined): Promise<void> => {
@@ -116,18 +125,10 @@ export const reachInterview = (core: CoreConnection): void => {
   reach = { core, opened: undefined };
 };
 
-/**
- * The lab has its own session and its own versioned consent, and erases
- * a call with someone else than the participant (`discardVoice`).
- */
-export const reachLab = (
-  lab: InterviewApi,
-  inviteId: string,
-  notice: number,
-  discardVoice?: LabReach["discardVoice"]
-): void => {
+/** The lab has its own session and its own versioned consent. */
+export const reachLab = (lab: LabReach): void => {
   leaveInterview();
-  reach = { lab, inviteId, notice, discardVoice };
+  reach = lab;
 };
 
 /**
@@ -158,7 +159,7 @@ const interviewOn = async (
 };
 
 /**
- * What a line said, or heard, in the interview carries for core to know
+ * What a line said in the interview carries for core to know
  * it is (`interviewCallSchema`); none outside one.
  */
 export const interviewCall = (): InterviewCall | null =>
@@ -172,7 +173,7 @@ const busyCodes: ReadonlySet<string> = new Set([
   "internal.unexpected",
   "request.rate_limited",
   "request.timeout",
-  "interview.limited",
+  "interview.rate_limited",
   "interview.voice_busy",
   "interview.voice_closing",
   "interview.voice_not_started",
@@ -183,7 +184,7 @@ const busyCodes: ReadonlySet<string> = new Set([
  * code; a call without one never reached it, or no answer came.
  */
 const refusalOf = (error: unknown): Refused => {
-  const code = codeOf(error);
+  const code = errorCodeOf(error);
   if (code === undefined) {
     return {
       refused: true,
@@ -344,7 +345,7 @@ export const discardVoice = (pass: string): void => {
  * `interviewLeaveMaxBytes`) goes over the connection instead, as far as
  * it gets.
  */
-export const farewell = (leaving: InterviewLeave): void => {
+export const sendLeave = (leaving: InterviewLeave): void => {
   if (reach === null) {
     return;
   }
@@ -380,44 +381,4 @@ export const farewell = (leaving: InterviewLeave): void => {
       overConnection();
     }
   })();
-};
-
-/** How long a recording may take to be written down. */
-const hearTimeoutMs = 20_000;
-
-/**
- * A stretch they said, written down from its recording, when it couldn't
- * be as they said it: what was heard, or why not. The recording is sent
- * once and kept nowhere.
- */
-export const hearRecording = async ({
-  audio,
-  ...fields
-}: Omit<HearFields, "seconds"> & {
-  seconds: number;
-  audio: Blob;
-}): Promise<{ heard: string } | { reason: "failed" | "limited" }> => {
-  const form = new FormData();
-  form.set("locale", fields.locale);
-  form.set(
-    "seconds",
-    String(Math.min(hearSecondsMax, Math.max(0, fields.seconds)))
-  );
-  form.set("audio", audio, "stretch");
-  try {
-    const response = await fetch(interviewHearPath, {
-      method: "POST",
-      body: form,
-      signal: AbortSignal.timeout(hearTimeoutMs),
-    });
-    if (!response.ok) {
-      return { reason: response.status === 429 ? "limited" : "failed" };
-    }
-    const parsed = hearAnswerSchema.safeParse(await response.json());
-    return parsed.success
-      ? { heard: parsed.data.heard.trim() }
-      : { reason: "failed" };
-  } catch {
-    return { reason: "failed" };
-  }
 };

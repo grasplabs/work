@@ -1,12 +1,16 @@
 import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { memberFromDirectory } from "../src/auth/directory-members.ts";
+import type { ChannelHandoff } from "../src/channels/webhook-steps.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import { askIn, codeStep, model, returnedText, says } from "./agent-chat.ts";
 import { botConnectorMembersUrl } from "./connect-providers.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { addedSharedFile, saveInstructions } from "./instruction-saves.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -14,6 +18,7 @@ import type { ProviderReply } from "./model-provider.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import {
+  handTo,
   kept,
   member,
   memberAnsweredBy,
@@ -26,12 +31,12 @@ import {
   reached,
   teamsPerson,
   watched,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 
-// Stephen asked in a Teams group chat or channel (src/channels/door.ts):
+// Stephen asked in a Teams group chat or channel (src/channels/webhook.ts):
 // only a message that @mentions him is taken, and its answer reads only
 // what everyone in the conversation may read, as Teams' roster names them
-// (turn-recall.ts). The turn runs in the asker's own Workspace
+// (chat/assistant/turn-recall.ts). The turn runs in the asker's own Workspace
 // object, with the model provider faked behind connect, and the roster and the
 // answer go through connect to the fake Bot Connector.
 
@@ -42,9 +47,15 @@ watched();
 /** Signing people in and granting permissions can be slow on CI. */
 const setUpTime = { timeout: 90_000 };
 
-/** A request that offers any of the agent's tools besides code (agent-tools.ts). */
-const dedicated =
-  /"name":"(?<tool>createApp|readFile|writeFile|editFile|searchFiles|searchBrain|requestConnection|editWorkflow)"/u;
+/** The names of the tools a request offers the model. */
+const toolNamesIn = (body: unknown): string[] =>
+  z
+    .object({
+      tools: z.array(z.object({ name: z.string() })),
+    })
+    .parse(body)
+    .tools.map(({ name }) => name)
+    .toSorted();
 
 /** Saves `text` as the next version of `file`, as `by` does from a page. */
 const save = async (
@@ -87,9 +98,65 @@ describe("in a group chat", setUpTime, () => {
     expect(results.map(({ direct }) => direct)).toStrictEqual([0, 1]);
   });
 
+  it("hands on each person's words as their own when two ask at once", async () => {
+    const ann = await member(idp);
+    const bo = await memberAnsweredBy(idp, ann.provider);
+    const group = newGroup();
+    await onGroupRoster(group, [{ person: ann.teams }, { person: bo.teams }]);
+    const handed: { userId: string; text: string }[] = [];
+    const handing = Promise.withResolvers<null>();
+    const handoff: ChannelHandoff = async ({ userId, message }) => {
+      handed.push({
+        userId,
+        text: message.text.split(" ").slice(-2).join(" "),
+      });
+      if (handed.length === 1) {
+        await handing.promise;
+      }
+    };
+
+    const first = handTo(mentionIn(ann.teams, group, "Ann asks."), handoff);
+    await vi.waitFor(() => {
+      expect(handed).toHaveLength(1);
+    });
+    await handTo(mentionIn(bo.teams, group, "Bo asks."), handoff);
+    handing.resolve(null);
+    await first;
+
+    expect(handed).toStrictEqual([
+      { userId: ann.userId, text: "Ann asks." },
+      { userId: bo.userId, text: "Bo asks." },
+    ]);
+  });
+
+  it("makes no second member of someone who signed in when the directory names them too, and counts them", async () => {
+    const ann = await member(idp);
+    const bo = await memberAnsweredBy(idp, ann.provider);
+    await memberFromDirectory(env, bo.teams.aadObjectId, {
+      id: bo.teams.aadObjectId,
+      name: "Bo",
+      email: "",
+      department: "",
+      title: "",
+      manager: null,
+    });
+    const group = newGroup();
+    await onGroupRoster(group, [{ person: ann.teams }, { person: bo.teams }]);
+    const counted: string[] = [];
+
+    await handTo(mentionIn(ann.teams, group, "Hello."), async ({ place }) => {
+      counted.push(...(place.kind === "direct" ? [] : place.audience.members));
+      await Promise.resolve();
+    });
+
+    expect(counted.toSorted()).toStrictEqual(
+      [ann.userId, bo.userId].toSorted()
+    );
+  });
+
   it("gives the agent no way to act or hold a write, only to read", async () => {
     const actsWith = codeStep(
-      `return ["connectionsList", "appsList", "buildFiles", "connectorBuildList", "workflowsIndependent", "brainRecall", "knowledgeSearch"].filter((name) => { try { return tools[name] !== undefined; } catch { return false; } });`
+      "return ALL_TOOLS.map(({ name }) => name).toSorted();"
     );
     const ann = await member(
       idp,
@@ -106,25 +173,17 @@ describe("in a group chat", setUpTime, () => {
 
     const told = (index: number) =>
       JSON.stringify(ann.provider.requests[index]?.body ?? null);
-    // Neither has Knowledge, which no chat reads since the Brain replaced
-    // it: in private the agent's APIs, the Brain's with no grant, but
-    // building's (Apps, workflows and connectors), as she doesn't build;
-    // in the group none of them.
-    expect(told(1)).toContain(
-      sent([
-        "connectionsList",
-        "appsList",
-        "workflowsIndependent",
-        "brainRecall",
-      ])
-    );
-    expect(told(3)).toContain(sent([]));
-    // Nor any of the tools that write, ask for a connection or read the
-    // brain: each calls an API the group's chat doesn't have.
-    expect([dedicated.test(told(0)), dedicated.test(told(2))]).toStrictEqual([
-      true,
-      false,
-    ]);
+    // In the group its code reads what the chat is and the skills, no
+    // more, and no tool writes, asks for a connection or reads the Brain.
+    expect({
+      private: /"connectionsCall\\+"/u.test(told(1)),
+      group: told(3).includes(sent(["chatInfo", "skillsRead", "skillsSelect"])),
+      tools: toolNamesIn(ann.provider.requests[2]?.body),
+    }).toStrictEqual({
+      private: true,
+      group: true,
+      tools: ["codemode", "skillsRead", "skillsSelect"],
+    });
   });
 
   it("starts from the company's instruction files in a group, never a person's, the asker's own included, nor the first agent's, and adds her own in her direct message", async () => {
@@ -157,7 +216,7 @@ describe("in a group chat", setUpTime, () => {
     };
     expect({ direct: told(0), group: told(1) }).toStrictEqual({
       // Her direct message is her own chat, as in Grasp (GRA-1821,
-      // workspace.ts `answersAlone`); a group chat is read by all in it,
+      // chat/workspace.ts `answersAlone`); a group chat is read by all in it,
       // though its roster holds her alone.
       direct: [`Company ${u}`, `Ann's ${u}`],
       group: [`Company ${u}`],
@@ -183,7 +242,7 @@ describe("in a group chat", setUpTime, () => {
     await post(messageFrom(ada.teams, { text: "Note the desk." }));
     await post(messageFrom(ada.teams, { text: "And now?" }));
     const own = workspace(env, personalWorkspaceId(ada.userId));
-    const web = await own.createChat("In Grasp", ada.userId);
+    const web = await chatIn(own, "In Grasp", ada.userId);
     await askIn(own, web.id, {
       text: "And here?",
       model,

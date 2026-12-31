@@ -1,5 +1,5 @@
-import { catalogLogoUrl } from "@grasp-os/shared/connect";
-import type { CatalogEntry } from "@grasp-os/shared/connect";
+import { catalogLogoUrl } from "@grasp-os/shared/connector-catalog";
+import type { CatalogEntry } from "@grasp-os/shared/connector-catalog";
 import type {
   DiagramApp,
   DiagramTask,
@@ -20,14 +20,14 @@ import { useEffect, useState } from "react";
 import { brands, isBrand } from "../../connections/brands.ts";
 import { logoGround } from "../../connections/logo-ground.ts";
 import { logoOf } from "../../connections/saved-logos.ts";
-import type { Loaded } from "../../load-from-core.tsx";
+import type { Loaded } from "../../core/load-from-core.tsx";
 import { SoulHead } from "../../souls/soul-head.tsx";
 import type { Look } from "../../teammates/look.ts";
 
 // The app a step acts in, as its card and its panel show it: core says
 // which (`DiagramTask.app`, a connection's catalog entry or an App's
 // title, as far as the reader may know it); its name and logo are the
-// catalog's, as Integrations shows them. A Soul shows by its own name and
+// catalog's, as Connectors shows them. A Soul shows by its own name and
 // face. Without a logo the step's kind
 // shows, as it does while the image loads or
 // when it doesn't. Nothing is ever fetched from outside.

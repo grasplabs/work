@@ -1,18 +1,21 @@
 // An independent workflow bound to HubSpot, a connector an admin added by
 // its URL, as an admin connects it and approves the binding: what Grasp's
-// admin snapshot and Integrations read of the workflows that use a
+// admin snapshot and Connectors read of the workflows that use a
 // connection.
 import { jsonSchemaOf, schemaFromDescriptor } from "@grasp-os/runtime/host";
-import type { ConnectorContract } from "@grasp-os/shared/connect";
+import type { ConnectorContract } from "@grasp-os/shared/connector-contracts";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 
-import { approveBinding } from "../src/binding-approvals.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { requireResourceRole } from "../src/permissions/resources.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import type { Idp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";

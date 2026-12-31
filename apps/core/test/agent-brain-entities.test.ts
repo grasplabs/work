@@ -5,13 +5,13 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { withheldResult } from "../src/agent.ts";
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import { addSource, eraseSource, rememberAs } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
 import {
   askIn,
   chatOf,
@@ -30,7 +30,7 @@ import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 
 // The Brain's entities for a chat's code (GRA-1894; the threat model is on
 // the issue): `tools.brainFindEntities` and `.getEntity`, the operations an
@@ -524,7 +524,7 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
       ownChat: { own: false, team: true, company: true },
       // Their direct message is their own chat too (GRA-1821): the same.
       direct: { company: true, own: false, team: true },
-      // A thread others share gets no Brain at all (agent-apis.ts).
+      // A thread others share gets no Brain at all (chat/assistant/apis.ts).
       thread: { company: false, own: false, team: false },
     });
   });

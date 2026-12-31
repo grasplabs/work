@@ -5,7 +5,7 @@
  * destination. No account is adopted or created for a client.
  */
 import type { Staff } from "@grasp-os/shared/access-token";
-import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
+import { configuredClientDomain } from "@grasp-os/shared/deployer/client-domain";
 import { clientIdProblem } from "@grasp-os/shared/deployer/client-id";
 import type { ProvisionInput } from "@grasp-os/shared/deployer/organizations";
 import { eq } from "drizzle-orm";
@@ -57,9 +57,9 @@ export const clientIdAvailability = async (
 /**
  * Records the client `input` describes, as `staff`, being provisioned and
  * with no account of its own, and returns its id. Refused while the admin
- * has no client domain, for a sign-in naming an IdP the admin has no app
- * for, and for an id a client has already (`client_exists`), also one
- * recorded at the same moment or one whose hostname is routed.
+ * has no client domain, and for an id a client has already
+ * (`client_exists`), also one recorded at the same moment or one whose
+ * hostname is routed.
  */
 export const createClient = async (
   env: Env,
@@ -68,7 +68,7 @@ export const createClient = async (
 ): Promise<string> => {
   const db = adminDatabase(env.DB);
   const { clientId } = input;
-  if (clientDomain(env) === null) {
+  if (configuredClientDomain(env) === null) {
     throw new ProvisionError(
       "domain_not_set",
       "Set CLIENT_DOMAIN on the deployer before adding a client"

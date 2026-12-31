@@ -5,11 +5,11 @@ import type { AppOverview } from "@grasp-os/shared/apps";
 import { defaultBackdrop } from "@grasp-os/shared/backdrop";
 import type { BackdropKind } from "@grasp-os/shared/backdrop";
 import type {
-  ChatFile,
   ChatListUpdate,
   ChatQuestion,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
+import type { ChatFile } from "@grasp-os/shared/chat-files";
 import type { ModelEfforts } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ChatSkill } from "@grasp-os/shared/skills";
@@ -37,16 +37,20 @@ import {
   vi,
 } from "vite-plus/test";
 
-import type { Repeat } from "../core-connection.ts";
-import { CoreTimeoutError, timeoutMs } from "../core.ts";
-import { liveBuild, loadAnewOnNavigation, runsEntry } from "../newer-build.ts";
+import type { Repeat } from "../core/core-connection.ts";
+import { CoreTimeoutError, timeoutMs } from "../core/core.ts";
+import {
+  liveBuild,
+  loadAnewOnNavigation,
+  runsEntry,
+} from "../core/newer-build.ts";
 import { Route as startRoute } from "../routes/_shell.index.tsx";
-import { droppedUnder, withSessionOn } from "../test-core.ts";
+import { droppedUnder, withSessionOn } from "../testing/test-core.ts";
 import { activeChat, forgetActiveChats } from "./active-chat.ts";
 import { preloadThread } from "./chat-body.tsx";
 import { ChatPage } from "./chat-page.tsx";
 import { startOf } from "./chat-starts.ts";
-import { draftFor } from "./drafts.ts";
+import { draftFor } from "./composer/drafts.ts";
 import { GlobalChatProvider } from "./global-chat.tsx";
 import { typeInPrompt } from "./test-typing.ts";
 
@@ -60,7 +64,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 await Promise.all([
   preloadThread(),
   startRoute.options.component?.preload?.(),
-  import("./skill-preview-dialog.tsx"),
+  import("./composer/skill-preview-dialog.tsx"),
   import("../brain/new-skill-dialog.tsx"),
 ]);
 
@@ -123,7 +127,7 @@ const shown = async ({
   taking?: Promise<boolean>;
   /**
    * Whether core said another build of Grasp than the page's is live,
-   * which the page's next navigation loads anew for (newer-build.ts).
+   * which the page's next navigation loads anew for (core/newer-build.ts).
    */
   otherBuildLive?: boolean;
   /** The background the person's account holds. */
@@ -1488,6 +1492,25 @@ describe("Chat's start", () => {
         "create What waits on me today? null",
         "send chat-1 What waits on me today?",
       ],
+    });
+  });
+
+  it("asks Stephen what is typed on his own start, and leaves nothing of it in the box's draft", async () => {
+    const { asked } = await shown({ initial: "/?with=stephen" });
+    const greeted = box().getAttribute("aria-placeholder");
+    await write("Automate our invoices");
+    const typed = { box: box().textContent, draft: draftText() };
+    await press(submit());
+    await settled();
+
+    expect({ greeted, typed, asked, left: draftText() }).toStrictEqual({
+      greeted: "Message Stephen…",
+      typed: { box: "Automate our invoices", draft: "Automate our invoices" },
+      asked: [
+        "create Automate our invoices null",
+        "send chat-1 Automate our invoices",
+      ],
+      left: "",
     });
   });
 

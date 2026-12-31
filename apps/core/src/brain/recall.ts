@@ -5,15 +5,15 @@ import type {
   ConversationalRecallRequest,
   RecallPass,
 } from "@grasp-os/brain";
-import { canUseMeaning } from "@grasp-os/brain/across";
 import { packItemTokens, packMemoryTokens } from "@grasp-os/brain/contract";
 import type { Pack, Reader, RecallRequest } from "@grasp-os/brain/contract";
+import { canUseMeaning } from "@grasp-os/brain/recall-across-stores";
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { log } from "@grasp-os/shared/log";
 
-import { questionVectorOf } from "../embedder.ts";
+import { questionVectorOf } from "../models/embedder.ts";
 import { memoryPin, withheldSources } from "./access.ts";
-import { memberGroupsOf, readerFor } from "./readers.ts";
+import { readMemberGroups, readerFor } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
 import { questionSchema, saidOf } from "./recall-contract.ts";
 import type {
@@ -115,7 +115,7 @@ const recallRequestAs = async (
   const question = checked(questionSchema, asked);
   const reach = reachOf(recall);
   const [member, meaning] = await Promise.all([
-    memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach),
+    readMemberGroups(env, personId, sources === "sdk" ? "sdk" : reach),
     asOf === undefined ? (recall.meaning ?? meaningOf(env, question)) : {},
   ]);
   const reader = readerFor(member, reach, teams);
@@ -190,7 +190,7 @@ const turnScope = async (
   personal: boolean
 ) => {
   const reach = personal ? "person" : "company";
-  const current = await memberGroupsOf(env, personId, reach);
+  const current = await readMemberGroups(env, personId, reach);
   return {
     reader: readerFor(current, reach),
     company: personal ? readerFor(current, "company") : undefined,
@@ -243,6 +243,38 @@ export const recallOwnedAs = async (
   return passFor(
     personId,
     await clientFor(env, personId).recallOwned(request, company)
+  );
+};
+
+/** Company search recall reusing an already-resolved company reader (evidence.ts). */
+export const recallCompanyWithReaderAs = async (
+  env: RecallEnv,
+  personId: string,
+  reader: Reader,
+  recall: Pick<Recall, "question" | "budget" | "asOf" | "meaning">,
+  { recordOutcome = true }: { recordOutcome?: boolean } = {}
+): Promise<TurnPass> => {
+  if (reader.person !== null) {
+    throw new Error("Company recall requires a non-personal reader");
+  }
+  const question = checked(questionSchema, recall.question);
+  const meaning =
+    recall.asOf === undefined
+      ? await (recall.meaning ?? meaningOf(env, question))
+      : {};
+  return passFor(
+    personId,
+    await clientFor(env, personId).recallOwned(
+      {
+        question,
+        reader,
+        budget: recall.budget,
+        ...(recall.asOf === undefined ? {} : { asOf: recall.asOf }),
+        ...meaning,
+      },
+      undefined,
+      { recordOutcome }
+    )
   );
 };
 

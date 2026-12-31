@@ -4,9 +4,10 @@ import { env } from "cloudflare:workers";
 import { expect, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { retryAccessRevocations } from "../src/access-revocations.ts";
-import { appHost } from "../src/durable-objects.ts";
-import { sessionRecheckMs } from "../src/session-check.ts";
+import { retryAccessRevocations } from "../src/permissions/access-revocations.ts";
+import { appObject } from "../src/platform/durable-objects.ts";
+import { sessionRecheckMs } from "../src/rpc/session-check.ts";
+import { writes } from "./d1-faults.ts";
 import { apiOf } from "./notes-client-app.ts";
 import type { Opened } from "./page-client.ts";
 import {
@@ -19,7 +20,6 @@ import {
 } from "./page-client.ts";
 import { frameSocket } from "./page-frames.ts";
 import type { AppFrame } from "./page-frames.ts";
-import { writes } from "./racing-db.ts";
 
 // Revocation's tests' helpers (page-client-revocation*.test.ts): how a
 // page is followed and let go of, and the databases, hosts and clocks
@@ -59,7 +59,7 @@ export type Follower = Awaited<ReturnType<typeof followedList>>;
 /** Statements that read whom an App is shared with. */
 export const sharedWithQueries = /from "app_members"/u;
 
-/** The look at an App by its ID (apps.ts `findApp`). */
+/** The look at an App by its ID (apps/apps.ts `findApp`). */
 export const appLookup = /^select "id", "name", "description"/u;
 
 /**
@@ -166,7 +166,7 @@ export const promotedBeforeTheChange = (userId: string): D1Database => {
 
 /**
  * The people's objects behind `namespace`, none of which can be told that
- * someone's session or role changed (identity-changes.ts): what is left to
+ * someone's session or role changed (rpc/identity-changes.ts): what is left to
  * clear a page is the App's own revocation, as when that telling is lost.
  */
 export const untoldPeople = (namespace: Env["WORKSPACES"]): Env["WORKSPACES"] =>
@@ -386,13 +386,11 @@ export const quickRevocations = (
 /**
  * The clock's revocation step alone (`retryAccessRevocations`), on an env
  * with `changes`: the rest of the clock touches many objects, and these
- * tests run it often.
+ * tests run it often. Answers how many it couldn't tell or expand.
  */
 export const revocationsClock = async (
   changes: Partial<Env>
-): Promise<void> => {
-  await retryAccessRevocations({ ...env, ...changes });
-};
+): Promise<number> => await retryAccessRevocations({ ...env, ...changes });
 
 /** A cleared page: its last push a refusal, and core let go of it. */
 export const refusedAndLetGo = { last: "app.not_found", released: true };
@@ -505,12 +503,12 @@ export const nothingToUndo = (): void => {
 
 /**
  * Has the opened App's host take each connection's socket on as a
- * follower of its revocations (app-followers.ts) only `followDelayMs`
+ * follower of its revocations (apps/followers.ts) only `followDelayMs`
  * late, as a busy host would. Answers how to undo it.
  */
 export const slowToFollow = async (opened: Opened) => {
   let undo = nothingToUndo;
-  await runInDurableObject(appHost(env, opened.app), (instance) => {
+  await runInDurableObject(appObject(env, opened.app), (instance) => {
     // SAFETY: an App's object's prototype holds its methods.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const methods = Object.getPrototypeOf(instance) as Record<
@@ -539,7 +537,7 @@ export const slowToFollow = async (opened: Opened) => {
  */
 export const lettingGoEarly = async (opened: Opened) => {
   let undo = nothingToUndo;
-  await runInDurableObject(appHost(env, opened.app), (instance, state) => {
+  await runInDurableObject(appObject(env, opened.app), (instance, state) => {
     // SAFETY: an App's object's prototype holds its methods.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const methods = Object.getPrototypeOf(instance) as Record<
@@ -584,7 +582,7 @@ export const hostAway = async (opened: Opened, losesTellings = false) => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     (self as { ctx: DurableObjectState }).ctx.id.name === opened.app;
 
-  await runInDurableObject(appHost(env, opened.app), (instance) => {
+  await runInDurableObject(appObject(env, opened.app), (instance) => {
     // SAFETY: an App's object's prototype holds its methods.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const methods = Object.getPrototypeOf(instance) as Record<
@@ -617,7 +615,7 @@ export const hostAway = async (opened: Opened, losesTellings = false) => {
     },
     /** Closes the host's followers' sockets, as its reset does. */
     reset: async () => {
-      await runInDurableObject(appHost(env, opened.app), (_app, state) => {
+      await runInDurableObject(appObject(env, opened.app), (_app, state) => {
         for (const socket of state.getWebSockets()) {
           socket.close(1012, "Restarted");
         }

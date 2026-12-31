@@ -24,10 +24,10 @@ import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
-import { ErrorText } from "../error-text.tsx";
-import { useFocusLanding } from "../focus-landing.ts";
+import { fieldLabel } from "../components/json-fields.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatList } from "../format.ts";
-import { fieldLabel } from "../inbox/json-fields.tsx";
+import { useFocusLanding } from "./focus-landing.ts";
 import type { WorkflowPeople } from "./people-names.ts";
 import { PeopleUnread, PersonField } from "./person-field.tsx";
 import { SampleFields } from "./sample-fields.tsx";

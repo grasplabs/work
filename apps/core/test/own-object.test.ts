@@ -1,6 +1,6 @@
 /**
  * An object's own work reaches the object in process, never through a
- * stub of it (durable-objects.ts `objectEnv`, `withOwnObject`). A call
+ * stub of it (platform/durable-objects.ts `objectEnv`, `withOwnObject`). A call
  * into an object from inside itself is a request of its own into the
  * object, and workerd crashes the whole process when it resets an object
  * while such a call is open and a newer request into it is too
@@ -14,13 +14,13 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { clock } from "../src/clock-start.ts";
+import { clock } from "../src/clock/start.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
-  appHost,
+  appObject,
   inJurisdiction,
   withOwnObject,
-} from "../src/durable-objects.ts";
-import { onboardingStore } from "../src/onboarding/store-stub.ts";
+} from "../src/platform/durable-objects.ts";
 import { objectIn } from "./loaded-object.ts";
 
 /** The words an object's env refuses a stub of the object itself with. */
@@ -64,11 +64,11 @@ describe("an object's own work", () => {
       }
     );
     const host = await runInDurableObject(
-      appHost(env, app),
+      appObject(env, app),
       (instance, state) => {
         const own = envOf(instance);
         return {
-          byName: outcome(() => appHost(own, app)),
+          byName: outcome(() => appObject(own, app)),
           byId: outcome(() => inJurisdiction(own, own.APPS).get(state.id)),
           other: outcome(() => onboardingStore(own)),
         };

@@ -10,8 +10,9 @@ import {
   modelUsage,
   providerHealth,
 } from "../src/db/core/schema.ts";
+import { latestProvider } from "./model-provider.ts";
 
-// What the gateway recorded after each response (src/model-usage.ts), read
+// What the gateway recorded after each response (src/models/usage.ts), read
 // from core's D1 as the spend overview reads it. The gateway records in
 // the background, after the answer: a test that reads what a call it just
 // made recorded waits for it (`recordedUsage`, `answersRecorded`).
@@ -117,12 +118,30 @@ export const answersRecorded = async (provider: {
   );
 };
 
+/**
+ * The month an eval's model calls count in, whatever the clock says: a run
+ * across midnight at a month's end still reads one total.
+ */
+export const evalBudgetMonth = "2400-01";
+
+/**
+ * What an eval's model calls cost, in micros, once the gateway recorded
+ * every answer of the provider answering now (`answersRecorded`).
+ */
+export const charged = async (): Promise<number> => {
+  const provider = latestProvider();
+  if (provider !== undefined) {
+    await answersRecorded(provider);
+  }
+  return await spentMicros(evalBudgetMonth);
+};
+
 /** How each provider's requests fared last, by whose key. */
 export const providerHealthRows = async () =>
   await drizzle(env.DB).select().from(providerHealth);
 
 /**
- * The records of `chatId`'s turns (src/turn-records.ts), in the order they
+ * The records of `chatId`'s turns (src/chat/turn-records.ts), in the order they
  * were asked, once there are `count`: each is written in the background
  * as its turn settles.
  */

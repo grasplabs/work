@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { ToolClass } from "./connect.ts";
+import type { ToolClass } from "./tool-classes.ts";
 
 /** The classes a company turns on or off: all but `never`, which nothing does. */
 export const companyToolClasses = [

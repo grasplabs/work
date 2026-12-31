@@ -57,7 +57,9 @@ const rowOf = (words: string): PriceRow | undefined => {
 
 /** Whether what a draft was written from no longer stands as it did. */
 export const isOutdated = ({ reasons }: Pick<Card, "reasons">): boolean =>
-  reasons.some((reason) => ["changed", "withdrawn", "erased"].includes(reason));
+  reasons.some((reason) =>
+    ["changed", "playbook", "withdrawn", "erased"].includes(reason)
+  );
 
 /**
  * Core gives the words it couldn't price, the whole request where it found
@@ -156,27 +158,3 @@ export const listsToReplace = (
 export const hasPrices = (
   card: Pick<Card, "sources" | "unreadableFiles">
 ): boolean => filesOf(card).length > card.unreadableFiles.length;
-
-/** The files a quote's prices were read from: those with a line that has a product of it and a price. */
-export const listsUsed = ({
-  block,
-  sources,
-}: Pick<Card, "block" | "sources">): Card["sources"] => {
-  const items = block.split("\n").flatMap((line) => {
-    const at = line.indexOf(" × ");
-    return at === -1 ? [] : [line.slice(0, at)];
-  });
-  return filesOf({ sources }).filter(
-    ({ cited, excerpt }) =>
-      cited &&
-      excerpt.split("\n").some((line) => {
-        const bare = line.trim().replace(/^"/u, "");
-        return items.some(
-          (item) =>
-            bare.startsWith(item) &&
-            /^"?[\s;,].*(?:€|\b[A-Z]{3}\b).*$/u.test(bare.slice(item.length)) &&
-            /\d/u.test(bare.slice(item.length))
-        );
-      })
-  );
-};

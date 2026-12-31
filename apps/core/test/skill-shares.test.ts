@@ -11,7 +11,6 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { withheldResult } from "../src/agent.ts";
 import { erasePerson } from "../src/brain/index.ts";
 import {
   readSkillFor,
@@ -20,21 +19,22 @@ import {
   skillsReachOf,
 } from "../src/brain/skill-selection.ts";
 import type { SkillAt, SkillsReach } from "../src/brain/skill-selection.ts";
-import type { ChannelPlace } from "../src/channels/door.ts";
+import type { ChannelPlace } from "../src/channels/webhook-steps.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
 import {
   personErasures,
   skillDecisions,
   skillDeletions,
   skillShares,
 } from "../src/db/core/schema.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   approveShare,
   reconcileSkills,
   retireSkill,
   shareOwnSkill,
-} from "../src/skill-shares.ts";
+} from "../src/skills/shares.ts";
 import {
   chatObjectOf,
   chatOf,
@@ -51,7 +51,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { holdsNothing } from "./stored-skills.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 import {
   joinTeam,
   leaveTeam,
@@ -561,10 +561,14 @@ describe("writing and sharing skills", setUpTime, () => {
       skillText(name, "Onboard a hire")
     );
     const share = await author.api.skills.share(name, saved.version, "company");
+    const team = await newTeam(author.userId);
+    await author.api.skills.share(name, saved.version, { team });
+    const head = await logHead();
 
-    await author.api.skills.remove(name);
-    await author.api.skills.remove(name);
+    await author.api.skills.delete(name);
+    await author.api.skills.delete(name);
     const page = await overviewOf(author.api);
+    const { events } = await eventsAfterWithHead(head);
 
     expect({
       own: page.own.filter((skill) => skill.name === name),
@@ -578,7 +582,24 @@ describe("writing and sharing skills", setUpTime, () => {
       savedAgain: await outcome(
         author.api.skills.save(skillText(name, "Onboard a hire"))
       ),
+      // One event for both shares, by how many.
+      events: events
+        .filter(({ action }) => action.startsWith("skill."))
+        .map(({ action, actor, target, detail }) => ({
+          action,
+          actor,
+          target,
+          detail,
+        })),
     }).toStrictEqual({
+      events: [
+        {
+          action: "skill.share.withdrawn",
+          actor: { type: "person", userId: author.userId },
+          target: undefined,
+          detail: { shares: 2 },
+        },
+      ],
       own: [],
       reads: "skills.not_found",
       approving: "skills.not_found",
@@ -854,7 +875,7 @@ describe("writing and sharing skills", setUpTime, () => {
     );
     await chat.ask("Read my instructions.");
     const before = JSON.stringify(chat.provider.requests.at(-1)?.body);
-    await author.api.skills.remove(name);
+    await author.api.skills.delete(name);
     await chat.ask("And now?");
     const after = JSON.stringify(chat.provider.requests.at(-1)?.body);
     expect({
@@ -1388,7 +1409,7 @@ describe("sharing a skill with a team", setUpTime, () => {
     const share = await author.api.skills.share(name, saved.version, { team });
     await admin.api.skills.approve(share.id);
     // Their own copy goes, so what is listed is the team's.
-    await author.api.skills.remove(name);
+    await author.api.skills.delete(name);
     /** The chat's code: the skills of this name the `skills` API selects for quoting a tender. */
     const selectsThis = codeStep(
       `const { skills } = await tools.skillsSelect({ task: "quote a tender" }); return skills.filter(({ name }) => name === ${JSON.stringify(name)}).map(({ scope, name }) => scope + ":" + name).join(",") || "none";`

@@ -2,7 +2,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
 import { lazy, Suspense, useSyncExternalStore } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { entryNow, subscribeEntry } from "../onboarding/entry-store.ts";
 import { loadPartsFor } from "../page-parts.ts";
 

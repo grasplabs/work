@@ -1,7 +1,5 @@
 import { v } from "@grasp-os/runtime/app";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
-import type { Role } from "@grasp-os/shared/roles";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { decode } from "@grasp-os/workerflow/codec";
 import type { EventMatch } from "@grasp-os/workerflow/contracts";
 import { namedError } from "@grasp-os/workerflow/errors";
@@ -10,18 +8,18 @@ import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
-import { generatedModule } from "../src/workflow-builds.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
+import { generatedModule } from "../src/workflows/builds.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { eventTypeKey } from "../src/workflows/event-envelopes.ts";
-import { RunHost, waitStepPrefix } from "../src/workflows/host.ts";
-import type { HostHooks, RunStep } from "../src/workflows/host.ts";
+import { RunHost } from "../src/workflows/host.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
-import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
+import { loadedActivation } from "../src/workflows/resource-run-activation.ts";
+import { runOf } from "../src/workflows/resource-run-rows.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { admitRunEvent } from "../src/workflows/run-events.ts";
 import type { RunEventDelivery } from "../src/workflows/run-events.ts";
+import type { HostHooks, RunStep } from "../src/workflows/run-kind.ts";
 import {
   attemptHostMethods,
   loadSealedIsolate,
@@ -37,9 +35,12 @@ import type {
   HostedSealedRun,
   SealedRunKind,
 } from "../src/workflows/sealed-run.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { waitStepPrefix } from "../src/workflows/step-waits.ts";
 import { endLiveResourceRuns, objectSchema } from "./json-workflow-apps.ts";
 import { engineOfTest } from "./run-host.ts";
 import { admittedFreely, liveStatus, runObject } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import {
   memoryOfTest,
   moduleOf as harnessModuleOf,
@@ -75,27 +76,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // engine of the test's own whose waits take events from that inbox, as
 // the engine's `waitForMatch` does: the oldest it hasn't taken matching
 // one of the wait's entries.
-
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 const completed = "grasp.job.completed";
 const failed = "grasp.job.failed";
@@ -414,9 +394,6 @@ const ranAs = async (
       return kind;
     },
     {
-      stepFailed: () => {
-        // The run's end says what failed.
-      },
       leaseOf: engine.leaseOf,
       tampered: (error) => {
         tampered.push(error.code ?? error.message);

@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { terminateResourceRun } from "../src/workflows/resource-runs.ts";
+import { terminateResourceRun } from "../src/workflows/resource-run-stops.ts";
 import { sweepRunDetails } from "../src/workflows/retention.ts";
 import { withCpuKills } from "./cpu-kills.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";

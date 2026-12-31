@@ -1,4 +1,4 @@
-import { visitedHosts } from "@grasp-os/shared/connect";
+import { visitedHosts } from "@grasp-os/shared/held-actions";
 import { isRecord } from "@grasp-os/shared/json";
 import type { HeldWriteItem } from "@grasp-os/shared/waiting";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
@@ -19,12 +19,12 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { SummaryList } from "../chat/approval-parts.tsx";
-import { draftOf } from "../chat/held-drafts.ts";
-import type { HeldDraft } from "../chat/held-drafts.ts";
-import { cutItems, cutOf, summaryOf } from "../chat/held-summary.ts";
-import type { Summary } from "../chat/held-summary.ts";
-import { HeldWriteDetails, useShown } from "../chat/held-writes.tsx";
+import { SummaryList } from "../chat/approvals/approval-parts.tsx";
+import { draftOf } from "../chat/approvals/held-drafts.ts";
+import type { HeldDraft } from "../chat/approvals/held-drafts.ts";
+import { cutItems, cutOf, summaryOf } from "../chat/approvals/held-summary.ts";
+import type { Summary } from "../chat/approvals/held-summary.ts";
+import { HeldWriteDetails, useShown } from "../chat/approvals/held-writes.tsx";
 import {
   formatDate,
   formatDateTime,
@@ -33,14 +33,14 @@ import {
   formatList,
   formatTime,
 } from "../format.ts";
-import { useMinute } from "../use-minute.ts";
+import { useMinute } from "../hooks/use-minute.ts";
 import { HomeAnswers } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
-import { Reason } from "./home-mail-parts.tsx";
-import { layout, prose, surface } from "./home-mail-styles.ts";
 import { useYesNo } from "./home-yes-no.tsx";
+import { Reason } from "./mail/mail-parts.tsx";
+import { layout, prose, surface } from "./tray-styles.ts";
 
 // A held write on Home: states in one plain line who wants to do what where,
 // then draws the substance directly from the tool's own input (using the

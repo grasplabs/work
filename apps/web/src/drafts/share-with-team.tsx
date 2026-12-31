@@ -31,9 +31,9 @@ import type { ComponentProps } from "react";
 import { AppLinkDialog } from "../apps/app-own-link.tsx";
 import { groupOf, groupOrder } from "../apps/draft-changes.tsx";
 import type { FileGroup } from "../apps/draft-changes.tsx";
+import { useCore } from "../core/use-core.ts";
 import { formatList } from "../format.ts";
-import { useCore } from "../use-core.ts";
-import { useNarrow } from "../use-narrow.ts";
+import { useNarrow } from "../hooks/use-narrow.ts";
 import type { PublishedWorkflow } from "../workflows/publish-facts.tsx";
 import { ConfirmChange, useDraftChange } from "./draft-history.tsx";
 import type { Asked } from "./draft-history.tsx";
@@ -563,7 +563,7 @@ export const UnpublishedChanges = ({
   // Read while the line shows, as it says what the check found.
   const publishable = usePublishable(subject, draft, running, true, onChanged);
   const [asked, setAsked] = useState<Asked>();
-  const undo = useDraftChange(subject, draft.revision, onChanged);
+  const undo = useDraftChange(subject, onChanged);
   const { review } = publishable;
   const appChanges = review?.app ?? null;
   const summaries = appChanges === null ? [] : changeSummaries(appChanges);
@@ -594,7 +594,9 @@ export const UnpublishedChanges = ({
           {undo.failure ?? (
             <>
               {t`You’re seeing your version.`}
-              {summaries.length === 0 ? null : ` ${formatList(summaries)}`}
+              {summaries.length === 0
+                ? null
+                : ` ${t`What changed: ${{ changes: formatList(summaries) }}.`}`}
             </>
           )}
         </AlertDescription>
@@ -614,7 +616,7 @@ export const UnpublishedChanges = ({
           <Button
             disabled={undo.busy || running}
             onClick={() => {
-              setAsked({ kind: "discard" });
+              setAsked({ kind: "discard", revision: draft.revision });
             }}
             size="xs"
             variant="outline"

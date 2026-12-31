@@ -17,9 +17,9 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { CoreTimeoutError, timeoutMs } from "../core.ts";
+import { CoreTimeoutError, timeoutMs } from "../core/core.ts";
 import { Route } from "../routes/_shell.workflows.index.tsx";
-import { untilShown } from "../test-dom.ts";
+import { untilShown } from "../testing/test-dom.ts";
 
 // The Workflows page: in its header the creation action for builders, the
 // link to every run and an admin's link to the webhooks, whether the rows

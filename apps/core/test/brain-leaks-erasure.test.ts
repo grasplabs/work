@@ -38,8 +38,8 @@ import {
 import type { Finding } from "./brain-leaks-harness.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
-import { recallFixture } from "./brain-surfaces.ts";
-import type { Probe, Probing } from "./brain-surfaces.ts";
+import type { Probe, Probing } from "./brain-surfaces/probe.ts";
+import { recallFixture } from "./brain-surfaces/recall-fixture.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -207,7 +207,7 @@ const foundWhileErasing = async (
 };
 
 describe(
-  "the new Brain leaks nothing to a reader without access",
+  "the Brain leaks nothing to a reader without access",
   { timeout: 120_000 },
   () => {
     it("gives no surface anything erased, once the store is restored from a copy taken before the erasure", async () => {
@@ -348,9 +348,9 @@ describe(
 
       // Their own store was erased whole, and takes nothing from then on:
       // the surfaces that write a skill of theirs, or ask a draft of one
-      // (and decide a share of one), and those that forget a capture of
-      // theirs or keep it again, can only be refused for them, and are
-      // probed as the team-mate.
+      // (and decide a share of one), and the one that forgets a capture of
+      // theirs, can only be refused for them, and are probed as the
+      // team-mate.
       const holderWritesOwn = new Set([
         "instructions saveInstructionFile",
         "core addOwnSkill",
@@ -363,7 +363,6 @@ describe(
         "shares declineShare",
         "shares retireSkill",
         "sources forgetCapture",
-        "sources allowCapture",
       ]);
       const findings = [
         // Their own file is theirs to write again, and what they write

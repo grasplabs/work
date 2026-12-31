@@ -96,20 +96,3 @@ export const isLastingRefusal = (error: unknown): boolean =>
   error.details?.code === "access_denied" &&
   error.reason !== undefined &&
   !passingRefusals.has(error.reason.toLowerCase());
-
-/**
- * A value connect's egress sends as one segment of a path: no `/`, `\`,
- * `?`, `#`, `%`, `;` or `:`, no control character, not `.`, `..` or a
- * batch endpoint's name (`batch`), which the egress refuses.
- */
-const PathSegment = v.string().min(1).segment();
-
-/**
- * Whether `id` can be sent on its own path (`PathSegment`): one that
- * can't is never asked for. Refused at the egress, it would fail the
- * whole read it is in, every time it is asked for.
- */
-export const isPathSegment = (id: string): boolean => {
-  const checked = PathSegment["~standard"].validate(id);
-  return !(checked instanceof Promise) && checked.issues === undefined;
-};

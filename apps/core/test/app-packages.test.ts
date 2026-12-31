@@ -14,14 +14,14 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { draftOf, saveDraft } from "../src/app-drafted.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import { filesManifest } from "../src/app-inspection.ts";
-import { appKind, latestVersion } from "../src/apps.ts";
-import { buildCachePrefix } from "../src/build-cache.ts";
-import { inspectAppCode, buildPages } from "../src/builds.ts";
+import { appKind, latestVersion } from "../src/apps/apps.ts";
+import { draftOf, saveDraft } from "../src/apps/drafts/drafted.ts";
+import { PreviewResults } from "../src/apps/drafts/preview-results.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { buildCachePrefix } from "../src/apps/versions/build-cache.ts";
+import { inspectAppCode, buildPages } from "../src/apps/versions/builds.ts";
+import { filesManifest } from "../src/apps/versions/inspection.ts";
 import { appVersions } from "../src/db/core/schema.ts";
-import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
 import {
   newPackageWork,
   packageTypesKept,
@@ -32,8 +32,8 @@ import { packageFileKey, packageFilesPrefix } from "../src/packages/files.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs, rescanPackages } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
-import { PreviewResults } from "../src/preview-results.ts";
-import { publish as publishDraft } from "../src/publish.ts";
+import { appPreview, inJurisdiction } from "../src/platform/durable-objects.ts";
+import { publish as publishDraft } from "../src/versions/publish.ts";
 import { withFiles } from "./app-definitions.ts";
 import {
   appFiles,
@@ -201,7 +201,7 @@ const deleteKeys = async (keys: readonly string[]): Promise<void> => {
   }
 };
 
-/** Forgets every package bundle in the build cache (`bundleCached`): the next build bundles its graph. */
+/** Forgets every package bundle in the build cache: the next build bundles its graph. */
 const forgetCachedBundles = async (): Promise<void> => {
   await deleteKeys(
     await keysUnder(buildCachePrefix, (key) =>
@@ -2039,7 +2039,9 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
       kind: "action",
     });
 
-    expect(reached.ok).toBeFalsy();
+    expect(reached.ok && reached.value).toContain(
+      "not permitted to access the internet"
+    );
   });
 
   it("are built on their last clean scan while it is under six hours old, asking neither malware source: both may be down", async () => {
@@ -2135,7 +2137,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
     await seal(fixture, 2);
     // Release 1, the one bundling the replaced graph, held past retention.
     const hold = env.DB.prepare(
-      "INSERT INTO sdk_release_pins (app_id, version, holder_kind, holder_id, pinned_at) VALUES (?, 1, 'hold', 'test', ?)"
+      "INSERT INTO release_pins (app_id, version, holder_kind, holder_id, pinned_at) VALUES (?, 1, 'hold', 'test', ?)"
     ).bind(fixture.app, Date.now());
     await hold.run();
     const statusOf = async () =>
@@ -2150,7 +2152,16 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
     // Another release of the App goes: release 1 still bundles the graph.
     await sweptAway(fixture.app, 2);
     const kept = await statusOf();
-    await env.DB.prepare("DELETE FROM sdk_release_pins WHERE app_id = ?")
+    await env.DB.prepare("DELETE FROM release_pins WHERE app_id = ?")
+      .bind(fixture.app)
+      .run();
+    // One from before graphs were recorded bundles none, so it keeps none:
+    // revoked, so it stays.
+    await env.DB.prepare(
+      `INSERT INTO release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at)
+       SELECT app_id, 0, manifest_hash, manifest, sealed_at, sealed_at
+       FROM release_manifests WHERE app_id = ? AND version = 1`
+    )
       .bind(fixture.app)
       .run();
     await sweptAway(fixture.app, 1);

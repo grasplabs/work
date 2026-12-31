@@ -1,6 +1,7 @@
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { colors, duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -8,7 +9,7 @@ import type { RefObject } from "react";
 
 import { isStill, wait } from "../onboarding/pixel-cursor.tsx";
 import { readingSeconds } from "../onboarding/setup.ts";
-import { inLab } from "./api.ts";
+import { inLab, interviewRecorder } from "./api.ts";
 import { startLight } from "./guide-light.ts";
 import {
   guideDone,
@@ -27,7 +28,6 @@ import {
 } from "./loop.ts";
 import { hangUp, reachMic } from "./mic.ts";
 import { StephenOrb } from "./orb.tsx";
-import { primeRecording } from "./research-audio.ts";
 import {
   prepare,
   prepareSentences,
@@ -92,7 +92,7 @@ const pressReady = (): void => {
   // once the conversation opens a moment later, where the browser may no longer allow it. So is
   // the audio a research recording they agreed to runs in.
   unlockAudio();
-  primeRecording();
+  interviewRecorder().prime();
   if (progressNow().mode === "talk") {
     void reachMic();
   }
@@ -730,6 +730,11 @@ export const Guide = ({
   // His orb pressed as "I'm ready": it answers, then the conversation takes over.
   const [pressed, setPressed] = useState(false);
   const spot = spots[at] ?? "ready";
+  const { shown } = words[spot];
+  // Each step is read out as it comes, the first one too.
+  useEffect(() => {
+    announce(shown);
+  }, [shown]);
   const offered = spot === "ready";
   const step = at + 1;
   const total = spots.length;
@@ -776,9 +781,7 @@ export const Guide = ({
           />
         ))}
       </div>
-      <h1 aria-live="polite" key={spot} {...stylex.props(visuallyHidden)}>
-        {words[spot].shown}
-      </h1>
+      <h1 {...stylex.props(visuallyHidden)}>{shown}</h1>
       {mode === "talk" && saying?.audible !== false ? null : (
         <div key={`read-${spot}`} {...stylex.props(styles.read, fadeIn)}>
           <Text color="default">{pressed ? bridge : words[spot].spoken}</Text>

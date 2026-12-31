@@ -14,9 +14,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { appFor } from "../src/apps.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
+import { appFor } from "../src/apps/apps.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { handOverProducers } from "../src/brain/handover-notes.ts";
 import {
@@ -35,15 +33,19 @@ import type { InstructionFile, SourceRef } from "../src/brain/index.ts";
 import { recordSource } from "../src/brain/origins.ts";
 import { selectSkillsFor } from "../src/brain/skill-selection.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
-import { noChoice } from "../src/capture-generations.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import {
+  captureRead,
+  captureRunRead,
+} from "../src/connections/captures/capture.ts";
 import {
   captureIdOf,
   sharedReadHashOf,
-} from "../src/connection-capture-key.ts";
-import { captureRead, captureRunRead } from "../src/connection-capture.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { instructionFilesFor } from "../src/instruction-files.ts";
+} from "../src/connections/captures/key.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { instructionFilesFor } from "../src/skills/instruction-files.ts";
 import { askIn, says } from "./agent-chat.ts";
 import { published } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
@@ -58,8 +60,8 @@ import {
   textsFor,
 } from "./brain-leaks-harness.ts";
 import type { Finding } from "./brain-leaks-harness.ts";
-import { textOf } from "./brain-surfaces.ts";
-import type { Probing } from "./brain-surfaces.ts";
+import { textOf } from "./brain-surfaces/probe.ts";
+import type { Probing } from "./brain-surfaces/probe.ts";
 import { brainWorkedNow, ownStoreSettled } from "./brain-worked.ts";
 import { createIdp } from "./fake-idp.ts";
 import type { Claims } from "./idp.ts";
@@ -74,7 +76,7 @@ import { acmeTenant, otherTenant } from "./sign-in-config.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 import { holdsNothing } from "./stored-skills.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 import { connectDb } from "./test-env.ts";
 import { idleStep } from "./workflow-publishing.ts";
 import {
@@ -84,7 +86,7 @@ import {
   start,
 } from "./workflow-resource-runs-harness.ts";
 
-// The new Brain's leak test's world, planted for each file of it that
+// The Brain's leak test's world, planted for each file of it that
 // asks for one (brain-leaks.test.ts and brain-leaks-members
 // .test.ts), and what those files and brain-leaks-conversations
 // .test.ts share: the IdP they sign in with (each file registers it for
@@ -556,7 +558,7 @@ const plantWorld = async () => {
     }),
   ];
   // Read in the holder's chat through their own Gmail and captured
-  // as capture keeps it (connection-capture.ts): theirs alone, its
+  // as capture keeps it (connections/captures/capture.ts): theirs alone, its
   // connection's ID holding a marker too, so a pack or a citation that
   // named it for anyone else would show it.
   const captureConnection = `connection-${captureMarker}`;
@@ -596,7 +598,6 @@ const plantWorld = async () => {
         provenance: [capturedItem],
         keep: true,
       },
-      seen: noChoice,
       readAt: new Date(readAtNow),
     }
   );
@@ -610,7 +611,7 @@ const plantWorld = async () => {
     ),
   };
   // Read by a workflow run the holder started, through their own
-  // connection (GRA-1828, connection-capture.ts
+  // connection (GRA-1828, connections/captures/capture.ts
   // `captureRunRead`): kept as their agent's read is, theirs alone, its
   // connection's ID holding a marker too. Its twin, the same read by a
   // run a trigger started, acts as the workflow itself and is kept for
@@ -653,7 +654,6 @@ const plantWorld = async () => {
           provenance: [`orders-${marker}`],
           keep: true,
         },
-        seen: noChoice,
         readAt: new Date(readAtNow),
       }
     );
@@ -671,7 +671,7 @@ const plantWorld = async () => {
   };
   // Read through a shared connection an admin opened in the Brain to a
   // team the outsider isn't in (GRA-1831), by the capture of a chat's
-  // reads (connection-capture.ts): readable by that team, as core's
+  // reads (connections/captures/capture.ts): readable by that team, as core's
   // records say at each read, its connection's ID holding a marker
   // too. The outsider's own agent read it, on purpose: having read it
   // gives them nothing of it. Its twin, the same read through a shared
@@ -711,7 +711,6 @@ const plantWorld = async () => {
           provenance: [message],
           keep: true,
         },
-        seen: noChoice,
         readAt: new Date(readAtNow),
       }
     );
@@ -751,8 +750,8 @@ const plantWorld = async () => {
   // is picked (brain/readers.ts `withConnections`): one for a team the
   // outsider isn't in; one whose place was un-picked, though everyone
   // may read the connection; one whose connection has no audience.
-  // Their places, as the sync run keeps them, are never due in a run.
-  const neverDue = Date.parse("2100-01-01T00:00:00.000Z");
+  // Each place is held by a lease, its relist not overdue.
+  const farAhead = Date.parse("2100-01-01T00:00:00.000Z");
   const placeCopy = async (
     marker: string,
     audience: Parameters<typeof chooseAudience>[2] | undefined,
@@ -766,9 +765,9 @@ const plantWorld = async () => {
     }
     const place = `site-${unique()}`;
     await env.DB.prepare(
-      "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, tenant, account, cursor, listing, listing_open, due_at, lease_id, lease_until, last_success_at, last_error, added, changed, removed, relist_cursor, relisting, relist_at, relist_since, leaves_owed, kind, dropped, relist_catch_up, seen_in) VALUES (?, 'sites', ?, NULL, 'microsoft', NULL, NULL, NULL, 1, 0, ?, NULL, ?, NULL, NULL, 0, 0, 0, NULL, 0, ?, NULL, 0, 'file', ?, 0, NULL)"
+      "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, tenant, account, listing, listing_open, lease_id, lease_until, last_success_at, last_error, added, changed, removed, relisting, relist_at, leaves_owed, dropped) VALUES (?, 'sites', ?, NULL, 'microsoft', NULL, NULL, 1, 0, NULL, ?, NULL, NULL, 0, 0, 0, 0, ?, 0, ?)"
     )
-      .bind(connectionId, place, neverDue, neverDue, neverDue, dropped ? 1 : 0)
+      .bind(connectionId, place, farAhead, farAhead, dropped ? 1 : 0)
       .run();
     const source: SourceRef = {
       producer: "sync",
@@ -903,7 +902,7 @@ const plantWorld = async () => {
   });
   // A file native sync copied from the holder's own drive (GRA-1758),
   // only theirs to read at the source: in their own store, in their
-  // connection's group (brain/sync.ts). Its twin: copied while the
+  // connection's group (brain/sync/). Its twin: copied while the
   // source shared it with the outsider too, then erased when it went
   // away there, as the sync takes out everything that did.
   const syncConnection = `connection-${syncMarker}`;
@@ -1069,7 +1068,7 @@ const plantWorld = async () => {
   // the reader asks for is still not found, as its twin is. They hold
   // an ID the outsider's own longer chunk holds too: ranked past the
   // hidden ones, it would be missed if the cap counted them.
-  // An ID by the exact way's rule (exact.ts: a letter and two digits
+  // An ID by the exact way's rule (exact-match.ts: a letter and two digits
   // or more), whatever the random part draws: eight hex characters
   // hold fewer than two digits about once in 180 draws, and then the
   // ID was a word, found "words" instead of "exact".

@@ -10,12 +10,13 @@ import type {
   Reader,
   SourceId,
 } from "@grasp-os/brain/contract";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { and, eq, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { brainOwnStores } from "../db/core/schema.ts";
-import { inJurisdiction } from "../durable-objects.ts";
+import { inJurisdiction } from "../platform/durable-objects.ts";
 
 export type BrainEnv = Pick<Env, "BRAIN_STORE" | "DURABLE_OBJECT_JURISDICTION">;
 
@@ -125,7 +126,7 @@ export const keptIn = async <T>(
   return added;
 };
 
-// How people's own stores of the new Brain are doing, for Grasp's staff
+// How people's own stores of the Brain are doing, for Grasp's staff
 // (brain/report.ts), without reading any of them: each store tells core
 // its own numbers as its alarm's tick ends (brain/work.ts `alarmHostOf`),
 // kept here as one row per store, and staff read only their sums. So a
@@ -157,25 +158,13 @@ export interface OwnStoresTotals {
   /** When the item waiting longest across them was added; null while none waits. */
   oldestWaitingAt: Date | null;
   parked: number;
-  /** Stores whose tick last failed a step, whose queue is paused, or whose ledger isn't read through. */
+  /** Stores whose last tick failed, or failed a step, whose queue is paused, or whose ledger isn't read through. */
   failing: number;
   /** Stores whose rebuild for the shipped model isn't done. */
   notRebuilt: number;
   /** Stores near what one object holds. */
   nearLimit: number;
 }
-
-const encoder = new TextEncoder();
-
-/** A person's own store's row key: the SHA-256 of their id, in hex. */
-const keyOf = async (person: string): Promise<string> =>
-  [
-    ...new Uint8Array(
-      await crypto.subtle.digest("SHA-256", encoder.encode(person))
-    ),
-  ]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
 
 /**
  * Keeps what `person`'s own store told of itself: in place of what it
@@ -187,7 +176,8 @@ export const keepOwnStoreHealth = async (
   person: string,
   health: OwnStoreHealth
 ): Promise<void> => {
-  const row = { store: await keyOf(person), ...health };
+  // The row's key: the person's id by its hash alone.
+  const row = { store: await sha256Hex(person), ...health };
   await drizzle(env.DB)
     .insert(brainOwnStores)
     .values(row)
@@ -216,7 +206,7 @@ export const forgetOwnStoreHealth = async (
   person: string,
   reportedAt?: Date
 ): Promise<void> => {
-  const store = eq(brainOwnStores.store, await keyOf(person));
+  const store = eq(brainOwnStores.store, await sha256Hex(person));
   await drizzle(env.DB)
     .delete(brainOwnStores)
     .where(

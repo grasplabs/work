@@ -6,7 +6,7 @@ import type { AppReview, AppPreviewApi } from "./app-review.ts";
 import type { AppWebhooksApi } from "./app-webhooks.ts";
 import { businessProcessSchema } from "./business-processes.ts";
 import type { BusinessProcess } from "./business-processes.ts";
-import type { CatalogEntryRef } from "./connect.ts";
+import type { CatalogEntryRef } from "./connector-catalog.ts";
 import type { DataModelChange, DraftDataModel } from "./data-model.ts";
 import type { DefinitionPackage } from "./definition-packages.ts";
 import type { DiagnosticCategory } from "./diagnostics.ts";
@@ -194,30 +194,30 @@ export const appLinkSchema = z
   });
 
 /**
- * Why an integration is one of an App's: it holds a permission on a
+ * Why a connector is one of an App's: it holds a permission on a
  * connection to it, or a builder added it by hand.
  */
-export type AppIntegrationReason = "permission" | "added";
+export type AppConnectorReason = "permission" | "added";
 
 /**
- * A catalog entry an App works with (`AppIntegrationsApi.list`): never
+ * A catalog entry an App works with (`AppConnectorsApi.list`): never
  * which connection, nor whose.
  */
-export type AppIntegration = CatalogEntryRef & {
+export type AppConnector = CatalogEntryRef & {
   /** Both, when it is added and held. */
-  why: AppIntegrationReason[];
+  why: AppConnectorReason[];
 };
 
 /**
- * The integrations an App works with: those it holds a permission on a
+ * The connectors an App works with: those it holds a permission on a
  * connection to, which its code asked for, and those its builders added
  * by hand for what it needs besides (`added`). Adding one grants nothing
  * and connects nothing: it is what the App is shown with until its code
  * asks for it.
  */
-export interface AppIntegrationsApi {
+export interface AppConnectorsApi {
   /** For anyone with a role in the App: catalog order is the page's. */
-  list: (app: string) => Promise<AppIntegration[]>;
+  list: (app: string) => Promise<AppConnector[]>;
   /** Adds one by hand, for its builders; adding it again changes nothing. */
   add: (app: string, entry: CatalogEntryRef) => Promise<void>;
   /** Takes one added by hand off, for its builders; its permissions stay. */
@@ -290,7 +290,7 @@ export interface AppOverview {
 }
 
 // One picture of each App's published version, for its card (core's
-// app-pictures.ts). Its type is told by its bytes. No SVG: it can carry
+// apps/pictures.ts). Its type is told by its bytes. No SVG: it can carry
 // script. No GIF: a card shows one still picture.
 
 /** The types an App's picture may be, told by its header. */
@@ -403,14 +403,14 @@ export interface SavedBuild {
    * `failed` on the App's packages, not its code (the package builder's
    * refusal, for good or for now, or no answer from it): told as a
    * refusal of the draft, never kept with its verdict. The App's object
-   * holds what the builder answered (apps/core's src/app-preview.ts).
+   * holds what the builder answered (apps/core's src/apps/drafts/preview.ts).
    */
   packages?: true;
   /**
    * Type-checked without the App's package types, which couldn't be had
    * then (not made yet, the builder or storage unavailable): kept as the
    * verdict, never sealed so. An explicit check checks it again, and
-   * publishing refuses it for now (apps/core's src/app-publish.ts).
+   * publishing refuses it for now (apps/core's src/apps/versions/publish.ts).
    */
   typesLater?: true;
 }
@@ -422,7 +422,6 @@ const releaseReasonSchema = z.string().trim().min(1).max(500);
 export const releaseRevocationSchema = z.strictObject({
   reason: releaseReasonSchema,
 });
-export type ReleaseRevocation = z.input<typeof releaseRevocationSchema>;
 
 /**
  * A legal hold on an App's release (`AppReleasesApi.placeHold`): its name,
@@ -432,7 +431,6 @@ export const releaseHoldSchema = z.strictObject({
   hold: identifierSchema,
   reason: releaseReasonSchema,
 });
-export type ReleaseHold = z.input<typeof releaseHoldSchema>;
 
 /** A legal hold that keeps a release, until an admin lifts it. */
 export interface AppReleaseHold {
@@ -674,14 +672,14 @@ export interface AppsApi {
    */
   update: (app: string, changes: AppChanges) => Promise<App>;
   /**
-   * Removes an archived App, for its owner or an admin of the organization;
+   * Deletes an archived App, for its owner or an admin of the organization;
    * audited as `app.removed`. Refused with
    * `app.remove_unarchived` until it is archived, and `app.stops_pending`
    * while runs it started are still being stopped. Its stores and their
    * records, and the workflows it doesn't own, stay; its grants, members
    * and bindings end. Afterwards it is answered as an App that isn't there.
    */
-  remove: (app: string) => Promise<void>;
+  delete: (app: string) => Promise<void>;
   /**
    * Permanently erases a removed App's retained store and what its code
    * remembered in the Brain, even without a store. Admins only, confirmed
@@ -728,7 +726,7 @@ export interface AppsApi {
   readonly releases: AppReleasesApi;
   readonly members: SubjectMembersApi;
   readonly blueprints: AppBlueprintsApi;
-  readonly integrations: AppIntegrationsApi;
+  readonly connectors: AppConnectorsApi;
   readonly webhooks: AppWebhooksApi;
   readonly data: AppDataApi;
   readonly preview: AppPreviewApi;
@@ -743,7 +741,7 @@ export const appErrors = defineErrorFamily({
     "Choose someone in your company who can open this App.",
   "app.audience_invalid":
     "An App can only be shared with a person or a team in your company.",
-  "app.integrations_full":
+  "app.connectors_full":
     "This App already has the most connectors it can have. Remove one to add another.",
   "app.share_unreadable":
     "This App uses data this person isn't allowed to see, such as someone else's mailbox, so it can't be shared with them.",

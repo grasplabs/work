@@ -14,7 +14,7 @@ import {
 import { serverModule } from "@grasp-os/runtime/server";
 import {
   releaseFormatVersion,
-  releaseManifestSchema,
+  appVersionManifestSchema,
 } from "@grasp-os/shared/app-releases";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { FunctionResult } from "@grasp-os/shared/functions";
@@ -27,40 +27,43 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalText } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { appNotificationsPerHour } from "@grasp-os/shared/notifications";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { invocationFor } from "../src/app-functions.ts";
+import { invocationFor } from "../src/apps/functions/functions.ts";
+import { hostFunctionCall } from "../src/apps/functions/host.ts";
+import type {
+  HostedApp,
+  Invocation,
+} from "../src/apps/functions/invocation.ts";
 import {
   appPeopleNotifications,
   dispatchAppNotifyIntent,
-} from "../src/app-notifications.ts";
-import type { Release } from "../src/app-releases.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
-import { hostFunctionCall } from "../src/function-host.ts";
-import type { HostedApp, Invocation } from "../src/function-host.ts";
+} from "../src/apps/notifications.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
+import { storeOutboxConsumers } from "../src/data-stores/outbox-consumers.ts";
 import {
   listNotifications,
   waitingNotifications,
-} from "../src/notifications.ts";
-import { StoreHost } from "../src/store-host.ts";
-import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
+} from "../src/organization/notifications.ts";
 import { admittedCallOf } from "./admitted-call.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { racingDb, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { grantSharedMail } from "./mail-connection.ts";
+import { person } from "./sealed-apps.ts";
 import { applied } from "./store-schemas.ts";
 import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
 
-// Apps telling people (app-notifications.ts): an action's
+// Apps telling people (apps/notifications.ts): an action's
 // `ctx.notifyPeople` and a mutation's, staged with its commit, through the real function host,
-// a real business store and its outbox, into the person's notifications
+// a real data store and its outbox, into the person's notifications
 // as their inbox lists them. App code runs as the SDK's runner runs it.
 
 const schema = defineSchema({
@@ -121,28 +124,6 @@ const kinds = {
   "orders.place": "mutation",
 } as const;
 
-/** A member of the organization in `role`. */
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
-
 /** A team of the organization with `members` in it. */
 const teamOf = async (members: readonly Identity[]): Promise<string> => {
   const id = crypto.randomUUID();
@@ -192,7 +173,7 @@ const fixture = async (): Promise<Fixture> => {
   ]);
   // Live at version 1, as publishing leaves it.
   await standInLive(app);
-  const sealed = releaseManifestSchema.parse({
+  const sealed = appVersionManifestSchema.parse({
     formatVersion: releaseFormatVersion,
     resourceId: app,
     resourceVersion: 1,
@@ -212,7 +193,7 @@ const fixture = async (): Promise<Fixture> => {
   const text = canonicalText(sealed);
   const hash = await sha256Hex(text);
   await env.DB.prepare(
-    "INSERT INTO sdk_release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at) VALUES (?, 1, ?, ?, ?, NULL)"
+    "INSERT INTO release_manifests (app_id, version, manifest_hash, manifest, sealed_at, revoked_at) VALUES (?, 1, ?, ?, ?, NULL)"
   )
     .bind(app, hash, text, Date.now())
     .run();
@@ -801,7 +782,7 @@ describe("a mutation's ctx.notifyPeople", () => {
         await runInDurableObject(
           env.DATA_STORES.getByName(fx.store.id),
           async (_instance, state) => {
-            await new StoreHost(state, env).drainOutbox(
+            await new StoreHost(state, env).outbox.drain(
               storeOutboxConsumers(runEnv),
               { now }
             );
@@ -850,7 +831,8 @@ describe("a mutation's ctx.notifyPeople", () => {
     const fx = await fixture();
     const outsider = await person("user");
     // A guest (GRA-2235): an App's user from outside the company, whose
-    // identity only the routes open to guests make (guest-access.ts).
+    // identity only the routes open to guests make
+    // (organization/guest-access.ts).
     await env.DB.batch([
       env.DB.prepare(
         "UPDATE members SET role = 'guest' WHERE user_id = ?"
@@ -968,7 +950,7 @@ describe("a mutation's ctx.notifyPeople", () => {
       to: fx.ada.userId,
     });
     await env.DB.prepare(
-      "UPDATE sdk_release_manifests SET revoked_at = ? WHERE app_id = ?"
+      "UPDATE release_manifests SET revoked_at = ? WHERE app_id = ?"
     )
       .bind(Date.now(), fx.app)
       .run();

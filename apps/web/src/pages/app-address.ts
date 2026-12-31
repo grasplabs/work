@@ -18,7 +18,8 @@ import { useRouter, useRouterState } from "@tanstack/react-router";
 // single page app does. Nothing about the address is trusted: what the
 // App reads and writes is still checked on every call, as the person who
 // opened it, and an App's routes change nothing as they load (the agent's
-// rules, agent.ts); a change waits for the person's act on the page.
+// rules, core's chat/assistant/agent.ts); a change waits for the person's
+// act on the page.
 
 /** Where an App's routes sit in the page's address. */
 export interface AppAddress {
@@ -69,6 +70,27 @@ export const isAppPath = (address: AppAddress, pathname: string): boolean =>
   pathname === address.root || isSubPath(address, pathname);
 
 /**
+ * The full page of the App whose page in the shell `href` is, at the same
+ * route of it; undefined for any other page. For a guest, who opens Apps
+ * outside the shell alone (routes/guest.tsx) and is given the same links.
+ */
+export const fullPageOf = (href: string): string | undefined => {
+  const app = href.split(/[/?#]/u).at(2);
+  // `/apps/new` makes an App; it is none.
+  if (app === undefined || app === "" || app === "new") {
+    return undefined;
+  }
+  const root = `/apps/${app}`;
+  const shell = { root, sub: `${root}/pages` };
+  const full = `${root}/full`;
+  const path = href.slice(0, pathEnd(href));
+  // The router opens the App at `/apps/<id>/` too.
+  return path === `${root}/` || isAppPath(shell, path)
+    ? pageHref({ root: full, sub: full }, appHref(shell, href))
+    : undefined;
+};
+
+/**
  * Where in the App the page's address is now (`at`), and how the frame's
  * moves go into it (`moved`): a new history entry for a push, the current
  * one otherwise, straight into the page's history, so the App's own path,
@@ -95,7 +117,7 @@ export const useAppAddress = (
         return;
       }
       // The App moved already: the address follows, which no check of
-      // leaving the page stops (newer-build.ts, page-frame.tsx).
+      // leaving the page stops (core/newer-build.ts, page-frame.tsx).
       const target = pageHref(address, next);
       if (push) {
         router.history.push(target, undefined, { ignoreBlocker: true });

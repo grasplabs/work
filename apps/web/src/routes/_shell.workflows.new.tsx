@@ -19,12 +19,12 @@ import { openChat } from "../chat/chat-layout.ts";
 import { chatPresence } from "../chat/chat-presence.ts";
 import { useGlobalChat } from "../chat/global-chat.tsx";
 import { useCreationChat } from "../chat/use-creation-chat.ts";
-import { ErrorText } from "../error-text.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
+import { ErrorText } from "../errors/error-text.tsx";
 import { BlueprintCanvas } from "../frame/blueprint-canvas.tsx";
 import { CanvasBar } from "../frame/canvas-bar.tsx";
 import { ItemShell } from "../frame/item-shell.tsx";
 import { SoulFigure } from "../souls/soul-figure.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { exampleSource, exampleTitle } from "../workflows/example-workflow.ts";
 
 // A new workflow: told to Grasp in the chat beside it, which plans it with
@@ -76,7 +76,7 @@ const Sketch = () => (
     </span>
     <span {...stylex.props(styles.edge)} />
     <span {...stylex.props(styles.stephen)}>
-      <SoulFigure design={stephen} size="fill" />
+      <SoulFigure design={stephen} size="fill" still />
     </span>
     <span {...stylex.props(styles.edge)} />
     <span {...stylex.props(styles.node)}>

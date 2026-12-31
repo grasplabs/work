@@ -10,8 +10,11 @@
     "typegen": "wrangler types --include-runtime=false --strict-vars=false"
   },
   "dependencies": {
+    "@elevenlabs/client": "catalog:",
+    "@grasp-os/mail": "workspace:*",
     "@grasp-os/shared": "workspace:*",
     "@grasp-os/ui": "workspace:*",
+    "@grasp-os/web": "workspace:*",
     "@lingui/core": "catalog:",
     "@lingui/react": "catalog:",
     "@stylexjs/stylex": "catalog:",
@@ -24,6 +27,7 @@
     "@cloudflare/vite-plugin": "catalog:cf",
     "@cloudflare/vitest-plugin": "catalog:",
     "@cloudflare/workers-types": "catalog:",
+    "@lingui/conf": "catalog:",
     "@lingui/vite-plugin": "catalog:",
     "@stylexjs/unplugin": "catalog:",
     "@types/react": "catalog:",
@@ -31,6 +35,7 @@
     "@vitejs/plugin-react": "catalog:",
     "cf": "catalog:cf",
     "drizzle-kit": "catalog:",
+    "happy-dom": "catalog:",
     "lightningcss": "catalog:",
     "oxc-transform-react": "catalog:",
     "vite-plus": "catalog:",

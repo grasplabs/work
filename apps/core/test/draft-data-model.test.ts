@@ -5,7 +5,7 @@ import { roleErrors } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { loadRelease } from "../src/app-releases.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { boundIn, publishApp, writeApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -25,7 +25,7 @@ import { publishAs } from "./workflow-publishing.ts";
 // The data model of a chat's draft of an App, changed by its person from
 // the App's workspace (`chats.dataModel`, `chats.defineDraft`), with the
 // definition's own operations as the chat's agent's tools make them
-// (agent-builds.ts, `defineInDraft`). These tests start from the ways it
+// (apps/drafts/changes.ts, `defineInDraft`). These tests start from the ways it
 // can fail: someone who doesn't build the App, or builds it but changes
 // another person's chat, changes its definition; an archived App is
 // changed; a preview saves what it only shows; a change the definition
@@ -268,6 +268,7 @@ describe(
           {
             table: "notes",
             field: "category",
+            date: false,
             answer: null,
             answered: false,
             absent: true,
@@ -280,6 +281,7 @@ describe(
           {
             table: "notes",
             field: "category",
+            date: false,
             answer: "general",
             answered: true,
             absent: true,
@@ -397,6 +399,30 @@ describe(
       });
     });
 
+    it("marks a date's answer as one, so its time is said as a day", async () => {
+      const { builder, app } = await notesWithANote();
+
+      const added = await defined(builder.api, app, {
+        op: "addField",
+        table: "notes",
+        name: "due",
+        type: "v.timestamp()",
+        answer: Date.UTC(2026, 9, 3),
+      });
+
+      expect(added.ok && added.plan.checks).toStrictEqual([
+        {
+          table: "notes",
+          field: "due",
+          date: true,
+          answer: Date.UTC(2026, 9, 3),
+          answered: true,
+          absent: true,
+          nulls: false,
+        },
+      ]);
+    });
+
     it("counts null as the answer for the records a required field that takes null checks", async () => {
       const { builder, app } = await notesWithANote();
 
@@ -412,6 +438,7 @@ describe(
         {
           table: "notes",
           field: "category",
+          date: false,
           answer: null,
           answered: true,
           absent: true,

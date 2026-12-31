@@ -9,10 +9,10 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { AgentConversation } from "../src/agent-conversation.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { AgentConversation } from "../src/chat/assistant/conversation.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import { adminCommands } from "./admin-command.ts";
 import {
   activeTurnIn,
@@ -37,8 +37,8 @@ import { outcome, signedInApi, signedInWithRole } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
 // A question sent while the chat's agent works on another is queued into
-// that turn (chat-harness.ts `queueQuestion`), in pi's own queue, as Claude Code,
-// Codex and T3 Code take a message mid-turn. The ways it can fail: a
+// that turn (chat/harness.ts `queueQuestion`), in pi's own queue, as Claude
+// Code, Codex and T3 Code take a message mid-turn. The ways it can fail: a
 // question refused, lost or answered twice (an eviction with it queued, a
 // call sent again); answered out of order; a watcher (another tab) not
 // seeing it queued; Stop answering it anyway; Send now leaving it queued.
@@ -50,8 +50,9 @@ const slow = { timeout: 60_000 };
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
 /**
- * Whether `message` is the recall before a question (turn-recall.ts): a
- * step every turn shows, which these tests leave aside.
+ * Whether `message` is the recall before a question
+ * (chat/assistant/turn-recall.ts): a step every turn shows, which these tests
+ * leave aside.
  */
 const ofRecall = (message: ChatMessage): boolean =>
   (message.role === "result" && message.callId.startsWith("recall_")) ||

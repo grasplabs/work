@@ -8,18 +8,18 @@ import {
   workspaceIdSchema,
 } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
-import { mintRecordId } from "@grasp-os/shared/record-ids";
 import type { Role } from "@grasp-os/shared/roles";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { AppDataRpc } from "../src/app-data.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
+import { AppDataRpc } from "../src/apps/data.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { mintRecordId } from "../src/apps/record-ids.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { identify } from "../src/auth/identity.ts";
-import { openStore } from "../src/data-stores.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { testApp, withFiles, withSensitive } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
@@ -27,8 +27,8 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
-// An App's data from its page (core's app-data.ts) and the change history
-// its store keeps (store-changes.ts), from their threat model: a change
+// An App's data from its page (core's apps/data.ts) and the change history
+// its store keeps (data-stores/changes.ts), from their threat model: a change
 // nobody can attribute, or one whose fields go unrecorded; a sensitive
 // table's values copied into the history; someone who doesn't build the
 // App reading, exporting or importing its data; an import landing half
@@ -196,16 +196,18 @@ const call = async (
       args: input,
     }),
     "agent",
-    Date.now() + 30_000,
-    undefined,
-    undefined,
-    agentId === undefined
-      ? undefined
-      : {
-          agentId,
-          workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
-          chatId: chatIdSchema.parse(crypto.randomUUID()),
-        }
+    {
+      deadline: Date.now() + 30_000,
+      ...(agentId === undefined
+        ? {}
+        : {
+            agent: {
+              agentId,
+              workspaceId: workspaceIdSchema.parse(crypto.randomUUID()),
+              chatId: chatIdSchema.parse(crypto.randomUUID()),
+            },
+          }),
+    }
   );
   if (!answer.result.ok) {
     throw new Error(`${path} failed: ${answer.result.error.code}`);

@@ -20,7 +20,7 @@ import {
   until,
   workflow,
 } from "./helpers.ts";
-import { effectsOf, handled, hold } from "./outside.ts";
+import { effectsOf, hold } from "./outside.ts";
 import {
   countedPrefix,
   shortTombstoneMs,
@@ -425,8 +425,6 @@ describe("deleteBatch", () => {
     await charge.held;
     await workflow("orders").create({ id: finished });
     await ended("orders", finished);
-    const object = runObject("orders", midStep).id.toString();
-    const handledBefore = handled.filter((entry) => entry === object).length;
 
     const result = await workflow("orders").deleteBatch([
       midStep,
@@ -435,13 +433,9 @@ describe("deleteBatch", () => {
       finished,
     ]);
     charge.release();
-    // The deleted run's activation, its step answered, has gone as far as
-    // it can: its alarm handler has returned.
-    await until("the deleted run's activation to end", () =>
-      handled.filter((entry) => entry === object).length > handledBefore
-        ? true
-        : undefined
-    );
+    // The step's answer comes now, for no one: nothing says when it has
+    // landed.
+    await scheduler.wait(200);
 
     expect(result).toStrictEqual({
       deleted: [{ id: midStep }, { id: midStep }, { id: finished }],

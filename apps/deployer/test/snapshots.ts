@@ -122,6 +122,7 @@ export const emptyAdminSnapshot = (name: string): AdminSnapshot => ({
   usage: [],
   stephen: null,
   souls: null,
+  failingJobs: [],
   reviews: null,
   graspAi: null,
 });

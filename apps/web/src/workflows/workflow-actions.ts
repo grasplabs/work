@@ -10,10 +10,10 @@ import { createContext, use } from "react";
 import type { z } from "zod";
 
 import { toolWords } from "../connections/tool-choices.ts";
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { readSouls } from "./souls.ts";
 import type { Soul } from "./souls.ts";
-import type { FileAction } from "./workflow-edit.ts";
+import type { FileAction } from "./step-bindings.ts";
 
 // The actions a workflow's steps may call, as core's one catalog has them
 // (`workflowResources.actions`, which Grasp's chat reads too): what the

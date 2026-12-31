@@ -1,8 +1,8 @@
-// Recall through memories (recall-memories.ts, pack.ts, across.ts),
-// through the store's own methods: memories found by their words and
-// along the relations of the entities a question names, packed as the
-// plan's "Recall" says. Threat model on GRA-1740 (5, 6). Every test has its
-// own people, groups and words.
+// Recall through memories (recall-memories.ts, pack.ts,
+// recall-across-stores.ts), through the store's own methods: memories found by
+// their words and along the relations of the entities a question names, packed
+// as the plan's "Recall" says. Threat model on GRA-1740 (5, 6). Every test has
+// its own people, groups and words.
 //
 // "Hidden versus absent": a reader's pack is taken, rows the reader may
 // not read are added (memories, names, relations, contested values), and
@@ -18,7 +18,7 @@ import type {
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { packAcross } from "../src/across.ts";
+import { packAcross } from "../src/recall-across-stores.ts";
 import { hubRelationsMax, stepsMax } from "../src/recall-memories.ts";
 import { foldName, hasTellingWord } from "../src/words.ts";
 import {
@@ -30,6 +30,8 @@ import {
   unique,
   word,
 } from "./entity-helpers.ts";
+import { recallFrom, recallWithOwn } from "./recalls.ts";
+import { drawsOf } from "./seeded-draws.ts";
 
 /** A recall as `reader`, with the largest budget. */
 const recallAs = async (
@@ -37,7 +39,7 @@ const recallAs = async (
   question: string,
   extra: { asOf?: Date; tokens?: number } = {}
 ): Promise<Pack> =>
-  await shared().recall({
+  await recallFrom(shared(), {
     question,
     reader,
     budget: { tokens: extra.tokens ?? 20_000 },
@@ -1242,7 +1244,7 @@ describe("recall through memories", () => {
     );
     const whole = await recallAs(reader, `${name} payment`);
     const [memory] = whole.memories;
-    const memories = await shared().recall({
+    const memories = await recallFrom(shared(), {
       question: `${name} minutes`,
       reader,
       budget: { tokens: 800 },
@@ -1313,7 +1315,7 @@ describe("recall through memories", () => {
     };
     // Words and entity name rank the memory ahead of its source. The
     // opening excerpt alone does not include the sentence it quotes.
-    const pack = await shared().recall(asked);
+    const pack = await recallFrom(shared(), asked);
     expect(pack.items).toMatchObject([
       { ...version, position: 0, text, whole: true },
     ]);
@@ -1422,7 +1424,7 @@ describe("recall through memories", () => {
         },
       ],
     });
-    const pack = await own.recall({
+    const pack = await recallWithOwn(own, {
       question: `${name} answers`,
       reader: readerOf(writer),
       budget: { tokens: 20_000 },
@@ -2164,15 +2166,6 @@ describe("recall through memories, the walk's rule", () => {
     ]);
   });
 });
-
-/** A seeded generator: the same draws for the same seed. */
-const drawsOf = (seed: number) => {
-  let state = seed;
-  return (bound: number): number => {
-    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
-    return state % bound;
-  };
-};
 
 /** A memory of a scenario, as the plain walk below reads it. */
 interface Planned {

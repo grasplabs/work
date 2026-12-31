@@ -15,9 +15,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Acting } from "../src/auth/identity.ts";
-import { openStore } from "../src/data-stores.ts";
-import type { OpenStore } from "../src/data-stores.ts";
-import { StoreHost } from "../src/store-host.ts";
+import { openStore } from "../src/data-stores/data-stores.ts";
+import type { OpenStore } from "../src/data-stores/data-stores.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import {
   accessedManifest,
@@ -26,12 +26,12 @@ import {
   newRecordId,
 } from "./store-schemas.ts";
 
-// Reads of a business store through core's way in and the store's Durable
-// Object: what `ctx.db` (runtime/src/app/database-reader.ts) asks, as the store answers
-// it, under the access the caller's pinned schema declares. The cases
-// follow the threat model in store-queries.ts: what a caller may see,
-// through every terminal; what a descriptor can't name; what no query can
-// scan past; and SQLite's own plan for the statements the store runs.
+// Reads of a data store through core's way in and the store's Durable
+// Object: what `ctx.db` (runtime/src/app/queries/database-reader.ts) asks, as
+// the store answers it, under the access the caller's pinned schema declares.
+// The cases follow the threat model in data-stores/queries.ts: what a caller
+// may see, through every terminal; what a descriptor can't name; what no query
+// can scan past; and SQLite's own plan for the statements the store runs.
 
 /** What a read answered, without the generations it depended on. */
 const valueOf = async (
@@ -331,13 +331,24 @@ describe("owner-only tables", () => {
       order: "asc",
       terminal: { kind: "count" },
     });
+    const members = await storeWith("appMembers");
+    const shared = await planOf(members, scopeOf(members.schemaHash), {
+      descriptorVersion: 1,
+      table: "notes",
+      index: null,
+      range: [],
+      filter: null,
+      order: "asc",
+      terminal: { kind: "count" },
+    });
+    expect(shared).toContain("USING INDEX sdk_records_created (table_id=?)");
     expect(declared).toMatch(
       /SEARCH sdk_records USING INDEX sdk_ix_[0-9a-f]{32} \(owner_id=\? AND <expr>=\? AND <expr>>\? AND <expr><\?\)/u
     );
     expect(byDefault).toContain(
       "USING INDEX sdk_records_owner_created (table_id=? AND owner_id=?)"
     );
-    expect(`${declared}\n${byDefault}`).not.toContain("TEMP B-TREE");
+    expect(`${declared}\n${byDefault}\n${shared}`).not.toContain("TEMP B-TREE");
   });
 });
 

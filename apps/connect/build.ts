@@ -57,8 +57,6 @@ import type { Spec } from "@grasp-os/compiler/openapi";
 import {
   connectorManifestSchema,
   declarationMethod,
-  fixtureVendor,
-  fixturesSchema,
   manifestMethod,
   shadowingConnectors,
   sharedMcpServers,
@@ -67,14 +65,19 @@ import type {
   ConnectorManifest,
   ActionManifest,
   DeclaredShapes,
-  Fixtures,
 } from "@grasp-os/runtime/connector";
 import {
+  fixtureVendor,
+  fixturesSchema,
+} from "@grasp-os/runtime/connector/fixtures";
+import type { Fixtures } from "@grasp-os/runtime/connector/fixtures";
+import { ownEventTypes } from "@grasp-os/shared/connector-events";
+import {
   clientConnectorIdSchema,
-  ownEventTypes,
   urlConnectorIdSchema,
-} from "@grasp-os/shared/connect";
+} from "@grasp-os/shared/connectors";
 import { canonicalText } from "@grasp-os/shared/json";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { isolateBase } from "@grasp-os/shared/runtime";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import type { MiniflareOptions, Request as MiniflareRequest } from "miniflare";
@@ -82,14 +85,14 @@ import { build, defaultClientConditions } from "vite-plus";
 import type { Plugin, Rolldown } from "vite-plus";
 import { z } from "zod";
 
-import { typesDeclaredBy } from "./src/declared-types.ts";
-import { publicDomainOf } from "./src/logo-domain.ts";
+import { typesDeclaredBy } from "./src/events/declared-types.ts";
+import { publicDomainOf } from "./src/logos/logo-domain.ts";
 import {
   callTimeoutMs,
   McpError,
   mcpServer,
   nativeResponseBytes,
-} from "./src/mcp.ts";
+} from "./src/mcp/mcp.ts";
 
 const root = import.meta.dirname;
 const checkout = path.resolve(root, "../..");
@@ -141,7 +144,7 @@ export const connectorEntries = (directory = packages): string[] => {
 
 /**
  * The spec a connector declares, from the file beside its entry
- * (`openapi.yaml` or `openapi.json`, as scripts/connector-openapi.ts writes
+ * (`openapi.yaml` or `openapi.json`, as scripts/connectors/connector-openapi.ts writes
  * it), which must be the text its tools were generated from.
  */
 const specBeside = async (
@@ -167,7 +170,7 @@ const specBeside = async (
 
 /**
  * The vendor's operation names for a connector's routes, from the file
- * beside its entry (`operations.json`), as scripts/connector-operations.ts
+ * beside its entry (`operations.json`), as scripts/connectors/connector-operations.ts
  * derives it from the vendor's documents at `sources`, if it has one.
  */
 const operationNamesBeside = (entry: string): OperationNames | undefined => {
@@ -498,7 +501,7 @@ const textUpTo = async (
  * What connector `code` says of itself, as its server answers it in an
  * isolate that reaches nothing (`isolateOptions`), unchecked: its manifest
  * (`manifestMethod`), as connect reads one from code in an isolate
- * (connectors.ts `manifestIn`), and what it declares besides
+ * (connectors/connectors.ts `manifestIn`), and what it declares besides
  * (`declarationMethod`), undefined if it declares nothing. Whatever its
  * code does as it loads reaches nothing of the build's or CI's, and code
  * that throws as it loads, I/O at the top level included, which workerd
@@ -678,7 +681,7 @@ export const bundleIsolate = async (
 
 /** The shared GET runner may load only platform code, all at build time. */
 const buildHttpRunner = async (): Promise<string> => {
-  const entry = path.join(root, "src/http-runner.ts");
+  const entry = path.join(root, "src/calls/http-runner.ts");
   const chunk = await bundleIsolate(entry);
   checkIsolateModules([chunk]);
   if (importsAsItRuns(chunk.code)) {
@@ -828,15 +831,25 @@ export const readConnector = async (
 };
 
 /**
- * What `work` gives for each of `entries`, all at once; if any fails, one
- * error with every failure, in the order of `entries`, whichever came
- * first.
+ * How many connectors are read at once. Each takes a workerd of its own:
+ * with all of them together, many didn't answer in time on a busy CI
+ * runner, and the build was no faster.
+ */
+const readsAtOnce = 8;
+
+/**
+ * What `work` gives for each of `entries`, `readsAtOnce` at a time; if any
+ * fails, one error with every failure, in the order of `entries`,
+ * whichever came first.
  */
 const eachOf = async <Value>(
   entries: readonly string[],
   work: (entry: string) => Promise<Value>
 ): Promise<Value[]> => {
-  const settled = await Promise.allSettled(entries.map(work));
+  const settled = await mapConcurrently(entries, readsAtOnce, async (entry) => {
+    const [ended] = await Promise.allSettled([work(entry)]);
+    return ended;
+  });
   const failures = settled.flatMap((each): unknown[] =>
     each.status === "rejected" ? [each.reason] : []
   );
@@ -1000,7 +1013,7 @@ export const buildConnectors = async (
   const builder = await connectorBuilder();
   const retainedBuilder = async (files: ConnectorFiles) =>
     await builder({ ...files, [releaseEgress]: true });
-  // Read together, each in an isolate of its own; checked one at a time.
+  // Read some at a time, each in an isolate of its own; checked one at a time.
   const reads = await eachOf(entries, async (entry) => {
     const retained = retainedEntries.has(entry);
     const bundle = await readConnector(

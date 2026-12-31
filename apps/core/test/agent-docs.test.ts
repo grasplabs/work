@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import type { AskedQuestion } from "../src/chat-turn.ts";
+import type { AskedQuestion } from "../src/chat/turn.ts";
 import {
   askIn,
   codeStep,

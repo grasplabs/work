@@ -1,7 +1,7 @@
 /**
  * How the admin calls an organization's core: through the router, over
  * its service binding, as everyone's request reaches a core
- * (src/core-address.ts).
+ * (`@grasp-os/shared/deployer/core-address`).
  */
 import "@tanstack/react-start/server-only";
 import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";

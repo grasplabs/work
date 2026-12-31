@@ -14,11 +14,10 @@ import {
   clientWorkers,
 } from "../src/db/schema.ts";
 import { deployContext, deploySecrets } from "../src/deploy/context.ts";
-import {
-  runClientProvision,
-  startClientRelease,
-} from "../src/hosting/operation.ts";
-import { driftOf } from "../src/rollout/drift.ts";
+import { rotateClientSecrets } from "../src/deploy/rotation.ts";
+import { runClientProvision } from "../src/hosting/operation.ts";
+import { startClientRelease } from "../src/hosting/operation/start.ts";
+import { readClientDrift } from "../src/rollout/drift.ts";
 import { isConfigPending } from "../src/rollout/targets.ts";
 import { claimRun, releaseRun } from "../src/runners.ts";
 import type { HeldClient } from "../src/runners.ts";
@@ -183,7 +182,7 @@ describe("applying a client's settings", () => {
       .then(() => false)
       .catch(() => true);
     // Its runner gives the client back, as a run that ends does.
-    await releaseRun(db, client.clientId, held.runId);
+    await releaseRun(db, held);
 
     const runId = await applySettings(env, staff, client.clientId);
     const ended = await runEnded(adminWorkflows.applyClient, runId);
@@ -428,31 +427,43 @@ describe("applying a client's settings", () => {
     }
   });
 
-  it("reads a client's drift live: in sync once its operation is done, off its pin, and drifted once changed outside the admin", async () => {
+  it("reads a client's drift live: in sync once its operation is done and while a rotation waits for a deploy, off its pin, and drifted once changed outside the admin", async () => {
     const before = await placedRelease("feat(core): before");
     const client = await live(before);
     // As the admin reads it: through core's health, which names each version.
     const health = {
-      dispatcher: env.DISPATCHER,
+      dispatcher: env.CLIENT_DISPATCHER,
       secrets: await deploySecrets(env),
     };
-    const synced = await driftOf(db, client.clientId, health);
+    const synced = await readClientDrift(db, client.clientId, health);
+    // A rotation reaches core only with its next deploy.
+    const rotated = await rotateClientSecrets(
+      db,
+      staff,
+      client.clientId,
+      new Date()
+    );
+    const awaiting = await readClientDrift(db, client.clientId, health);
     const other = await placedRelease("feat(core): pinned to");
     await pinTo(client.clientId, other);
-    const pinned = await driftOf(db, client.clientId, health);
+    const pinned = await readClientDrift(db, client.clientId, health);
     await pinTo(client.clientId, null);
     // Someone deploys a version of connect outside the admin, which core
     // then names.
     client.core.connectAnswering = "deployed-outside-the-admin";
-    const changed = await driftOf(db, client.clientId, health);
+    const changed = await readClientDrift(db, client.clientId, health);
 
     expect({
       synced: synced?.state,
+      rotated,
+      awaiting: awaiting?.state,
       pinned: pinned?.state,
       changed: changed?.state,
-      nobody: await driftOf(db, "nobody", health),
+      nobody: await readClientDrift(db, "nobody", health),
     }).toStrictEqual({
       synced: "in_sync",
+      rotated: true,
+      awaiting: "in_sync",
       pinned: "off_pin",
       changed: "drifted",
       nobody: null,

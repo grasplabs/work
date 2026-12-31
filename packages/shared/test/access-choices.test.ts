@@ -6,7 +6,7 @@ import {
   choicesFor,
   enforcedChange,
   seeAnswer,
-  seeing,
+  whoSees,
   withAccess,
 } from "../src/access-choices.ts";
 import type { Answer } from "../src/access-choices.ts";
@@ -66,7 +66,7 @@ const savedAs = (
 ) => {
   const saved = withAccess(table, accessAfter(table, answers));
   return {
-    see: seeAnswer(seeing(saved)),
+    see: seeAnswer(whoSees(saved)),
     change: changeAnswer(enforcedChange(saved)),
   };
 };

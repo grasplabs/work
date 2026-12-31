@@ -2,13 +2,13 @@ import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { shareWorkflowResource } from "../src/workflow-members.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { newTeam } from "./admin-teams.ts";
 import { allEvents } from "./audit-events.ts";
+import { racingDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { planOf, recordedQueries } from "./query-plans.ts";
-import { racingDb } from "./racing-db.ts";
 import { seededWorkflows } from "./seeded-workflows.ts";
 import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant, storedTrigger } from "./stored-grants.ts";

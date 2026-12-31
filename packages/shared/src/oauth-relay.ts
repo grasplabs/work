@@ -1,5 +1,5 @@
 import { hkdfHmacKey } from "./client-secrets.ts";
-import { connectionCallbackPath } from "./connect.ts";
+import { connectionCallbackPath } from "./connections.ts";
 import { fromBase64Url, toBase64Url } from "./encoding.ts";
 import { clientDomain, authRelayHost, stages } from "./names.ts";
 import type { Stage } from "./names.ts";
