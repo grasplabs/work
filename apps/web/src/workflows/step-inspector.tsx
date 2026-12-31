@@ -9,10 +9,9 @@ import { Button } from "@grasp-os/ui/components/button";
 import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
-import { Text } from "@grasp-os/ui/components/text";
 import { toast } from "@grasp-os/ui/components/toast";
-import { CopyIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
-import { msg, plural } from "@lingui/core/macro";
+import { CopyIcon, TerminalIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
@@ -22,19 +21,34 @@ import { followingSteps } from "./after-approval.ts";
 import type { Seen } from "./after-approval.ts";
 import { useAfter } from "./after-step.tsx";
 import { Unsaved, stepPlace, useAutosave } from "./autosave.tsx";
-import type { Outcome } from "./autosave.tsx";
-import { useSoulLine, useStepLine, useWayWords } from "./canvas/kind-words.ts";
+import type { Autosave, Outcome } from "./autosave.tsx";
+import {
+  actionOf,
+  useSoulLine,
+  useStepLine,
+  useWayWords,
+} from "./canvas/kind-words.ts";
 import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepApp, StepCatalog } from "./canvas/step-app.tsx";
 import { humanized, recordName, stepName } from "./canvas/step-words.ts";
-import { hasNextPath, isLaterRule } from "./choice-paths.ts";
+import { firstRuleOf, hasNextPath, isLaterRule } from "./choice-paths.ts";
 import { documentOrEmpty, pointerOf } from "./draft-document.ts";
+import {
+  EndingEditsContext,
+  RETURNS,
+  endChangeIn,
+  endingEdits,
+  returnsOnward,
+  returnsText,
+  useReturnNothing,
+} from "./ending-field.tsx";
+import type { EndingEdits, SaveEnd } from "./ending-field.tsx";
 import type { FormState } from "./form-state.ts";
 import { useStepData } from "./insert-data.tsx";
 import { expression, fieldPart, read, useKindParts } from "./kind-parts.tsx";
 import type { PanelOf, Part } from "./kind-parts.tsx";
 import { neverRuns } from "./never-runs.ts";
-import { outputRowsOf } from "./output-fields.tsx";
+import { outputRowsOf, useRowWords } from "./output-fields.tsx";
 import {
   InspectorFrame,
   PanelHead,
@@ -45,6 +59,7 @@ import {
 } from "./panel-frame.tsx";
 import type { Problem } from "./panel-frame.tsx";
 import { PartsForm, fieldsIn, useWritten } from "./parts-form.tsx";
+import { ChoicePaths, Covered } from "./path-list.tsx";
 import { insertAt, preparedNames, withEntry } from "./readable-data.ts";
 import type { Soul } from "./souls.ts";
 import { durationParts, jsonText, textOf, valueIn } from "./step-fields.tsx";
@@ -77,11 +92,12 @@ const useCallWords = (): ((
     } else if (step.files !== undefined) {
       name = t`This run's files`;
     }
-    // A search of the Brain is known by the question it asks.
+    // A search of the Brain is known by the question it asks; an app's
+    // action by what it does there ("mail.send" of Mail: Send).
     const searches = step.brain !== undefined && step.action === "recall";
     const does = searches
       ? ""
-      : humanized(textOf(step.action ?? step.function));
+      : actionOf(name, humanized(textOf(step.action ?? step.function)));
     return [name, does].filter((each) => each !== "").join(" · ");
   };
 };
@@ -104,14 +120,28 @@ const panelOfStep = (
 const isOfPath = (of: PanelOf): boolean =>
   of === "firstPath" || of === "laterPath";
 
-/** The kind under a step's name in its panel: none where that is its name, nor under a path of a choice. */
-const kindUnder = (
+/**
+ * What stands under a step's name in its panel: its kind, none where that
+ * is its name; under a path, whose name is its own, the branch it is of.
+ */
+const useKindUnder = (): ((
   of: PanelOf,
   called: string,
-  kind: string | undefined
-): string | undefined => (isOfPath(of) || kind === called ? undefined : kind);
+  kind: string | undefined,
+  step: StepRecord,
+  document: Record<string, unknown>
+) => string | undefined) => {
+  const { t } = useLingui();
+  return (of, called, kind, step, document) => {
+    if (!isOfPath(of)) {
+      return kind === called ? undefined : kind;
+    }
+    const title = textOf((firstRuleOf(document, step.id) ?? step).title);
+    return title === "" ? t`Path` : t`Path of “${title}”`;
+  };
+};
 
-/** What a panel calls a step's title, its own rule and its actions: those of a whole choice say so, beside its paths'. */
+/** What a panel calls a step's title, its own rule and its actions: those of a whole branch say so, beside its paths'. */
 const usePanelWords = (): ((
   of: PanelOf
 ) => Record<"title" | "guard" | "duplicate" | "remove", string>) => {
@@ -125,11 +155,12 @@ const usePanelWords = (): ((
         remove: t`Delete`,
       };
     }
+    // A choice between paths is a Branch, as its panel's head says.
     const whole = {
-      title: t`Title of this choice`,
-      guard: t`Runs this choice only when`,
-      duplicate: t`Duplicate the whole choice`,
-      remove: t`Delete the whole choice`,
+      title: t`Title of this branch`,
+      guard: t`Runs this branch only when`,
+      duplicate: t`Duplicate the whole branch`,
+      remove: t`Delete the whole branch`,
     };
     return of === "choice"
       ? whole
@@ -162,7 +193,7 @@ const useDurationWords = (): ((text: string) => string) => {
 const givenNames = ({ returns, value }: StepRecord): string[] =>
   outputRowsOf(returns)?.map(({ name }) => name) ?? preparedNames(value) ?? [];
 
-/** What More options says is set, at its end: nothing where all is as usual, but how long a person has to answer. */
+/** What More options says is set, at its end: nothing where all is as usual, but how long a person has to answer. Never a name only formulas read. */
 const useMoreSummary = (): ((step: StepRecord) => string) => {
   const { t } = useLingui();
   const timeOf = useDurationWords();
@@ -175,10 +206,10 @@ const useMoreSummary = (): ((step: StepRecord) => string) => {
       set.push(time === "" ? t`No time limit` : t`Waits up to ${time}`);
     } else if (time !== "" && ["generate", "call"].includes(type)) {
       // A wait's own time is up front.
-      set.push(t`Gives up after ${time}`);
+      set.push(t`Stops trying after ${time}`);
     }
     if (step.if !== undefined) {
-      set.push(t`Not always run`);
+      set.push(t`Runs only sometimes`);
     }
     return set.join(" · ");
   };
@@ -243,20 +274,6 @@ const NeverRuns = ({
   );
 };
 
-/** How a choice goes by its paths. */
-const pathOrder = msg`Paths are checked from top to bottom. A run takes the first one that matches, or Otherwise if none does.`;
-
-/** That no run takes a path, as its row says too (`covered`), and what decides that. */
-const Covered = ({ covered }: { covered: string | undefined }) => {
-  const { i18n } = useLingui();
-  return covered === undefined ? null : (
-    <Alert variant="warning">
-      <AlertTitle>{covered}</AlertTitle>
-      <AlertDescription>{i18n._(pathOrder)}</AlertDescription>
-    </Alert>
-  );
-};
-
 /** The name of the Soul `task` asks, as it was drawn. */
 const soulOf = ({ app }: DiagramTask): string | undefined =>
   app?.kind === "teammate" ? app.name : undefined;
@@ -284,7 +301,35 @@ export interface StepEdits {
   onConfirming: (asking: boolean) => void;
   /** The steps that read its result's field `field` by name, which renaming or removing it would break. */
   fieldReaders: (field: string) => readonly string[];
+  /** Saves what the workflow returns with End's result, for a Finish step's Edit fields: whether it went through. None where it can't. */
+  saveEnd?: SaveEnd;
 }
+
+/** Whether `step` is a Finish step whose panel may change what the workflow returns. */
+const finishesWith = (step: StepRecord, edits: StepEdits): boolean =>
+  step.type === "end" && edits.saveEnd !== undefined;
+
+/** The rows of what the workflow returns as a Finish step's panel holds them (`held`): none for another step. */
+const heldReturns = (
+  finishing: boolean,
+  held: string
+): Record<string, string> => (finishing ? { [RETURNS]: held } : {});
+
+/** What a Finish step's panel says it returns; nothing for another step. */
+const endingOf = (
+  finishing: boolean,
+  { result }: StepRecord,
+  { returns }: Record<string, unknown>
+): { returns?: unknown; result?: unknown } =>
+  finishing ? { returns, result } : {};
+
+/** How a Finish step's panel changes what the workflow returns, by its `autosave`; none for another step. */
+const finishEdits = (
+  finishing: boolean,
+  autosave: Autosave,
+  held: string
+): EndingEdits | undefined =>
+  finishing ? endingEdits(autosave, held, false) : undefined;
 
 /** Asks for a yes before a step that others read is deleted. */
 const ConfirmDelete = ({ edits }: { edits: StepEdits }) => {
@@ -377,6 +422,29 @@ const ConfirmFields = ({
 };
 
 /**
+ * What More options holds: its kind's own first, as that is what the closed
+ * row speaks of, then the step's own rule (`guard`). A branch is a rule
+ * already, so it has one of its own only where the draft holds it, or while
+ * one typed there is still to be saved or thrown away (`typing`), though
+ * someone else took the draft's out; whether a choice runs is the whole
+ * choice's, not a path's.
+ */
+const moreOf = (
+  step: StepRecord,
+  isPath: boolean,
+  own: readonly Part[],
+  guard: FieldOf,
+  typing: boolean
+): Part[] => {
+  if (isPath) {
+    return [];
+  }
+  return step.type === "if" && step.if === undefined && !typing
+    ? [...own]
+    : [...own, fieldPart(guard)];
+};
+
+/**
  * The panel of a step open on the canvas, for its builders: its kind,
  * menu and Close; its title to rename; its problems; what defines it; and
  * More options.
@@ -393,7 +461,9 @@ export const StepInspector = ({
   covered,
   revision,
   workflow,
+  summaries,
   edits: doing,
+  onOpen,
   onClose,
 }: {
   task: DiagramTask;
@@ -415,14 +485,20 @@ export const StepInspector = ({
   revision: number;
   /** The workflow, for whom its builders may ask: none, and only roles are offered. */
   workflow?: string;
+  /** What each step says of itself, by its ID (step-summaries.ts): a branch's paths say what takes them. */
+  summaries?: ReadonlyMap<string, string>;
   edits: StepEdits;
+  /** Opens another panel, by what it opens (a path of this branch): none where none can. */
+  onOpen?: (open: string) => void;
   onClose: () => void;
 }) => {
   const { t, i18n } = useLingui();
+  const rowWords = useRowWords();
   const kindOf = useStepKind();
   const kind = kindOf(task, stepAppOf(task.app, catalog));
   const callWords = useCallWords();
   const wordsFor = usePanelWords();
+  const underOf = useKindUnder();
   const kindLabel = callWords(step, kind.app) || kind.label;
   const document = documentOrEmpty(source);
   const of = panelOfStep(step, document, open);
@@ -442,6 +518,7 @@ export const StepInspector = ({
     inside: step.type === "forEach" ? dataAt(source, id, true, calls) : data,
     document,
   });
+  // Whether the step runs at all: every time, unless a rule says otherwise.
   const guard: FieldOf = {
     key: "if",
     label: words.guard,
@@ -452,9 +529,6 @@ export const StepInspector = ({
   };
   // A choice is decided by its paths' rules, each in a panel of its own.
   const essentials = of === "choice" ? [] : parts.essentials;
-  // Its kind's own first: that is what the closed row speaks of. Whether a
-  // choice runs is the whole choice's, not a path's.
-  const more: Part[] = isPath ? [] : [...parts.more, fieldPart(guard)];
   const folds = parts.folds ?? [];
   const defines = [...fieldsIn(essentials), ...fieldsIn(folds)];
   // Every field of the step, shown here or not: none kept from before is
@@ -466,6 +540,10 @@ export const StepInspector = ({
     guard,
   ];
   const asText = useWritten();
+  // A Finish step's panel keeps the fields the workflow returns too.
+  const finishing = finishesWith(step, doing);
+  const returnsHeld = returnsText(document);
+  const returnNothing = useReturnNothing();
 
   // A save that would rename or remove output fields other steps read,
   // waiting for a yes as a delete does.
@@ -498,10 +576,17 @@ export const StepInspector = ({
   };
   const autosave = useAutosave({
     at: revision,
-    held: Object.fromEntries(all.map((field) => [field.key, field.read(step)])),
+    held: {
+      ...Object.fromEntries(all.map((field) => [field.key, field.read(step)])),
+      ...heldReturns(finishing, returnsHeld),
+    },
     locked: doing.locked,
     place: stepPlace(step, open),
+    onward: returnsOnward,
     has: (key, text) => {
+      if (key === RETURNS) {
+        return endChangeIn(text, document) === undefined;
+      }
       const made = patchOf({ [key]: text });
       return (
         "patch" in made &&
@@ -522,12 +607,29 @@ export const StepInspector = ({
     // None while a field doesn't read, nor, unless `anyway`, while it
     // renames or removes an output field other steps read.
     write: async (texts, anyway): Promise<Outcome> => {
-      const made = patchOf(texts);
-      if ("invalid" in made) {
-        return made;
+      const rows = texts[RETURNS];
+      const made = patchOf(
+        Object.fromEntries(
+          Object.entries(texts).filter(([key]) => key !== RETURNS)
+        )
+      );
+      const ending =
+        rows === undefined || !finishing
+          ? undefined
+          : endChangeIn(rows, document);
+      const invalid = {
+        ...("invalid" in made ? made.invalid : {}),
+        ...(ending !== undefined && "problem" in ending
+          ? { [RETURNS]: rowWords(ending.problem) }
+          : {}),
+      };
+      if (Object.keys(invalid).length > 0) {
+        return { invalid };
       }
-      const { patch } = made;
-      if (Object.keys(patch).length === 0) {
+      const patch = "patch" in made ? made.patch : {};
+      const end =
+        ending !== undefined && "fields" in ending ? ending : undefined;
+      if (Object.keys(patch).length === 0 && end === undefined) {
         return "saved";
       }
       const after = { ...step, ...patch };
@@ -539,10 +641,26 @@ export const StepInspector = ({
         return "asking";
       }
       setBreaking(null);
-      return (await doing.save(patch)) ? "saved" : "failed";
+      // The step's own values with the workflow's fields, in one change:
+      // the step's first, and the fields then take them on. Two saves of
+      // one revision would have the second meet the first as someone
+      // else's.
+      const saved =
+        end === undefined
+          ? await doing.save(patch)
+          : (await doing.saveEnd?.(end.fields, end.renames, patch)) === true;
+      return saved ? "saved" : "failed";
     },
   });
   const { edits, invalid } = autosave;
+  const more = moreOf(
+    step,
+    isPath,
+    parts.more,
+    guard,
+    Object.hasOwn(edits, guard.key) ||
+      Object.hasOwn(autosave.overtaken, guard.key)
+  );
   const after = afterOf(
     source,
     step,
@@ -654,7 +772,7 @@ export const StepInspector = ({
   };
   const copiesName: DropdownMenuMoreItem = {
     label: t`Copy its name for formulas`,
-    icon: CopyIcon,
+    icon: TerminalIcon,
     onSelect: () => {
       void copyName();
     },
@@ -672,101 +790,117 @@ export const StepInspector = ({
       }
     },
   };
+  // What is done with the step, then its formulas, then what a Finish step
+  // no longer returns, then what deletes it.
   const actions = {
-    step: [duplicates, ...asWritten, copiesName, removes],
-    choice: [duplicates, ...asWritten, removes],
+    step: [
+      [duplicates],
+      [...asWritten, copiesName],
+      // As at End, which isn't there for it where every run finishes before.
+      returnNothing(autosave, endingOf(finishing, step, document), asText.show),
+      [removes],
+    ],
+    choice: [[duplicates], asWritten, [removes]],
     // A copy beside a path would run after it, not be another. A choice's
     // only path goes with the choice.
-    firstPath: hasNextPath(step) ? [...asWritten, removes] : asWritten,
-    laterPath: [...asWritten, removes],
+    firstPath: [asWritten, hasNextPath(step) ? [removes] : []],
+    laterPath: [asWritten, [removes]],
   }[of];
   return (
-    <InspectorFrame
-      alerts={
-        <>
-          <ConfirmDelete edits={doing} />
-          {breaking === null ? null : (
-            <ConfirmFields
-              breaking={breaking}
-              locked={doing.locked}
-              onAnyway={() => {
-                void autosave.save({}, true);
-              }}
-              onKeep={() => {
-                setBreaking(null);
-                autosave.discard(["returns", "value"]);
-              }}
-            />
-          )}
-          <Unsaved
-            autosave={autosave}
-            locked={doing.locked}
-            nameOf={(key) =>
-              all.find((field) => field.key === key)?.label ?? key
-            }
-            typedIn={(key, text) => {
-              const field = all.find((each) => each.key === key);
-              return (
-                field &&
-                typedInstead(field, field.read(step), text, data, i18n.locale)
-              );
-            }}
-          />
-          {isPath ? null : <NeverRuns document={document} step={step} />}
-          <Covered covered={covered} />
-          <Problems problems={problems} />
-        </>
-      }
-      head={
-        <PanelHead
-          actions={actions}
-          kind={{
-            ...kind,
-            label: kindUnder(of, called, kindLabel),
-          }}
-          onClose={onClose}
-          title={
-            <PanelTitle
-              label={words.title}
-              onRename={doing.locked ? undefined : rename}
-              title={called}
-            />
-          }
-        />
-      }
-      label={t`Step`}
-      rows={
-        folds.length === 0 && more.length === 0 ? undefined : (
+    <EndingEditsContext value={finishEdits(finishing, autosave, returnsHeld)}>
+      <InspectorFrame
+        alerts={
           <>
-            {folds.length === 0 ? null : (
-              <PartsForm parts={folds} state={state} />
+            <ConfirmDelete edits={doing} />
+            {breaking === null ? null : (
+              <ConfirmFields
+                breaking={breaking}
+                locked={doing.locked}
+                onAnyway={() => {
+                  void autosave.save({}, true);
+                }}
+                onKeep={() => {
+                  setBreaking(null);
+                  autosave.discard(["returns", "value"]);
+                }}
+              />
             )}
-            {more.length === 0 ? null : (
-              <PanelRow
-                flagged={fieldsIn(more).some(
-                  (field) => invalid[field.key] !== undefined
-                )}
-                label={t`More options`}
-                shows={
-                  fieldsIn(more).filter(({ key }) => state.isShown(key)).length
-                }
-                summary={summaryOf(step)}
-              >
-                <PartsForm parts={more} state={state} />
-              </PanelRow>
-            )}
+            <Unsaved
+              autosave={autosave}
+              locked={doing.locked}
+              nameOf={(key) =>
+                key === RETURNS
+                  ? t`Fields it returns`
+                  : (all.find((field) => field.key === key)?.label ?? key)
+              }
+              typedIn={(key, text) => {
+                const field = all.find((each) => each.key === key);
+                return (
+                  field &&
+                  typedInstead(field, field.read(step), text, data, i18n.locale)
+                );
+              }}
+            />
+            {isPath ? null : <NeverRuns document={document} step={step} />}
+            <Covered covered={covered} />
+            <Problems problems={problems} />
           </>
-        )
-      }
-    >
-      {of === "choice" ? (
-        <Text color="muted" size="sm">
-          {i18n._(pathOrder)}
-        </Text>
-      ) : null}
-      {essentials.length === 0 ? null : (
-        <PartsForm parts={essentials} state={state} />
-      )}
-    </InspectorFrame>
+        }
+        head={
+          <PanelHead
+            actions={actions}
+            kind={{
+              ...kind,
+              label: underOf(of, called, kindLabel, step, document),
+            }}
+            onClose={onClose}
+            title={
+              <PanelTitle
+                label={words.title}
+                onRename={doing.locked ? undefined : rename}
+                title={called}
+              />
+            }
+          />
+        }
+        label={t`Step`}
+        rows={
+          folds.length === 0 && more.length === 0 ? undefined : (
+            <>
+              {folds.length === 0 ? null : (
+                <PartsForm
+                  last={more.length === 0}
+                  parts={folds}
+                  state={state}
+                />
+              )}
+              {more.length === 0 ? null : (
+                <PanelRow
+                  flagged={fieldsIn(more).some(
+                    (field) => invalid[field.key] !== undefined
+                  )}
+                  label={t`More options`}
+                  last
+                  shows={
+                    fieldsIn(more).filter(({ key }) => state.isShown(key))
+                      .length
+                  }
+                  summary={summaryOf(step)}
+                >
+                  <PartsForm parts={more} state={state} />
+                </PanelRow>
+              )}
+            </>
+          )
+        }
+      >
+        {of === "choice" ? (
+          <ChoicePaths onOpen={onOpen} summaries={summaries} task={task} />
+        ) : null}
+        {essentials.length === 0 ? null : (
+          <PartsForm parts={essentials} state={state} />
+        )}
+      </InspectorFrame>
+    </EndingEditsContext>
   );
 };

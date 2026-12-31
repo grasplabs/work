@@ -12,7 +12,6 @@ import { AddButton, RemoveButton } from "./field-parts.tsx";
 import { DataPicker } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
 import { NumberWord } from "./number-box.tsx";
-import { reach } from "./reach.styles.ts";
 import { namedIn } from "./rule-editor.tsx";
 import { ChoiceWord, ChooseDataWord, Sentence, Word } from "./sentence.tsx";
 
@@ -42,7 +41,10 @@ const styles = stylex.create({
     alignItems: "start",
     columnGap: space["2"],
   },
+  // There at rest as quietly as Insert data, in the middle of the line.
   remove: {
+    display: "inline-flex",
+    alignItems: "center",
     minHeight: {
       default: size.controlXs,
       [media.pointerCoarse]: size.tapTarget,
@@ -193,10 +195,7 @@ export const CalculationField = ({
             );
           };
           return (
-            <li
-              key={index}
-              {...stylex.props(styles.line, stylex.defaultMarker())}
-            >
+            <li key={index} {...stylex.props(styles.line)}>
               <Sentence>
                 <ChoiceWord
                   choices={sums.map((each) => ({
@@ -222,7 +221,7 @@ export const CalculationField = ({
               </Sentence>
               {/* With nothing done to an amount there is no calculation. */}
               {steps.length === 1 ? null : (
-                <span {...stylex.props(reach.tool, styles.remove)}>
+                <span {...stylex.props(styles.remove)}>
                   <RemoveButton
                     label={t`Remove amount ${number}`}
                     locked={locked}

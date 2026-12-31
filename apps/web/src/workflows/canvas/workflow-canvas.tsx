@@ -11,7 +11,7 @@ import { sourceOf } from "@ui-sdk/core";
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import type { PrimitiveHandle } from "@ui-sdk/react/primitive";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
 import { useAskInChat } from "../../chat/global-chat.tsx";
 import { firstPathOf } from "../choice-paths.ts";
@@ -19,13 +19,13 @@ import { scopePaths, topSteps } from "../draft-document.ts";
 import type { StepListAt } from "../draft-document.ts";
 import { canvasBehaviour } from "./canvas-behaviour.ts";
 import { Lines, Loops, Stages, Ways } from "./canvas-drawing.tsx";
-import { ROOM, useFramedLayout } from "./canvas-framing.ts";
 import { createHover } from "./canvas-hover.ts";
-import { END_ID, START_ID, ruleKey } from "./canvas-layout.ts";
+import { END_ID, START_ID, layoutOf, ruleKey } from "./canvas-layout.ts";
 import type {
   Box,
   CanvasLayout,
   InsertAt,
+  LayoutOptions,
   PlacedBranch,
 } from "./canvas-layout.ts";
 import { Beyond, Foot, Pane, Top, World, ROOM_ABOVE } from "./canvas-tools.tsx";
@@ -97,6 +97,9 @@ import { testPathOf } from "./test-path.ts";
 /** `ROOM_ABOVE` with two rows of it: the page's way back over Undo and Redo. */
 const ROOM_ABOVE_TWO = 120;
 
+/** The padding round the drawing's box, in canvas units. */
+const ROOM = 28;
+
 /** The longest rule sure to stand whole on one line of its control, in characters: a longer one takes two. */
 const RULE_LINE = 24;
 
@@ -153,6 +156,20 @@ const tallOf = (
       return ["generate", "decide"].includes(task.kind) ? [task.id] : [];
     })
   );
+
+/**
+ * `diagram` laid out for the canvas, alongside the frame's ref: in a hook of
+ * its own so React Compiler compiles and keeps the layout while only `chosen`
+ * or `unsaved` changes, and treats it as frozen across the hooks below it.
+ */
+const useCanvasLayout = (
+  diagram: WorkflowDiagram,
+  options: LayoutOptions
+): { layout: CanvasLayout; box: RefObject<HTMLElement | null> } => {
+  const box = useRef<HTMLElement>(null);
+  const layout = layoutOf(diagram, options);
+  return { layout, box };
+};
 
 /** A place in the steps, to tell it from another. */
 const placeKey = ({ step, path, index }: InsertAt): string =>
@@ -485,19 +502,13 @@ export const WorkflowCanvas = ({
   // Before the next hook: across one, the compiler keeps neither, and every
   // render would lay the drawing out anew.
   const tall = tallOf(tasks, { summaries, covered });
-  const canvasBox = useRef<HTMLElement>(null);
   const roomAbove =
     backOver && tools !== undefined ? ROOM_ABOVE_TWO : ROOM_ABOVE;
-  const { layout, sides } = useFramedLayout(
-    canvasBox,
-    diagram,
-    {
-      adding: editing !== undefined,
-      pathing: editing?.onAddPath !== undefined,
-      tall,
-    },
-    roomAbove
-  );
+  const { layout, box: canvasBox } = useCanvasLayout(diagram, {
+    adding: editing !== undefined,
+    pathing: editing?.onAddPath !== undefined,
+    tall,
+  });
   const path = testPathOf(layout, editing?.trace);
   const cards = new Map(layout.cards.map((card) => [card.task.id, card]));
   const rules = new Map(layout.rules.map((rule) => [rule.key, rule]));
@@ -507,9 +518,9 @@ export const WorkflowCanvas = ({
   const handle = usePrimitive(canvasBehaviour, {
     rects,
     bounds: {
-      left: layout.bounds.left - sides,
+      left: layout.bounds.left - ROOM,
       top: layout.bounds.top,
-      right: layout.bounds.right + sides,
+      right: layout.bounds.right + ROOM,
       bottom: layout.bounds.bottom + ROOM,
     },
     roomAbove,
@@ -629,7 +640,9 @@ export const WorkflowCanvas = ({
   const blockOf = (id: string): Box =>
     [layout.start, ...layout.stages, ...layout.loops].find(
       (box) => box.id === id
-    ) ?? layout.end;
+    ) ??
+    layout.end ??
+    layout.start;
   const show = (box: Box) => handle.api.show(boxOf(box));
   // The open step's panel is beside it, not modal: Escape closes it only when
   // pressed in the panel or on the open step's row, and only once nothing

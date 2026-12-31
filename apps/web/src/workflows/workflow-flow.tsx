@@ -1,3 +1,4 @@
+import { isRecord } from "@grasp-os/shared/json";
 import type { StartPrefill } from "@grasp-os/shared/start-prefill";
 import type {
   DiagramTask,
@@ -32,13 +33,7 @@ import {
 import { toast } from "@grasp-os/ui/components/toast";
 import { Icon, LoaderIcon, RedoIcon, UndoIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  media,
-  radius,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -91,8 +86,9 @@ import {
 import type { InsertAt } from "./draft-document.ts";
 import { withEarlyEnds } from "./early-ends.ts";
 import { EndInspector, useEndingWords } from "./end-inspector.tsx";
+import type { EndFields, SaveEnd } from "./ending-field.tsx";
 import { callableMembers, insertAction, lackFor } from "./insert-action.ts";
-import { strandedBy } from "./never-runs.ts";
+import { endsBefore, strandedBy } from "./never-runs.ts";
 import type { CanvasAsk } from "./page-search.ts";
 import {
   PanelHead,
@@ -103,6 +99,7 @@ import {
 import type { RunFace } from "./start-run.tsx";
 import { askSoul, withAttachedFiles } from "./step-bindings.ts";
 import type { ActionChoice } from "./step-bindings.ts";
+import { jsonOf } from "./step-fields.tsx";
 import { StepFacts, StepInspector } from "./step-inspector.tsx";
 import {
   fieldReaders,
@@ -160,19 +157,9 @@ const styles = stylex.create({
     paddingBlock: space["3"],
     color: colors.warning,
   },
-  // It fills the room the page gives it. Every corner on it, the canvas's and
-  // its panels' alike, is a plain round one. Damsko's radii are drawn for its
-  // squircle, whose 20px reads like a round 9 (tokens.css): round, what stands
-  // alone takes less, and what stands in another takes its radius less the
-  // gap between them, so the two corners run round one middle.
+  // It fills the room the page gives it. Its blocks, cards and panels take
+  // their corners from one place (corners.stylex.ts).
   flow: {
-    "--damsko-radius-shape": "round",
-    // A block of steps; its cards take theirs from it (canvas/canvas.styles.ts).
-    "--damsko-radius-2xl": "20px",
-    // A panel, a menu and a field.
-    "--damsko-radius-xl": "12px",
-    // A row in a menu.
-    "--damsko-radius-lg": `calc(${radius.xl} - ${space.popupPadding})`,
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
@@ -860,6 +847,12 @@ const idAt = (place: string): string => {
   return place === "/result" ? END_ID : place.slice(place.indexOf(":") + 1);
 };
 
+/** Whether a run may come to the End of `source`: one that doesn't read stops nothing before it. */
+const isEndReached = (source: string): boolean => {
+  const document = jsonOf(source)?.value;
+  return !isRecord(document) || !endsBefore(document);
+};
+
 /**
  * What of the builder's isn't in the draft yet, and the panel that holds
  * it, if one does: what is theirs to put right first, then what is typed in
@@ -953,6 +946,9 @@ const useUnsaved = (
         ? [place]
         : []
     ),
+    /** Whether the panel of `id`, open or closed, holds what isn't in the draft. */
+    holds: (id: string): boolean =>
+      held.some(({ place }) => idAt(place) === id),
     onHeld: (now: readonly HeldPlace[]): void => {
       setHeld(now);
       editing.keepPanels(new Set(now.map(({ place }) => place)));
@@ -1059,6 +1055,14 @@ const startsWithin = (
   renderStarts === undefined
     ? undefined
     : (onSettingUp) => renderStarts({ ...at, onSettingUp });
+
+/** `fields` written over step `id` of `source`, its files attached. */
+const withStep = (
+  source: string,
+  id: string,
+  fields: Readonly<Record<string, unknown>>
+): string =>
+  withAttachedFiles(updateStep(source, pointerOf(source, id), fields), id);
 
 /** The workflow a test runs, once its draft has a drawing. */
 const workflowForTest = (draft: WorkflowDraft, workflow?: string) =>
@@ -1173,7 +1177,7 @@ export const WorkflowFlow = ({
     toast.warning(t`Nothing can run after “${stop}”`, {
       description:
         by.type === "raise" || by.type === "end"
-          ? t`It always ends the run. Put it last or in a branch, or set “Runs only when” on it first.`
+          ? t`It always ends the run. Put it last or in a branch, or add a rule under More options first.`
           : t`Every path ends the workflow. Leave one path open or move this step to the end.`,
     });
     return { source };
@@ -1313,7 +1317,7 @@ export const WorkflowFlow = ({
   const recordOf = (task: DiagramTask | undefined) =>
     task === undefined ? undefined : stepRecordAt(draft.source, task.pointer);
   const openPlace = placeOf(chosen, recordOf(step ?? undefined));
-  const { unsaved, unsavedIds, closing, onHeld } = useUnsaved(
+  const { unsaved, unsavedIds, closing, holds, onHeld } = useUnsaved(
     editing,
     openPlace,
     queued,
@@ -1425,6 +1429,40 @@ export const WorkflowFlow = ({
       },
       { what: "/args", inPanel: true }
     );
+  /**
+   * Saves what the workflow returns and End's result, in the panel at
+   * `place`, End's or Finish step `id`'s, which keeps what didn't go
+   * through: every Finish step takes them on. That step's own fields go in
+   * the same change, first, so one save is one revision and one Undo.
+   */
+  const saveEndAt =
+    (place: string, id?: string): SaveEnd =>
+    async (fields: EndFields, renames, own = {}): Promise<boolean> =>
+      await change(
+        (source) => {
+          requireSameTarget(draft.source, source, {
+            id: null,
+            fields: Object.keys(fields),
+          });
+          let stepped = source;
+          if (id !== undefined && Object.keys(own).length > 0) {
+            requireSameTarget(draft.source, source, {
+              id,
+              fields: Object.keys(own),
+            });
+            stepped = withStep(source, id, own);
+          }
+          return {
+            source: withEarlyEnds(
+              updateTop(stepped, fields),
+              stepped,
+              called,
+              renames
+            ),
+          };
+        },
+        { what: place, inPanel: true }
+      );
   const says = useSummaries(draft, called, edits);
   const deciders = useDeciders(draft.source);
   const members = callableMembers(draft.source);
@@ -1452,38 +1490,21 @@ export const WorkflowFlow = ({
         />
       );
     }
-    if (id === END_ID && !edits) {
-      return undefined;
-    }
     if (id === END_ID) {
-      return (
+      // No run comes to an End where every way stops before it: it isn't
+      // drawn. What was typed in it before that and isn't saved still opens
+      // it, to save or discard.
+      return edits && (isEndReached(draft.source) || holds(END_ID)) ? (
         <EndInspector
           calls={called}
           locked={locked}
           onClose={onClose}
-          onSave={async (fields) =>
-            await change(
-              (source) => {
-                requireSameTarget(draft.source, source, {
-                  id: null,
-                  fields: Object.keys(fields),
-                });
-                return {
-                  source: withEarlyEnds(
-                    updateTop(source, fields),
-                    source,
-                    called
-                  ),
-                };
-              },
-              { what: "/result", inPanel: true }
-            )
-          }
+          onSave={saveEndAt("/result")}
           problems={problemsAt(draft.problems, ["/result", "/returns"])}
           revision={draft.revision}
           source={draft.source}
         />
-      );
+      ) : undefined;
     }
     if (task === undefined || id === null) {
       return undefined;
@@ -1521,12 +1542,7 @@ export const WorkflowFlow = ({
                   id: task.id,
                   fields: Object.keys(fields),
                 });
-                return {
-                  source: withAttachedFiles(
-                    updateStep(source, pointerOf(source, task.id), fields),
-                    task.id
-                  ),
-                };
+                return { source: withStep(source, task.id, fields) };
               },
               // A name keeps itself where it is typed (title-edit.tsx).
               {
@@ -1565,10 +1581,14 @@ export const WorkflowFlow = ({
           onConfirming: (asking) => {
             setConfirming(asking ? id : null);
           },
+          saveEnd:
+            record.type === "end" ? saveEndAt(place, task.id) : undefined,
         }}
         // Each step opens afresh.
         key={id}
         onClose={onClose}
+        // A branch's panel opens each of its paths.
+        onOpen={openId}
         // What it isn't given yet, its fields say (connected-action.tsx).
         open={id}
         problems={problemsOf(id, draft.problems, task, tasks).filter(
@@ -1580,6 +1600,7 @@ export const WorkflowFlow = ({
         }
         source={draft.source}
         step={record}
+        summaries={says?.summaries}
         task={task}
         workflow={workflow}
       />
@@ -1632,7 +1653,8 @@ export const WorkflowFlow = ({
             <WorkflowCanvas
               backOver={backOver}
               catalog={catalog}
-              chosen={chosen}
+              // An End that goes with the last of what it held is open no more.
+              chosen={content === undefined ? null : chosen}
               diagram={diagramApart(diagram)}
               editing={
                 current && edits
