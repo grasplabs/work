@@ -11,6 +11,13 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## Load more works as soon as a list shows
+
+Surface: 1b1c219ba1960a80
+
+- Existing pages need no edits.
+- Behaviour: `loadMore` called while a list shows its cached records (opened again within half a minute, or reconnecting) loads more once the server confirms them. Before, it waited and loaded nothing.
+
 ## The SDK's own type files are in folders
 
 Surface: 1b1c219ba1960a80

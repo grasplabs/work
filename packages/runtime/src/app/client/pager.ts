@@ -76,6 +76,11 @@ export interface Pager {
   /** What Load Mores wait on: the last page's first answer. */
   waiting: PromiseWithResolvers<null> | undefined;
   /**
+   * How many records a Load More asked for while its last page showed only
+   * what was cached: loaded once core pushes that page.
+   */
+  asked: number | undefined;
+  /**
    * The records it showed before it started again (a cursor expired),
    * shown until its first page answers.
    */

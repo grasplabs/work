@@ -57,6 +57,9 @@ import type { ListPage, Pager } from "./pager.ts";
 // - A late answer lands in another list: each page is its own query,
 //   keyed by the list's reference, its canonical arguments and its
 //   pagination; a list whose arguments change is another list.
+// - A Load More is lost: pressed while the last page shows only what was
+//   cached (the list opened again, or its following lost), it waits for
+//   core's push of that page and loads more from there (`asked`).
 // - Load More piles up pages: one at a time per list, others joining it.
 //   Each page is bounded as any read is, by the records it examines.
 // - The caller pages itself: `pagination` is refused among the list's
@@ -149,6 +152,7 @@ export class Pagers {
       initialPageSize,
       pages: [],
       waiting: undefined,
+      asked: undefined,
       held: undefined,
       refill: undefined,
       failure: undefined,
@@ -290,16 +294,9 @@ export class Pagers {
         pager.failure ??= clientError("contract.not_paginated");
       }
     }
-    const last = pager.pages.at(-1);
-    if (pager.waiting !== undefined && last !== undefined) {
-      const { error } = last.entry.snapshot;
-      if (error !== undefined) {
-        pager.waiting.reject(error);
-        pager.waiting = undefined;
-      } else if (freshPage(last) !== undefined) {
-        pager.waiting.resolve(null);
-        pager.waiting = undefined;
-      }
+    if (this.#settleWaiting(pager)) {
+      this.#changed(pager);
+      return;
     }
     // Started again: what it showed goes once its first page answers,
     // never kept on screen for the whole refill (a row rule may hide some
@@ -314,6 +311,33 @@ export class Pagers {
     }
     this.#refill(pager);
     pagerChanged(pager);
+  }
+
+  /**
+   * Settles what waits on `pager`'s last page once core pushed or refused
+   * it; or, when a Load More asked for more from there (`asked`), adds that
+   * page, which what waits then waits for. Answers whether it added one.
+   */
+  #settleWaiting(pager: Pager): boolean {
+    const { waiting, asked } = pager;
+    const last = pager.pages.at(-1);
+    if (waiting === undefined || last === undefined) {
+      return false;
+    }
+    const { error } = last.entry.snapshot;
+    if (error === undefined && freshPage(last) === undefined) {
+      return false;
+    }
+    pager.asked = undefined;
+    if (error !== undefined) {
+      waiting.reject(error);
+    } else if (asked !== undefined && this.#extend(pager, asked)) {
+      return true;
+    } else {
+      waiting.resolve(null);
+    }
+    pager.waiting = undefined;
+    return false;
   }
 
   /**
@@ -435,6 +459,8 @@ export class Pagers {
    */
   #restart(pager: Pager, items?: readonly unknown[]): void {
     Pagers.#stopPages(pager);
+    // It loads back what it showed by itself, nothing on top of that.
+    pager.asked = undefined;
     pager.pages = [this.#page(pager, null, null, pager.initialPageSize)];
     const keep = items !== undefined && items.length > 0;
     pager.held = keep ? items : undefined;
@@ -491,6 +517,7 @@ export class Pagers {
     // Nobody reads the list: what waited on it ends as a no-op.
     pager.waiting?.resolve(null);
     pager.waiting = undefined;
+    pager.asked = undefined;
     pager.failure = undefined;
     pager.held = undefined;
     pager.refill = undefined;
@@ -538,8 +565,16 @@ export class Pagers {
     const last = pager.pages.at(-1);
     const shown = last === undefined ? undefined : freshPage(last);
     if (last === undefined || shown === undefined) {
-      // The last page isn't shown yet, or only from a cache (a list
-      // started again): wait for it, adding nothing.
+      // The last page isn't shown yet: wait for it, adding nothing. Shown
+      // only from a cache, it is more the person asks for: loaded once core
+      // pushes the page, unless the list loads back what it showed.
+      if (
+        last !== undefined &&
+        shownPage(last) !== undefined &&
+        pager.refill === undefined
+      ) {
+        pager.asked = size;
+      }
       pager.waiting = Promise.withResolvers<null>();
       void observe(pager.waiting.promise);
       await pager.waiting.promise;
@@ -564,6 +599,7 @@ export class Pagers {
       pager.failure = undefined;
       pager.waiting?.reject(reason);
       pager.waiting = undefined;
+      pager.asked = undefined;
     }
   }
 

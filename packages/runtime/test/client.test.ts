@@ -322,6 +322,7 @@ const listHost = (titles: readonly string[]) => {
   interface Followed {
     readonly asked: Asked;
     readonly onSnapshot: (push: unknown) => unknown;
+    readonly onLost: (again: boolean) => void;
     revision: number;
   }
   const followed = new Set<Followed>();
@@ -386,10 +387,11 @@ const listHost = (titles: readonly string[]) => {
   };
   const transport: ClientTransport = {
     call: async () => await Promise.reject(new Error("No calls here")),
-    watch: async (request, onSnapshot) => {
+    watch: async (request, onSnapshot, onLost) => {
       const page: Followed = {
         asked: askedOf(request),
         onSnapshot,
+        onLost,
         revision: 0,
       };
       asked.push(page.asked);
@@ -421,6 +423,14 @@ const listHost = (titles: readonly string[]) => {
         push(page);
       }
     },
+    /** Closes the connection: every page followed is followed again on the next. */
+    reconnect: () => {
+      const now = [...followed];
+      followed.clear();
+      for (const page of now) {
+        page.onLost(true);
+      }
+    },
     /** Refuses every page `which` picks with `code`, as its last push. */
     refuse: (which: (page: Asked) => boolean, code: string) => {
       const now = [...followed];
@@ -443,10 +453,14 @@ const listHost = (titles: readonly string[]) => {
   };
 };
 
-/** A list of `host`'s, followed, `size` a page, and what it shows. */
-const listOf = (host: ReturnType<typeof listHost>, size: number) => {
+/** A list of `host`'s for `args`, followed, `size` a page, and what it shows. */
+const listOf = (
+  host: ReturnType<typeof listHost>,
+  size: number,
+  args: { search?: string } = {}
+) => {
   const internals = clientInternals(host.client);
-  const pager = internals.pager(api.notes.list, {}, size);
+  const pager = internals.pager(api.notes.list, args, size);
   const stop = internals.subscribePager(pager, () => {});
   const titles = (): unknown[] =>
     pager.snapshot.view.items.map((item) =>
@@ -456,6 +470,131 @@ const listOf = (host: ReturnType<typeof listHost>, size: number) => {
     );
   return { pager, stop, titles };
 };
+
+/** Leaves `list`, until nothing follows it. */
+const leave = async (list: ReturnType<typeof listOf>): Promise<void> => {
+  list.stop();
+  await vi.waitFor(() => {
+    expect(list.pager.pages.map(({ entry }) => entry.live)).toStrictEqual([
+      undefined,
+    ]);
+  });
+};
+
+describe("a Load More on a paginated list that shows only what was cached", () => {
+  it("loads one page more once core confirms a list opened again, though pressed twice", async () => {
+    const host = listHost(["a", "b", "c", "d", "e", "f"]);
+    const before = listOf(host, 2);
+    await vi.waitFor(() => {
+      expect(before.titles()).toStrictEqual(["a", "b"]);
+    });
+    await leave(before);
+    host.state.hold = "all";
+    const list = listOf(host, 2);
+    const shownAtOnce = list.titles();
+    const pressed = [list.pager.loadMore(), list.pager.loadMore()].map(
+      async (more) => {
+        await more;
+        return list.titles();
+      }
+    );
+    await vi.waitFor(() => {
+      expect(host.asked).toHaveLength(2);
+    });
+    host.release();
+    expect({ shownAtOnce, pressed: await Promise.all(pressed) }).toStrictEqual({
+      shownAtOnce: ["a", "b"],
+      pressed: [
+        ["a", "b", "c", "d"],
+        ["a", "b", "c", "d"],
+      ],
+    });
+    list.stop();
+  });
+
+  it("loads more once the list is followed again after its connection was lost", async () => {
+    const host = listHost(["a", "b", "c", "d", "e", "f"]);
+    const list = listOf(host, 2);
+    await vi.waitFor(() => {
+      expect(list.titles()).toStrictEqual(["a", "b"]);
+    });
+    await list.pager.loadMore();
+    const before = host.asked.length;
+    host.state.hold = "all";
+    host.reconnect();
+    await vi.waitFor(() => {
+      expect(host.asked).toHaveLength(before + 2);
+    });
+    const more = list.pager.loadMore();
+    host.release();
+    await more;
+    expect(list.titles()).toStrictEqual(["a", "b", "c", "d", "e", "f"]);
+    list.stop();
+  });
+
+  it("asks nothing more for a list left meanwhile for another query's", async () => {
+    const host = listHost(["a", "b", "c", "d"]);
+    const first = listOf(host, 2);
+    await vi.waitFor(() => {
+      expect(first.titles()).toStrictEqual(["a", "b"]);
+    });
+    await leave(first);
+    host.state.hold = "all";
+    const again = listOf(host, 2);
+    const more = again.pager.loadMore();
+    const other = listOf(host, 2, { search: "other" });
+    await leave(again);
+    host.release();
+    await more;
+    await vi.waitFor(() => {
+      expect(other.titles()).toStrictEqual(["a", "b"]);
+    });
+    // Opened once more, it holds its first page alone too.
+    const last = listOf(host, 2);
+    await vi.waitFor(() => {
+      expect(last.pager.pages[0]?.entry.live?.revision).toBe(1);
+    });
+    expect({
+      other: other.titles(),
+      last: last.titles(),
+      cursors: host.asked.map(({ cursor }) => cursor),
+    }).toStrictEqual({
+      other: ["a", "b"],
+      last: ["a", "b"],
+      cursors: [null, null, null, null],
+    });
+    other.stop();
+    last.stop();
+  });
+
+  it("loads back what the list showed, and no more, when it starts again meanwhile", async () => {
+    const host = listHost(["a", "b", "c", "d", "e", "f", "g", "h"]);
+    const list = listOf(host, 2);
+    await vi.waitFor(() => {
+      expect(list.titles()).toStrictEqual(["a", "b"]);
+    });
+    await list.pager.loadMore();
+    // A new version: every cursor read before expires as it reconnects.
+    host.state.version = 1;
+    host.state.hold = "all";
+    host.reconnect();
+    const more = list.pager.loadMore();
+    await vi.waitFor(() => {
+      expect(list.pager.pages.map(({ entry }) => entry.live)).not.toContain(
+        undefined
+      );
+    });
+    host.release();
+    await more;
+    await vi.waitFor(() => {
+      expect({
+        titles: list.titles(),
+        refilling: list.pager.refill !== undefined,
+      }).toStrictEqual({ titles: ["a", "b", "c", "d"], refilling: false });
+    });
+    list.stop();
+  });
+});
 
 describe("the session client's paginated list started again", () => {
   it("recovers once what failed its pages passed, rather than start again for ever", async () => {
