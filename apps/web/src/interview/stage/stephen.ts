@@ -181,7 +181,8 @@ const overPane = (
     return { x, size: Math.min(width * 1.1, height * 0.52), top: 66 };
   }
   if (where === "cards") {
-    return { x, size: Math.min(width * 0.94, height * 0.44), top: 126 };
+    // Under both lines of what is asked there, and the way to the rest he noted.
+    return { x, size: Math.min(width * 0.8, height * 0.36), top: 176 };
   }
   const size = facing * 0.95;
   return { x, size, top: Math.max(62, over - size * 0.72) };
