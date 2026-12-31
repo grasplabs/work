@@ -20038,10 +20038,6 @@ msgstr "oder"
 msgid "Or say in the chat what should be different."
 msgstr "Oder sagen Sie im Chat, was anders sein soll."
 
-#: src/teammates/ask-stephen.tsx
-msgid "Or take one that is ready to start"
-msgstr "Oder nehmen Sie einen, der schon bereitsteht"
-
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
 msgstr "Oder eine Mitarbeiterliste verwenden"

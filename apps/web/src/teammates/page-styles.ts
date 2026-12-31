@@ -56,7 +56,10 @@ export const page = stylex.create({
     gap: space["6"],
   },
   /** The search beside the first page's title. */
-  search: { width: { default: "16rem", [media.maxSm]: "100%" } },
+  search: {
+    flexGrow: { default: null, [media.maxSm]: 1 },
+    width: { default: "16rem", [media.maxSm]: "10rem" },
+  },
   /** The column of a thread: as wide as the box to write in, with room at its sides. */
   column: {
     boxSizing: "border-box",

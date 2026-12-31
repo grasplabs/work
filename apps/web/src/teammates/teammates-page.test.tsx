@@ -3199,23 +3199,17 @@ describe("teammates", () => {
     ).toBe("/?with=stephen");
   });
 
-  it("offers a few ready-made Souls to who is in the box to ask Stephen in", async () => {
+  it("leaves everything as it is for who goes to ask Stephen something", async () => {
     await open(fakeCore(), "");
     await until(() => {
+      expect(pageText()).toContain("AdaCustomer questions");
       expect(box()).not.toBeNull();
     });
-    const offer = "Or take one that is ready to start";
-    expect(pageText()).not.toContain(offer);
+    const before = pageText();
     act(() => {
       box()?.focus();
     });
-    expect(pageText()).toContain(offer);
-    expect(document.querySelectorAll('a[href*="ready="]')).toHaveLength(4);
-    act(() => {
-      box()?.blur();
-    });
-    expect(pageText()).not.toContain(offer);
-    expect(pageText()).toContain("AdaCustomer questions");
+    expect(pageText()).toBe(before);
   });
 
   it("lists the Souls of one team's people alone, and keeps that in the address", async () => {

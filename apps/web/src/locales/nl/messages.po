@@ -20038,10 +20038,6 @@ msgstr "of"
 msgid "Or say in the chat what should be different."
 msgstr "Of zeg in de chat wat er anders moet."
 
-#: src/teammates/ask-stephen.tsx
-msgid "Or take one that is ready to start"
-msgstr "Of neem er een die al klaarstaat"
-
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
 msgstr "Of gebruik een personeelslijst"

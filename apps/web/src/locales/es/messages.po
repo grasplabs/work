@@ -20038,10 +20038,6 @@ msgstr "o"
 msgid "Or say in the chat what should be different."
 msgstr "O di en el chat qué debería ser distinto."
 
-#: src/teammates/ask-stephen.tsx
-msgid "Or take one that is ready to start"
-msgstr "O elige uno que ya está listo"
-
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
 msgstr "O usa una lista de personal"

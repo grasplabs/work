@@ -165,7 +165,7 @@ export const Overview = ({
 
   return (
     <>
-      <AskStephen ready={toTake}>
+      <AskStephen>
         <div {...stylex.props(look.stack, styles.own)}>
           <RoundSouls label={t`My Souls`}>
             {own.map((teammate) => {

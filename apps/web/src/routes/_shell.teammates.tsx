@@ -5,10 +5,11 @@ import type {
   Request as OwnRequest,
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
+import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, PlusIcon, SearchIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing } from "@grasp-os/ui/lib/utils";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -22,7 +23,7 @@ import type { Session } from "../core/core.ts";
 import { loadFromCore } from "../core/load-from-core.tsx";
 import { useCore } from "../core/use-core.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
-import { CalmPage, CalmSkeleton } from "../frame/calm-page.tsx";
+import { CalmSkeleton } from "../frame/calm-page.tsx";
 import { useFrameRead } from "../frame/frame-read.ts";
 import { usePagePanelShown } from "../frame/page-panel.tsx";
 import { NotFound, PageNotLoaded } from "../frame/page-states.tsx";
@@ -637,8 +638,6 @@ const styles = stylex.create({
     minHeight: size.controlDefault,
     marginInlineStart: "auto",
   },
-  // The field has a line to itself on a phone.
-  seeks: { width: { default: null, [media.maxSm]: "100%" } },
 });
 
 /** The first pages of Souls, each a pill in the one line over them. */
@@ -666,7 +665,7 @@ const Views = ({
     ? many || (length > 0 && !phone)
     : many && (seeking || sought !== "");
   return (
-    <CalmPage>
+    <AppShellPage>
       <h1 {...stylex.props(visuallyHidden)}>{t`Souls`}</h1>
       <PillTabs
         label={t`Souls`}
@@ -678,13 +677,18 @@ const Views = ({
           });
         }}
         panelStyle={styles.high}
-        style={calmPageStyles.heading}
+        style={[calmPageStyles.tabs, seeks && calmPageStyles.tabsAlone]}
         tabs={[
           { value: "overview", label: t`My Souls` },
           { value: "company", label: t`Company` },
         ]}
         trailing={
-          <div {...stylex.props(styles.controls, seeks && styles.seeks)}>
+          <div
+            {...stylex.props(
+              styles.controls,
+              seeks && calmPageStyles.underTabs
+            )}
+          >
             {seeks ? (
               <span
                 onBlur={() => {
@@ -748,7 +752,7 @@ const Views = ({
           )}
         </div>
       </PillTabs>
-    </CalmPage>
+    </AppShellPage>
   );
 };
 

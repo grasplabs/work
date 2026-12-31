@@ -82,7 +82,7 @@ const styles = stylex.create({
 });
 
 /** The head of a Soul coming out of a small circle. */
-export const RoundHead = ({ look: looks }: { look: Look }) => (
+const RoundHead = ({ look: looks }: { look: Look }) => (
   <span {...stylex.props(styles.head)}>
     <span {...stylex.props(styles.over)}>
       <SoulHead look={looks} size="fill" />
