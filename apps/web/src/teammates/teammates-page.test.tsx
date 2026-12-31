@@ -3970,6 +3970,7 @@ describe("teammates", () => {
   });
 
   it("opens a ready-made Soul's own chat at a press, and keeps one half made for later", async () => {
+    vi.useFakeTimers();
     wantStillness();
     const core = fakeCore();
     const made: Input<"create">[] = [];
@@ -3987,7 +3988,7 @@ describe("teammates", () => {
           },
         ])
       );
-    const { go } = await open(core, "?view=new");
+    const { address, go } = await open(core, "?view=new");
     await say(asksName, "Mila");
     await go("");
     await until(() => {
@@ -3998,6 +3999,10 @@ describe("teammates", () => {
       expect(pageText()).toContain(
         "Hi, I’m Bram. What I do: Price each request."
       );
+    });
+    expect(address()).not.toContain("/chats/");
+    await until(() => {
+      expect(address()).toContain("/chats/");
     });
     expect(made).toMatchObject([
       {
@@ -4016,6 +4021,7 @@ describe("teammates", () => {
   });
 
   it("makes a ready-made Soul once, though its card is pressed again while core still writes", async () => {
+    vi.useFakeTimers();
     wantStillness();
     const core = fakeCore();
     const made: Input<"create">[] = [];
@@ -4025,7 +4031,7 @@ describe("teammates", () => {
       await saved.promise;
       return { ...profile, name: input.name };
     };
-    const { go } = await open(core, "");
+    const { address, go } = await open(core, "");
     await until(() => {
       expect(buttonsNamed("Bram")).toHaveLength(1);
     });
@@ -4056,6 +4062,9 @@ describe("teammates", () => {
       expect(pageText()).toContain("Hi, I’m Bram.");
     });
     expect(document.querySelector('[role="log"]')).toBe(log);
+    await until(() => {
+      expect(address()).toContain("/chats/");
+    });
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
   });
 
