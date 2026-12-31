@@ -1,7 +1,11 @@
 import type { Starter } from "@grasp-os/shared/teammates";
 import type { Look } from "@grasp-os/souls/design";
 
+import type { Said } from "../chat/made-talk.tsx";
 import { lookFrom } from "./look.ts";
+
+/** Something said; `waits`, so long after the one before it, in ms. */
+export type Line = Said & { waits?: number };
 
 /** What a new Soul was told so far (creator.tsx). */
 export interface Told {
@@ -9,6 +13,18 @@ export interface Told {
   answers: readonly string[];
   /** What fitted the answers before it, by how many those were: what was asked. */
   fitting?: Readonly<Record<number, { question: string }>>;
+  /** All that was said, but for what was said to them last: that follows from the rest. */
+  talk: readonly Line[];
+  /** How what they said last was taken, where that was no answer: a new name, or one it can't have (`nameTrouble`), other words for something they told before, or one more wish. */
+  heard?:
+    | "changed"
+    | "nonsense"
+    | "renamed"
+    | "rude again"
+    | "rude"
+    | "sentence"
+    | "wished"
+    | undefined;
   /** What they still want different, once all of that is known. */
   wishes?: readonly string[];
   /** The job of one that was ready made, and what it says of itself; none where somebody said it in their own words. */

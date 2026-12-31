@@ -9965,6 +9965,10 @@ msgstr "Done in a run"
 msgid "Done right"
 msgstr "Done right"
 
+#: src/teammates/creator.tsx
+msgid "Done, it’s {name} now."
+msgstr "Done, it’s {name} now."
+
 #: src/home/mail/mail-body.tsx
 msgid "Done: {label}"
 msgstr "Done: {label}"
@@ -11908,6 +11912,10 @@ msgstr "Find, create, and update diagrams"
 msgid "Find, edit, and publish content for websites and apps"
 msgstr "Find, edit, and publish content for websites and apps"
 
+#: src/teammates/creator.tsx
+msgid "Fine by me, I’m {name} now. Anything else?"
+msgstr "Fine by me, I’m {name} now. Anything else?"
+
 #: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that ends it successfully"
 msgid "Finish"
@@ -12693,6 +12701,10 @@ msgstr "Got it, I’ll keep that in mind. Anything else?"
 #: src/onboarding/leads-step.tsx
 msgid "Got it, I’ll start with them."
 msgstr "Got it, I’ll start with them."
+
+#: src/teammates/creator.tsx
+msgid "Got it, I’ve changed that."
+msgstr "Got it, I’ve changed that."
 
 #: src/interview/start.tsx
 msgid "Got it."

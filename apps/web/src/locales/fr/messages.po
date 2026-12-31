@@ -9965,6 +9965,10 @@ msgstr "Fait lors d’une exécution"
 msgid "Done right"
 msgstr "Travail bien fait"
 
+#: src/teammates/creator.tsx
+msgid "Done, it’s {name} now."
+msgstr "C’est changé, ce sera {name}."
+
 #: src/home/mail/mail-body.tsx
 msgid "Done: {label}"
 msgstr "Fait : {label}"
@@ -11908,6 +11912,10 @@ msgstr "Trouver, créer et mettre à jour des diagrammes"
 msgid "Find, edit, and publish content for websites and apps"
 msgstr "Trouver, modifier et publier le contenu de sites et d’applications"
 
+#: src/teammates/creator.tsx
+msgid "Fine by me, I’m {name} now. Anything else?"
+msgstr "D’accord, je m’appelle {name} maintenant. Autre chose ?"
+
 #: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that ends it successfully"
 msgid "Finish"
@@ -12693,6 +12701,10 @@ msgstr "C’est noté, j’en tiendrai compte. Autre chose ?"
 #: src/onboarding/leads-step.tsx
 msgid "Got it, I’ll start with them."
 msgstr "C’est noté, je commencerai par eux."
+
+#: src/teammates/creator.tsx
+msgid "Got it, I’ve changed that."
+msgstr "Très bien, je l’ai modifié."
 
 #: src/interview/start.tsx
 msgid "Got it."

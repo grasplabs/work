@@ -298,10 +298,16 @@ export const teammateInputs = {
     backupId: person.optional(),
   }),
   suggest: z.strictObject({
-    name,
-    what: playbook,
+    /** What it was told before what they `said` last: none of it yet, or all. */
+    name: name.optional(),
+    what: playbook.optional(),
     /** After the question it answers, where that was one of `suggest`'s own. */
     way: playbook.optional(),
+    /** As `way`. */
+    when: playbook.optional(),
+    /** What was said to them last, such as the question they answer. */
+    asked: teammateText(1000),
+    said: playbook,
     /** The language of the page, for words that could be of several: "mail". */
     locale: interviewLocaleSchema.optional(),
   }),
@@ -625,9 +631,14 @@ export type Card = Decision & {
   )[];
   updatedAt: string;
 };
-/** What a person who makes a Soul is asked next. */
+/** What a person who makes a Soul said last, as it was understood, and what they are asked next. */
 export interface Suggested {
-  question: string;
+  /** None where nothing fits. */
+  question: string | null;
+  /** What they take back of what they told before, each as it is now. */
+  changes: { name?: string; what?: string; way?: string; when?: string };
+  /** What else they said, beside `changes`: nothing where they only took something back. */
+  answer: string | null;
 }
 export interface List<T> {
   items: T[];
@@ -684,9 +695,11 @@ export interface TeammatesApi {
   get: (input: Input<"get">) => Promise<Profile>;
   create: (input: Input<"create">) => Promise<Profile>;
   /**
-   * The next question about a Soul that is being made, from its name
-   * and what the person said it does (`what`): how it does that or, once they said so (`way`), when it asks
-   * them first. Null where nothing fits, or none came in time.
+   * What a person `said` last about the Soul they are making: whether it
+   * answers what was `asked`, or takes back something they told before, its
+   * name above all. And the next question: how it does its work or, once they
+   * said so (`way`), when it asks them first. Null where nobody can tell, or
+   * not in time: then it is an answer.
    */
   suggest: (input: Input<"suggest">) => Promise<Suggested | null>;
   /**

@@ -21,6 +21,7 @@ import type {
   Profile,
   Public,
   Request,
+  Suggested,
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
 import {
@@ -895,6 +896,8 @@ const wantStillness = () => {
 /** The field to look for a Soul in. */
 const seeks = () =>
   document.querySelector<HTMLInputElement>('input[type="search"]');
+/** Whom the chat is with, over it. */
+const top = () => document.querySelector("header")?.textContent;
 const asksName = "What shall we call your new Soul?";
 const asksWhat = "Mila it is. What should Mila do for you?";
 const asksWay =
@@ -3993,6 +3996,91 @@ describe("teammates", () => {
     }
   );
 
+  it("takes another name at any moment, on top, in what is asked, saved and said", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const answers: Record<string, Suggested> = {
+      "sorry naam moet lily zijn": {
+        question: null,
+        changes: { name: "Lily" },
+        answer: null,
+      },
+      "toch liever Noor": {
+        question: "May Noor answer that, or do you?",
+        changes: { name: "Noor" },
+        answer: null,
+      },
+      "noem haar maar Kut": {
+        question: null,
+        changes: { name: "Kut" },
+        answer: null,
+      },
+      "nee, Mila": { question: null, changes: { name: "Mila" }, answer: null },
+    };
+    core.teammates.suggest = async ({ said: words }) =>
+      await Promise.resolve(answers[words] ?? null);
+    const made: Input<"create">[] = [];
+    core.teammates.create = async (input) => {
+      made.push(input);
+      return await Promise.resolve({ ...profile, name: input.name });
+    };
+    /** Says `words` to `asked`, and waits until `next` is asked. */
+    const goesOn = async (asked: string, words: string, next: string) => {
+      await say(asked, words);
+      await until(() => {
+        expect(boxFor(next)).toBeDefined();
+      });
+    };
+    await open(core, "?view=new");
+    const asksLily = "Lily it is. What should Lily do for you?";
+    await goesOn(
+      asksName,
+      "Bodien",
+      "Bodien it is. What should Bodien do for you?"
+    );
+    await goesOn(
+      "Bodien it is. What should Bodien do for you?",
+      "sorry naam moet lily zijn",
+      asksLily
+    );
+    expect(top()).toContain("Lily");
+    await goesOn(asksLily, "Answer my mail", asksWay);
+    await goesOn(
+      asksWay,
+      "Short and warm",
+      "One last thing. When should Lily ask you first?"
+    );
+    const noor = "May Noor answer that, or do you?";
+    await goesOn(
+      "One last thing. When should Lily ask you first?",
+      "toch liever Noor",
+      noor
+    );
+    expect(pageText()).toContain(`Done, it’s Noor now.${noor}`);
+    await goesOn(noor, "noem haar maar Kut", noor);
+    expect(pageText()).toContain("Not that one");
+    expect(top()).toContain("Noor");
+    await say(noor, "I do");
+    await until(() => {
+      expect(pageText()).toContain("Add Noor when you’re ready");
+    });
+    await say("Tell Stephen", "nee, Mila");
+    await until(() => {
+      expect(pageText()).toContain("Done, it’s Mila now.");
+    });
+    await addSoul();
+    await until(() => {
+      expect(pageText()).toContain("Hi, I’m Mila 👋");
+    });
+    expect(made).toMatchObject([
+      {
+        name: "Mila",
+        playbook:
+          "Answer my mail\nHow we do it: Short and warm\nMay Mila answer that, or do you? I do",
+      },
+    ]);
+  });
+
   it("asks on about what was said, in words and with nothing to press, once it is clear what the Soul is for", async () => {
     wantStillness();
     const core = fakeCore();
@@ -4001,11 +4089,11 @@ describe("teammates", () => {
     const whoDecides = "When is a quote for desks yours to decide?";
     core.teammates.suggest = async (input) => {
       asked.push(input);
-      return await Promise.resolve(
-        input.way === undefined
-          ? { question: whatFirst }
-          : { question: whoDecides }
-      );
+      return await Promise.resolve({
+        question: input.what === undefined ? whatFirst : whoDecides,
+        changes: {},
+        answer: input.said,
+      });
     };
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
@@ -4031,15 +4119,29 @@ describe("teammates", () => {
     await until(() => {
       expect(made).toHaveLength(1);
     });
+    const known = {
+      name: "Mila",
+      what: undefined,
+      way: undefined,
+      when: undefined,
+      locale: "en",
+    };
     // Each answer goes along with the question it was given to.
     expect({ asked, playbook: made[0]?.playbook }).toStrictEqual({
       asked: [
-        { name: "Mila", what: "Quotes for desks", locale: "en" },
+        { ...known, asked: asksWhat, said: "Quotes for desks" },
         {
-          name: "Mila",
+          ...known,
+          what: "Quotes for desks",
+          asked: whatFirst,
+          said: "As short as we can, with a drawing",
+        },
+        {
+          ...known,
           what: "Quotes for desks",
           way: `${whatFirst} As short as we can, with a drawing`,
-          locale: "en",
+          asked: whoDecides,
+          said: "Above ten desks",
         },
       ],
       playbook: `Quotes for desks\n${whatFirst} As short as we can, with a drawing\n${whoDecides} Above ten desks`,
@@ -4362,10 +4464,8 @@ describe("teammates", () => {
     wantStillness();
     const core = fakeCore();
     const asksMore = "And what else is there to know?";
-    core.teammates.suggest = async () =>
-      await Promise.resolve({
-        question: asksMore,
-      });
+    core.teammates.suggest = async ({ said: words }) =>
+      await Promise.resolve({ question: asksMore, changes: {}, answer: words });
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       await Promise.resolve();
