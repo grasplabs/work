@@ -25,6 +25,20 @@ const BEHIND_ON_PHONE = `(${space["2"]} + ${HALF})`;
 
 const BOX =
   '[data-slot="prompt-input"] fieldset, [data-slot="questionnaire"], [data-slot="no-provider-box"]';
+const IGNORED_MUTATION = `${BOX}, [contenteditable]:not([contenteditable="false"]), [role="textbox"]`;
+
+/**
+ * Skips DOM edits inside the box or its text editor (keystrokes, tokens,
+ * choice updates), which never move what sits below the box; any resulting
+ * height change is already handled by the ResizeObserver on the footer.
+ */
+const isRelevantMutation = ({ target, type }: MutationRecord): boolean => {
+  if (type === "attributes") {
+    return true;
+  }
+  const element = target instanceof Element ? target : target.parentElement;
+  return element?.closest(IGNORED_MUTATION) === null;
+};
 
 /**
  * Measures the floating footer's height and, when a visible box is laid out
@@ -145,7 +159,11 @@ export const OverLog = ({
     sizes.observe(own);
     // A notice appearing or leaving under the box (or a hidden question card
     // showing) can move the box's lower edge even if the footer keeps its height.
-    const changes = new MutationObserver(measure);
+    const changes = new MutationObserver((records) => {
+      if (records.some(isRelevantMutation)) {
+        measure();
+      }
+    });
     changes.observe(own, {
       childList: true,
       subtree: true,

@@ -88,6 +88,21 @@ const allowWrite = async (
 /** A chat on its own page, where a question asked on Chat's start goes. */
 const chatPageOf = (page: Page) => page.getByRole("main");
 
+/** Waits until running animations inside `target` finish before reading its box. */
+const settled = async (target: Locator): Promise<void> => {
+  await expect
+    .poll(
+      async () =>
+        await target.evaluate(
+          (el) =>
+            el
+              .getAnimations({ subtree: true })
+              .filter((animation) => animation.playState === "running").length
+        )
+    )
+    .toBe(0);
+};
+
 /**
  * How far the foot of `log` is from the middle of the box over it (`box`):
  * its rows go on behind the box and end there, where nobody sees it.
@@ -806,10 +821,23 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await expect.poll(bottom).toBeGreaterThan(0);
   expect(await controls()).toStrictEqual(start);
 
-  // The floating footer lets wheel events through in its transparent side
-  // margins even when a tall box overlays the lower strip, while the box
-  // itself stays interactive.
-  const box = page.getByRole("textbox", { name: "Ask Grasp" });
+  // The floating footer lets wheel and pointer hit tests through in its
+  // transparent side margins even when a tall box overlays the lower strip,
+  // while the box itself stays clickable and editable.
+  const footer = page.locator('[data-slot="chat-footer"]');
+  const box = footer.getByRole("textbox", { name: "Ask Grasp" });
+  const cardHeight = async () => {
+    const current = await card.boundingBox();
+    return current?.height ?? 0;
+  };
+  const hitsLogAt = async (x: number, y: number) =>
+    await log.evaluate(
+      (el, point) => {
+        const hit = document.elementFromPoint(point.x, point.y);
+        return hit !== null && el.contains(hit);
+      },
+      { x, y }
+    );
   const initialCard = await card.boundingBox();
   if (!initialCard) {
     throw new Error("Missing chat composer");
@@ -822,29 +850,34 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await page.keyboard.type("Third line");
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.type("Fourth line");
-  const cardHeight = async () => {
-    const current = await card.boundingBox();
-    return current?.height ?? 0;
-  };
   await expect.poll(cardHeight).toBeGreaterThan(initialCard.height);
+  await settled(card);
+  await settled(log);
   const tallCard = await card.boundingBox();
   const logBox = await log.boundingBox();
   if (!tallCard || !logBox) {
     throw new Error("Missing tall chat composer or log");
   }
   const lowerY = Math.round((tallCard.y + logBox.y + logBox.height) / 2);
-  expect(tallCard.x).toBeGreaterThan(view.x + 16);
+  const leftMarginX = view.x + 8;
+  const rightMarginX = view.x + view.width - 8;
+  expect(tallCard.x).toBeGreaterThan(leftMarginX + 8);
+  expect(tallCard.x + tallCard.width).toBeLessThan(rightMarginX - 8);
   expect(lowerY).toBeGreaterThan(tallCard.y);
   expect(lowerY).toBeLessThan(logBox.y + logBox.height);
-  await page.mouse.move(view.x + 8, lowerY);
+  expect(await hitsLogAt(leftMarginX, lowerY)).toBe(true);
+  expect(await hitsLogAt(rightMarginX, lowerY)).toBe(true);
+  await page.mouse.move(leftMarginX, lowerY);
   await page.mouse.wheel(0, -10_000);
   await expect.poll(top).toBe(0);
-  await page.mouse.move(view.x + view.width - 8, lowerY);
+  await page.mouse.move(rightMarginX, lowerY);
   await page.mouse.wheel(0, 10_000);
   await expect.poll(bottom).toBeLessThan(1);
   await box.click();
   await box.fill("");
   await expect(box).toHaveText("");
+  await settled(card);
+  await settled(log);
   await expect
     .poll(async () => Math.abs((await cardHeight()) - initialCard.height))
     .toBeLessThanOrEqual(1);
@@ -929,6 +962,30 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await expect
     .poll(async () => await footFromMiddle(log, card))
     .toBeLessThanOrEqual(1);
+  // On a phone the box keeps its 12px side insets inside the viewport, its
+  // lower side edges pass hits through to the log, and the box stays editable.
+  const phoneView = await shell.boundingBox();
+  const phoneCard = await card.boundingBox();
+  const phoneLog = await log.boundingBox();
+  if (!phoneView || !phoneCard || !phoneLog) {
+    throw new Error("Missing phone chat geometry");
+  }
+  expect(Math.abs(phoneCard.x - phoneView.x - 12)).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(
+      phoneView.x + phoneView.width - (phoneCard.x + phoneCard.width) - 12
+    )
+  ).toBeLessThanOrEqual(1);
+  const phoneLowerY = Math.round(
+    (phoneCard.y + phoneLog.y + phoneLog.height) / 2
+  );
+  expect(await hitsLogAt(phoneView.x + 4, phoneLowerY)).toBe(true);
+  expect(await hitsLogAt(phoneView.x + phoneView.width - 4, phoneLowerY)).toBe(
+    true
+  );
+  await box.click();
+  await box.fill("Phone check");
+  await expect(box).toHaveText("Phone check");
 });
 
 test("a person opens a chat begun on an earlier day whose new answer fits the window, lands at its end, and follows the next answer as it comes", async ({
