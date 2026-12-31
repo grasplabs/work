@@ -157,6 +157,7 @@ const proposedRule = async (
     .join(" ");
   const theirs = [
     participants,
+    entry.text,
     entry.subject,
     ...entry.related.map(({ subject }) => subject),
     entry.summary,
@@ -173,6 +174,7 @@ const proposedRule = async (
     ]),
     ...context.noted,
     ...prepared.sources,
+    prepared.ask,
     prepared.reply,
     body,
   ]
@@ -296,10 +298,16 @@ export const rewriteDraft = async (
     }
   );
   // Answered or failed, whether what it rests on still stands comes first.
-  await Promise.allSettled([rewriting]);
-  await requireStanding(env, person.userId, card);
-  await checkBook();
-  const { replacement } = await rewriting;
+  const [settled] = await Promise.allSettled([rewriting]);
+  const finish = async () => {
+    await requireStanding(env, person.userId, card);
+    await checkBook();
+  };
+  if (settled.status === "rejected") {
+    await finish();
+    throw settled.reason;
+  }
+  const { replacement } = settled.value;
   const { guidesOf, reveals } = await import("../teammates/writing.ts");
   const reply = body.slice(0, start) + replacement + body.slice(end);
   if (
@@ -308,23 +316,25 @@ export const rewriteDraft = async (
     // A mail can ask for the playbook by way of the passage: it goes out from here no more than from the Soul.
     reveals(replacement, guidesOf(playbook))
   ) {
+    await finish();
     throw homePreferencesErrors.create("home.rewrite_failed");
   }
-  if (
-    writer === undefined ||
-    instruction.tone !== "other" ||
-    instruction.suggestRule !== true
-  ) {
-    return { replacement };
-  }
-  const proposal = await proposedRule(
-    env,
-    person,
-    { entry, prepared: card.prepared },
-    writer,
-    playbook,
-    instruction.text,
-    body
-  );
+  const proposal =
+    writer !== undefined &&
+    instruction.tone === "other" &&
+    instruction.suggestRule === true
+      ? await proposedRule(
+          env,
+          person,
+          { entry, prepared: card.prepared },
+          writer,
+          playbook,
+          instruction.text,
+          body
+        )
+      : null;
+  // Final authorization runs after optional context reads, including when a
+  // suggestion is suppressed, so nothing awaited after it can go stale.
+  await finish();
   return proposal === null ? { replacement } : { replacement, proposal };
 };
