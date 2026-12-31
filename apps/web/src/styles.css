@@ -30,6 +30,13 @@
   overscroll-behavior-y: none;
 }
 
+/* Two-finger trackpad panning on the workflow canvas must never trigger
+ * browser back/forward navigation or rubber-band the page behind it. */
+:root:has([data-slot="workflow-canvas"]),
+[data-slot="app-shell-page"]:has([data-slot="workflow-canvas"]) {
+  overscroll-behavior: none;
+}
+
 /*
  * The Brain's warm light, in which its drawings show what is alive: the
  * thinking view, an agent's figure and Stephen's voice. Damsko has no warm colour of this kind yet, so the

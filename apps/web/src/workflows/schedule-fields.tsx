@@ -15,16 +15,14 @@ import {
   SelectValue,
 } from "@grasp-os/ui/components/select";
 import { Text } from "@grasp-os/ui/components/text";
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@grasp-os/ui/components/toggle-group";
+import { Toggle } from "@grasp-os/ui/components/toggle";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { formatDateTime } from "../format.ts";
+import { FieldHead } from "./field-parts.tsx";
 import {
   cronOfParts,
   ownTimeZone,
@@ -46,6 +44,18 @@ const styles = stylex.create({
     rowGap: space["4"],
     width: "100%",
   },
+  // The week's days, each pressed on its own and sharing the row: a day
+  // picked fills in, one left out keeps only its line, in light as in dark.
+  days: {
+    display: "grid",
+    gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
+    gap: space["1"],
+    minWidth: 0,
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+  },
+  day: { width: "100%" },
 });
 
 /** The days of the month, as a list to pick one from. */
@@ -177,28 +187,33 @@ export const ScheduleFields = ({
         ) : null}
       </FormRow>
       {parts.rhythm === "week" ? (
-        <ToggleGroup
-          aria-label={t`Days it runs`}
-          disabled={disabled}
-          fullWidth
-          multiple
-          onValueChange={(chosen) => {
-            update({
-              ...parts,
-              days: names.map((_, at) => chosen.includes(String(at))),
-            });
-          }}
-          size="sm"
-          value={names.flatMap((_, at) =>
-            parts.days[at] === true ? [String(at)] : []
-          )}
-        >
-          {names.map((name, at) => (
-            <ToggleGroupItem aria-label={name} key={name} value={String(at)}>
-              {letters[at]}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+        <Field disabled={disabled}>
+          <FieldHead label={t`Days it runs`} />
+          <fieldset aria-label={t`Days it runs`} {...stylex.props(styles.days)}>
+            {names.map((name, at) => (
+              <Toggle
+                aria-label={name}
+                disabled={disabled}
+                key={name}
+                onPressedChange={(pressed) => {
+                  update({
+                    ...parts,
+                    days: names.map((_, each) =>
+                      each === at ? pressed : parts.days[each] === true
+                    ),
+                  });
+                }}
+                pressed={parts.days[at] === true}
+                size="sm"
+                style={styles.day}
+                tooltip={name}
+                variant="outline"
+              >
+                {letters[at]}
+              </Toggle>
+            ))}
+          </fieldset>
+        </Field>
       ) : null}
       {parts.rhythm === "month" ? (
         <Field disabled={disabled}>
@@ -222,7 +237,12 @@ export const ScheduleFields = ({
       ) : null}
       {parts.rhythm === "custom" ? (
         <Field disabled={disabled}>
-          <FieldLabel>{t`Cron expression`}</FieldLabel>
+          <FieldHead
+            info={t`Minute, hour, day of the month, month and day of the week.`}
+            label={t`Cron expression`}
+          >
+            <FieldLabel>{t`Cron expression`}</FieldLabel>
+          </FieldHead>
           <Input
             mono
             onValueChange={(cron) => {
@@ -232,7 +252,6 @@ export const ScheduleFields = ({
             spellCheck={false}
             value={parts.cron}
           />
-          <FieldDescription>{t`Minute, hour, day of the month, month and day of the week.`}</FieldDescription>
         </Field>
       ) : null}
       <Field disabled={disabled}>

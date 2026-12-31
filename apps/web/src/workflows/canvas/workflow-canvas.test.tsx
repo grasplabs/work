@@ -1276,7 +1276,7 @@ describe("a workflow's canvas", () => {
       trigger: "email" as const,
       moreTriggers: 1,
       startsBlocked: true,
-      line: "When an email arrives · Not active yet",
+      line: "Not active yet · When an email arrives",
     },
     // Not told to this reader: nothing is said twice instead.
     { trigger: undefined, line: undefined },

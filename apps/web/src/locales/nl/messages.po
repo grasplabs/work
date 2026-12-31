@@ -213,6 +213,10 @@ msgstr "{app}, gedeeld: {whose}"
 msgid "{app}'s tools"
 msgstr "De tools van {app}"
 
+#: src/workflows/canvas/action-picker.tsx
+msgid "{appCount, plural, one {# App} other {# Apps}}"
+msgstr "{appCount, plural, one {# App} other {# Apps}}"
+
 #: src/workflows/waiting-access.tsx
 msgid "{approvals, plural, one {It still needs # approval from an admin. Admins see it on Home.} other {It still needs # approvals from an admin. Admins see them on Home.}}"
 msgstr "{approvals, plural, one {Er is nog # goedkeuring van een beheerder nodig. Beheerders zien die op Home.} other {Er zijn nog # goedkeuringen van een beheerder nodig. Beheerders zien ze op Home.}}"
@@ -285,12 +289,16 @@ msgid "{browser} on {system}"
 msgstr "{browser} op {system}"
 
 #: src/drafts/draft-history.tsx
-msgid "{by} created it <0>{since}</0>"
-msgstr "{by} maakte haar <0>{since}</0>"
+msgid "{by} created it · <0>{since}</0>"
+msgstr "{by} maakte deze · <0>{since}</0>"
 
 #: src/drafts/draft-history.tsx
-msgid "{by} shared it <0>{since}</0>"
-msgstr "{by} heeft het gedeeld <0>{since}</0>"
+msgid "{by} published it · <0>{since}</0>"
+msgstr "{by} publiceerde deze · <0>{since}</0>"
+
+#: src/drafts/draft-history.tsx
+msgid "{by} shared it · <0>{since}</0>"
+msgstr "{by} heeft het gedeeld · <0>{since}</0>"
 
 #: src/brain/brain.ts
 msgid "{candidates, plural, one {# piece of work} other {# pieces of work}}"
@@ -953,10 +961,6 @@ msgstr "{files, plural, =0 {Geen bestanden gewijzigd} one {# bestand gewijzigd} 
 #: src/workflows/ending-field.tsx
 msgid "{finishes, plural, one {Shared across # Finish step.} other {Shared across all # Finish steps.}}"
 msgstr "{finishes, plural, one {Gedeeld met # stap ‘Afronden’.} other {Gedeeld met alle # stappen ‘Afronden’.}}"
-
-#: src/workflows/canvas/edge-cards.tsx
-msgid "{first} · Not active yet"
-msgstr "{first} · Nog niet actief"
 
 #: src/activity/audit-log.tsx
 msgid "{firstShown}–{lastShown}"
@@ -6878,6 +6882,14 @@ msgstr "Wijzigingen vragen eerst"
 msgid "Changes by others can’t be seen right now. Trying again."
 msgstr "Wijzigingen van anderen zijn nu niet te zien. Grasp probeert het opnieuw."
 
+#: src/workflows/canvas/action-picker.tsx
+msgid "Changes something in {area}."
+msgstr "Wijzigt iets in {area}."
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Changes something."
+msgstr "Wijzigt iets."
+
 #: src/apps/data-model-changes.tsx
 msgid "Changes who can see and change the records of {table}."
 msgstr "Wijzigt wie de records van {table} kan zien en wijzigen."
@@ -8999,6 +9011,10 @@ msgstr "Over een tegengehouden actie beslist"
 msgid "Decided on sharing a skill"
 msgstr "Over het delen van een skill beslist"
 
+#: src/workflows/canvas/action-picker.tsx
+msgid "Decides what happens if steps fail."
+msgstr "Bepaalt wat er gebeurt als stappen mislukken."
+
 #: src/activity/type-labels.ts
 #: src/routes/decisions.$decision.tsx
 msgid "Decision"
@@ -10236,6 +10252,10 @@ msgstr "Bedenk drie onderwerpregels voor onze volgende campagne, elk in een ande
 msgctxt "drafts a skill from an opportunity, named for it"
 msgid "Draft: “{title}”"
 msgstr "Opstellen: “{title}”"
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Drafts an email someone checks first."
+msgstr "Schrijft een e-mail die iemand eerst controleert."
 
 #: src/chat/charts/chart.tsx
 msgid "Drawing chart…"
@@ -11847,10 +11867,6 @@ msgstr "Gesprekssamenvattingen, transcripties en actiepunten vinden"
 msgid "Find candidates and run outreach sequences with plan credits"
 msgstr "Kandidaten vinden en outreach-campagnes uitvoeren, met credits van je abonnement"
 
-#: src/workflows/canvas/action-picker.tsx
-msgid "Find company information for the next step."
-msgstr "Zoek bedrijfsinformatie voor de volgende stap."
-
 #: src/connections/descriptions.ts
 msgid "Find courses, lectures, and learning paths"
 msgstr "Cursussen, lessen en leerpaden vinden"
@@ -11971,6 +11987,10 @@ msgstr "Diagrammen vinden, maken en bijwerken"
 #: src/connections/descriptions.ts
 msgid "Find, edit, and publish content for websites and apps"
 msgstr "Content voor websites en apps vinden, bewerken en publiceren"
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Finds what your company already knows."
+msgstr "Vindt wat je bedrijf al weet."
 
 #: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that ends it successfully"
@@ -12600,8 +12620,8 @@ msgid "Goals"
 msgstr "Doelen"
 
 #: src/workflows/canvas/action-picker.tsx
-msgid "Goes on once it happens."
-msgstr "Gaat verder zodra het gebeurt."
+msgid "Goes on as soon as it arrives."
+msgstr "Gaat verder zodra het binnenkomt."
 
 #: src/workflows/kind-parts.tsx
 msgid "Goes on only while"
@@ -15971,6 +15991,7 @@ msgctxt "a filter of workflows"
 msgid "Live"
 msgstr "Live"
 
+#: src/drafts/draft-history.tsx
 #: src/workflows/workflow-status.tsx
 msgctxt "how a workflow stands"
 msgid "Live"
@@ -16359,6 +16380,14 @@ msgstr "Een skill zoeken"
 #: src/home/home-greeting.tsx
 msgid "Looking for new items."
 msgstr "Ik kijk of er iets nieuws is."
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Looks something up in {area}."
+msgstr "Zoekt iets op in {area}."
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Looks something up."
+msgstr "Zoekt iets op."
 
 #: src/teammates/soul-page.tsx
 msgid "Looks things up in your company’s Brain, and only in what you may see yourself."
@@ -18498,6 +18527,10 @@ msgstr "Dit soort afbeelding wordt niet geaccepteerd."
 #: src/settings/organization-logo.ts
 msgid "Not a PNG, JPEG or WebP picture"
 msgstr "Geen PNG-, JPEG- of WebP-afbeelding"
+
+#: src/workflows/canvas/edge-cards.tsx
+msgid "Not active yet · {first}"
+msgstr "Nog niet actief · {first}"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
@@ -21574,10 +21607,6 @@ msgstr "Een concept gelezen"
 msgid "Read a file"
 msgstr "Een bestand lezen"
 
-#: src/workflows/canvas/action-picker.tsx
-msgid "Read a PDF or text file, or save text."
-msgstr "Een pdf of tekstbestand lezen, of tekst opslaan."
-
 #: src/chat/thread/tool-lines.ts
 msgid "Read a skill"
 msgstr "Een skill gelezen"
@@ -21865,6 +21894,10 @@ msgstr "Lezen wat er bij een verbinding veranderd is, is mislukt"
 msgctxt "a service's tools that only read"
 msgid "Reads"
 msgstr "Lezen"
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Reads a PDF or text, or saves text."
+msgstr "Leest een pdf of tekst, of slaat tekst op."
 
 #: src/connections/connector-information.tsx
 msgid "Reads only, and they run on their own"
@@ -23843,10 +23876,6 @@ msgstr "Zeg wat er moet veranderen"
 msgid "Say why the run stops."
 msgstr "Zeg waarom de run stopt."
 
-#: src/workflows/canvas/action-picker.tsx
-msgid "Says what happens when steps fail."
-msgstr "Zegt wat er gebeurt als stappen mislukken."
-
 #: src/connections/descriptions.ts
 msgid "Scan sites and manage privacy and cookie policies"
 msgstr "Websites scannen en privacy- en cookieverklaringen beheren"
@@ -23910,6 +23939,10 @@ msgstr "{label} doorzoeken"
 msgid "Search {many}"
 msgstr "{many} zoeken"
 
+#: src/workflows/canvas/action-picker.tsx
+msgid "Search {name}…"
+msgstr "{name} doorzoeken…"
+
 #: src/brain/brain-overview.tsx
 msgid "Search all spaces"
 msgstr "Alle ruimtes doorzoeken"
@@ -23950,6 +23983,10 @@ msgstr "Apps zoeken"
 #: src/onboarding/sources-step.tsx
 msgid "Search apps, for example Dropbox"
 msgstr "Apps zoeken, bijvoorbeeld Dropbox"
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Search apps…"
+msgstr "Apps zoeken…"
 
 #: src/onboarding/leads-step.tsx
 msgid "Search by name, email or team"
@@ -24005,6 +24042,10 @@ msgstr "Uitgaven en declaraties doorzoeken en samenvatten"
 #: ../research/client/enroll.tsx
 msgid "Search fictional people"
 msgstr "Zoek een fictief persoon"
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Search file steps…"
+msgstr "Bestandsstappen zoeken…"
 
 #: src/brain/memories-page.tsx
 msgid "Search finds names and what memories you may read say. Try other words."
@@ -24095,6 +24136,10 @@ msgid "Search Souls or people"
 msgstr "Zoek Souls of mensen"
 
 #: src/workflows/canvas/action-picker.tsx
+msgid "Search Souls…"
+msgstr "Souls zoeken…"
+
+#: src/workflows/canvas/action-picker.tsx
 msgid "Search steps"
 msgstr "Stappen zoeken"
 
@@ -24154,6 +24199,10 @@ msgstr "Workflows zoeken"
 #: src/workflows/canvas/action-picker.tsx
 msgid "Search your Apps again"
 msgstr "Je Apps opnieuw doorzoeken"
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Search your Apps…"
+msgstr "Je Apps doorzoeken…"
 
 #: src/routes/_shell.teammates.tsx
 msgid "Search your Souls"
@@ -28355,6 +28404,10 @@ msgstr "De dienst zei: {said}"
 #: src/onboarding/company-step.tsx
 msgid "The sign-in didn’t connect"
 msgstr "De aanmelding is niet gekoppeld"
+
+#: src/workflows/soul-picker.tsx
+msgid "The Soul does this step in its own voice, with what it knows."
+msgstr "De Soul doet deze stap met een eigen stem en wat die weet."
 
 #: src/errors/error-words.ts
 msgid "The spaces changed since you opened them. Reload them, then make your change again."
@@ -34110,10 +34163,6 @@ msgctxt "what a Soul does in a step"
 msgid "Writes a draft"
 msgstr "Schrijft een concept"
 
-#: src/workflows/canvas/action-picker.tsx
-msgid "Writes an email someone checks first."
-msgstr "Schrijft een e-mail die eerst iemand controleert."
-
 #: src/teammates/jobs.ts
 msgid "Writes quotes from your prices"
 msgstr "Schrijft offertes met jouw prijzen"
@@ -34282,7 +34331,6 @@ msgstr "Gisteren {time}"
 
 #: src/connections/connector-details.tsx
 #: src/connections/connector-page.tsx
-#: src/drafts/draft-history.tsx
 #: src/teammates/creator.tsx
 #: src/workflows/runs.tsx
 msgid "You"
@@ -34499,6 +34547,10 @@ msgstr "Je hebt dit eerder gekopieerd."
 msgid "You copied this, {when}"
 msgstr "Je hebt dit gekopieerd, {when}"
 
+#: src/drafts/draft-history.tsx
+msgid "You created it · <0>{since}</0>"
+msgstr "Je maakte deze · <0>{since}</0>"
+
 #: src/errors/error-words.ts
 msgid "You deleted a skill with this name before, so the name can't be used again. Choose another name."
 msgstr "Je hebt eerder een skill met deze naam verwijderd, dus de naam kan niet opnieuw worden gebruikt. Kies een andere naam."
@@ -34587,6 +34639,10 @@ msgstr "Je hebt toegang tot alle gegevensbronnen van deze workflow nodig om het 
 msgid "You no longer have access to Grasp."
 msgstr "Je hebt geen toegang meer tot Grasp."
 
+#: src/drafts/draft-history.tsx
+msgid "You published it · <0>{since}</0>"
+msgstr "Je publiceerde deze · <0>{since}</0>"
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "You requested this procedure in three private chats."
 msgstr "Je hebt in drie privéchats om deze werkwijze gevraagd."
@@ -34594,6 +34650,10 @@ msgstr "Je hebt in drie privéchats om deze werkwijze gevraagd."
 #: src/chat/cards/note-card.tsx
 msgid "You said: {quote}"
 msgstr "Je zei: {quote}"
+
+#: src/drafts/draft-history.tsx
+msgid "You shared it · <0>{since}</0>"
+msgstr "Je hebt het gedeeld · <0>{since}</0>"
 
 #. {host} is the web address of the sign-in page, e.g. login.example.com.
 #: src/connections/connect-dialog.tsx
@@ -34768,6 +34828,10 @@ msgstr "Je API-sleutel is gekoppeld."
 #: src/onboarding/setup-steps.tsx
 msgid "Your API key is working. The AI is ready."
 msgstr "Je eigen sleutel werkt. De AI staat klaar."
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Your Apps"
+msgstr "Je Apps"
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Your apps couldn't be loaded."
@@ -35128,10 +35192,6 @@ msgstr "Je Mijn AI-account heeft geen tegoed meer. Vul je tegoed aan bij je prov
 #: ../research/client/enroll.tsx
 msgid "Your name"
 msgstr "Je naam"
-
-#: src/workflows/canvas/action-picker.tsx
-msgid "Your own App"
-msgstr "Je eigen App"
 
 #: src/settings/ai-provider-list.tsx
 msgid "Your own endpoint"
