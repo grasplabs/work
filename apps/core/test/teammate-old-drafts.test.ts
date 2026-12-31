@@ -314,6 +314,9 @@ describe("the drafts of a teammate past their year", () => {
     await expect(again(draftId, crypto.randomUUID())).resolves.not.toBe(
       "teammate.excluded"
     );
+    // Nor is that new one, open in the same words, what the old request made.
+    await expect(held()).resolves.toHaveLength(1);
+    await expect(again(draftId)).resolves.toBe("teammate.excluded");
   });
 
   it("deletes a batch a run until all are gone", async () => {

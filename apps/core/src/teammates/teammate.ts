@@ -1658,6 +1658,17 @@ export class Teammate extends CoreObject {
         "working"
       );
       await checkAddresses(this.env, teammateId, edges);
+      // Before an open one in the same words is taken for it: that is another request's.
+      if (
+        this.#sql
+          .exec(
+            "select 1 from erasure_cleanup where kind='request' and lookup=?",
+            request
+          )
+          .toArray().length
+      ) {
+        return refuse("excluded");
+      }
       const made = await this.#madeFor(
         teammateId,
         request,
@@ -1680,16 +1691,6 @@ export class Teammate extends CoreObject {
         if (may.includes(false)) {
           throw workflowResourceErrors.create("workflow.teammate_may_not_read");
         }
-      }
-      if (
-        this.#sql
-          .exec(
-            "select 1 from erasure_cleanup where kind='request' and lookup=?",
-            request
-          )
-          .toArray().length
-      ) {
-        return refuse("excluded");
       }
       await this.#reach({ teammateId, generation }, target, edges);
       const id = `tmmsg_${crypto.randomUUID()}`;
