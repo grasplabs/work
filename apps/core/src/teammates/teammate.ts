@@ -1984,7 +1984,17 @@ export class Teammate extends CoreObject {
         ...noted.map((fact) => fact.id),
         ...history.flatMap((earlier) => earlier.noted),
       ];
-      const mailbox = this.#mailboxFor(draft, row, by);
+      const look = this.#mailboxFor(draft, row, by);
+      // Only a mail that was read keeps a new backup out: without one, nothing
+      // in the reply is its owner's alone. The text it goes on from may rest on one.
+      let readMail = redraft !== null && proofOf(draft)?.mailbox !== undefined;
+      const mailbox =
+        look &&
+        (async () => {
+          const looked = await look();
+          readMail ||= looked.mails.length > 0;
+          return looked;
+        });
       // All whose words are used now: one erased while this is written stops it,
       // and the next try starts without theirs.
       const told = [
@@ -2010,7 +2020,7 @@ export class Teammate extends CoreObject {
           current.gone.size > 0 ||
           !this.#stillNoted(factIds) ||
           current.owner_id !== reader ||
-          ((soleOnly === true || mailbox !== undefined) &&
+          ((soleOnly === true || readMail) &&
             current.backup_id !== row.backup_id) ||
           current.role !== row.role ||
           !this.#underWay(draft, signal) ||
