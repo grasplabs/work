@@ -4086,6 +4086,361 @@ describe("teammates", () => {
     ]);
   });
 
+  it("replaces stale fitted questions when the job changes, while keeping unaffected ones", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const quoteWay = "What does a good quote always say?";
+    const quoteWhen = "May Mila give a discount on a quote?";
+    const replies: Record<string, Suggested> = {
+      Quotes: { question: quoteWay, changes: {}, answer: "Quotes" },
+      "no, invoices": {
+        question: null,
+        changes: { what: "Invoices" },
+        answer: null,
+      },
+      "Short and warm": {
+        question: quoteWhen,
+        changes: {},
+        answer: "Short and warm",
+      },
+      "actually supplier bills": {
+        question: null,
+        changes: { what: "Supplier bills" },
+        answer: null,
+      },
+    };
+    core.teammates.suggest = async ({ said: words }) =>
+      await Promise.resolve(replies[words] ?? null);
+    const made: Input<"create">[] = [];
+    core.teammates.create = async (input) => {
+      made.push(input);
+      return await Promise.resolve({ ...profile, name: input.name });
+    };
+    await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await say(asksWhat, "Quotes");
+    await until(() => {
+      expect(boxFor(quoteWay)).not.toBeNull();
+    });
+    await say(quoteWay, "no, invoices");
+    // The stale quote question is dropped instead of asked again.
+    await until(() => {
+      expect(boxFor(asksWay)).not.toBeNull();
+    });
+    await say(asksWay, "Short and warm");
+    await until(() => {
+      expect(boxFor(quoteWhen)).not.toBeNull();
+    });
+    await say(quoteWhen, "actually supplier bills");
+    const defaultWhen = "One last thing. When should Mila ask you first?";
+    await until(() => {
+      expect(boxFor(defaultWhen)).not.toBeNull();
+    });
+    await say(defaultWhen, "Above 500 euros");
+    await addSoul();
+    await until(() => {
+      expect(made).toHaveLength(1);
+    });
+    expect(made[0]?.playbook).toBe(
+      "Supplier bills\nHow we do it: Short and warm\nAsk me first: Above 500 euros"
+    );
+  });
+
+  it("keeps no unnamed or provisional draft on leave and quick return, and guards against stale slow reads", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const slowNaming = Promise.withResolvers<Suggested>();
+    const slowRename = Promise.withResolvers<Suggested>();
+    core.teammates.suggest = async ({ said: words }) => {
+      if (words === "call her Lily") {
+        return await slowNaming.promise;
+      }
+      if (words === "sorry naam moet lily zijn") {
+        return await slowRename.promise;
+      }
+      return await Promise.resolve(null);
+    };
+    const { go } = await open(core, "?view=new");
+
+    // Leaving after a refused first name leaves no unnamed draft behind.
+    await say(asksName, "Bitch");
+    await until(() => {
+      expect(pageText()).toContain("it has to introduce itself to people");
+    });
+    await go("");
+    const afterRefused = {
+      unfinished: pageText().includes("Not finished yet"),
+      asksToLeave: asksToLeave(),
+    };
+
+    /** Replaces whatever was left in the box for `asked` with `words` and sends it. */
+    const replaceAndSay = async (asked: string, words: string) => {
+      await act(async () => {
+        const into = boxFor(asked);
+        if (into !== null) {
+          into.textContent = "";
+          typeInPrompt(into, words);
+        }
+        await Promise.resolve();
+      });
+      await act(async () => {
+        boxFor(asked)?.closest("form")?.requestSubmit();
+        await Promise.resolve();
+      });
+    };
+
+    // Leaving and returning during a slow first-name sentence preserves the typed text without accepting it as the name.
+    await go("?view=new");
+    await say(asksName, "call her Lily");
+    await go("");
+    const duringNaming = pageText().includes("Not finished yet");
+    await go("?view=new");
+    await until(() => {
+      expect(boxFor(asksName)?.textContent).toBe("call her Lily");
+    });
+    await replaceAndSay(asksName, "Bodien");
+    const asksBodien = "Bodien it is. What should Bodien do for you?";
+    await until(() => {
+      expect(boxFor(asksBodien)).not.toBeNull();
+    });
+    // The stale naming read finishing late cannot overwrite Bodien.
+    await act(async () => {
+      slowNaming.resolve({
+        question: null,
+        changes: { name: "Lily" },
+        answer: null,
+      });
+      await Promise.resolve();
+    });
+    const afterLateNaming = pageText().includes("Lily");
+
+    // Leaving and returning during a slow correction preserves the typed text without turning it into the job.
+    await say(asksBodien, "sorry naam moet lily zijn");
+    await go("");
+    await until(() => {
+      expect(pageText()).toContain("Not finished yet");
+    });
+    const duringCorrection = pageText().includes("sorry naam moet lily zijn");
+    await go("?view=new");
+    await until(() => {
+      expect(boxFor(asksBodien)?.textContent).toBe("sorry naam moet lily zijn");
+    });
+    await replaceAndSay(asksBodien, "Answer my mail");
+    await until(() => {
+      expect(boxFor(asksWay)).not.toBeNull();
+    });
+    // The stale correction finishing late cannot overwrite the newer edit.
+    await act(async () => {
+      slowRename.resolve({
+        question: null,
+        changes: { name: "Lily" },
+        answer: null,
+      });
+      await Promise.resolve();
+    });
+
+    expect({
+      afterRefused,
+      duringNaming,
+      afterLateNaming,
+      duringCorrection,
+      stillBodien: pageText().includes("Bodien it is."),
+      atWay: boxFor(asksWay) !== null,
+    }).toStrictEqual({
+      afterRefused: { unfinished: false, asksToLeave: false },
+      duringNaming: false,
+      afterLateNaming: false,
+      duringCorrection: false,
+      stillBodien: true,
+      atWay: true,
+    });
+  });
+
+  it("advances once when a person types ahead or erases type-ahead while a previous answer is still being read", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const first = Promise.withResolvers<Suggested>();
+    const second = Promise.withResolvers<Suggested>();
+    const quoteWay = "What does a good quote always say?";
+    const quoteWhen = "When should Mila ask about a quote?";
+    core.teammates.suggest = async ({ said: words }) => {
+      if (words === "Quotes") {
+        return await first.promise;
+      }
+      if (words === "Short and warm") {
+        return await second.promise;
+      }
+      return await Promise.resolve(null);
+    };
+    const { go } = await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await say(asksWhat, "Quotes");
+
+    // While suggest is pending, typing ahead writes into the real Composer.
+    await typeFor("Tell Stephen", "Short and warm");
+    await act(async () => {
+      first.resolve({ question: quoteWay, changes: {}, answer: "Quotes" });
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(boxFor(quoteWay)).not.toBeNull();
+    });
+    const inBoxAfterFirst = boxFor(quoteWay)?.textContent;
+    await go("");
+    await go("?view=new");
+    await until(() => {
+      expect(boxFor(quoteWay)).not.toBeNull();
+    });
+    const inBoxAfterReopen = boxFor(quoteWay)?.textContent;
+
+    // Submit the preserved type-ahead, type ahead again, then erase it while the second read waits.
+    await act(async () => {
+      boxFor(quoteWay)?.closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    await typeFor("Tell Stephen", "Above 500 euros");
+    await act(async () => {
+      const into = boxFor("Tell Stephen");
+      if (into !== null) {
+        into.textContent = "";
+        typeInPrompt(into, "");
+      }
+      await Promise.resolve();
+    });
+    await act(async () => {
+      second.resolve({
+        question: quoteWhen,
+        changes: {},
+        answer: "Short and warm",
+      });
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(boxFor(quoteWhen)).not.toBeNull();
+    });
+    const inBoxAfterErase = boxFor(quoteWhen)?.textContent;
+    await go("");
+    await go("?view=new");
+    await until(() => {
+      expect(boxFor(quoteWhen)).not.toBeNull();
+    });
+
+    expect({
+      inBoxAfterFirst,
+      inBoxAfterReopen,
+      inBoxAfterErase,
+      inBoxAfterEraseReopen: boxFor(quoteWhen)?.textContent,
+    }).toStrictEqual({
+      inBoxAfterFirst: "Short and warm",
+      inBoxAfterReopen: "Short and warm",
+      inBoxAfterErase: "",
+      inBoxAfterEraseReopen: "",
+    });
+  });
+
+  it("rejoins a pending answer on leave and quick return with type-ahead, and never resurrects a discarded draft", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const first = Promise.withResolvers<Suggested>();
+    const second = Promise.withResolvers<Suggested>();
+    const quoteWay = "What does a good quote always say?";
+    const quoteWhen = "When should Mila ask about a quote?";
+    let reads = 0;
+    core.teammates.suggest = async ({ said: words }) => {
+      reads += 1;
+      if (words === "Quotes") {
+        return await first.promise;
+      }
+      if (words === "Short and warm") {
+        return await second.promise;
+      }
+      return await Promise.resolve(null);
+    };
+    const { go } = await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await say(asksWhat, "Quotes");
+
+    // Type ahead, then leave and quickly return before core answers for "Quotes".
+    await typeFor("Tell Stephen", "Short and warm");
+    await go("");
+    await go("?view=new");
+    const whileWaiting = {
+      reads,
+      box: boxFor("Tell Stephen")?.textContent,
+    };
+    await act(async () => {
+      first.resolve({ question: quoteWay, changes: {}, answer: "Quotes" });
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(boxFor(quoteWay)).not.toBeNull();
+    });
+    const afterResolve = {
+      reads,
+      box: boxFor(quoteWay)?.textContent,
+    };
+
+    // Submit the type-ahead, type ahead again, leave, discard the draft, and resolve late.
+    await act(async () => {
+      boxFor(quoteWay)?.closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    await typeFor("Tell Stephen", "Above 500 euros");
+    await go("");
+    await until(() => {
+      expect(buttonsNamed("Throw away")).toHaveLength(1);
+    });
+    await press("Throw away");
+    await go("?view=new");
+    await act(async () => {
+      second.resolve({
+        question: quoteWhen,
+        changes: {},
+        answer: "Short and warm",
+      });
+      await Promise.resolve();
+    });
+    const afterDiscard = boxFor(asksName)?.textContent;
+    await go("");
+
+    expect({
+      whileWaiting,
+      afterResolve,
+      afterDiscard,
+      resurrected: pageText().includes("Not finished yet"),
+    }).toStrictEqual({
+      whileWaiting: { reads: 1, box: "Short and warm" },
+      afterResolve: { reads: 1, box: "Short and warm" },
+      afterDiscard: "",
+      resurrected: false,
+    });
+  });
+
+  it("attributes a refused rename of a ready-made Soul to Stephen, then lets the Soul speak again", async () => {
+    wantStillness();
+    const core = fakeCore();
+    core.teammates.suggest = async ({ said: words }) =>
+      await Promise.resolve(
+        words === "call him Kut"
+          ? { question: null, changes: { name: "Kut" }, answer: null }
+          : { question: null, changes: { name: "Sam" }, answer: null }
+      );
+    await open(core, "?view=new&ready=quotes");
+    await say("Message Bram…", "call him Kut");
+    await until(() => {
+      expect(pageText()).toContain("it has to introduce itself to people");
+    });
+    expect(names()).toStrictEqual(["Bram", "Stephen"]);
+    expect(top()).toContain("Bram");
+
+    await say("Message Bram…", "call him Sam");
+    await until(() => {
+      expect(pageText()).toContain("Fine by me, I’m Sam now.");
+    });
+    expect(names().at(-1)).toBe("Sam");
+    expect(top()).toContain("Sam");
+  });
+
   it("asks on about what was said, in words and with nothing to press, once it is clear what the Soul is for", async () => {
     wantStillness();
     const core = fakeCore();

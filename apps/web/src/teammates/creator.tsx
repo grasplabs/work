@@ -16,7 +16,13 @@ import { ringInsetMarker } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode, RefObject } from "react";
 import { flushSync } from "react-dom";
 
@@ -30,6 +36,7 @@ import { MadeBubble, MadeRows, speakerOf } from "../chat/made-talk.tsx";
 import { readingStyles } from "../chat/reading.stylex.ts";
 import { soulStart, startIn, useGreeting } from "../chat/soul-start.ts";
 import { speakerRoom } from "../chat/thread/speaker.tsx";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { loadFromCore } from "../core/load-from-core.tsx";
 import { useCoreAction } from "../core/use-core-action.ts";
 import { useKeepAlive } from "../core/use-core-reach.ts";
@@ -258,6 +265,37 @@ const untouched = ({ ready, talk }: Told): boolean =>
 /** The longest playbook core takes. */
 const PLAYBOOK = 20_000;
 
+/** An in-flight `suggest` read for a draft, kept per connection so reopening with separate type-ahead rejoins it. */
+interface Flight {
+  /** What `keptAs(core, place)` held when this turn began (detects Throw away). */
+  base: unknown;
+  /** The talk with the submitted words already shown, before core answers. */
+  before: Told;
+  /** The submitted words, restored to an empty box if they leave before core answers. */
+  words: string;
+  /** Whether unmount put `words` back in the box to be edited on reopen. */
+  restored: boolean;
+  /** Settles to the final `Told` once core answers, or `null` if superseded or discarded. */
+  done: Promise<Told | null>;
+}
+
+const flights = new WeakMap<CoreConnection, Map<string, Flight>>();
+const flightOf = (core: CoreConnection, place: string): Flight | undefined =>
+  flights.get(core)?.get(place);
+const setFlight = (
+  core: CoreConnection,
+  place: string,
+  flight: Flight | undefined
+): void => {
+  const byPlace = flights.get(core) ?? new Map<string, Flight>();
+  flights.set(core, byPlace);
+  if (flight === undefined) {
+    byPlace.delete(place);
+  } else {
+    byPlace.set(place, flight);
+  }
+};
+
 const useMaking = ({
   you,
   owner,
@@ -278,10 +316,21 @@ const useMaking = ({
       : readyPlace(owner.userId, taken);
   const soul = useReady([]).find(({ id }) => id === taken);
   const [kept, setKept] = useKept<Told>(place);
+  // Rejoin an in-flight read when separate type-ahead kept its words out of the box.
+  // oxlint-disable-next-line react/hook-use-state -- only checked when opening the draft
+  const [joining] = useState(() => {
+    const active = flightOf(core, place);
+    return active !== undefined &&
+      !active.restored &&
+      keptAs(core, place) === active.base
+      ? active
+      : undefined;
+  });
   // oxlint-disable-next-line react/hook-use-state -- whether they came back to it stays the same
-  const [resumed] = useState(kept !== undefined);
+  const [resumed] = useState(kept !== undefined || joining !== undefined);
   const [told, setTold] = useState<Told>(
     () =>
+      joining?.before ??
       kept ??
       (soul === undefined
         ? { answers: [], talk: [], key: crypto.randomUUID() }
@@ -293,6 +342,9 @@ const useMaking = ({
   const [phase, setPhase] = useState<
     "asks" | "fades" | "fails" | "hears" | "lives" | "makes" | "offers"
   >(() => {
+    if (joining !== undefined) {
+      return "hears";
+    }
     if (told.answers.length < ALL) {
       return "asks";
     }
@@ -386,8 +438,46 @@ const useMaking = ({
     setJob(startIn(start)?.job ?? null);
     setPhase("lives");
   };
+  const live = useRef(true);
+  /** Advances the mounted page to `next`. */
+  const show = (next: Told) => {
+    setTold(next);
+    setPhase(next.answers.length === ALL ? "offers" : "asks");
+  };
+  const onDone = useEffectEvent((next: Told) => {
+    show(next);
+  });
+  useLayoutEffect(() => {
+    live.current = true;
+    let gone = false;
+    const active = flightOf(core, place);
+    if (joining !== undefined && active === joining) {
+      const wait = async () => {
+        const next = await active.done;
+        if (!gone && next !== null) {
+          onDone(next);
+        }
+      };
+      void wait();
+    } else if (active !== undefined) {
+      setFlight(core, place, undefined);
+    }
+    return () => {
+      gone = true;
+      live.current = false;
+      const inFlight = flightOf(core, place);
+      if (
+        inFlight !== undefined &&
+        keptAs(core, unsaidAt(place)) === undefined
+      ) {
+        inFlight.restored = true;
+        keep(core, unsaidAt(place), inFlight.words);
+      }
+    };
+  }, [core, joining, place]);
   /** Core has it from here on, also where nobody stays to see it born. */
   const ask = async (spoken: readonly Line[]) => {
+    setFlight(core, place, undefined);
     const all: Told = {
       ...told,
       talk: [...told.talk, ...spoken],
@@ -430,12 +520,6 @@ const useMaking = ({
     );
     return answer.state === "ready" ? answer.data : null;
   };
-  /** On to what comes next, now that it was told `next`. */
-  const goes = (next: Told) => {
-    setTold(next);
-    setKept(next);
-    setPhase(next.answers.length === ALL ? "offers" : "asks");
-  };
   /** They say `words` to what was `spoken` last. */
   const tell = async (words: string, spoken: readonly Line[]) => {
     const naming = told.answers.length === 0;
@@ -444,26 +528,69 @@ const useMaking = ({
       talk: [...told.talk, ...spoken, { by: "you", words }],
     };
     const answer = answeredBy(before, words);
-    const long = words.split(" ").length > NAMES;
-    if (naming && !long && answer.heard !== undefined) {
-      goes(answer);
+    if (naming && words.split(" ").length <= NAMES) {
+      if (answer.heard !== undefined) {
+        // Refused first name: no unnamed draft is kept.
+        show(answer);
+        return;
+      }
+      setFlight(core, place, undefined);
+      keep(core, place, answer);
+      flushSync(() => {
+        setPhase("hears");
+        setTold(answer);
+      });
+      if (!reduced) {
+        await after(GROWS);
+      }
+      if (
+        live.current &&
+        keptAs(core, place) === answer &&
+        flightOf(core, place) === undefined
+      ) {
+        show(answer);
+      }
       return;
     }
+    const base = keptAs(core, place);
+    const done = Promise.withResolvers<Told | null>();
+    const flight: Flight = {
+      base,
+      before,
+      words,
+      restored: false,
+      done: done.promise,
+    };
+    setFlight(core, place, flight);
     flushSync(() => {
       setPhase("hears");
-      // A sentence isn't its name, not even for a moment.
-      setTold(naming && long ? before : answer);
-      setKept(answer);
+      setTold(before);
     });
-    const plain = naming && !long;
     const [heard] = await Promise.all([
-      plain ? null : listen(words, spoken),
+      listen(words, spoken),
       reduced ? undefined : after(GROWS),
     ]);
-    // Whoever left and came back meanwhile may have said more.
-    if (keptAs(core, place) === answer) {
-      const missed = plain ? answer : unheard(before, words);
-      goes(heard === null ? missed : understood(before, words, heard));
+    // Whoever reopened with an empty box, started over or threw it away wins.
+    if (flightOf(core, place) !== flight || keptAs(core, place) !== base) {
+      if (flightOf(core, place) === flight) {
+        setFlight(core, place, undefined);
+      }
+      done.resolve(null);
+      return;
+    }
+    setFlight(core, place, undefined);
+    const next = heard
+      ? understood(before, words, heard)
+      : unheard(before, words);
+    if (flight.restored && keptAs(core, unsaidAt(place)) === words) {
+      keep(core, unsaidAt(place));
+    }
+    if (next.answers.length > 0) {
+      keep(core, place, next);
+    }
+    done.resolve(next);
+    if (live.current) {
+      show(next);
     }
   };
   // One they pressed for, and left before core had answered: core makes one
@@ -488,7 +615,9 @@ const useMaking = ({
     };
   }, []);
   const forget = () => {
+    setFlight(core, place, undefined);
     setKept(undefined);
+    keep(core, unsaidAt(place));
   };
   return {
     reduced,
@@ -587,15 +716,21 @@ const Pill = ({
   </div>
 );
 
+type NameTrouble = Extract<
+  Told["heard"],
+  "nonsense" | "rude again" | "rude" | "sentence"
+>;
+
+const isNameTrouble = (heard: Told["heard"]): heard is NameTrouble =>
+  heard === "nonsense" ||
+  heard === "rude" ||
+  heard === "rude again" ||
+  heard === "sentence";
+
 /** What Stephen says to a name a Soul can't have. */
 const useNo = () => {
   const { t } = useLingui();
-  return (
-    trouble: Extract<
-      Told["heard"],
-      "nonsense" | "rude again" | "rude" | "sentence"
-    >
-  ): string => {
+  return (trouble: NameTrouble): string => {
     if (trouble === "sentence") {
       return t`That’s a whole sentence. Just a name is enough.`;
     }
@@ -618,12 +753,7 @@ const useReply = () => {
     question: string,
     all: boolean
   ): string[] => {
-    if (
-      heard === "nonsense" ||
-      heard === "rude" ||
-      heard === "rude again" ||
-      heard === "sentence"
-    ) {
+    if (isNameTrouble(heard)) {
       return [no(heard)];
     }
     if (heard === "missed") {
@@ -695,11 +825,15 @@ const useSpoken = (
   if (phase === "fails") {
     return [{ by: "stephen", words: t`That didn’t work. Shall we try again?` }];
   }
-  const lines =
-    phase === "asks" || phase === "offers"
-      ? reply(told, question, phase === "offers")
-      : [writing(told)];
-  const by = ready === undefined ? "stephen" : "soul";
+  const replying = phase === "asks" || phase === "offers";
+  const lines = replying
+    ? reply(told, question, phase === "offers")
+    : [writing(told)];
+  // Stephen speaks for a name a Soul can't take, also for one that is ready made.
+  const by =
+    ready === undefined || (replying && isNameTrouble(told.heard))
+      ? "stephen"
+      : "soul";
   return inTurn(lines.map((words) => ({ by, words })));
 };
 

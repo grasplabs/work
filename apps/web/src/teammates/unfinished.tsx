@@ -21,8 +21,10 @@ export const Unfinished = ({ you }: { you: string }) => {
     // SAFETY: nothing else is ever kept at these places (creator.tsx).
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const told = kept.get(one.place) as Told | undefined;
-    // One that core is making now is on its way to be theirs.
-    return told === undefined || told.asked === "waits"
+    // One that core is making now is on its way to be theirs; one without a name yet was never begun.
+    return told === undefined ||
+      told.asked === "waits" ||
+      (told.answers[0] ?? "") === ""
       ? []
       : [{ ...one, told }];
   });

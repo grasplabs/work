@@ -399,7 +399,41 @@ const wordsOf = (text: string): string =>
 const namesIt = (said: string, name: string): boolean =>
   wordsOf(name).trim() !== "" && wordsOf(said).includes(wordsOf(name));
 
-/** What they call it now in what they `said`. The name it `was` given already is said again only where they said no more than that. */
+/** `text` lowered, with uniform quotes and spaces, for matching what they typed word for word. */
+const plain = (text: string): string =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replaceAll(/[‘’]/gu, "'")
+    .replaceAll(/[“”]/gu, '"')
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+
+/** Whether `part` stands word for word in what they `said`, on word edges. */
+const partOf = (said: string, part: string): boolean => {
+  const whole = plain(said);
+  const bit = plain(part);
+  if (!/[\p{L}\p{N}]/u.test(bit)) {
+    return false;
+  }
+  const startsWord = /^[\p{L}\p{N}]/u.test(bit);
+  const endsWord = /[\p{L}\p{N}]$/u.test(bit);
+  for (
+    let at = whole.indexOf(bit);
+    at !== -1;
+    at = whole.indexOf(bit, at + 1)
+  ) {
+    const left = !startsWord || !/[\p{L}\p{N}]$/u.test(whole.slice(0, at));
+    const right =
+      !endsWord || !/^[\p{L}\p{N}]/u.test(whole.slice(at + bit.length));
+    if (left && right) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/** What they call it now in what they `said`. The name it `was` given already is said again only where they said no more than that: else it is an echo. */
 const calledIn = (
   said: string,
   was: string | undefined,
@@ -437,10 +471,8 @@ export const suggestedFor = async (
   };
   const [output, next] = await Promise.all([
     quickly(env, by, understanding, input, understoodSchema, tries),
-    // Before it has a name there is nothing to ask, and with `way` the last thing asked is known.
-    name === undefined || way !== undefined
-      ? null
-      : quickly(env, by, asking, input, askedSchema),
+    // With `way` the last thing asked is known.
+    way === undefined ? quickly(env, by, asking, input, askedSchema) : null,
   ]);
   if (output === null) {
     return null;
@@ -453,8 +485,15 @@ export const suggestedFor = async (
       ? undefined
       : data;
   };
-  const again = (was: string | undefined, now: string | null) =>
-    was === undefined ? undefined : theirs(now, 2000);
+  /** What it is `now`, where that differs from what it `was`. */
+  const again = (was: string | undefined, now: string | null) => {
+    const other = was === undefined ? undefined : theirs(now, 2000);
+    return other === undefined ||
+      was === undefined ||
+      plain(other) === plain(was)
+      ? undefined
+      : other;
+  };
   const now = {
     what: again(what, output.changes.what),
     way: again(way, output.changes.way),
@@ -468,15 +507,19 @@ export const suggestedFor = async (
     ...(now.when === undefined ? {} : { when: now.when }),
   };
   const question = teammateText(160).safeParse(next?.question).data;
+  const rest = theirs(output.answer, 2000);
+  const remainder =
+    rest !== undefined &&
+    nowhereIn(rest, said).length === 0 &&
+    partOf(said, rest)
+      ? rest
+      : null;
   return {
     question:
       question === undefined || nowhereIn(question, told).length > 0
         ? null
         : question,
     changes,
-    answer:
-      Object.keys(changes).length === 0
-        ? said
-        : (theirs(output.answer, 2000) ?? null),
+    answer: Object.keys(changes).length === 0 ? said : remainder,
   };
 };

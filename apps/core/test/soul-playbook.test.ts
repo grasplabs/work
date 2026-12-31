@@ -545,11 +545,17 @@ describe("what is asked while a Soul is being made", () => {
     });
   });
 
-  it("tells what they take back: a name they typed just now, and only what they had told, in no figure of ours", async () => {
+  it("tells what they take back: a name they typed just now, a remainder from this message, and no echoed or unfounded changes", async () => {
     const { api } = await signedInApi(idp, "user");
     const changes = { name: "Lily", what: "Facturen", when: "Altijd" };
     await listens(
+      // A remainder that stands in what they typed is kept.
+      { next: question, changes, answer: "altijd kort" },
+      // A remainder they never typed in this message, or only part of a word, is dropped.
       { next: question, changes, answer: "ze beantwoordt mail" },
+      { next: question, changes, answer: "uren" },
+      // Echoing an unchanged field takes nothing back, so their real answer stays.
+      { next: question, changes: { what } },
       // Of a name nobody typed, one that is only part of a word, and a figure nobody gave.
       { changes: { name: "Lily" } },
       { changes: { name: "Lil" } },
@@ -563,26 +569,28 @@ describe("what is asked while a Soul is being made", () => {
         said: words,
       });
 
-    await expect(hears("naam moet LÍLY zijn, facturen")).resolves.toStrictEqual(
+    const none = { question: null, changes: {} };
+    expect([
+      await hears("naam moet LÍLY zijn, facturen, altijd kort"),
+      await hears("naam moet LÍLY zijn, facturen"),
+      await hears("naam moet LÍLY zijn, facturen"),
+      await hears("Altijd kort"),
+      await hears("ze doet dit nu"),
+      await hears("Lily doet dit nu"),
+      await hears("alleen grote facturen"),
+    ]).toStrictEqual([
       {
         question,
         changes: { name: "Lily", what: "Facturen" },
-        answer: "ze beantwoordt mail",
-      }
-    );
-    const none = { question: null, changes: {} };
-    await expect(hears("ze doet dit nu")).resolves.toStrictEqual({
-      ...none,
-      answer: "ze doet dit nu",
-    });
-    await expect(hears("Lily doet dit nu")).resolves.toStrictEqual({
-      ...none,
-      answer: "Lily doet dit nu",
-    });
-    await expect(hears("alleen grote facturen")).resolves.toStrictEqual({
-      ...none,
-      answer: "alleen grote facturen",
-    });
+        answer: "altijd kort",
+      },
+      { question, changes: { name: "Lily", what: "Facturen" }, answer: null },
+      { question, changes: { name: "Lily", what: "Facturen" }, answer: null },
+      { question, changes: {}, answer: "Altijd kort" },
+      { ...none, answer: "ze doet dit nu" },
+      { ...none, answer: "Lily doet dit nu" },
+      { ...none, answer: "alleen grote facturen" },
+    ]);
   });
 
   it("hears the name it has already as its name only where they say no more than that", async () => {
@@ -628,13 +636,22 @@ describe("what is asked while a Soul is being made", () => {
     expect(provider.models).not.toContain(`anthropic/${models[0]}`);
   });
 
-  it("asks for no question where it has no name yet, or only the last answer is to come", async () => {
+  it("has a question for a job said beside the name, and none where only the last answer is to come", async () => {
     const { api } = await signedInApi(idp, "user");
-    const provider = await listens({ changes: { name: "Lily" } }, {});
+    const provider = await listens(
+      { next: question, changes: { name: "Lily" }, answer: "ze doet offertes" },
+      {}
+    );
 
-    await api.teammates.suggest({
-      asked: "Hoe heet je nieuwe Soul?",
-      said: "noem haar maar Lily",
+    await expect(
+      api.teammates.suggest({
+        asked: "Hoe heet je nieuwe Soul?",
+        said: "noem haar maar Lily, ze doet offertes",
+      })
+    ).resolves.toStrictEqual({
+      question,
+      changes: { name: "Lily" },
+      answer: "ze doet offertes",
     });
     await api.teammates.suggest({
       ...typed,
@@ -644,7 +661,8 @@ describe("what is asked while a Soul is being made", () => {
       said: "Bij klachten",
     });
 
-    expect(provider.requests.map(isHeard)).toStrictEqual([true, true]);
+    expect(provider.requests).toHaveLength(3);
+    expect(provider.requests.filter((one) => isHeard(one))).toHaveLength(2);
   });
 
   it(
