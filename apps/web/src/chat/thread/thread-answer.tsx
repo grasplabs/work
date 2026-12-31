@@ -1001,6 +1001,8 @@ export const AnswerRow = ({
   return (
     <Message
       aria-label={context.soul?.name ?? "Grasp"}
+      // Also where it is first seen at a step, before it says anything.
+      awaited={turn.live && !written}
       status={status}
       style={talks && talkRow.room}
     >

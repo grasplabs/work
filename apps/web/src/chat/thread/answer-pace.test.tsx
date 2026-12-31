@@ -99,6 +99,15 @@ const awaited = (words?: string, card = false) => (
   </Message>
 );
 
+/** An answer still being written, with what it says so far. */
+const underWay = (words: string, isAwaited: boolean) => (
+  <Message awaited={isAwaited} status="streaming">
+    <MessageContent>
+      {words === "" ? null : <MessageResponse>{words}</MessageResponse>}
+    </MessageContent>
+  </Message>
+);
+
 /** A page with nothing drawn yet, and what takes it away again. */
 const page = () => {
   const host = document.createElement("div");
@@ -318,6 +327,28 @@ describe(MessageResponse, () => {
     gone();
 
     expect(first).toBe(0);
+  });
+
+  it("lets all words out where the answer was first seen at a step, before it had any, and shows one already under way at once", () => {
+    const { host, root, gone } = page();
+    pageClock();
+    act(() => {
+      root.render(underWay("", true));
+    });
+    act(() => {
+      root.render(underWay(textOf(WORDS), false));
+    });
+    const first = host.textContent.length;
+    gone();
+    const under = page();
+    act(() => {
+      under.root.render(underWay(textOf(WORDS), false));
+    });
+    const whole = under.host.textContent.trim();
+    under.gone();
+
+    expect(first).toBeLessThan(textOf(AT_ONCE).length);
+    expect(whole).toBe(textOf(WORDS).trim());
   });
 
   it("asks for no more frames once it is gone while words come", async () => {

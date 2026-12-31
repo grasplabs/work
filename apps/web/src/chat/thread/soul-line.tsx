@@ -90,7 +90,15 @@ const styles = stylex.create({
   },
   gone: { opacity: 0 },
   // Over what is read further up, it stands on a pill, as the way down does.
-  over: { boxShadow: size.borderStrong },
+  // What it says is cut before that way, which stands in the middle, or at the
+  // end where the thread is narrow (`toEnd` in thread.tsx).
+  over: {
+    boxShadow: size.borderStrong,
+    maxWidth: {
+      default: `calc(50% - ${space["8"]})`,
+      "@container (width < 36rem)": `calc(100% - ${space["12"]})`,
+    },
+  },
   head: {
     display: "flex",
     flexShrink: 0,
@@ -111,20 +119,33 @@ export type ThreadSoul = { name: string } & (
 export const lookOf = (soul: ThreadSoul): Look | "stephen" =>
   "stephen" in soul ? "stephen" : soul;
 
+/** The line glides no further than this, in px, some lines of words: over more than that, it is simply there. */
+const GLIDES = 160;
+
+/** Where the line's `room` stands in the thread's `view`, wherever that is on the page. */
+const placeOf = (room: HTMLElement, view: HTMLElement) => ({
+  // Where it is laid out: a glide under way has no say.
+  at: room.offsetTop - view.scrollTop,
+  /** What moves it with the view itself, as the box to write in grows: it goes along at once. */
+  held: `${view.clientHeight} ${getComputedStyle(room).bottom}`,
+});
+
 /**
  * In a thread shorter than its view the line makes way for what comes over it:
- * it glides there.
+ * it glides there. The thread is as tall as its view then, so its rows tell.
  */
 const useGlides = (line: RefObject<HTMLElement | null>) => {
   const reduced = useReducedMotion();
   /** Where it stood last. */
-  const stood = useRef<number>(undefined);
-  const glide = useEffectEvent((own: HTMLElement, room: HTMLElement) => {
-    const at = room.getBoundingClientRect().top;
-    const moved = (stood.current ?? at) - at;
-    stood.current = at;
-    if (Math.abs(moved) > 1 && !reduced) {
-      own.animate(
+  const stood = useRef<ReturnType<typeof placeOf>>(undefined);
+  const glide = useEffectEvent((room: HTMLElement, view: HTMLElement) => {
+    const before = stood.current;
+    const now = placeOf(room, view);
+    stood.current = now;
+    const moved = before?.held === now.held ? before.at - now.at : 0;
+    if (Math.abs(moved) > 1 && Math.abs(moved) <= GLIDES && !reduced) {
+      // Its room goes with it: the room cuts what is drawn outside it.
+      room.animate(
         { transform: [`translateY(${moved}px)`, "translateY(0)"] },
         {
           duration: durations.ui,
@@ -135,21 +156,31 @@ const useGlides = (line: RefObject<HTMLElement | null>) => {
     }
   });
   useLayoutEffect(() => {
-    const own = line.current;
-    const room = own?.parentElement;
+    const room = line.current?.parentElement;
     const thread = room?.parentElement;
-    if (!own || !room || !thread) {
+    const view = thread?.parentElement;
+    if (!room || !thread || !view) {
       return () => {
         // Nothing to watch.
       };
     }
     // Before the page is painted.
     const sizes = new ResizeObserver(() => {
-      glide(own, room);
+      glide(room, view);
     });
-    sizes.observe(thread);
+    const watch = () => {
+      sizes.disconnect();
+      sizes.observe(view);
+      for (const row of thread.children) {
+        sizes.observe(row);
+      }
+    };
+    watch();
+    const rows = new MutationObserver(watch);
+    rows.observe(thread, { childList: true });
     return () => {
       sizes.disconnect();
+      rows.disconnect();
     };
   }, [line]);
 };

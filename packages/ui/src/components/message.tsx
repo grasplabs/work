@@ -105,6 +105,12 @@ export interface MessageProps {
    */
   status?: MessageStatus;
   /**
+   * It was there before it had any words, so all of them are news and are let out from the first,
+   * also where they come at once. Read as it is first drawn.
+   * @default whether its first `status` is `thinking`
+   */
+  awaited?: boolean;
+  /**
    * Its name for a screen reader, so the person's and the assistant's are told apart.
    * @default the catalogue's message.user ("You") at the end, message.assistant ("Assistant") at the start
    */
@@ -511,6 +517,7 @@ export const Message = ({
   children,
   align = "start",
   status: given = "done",
+  awaited: wordless,
   "aria-label": label,
   "aria-labelledby": labelledBy,
   style,
@@ -523,7 +530,7 @@ export const Message = ({
   const { streaming, done, stopped } = words;
   // Seen before it had any words: all of them are news.
   // oxlint-disable-next-line react/hook-use-state -- as it was when it came
-  const [awaited] = useState(given === "thinking");
+  const [awaited] = useState(wordless ?? given === "thinking");
   // Said once as the status changes; a message drawn done or stopped (from history) says nothing.
   useEffect(() => {
     const before = was.current;

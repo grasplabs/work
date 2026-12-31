@@ -261,7 +261,7 @@
   },
   {
     "path": "src/components/message.tsx",
-    "reason": "A Message that was there while its answer was thought about lets all its words out from the first, also where they come at once or with the end. `useMessageComing` tells what is in it whether its words still come. A MessageResponse can stand for what was said `earlier` in the answer.",
+    "reason": "A Message that was there before its answer had any words (`awaited`, by default while it was thought about) lets all its words out from the first, also where they come at once or with the end. `useMessageComing` tells what is in it whether its words still come. A MessageResponse can stand for what was said `earlier` in the answer.",
     "since": "2026-12-31"
   },
   {
