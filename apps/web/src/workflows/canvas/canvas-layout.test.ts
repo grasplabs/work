@@ -5,14 +5,14 @@ import type {
 } from "@grasp-os/shared/workflow-diagrams";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  ARROW_STOP,
-  END_ID,
-  STAGE_HEAD,
-  layoutOf,
-  stackedSaves,
+import { ARROW_STOP, END_ID, STAGE_HEAD, layoutOf } from "./canvas-layout.ts";
+import type {
+  Box,
+  CanvasLayout,
+  LayoutOptions,
+  PlacedEnd,
+  PlacedStage,
 } from "./canvas-layout.ts";
-import type { Box, CanvasLayout, LayoutOptions } from "./canvas-layout.ts";
 
 // Where a workflow's steps stand on its canvas, from core's diagram, left
 // to right in blocks: every step drawn once, a few to a block; no two
@@ -23,6 +23,14 @@ import type { Box, CanvasLayout, LayoutOptions } from "./canvas-layout.ts";
 // block, turning back or bending at a corner; each way's port level with
 // its row; a line into each block from what comes before it; and a way
 // that stops goes on to nothing.
+
+/** The End `layout` draws, which a test of one that goes on to it expects. */
+const placedEnd = (layout: CanvasLayout): PlacedEnd => {
+  if (layout.end === undefined) {
+    throw new Error("No End is drawn.");
+  }
+  return layout.end;
+};
 
 const step = (
   id: string,
@@ -156,6 +164,10 @@ const along = (d: string): Point[] =>
     })
   );
 
+/** How tall a block's header is: a way's first block has one, naming the way; no other block does. */
+const headOf = ({ way, before, isBare }: PlacedStage): number =>
+  !isBare && way !== null && before === null ? STAGE_HEAD : 0;
+
 /** What's wrong with a layout, if anything, as words to compare. */
 const faultsOf = (
   diagram: WorkflowDiagram,
@@ -167,7 +179,7 @@ const faultsOf = (
     layout.start,
     ...layout.stages,
     ...layout.loops,
-    { id: END_ID, ...layout.end },
+    ...(layout.end === undefined ? [] : [{ id: END_ID, ...layout.end }]),
   ];
   const drawn = layout.cards.map(({ task }) => task.id).toSorted();
   if (drawn.join(",") !== idsOf(diagram.tasks).toSorted().join(",")) {
@@ -204,7 +216,7 @@ const faultsOf = (
   for (const box of drawnOn) {
     if (
       !layout.stages.some((stage) =>
-        within(box, { ...stage, y: stage.y + STAGE_HEAD })
+        within(box, { ...stage, y: stage.y + headOf(stage) })
       )
     ) {
       faults.push(`${box.id} outside its block`);
@@ -222,24 +234,28 @@ const faultsOf = (
   return faults;
 };
 
-/** Every block's place, from `from`'s. */
-const placesFrom = ({ stages }: CanvasLayout, from: Box | undefined) =>
-  stages.map(({ id, x, y }) => [id, x - (from?.x ?? 0), y - (from?.y ?? 0)]);
-
 /** The least a line's turn may measure from its middle. */
 const WIDE_TURN = 24;
 
 /** What's wrong with how each line of `diagram` runs, if anything. */
 const bends = (diagram: WorkflowDiagram): string[] => {
-  const { lines, loops, ports, stages, start, end } = layoutOf(diagram);
+  const { lines, loops, ports, stages, cards, start, end } = layoutOf(diagram);
   const entries: Point[] = [
-    ...stages.map(({ x, y }): Point => [x, y + STAGE_HEAD / 2]),
+    // A way's first block by its header, any other level with the middle
+    // of its first card.
+    ...stages.flatMap((stage): Point[] => {
+      if (headOf(stage) > 0) {
+        return [[stage.x, stage.y + STAGE_HEAD / 2]];
+      }
+      const card = cards.find(({ task }) => task.id === stage.id);
+      return card === undefined ? [] : [[stage.x, card.y + card.height / 2]];
+    }),
     // What starts it goes on to the first step itself.
     ...stages
       .slice(0, 1)
       .map(({ x }): Point => [x, start.y + start.height / 2]),
     ...loops.map(({ x, y, height }): Point => [x, y + height / 2]),
-    [end.port.x, end.port.y],
+    ...(end === undefined ? [] : [[end.port.x, end.port.y] satisfies Point]),
   ];
   return lines.flatMap(({ id, d }) => {
     const stretches = stretchesOf(d);
@@ -440,10 +456,42 @@ const shapes: Record<string, WorkflowDiagram> = {
   },
 };
 
+/** A branch only its own condition runs, each way of which ends the run. */
+const guardedStops: DiagramTask = {
+  ...ifElse("route", [step("one", "end")], [step("two", "raise")]),
+  guarded: true,
+};
+const guardedOutcomes: DiagramTask = {
+  ...step("route", "if", [
+    scope("then", [step("one", "end")], "One"),
+    scope("else", [step("two", "end")]),
+  ]),
+  guarded: true,
+};
+const threeSteps = [step("a"), step("b"), step("c")];
+
+/** Those, first or low in a block, on a way, straight to the End or on to a step. */
+const skippable: Record<string, WorkflowDiagram> = {
+  "a skipped branch, to the End": { tasks: [guardedStops] },
+  "a skipped branch, to a step": { tasks: [guardedStops, step("last")] },
+  "a skipped branch, low in a block": {
+    tasks: [...threeSteps, guardedStops, step("last")],
+  },
+  "a skipped branch, on a way": {
+    tasks: [ifElse("outer", [guardedStops], [step("other")]), step("last")],
+  },
+  "a skipped choice, to the End": { tasks: [guardedOutcomes] },
+  "a skipped choice, low in a block": {
+    tasks: [...threeSteps, guardedOutcomes, step("last")],
+  },
+};
+Object.assign(shapes, skippable);
+
 /** How far each line into the End climbs, the first way's first. */
 const climbs = (tasks: DiagramTask[], options: LayoutOptions) => {
-  const { lines, end } = layoutOf({ tasks }, options);
-  return lines
+  const layout = layoutOf({ tasks }, options);
+  const end = placedEnd(layout);
+  return layout.lines
     .filter(({ to }) => to === END_ID)
     .map(({ d }) => {
       const levels = along(d).map(([, y]) => y);
@@ -720,18 +768,20 @@ describe("a workflow's canvas layout", () => {
 
   it("goes on after a way whose last step raises only if its condition holds, and stops a way whose raise always runs", () => {
     const guardedRaise = { ...step("maybe", "raise"), guarded: true };
-    const { stages, lines } = layoutOf({
+    const { stages, cards, lines } = layoutOf({
       tasks: [
         ifElse("check", [step("note"), guardedRaise], [step("other")]),
         ifElse("again", [step("halt", "raise")], [step("keep")]),
         step("file"),
       ],
     });
+    // Level with the middle of its first card: no way names it.
     const into = (id: string) => {
       const stage = stages.find(({ id: first }) => first === id);
+      const card = cards.find(({ task }) => task.id === id);
       return lines.filter(({ d }) =>
         d.endsWith(
-          ` ${String((stage?.x ?? 0) - ARROW_STOP)} ${String((stage?.y ?? 0) + 18)}`
+          ` ${String((stage?.x ?? 0) - ARROW_STOP)} ${String((card?.y ?? 0) + (card?.height ?? 0) / 2)}`
         )
       ).length;
     };
@@ -771,9 +821,10 @@ describe("a workflow's canvas layout", () => {
     const empty = layoutOf({ tasks: [] });
 
     expect({
-      right: layout.end.x > (last?.x ?? 0) + (last?.width ?? 0),
+      right: placedEnd(layout).x > (last?.x ?? 0) + (last?.width ?? 0),
       intoEnd: intoEnd.map(({ from, to }) => [from, to]),
-      bounds: layout.bounds.right === layout.end.x + layout.end.width,
+      bounds:
+        layout.bounds.right === placedEnd(layout).x + placedEnd(layout).width,
       empty: empty.lines.map(({ from, to }) => [from, to]),
       emptyInsert: empty.inserts.map(({ at }) => at),
       emptyFaults: faultsOf({ tasks: [] }),
@@ -833,7 +884,9 @@ describe("a workflow's canvas layout", () => {
     };
     const seen = Object.entries(flows).flatMap(([name, tasks]) =>
       [{}, { adding: true }, { tall: new Set(["only"]) }].map((options) => {
-        const { start, end, cards, lines } = layoutOf({ tasks }, options);
+        const layout = layoutOf({ tasks }, options);
+        const { start, cards, lines } = layout;
+        const end = placedEnd(layout);
         const to = cards[0] ?? end;
         const line = lines.find(({ from }) => from === start.id);
         return [
@@ -852,69 +905,6 @@ describe("a workflow's canvas layout", () => {
         Array.from({ length: 3 }, () => [name, true, 0, true])
       )
     );
-  });
-
-  it("reads down with no steps yet in a narrow frame: what starts it, where the first goes, the End, no wider than a block", () => {
-    const layout = layoutOf({ tasks: [] }, { adding: true, stacked: true });
-    const [insert] = layout.inserts;
-    const { start, end, bounds } = layout;
-    expect({
-      wide: bounds.right - bounds.left === 288,
-      order:
-        insert !== undefined &&
-        start.y + start.height < insert.y &&
-        insert.y < end.y,
-      middle: [insert?.x, end.x + end.width / 2],
-      lines: layout.lines.map(({ from, to }) => [from, to]),
-      faults: faultsOf({ tasks: [] }, { adding: true, stacked: true }),
-    }).toStrictEqual({
-      wide: true,
-      order: true,
-      middle: [start.x + start.width / 2, start.x + start.width / 2],
-      lines: [["__start__", END_ID]],
-      faults: [],
-    });
-  });
-
-  it("stands what starts it over the first block in a narrow frame, one line straight down between them, the rest on to the right as ever", () => {
-    const diagram = shapes["nested ways and a loop"] ?? { tasks: [] };
-    const across = layoutOf(diagram, { adding: true });
-    const down = layoutOf(diagram, { adding: true, stacked: true });
-    const [first] = down.stages;
-    const [before] = across.stages;
-    const { start } = down;
-    const line = down.lines.find(({ from }) => from === start.id);
-    expect({
-      over:
-        first !== undefined &&
-        first.x + first.width / 2 === start.x + start.width / 2 &&
-        first.y > start.y + start.height,
-      line: [line?.to, line?.d.replaceAll(/[^A-Z]/gu, "")],
-      places: placesFrom(down, first),
-      faults: Object.values(shapes).flatMap((shape) =>
-        faultsOf(shape, { adding: true, stacked: true })
-      ),
-    }).toStrictEqual({
-      over: true,
-      line: ["outer", "ML"],
-      places: placesFrom(across, before),
-      faults: [],
-    });
-  });
-
-  it("takes as much less across, and more down, with what starts it over any steps", () => {
-    const saved = Object.values(shapes)
-      .filter(({ tasks }) => tasks.length > 0)
-      .map((shape) => {
-        const { bounds: across } = layoutOf(shape, { adding: true });
-        const { bounds } = layoutOf(shape, { adding: true, stacked: true });
-        return {
-          across: across.right - bounds.right,
-          down: across.bottom - bounds.bottom,
-        };
-      });
-
-    expect(saved).toStrictEqual(saved.map(() => stackedSaves));
   });
 
   it("goes on to nothing from a step that always raises", () => {
@@ -1286,7 +1276,6 @@ describe("a workflow's canvas layout", () => {
 
     expect({
       alone: standsOf([choice], { adding: true }),
-      stacked: standsOf([choice], { stacked: true }).bare,
       after: standsOf([step("look"), choice]),
       more: standsOf([more], { adding: true }),
     }).toStrictEqual({
@@ -1296,7 +1285,6 @@ describe("a workflow's canvas layout", () => {
         blocks: [["first", "first"]],
         level: true,
       },
-      stacked: ["one", "two", "three", "rest"],
       // In one block with the step before it, as any that branches.
       after: {
         ...clear,
@@ -1338,26 +1326,62 @@ describe("a workflow's canvas layout", () => {
     ]);
   });
 
-  it("stands the End by what starts it where every way stops before it, clear of every block", () => {
-    for (const stacked of [false, true]) {
-      const { end, lines, stages, start } = layoutOf(
+  it("goes on past a branch its own condition may skip though its every way stops, to the End or the step after it, from its own card", () => {
+    const read = Object.entries(skippable).map(([name, diagram]) => {
+      const { cards, end, lines, ports } = layoutOf(diagram);
+      const card = cards.find(({ task }) => task.id === "route");
+      const middle = (card?.y ?? 0) + (card?.height ?? 0) / 2;
+      const past = lines.filter(
+        ({ id, way }) =>
+          way === null &&
+          ports.some((port) => port.id === id && port.y === middle)
+      );
+      return [
+        name,
         {
-          tasks: [ifElse("route", [step("one", "end")], [step("two", "end")])],
+          end: end !== undefined,
+          past: past
+            .filter(({ from }) => from !== "__start__")
+            .map(({ to, bypass }) => [to, bypass]),
         },
-        { stacked }
-      );
-      const isClear = [start, ...stages].every(
-        (box) =>
-          end.x >= box.x + box.width ||
-          end.x + end.width <= box.x ||
-          end.y >= box.y + box.height ||
-          end.y + end.height <= box.y
-      );
-      expect({
-        apart: end.apart,
-        into: lines.filter(({ to }) => to === END_ID),
-        isClear,
-      }).toStrictEqual({ apart: true, into: [], isClear: true });
-    }
+      ];
+    });
+    const stopped = layoutOf({
+      tasks: [step("halt", "raise"), guardedStops, step("last")],
+    });
+
+    expect({
+      ...Object.fromEntries(read),
+      "past a stop": stopped.lines.filter(({ to }) => to === "last"),
+    }).toStrictEqual({
+      "a skipped branch, to the End": { end: true, past: [[END_ID, true]] },
+      "a skipped branch, to a step": { end: true, past: [["last", true]] },
+      "a skipped branch, low in a block": {
+        end: true,
+        past: [["last", true]],
+      },
+      "a skipped branch, on a way": { end: true, past: [["last", true]] },
+      "a skipped choice, to the End": { end: true, past: [[END_ID, true]] },
+      "a skipped choice, low in a block": {
+        end: true,
+        past: [["last", true]],
+      },
+      "past a stop": [],
+    });
+  });
+
+  it("draws no End where every way stops before it, and keeps the drawing to its steps", () => {
+    const layout = layoutOf({
+      tasks: [ifElse("route", [step("one", "end")], [step("two", "end")])],
+    });
+    const { bounds, cards, lines, stages, start } = layout;
+    const right = Math.max(
+      ...[start, ...stages, ...cards].map(({ x, width }) => x + width)
+    );
+    expect({
+      end: layout.end,
+      into: lines.filter(({ to }) => to === END_ID),
+      tight: bounds.right === Math.max(288, right),
+    }).toStrictEqual({ end: undefined, into: [], tight: true });
   });
 });

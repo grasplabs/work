@@ -16,9 +16,10 @@ import { unfinishedIn } from "./typed-number.ts";
 // A rule is read by writing: a part of the condition is the rule whose own
 // expression says the same (`expressionShape`), so what the rules show is
 // exactly what runs, however Grasp or a person wrote it. A part no rule
-// says is kept to the letter beside the ones that read, and a rule nobody
-// changed is written back as it was. What a rule compares with is a value,
-// or other data the same step may read ("Total is more than My limit"). Pure.
+// says is kept to the letter beside the ones that read (whole, where none
+// does), and a rule nobody changed is written back as it was. What a rule
+// compares with is a value, or other data the same step may read ("Total is
+// more than My limit"). Pure.
 
 /** What a rule asks of its data. */
 export type RuleOp =
@@ -60,6 +61,10 @@ export interface Rule<Item extends StepData = StepData> {
     readonly other: Item;
   };
 }
+
+/** Whether no sentence says `rule`: only its formula does. */
+export const isCustom = ({ source, read, pair }: Rule): boolean =>
+  read === undefined && pair === undefined && source !== "false";
 
 /** A condition: every rule holds, or any one does. None: it always holds. */
 export interface Condition<Item extends StepData = StepData> {
@@ -136,6 +141,8 @@ interface Against {
   readonly text: string;
   /** Data that may be missing; never a value. */
   readonly maybe: boolean;
+  /** The value it is, where it is one. */
+  readonly value?: RuleValue;
 }
 
 type Ways = (
@@ -148,50 +155,114 @@ type Ways = (
 const linkOf = ({ maybe }: Pick<StepData, "maybe">): string =>
   maybe ? "?." : ".";
 
-/** Two that are both missing are not the same. */
+/** Two that are both missing are not the same, though `==` alone says so. */
 const same: Ways = (one, item, { text, maybe }) => {
   const is = `${one} == ${text}`;
-  return item.maybe && maybe ? [`${one} != null && ${is}`, is] : [is];
+  return [item.maybe && maybe ? `${one} != null && ${is}` : is];
 };
 
 const different: Ways = (one, item, { text, maybe }) => {
   const isNot = `${one} != ${text}`;
-  return item.maybe && maybe ? [`${one} == null || ${isNot}`, isNot] : [isNot];
+  return [item.maybe && maybe ? `${one} == null || ${isNot}` : isNot];
 };
 
-/** A missing number is neither more nor less than another. */
+/** The comparisons of a number that leave a range or one value of it. */
+const measures = {
+  is: (held, value) => held === value,
+  over: (held, value) => held > value,
+  atLeast: (held, value) => held >= value,
+  under: (held, value) => held < value,
+  atMost: (held, value) => held <= value,
+} as const satisfies Partial<
+  Record<RuleOp, (held: number, value: number) => boolean>
+>;
+
+const isMeasure = (op: RuleOp): op is keyof typeof measures =>
+  Object.hasOwn(measures, op);
+
+/** Whether `held` passes a comparison of numbers. */
+const passes = (held: number, op: RuleOp, value: number): boolean =>
+  isMeasure(op) && measures[op](held, value);
+
+/**
+ * A missing number is neither more nor less than another. `undefined` never
+ * is, so to rule out only `null` (`!==`) says the same. JavaScript compares
+ * `null` as 0: without a guard it says the same only of a fixed value that 0
+ * doesn't pass (`> 500`, never `<= 5`).
+ */
 const measured =
-  (symbol: string): Ways =>
-  (one, item, { text, maybe }) => {
+  (op: RuleOp, symbol: string): Ways =>
+  (one, item, { text, maybe, value }) => {
     const than = `${one} ${symbol} ${text}`;
-    const there = [
-      ...(item.maybe ? [`${one} != null`] : []),
-      ...(maybe ? [`${text} != null`] : []),
-    ];
-    return there.length === 0 ? [than] : [[...there, than].join(" && "), than];
+    const read = [...(item.maybe ? [one] : []), ...(maybe ? [text] : [])];
+    if (read.length === 0) {
+      return [than];
+    }
+    const guarded = ["!=", "!=="].map((not) =>
+      [...read.map((each) => `${each} ${not} null`), than].join(" && ")
+    );
+    return value === undefined || passes(0, op, Number(value))
+      ? guarded
+      : [...guarded, than];
   };
 
-/** Nothing contains what is missing. */
+/** Nothing contains what is missing, and only `?.` asks that of it without failing. */
 const including =
   (not: string): Ways =>
   (one, item, { text, maybe }) => {
     const first = not === "" ? `${text} != null && ` : `${text} == null || `;
-    return [linkOf(item), "."].map(
-      (link) => `${maybe ? first : ""}${not}${one}${link}includes(${text})`
-    );
+    return [
+      `${maybe ? first : ""}${not}${one}${linkOf(item)}includes(${text})`,
+    ];
   };
 
-/** Whether it holds anything: a list any item, text any character, else a value. */
+/**
+ * Whether text holds anything but spaces: each way it is asked that says the
+ * same of all it may hold, the one this page writes first. Missing text is
+ * empty, so of text that may be missing only a way that says so of both
+ * `null` and `undefined` is one, never one that reads it outright.
+ */
+const holdingText = (one: string, maybe: boolean, filled: boolean) => {
+  const equal = filled ? "!=" : "==";
+  const sized = filled ? "> 0" : "== 0";
+  const asked = (text: string) => (filled ? `Boolean(${text})` : `!${text}`);
+  const texts = (text: string) => [
+    `${text} ${equal} ""`,
+    `${text}.length ${sized}`,
+    asked(text),
+  ];
+  const guards = ["null", "undefined"].map((none) =>
+    filled ? `${one} != ${none} && ` : `${one} == ${none} || `
+  );
+  const always = [
+    ...texts(`(${one} ?? "").trim()`),
+    ...guards.flatMap((guard) =>
+      texts(`${one}.trim()`).map((text) => guard + text)
+    ),
+    asked(`${one}?.trim()`),
+    // Nothing is no more than 0.
+    ...(filled ? [`${one}?.trim().length ${sized}`] : []),
+  ];
+  return maybe
+    ? always
+    : [...always, ...texts(`${one}.trim()`), ...texts(`${one}?.trim()`)];
+};
+
+/** Whether it holds anything: a list any item, text any but spaces, else a value. */
 const holding =
-  (any: string, equal: string): Ways =>
+  (filled: boolean): Ways =>
   (one, { kind, maybe }) => {
-    if (kind === "array") {
-      const has = `${one}.length ${any} 0`;
-      return maybe ? [`(${one}?.length ?? 0) ${any} 0`, has] : [has];
+    if (kind === "string") {
+      return holdingText(one, maybe, filled);
     }
-    return kind === "string"
-      ? [`(${one} ?? "") ${equal} ""`]
-      : [`${one} ${equal} null`, `${one} ${equal} undefined`];
+    if (kind === "array") {
+      const any = filled ? ">" : "==";
+      return [
+        maybe ? `(${one}?.length ?? 0) ${any} 0` : `${one}.length ${any} 0`,
+      ];
+    }
+    const equal = filled ? "!=" : "==";
+    return [`${one} ${equal} null`, `${one} ${equal} undefined`];
   };
 
 /** What came of asking someone, as the format's own edits read it too. */
@@ -212,12 +283,12 @@ const ways: Record<RuleOp, Ways> = {
   isNot: different,
   contains: including(""),
   notContains: including("!"),
-  over: measured(">"),
-  atLeast: measured(">="),
-  under: measured("<"),
-  atMost: measured("<="),
-  filled: holding(">", "!="),
-  empty: holding("==", "=="),
+  over: measured("over", ">"),
+  atLeast: measured("atLeast", ">="),
+  under: measured("under", "<"),
+  atMost: measured("atMost", "<="),
+  filled: holding(true),
+  empty: holding(false),
   approved: answered("approved"),
   declined: answered("declined"),
   unanswered: answered("unanswered"),
@@ -225,9 +296,10 @@ const ways: Record<RuleOp, Ways> = {
 };
 
 /** A value as its rule is written; nothing for an op that takes none. */
-const fixed = (value: RuleValue | undefined): Against => ({
-  text: JSON.stringify(value ?? ""),
+const fixed = (value: RuleValue = ""): Against => ({
+  text: JSON.stringify(value),
   maybe: false,
+  value,
 });
 
 const waysOf = (
@@ -294,21 +366,6 @@ export const pairOf = <Item extends StepData>(
   pair: { item, op, other },
 });
 
-/** The comparisons of a number that leave a range or one value of it. */
-const measures: Partial<
-  Record<RuleOp, (held: number, value: number) => boolean>
-> = {
-  is: (held, value) => held === value,
-  over: (held, value) => held > value,
-  atLeast: (held, value) => held >= value,
-  under: (held, value) => held < value,
-  atMost: (held, value) => held <= value,
-};
-
-/** Whether `held` passes a comparison of numbers. */
-const passes = (held: number, op: RuleOp, value: number): boolean =>
-  measures[op]?.(held, value) === true;
-
 const upward: ReadonlySet<RuleOp> = new Set(["over", "atLeast"]);
 const downward: ReadonlySet<RuleOp> = new Set(["under", "atMost"]);
 
@@ -325,15 +382,6 @@ export const covers = (earlier: Rule, later: Rule): boolean => {
     typeof first.value !== "number" ||
     typeof then.value !== "number" ||
     first.item.expression !== then.item.expression
-  ) {
-    return false;
-  }
-  // Data that is missing passes a comparison that doesn't ask first whether
-  // it is there: `null <= 30` holds.
-  if (
-    then.item.maybe &&
-    expressionShape(later.source) !==
-      expressionShape(ruleOf(then.item, then.op, then.value).source)
   ) {
     return false;
   }
@@ -418,6 +466,29 @@ const sidesOf = (
   }
 };
 
+/**
+ * The ways `item` is read that a rule says the same of whatever is missing:
+ * one that reads on from a skipped step or an empty detail without `?.`
+ * fails there, which no rule does.
+ */
+const readsOf = ({ expression, safe = [] }: StepData): readonly string[] => [
+  expression,
+  ...safe,
+];
+
+/** What of `data` the rule's side `read` reads, in one of those ways. */
+const sideOf = <Item extends StepData>(
+  data: readonly Item[],
+  read: string
+): Item | undefined => {
+  const item = dataOf(data, read);
+  const shape = expressionShape(read);
+  return item !== undefined &&
+    readsOf(item).some((each) => expressionShape(each) === shape)
+    ? item
+    : undefined;
+};
+
 /** The rule `source` says of two of `data`, where one does. */
 const readPair = <Item extends StepData>(
   source: string,
@@ -428,8 +499,8 @@ const readPair = <Item extends StepData>(
     source.slice(start, end)
   );
   const [one = "", text = ""] = sides ?? [];
-  const item = one === "" ? undefined : dataOf(data, one);
-  const other = item === undefined ? undefined : dataOf(data, text);
+  const item = one === "" ? undefined : sideOf(data, one);
+  const other = item === undefined ? undefined : sideOf(data, text);
   if (item === undefined || other === undefined) {
     return undefined;
   }
@@ -461,7 +532,7 @@ const readRule = <Item extends StepData>(
     if (item.only === "value") {
       continue;
     }
-    for (const read of [item.expression, ...item.also]) {
+    for (const read of readsOf(item)) {
       // Most data isn't in this rule at all: only what it reads is tried.
       const [root = ""] = /[\w$]+/u.exec(read) ?? [];
       if (!names.has(root)) {
@@ -513,6 +584,66 @@ const partsOf = (
   ];
 };
 
+/** Where each `mark` stands in `source` between two places, but in a comment. */
+const marksIn = (
+  source: string,
+  from: number,
+  to: number,
+  mark: "(" | ")"
+): number[] =>
+  [...source.slice(from, to).matchAll(/\/\*[\s\S]*?\*\/|\/\/.*|[()]/gu)]
+    .filter(([found]) => found === mark)
+    .map(({ index }) => from + index);
+
+/** Where part `index` of `parts` stands in `source` with the parentheses round it, which its node leaves out. */
+const spanOf = (
+  source: string,
+  parts: readonly ExpressionNode[],
+  index: number
+): { start: number; end: number } | undefined => {
+  const part = parts[index];
+  if (part === undefined) {
+    return undefined;
+  }
+  const { start, end } = part;
+  const opened = marksIn(source, parts[index - 1]?.end ?? 0, start, "(");
+  const next = parts[index + 1]?.start ?? source.length;
+  const closed = marksIn(source, end, next, ")");
+  // The first and last stand in those round the whole condition too.
+  const own = Math.min(opened.length, closed.length);
+  const last = closed[own - 1];
+  return {
+    start: opened[opened.length - own] ?? start,
+    end: last === undefined ? end : last + 1,
+  };
+};
+
+/**
+ * What `source` says in `length` of `parts` from part `index`; none past the
+ * last. More than one keep the parentheses round each, which one goes without.
+ */
+const textOf = (
+  source: string,
+  parts: readonly ExpressionNode[],
+  index: number,
+  length: number
+): string | undefined => {
+  const [first, last] =
+    length === 1
+      ? [parts[index], parts[index]]
+      : [
+          spanOf(source, parts, index),
+          spanOf(source, parts, index + length - 1),
+        ];
+  return last && source.slice(first?.start, last.end);
+};
+
+/** Whether the condition `text` holds no rule, so it always holds. */
+export const isWithoutRule = (text: string): boolean => {
+  const source = text.trim();
+  return source === "" || source === "true";
+};
+
 /**
  * The condition `text` says, of what `data` a rule may ask about; none
  * where it doesn't read as an expression, which only its text shows.
@@ -522,7 +653,7 @@ export const conditionIn = <Item extends StepData>(
   data: readonly Item[]
 ): Condition<Item> | undefined => {
   const source = text.trim();
-  if (source === "" || source === "true") {
+  if (isWithoutRule(source)) {
     return { join: "all", rules: [] };
   }
   const parsed = parsedExpression(source);
@@ -544,17 +675,15 @@ export const conditionIn = <Item extends StepData>(
     new Set([...parenthesized].filter((each) => each !== node))
   );
   // One rule may be more parts: data read once it is known to be there.
-  const lengths = node.operator === "&&" ? [3, 2, 1] : [1];
+  const lengths = node.operator === "&&" ? [3, 2, 1] : [2, 1];
   const rules: Rule<Item>[] = [];
   let index = 0;
   while (index < parts.length) {
-    const from = parts[index]?.start;
     let taken = 1;
-    let rule: Rule<Item> = { source: source.slice(from, parts[index]?.end) };
+    let rule: Rule<Item> = { source: textOf(source, parts, index, 1) ?? "" };
     for (const length of lengths) {
-      const to = parts[index + length - 1]?.end;
-      const read =
-        to === undefined ? undefined : readRule(source.slice(from, to), data);
+      const said = textOf(source, parts, index, length);
+      const read = said === undefined ? undefined : readRule(said, data);
       if (read !== undefined) {
         taken = length;
         rule = read;
@@ -564,14 +693,30 @@ export const conditionIn = <Item extends StepData>(
     rules.push(rule);
     index += taken;
   }
+  // Where no part reads as a rule, parting it would tell its reader nothing.
+  if (rules.every(isCustom)) {
+    return { join: "all", rules: [{ source }] };
+  }
   return { join: node.operator === "&&" ? "all" : "any", rules };
 };
 
-/** `source` beside others: in parentheses where an operator would take part of it. */
+/**
+ * `source` beside others: in parentheses where an operator would take part of
+ * it, or where it ends in a `//` comment, which would take what comes after it
+ * on its line, so they close on the next.
+ */
 const beside = (source: string): string => {
   const type = parsedExpression(source)?.node.type;
+  if (type === undefined) {
+    return source;
+  }
+  const inside = `(${source})`;
+  // What parses alone does so in parentheses, but where a comment takes the last.
+  if (parsedExpression(inside) === undefined) {
+    return `(${source}\n)`;
+  }
   return type === "LogicalExpression" || type === "ConditionalExpression"
-    ? `(${source})`
+    ? inside
     : source;
 };
 

@@ -77,7 +77,6 @@ import {
   getWorkflowResource,
   listWorkflowResources,
   setWorkflowAskable,
-  setWorkflowProcess,
   setWorkflowTitle,
   workflowAskable,
 } from "./resources.ts";
@@ -295,13 +294,6 @@ export class WorkflowResourcesRpc
               { lastDecision }
             )
         )
-    );
-  }
-
-  async setProcess(id: string, process: unknown): Promise<WorkflowResource> {
-    return await withPerson(
-      this.#check,
-      async (person) => await setWorkflowProcess(this.#env, person, id, process)
     );
   }
 

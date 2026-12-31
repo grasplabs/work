@@ -520,7 +520,7 @@ const teamsChatOf = async (who: Identity, locale: string): Promise<string> => {
 
 /** The IDs of the decisions waiting for `by` to answer (their inbox). */
 const inboxOf = async (by: Identity): Promise<string[]> => {
-  const waiting = await waitingDecisions(env, by);
+  const { items: waiting } = await waitingDecisions(env, by);
   return waiting.map(({ id }) => id);
 };
 
@@ -670,7 +670,7 @@ describe("an invoice approval's decision", () => {
     await expect(
       racing(async () => await grant(mail.id, "MAIL"))
     ).resolves.toBe("decision.withheld");
-    const inbox = await waitingDecisions(env, reviewer);
+    const { items: inbox } = await waitingDecisions(env, reviewer);
     for (const view of [
       await decisionFor(env, reviewer, decision),
       inbox.find(({ id }) => id === decision),
@@ -949,7 +949,7 @@ describe("a JSON workflow's decision asked of several", () => {
     const restricted = await openedBy(run);
     const ordinary = await openedBy(other);
     const down = connectionOwnerOutage();
-    const inbox = await waitingDecisions(down, reviewer);
+    const { items: inbox } = await waitingDecisions(down, reviewer);
     const hidden = inbox.find(({ id }) => id === restricted);
     expect(hidden?.withheld).toBe("unchecked");
     expect(hidden?.input).toBeUndefined();

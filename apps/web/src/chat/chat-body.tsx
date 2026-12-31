@@ -12,6 +12,7 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@grasp-os/ui/components/message-scroller";
+import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
@@ -76,6 +77,7 @@ import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
+import { ownGround } from "./over-log.tsx";
 import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
 import { SoulReady } from "./soul-ready.tsx";
 import { askAbout, useGreeting, useSoulStart } from "./soul-start.ts";
@@ -112,8 +114,10 @@ const styles = stylex.create({
     minHeight: "100%",
     paddingInline: space["4"],
     // All of a long talk can be read clear of a bar over it.
-    paddingBlock: `${threadTop.room} ${space["12"]}`,
+    paddingBlock: `${threadTop.room} calc(${messageScrollerVars.foot} + ${space["12"]})`,
   },
+  // One message under the other, as in a talk (made-talk.tsx).
+  hello: { display: "flex", flexDirection: "column", gap: space["2"] },
   // From the top down, and at its end as soon as there is more than fits.
   standing: {
     display: "flex",
@@ -154,6 +158,7 @@ const styles = stylex.create({
     marginBlockEnd: space["2"],
   },
   idea: {
+    pointerEvents: "auto",
     maxWidth: "100%",
     minHeight: size.controlSm,
     paddingInline: space["3"],
@@ -192,14 +197,14 @@ const styles = stylex.create({
   // the panel's sides and foot as the page's words are (#2503's), or,
   // docked beside the page, as far from the gutter's seam as from the
   // window's end and foot (the panels' `panelFoot`). On a phone, 12px from
-  // the window's sides and foot.
+  // the window's sides and 8px from its foot.
   footer: {
     display: "flex",
     flexDirection: "column",
     flexShrink: 0,
     gap: space["1"],
     paddingInline: { default: panelFoot.room, [PHONE]: space["3"] },
-    paddingBlockEnd: { default: panelFoot.room, [PHONE]: space["3"] },
+    paddingBlockEnd: { default: space["4"], [PHONE]: space["2"] },
   },
   // In the chat's column (`chatColumn`) the box stands in as far as the
   // thread's rows put their words (MessageScrollerItem's own space4): its
@@ -209,8 +214,15 @@ const styles = stylex.create({
   footerInColumn: {
     paddingInline: { default: space["4"], [PHONE]: space["3"] },
   },
-  // The label of what an ended setup was about keeps its own width.
-  ended: { alignItems: "flex-start" },
+  // In the box's place: the label of what an ended setup was about keeps
+  // its own width.
+  ended: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: space["1"],
+    padding: space["3"],
+  },
   // The box as wide as the foot it stands in, as #2503's: full screen and
   // on a chat's page, its column's width, never the box's own most.
   box: { maxWidth: "none" },
@@ -425,9 +437,47 @@ const whileAsked = (
   retry: () => void
 ): (() => void) | undefined => (nothingWaits(view) ? retry : undefined);
 
+/**
+ * Whether the chat needs the model or thinking picker in an empty box: a
+ * failed model call, or a cut-off answer whose thinking can be lowered.
+ */
+const needsModelPicker = (chat: GlobalChat): boolean => {
+  if (
+    chat.modelsUnavailable !== undefined ||
+    chat.view.stopped?.code.startsWith("model.") === true
+  ) {
+    return true;
+  }
+  const last = chat.view.messages.findLast(
+    (message) => message.role === "assistant"
+  );
+  if (last?.end === "failed" && last.failure !== undefined) {
+    return true;
+  }
+  return (
+    last?.end === "cut_off" &&
+    last.reasoning !== undefined &&
+    showsThinking(chat.composer)
+  );
+};
+
+/**
+ * Whether the box offers a model picker: every regular chat once something is
+ * typed, and any chat (including a Soul's) while recovering from a failed
+ * model call or a cut-off answer whose thinking level can be lowered.
+ */
+const modelsIn = (
+  chat: GlobalChat
+): { showModel: boolean; onModel?: undefined } => {
+  const recover = needsModelPicker(chat);
+  return chat.soulId === undefined || recover
+    ? { showModel: recover }
+    : { showModel: false, onModel: undefined };
+};
+
 /** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
-const thinkingShownIn = ({ composer }: GlobalChat): boolean =>
-  showsThinking(composer);
+const thinkingShownIn = (chat: GlobalChat): boolean =>
+  showsThinking({ ...chat.composer, ...modelsIn(chat) });
 
 /** What waits for the chat's person (`useWaitingForYou`), as the chat's thread draws it. */
 const useForYou = ({
@@ -626,11 +676,13 @@ export const Hello = ({
   const { name } = soul;
   const greeting = useGreeting();
   return (
-    <div>
+    <div {...stylex.props(styles.hello)}>
       <span {...stylex.props(visuallyHidden)}>{name}</span>
-      <Bubble variant="tinted">
-        <BubbleContent>{greeting(name, job)}</BubbleContent>
-      </Bubble>
+      {greeting(name, job).map((words, nth) => (
+        <Bubble key={nth} variant="tinted">
+          <BubbleContent>{words}</BubbleContent>
+        </Bubble>
+      ))}
     </div>
   );
 };
@@ -1061,7 +1113,6 @@ export const boxOf = (
 
 interface FooterProps {
   chat: GlobalChat;
-  docked?: boolean;
   listening: boolean;
   inColumn?: boolean;
 }
@@ -1093,29 +1144,8 @@ const usePlaceholder = ({
   return { label: placeholder, placeholder };
 };
 
-/** Whether the chat's last model call failed, so the person can switch to another model. */
-const modelFailed = ({ view }: GlobalChat): boolean => {
-  if (view.stopped?.code.startsWith("model.") === true) {
-    return true;
-  }
-  const last = view.messages.findLast(
-    (message) => message.role === "assistant"
-  );
-  return last?.end === "failed" && last.failure !== undefined;
-};
-
-/** Which model a Soul thinks with is nothing to choose at each message, unless the one it has can't be called. */
-const withoutModels = (
-  chat: GlobalChat,
-  unavailable: boolean
-): { onModel?: undefined } =>
-  chat.soulId === undefined || unavailable || modelFailed(chat)
-    ? {}
-    : { onModel: undefined };
-
 const ActiveFooter = ({
   chat,
-  docked,
   listening,
   inColumn = false,
   scope: { bound, viewing },
@@ -1189,7 +1219,6 @@ const ActiveFooter = ({
       ) : null}
       <AskOrCompose
         {...composer}
-        compact={docked !== true}
         onText={(text) => {
           setPicked(undefined);
           composer.onText(text);
@@ -1214,7 +1243,7 @@ const ActiveFooter = ({
         placeholder={placeholder}
         {...(answer === undefined ? {} : { answer })}
         unlit={chat.soul !== undefined}
-        {...withoutModels(chat, modelsUnavailable !== undefined)}
+        {...modelsIn(chat)}
       />
     </div>
   );
@@ -1234,16 +1263,14 @@ export const ChatFooter = (props: FooterProps) => {
       <div
         data-slot="chat-footer"
         data-in-column={inColumn ? "" : undefined}
-        {...stylex.props(
-          styles.footer,
-          inColumn && styles.footerInColumn,
-          styles.ended
-        )}
+        {...stylex.props(styles.footer, inColumn && styles.footerInColumn)}
       >
-        <BoundBadge bound={scope.bound} chatId={chat.chatId} />
-        <Text size="sm">
-          <Trans>This setup has ended. Open a new chat.</Trans>
-        </Text>
+        <div {...stylex.props(styles.ended, ownGround)}>
+          <BoundBadge bound={scope.bound} chatId={chat.chatId} />
+          <Text size="sm">
+            <Trans>This setup has ended. Open a new chat.</Trans>
+          </Text>
+        </div>
       </div>
     );
   }

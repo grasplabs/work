@@ -43,7 +43,12 @@ import { SoulCard } from "../cards/soul-card.tsx";
 import { answerStatusOf } from "../chat-states.ts";
 import { ConnectAiProvider, ToAiProviders } from "../connect-ai-provider.tsx";
 import { ChatNote } from "../note.tsx";
-import { answerParts, groupActivity, spokenParts } from "./answer-parts.ts";
+import {
+  answerParts,
+  groupActivity,
+  helloApart,
+  spokenParts,
+} from "./answer-parts.ts";
 import type { AnswerParts, AnswerStep, AnswerWork } from "./answer-parts.ts";
 import { AnswerSteps, stepAtWork, workWaits } from "./answer-steps.tsx";
 import { CutOff } from "./cut-off.tsx";
@@ -311,6 +316,18 @@ const AnswerEnding = ({
   </>
 );
 
+/** What a Soul said before what it says last, its hello a message of its own. */
+const saidBefore = (
+  spoken: readonly string[],
+  hello: string | undefined
+): string[] => [
+  ...spoken.flatMap((words) => {
+    const apart = helloApart(words, true);
+    return apart.hello === undefined ? [words] : [apart.hello, apart.rest];
+  }),
+  ...(hello === undefined ? [] : [hello]),
+];
+
 /** What an answer holds under its one line: its words, how it ended, and what its steps saved. */
 const AnswerBody = ({
   turn,
@@ -343,8 +360,10 @@ const AnswerBody = ({
   const text = useMarkdownCame(cited.citations.size > 0)
     ? cited.text
     : cited.words;
+  const { hello, rest } = helloApart(text, actions !== undefined);
+  const before = saidBefore(spoken, hello);
   const words = (
-    <MessageResponse streaming={partial !== null}>{text}</MessageResponse>
+    <MessageResponse streaming={partial !== null}>{rest}</MessageResponse>
   );
   const { asking } = context;
   // oxlint-disable-next-line react/hook-use-state -- as it was when it came: whether the person saw it begin
@@ -364,9 +383,9 @@ const AnswerBody = ({
       {context.card}
       {/* One response carries the stopped announcement, even before any words. */}
       {text === "" && status === "stopped" ? words : null}
-      {actions === undefined || (says === null && spoken.length === 0)
+      {actions === undefined || (says === null && before.length === 0)
         ? null
-        : [...spoken, undefined].map((earlier, at) => {
+        : [...before, undefined].map((earlier, at) => {
             // The one it says now, or said last: any before it stay as they were.
             const last = earlier === undefined;
             return last && says === null ? null : (

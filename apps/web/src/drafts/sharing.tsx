@@ -148,6 +148,7 @@ const memberName = (
 
 const styles = stylex.create({
   section: { display: "flex", flexDirection: "column", gap: space[3] },
+  bare: { display: "grid", rowGap: space[4], minWidth: 0 },
 });
 
 /** The roles to give, from least to most. */
@@ -652,15 +653,19 @@ export const ShareMembersAccess = ({
  * and the admins, who build it, and the people and teams it is shared
  * with, each as a user or a builder, read again after each change
  * made here. An owner or admin without source access can still revoke shares.
+ * On a card under its own title, or `bare` in a panel that has them.
  */
 export const Sharing = ({
   subject,
   owner,
   mode,
   identity,
+  bare = false,
 }: {
   subject: ChatSubject;
   owner: string;
+  /** Whether what it stands in names it and gives it its ground. */
+  bare?: boolean;
   mode: "edit" | "remove" | "view";
   identity: Pick<Identity, "userId">;
 }) => {
@@ -696,6 +701,39 @@ export const Sharing = ({
       ? t`Created by you. It opens for you, the admins, and whoever it is shared with.`
       : t`It opens for the member who created it, the admins, and whoever it is shared with.`;
   }
+  const access = (
+    <div {...stylex.props(styles.section)}>
+      {mode === "view" ? (
+        <MemberList members={members} named={named} />
+      ) : (
+        <ShareWith
+          members={members}
+          named={named}
+          onChanged={() => {
+            setChanges((before) => before + 1);
+          }}
+          owner={owner}
+          removeOnly={mode === "remove"}
+          subject={subject}
+        />
+      )}
+      {members.length === 0 ? (
+        <Text color="muted" size="sm">
+          {t`It isn’t shared with anyone.`}
+        </Text>
+      ) : null}
+    </div>
+  );
+  if (bare) {
+    return (
+      <section aria-label={t`Access`} {...stylex.props(styles.bare)}>
+        <Text color="muted" size="sm">
+          {description}
+        </Text>
+        {access}
+      </section>
+    );
+  }
   return (
     // One card, as every settings section is: who it opens for under its
     // title, then the add row and whom it is shared with.
@@ -705,29 +743,7 @@ export const Sharing = ({
           <CardTitle>{t`Access`}</CardTitle>
           <CardDescription>{description}</CardDescription>
         </CardHeader>
-        <CardContent>
-          <div {...stylex.props(styles.section)}>
-            {mode === "view" ? (
-              <MemberList members={members} named={named} />
-            ) : (
-              <ShareWith
-                members={members}
-                named={named}
-                onChanged={() => {
-                  setChanges((before) => before + 1);
-                }}
-                owner={owner}
-                removeOnly={mode === "remove"}
-                subject={subject}
-              />
-            )}
-            {members.length === 0 ? (
-              <Text color="muted" size="sm">
-                {t`It isn’t shared with anyone.`}
-              </Text>
-            ) : null}
-          </div>
-        </CardContent>
+        <CardContent>{access}</CardContent>
       </section>
     </Card>
   );

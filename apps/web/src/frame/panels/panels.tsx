@@ -13,6 +13,7 @@
 // The group is always there, with or without panels: the page's card is the same element before,
 // while and after a panel stands beside it, so a page keeps its scroll place, its fields' text and
 // its state when a chat opens (the panels' side is simply at no width, with nothing in it).
+import { sidebarWrapperMarker } from "@grasp-os/ui/components/sidebar.stylex";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -33,6 +34,7 @@ import type { ResizableLayoutChangeDetails } from "@ui-sdk/react/resizable";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
+import { frameVars } from "../frame-vars.stylex.ts";
 import { cardLine } from "./card-line.stylex.ts";
 import { CardLine } from "./card-line.tsx";
 import { PanelPlaceContext, useFloat } from "./float-window.tsx";
@@ -43,8 +45,12 @@ import { FOCUSABLE, firstStop, placeOf } from "./focus-place.ts";
 import { useFocusReturn } from "./focus-return.ts";
 import { afterMove, afterPaint } from "./move-time.ts";
 import { gutterMarker, panelFoot } from "./open-margin.stylex.ts";
-import { panelGround } from "./panel-ground.stylex.ts";
 import { CARD, PAGE, SHELL } from "./shell.ts";
+
+/** A studio's page (frame/studio-frame.tsx), whose bar ends on its card's edge. */
+const STUDIO = ":has([data-own-card])";
+/** A window a finger can touch, whatever else points in it. */
+const TOUCH = "@media (any-pointer: coarse)";
 
 // A phone: the panels take the window under the bar's row, over the page.
 const NARROW = "@media (width < 40rem)";
@@ -190,7 +196,6 @@ const styles = stylex.create({
     // what it holds (card-line.tsx), so a head's ground never covers it; the card is its box.
     position: "relative",
     [cardLine.width]: size.hairline,
-    [panelGround.color]: colors.sidebarCard,
     // A box at the panels' foot (the chat's) rounds its corner no deeper
     // than this card's round it, as #2503's (its shell-panel-composer-corner):
     // 22px against the box's own 24px, in every browser. Not the card's
@@ -214,7 +219,7 @@ const styles = stylex.create({
     boxShadow: "none",
     [cardLine.width]: "0px",
     [panelFoot.room]: space["4"],
-    [panelGround.color]: {
+    [panelFoot.ground]: {
       default: colors.sidebar,
       [NARROW]: colors.sidebarCard,
     },
@@ -244,7 +249,7 @@ const styles = stylex.create({
       [CROWDED]: size.appShellPageInline,
       [NARROW]: space["4"],
     },
-    [panelGround.color]: {
+    [panelFoot.ground]: {
       default: colors.sidebar,
       [CROWDED]: colors.sidebarCard,
       [NARROW]: colors.sidebarCard,
@@ -352,8 +357,22 @@ const styles = stylex.create({
   // grip mark it, at its end edge, in the middle of the open margin (`docked`); the resize cursor and
   // the focus ring for the keyboard (the product's Panel handle). On a narrow shell, or while the
   // panels cover the page, there is nothing to resize.
+  //
+  // Beside a studio it runs along the stage alone, from its top edge, clear of the bar over it, whose
+  // last control, Publish, stands on the stage's edge, however many rows that bar has. The library catches what comes near the
+  // handle's own box, whatever lies there: up to 9px off for a finger, so for one it starts lower.
   handle: {
     position: "relative",
+    marginBlockStart: {
+      default: null,
+      [media.lg]: {
+        default: null,
+        [stylex.when.ancestor(STUDIO, sidebarWrapperMarker)]: {
+          default: frameVars.stageTop,
+          [TOUCH]: `calc(${frameVars.stageTop} + ${space["4"]})`,
+        },
+      },
+    },
     width: size.sidebarCardGap,
     display: { default: "block", [NARROW]: "none" },
     cursor: "col-resize",
@@ -1024,9 +1043,7 @@ const PanelsCard = ({
             ...float.look
           )}
         >
-          <PanelPlaceContext value={{ ...float.value, beside: !over }}>
-            {panels}
-          </PanelPlaceContext>
+          <PanelPlaceContext value={float.value}>{panels}</PanelPlaceContext>
           <CardLine />
           {headLine && !docked && (
             <span

@@ -1,10 +1,14 @@
 import type { Public } from "@grasp-os/shared/teammates";
 import type { Look } from "@grasp-os/souls/design";
+import { useMessageScrollerScrollable } from "@grasp-os/ui/components/message-scroller";
+import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
 import {
   colors,
   duration,
   font,
   media,
+  radius,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
@@ -19,7 +23,7 @@ import {
 } from "react";
 import type { RefObject } from "react";
 
-import { panelGround } from "../../frame/panels/panel-ground.stylex.ts";
+import { panelFoot } from "../../frame/panels/open-margin.stylex.ts";
 import { SoulHead } from "../../souls/soul-head.tsx";
 import { nextStand } from "./soul-work.ts";
 import type { SoulWork, Stands } from "./soul-work.ts";
@@ -50,22 +54,28 @@ const styles = stylex.create({
     marginBlockStart: `calc(-1 * ${space["4"]})`,
     overflowY: "clip",
     pointerEvents: "none",
+    // Its head stands as far in as the thread's rows put their words
+    // (MessageScrollerItem), in the round of its own ground.
+    display: "flex",
+    alignItems: "center",
+    paddingInline: space["3"],
+    paddingBlock: `${space["4"]} ${space["2"]}`,
     // Wherever the thread is read, and however fast it grows, the line stands at
-    // the foot of its view.
+    // the foot of its view, over the box.
     position: "sticky",
-    insetBlockEnd: 0,
+    insetBlockEnd: messageScrollerVars.foot,
   },
-  // As far in as the thread's rows put their words (MessageScrollerItem).
   line: {
     display: "flex",
     alignItems: "center",
     gap: space["2"],
     boxSizing: "border-box",
-    height: "100%",
-    paddingInline: space["4"],
-    paddingBlock: `${space["4"]} ${space["2"]}`,
-    // What is said comes from behind it, never over the line.
-    backgroundImage: `linear-gradient(to bottom, transparent ${space["2"]}, ${panelGround.color} ${space["4"]})`,
+    maxWidth: "100%",
+    paddingInline: `${space["1"]} ${space["3"]}`,
+    paddingBlock: space["1"],
+    // What is said comes from behind it, never over the line: its ground is the chat's own.
+    borderRadius: radius.full,
+    backgroundColor: panelFoot.ground,
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
@@ -74,11 +84,13 @@ const styles = stylex.create({
     animationName: comes,
     animationDuration: duration.open,
     animationTimingFunction: duration.ease,
-    transitionProperty: "opacity",
+    transitionProperty: "opacity, box-shadow",
     transitionDuration: duration.ui,
     transitionTimingFunction: "ease-in",
   },
   gone: { opacity: 0 },
+  // Over what is read further up, it stands on a pill, as the way down does.
+  over: { boxShadow: size.borderStrong },
   head: {
     display: "flex",
     flexShrink: 0,
@@ -214,11 +226,16 @@ const Line = ({
 }) => {
   const line = useRef<HTMLDivElement>(null);
   useGlides(line);
+  const { end: over } = useMessageScrollerScrollable();
   return (
     <div
       data-slot="soul-line"
       ref={line}
-      {...stylex.props(styles.line, leaving && styles.gone)}
+      {...stylex.props(
+        styles.line,
+        over && styles.over,
+        leaving && styles.gone
+      )}
     >
       <span {...stylex.props(styles.head)}>
         <SoulHead beside={words} look={lookOf(soul)} mood="working" size="sm" />

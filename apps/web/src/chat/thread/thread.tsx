@@ -15,7 +15,6 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@grasp-os/ui/components/message-scroller";
-import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
@@ -96,8 +95,6 @@ const styles = stylex.create({
   },
   // The thread takes the room the chat gives it; the scroller is as tall as its box.
   room: {
-    // Its rows run up to the message box, whose edge alone ends them.
-    [messageScrollerVars.fadeBottom]: "black, black",
     containerType: "size",
     position: "relative",
     display: "flex",

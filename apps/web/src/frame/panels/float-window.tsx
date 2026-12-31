@@ -38,7 +38,7 @@ import {
 import type { FloatRoom, PanelPosition } from "./floating.ts";
 import { FOCUSABLE } from "./focus-place.ts";
 import { afterMove, afterPaint } from "./move-time.ts";
-import { panelGround } from "./panel-ground.stylex.ts";
+import { panelFoot } from "./open-margin.stylex.ts";
 import { CARD, PAGE, SHELL } from "./shell.ts";
 
 // A phone: the window is the panels over the page, under the bar's row.
@@ -83,8 +83,7 @@ const still: PanelPlaceValue = {
   pullable: false,
 };
 
-/** The actual place on screen: even a docked panel can cover the page for lack of room. */
-export const PanelPlaceContext = createContext({ ...still, beside: true });
+export const PanelPlaceContext = createContext(still);
 
 // The resize corner's square, which the edges leave free at their ends: its
 // own size, not the card's corner (a squircle's radius is larger than the
@@ -113,10 +112,7 @@ const styles = stylex.create({
     backgroundColor: { default: SHELL_POPUP, [NARROW]: "transparent" },
     boxShadow: { default: shadow.lg, [NARROW]: "none" },
     [cardLine.width]: { default: size.hairline, [NARROW]: "0px" },
-    [panelGround.color]: {
-      default: SHELL_POPUP,
-      [NARROW]: colors.sidebarCard,
-    },
+    [panelFoot.ground]: { default: SHELL_POPUP, [NARROW]: colors.sidebarCard },
   },
   at: (x: number, y: number, width: number, height: number) => ({
     insetInlineEnd: { default: `${x}px`, [NARROW]: 0 },
@@ -136,7 +132,7 @@ const styles = stylex.create({
   flat: {
     backgroundColor: colors.sidebarCard,
     boxShadow: "none",
-    [panelGround.color]: colors.sidebarCard,
+    [panelFoot.ground]: colors.sidebarCard,
   },
   // In the docked panel's box, as the docked panels look (panels.tsx `docked`): no card of their own,
   // only the window's ground.
@@ -144,7 +140,7 @@ const styles = stylex.create({
     backgroundColor: "transparent",
     boxShadow: "none",
     [cardLine.width]: "0px",
-    [panelGround.color]: {
+    [panelFoot.ground]: {
       default: colors.sidebar,
       [NARROW]: colors.sidebarCard,
     },

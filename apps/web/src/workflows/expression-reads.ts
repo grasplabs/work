@@ -211,23 +211,86 @@ export const templateReads = (expression: string): string[] | undefined => {
     : undefined;
 };
 
-/** What a node says apart from where it stands and how it is written. */
-const shapeOfNode = (node: ExpressionNode): string =>
-  JSON.stringify(node, (key, value: unknown): unknown => {
-    if (key === "operator" && (value === "===" || value === "!==")) {
-      return value.slice(0, 2);
+const loosened: Readonly<Record<string, string>> = { "===": "==", "!==": "!=" };
+
+/** Whether `node` is `null` or `undefined`, which only `==` takes for one another. */
+const isNone = (node: unknown): boolean =>
+  isExpressionNode(node) &&
+  ((node.type === "Literal" && node.value === null) ||
+    (node.type === "Identifier" && node.name === "undefined"));
+
+/** What a read or a call goes on from: `a` of `a.b`, `a.b` of `a.b()`. */
+const chainedOn = ({ type, object, callee }: ExpressionNode): unknown => {
+  if (type === "MemberExpression") {
+    return object;
+  }
+  return type === "CallExpression" ? callee : undefined;
+};
+
+/**
+ * Whether `node` goes on, without a `?.` of its own, from a chain with a
+ * `?.` that ends in parentheses: `(a?.b).c` fails where `a` is missing,
+ * which `a?.b.c` passes over.
+ */
+const isPastChain = (
+  node: ExpressionNode,
+  parenthesized: ReadonlySet<object>
+): boolean => {
+  let link = chainedOn(node);
+  if (
+    node.optional === true ||
+    !isExpressionNode(link) ||
+    !parenthesized.has(link)
+  ) {
+    return false;
+  }
+  while (isExpressionNode(link)) {
+    if (link.optional === true) {
+      return true;
     }
+    link = chainedOn(link);
+    // A chain that ended further in already fails there.
+    if (isExpressionNode(link) && parenthesized.has(link)) {
+      return false;
+    }
+  }
+  return false;
+};
+
+/** What a parsed expression says apart from where it stands and how it is written. */
+const shapeOfNode = ({
+  node,
+  parenthesized,
+}: {
+  readonly node: ExpressionNode;
+  readonly parenthesized: ReadonlySet<object>;
+}): string =>
+  JSON.stringify(node, (key, value: unknown): unknown => {
     // Where it stands and how it is written: left out.
-    const placed = ["start", "end", "raw", "range"].includes(key);
-    return placed ? undefined : value;
+    if (["start", "end", "raw", "range"].includes(key)) {
+      return undefined;
+    }
+    if (!isExpressionNode(value)) {
+      return value;
+    }
+    if (isPastChain(value, parenthesized)) {
+      return { ...value, pastChain: true };
+    }
+    return isNone(value.left) || isNone(value.right)
+      ? value
+      : {
+          ...value,
+          operator: loosened[String(value.operator)] ?? value.operator,
+        };
   });
 
 const shapes = new Map<string, string | undefined>();
 
 /**
  * What tells whether two expressions say the same: alike however they are
- * spaced, quoted or put in parentheses, `===` read as `==`. None where it
- * doesn't parse, or before the parser loaded.
+ * spaced, quoted or put in parentheses that change nothing (`isPastChain`),
+ * `===` read as `==` but where it asks for `null` or `undefined` alone. None
+ * where it doesn't parse, or before the parser loaded.
  */
 export const expressionShape = (expression: string): string | undefined => {
   if (parse === undefined) {
@@ -240,7 +303,7 @@ export const expressionShape = (expression: string): string | undefined => {
     const parsed = parsedExpression(expression);
     shapes.set(
       expression,
-      parsed === undefined ? undefined : shapeOfNode(parsed.node)
+      parsed === undefined ? undefined : shapeOfNode(parsed)
     );
   }
   return shapes.get(expression);

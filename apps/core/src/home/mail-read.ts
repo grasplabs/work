@@ -1,6 +1,7 @@
 import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import type {
   OriginalEmail,
+  ReplyBriefEntry,
   originalEmailSchema,
 } from "@grasp-os/shared/home-preferences";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -11,7 +12,8 @@ import { ownSyncedReaderAs } from "../brain/index.ts";
 import { workspace } from "../platform/durable-objects.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import type { HomeCard } from "./brief-cache.ts";
-import { messageAsWeighed } from "./brief.ts";
+import { messageAsWeighed, writtenMailOf } from "./brief.ts";
+import type { WrittenMail } from "./brief.ts";
 import { homeConnectionsOf } from "./choices.ts";
 import { mailBodyMax } from "./mail-text.ts";
 
@@ -70,6 +72,63 @@ export const originalEmailOf = async (
     throw homePreferencesErrors.create("home.mail_gone");
   }
   return { text: weighed.text, truncated: read.body.length > mailBodyMax };
+};
+
+/**
+ * Reads the primary, earlier and related synced mails of `entry` at the exact
+ * versions the card weighed, only while every connection they came from is
+ * still on for Home. Returns null if any mail or connection is unavailable.
+ */
+export const cardMailsOf = async (
+  env: Env,
+  person: Identity,
+  entry: ReplyBriefEntry
+): Promise<{
+  primaryPeople: (string | null)[];
+  weighed: { text: string; address: string | null };
+  mails: WrittenMail[];
+} | null> => {
+  const [primary] = entry.cites;
+  if (primary === undefined) {
+    return null;
+  }
+  const named = [
+    ...entry.earlier,
+    ...entry.related.map(({ cite, version }) => ({ ...cite, version })),
+  ];
+  const [{ enabled }, reader] = await Promise.all([
+    homeConnectionsOf(env, person),
+    ownSyncedReaderAs(env, person.userId),
+  ]);
+  if (
+    !enabled.has(primary.connectionId) ||
+    !named.every(({ connectionId }) => enabled.has(connectionId))
+  ) {
+    return null;
+  }
+  const [read, ...mails] = await Promise.all([
+    reader.version({
+      source: { producer: "sync", id: primary.key.slice("sync:".length) },
+      version: entry.version,
+    }),
+    ...named.map(async (mail) => await writtenMailOf(reader, mail)),
+  ]);
+  const weighed = read === null ? null : messageAsWeighed(entry, read);
+  if (read === null || weighed === null) {
+    return null;
+  }
+  const loaded: WrittenMail[] = [];
+  for (const mail of mails) {
+    if (mail === null) {
+      return null;
+    }
+    loaded.push(mail);
+  }
+  const primaryPeople =
+    "thread" in read.about
+      ? [read.about.from, read.about.fromName, ...read.about.to]
+      : [];
+  return { primaryPeople, weighed, mails: loaded };
 };
 
 /** The signature the mailbox of the card `itemId` adds to a reply; null for none. */

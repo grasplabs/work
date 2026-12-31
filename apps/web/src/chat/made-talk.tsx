@@ -37,12 +37,13 @@ const styles = stylex.create({
   },
   // An answer, and what comes of it.
   turn: { marginBlockStart: { default: space["2"], ":first-child": 0 } },
-  comes: {
+  comes: (delay: string) => ({
     animationName: { default: comes, [media.reducedMotion]: "none" },
     animationDuration: duration.open,
     animationTimingFunction: duration.ease,
     animationFillMode: "backwards",
-  },
+    animationDelay: delay,
+  }),
 });
 
 /** One thing somebody said. */
@@ -51,6 +52,7 @@ export const MadeBubble = ({
   name,
   soul,
   fresh = false,
+  waits = 0,
   children,
 }: {
   by: Said["by"];
@@ -60,6 +62,8 @@ export const MadeBubble = ({
   soul: Look;
   /** It has just been said. */
   fresh?: boolean;
+  /** So long after the one before it, in ms: that is said to the end first. */
+  waits?: number;
   children: ReactNode;
 }) => {
   const own = by === "you";
@@ -69,7 +73,7 @@ export const MadeBubble = ({
       {...stylex.props(
         styles.one,
         (own || name !== undefined) && styles.turn,
-        fresh && styles.comes,
+        fresh && styles.comes(`${waits}ms`),
         by === "soul" ? soulTint(soul) : tintOf(stephen)
       )}
     >
