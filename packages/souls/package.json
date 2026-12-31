@@ -21,9 +21,7 @@
     "./draw": "./src/draw.ts",
     "./empty": "./src/empty.ts",
     "./home": "./src/home.ts",
-    "./hug": "./src/hug.ts",
     "./loop": "./src/loop.ts",
-    "./making": "./src/making.ts",
     "./testing": "./test/page.ts"
   },
   "dependencies": {

@@ -158,7 +158,8 @@ describe("what a step gives an app's action", () => {
       "Still needed before it can run: Subject and To."
     );
     await type("Subject", "Your invoice");
-    await type("To 1", "ada@acme.test");
+    // A list's one item goes by the list's name.
+    await type("To", "ada@acme.test");
 
     expect([
       needed,

@@ -32,7 +32,6 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   Icon,
@@ -42,7 +41,7 @@ import {
   PlusIcon,
   TrashIcon,
 } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -55,6 +54,7 @@ import { useCore } from "../core/use-core.ts";
 import { ErrorText } from "../errors/error-text.tsx";
 import { failureText } from "../errors/error-words.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
+import { Mark } from "./canvas/step-mark.tsx";
 import { useFocusLanding } from "./focus-landing.ts";
 import { useHeldDialog } from "./held-dialog.ts";
 import { RunReadFailed } from "./run-detail.tsx";
@@ -128,6 +128,9 @@ const whatOf = (
   );
 };
 
+/** In a step's panel (step-inspector.tsx). */
+const IN_PANEL = ":is([data-slot='panel-body'] *)";
+
 const styles = stylex.create({
   // Under a row's title: where it stands, and what to do about it.
   lines: {
@@ -146,9 +149,20 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
   },
   addressText: { minWidth: 0 },
+  // A trigger's mark and its menu on its title's line, however many lines
+  // stand under it: a row with no description would centre them on all.
+  onTitle: { alignSelf: "flex-start", height: font.textSmLine },
   // The list, the choice of a kind or the form of one, focus landing on it
   // as one takes the other's place.
-  stage: { outline: "none", display: "grid", rowGap: space["4"] },
+  // In a step's panel it takes the room left under what stands above it, so
+  // a form's foot can stand at the panel's end (trigger-add.tsx).
+  stage: {
+    outline: "none",
+    display: "flex",
+    flexDirection: "column",
+    rowGap: space["4"],
+    flexGrow: { default: null, [IN_PANEL]: 1 },
+  },
   foot: {
     display: "flex",
     justifyContent: "flex-end",
@@ -210,7 +224,11 @@ const ByHandRow = ({
   live,
   paused,
   unapproved = 0,
-}: Pick<StartedWorkflow, "live" | "paused" | "unapproved">) => {
+  alone,
+}: Pick<StartedWorkflow, "live" | "paused" | "unapproved"> & {
+  /** Whether no trigger stands under it: its mark then sits in the middle, as the choices' under it do. */
+  alone: boolean;
+}) => {
   const { t } = useLingui();
   let when = t`Anyone it's shared with.`;
   if (live === null) {
@@ -222,8 +240,8 @@ const ByHandRow = ({
   }
   return (
     <Item size="xs">
-      <ItemMedia variant="icon">
-        <Icon icon={PlayIcon} />
+      <ItemMedia align={alone ? "center" : "start"}>
+        <Mark icon={PlayIcon} tone="apps" />
       </ItemMedia>
       <ItemContent>
         <ItemTitle>{t`By hand or from a chat`}</ItemTitle>
@@ -313,14 +331,14 @@ const TriggerNotes = ({
         </Button>
       )}
       {admin && awaitsApproval(trigger, readiness) ? (
-        <TextLink asChild variant="plain">
+        <Button asChild size="xs" variant="outline">
           <Link to="/inbox">
             {t({
               message: "Allow it",
               context: "go to the Inbox to allow a trigger",
             })}
           </Link>
-        </TextLink>
+        </Button>
       ) : null}
       {later ? (
         <Text as="span" color="muted" size="sm">
@@ -480,8 +498,8 @@ const TriggerRow = ({
 
   return (
     <Item size="xs">
-      <ItemMedia variant="icon">
-        <Icon icon={kindIcons[trigger.kind]} />
+      <ItemMedia align="start" style={styles.onTitle}>
+        <Mark icon={kindIcons[trigger.kind]} tone="apps" />
       </ItemMedia>
       <ItemContent>
         <ItemTitle>{what}</ItemTitle>
@@ -513,7 +531,7 @@ const TriggerRow = ({
         </div>
       </ItemContent>
       {manages ? (
-        <ItemActions>
+        <ItemActions style={styles.onTitle}>
           <DropdownMenuMore aria-label={t`More for ${what}`} items={actions} />
           <DeleteQuestion
             asking={deleting}
@@ -814,6 +832,7 @@ export const WorkflowTriggers = ({
         <ItemGroup separated>
           {[
             <ByHandRow
+              alone={none}
               key="by-hand"
               live={live}
               paused={paused}
@@ -896,6 +915,7 @@ export const WorkflowTriggers = ({
     }
     const shared = {
       told,
+      admin,
       stale: failure !== undefined || read.generation !== generation,
       // The fields stand under the list, for the draft's own to change.
       onEditFields:

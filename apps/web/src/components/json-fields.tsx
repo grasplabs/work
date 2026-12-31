@@ -5,6 +5,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { formatList } from "../format.ts";
+import { humanized } from "../humanized.ts";
 
 // What a decision is about, as its run passed it, read as labelled fields
 // rather than as JSON: an object's short facts side by side, then its longer
@@ -45,21 +46,6 @@ const styles = stylex.create({
 
 /** The longest text, of one line, that still stands beside another field. */
 const shortText = 36;
-
-const camelBreak = /(?<before>[a-z0-9])(?<after>[A-Z])/gu;
-const separators = /[_-]+/gu;
-
-/** A field's name in words: "invoiceNumber", "invoice_number" and "invoice-number" read "Invoice number". */
-export const fieldLabel = (key: string): string => {
-  const words = key
-    .replaceAll(camelBreak, "$<before> $<after>")
-    .replaceAll(separators, " ")
-    .trim()
-    .split(" ")
-    .map((word) => (word === word.toUpperCase() ? word : word.toLowerCase()))
-    .join(" ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
 
 type Fields = Readonly<Record<string, Json | undefined>>;
 
@@ -105,7 +91,7 @@ const useValueText = () => {
       return fields.length === 0
         ? "–"
         : fields
-            .map(([key, each]) => `${fieldLabel(key)}: ${text(each)}`)
+            .map(([key, each]) => `${humanized(key)}: ${text(each)}`)
             .join("; ");
     }
     return value.length === 0 ? "–" : formatList(value.map(text));
@@ -151,7 +137,7 @@ export const JsonFields = ({ value }: { value: Json }) => {
         >
           <dt>
             <Text as="div" color="muted" size="xs" weight="medium">
-              {fieldLabel(key)}
+              {humanized(key)}
             </Text>
           </dt>
           <dd {...stylex.props(styles.value)}>

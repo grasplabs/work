@@ -10,6 +10,7 @@ import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 
 import { formatList } from "../../format.ts";
+import { humanized } from "../../humanized.ts";
 import { conditionIn, covers } from "../conditions.ts";
 import type { Condition, Rule, RuleOp, RuleValue } from "../conditions.ts";
 import {
@@ -25,7 +26,7 @@ import type { StepData } from "../step-data.ts";
 import type { Called } from "../test-calls.ts";
 import { numberText } from "../typed-number.ts";
 import { choiceOf, isOutcome } from "./canvas-layout.ts";
-import { humanized, recordName, spanWords, stepTitle } from "./step-words.ts";
+import { recordName, spanWords, stepTitle } from "./step-words.ts";
 
 // What each step says of itself, in its own words, for its card on the
 // canvas: what an AI or a person is asked, why it stops, what it waits for,
@@ -107,8 +108,13 @@ const opWords = (op: RuleOp, name: string, against: string): string => {
     case "declined": {
       return i18n._(msg`${name} is declined`);
     }
-    case "is":
-    case "isNot":
+    // In the rule editor's words (rule-editor.tsx `useOpWords`): "Plan is pro".
+    case "is": {
+      return i18n._(msg`${name} is ${against}`);
+    }
+    case "isNot": {
+      return i18n._(msg`${name} is not ${against}`);
+    }
     case "over":
     case "atLeast":
     case "under":
@@ -165,9 +171,16 @@ const ruleWords = (
     : opWords(against === "" ? blankOp(asks.op) : asks.op, name, against);
 };
 
-/** What `rule` asks of its data, without naming that: "≤ 30". */
-const boundWords = ({ read }: Rule): string =>
-  read === undefined ? "" : opWords(read.op, "", heldWords(read.value)).trim();
+/** What `rule` asks of its data, without naming that, by its sign: "≤ 30", "= 45". */
+const boundWords = ({ read }: Rule): string => {
+  if (read === undefined) {
+    return "";
+  }
+  const held = heldWords(read.value);
+  return read.op === "is" || read.op === "isNot"
+    ? `${signs[read.op]} ${held}`
+    : opWords(read.op, "", held).trim();
+};
 
 /** That no run takes the path of `rule`, as one of the rules asked `before` it takes every run it would: "≤ 30 never runs after ≤ 45". */
 const coveredWords = (

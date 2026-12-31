@@ -93,12 +93,9 @@ const written = async (
   }
 };
 
-/** Switches views from the workflow's workspace bar. */
+/** Shows its runs or Settings from the workflow's workspace bar. */
 const open = async (page: Page, name: "Runs" | "Settings"): Promise<void> => {
-  await page
-    .getByRole("group", { name: "Views" })
-    .getByRole("button", { name, exact: true })
-    .click(pageRead);
+  await page.getByRole("button", { name, exact: true }).click(pageRead);
 };
 
 /** A step that waits a second, as `id`. */
@@ -194,8 +191,9 @@ test("a builder sees every declared branch of the checked definition, a test run
 
   await publish(page, core);
 
-  // A run of the live version, started with Run on the canvas's bar.
-  await page.getByRole("button", { name: "Run", exact: true }).click();
+  // A run of the live version, started from the menu beside Test.
+  await page.getByRole("button", { name: "More run options" }).click();
+  await page.getByRole("menuitem", { name: /^Run live version/u }).click();
   const start = page.getByRole("dialog", { name: "Start a run" });
   await start.getByLabel("who").fill("Ada");
   await start.getByRole("button", { name: "Start the run" }).click();
@@ -229,8 +227,9 @@ test("a builder sees every declared branch of the checked definition, a test run
   await page
     .getByRole("button", { name: "Show the paths it could take" })
     .click();
+  // Its version by the label it went live with, as everywhere.
   const ran = page.getByRole("region", {
-    name: "What the run of version 1 did",
+    name: /^What the run of version \d+\.\d+\.1 did$/u,
   });
   // Each task's own mark, by its name on the canvas: Route holds its
   // branches' tasks, and their marks, inside it.
@@ -257,10 +256,15 @@ test("a builder sees every declared branch of the checked definition, a test run
     .getByRole("button", { name: "Pause", exact: true })
     .click(pageRead);
   await page.getByRole("button", { name: "Pause it" }).click();
-  await expect(page.getByText("Paused", { exact: true })).toHaveCount(
-    2,
-    pageRead
-  );
+  await expect(
+    page.getByRole("link", { name: "Paused", exact: true })
+  ).toBeVisible(pageRead);
+  await expect(
+    page
+      .locator('[data-slot="field"]')
+      .filter({ has: page.getByText("Status", { exact: true }) })
+      .getByText("Paused", { exact: true })
+  ).toBeVisible();
   await page.getByRole("button", { name: "Resume" }).click();
   await expect(
     page.getByRole("button", { name: "Pause", exact: true })

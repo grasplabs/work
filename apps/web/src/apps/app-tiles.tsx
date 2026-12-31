@@ -48,7 +48,6 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { copyText } from "../copy.ts";
 import { useDrawnOnPage } from "../hooks/use-drawn.tsx";
-import { ProcessTile } from "../workflows/business-process.tsx";
 import { RemoveAppDialog, removesApp } from "./app-remove.tsx";
 import { buildsApp, sharesApp } from "./app-role.ts";
 import { AppSilhouette, tileSheet } from "./app-silhouette.tsx";
@@ -61,9 +60,9 @@ import type { AppsView } from "./kept-apps.ts";
 // list of one-line rows. A tile is a soft rounded ground with the App's
 // picture on it (the one core keeps of its current version, apps/pictures.ts)
 // or, with none or one that won't load, the silhouette of an App page
-// (app-silhouette.tsx), or its process's mark; its name, one line, under
-// it. A row is the same App small: its mark, its name and where
-// it stands. The whole tile or row opens the App (/apps/$app).
+// (app-silhouette.tsx); its name, one line, under it. A row is the same
+// App small: an App's icon, its name and where it stands. The whole tile
+// or row opens the App (/apps/$app).
 //
 // Over a tile, and while anything in it has focus, a pin stands at its top
 // start and a "…" at its top end; a pinned App keeps its pin showing. On a
@@ -243,28 +242,16 @@ const styles = stylex.create({
   },
 });
 
-/** The App's mark on its row: its process's, or an App's. */
-const Mark = ({ overview }: { overview: AppOverview }) =>
-  overview.app.process === null ? (
-    <IconTile icon={AppWindowIcon} />
-  ) : (
-    <ProcessTile process={overview.app.process} />
-  );
-
 /**
  * What stands on the ground: the App's picture, or while none is kept or
- * the one kept won't load (gone, or no longer the person's to see) its
- * process's mark, or the silhouette of an App page.
+ * the one kept won't load (gone, or no longer the person's to see) the
+ * silhouette of an App page.
  */
 const Shown = ({ overview }: { overview: AppOverview }) => {
   const [failed, setFailed] = useState<string>();
   const { picture, app } = overview;
   if (picture === null || picture === failed) {
-    return app.process === null ? (
-      <AppSilhouette app={app} />
-    ) : (
-      <ProcessTile process={app.process} />
-    );
+    return <AppSilhouette app={app} />;
   }
   return (
     <img
@@ -657,7 +644,7 @@ const AppTile = ({
       <li {...place} {...stylex.props(styles.item)}>
         <article {...stylex.props(styles.row, tileMarker)}>
           <span aria-hidden="true" {...stylex.props(styles.small)}>
-            <Mark overview={overview} />
+            <IconTile icon={AppWindowIcon} />
           </span>
           <NameLink onFocus={onFocus} overview={overview} row />
           <span {...stylex.props(styles.status)}>

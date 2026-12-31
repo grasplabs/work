@@ -149,14 +149,19 @@ export type Asked = { revision: number } & (
 
 /**
  * Restores a checkpoint or a version as the draft, or discards the draft,
- * as `Asked`: `onChanged` once it did; the refusal otherwise.
+ * as `Asked`: `onChanged` once it did; the refusal otherwise, until `clear`,
+ * in the words of `conflict`, where given, for a draft that moved. `change`
+ * answers whether it did.
  */
-export const useDraftChange = (subject: Subject, onChanged?: () => void) => {
-  const { t } = useLingui();
+export const useDraftChange = (
+  subject: Subject,
+  onChanged?: () => void,
+  conflict?: string
+) => {
   const core = useCore();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
-  const change = async (asked: Asked): Promise<void> => {
+  const change = async (asked: Asked): Promise<boolean> => {
     setBusy(true);
     setFailure(undefined);
     const { revision } = asked;
@@ -172,15 +177,23 @@ export const useDraftChange = (subject: Subject, onChanged?: () => void) => {
     setBusy(false);
     if (!done.ok) {
       setFailure(
-        isConflict(done.error)
-          ? t`Someone changed it meanwhile. Look at its history again, then try again.`
+        conflict !== undefined && isConflict(done.error)
+          ? conflict
           : publishFailureText(done.error)
       );
-      return;
+      return false;
     }
     onChanged?.();
+    return true;
   };
-  return { busy, failure, change };
+  return {
+    busy,
+    failure,
+    change,
+    clear: () => {
+      setFailure(undefined);
+    },
+  };
 };
 
 /** Asks before restoring a checkpoint or a version, or discarding the draft. */
@@ -530,7 +543,11 @@ const DraftCheckpoints = ({
     useCheckpoints(subject, draft.revision);
   const [shown, setShown] = useState(checkpointsShown);
   const [asked, setAsked] = useState<Asked>();
-  const { busy, failure, change } = useDraftChange(subject, onChanged);
+  const { busy, failure, change } = useDraftChange(
+    subject,
+    onChanged,
+    t`Someone changed it meanwhile. Look at its history again, then try again.`
+  );
   const { listed: checkpoints, complete } =
     typeof read === "object"
       ? listedCheckpoints(read.checkpoints)
@@ -921,7 +938,11 @@ const VersionsView = ({
     busy: moving,
     failure: moveFailure,
     change,
-  } = useDraftChange(subject);
+  } = useDraftChange(
+    subject,
+    undefined,
+    t`Someone changed it meanwhile. Look at its history again, then try again.`
+  );
   const busy = asking || moving;
   const failure = askFailure ?? moveFailure;
   /** A version to restore as the draft, over the draft's revision then. */

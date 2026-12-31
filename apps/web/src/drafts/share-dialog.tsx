@@ -47,6 +47,7 @@ import type { ReactNode } from "react";
 import { useCopy } from "../copy.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
+import { CutLine } from "./cut-line.tsx";
 import {
   membersKnown,
   ShareMembersAccess,
@@ -170,15 +171,15 @@ const useFoundUnder = ({ subject, live }: Shared): string => {
     : t`They'll find it under Workflows, and run it as it is now.`;
 };
 
-/** Its address, to copy: an App's own link when it has one. */
-const LinkBar = ({ path }: { path: string }) => {
+/** Its address, to copy: an App's own link when it has one. A workflow's Who can use it has it too (workflow-settings.tsx). */
+export const LinkBar = ({ path }: { path: string }) => {
   const { t } = useLingui();
   const { copied, copy } = useCopy();
   return (
     <div {...stylex.props(styles.link)}>
       <Icon icon={LinkIcon} />
-      <Text as="span" size="sm" style={styles.address} truncate>
-        {`${window.location.host}${path}`}
+      <Text as="span" size="sm" style={styles.address}>
+        <CutLine>{`${window.location.host}${path}`}</CutLine>
       </Text>
       <Button
         onClick={() => {

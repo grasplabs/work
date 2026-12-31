@@ -513,6 +513,34 @@ const comesOff =
 /** Refuses what is said with it, and is no "invoice no. 12". */
 const refuses =
   /(?<!\p{L})(?:no(?!\.)|(?:can)?not|\p{L}+n['’]t|never|without|niet|nooit|geen|zonder|nicht|nie|kein\p{L}{0,2}|ohne|nunca|sin|ning(?:ún|una)|tampoco|pas|jamais|sans|aucune?)(?!\p{L})/iu;
+/** A yes, in five languages. */
+const yes =
+  "yes|yep|yeah|correct|right|exactly|sure|ok(?:ay)?|(?:that|it)(?:['’]s| is) (?:right|correct|fine|ok(?:ay)?)|ja|jawohl|klopt|juist|akkoord|prima|(?:dat|het) (?:klopt|is (?:goed|juist|correct))|genau|richtig|stimmt|korrekt|einverstanden|das (?:stimmt|passt|ist (?:richtig|korrekt))|sí|si|correcto|exacto|vale|de acuerdo|(?:es|está) (?:así|bien|correcto)|oui|exact|exactement|d['’]accord|c['’]est (?:ça|bon|exact|correct|juste)";
+/** What a yes is said with, and changes nothing in it. */
+const politely =
+  "please|thanks|thank you|graag|bedankt|dank je(?: wel)?|bitte|gerne?|danke|por favor|gracias|merci";
+/** An answer that says yes and nothing besides: any other word may be a condition, a correction or a no. */
+const onlyYes = new RegExp(
+  `^¡?(?:${yes})(?:[\\s,.!]+¡?(?:${yes}|${politely}))*[\\s.!]*$`,
+  "iu"
+);
+/**
+ * What a reviewer vouches for in `remark`. An answer to one of a draft's
+ * questions comes with the question before it, a line each ("Is it 30 days?:
+ * no, 14", the page's open-questions.tsx), and a question may propose a
+ * figure of the customer's: that is the reviewer's word only where they said
+ * no more than yes to it.
+ */
+export const vouchedIn = (remark: string): string =>
+  remark
+    .split("\n")
+    .map((line) => {
+      const end = line.lastIndexOf("?: ");
+      const answer = line.slice(end + 3).trim();
+      return end === -1 || onlyYes.test(answer) ? line : answer;
+    })
+    .join("\n");
+
 /** What a reviewer takes off in each part of `remark`, the lower amount of "285 euros less 30": "add 30 euros", "no 30 euros off" and "30 euros off?" take off nothing. */
 const takenOffIn = (remark: string, unit: string): number[] =>
   seen(remark)
