@@ -795,6 +795,8 @@ export interface TurnContext {
    * call checked again (chat/teammate-tools.ts).
    */
   reviews?: Key["teammateId"];
+  /** Whether that person may give it another name too (chat/teammate-name.ts), checked again at the call. */
+  renames?: boolean;
   /**
    * Where the person, there as the turn runs, may be proposed a routine:
    * with the teammate the chat is with, or, in any other chat, with one of

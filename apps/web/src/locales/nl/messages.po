@@ -4557,8 +4557,8 @@ msgid "Another link is waiting for your answer, or you just turned one down. Try
 msgstr "Er wacht een andere link op je antwoord, of je hebt er net een geweigerd. Probeer het zo opnieuw."
 
 #: src/chat/cards/name-card.tsx
-msgid "Another name for {name}"
-msgstr "Een andere naam voor {name}"
+msgid "Another name for {name}: {called}"
+msgstr "Een andere naam voor {name}: {called}"
 
 #: src/brain/source-search.tsx
 msgctxt "how search found a memory"
@@ -27956,6 +27956,10 @@ msgstr "Het model dat je voor kleine taken hebt gekozen is niet meer beschikbaar
 #: src/connections/connector-form.tsx
 msgid "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
 msgstr "De naam bevat een teken dat je niet ziet, zoals een spatie zonder breedte of een richtingsteken. Typ hem opnieuw in plaats van hem te plakken."
+
+#: src/chat/cards/name-card.tsx
+msgid "The name was changed since. It’s {now} now."
+msgstr "De naam is intussen veranderd. Het is nu {now}."
 
 #: src/workflows/step-inspector.tsx
 msgid "The new name wasn't saved."

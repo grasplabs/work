@@ -4557,8 +4557,8 @@ msgid "Another link is waiting for your answer, or you just turned one down. Try
 msgstr "Un autre lien attend votre réponse, ou vous venez d’en refuser un. Réessayez dans un instant."
 
 #: src/chat/cards/name-card.tsx
-msgid "Another name for {name}"
-msgstr "Un autre nom pour {name}"
+msgid "Another name for {name}: {called}"
+msgstr "Un autre nom pour {name} : {called}"
 
 #: src/brain/source-search.tsx
 msgctxt "how search found a memory"
@@ -27956,6 +27956,10 @@ msgstr "Le modèle que vous avez choisi pour les petites tâches n’est plus di
 #: src/connections/connector-form.tsx
 msgid "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
 msgstr "Le nom contient un caractère invisible, comme une espace de largeur nulle ou une marque de direction. Saisissez-le à nouveau plutôt que de le coller."
+
+#: src/chat/cards/name-card.tsx
+msgid "The name was changed since. It’s {now} now."
+msgstr "Le nom a changé entre-temps. C’est maintenant {now}."
 
 #: src/workflows/step-inspector.tsx
 msgid "The new name wasn't saved."

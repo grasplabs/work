@@ -14,6 +14,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { tellDesks } from "../../teammates/sync.ts";
 import { NameCard } from "./name-card.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -47,33 +48,53 @@ const proposal = {
   called: "Lily",
 } satisfies NameProposal;
 
-/** Shows the card of a Soul that is `refused` a change or not; gives what was sent. */
-const render = async (refused = false) => {
+/**
+ * Shows the card of a Soul; gives what was sent, and `elsewhere`, which gives
+ * it another name in another tab, told here or not. Core is out of reach for
+ * reads while `closed`, and refuses each change while `refused`.
+ */
+const render = async ({
+  closed = () => false,
+  refused = () => false,
+  now = "Bodien",
+}: {
+  closed?: () => boolean;
+  refused?: () => boolean;
+  now?: string;
+} = {}) => {
   const sent: Input<"update">[] = [];
   let teammate = {
     teammateId,
     generation: 1,
-    name: "Bodien",
+    name: now,
     role: "Answers mail",
     hue: 200,
     shape: "orb",
     variant: 7,
     management: { outsideMail: "review" },
   };
+  const named = (name: string) => {
+    teammate = { ...teammate, name, generation: teammate.generation + 1 };
+  };
   const teammates = {
-    get: async () => await Promise.resolve(teammate),
+    get: async () => {
+      await Promise.resolve();
+      if (closed()) {
+        throw teammateErrors.create("teammate.forbidden");
+      }
+      return teammate;
+    },
     update: async (input: Input<"update">) => {
       await Promise.resolve();
-      if (refused) {
+      if (refused()) {
         throw teammateErrors.create("teammate.forbidden");
+      }
+      if (input.generation !== teammate.generation) {
+        throw teammateErrors.create("teammate.conflict");
       }
       sent.push(input);
       if ("profile" in input) {
-        teammate = {
-          ...teammate,
-          name: input.profile.name,
-          generation: teammate.generation + 1,
-        };
+        named(input.profile.name);
       }
     },
   };
@@ -101,7 +122,18 @@ const render = async (refused = false) => {
     await router.load();
   });
   await settled();
-  return sent;
+  await settled();
+  return {
+    sent,
+    elsewhere: async (name: string, told: boolean) => {
+      named(name);
+      if (told) {
+        await act(async () => {
+          await tellDesks();
+        });
+      }
+    },
+  };
 };
 
 describe(NameCard, () => {
@@ -114,7 +146,7 @@ describe(NameCard, () => {
   });
 
   it("changes the name alone, only with a yes, and back again", async () => {
-    const sent = await render();
+    const { sent } = await render();
     const before = [shown(), sent.length];
     await press("Yes, change it");
     const after = shown();
@@ -137,11 +169,62 @@ describe(NameCard, () => {
     expect(shown()).toContain("Yes, change it");
   });
 
-  it("says why it didn't change, with the yes still there", async () => {
-    await render(true);
+  it("says why it didn't change, once, and changes at the next yes", async () => {
+    let refused = true;
+    const { sent } = await render({ refused: () => refused });
+    await press("Yes, change it");
+    const why = document.querySelectorAll("[role=alert]").length;
+    refused = false;
     await press("Yes, change it");
 
-    expect(document.querySelector("[role=alert]")?.textContent).toBeTruthy();
-    expect(shown()).toContain("Yes, change it");
+    expect(why).toBe(1);
+    expect(sent).toHaveLength(1);
+    expect(document.querySelector("[role=alert]")).toBeNull();
+    expect(shown()).toContain("Bodien is called Lily now.");
   });
+
+  it("neither asks nor says it is done before it can tell, then says what is so", async () => {
+    let closed = true;
+    await render({ closed: () => closed, now: "Lily" });
+    const before = shown();
+    const whys = document.querySelectorAll("[role=alert]").length;
+    closed = false;
+    await press("Try again");
+    await settled();
+
+    expect(before).toContain("Another name for Bodien: Lily");
+    expect(before).not.toContain("Rename");
+    expect(before).not.toContain("Yes, change it");
+    expect(whys).toBeLessThanOrEqual(1);
+    expect(shown()).toContain("Bodien is called Lily now.");
+  });
+
+  it.each([
+    ["Bodien", "Yes, change it"],
+    ["Lily", "Undo"],
+  ])(
+    "never takes back a name given since, where the Soul was %s",
+    async (now, answer) => {
+      const told = await render({ now });
+      await told.elsewhere("Mila", true);
+      const known = [shown(), document.querySelectorAll("button").length];
+      act(() => {
+        root?.unmount();
+      });
+      document.body.innerHTML = "";
+      // Changed before this card heard of it.
+      const unaware = await render({ now });
+      await unaware.elsewhere("Mila", false);
+      await press(answer);
+
+      expect(known).toStrictEqual([
+        "The name was changed since. It’s Mila now.",
+        0,
+      ]);
+      expect(told.sent).toStrictEqual([]);
+      expect(unaware.sent).toStrictEqual([]);
+      expect(shown()).toContain("It’s Mila now.");
+      expect(document.querySelectorAll("button")).toHaveLength(0);
+    }
+  );
 });

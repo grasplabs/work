@@ -4557,8 +4557,8 @@ msgid "Another link is waiting for your answer, or you just turned one down. Try
 msgstr "Another link is waiting for your answer, or you just turned one down. Try again in a moment."
 
 #: src/chat/cards/name-card.tsx
-msgid "Another name for {name}"
-msgstr "Another name for {name}"
+msgid "Another name for {name}: {called}"
+msgstr "Another name for {name}: {called}"
 
 #: src/brain/source-search.tsx
 msgctxt "how search found a memory"
@@ -27956,6 +27956,10 @@ msgstr "The model you chose for small tasks isn't available anymore, so Automati
 #: src/connections/connector-form.tsx
 msgid "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
 msgstr "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
+
+#: src/chat/cards/name-card.tsx
+msgid "The name was changed since. It’s {now} now."
+msgstr "The name was changed since. It’s {now} now."
 
 #: src/workflows/step-inspector.tsx
 msgid "The new name wasn't saved."

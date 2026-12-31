@@ -13,6 +13,7 @@ import { resultLimits } from "./assistant/code-mode.ts";
 import { proposeNameName } from "./assistant/messages.ts";
 import { isTheirWords } from "./assistant/remember.ts";
 import type { Said } from "./assistant/remember.ts";
+import { proposeNoteTool } from "./teammate-notes.ts";
 
 // A Soul told in its chat that it has another name. The model only proposes:
 // the name changes when the person presses yes on the card, from their own
@@ -36,7 +37,7 @@ const refused = (why: string) =>
   new Error(`${proposeNameName} refused: ${why}`);
 
 /** Proposes another name for `teammateId`, shown to who may change it as a card with a yes. */
-export const proposeNameTool = (
+const proposeNameTool = (
   env: Env,
   userId: string,
   teammateId: Key["teammateId"],
@@ -93,3 +94,17 @@ export const proposeNameTool = (
       };
     },
   });
+
+/** What `teammateId` may propose to who checks its drafts, on a card: something to keep and, to one who `renames` it, another name. */
+export const proposedBy = (
+  env: Env,
+  userId: string,
+  teammateId: Key["teammateId"],
+  renames: boolean,
+  recent: () => Promise<Said>
+) => ({
+  note: proposeNoteTool(env, userId, teammateId, recent),
+  ...(renames
+    ? { rename: proposeNameTool(env, userId, teammateId, recent) }
+    : {}),
+});

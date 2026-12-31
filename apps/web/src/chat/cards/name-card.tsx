@@ -1,47 +1,77 @@
-import type { NameProposal } from "@grasp-os/shared/teammates";
+import type { NameProposal, Profile } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
 import { CircleAlertIcon } from "@grasp-os/ui/lib/icons";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useState } from "react";
 
-import { useHeldCoreRead } from "../../apps/use-core-read.ts";
-import { notLoadedText } from "../../core/load-from-core.tsx";
+import { loadFromCore, notLoadedText } from "../../core/load-from-core.tsx";
+import type { Loaded } from "../../core/load-from-core.tsx";
+import { useCore } from "../../core/use-core.ts";
 import { keyOf, profileOf } from "../../teammates/details/profile.ts";
+import { useReadAgain } from "../../teammates/sync.ts";
 import { useChange } from "../../teammates/use-change.ts";
 import { FailureLine } from "../failure-line.tsx";
 import { ChatNote } from "../note.tsx";
 import { CardFoot, ChatCard } from "./chat-card.tsx";
 
 // Another name a Soul proposes for itself (`proposeName`), in its chat. It has
-// the name only from the yes here on, and everything that shows it reads again
-// then. The name it has is read, never remembered: it may have been changed in
-// its settings since.
+// the name only from the yes here on. What can go wrong: a card further up the
+// chat takes back a name given since. So the name it has is read, and again
+// whenever a Soul changed, a card whose two names are both of the past has
+// nothing to press, and a press goes for the Soul as the card showed it: core
+// refuses it once that is another by then.
 
-export const NameCard = ({
-  proposal: { teammateId, name, called },
+/** Soul `teammateId` as it is now, or why that can't be told; `again` reads it once more. */
+const useSoulNow = (teammateId: NameProposal["teammateId"]) => {
+  const core = useCore();
+  const [attempt, setAttempt] = useState(0);
+  const [read, setRead] = useState<Loaded<Profile>>();
+  useReadAgain(
+    async (signal) => {
+      const next = await loadFromCore(
+        core,
+        async ({ teammates }) => await teammates.get({ teammateId }),
+        signal
+      );
+      if (!signal.aborted) {
+        // With core out of reach, what was read stays.
+        setRead((before) =>
+          next.state === "offline" && before?.state === "ready" ? before : next
+        );
+      }
+    },
+    {},
+    `${teammateId} ${attempt}`
+  );
+  return {
+    read,
+    again: () => {
+      setAttempt((before) => before + 1);
+    },
+  };
+};
+
+/** What the card says of a Soul that is called `now`, and the one press it has. */
+const Asked = ({
+  proposal: { name, called },
+  soul,
 }: {
   proposal: NameProposal;
+  soul: Profile;
 }) => {
-  const { i18n, t } = useLingui();
-  const { loaded, again } = useHeldCoreRead(
-    teammateId,
-    async ({ teammates }) => await teammates.get({ teammateId })
-  );
   const { busy, failure, change } = useChange();
-  const now = loaded?.state === "ready" ? loaded.data.name : undefined;
+  const now = soul.name;
   const goes = now === called;
-  const rename = async (to: string): Promise<void> => {
-    await change(async ({ teammates }) => {
-      const teammate = await teammates.get({ teammateId });
-      return await teammates.update({
-        ...keyOf(teammate),
-        profile: profileOf(teammate, { name: to }),
-      });
-    });
-    again();
-  };
+  if (!goes && now !== name) {
+    return (
+      <Text color="muted" wrap="anywhere">
+        <Trans>The name was changed since. It’s {now} now.</Trans>
+      </Text>
+    );
+  }
   return (
-    <ChatCard label={t`Another name for ${name}`}>
+    <>
       {goes ? (
         <output>
           <Text as="span" wrap="anywhere">
@@ -57,24 +87,47 @@ export const NameCard = ({
           </Trans>
         </Text>
       )}
-      {/* Nothing to press before it is known what it is called now. */}
-      {now === undefined ? null : (
-        <CardFoot>
-          <Button
-            disabled={busy}
-            focusableWhenDisabled
-            onClick={() => {
-              void rename(goes ? name : called);
-            }}
-            size="sm"
-            status={busy ? "loading" : "idle"}
-            variant={goes ? "outline" : "default"}
-          >
-            {goes ? <Trans>Undo</Trans> : <Trans>Yes, change it</Trans>}
-          </Button>
-        </CardFoot>
+      <CardFoot>
+        <Button
+          disabled={busy}
+          focusableWhenDisabled
+          onClick={() => {
+            void change(
+              async ({ teammates }) =>
+                await teammates.update({
+                  ...keyOf(soul),
+                  profile: profileOf(soul, { name: goes ? name : called }),
+                })
+            );
+          }}
+          size="sm"
+          status={busy ? "loading" : "idle"}
+          variant={goes ? "outline" : "default"}
+        >
+          {goes ? <Trans>Undo</Trans> : <Trans>Yes, change it</Trans>}
+        </Button>
+      </CardFoot>
+      <FailureLine>{failure}</FailureLine>
+    </>
+  );
+};
+
+export const NameCard = ({ proposal }: { proposal: NameProposal }) => {
+  const { i18n, t } = useLingui();
+  const { name, called, teammateId } = proposal;
+  const { read, again } = useSoulNow(teammateId);
+  const title = t`Another name for ${name}: ${called}`;
+  return (
+    <ChatCard label={title}>
+      {read?.state === "ready" ? (
+        <Asked proposal={proposal} soul={read.data} />
+      ) : (
+        // Neither asked nor done before it is known which.
+        <Text color="muted" wrap="anywhere">
+          {title}
+        </Text>
       )}
-      {loaded === undefined || loaded.state === "ready" ? null : (
+      {read === undefined || read.state === "ready" ? null : (
         <ChatNote
           action={
             <Button onClick={again} size="xs" variant="ghost">
@@ -84,10 +137,9 @@ export const NameCard = ({
           icon={CircleAlertIcon}
           problem
         >
-          {notLoadedText(loaded, i18n)}
+          {notLoadedText(read, i18n)}
         </ChatNote>
       )}
-      <FailureLine>{failure}</FailureLine>
     </ChatCard>
   );
 };

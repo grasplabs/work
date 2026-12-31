@@ -1195,6 +1195,16 @@ describe(
   }
 );
 
+/** What it can propose on a card in a chat of `person`'s with `about`, or with no Soul. */
+const offers = async (person: Person, about?: Soul) => {
+  const provider = await fakeProvider(says("There."));
+  await chatWith(person, about, "Hello");
+  const { tools } = offeredSchema.parse(provider.requests[0]?.body);
+  return ["proposeName", "proposeNote"].filter((tool) =>
+    tools.some(({ name }) => name === tool)
+  );
+};
+
 describe("a Soul given another name in its chat", { timeout: 60_000 }, () => {
   it("shows the name with its yes, and keeps its own until then", async () => {
     const owner = await member(idp);
@@ -1235,5 +1245,22 @@ describe("a Soul given another name in its chat", { timeout: 60_000 }, () => {
 
     expect(failed).toStrictEqual([true]);
     expect(shown).toStrictEqual([]);
+  });
+
+  it("is offered to its owner alone, while its backup may still have it keep something", async () => {
+    const [owner, backup, other] = await Promise.all([
+      member(idp),
+      member(idp),
+      member(idp),
+    ]);
+    const soul = await soulOf(owner, backup.userId);
+    // One at a time: the provider answers whoever asks.
+    await expect(offers(owner, soul)).resolves.toStrictEqual([
+      "proposeName",
+      "proposeNote",
+    ]);
+    await expect(offers(backup, soul)).resolves.toStrictEqual(["proposeNote"]);
+    await expect(offers(other, soul)).resolves.toStrictEqual([]);
+    await expect(offers(owner)).resolves.toStrictEqual([]);
   });
 });
