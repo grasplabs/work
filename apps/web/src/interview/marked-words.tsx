@@ -1,22 +1,22 @@
 import type { FactTag } from "@grasp-os/shared/interview-turn";
-import { colors } from "@grasp-os/ui/lib/tokens.stylex";
+import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
+import { face } from "./face.stylex.ts";
 import { markedPieces } from "./progress.ts";
 
-// What Stephen marked in what someone said: underlined in the colour of
-// what is agreed, each mark saying what it is when pointed at. In their
-// words over the box and in the transcript.
+// What Stephen marked in what someone said: the words that matter take
+// colour once he wrote them down, each saying what it is when pointed at.
 
 const styles = stylex.create({
   mark: {
-    color: "inherit",
+    color: { default: face.mark, [media.forcedColors]: "inherit" },
     backgroundColor: "transparent",
-    textDecorationLine: "underline",
-    // A hairline, half seen: it says what was written down without shouting.
-    textDecorationColor: `color-mix(in srgb, ${colors.success} 55%, transparent)`,
-    textDecorationThickness: "1px",
-    textUnderlineOffset: "0.25em",
+    animationName: {
+      default: stylex.keyframes({ from: { color: face.ink } }),
+      [media.reducedMotion]: "none",
+    },
+    animationDuration: "600ms",
   },
 });
 
@@ -29,20 +29,17 @@ export const Marked = ({
   text: string;
   marks: { quote: string; tag: FactTag }[];
   names: Record<FactTag, string>;
-}) => (
-  <>
-    {markedPieces(text, marks).map((piece) =>
-      piece.tag === null ? (
-        <span key={piece.at}>{piece.text}</span>
-      ) : (
-        <mark
-          key={piece.at}
-          title={names[piece.tag]}
-          {...stylex.props(styles.mark)}
-        >
-          {piece.text}
-        </mark>
-      )
-    )}
-  </>
-);
+}) =>
+  markedPieces(text, marks).map((piece) =>
+    piece.tag === null ? (
+      <span key={piece.at}>{piece.text}</span>
+    ) : (
+      <mark
+        key={piece.at}
+        title={names[piece.tag]}
+        {...stylex.props(styles.mark)}
+      >
+        {piece.text}
+      </mark>
+    )
+  );

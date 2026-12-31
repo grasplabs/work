@@ -32,7 +32,6 @@
     "./interview/test-live": "./src/interview/test-live.ts",
     "./interview/words": "./src/interview/words.ts",
     "./locales/*": "./src/locales/*",
-    "./onboarding/field/poses": "./src/onboarding/field/poses.ts",
     "./onboarding/language-picker": "./src/onboarding/language-picker.tsx",
     "./styles.css": "./src/styles.css",
     "./test-setup": "./src/testing/test-setup.ts",

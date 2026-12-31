@@ -114,13 +114,12 @@ export const voiceless = async (page: Page): Promise<{ lines: number }> => {
 
 /**
  * How long the guide may take on the page's clock to its last step, where
- * his orb offers "I'm ready" (apps/web/src/interview/guide.tsx). Sound is
- * on in these specs and the voice refused (`voiceless`), so each line is
- * read silently at the pace of speech, once: typing, its four lines before
- * "I'm ready" took 46 s in English; talking, all six would take about
- * 60 s, with room to spare for a longer language. A spec that turns sound
- * off makes each line stand 1.6 times as long (`readMoreShare`), about
- * 72 s typing and 91 s talking: this would have to grow with it.
+ * "I'm ready" is offered (apps/web/src/interview/guide.tsx). Sound is on in
+ * these specs and the voice refused (`voiceless`), so each line is read
+ * silently at the pace of speech, once: its four lines before "I'm ready"
+ * take less than a minute, with room to spare for a longer language. A
+ * spec that turns sound off makes each line stand 1.6 times as long
+ * (`readMoreShare`): this would have to grow with it.
  */
 const guideMs = 90_000;
 
@@ -139,14 +138,46 @@ export const throughTheGuide = async (
 ): Promise<void> => {
   // Offered only at the guide's last step, never before it was read.
   await expect(ready).toBeHidden();
-  // His orb is the button, there only once offered and breathing from
-  // then on: a look waits for it to show, not to be still. On CI's runner
-  // a still check took most of a look's 100 ms on its own (two animation
-  // frames, about 90 ms), so no look ever saw it clickable (December
-  // 2026). The press itself waits for it to be still, in real time.
+  // It comes in moving: a look waits for it to show, not to be still. On
+  // CI's runner a still check took most of a look's 100 ms on its own (two
+  // animation frames, about 90 ms), so no look ever saw it clickable
+  // (December 2026). The press itself waits for it to be still, in real time.
   await readInto(page, ready, guideMs);
   await ready.click();
-  // His one line read, the guide goes, and its orb with it.
+  // His one line read, the guide goes.
   await readPast(page, ready);
   await expect(first).toBeVisible();
+};
+
+/** The talk written beside Stephen: every line of it, as both of them see it. */
+export const transcriptOf = (page: Page): Locator =>
+  page.getByRole("complementary", { name: "Transcript" });
+
+/**
+ * They type rather than talk: writing in the box is all it takes, also
+ * while Stephen still shows them round.
+ */
+export const typesInstead = async (
+  page: Page,
+  box = "Your answer"
+): Promise<void> => {
+  await page.getByLabel(box).click();
+};
+
+/**
+ * What came out of their talk, on cards, one by one: the first says
+ * `first`, each is right, and then all of them stand there.
+ */
+export const goesThroughTheCards = async (
+  page: Page,
+  first: string
+): Promise<void> => {
+  await expect(
+    page.getByRole("article", { name: first, exact: true })
+  ).toBeVisible();
+  const right = page.getByRole("button", { name: "That’s right" });
+  await expect(async () => {
+    await right.click({ timeout: 1000 });
+    await expect(right).toBeHidden({ timeout: 1000 });
+  }).toPass();
 };

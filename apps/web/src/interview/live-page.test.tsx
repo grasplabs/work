@@ -248,6 +248,10 @@ const says = async (line: string): Promise<void> => {
   });
 };
 
+/** Whether what they said lies before them on cards. */
+const cards = (): boolean =>
+  document.querySelector('[aria-labelledby="cards"]') !== null;
+
 /** They type `text`. */
 const types = async (text: string): Promise<void> => {
   await act(async () => {
@@ -439,11 +443,9 @@ const opened = async (
   await says("Welcome back. Ready to continue?");
 };
 
-/** Where his question on the stage is read out, and what it holds. */
+/** Where what he says is read out, and what it holds. */
 const region = () => {
-  const line = [...document.querySelectorAll('[aria-live="polite"]')].find(
-    (each) => each.querySelector("h1") !== null
-  );
+  const line = document.querySelector('main [aria-live="polite"]');
   return { line, words: line?.textContent };
 };
 
@@ -516,7 +518,7 @@ describe("the interview page in its live conversation", () => {
         const words = addedNodes[0]?.textContent;
         if (
           target instanceof HTMLElement &&
-          target.dataset.uiSdkAnnouncer === "" &&
+          target === region().line &&
           words === "I changed that. Is it right now?"
         ) {
           heard.push(words);
@@ -538,6 +540,30 @@ describe("the interview page in its live conversation", () => {
     seen.disconnect();
 
     expect(heard).toHaveLength(2);
+  });
+
+  it("brings the cards back over his answer to a change once there was time to read it", async () => {
+    await opened(underWay);
+    await calls(partFunction, { part: "readback" });
+    await says(
+      "Thank you, here is my summary. You check each invoice against the original order in the morning. You then reconcile the accounts and follow up on any differences. Is that right?"
+    );
+    await after(3000);
+    const summedUp = cards();
+    await press("Something’s missing");
+    const telling = cards();
+    await types("It is in the evening.");
+    await says("I changed that. Is it right now?");
+    await after(500);
+    const answered = cards();
+    await after(8000);
+
+    expect({ summedUp, telling, answered, read: cards() }).toStrictEqual({
+      summedUp: true,
+      telling: false,
+      answered: false,
+      read: true,
+    });
   });
 
   it.each(["a pause", "approval"])(

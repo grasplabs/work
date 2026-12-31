@@ -14,7 +14,7 @@ import {
   loudnessOf,
 } from "../voice/clips.ts";
 import { interviewCall, labInviteId } from "./api.ts";
-import { scheduleOf, wordsOf } from "./spoken.tsx";
+import { scheduleOf, wordsOf } from "./spoken.ts";
 
 // The interviewer's voice in the interview (prototype `data/voice.ts`):
 // lines said through core's `POST /api/speech` for the session's

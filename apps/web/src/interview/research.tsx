@@ -99,7 +99,6 @@ export interface ResearchScreens {
     onRetry: () => void;
   }>;
   RecordingSign: ComponentType<{ recording: ResearchRecording }>;
-  PauseInterview: ComponentType<{ onPause: () => void }>;
   Privacy: ComponentType;
 }
 

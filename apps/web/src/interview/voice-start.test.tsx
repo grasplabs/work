@@ -152,10 +152,10 @@ const completed: InterviewProgress = {
 
 /** His first words in the guide, as the page greets Oli of a company it has no name for. */
 const opening =
-  "Hey Oli, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at your company, together with you. First, let me quickly show you how everything works. You can just talk to me like you would to a colleague.";
+  "Hey Oli, great to have you here. I’m Stephen, an AI interviewer from Grasp. I’d love to hear how your work really goes.";
 /** The guide's second step, said as the first is. */
 const typeLine =
-  "Rather type? Click the button marked at the bottom of your screen, and you can write your answers instead. Both work just as well.";
+  "Just talk to me like you would to a colleague. Rather type? That’s fine too.";
 
 /** His line as they press "I'm ready", before the conversation takes over. */
 const bridge = "Great, let’s get started.";

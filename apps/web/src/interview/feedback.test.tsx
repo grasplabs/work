@@ -586,11 +586,10 @@ describe("their words with the rating, at the end of the interview", () => {
     await opened(approved(readBack));
     await rateAndWrite("Good", "Quicker please");
     await pressSend();
-    await until(() => button("Continue") !== undefined, "his thanks for them");
-    await act(async () => {
-      button("Continue")?.click();
-      await Promise.resolve();
-    });
+    await until(
+      () => text().includes("Thank you for telling me."),
+      "his thanks for them"
+    );
 
     await act(async () => {
       button("Forgot something? Add it")?.click();

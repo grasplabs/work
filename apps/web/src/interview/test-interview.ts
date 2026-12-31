@@ -31,6 +31,7 @@ const methods: Record<keyof InterviewApi, keyof InterviewApi> = {
   withdraw: "withdraw",
   remindLater: "remindLater",
   giveFeedback: "giveFeedback",
+  cards: "cards",
   openVoice: "openVoice",
   closeVoice: "closeVoice",
 };

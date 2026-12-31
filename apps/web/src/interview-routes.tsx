@@ -10,7 +10,6 @@ import { UiWords } from "./frame/ui-words.tsx";
 import { Actions, Page as Calm, Words } from "./interview/calm-screen.tsx";
 import { Frame } from "./interview/frame.tsx";
 import { interviewsRoute } from "./interview/route.tsx";
-import { fromTheTop } from "./onboarding/field/poses.ts";
 import { Route as rootRoute } from "./routes/__root.tsx";
 
 // Someone's own interview (`/interviews`), loaded by main.tsx without the
@@ -38,7 +37,7 @@ const InterviewError = ({ error }: ErrorComponentProps) => {
   const { t } = useLingui();
   const reason = useRouteErrorReason(error);
   return (
-    <Frame pose={fromTheTop}>
+    <Frame>
       <Calm>
         <Words title={t`This page didn't load`} />
         <TopError>{reason}</TopError>
@@ -61,7 +60,7 @@ const InterviewError = ({ error }: ErrorComponentProps) => {
 const InterviewNotFound = () => {
   const { t } = useLingui();
   return (
-    <Frame pose={fromTheTop}>
+    <Frame>
       <Calm>
         <Words
           line={t`The address may be wrong, or the page was moved or removed.`}

@@ -227,6 +227,7 @@ import { storedDocumentReadingSchema } from "./document-reading.ts";
 import { checkedSupport } from "./drawing-support.ts";
 import type { Support } from "./drawing-support.ts";
 import { OnboardingErasure } from "./erasure.ts";
+import type { CardsInput } from "./interview-cards.ts";
 import { companyKickoffOf, companyKickoffText } from "./kickoff-company.ts";
 import type { CompanyKickoff } from "./kickoff-company.ts";
 import {
@@ -471,6 +472,9 @@ const waits = (id: string, known: Set<string>, waited: Set<string>) =>
 
 /** Most calls one link makes in a minute: a person talks far slower. */
 const linkCallsPerMinute = 60;
+
+/** Most times a day one interview has its cards put together (`cardsFor`): once a read-back, and a talk has few. */
+const cardsPerDay = 12;
 
 /** Why someone's interview refused a request (interview-rpc.ts). */
 export type LinkRefusal =
@@ -1388,6 +1392,8 @@ export class Onboarding extends CoreObject {
   readonly #outbox: ObjectOutbox;
   /** Calls per link in the current minute: the store counts per link, never per address. */
   readonly #calls = new Map<string, { minute: string; count: number }>();
+  /** How often each interview had its cards put together today (`cardsPerDay`), counted since the store woke. */
+  readonly #cardsAsked = new Map<string, { day: string; count: number }>();
   /**
    * What the store is doing with the brain now, giving it a team or
    * taking records or drawings out of it: the next waits for it, so none loses
@@ -2939,6 +2945,42 @@ export class Onboarding extends CoreObject {
       );
     });
     return kept ? answered({ feedback: words }) : refused("interview.invalid");
+  }
+
+  /**
+   * What the cards at the end of their interview are made from
+   * (interview-cards.ts), for the account it belongs to: their interview as
+   * kept, while they take part, and at most `cardsPerDay` times a day.
+   */
+  cardsFor(
+    account: string,
+    now: string = new Date().toISOString()
+  ): LinkAnswer<CardsInput> {
+    const found = this.#onLink({ account }, now, "save");
+    if (!found.ok) {
+      return found;
+    }
+    const { person } = found.value;
+    const taking = this.#participating(person.id);
+    if (taking !== null) {
+      return refused(taking);
+    }
+    const day = now.slice(0, 10);
+    const asked = this.#cardsAsked.get(person.id);
+    const count = asked?.day === day ? asked.count : 0;
+    if (count >= cardsPerDay) {
+      return refused("interview.rate_limited");
+    }
+    const progress = this.#held(person.id);
+    if (progress === null) {
+      return refused("interview.invalid");
+    }
+    this.#cardsAsked.set(person.id, { day, count: count + 1 });
+    const { lines, facts } = progress;
+    return answered({
+      kind: this.#kindOf(person.id, found.value.roster),
+      progress: { lines, facts },
+    });
   }
 
   /** What `person` wrote with their rating; null when nothing. */

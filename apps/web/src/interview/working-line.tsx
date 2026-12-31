@@ -1,0 +1,219 @@
+import { useMessageScrollerScrollable } from "@grasp-os/ui/components/message-scroller";
+import { font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { useEffect, useRef, useState } from "react";
+
+import { TurningWords } from "../chat/thread/working-words.tsx";
+import { SoulHead } from "../souls/soul-head.tsx";
+import { face } from "./face.stylex.ts";
+import { fits } from "./talk.stylex.ts";
+
+// The one line Stephen works on, under the last message: his small living
+// head, and beside it what he does now. It is there from the first word to
+// the last, and only its words change.
+
+/** What he does, as the line says it; nothing while it isn't the time for it. */
+export type Work = "listens" | "talks" | "thinks";
+
+/** He is at it this long before the line comes, in ms. */
+const comesAfter = 400;
+/** It stays over a gap this short. */
+const staysFor = 200;
+/** What it says stands at least this long. */
+const standsFor = 1200;
+/** What he does that lasts shorter than this is never said. */
+const lastsFor = 800;
+/** That he listens is said sooner: it is their turn. */
+const listensAfter = 200;
+/** It is gone once it has faded. */
+const leavesIn = 250;
+
+interface Stands {
+  says: Work | null;
+  since: number;
+  leaving: boolean;
+}
+
+/** What comes after how the line `stands` while he is at `work` since `began`, and how long from `now`. */
+export const nextOf = (
+  { says, since, leaving }: Stands,
+  work: Work | null,
+  began: number,
+  now: number
+): { next: Omit<Stands, "since">; after: number } | null => {
+  if (work === null) {
+    if (says === null) {
+      return null;
+    }
+    return leaving
+      ? { next: { says: null, leaving: false }, after: leavesIn }
+      : { next: { says, leaving: true }, after: staysFor };
+  }
+  if (says === null) {
+    return { next: { says: work, leaving: false }, after: comesAfter };
+  }
+  if (leaving) {
+    return { next: { says, leaving: false }, after: 0 };
+  }
+  if (says === work) {
+    return null;
+  }
+  const lasts = work === "listens" ? listensAfter : lastsFor;
+  return {
+    next: { says: work, leaving: false },
+    after: Math.max(0, since + standsFor - now, began + lasts - now),
+  };
+};
+
+const useStands = (work: Work | null): Stands => {
+  const [stands, setStands] = useState<Stands>({
+    says: null,
+    since: 0,
+    leaving: false,
+  });
+  const at = useRef<{ work: Work | null; began: number }>({
+    work: null,
+    began: 0,
+  });
+  useEffect(() => {
+    if (at.current.work !== work) {
+      at.current = { work, began: performance.now() };
+    }
+    const coming = nextOf(stands, work, at.current.began, performance.now());
+    const timer =
+      coming === null
+        ? undefined
+        : window.setTimeout(() => {
+            setStands((was) => ({
+              ...coming.next,
+              since:
+                was.says === coming.next.says ? was.since : performance.now(),
+            }));
+          }, coming.after);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [stands, work]);
+  return stands;
+};
+
+/** A message comes over it, and it glides down to make way, never a jump. */
+const glides = (line: HTMLElement | null): (() => void) | undefined => {
+  if (line === null) {
+    return undefined;
+  }
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let frame = 0;
+  let last = performance.now();
+  let stood: number | null = null;
+  let behind = 0;
+  const step = (now: number) => {
+    const top = line.parentElement?.getBoundingClientRect().top ?? 0;
+    if (stood !== null && !still.matches) {
+      behind += stood - top;
+    }
+    stood = top;
+    behind *= Math.exp(-(now - last) / 70);
+    if (Math.abs(behind) < 0.3) {
+      behind = 0;
+    }
+    last = now;
+    line.style.transform = behind === 0 ? "" : `translateY(${behind}px)`;
+    frame = requestAnimationFrame(step);
+  };
+  frame = requestAnimationFrame(step);
+  return () => {
+    cancelAnimationFrame(frame);
+  };
+};
+
+const comes = stylex.keyframes({ from: { opacity: 0 } });
+const grows = stylex.keyframes({ from: { transform: "scale(0.82)" } });
+
+const styles = stylex.create({
+  // There from the start, so nothing moves as the line comes and goes.
+  room: {
+    position: "sticky",
+    insetBlockEnd: { default: 0, [fits.narrow]: "44px" },
+    display: "flex",
+    alignItems: "center",
+    flexShrink: 0,
+    height: { default: "64px", [fits.narrow]: "56px" },
+    marginBlockStart: "-6px",
+    paddingInlineStart: "11px",
+    pointerEvents: "none",
+  },
+  // Scrolled back, it stands over what was said.
+  over: { zIndex: 2 },
+  // Under the last of it, on a phone, what the box stands over.
+  under: {
+    flexShrink: 0,
+    display: { default: "none", [fits.narrow]: "block" },
+    height: "44px",
+  },
+  line: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    height: "38px",
+    paddingInline: `5px 14px`,
+    borderRadius: "99px",
+    fontFamily: font.sans,
+    fontSize: "14.5px",
+    lineHeight: "20px",
+    color: face.soft,
+    transitionProperty: "opacity",
+    transitionDuration: "250ms",
+    transitionTimingFunction: "ease-in",
+    animationName: comes,
+    animationDuration: "300ms",
+  },
+  leaving: { opacity: 0 },
+  lifted: {
+    backgroundColor: "#fff",
+    boxShadow: "0 8px 24px -12px rgb(30 30 120 / 0.5)",
+  },
+  head: {
+    display: "flex",
+    flexShrink: 0,
+    animationName: { default: grows, [media.reducedMotion]: "none" },
+    animationDuration: "300ms",
+  },
+});
+
+export const WorkingLine = ({ work }: { work: Work | null }) => {
+  const { t } = useLingui();
+  const { says, leaving } = useStands(work);
+  const { end: away } = useMessageScrollerScrollable();
+  const words: Record<Work, string> = {
+    listens: t({ message: "Listening", context: "what Stephen does now" }),
+    talks: t({ message: "Talking", context: "what Stephen does now" }),
+    thinks: t({ message: "Thinking", context: "what Stephen does now" }),
+  };
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        {...stylex.props(styles.room, away && styles.over)}
+      >
+        {says === null ? null : (
+          <div
+            ref={glides}
+            {...stylex.props(
+              styles.line,
+              away && styles.lifted,
+              leaving && styles.leaving
+            )}
+          >
+            <span {...stylex.props(styles.head)}>
+              <SoulHead look="stephen" mood="working" size="sm" />
+            </span>
+            <TurningWords words={words[says]} />
+          </div>
+        )}
+      </div>
+      <div aria-hidden="true" {...stylex.props(styles.under)} />
+    </>
+  );
+};

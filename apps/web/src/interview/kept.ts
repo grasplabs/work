@@ -368,6 +368,16 @@ const answeredUnlessCompleted = async (mine: Kept): Promise<void> => {
   }
 };
 
+/** Until core was sent all there is on this page: what a save on its way had not got goes right after it. */
+export const keptSoFar = async (): Promise<void> => {
+  const mine = kept;
+  if (mine !== null) {
+    await answeredUnlessCompleted(mine);
+    keepNow();
+    await answeredUnlessCompleted(mine);
+  }
+};
+
 /**
  * Whether core keeps that the interview was completed, as what is given
  * beside it needs (their words with the rating). A save on its way is

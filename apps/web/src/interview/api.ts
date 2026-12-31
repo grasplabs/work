@@ -1,4 +1,5 @@
 import { errorCodeOf } from "@grasp-os/shared/errors";
+import type { InterviewCard } from "@grasp-os/shared/interview-cards";
 import {
   interviewLeaveMaxBytes,
   interviewLeavePath,
@@ -293,6 +294,10 @@ export const giveFeedback = async (
   feedback: string
 ): Promise<InterviewFeedback | Refused> =>
   await called(async (interview) => await interview.giveFeedback(feedback));
+
+/** What came out of their interview as kept now, on cards; none when no model gave any. */
+export const interviewCards = async (): Promise<InterviewCard[] | Refused> =>
+  await called(async (interview) => await interview.cards());
 
 /** They withdraw: nothing of their interview is used from now on. */
 export const withdrawInterview = async (): Promise<

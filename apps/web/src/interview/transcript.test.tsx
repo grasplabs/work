@@ -1,20 +1,29 @@
 // @vitest-environment happy-dom
 import { interviewLimits } from "@grasp-os/shared/interview-links";
-import type { InterviewLine } from "@grasp-os/shared/interview-links";
+import type {
+  InterviewLine,
+  InterviewProgress,
+} from "@grasp-os/shared/interview-links";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { setSound } from "./speech.ts";
-import { Transcript } from "./transcript.tsx";
+import { leaveInterview } from "./api.ts";
+import {
+  holdInterview,
+  progressNow,
+  releaseInterview,
+  update,
+} from "./kept.ts";
+import { reachFakeInterview } from "./test-interview.ts";
+import { heardSoFar, Transcript, withComing } from "./transcript.tsx";
 
-// The transcript in place of the stage (a phone): the stage, which reads
-// his line out, is inert then, so each new line of his is said through
-// the page's live region, once, in his words; never their own, and not
-// when it is heard out loud.
+// The talk, written beside Stephen: a line of theirs put right there while
+// they talk on, and what of the talk stands there as it is said: his words
+// never before he says them, theirs as they are heard.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -22,68 +31,52 @@ let root: Root | undefined;
 
 const asked: InterviewLine = { from: "stephen", text: "What starts one?" };
 const answered: InterviewLine = { from: "person", text: "A ticket." };
-const next: InterviewLine = { from: "stephen", text: "And then?" };
 
-/** What the page was asked to put right: which line, and its words. */
-let edits: [number, string][] = [];
+const underWay: InterviewProgress = {
+  person: "progress",
+  told: true,
+  mode: "talk",
+  lines: [asked, answered],
+  facts: [],
+  phase: "week",
+  wants: "answer",
+  startedAt: null,
+  confirmed: 0,
+  adding: false,
+  addedAt: 0,
+};
 
-const shown = async (alone: boolean, lines: InterviewLine[]) => {
+const opened = async (): Promise<void> => {
+  let version = 1;
+  reachFakeInterview({
+    save: async () => {
+      version += 1;
+      return await Promise.resolve({ saved: true, version });
+    },
+  });
+  holdInterview({ kind: "own", version: 1, progress: underWay });
+  const host = document.createElement("div");
+  document.body.append(host);
   await act(async () => {
-    root?.render(
+    root = createRoot(host);
+    root.render(
       <I18nProvider i18n={i18n}>
-        <Transcript
-          alone={alone}
-          lines={lines}
-          onEdit={(at, text) => {
-            edits.push([at, text]);
-          }}
-          onRemove={() => {
-            // Not removed here.
-          }}
-          open
-        />
+        <Transcript work={null} />
       </I18nProvider>
     );
     await Promise.resolve();
   });
 };
 
-/** The page's polite live region: UI SDK's, which Damsko's `announce` speaks through. */
-const region = (): Element | null =>
-  document.querySelector('[data-ui-sdk-announcer=""]');
+/** Their line as it is kept now. */
+const theirs = (): string | undefined => progressNow().lines[1]?.text;
 
-/** What was said of the lines themselves: the log's own count ("1 new message") is said beside them. */
-const linesIn = (heard: string[]): string[] =>
-  heard.filter((words) => !/ new messages?$/u.test(words));
-
-/** Everything the page's live region said, in order. */
-const said = async (): Promise<string[]> => {
-  const heard: string[] = [];
-  const seen = new MutationObserver(() => {
-    const words = region()?.textContent ?? "";
-    if (words !== "") {
-      heard.push(words);
-    }
-  });
-  seen.observe(document.body, {
-    subtree: true,
-    childList: true,
-    characterData: true,
-  });
+/** Their line stands as `text`: they said more of it, or it begins anew. */
+const stands = async (text: string): Promise<void> => {
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(5000);
+    update((now) => ({ ...now, lines: [asked, { ...answered, text }] }));
+    await Promise.resolve();
   });
-  seen.disconnect();
-  return heard;
-};
-
-const opened = async (alone: boolean) => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "requestAnimationFrame"] });
-  const host = document.createElement("div");
-  document.body.append(host);
-  root = createRoot(host);
-  await shown(alone, [asked]);
-  await said();
 };
 
 /** The editor of their line, while it is open. */
@@ -122,78 +115,90 @@ const keep = async (): Promise<void> => {
   });
 };
 
-describe("the transcript in place of the stage", () => {
+describe(Transcript, () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
-    edits = [];
+    releaseInterview();
+    leaveInterview();
     document.body.replaceChildren();
-    setSound(true);
-    vi.useRealTimers();
   });
 
   it("keeps what they went on to say while they put their last line right, and changes nothing when they didn't", async () => {
-    const goneOn = { ...answered, text: "A ticket. Or a call." };
-    await opened(false);
-    await shown(false, [asked, answered]);
-    await edit();
-    await shown(false, [asked, goneOn]);
-    await keep();
-    const untouched = [...edits];
-    await shown(false, [asked, answered]);
-    await edit("An email.");
-    await shown(false, [asked, goneOn]);
-    await keep();
-    // More than a line holds, which core would refuse to keep.
-    await shown(false, [asked, answered]);
-    await edit("a".repeat(interviewLimits.line));
-    await shown(false, [asked, goneOn]);
-    await keep();
-
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+    const goneOn = "A ticket. Or a call.";
     const added = " Or a call.";
-    expect({ untouched, edits }).toStrictEqual({
-      untouched: [],
-      edits: [
-        [1, `An email.${added}`],
-        [1, `${"a".repeat(interviewLimits.line - added.length)}${added}`],
-      ],
+    await opened();
+    await edit();
+    await stands(goneOn);
+    await keep();
+    const untouched = theirs();
+    await stands(answered.text);
+    await edit("An email.");
+    await stands(goneOn);
+    await keep();
+    const putRight = theirs();
+    // More than a line holds, which core would refuse to keep.
+    await stands(answered.text);
+    await edit("a".repeat(interviewLimits.line));
+    await stands(goneOn);
+    await keep();
+
+    expect({ untouched, putRight, long: theirs() }).toStrictEqual({
+      untouched: goneOn,
+      putRight: `An email.${added}`,
+      long: `${"a".repeat(interviewLimits.line - added.length)}${added}`,
+    });
+  });
+});
+
+describe(heardSoFar, () => {
+  const told = { ...asked, text: "I see. What starts one?" };
+
+  it("holds back what the session told ahead of his voice, until he says it", () => {
+    const quiet = { doing: "listening", line: "I see.", from: 6 } as const;
+
+    expect({
+      ahead: heardSoFar([told], { ...quiet, ahead: "What starts one?" }),
+      wholeLineAhead: heardSoFar([answered, asked], {
+        ...quiet,
+        ahead: asked.text,
+      }),
+      said: heardSoFar([told], { ...quiet, ahead: null }),
+    }).toStrictEqual({
+      ahead: { lines: [{ ...asked, text: "I see." }], comes: true },
+      wholeLineAhead: { lines: [answered], comes: true },
+      said: { lines: [told], comes: false },
     });
   });
 
-  it("says each new line of his once, in his words, and not their own", async () => {
-    setSound(false);
-    await opened(true);
-    await shown(true, [asked, answered]);
-    const afterTheirs = await said();
-    await shown(true, [asked, answered, next]);
-    const afterHis = await said();
-    await shown(true, [asked, answered, next]);
-    const again = await said();
-    expect({
-      afterTheirs: linesIn(afterTheirs),
-      afterHis: linesIn(afterHis),
-      again: linesIn(again),
-    }).toStrictEqual({ afterTheirs: [], afterHis: ["And then?"], again: [] });
+  it("shows a line from the moment he says it, though it isn't written down yet", () => {
+    expect(
+      heardSoFar([answered], {
+        doing: "speaking",
+        line: asked.text,
+        from: 3,
+        ahead: null,
+      })
+    ).toStrictEqual({ lines: [answered, asked], comes: true });
   });
+});
 
-  it("says nothing of his line beside the stage, or when it is heard", async () => {
-    setSound(false);
-    await opened(false);
-    await shown(false, [asked, answered, next]);
-    const beside = await said();
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
-    setSound(true);
-    await opened(true);
-    await shown(true, [asked, answered, next]);
-    const heard = await said();
-    expect({
-      beside: linesIn(beside),
-      heard: linesIn(heard),
-    }).toStrictEqual({ beside: [], heard: [] });
+describe(withComing, () => {
+  it("adds what they say now to their line, or gives it one of its own after his or a typed one", () => {
+    const typed: InterviewLine = { ...answered, typed: true };
+    const own: InterviewLine = { from: "person", text: "Or a call" };
+
+    expect([
+      withComing([asked, answered], "Or a call"),
+      withComing([answered, asked], "Or a call"),
+      withComing([typed], "Or a call"),
+    ]).toStrictEqual([
+      [asked, { ...answered, text: "A ticket. Or a call" }],
+      [answered, asked, own],
+      [typed, own],
+    ]);
   });
 });

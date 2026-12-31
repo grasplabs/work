@@ -12,10 +12,9 @@ import {
   size as sizes,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
+import { iconVars, pixel } from "@grasp-os/ui/lib/vars.stylex";
 import { GraspLogo } from "@grasp-os/web/connections/brand-logos";
 import { LightDarkButton } from "@grasp-os/web/frame/light-dark-button";
-import { DitherOver } from "@grasp-os/web/interview/frame";
 import { LanguagePicker } from "@grasp-os/web/onboarding/language-picker";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -91,7 +90,19 @@ const styles = stylex.create({
     columnGap: space["6"],
     rowGap: space["3"],
   },
-  // A surface with the interview's calm dither falling over it.
+  // Damsko's calm dither: mint light falling from the top, seen through the system's one pixel, at
+  // the texture's faint strength. Decoration: it never moves, and isn't drawn in forced colours.
+  dither: {
+    position: "absolute",
+    inset: 0,
+    pointerEvents: "none",
+    opacity: sizes.textureStrength,
+    maskImage: pixel.mask,
+    maskSize: "3px 3px",
+    display: { default: "block", [media.forcedColors]: "none" },
+    backgroundImage: `linear-gradient(to bottom, ${colors.mint}, transparent 95%)`,
+  },
+  // A surface with the calm dither falling over it.
   hero: {
     position: "relative",
     isolation: "isolate",
@@ -169,7 +180,7 @@ export const PageTitle = ({
 /** The opening of a page: its eyebrow, title and lead on the calm dither. */
 export const Hero = ({ children }: { children: ReactNode }) => (
   <section {...stylex.props(styles.hero)}>
-    <DitherOver />
+    <span aria-hidden="true" {...stylex.props(styles.dither)} />
     <div {...stylex.props(styles.heroWords)}>{children}</div>
   </section>
 );

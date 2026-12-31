@@ -7,10 +7,13 @@ import { playAgent, shortInterview } from "./interview-agent.ts";
 import type { ShortInterview } from "./interview-agent.ts";
 import {
   addressOf,
+  goesThroughTheCards,
   personIn,
   signedInFor,
   throughTheGuide,
+  transcriptOf,
   today,
+  typesInstead,
   voiceless,
 } from "./interview-turns.ts";
 import { apiOf, signInStaff } from "./people.ts";
@@ -99,20 +102,19 @@ test("a lead has their interview about their team, agrees to its summary, and th
   await page.goto(interviewPagePath);
   await page.getByRole("button", { name: "English" }).click();
   await page.getByRole("button", { name: "Let’s start" }).click();
-  await page.getByRole("button", { name: "Type instead" }).click();
+  await typesInstead(page);
   // He asks about the team; the lead answers, and agrees to his summary.
   await throughTheGuide(page, {
     ready: page.getByRole("button", { name: "I’m ready" }),
-    first: page.getByText(
+    first: transcriptOf(page).getByText(
       "Hi Lea, I'm Stephen. What does your team do every week?"
     ),
   });
   const answer = page.getByLabel("Your answer");
   await answer.fill(said);
   await answer.press("Enter");
-  const summary = page.getByRole("region", { name: "Summary" });
-  await expect(summary).toContainText("you plan the rota");
-  await summary.getByRole("button", { name: "Yes, that's right" }).click();
+  await goesThroughTheCards(page, "You plan the rota every Friday");
+  await page.getByRole("button", { name: "Finish" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Lea." })
   ).toBeVisible();

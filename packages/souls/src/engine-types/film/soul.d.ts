@@ -46,6 +46,8 @@ export interface Take {
 export interface Stance {
   /** 1 on a dark page, 0 on a light one. */
   night?: number;
+  /** Of itself it only moves its head. */
+  polite?: boolean;
   face: { gazeX: number; gazeY: number; L: { open: number } };
   head: { yaw: number; pitch: number };
   /** `skin`: how far its last change of colour has come. */
@@ -65,6 +67,8 @@ export interface Soul {
     what: string,
     how?: { hand?: "L" | "R"; run?: Run; quiet?: boolean }
   ) => void;
+  /** Feels that from now on. `quiet`: it only colours it, without what it does as it comes. */
+  feel: (to: Feeling, much?: number, how?: { quiet?: boolean }) => void;
   /** Turns to someone: across and up, from -1 to 1, and how much that matters. */
   look: (x: number, y: number, on: number) => void;
   /** `f` is added to how it stands, until null. */
