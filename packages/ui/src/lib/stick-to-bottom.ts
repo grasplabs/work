@@ -30,7 +30,8 @@
 //   first row in view is held where it was, before the frame is drawn, and stays the one held
 //   until something else scrolls the log (not when the hold's own scroll comes back as a scroll
 //   event): a row just drawn above, still at the browser's guess of its size, is never taken for
-//   it.
+//   it. Not while a key takes the reader to the very top: the browser glides there past rows not
+//   drawn yet, each measured as it comes, and a hold's scroll would end that glide on the way.
 // - What came last can have a place it is read from (`readFrom`): as it grows, the log goes no
 //   further than there and lets go, so something taller than the view opens at its head.
 //
@@ -102,6 +103,13 @@ const SETTLE = 1000;
  * milliseconds: the browser tells it with the next frame.
  */
 const REDRAWN = 100;
+
+/**
+ * How long after the key that goes to the very top, or the last step it took there, the log still
+ * counts as on its way, in milliseconds: a key that something in the log took for itself scrolls
+ * nothing, and a page busy drawing may leave long gaps between two steps.
+ */
+const ON_THE_WAY = 1000;
 
 /** What the follower carries from one frame to the next. */
 export interface Glide {
@@ -302,6 +310,8 @@ export const createStickToBottom = ({
   // a hold took a row just drawn above, still at its estimated size, and its measuring then moved
   // the reader.
   let held: number | undefined;
+  // On its way to the very top by a key: where the scroll last stood, and when. None otherwise.
+  let toTop: { from: number; at: number } | undefined;
   // How wide the log was when the row was last noted or held.
   let wide = 0;
   // Released, whether the reader has left the end since: only coming back to it follows again, so
@@ -371,9 +381,13 @@ export const createStickToBottom = ({
 
   /**
    * Away from the end: the pinned row back where it stood, or, as the log changed width, the line
-   * being read in it, before this frame is drawn. Whether it had moved.
+   * being read in it, before this frame is drawn. Whether it had moved. Nothing is held on the way
+   * to the very top.
    */
   const hold = (element: HTMLElement) => {
+    if (toTop !== undefined && performance.now() - toTop.at < ON_THE_WAY) {
+      return false;
+    }
     const row = pinned?.row;
     // A row hidden or turned aside since it was noted stands nowhere: its place would read as a
     // jump of hundreds of pixels.
@@ -571,6 +585,14 @@ export const createStickToBottom = ({
       // told only after it: a part that took another's place left the log short for a moment, and
       // the browser moved it up.
       const scrolled = () => {
+        // A step on the way to the very top; there, or moved down by anything else, it is over.
+        if (toTop !== undefined) {
+          const top = element.scrollTop;
+          toTop =
+            top > 0 && top <= toTop.from
+              ? { from: top, at: performance.now() }
+              : undefined;
+        }
         // Reading back, a scroll that is not the follower's own hold (the reader's, a page's own
         // jump to a row, the browser's) puts the reader on another row: noted now, before a size
         // change has the row noted before held again, which undid a jump to a row above it.
@@ -607,6 +629,7 @@ export const createStickToBottom = ({
       const canScroll = () =>
         state.following && element.scrollHeight > element.clientHeight;
       const wheel = (event: WheelEvent) => {
+        toTop = undefined;
         atHead = false;
         if (
           event.deltaY < 0 &&
@@ -619,6 +642,7 @@ export const createStickToBottom = ({
       // A finger moving down the screen, more than across it, scrolls back up.
       let touch: { x: number; y: number } | undefined;
       const touchStart = (event: TouchEvent) => {
+        toTop = undefined;
         const [first] = event.touches;
         touch = first && { x: first.clientX, y: first.clientY };
       };
@@ -650,6 +674,10 @@ export const createStickToBottom = ({
           (event.key === " " && !event.shiftKey && event.target === element);
         if (up || down) {
           atHead = false;
+          toTop =
+            event.key === "Home" || (event.key === "ArrowUp" && event.metaKey)
+              ? { from: element.scrollTop, at: performance.now() }
+              : undefined;
         }
         if (up && canScroll()) {
           letGo(element);
@@ -698,6 +726,7 @@ export const createStickToBottom = ({
           scroller = undefined;
           pinned = undefined;
           atHead = false;
+          toTop = undefined;
           redrawn = Number.NEGATIVE_INFINITY;
         }
       };
