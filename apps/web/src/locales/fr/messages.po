@@ -78,6 +78,10 @@ msgctxt "a number that changed: what it was before"
 msgid "(was {before})"
 msgstr "(avant : {before})"
 
+#: src/teammates/creator.tsx
+msgid "{about} Nothing goes out before you’ve checked it."
+msgstr "{about} Rien ne part avant que vous l’ayez vérifié."
+
 #: src/settings/event-source-activity.tsx
 msgid "{accepted, plural, one {# event accepted in the last 24 hours.} other {# events accepted in the last 24 hours.}}"
 msgstr "{accepted, plural, one {# événement accepté au cours des dernières 24 heures.} other {# événements acceptés au cours des dernières 24 heures.}}"
@@ -236,6 +240,10 @@ msgstr "{asker} a demandé à partager son skill {name} avec l'équipe {team}. U
 #: src/teammates/draft-words.ts
 msgid "{asks, plural, one {Needs # thing} other {Needs # things}}"
 msgstr "{asks, plural, one {Il manque # élément} other {Il manque # éléments}}"
+
+#: src/teammates/creator.tsx
+msgid "{asksFirst} Want something done differently? Just tell me."
+msgstr "{asksFirst} Vous voulez changer quelque chose ? Dites-le-moi."
 
 #: src/brain/opportunity-figures.tsx
 msgid "{assessed} of {finished} finished"
@@ -3718,10 +3726,18 @@ msgstr "Ajouter au brouillon : {name}"
 msgid "Add to message"
 msgstr "Ajouter au message"
 
+#: src/teammates/creator.tsx
+msgid "Add to my Souls"
+msgstr "Ajouter à mes Souls"
+
 #: src/brain/upload-files-dialog.tsx
 msgctxt "uploading files into the Brain"
 msgid "Add to the Brain"
 msgstr "Ajouter au cerveau"
+
+#: src/teammates/creator.tsx
+msgid "Add to the Souls of {whose}"
+msgstr "Ajouter aux Souls de {whose}"
 
 #: src/apps/app-webhooks.tsx
 msgid "Add webhook"
@@ -12349,7 +12365,6 @@ msgid "Get"
 msgstr "Obtenir"
 
 #: src/teammates/get-soul.tsx
-#: src/teammates/soul-cards.tsx
 msgid "Get {name}"
 msgstr "Obtenir {name}"
 
@@ -12682,6 +12697,10 @@ msgstr "Une check-list ? Glissez-la ici !"
 #: src/interview/start.tsx
 msgid "Got it"
 msgstr "Compris"
+
+#: src/teammates/creator.tsx
+msgid "Got it, I’ll keep that in mind. Anything else?"
+msgstr "C’est noté, j’en tiendrai compte. Autre chose ?"
 
 #: src/onboarding/leads-step.tsx
 msgid "Got it, I’ll start with them."
@@ -13663,16 +13682,8 @@ msgid "Hi everyone,"
 msgstr "Bonjour à tous,"
 
 #: src/chat/soul-start.ts
-msgid "Hi, I’m {name}. {does}"
-msgstr "Bonjour, je suis {name}. {does}"
-
-#: src/chat/soul-start.ts
-msgid "Hi, I’m {name}. What can I help you with?"
-msgstr "Bonjour, je suis {name}. Comment puis-je vous aider ?"
-
-#: src/chat/soul-start.ts
-msgid "Hi, I’m {name}. What I do: {does}"
-msgstr "Bonjour, je suis {name}. Ce que je fais : {does}"
+msgid "Hi, I’m {name} 👋"
+msgstr "Bonjour, je suis {name} 👋"
 
 #: src/onboarding/setup-steps.tsx
 msgid "Hi, I’m Stephen. I’ll guide you through setting up Grasp—it only takes a few minutes. To start, which language do you speak?"
@@ -14014,6 +14025,70 @@ msgid "I answer meeting requests with free times."
 msgstr "Je propose des créneaux aux demandes de rendez-vous."
 
 #: src/teammates/ready.ts
+msgid "I ask you first about discounts, and about anything that isn’t on the price list."
+msgstr "Je vous demande d’abord pour les remises, et pour tout ce qui n’est pas dans la liste de prix."
+
+#: src/teammates/ready.ts
+msgid "I ask you first about pay that isn’t public, and about anything private."
+msgstr "Je vous demande d’abord pour un salaire non publié, et pour tout ce qui est privé."
+
+#: src/teammates/ready.ts
+msgid "I ask you first about pay, health or performance, and when no rule exists."
+msgstr "Je vous demande d’abord pour un salaire, la santé ou les performances, et quand aucune règle n’existe."
+
+#: src/teammates/ready.ts
+msgid "I ask you first when a new date is too late, or a change costs extra."
+msgstr "Je vous demande d’abord quand une nouvelle date est trop tardive, ou qu’un changement coûte plus cher."
+
+#: src/teammates/ready.ts
+msgid "I ask you first when a review looks fake, or names a colleague."
+msgstr "Je vous demande d’abord quand un avis semble faux, ou cite un collègue."
+
+#: src/teammates/ready.ts
+msgid "I ask you first when it isn’t clear which meeting you mean."
+msgstr "Je vous demande d’abord quand je ne sais pas de quelle réunion vous parlez."
+
+#: src/teammates/ready.ts
+msgid "I ask you first when somebody got hurt, or wants more than your rules allow."
+msgstr "Je vous demande d’abord quand quelqu’un est blessé, ou demande plus que vos règles ne le permettent."
+
+#: src/teammates/ready.ts
+msgid "I ask you first when somebody wants more time, or disputes the invoice."
+msgstr "Je vous demande d’abord quand quelqu’un veut un délai, ou conteste la facture."
+
+#: src/teammates/ready.ts
+msgid "I ask you first when the answer isn’t written down, or somebody wants an exception."
+msgstr "Je vous demande d’abord quand la réponse n’est écrite nulle part, ou qu’on veut une exception."
+
+#: src/teammates/ready.ts
+msgid "I ask you first when they want a lower price or a different quote."
+msgstr "Je vous demande d’abord quand on veut un prix plus bas ou un autre devis."
+
+#: src/teammates/ready.ts
+msgid "I ask you first when they want more than they bought, or have doubts."
+msgstr "Je vous demande d’abord quand ils veulent plus que ce qu’ils ont acheté, ou qu’ils hésitent."
+
+#: src/teammates/ready.ts
+msgid "I ask you first when they want to cancel, or to talk about the price."
+msgstr "Je vous demande d’abord quand ils veulent résilier, ou parler du prix."
+
+#: src/teammates/ready.ts
+msgid "I ask you first when you don’t meet a requirement, or a price is needed."
+msgstr "Je vous demande d’abord quand vous ne remplissez pas une exigence, ou qu’il faut un prix."
+
+#: src/teammates/ready.ts
+msgid "I ask you first when you’d have to travel, or a colleague has to join."
+msgstr "Je vous demande d’abord quand il faut vous déplacer, ou qu’un collègue doit être là."
+
+#: src/teammates/ready.ts
+msgid "I ask you first which figures to follow, and when two apps disagree."
+msgstr "Je vous demande d’abord quels chiffres suivre, et quand deux applications se contredisent."
+
+#: src/teammates/ready.ts
+msgid "I ask you first which topics and companies to watch."
+msgstr "Je vous demande d’abord quels sujets et quelles entreprises suivre."
+
+#: src/teammates/ready.ts
 msgid "I break down tenders and draft answers."
 msgstr "J’analyse les appels d’offres et prépare les réponses."
 
@@ -14122,6 +14197,10 @@ msgstr "Je rédige le bilan hebdomadaire de vos applis."
 #: src/onboarding/forget-kickoff.tsx
 msgid "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
 msgstr "Je vais supprimer cet échange et tout ce que j’en ai retenu, y compris ce que votre Cerveau a enregistré. J’en saurai moins sur votre entreprise, ce qui peut retarder le lancement de Grasp. Cette action est irréversible."
+
+#: src/teammates/creator.tsx
+msgid "I’ll pass that on to {name}. Anything else?"
+msgstr "Je le dirai à {name}. Autre chose ?"
 
 #: src/teammates/draft-review.tsx
 msgid "I’ll send it"
@@ -18501,6 +18580,10 @@ msgstr "À faire"
 msgid "Not drawn yet"
 msgstr "Pas encore cartographié"
 
+#: src/teammates/unfinished.tsx
+msgid "Not finished yet"
+msgstr "Pas encore terminé"
+
 #: src/frame/page-states.tsx
 #: src/routes/_shell.connectors.$connector.tsx
 #: src/routes/_shell.teammates.tsx
@@ -18570,6 +18653,11 @@ msgstr "Pas encore proposé dans votre entreprise. Ouvrez-le pour l’activer."
 #: src/connections/connector-facts.ts
 msgid "Not offered in your company. Ask an admin to enable it."
 msgstr "Non proposé dans votre entreprise. Demandez à un administrateur de l’activer."
+
+#: src/teammates/creator.tsx
+#: src/teammates/unfinished.tsx
+msgid "Not one of your Souls yet"
+msgstr "Pas encore dans vos Souls"
 
 #: src/brain/interview-links.tsx
 msgid "Not out yet"
@@ -27133,6 +27221,10 @@ msgstr "Ce mode de connexion n’est pas configuré ici."
 msgid "That’s a whole sentence. Just a name is enough."
 msgstr "C’est toute une phrase. Un nom suffit."
 
+#: src/teammates/creator.tsx
+msgid "That’s all I need. Add {name} when you’re ready, or tell me what should still be different."
+msgstr "C’est tout ce qu’il me faut. Ajoutez {name} quand vous voulez, ou dites-moi ce qu’il faut encore changer."
+
 #: src/onboarding/waiting-for-go.tsx
 msgid "That’s everything I need from you for now. I’ll let you know when you can start using Grasp."
 msgstr "C’est tout ce dont j’ai besoin de votre part pour l’instant. Je vous préviendrai quand vous pourrez commencer à utiliser Grasp."
@@ -30300,6 +30392,14 @@ msgctxt "how search found a memory"
 msgid "Through what you asked about"
 msgstr "Par ce que vous avez demandé"
 
+#: src/teammates/unfinished.tsx
+msgid "Throw away"
+msgstr "Supprimer"
+
+#: src/teammates/unfinished.tsx
+msgid "Throw away {name}"
+msgstr "Supprimer {name}"
+
 #: src/onboarding/leads-step.tsx
 msgid "Tick at least one person to take part, or skip this for now."
 msgstr "Cochez au moins une personne qui participe, ou passez cette étape pour l’instant."
@@ -32386,6 +32486,10 @@ msgstr "Ce qui est arrivé"
 msgid "What came of it can't be shown: it's no longer kept, or you don't have access to everything this workflow used."
 msgstr "Le résultat ne peut pas être affiché : il n’est plus conservé, ou vous n’avez pas accès à tout ce que ce workflow a utilisé."
 
+#: src/chat/soul-start.ts
+msgid "What can I help you with?"
+msgstr "Comment puis-je vous aider ?"
+
 #: src/chat/chat-body.tsx
 msgid "What can you do for me?"
 msgstr "Que peux-tu faire pour moi ?"
@@ -32483,6 +32587,10 @@ msgstr "Ce que deviennent vos réponses"
 #: ../research/client/info.tsx
 msgid "What happens with what you share in an interview, and how to take it back."
 msgstr "Ce que deviennent les informations que vous partagez dans un entretien, et comment les retirer."
+
+#: src/chat/soul-start.ts
+msgid "What I do: {does}"
+msgstr "Ce que je fais : {does}"
 
 #: src/workflows/calculation-field.tsx
 msgid "What is done with amount {number}"

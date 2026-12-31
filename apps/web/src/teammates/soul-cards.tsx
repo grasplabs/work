@@ -1,7 +1,7 @@
 import type { Public as Teammate } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import type { Look } from "@grasp-os/souls/design";
-import { ArrowRightIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
+import { ArrowRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { edgeFade, scrollbarHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -13,17 +13,16 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { useOpensChat } from "../chat/chat-soul.ts";
-import { useCore } from "../core/use-core.ts";
 import { useRail } from "../frame/use-rail.tsx";
 import { SoulFigure } from "../souls/soul-figure.tsx";
 import { GetSoul } from "./get-soul.tsx";
 import { look } from "./look-styles.ts";
 import { pressed, QuietSection } from "./quiet-rows.tsx";
-import { take, useReady } from "./ready.ts";
+import { useReady } from "./ready.ts";
 
 // Rows of Souls, each a card in its own colours, the same in light and dark:
 // the company's to meet, with whose each is and "Get" at its foot, and those
@@ -111,15 +110,6 @@ const styles = stylex.create({
     textDecorationLine: "none",
     outline: "none",
     "::after": { content: '""', position: "absolute", inset: 0 },
-  },
-  // The same over the whole card, where a press on it does something.
-  press: {
-    padding: 0,
-    borderWidth: 0,
-    backgroundColor: "transparent",
-    font: "inherit",
-    textAlign: "start",
-    cursor: "pointer",
   },
   whose: { opacity: 0.82 },
   // What it does, on as many lines as that takes.
@@ -343,17 +333,9 @@ export const SoulTold = ({
   );
 };
 
-/** Those that are ready made: a press on one, and it is yours, in its own chat. */
-export const ReadyCards = ({
-  mine,
-  you,
-}: {
-  mine: readonly Teammate[];
-  you: string;
-}) => {
+/** Those that are ready made: a press on one opens its chat, where it can be added. */
+export const ReadyCards = ({ mine }: { mine: readonly Teammate[] }) => {
   const { t } = useLingui();
-  const core = useCore();
-  const navigate = useNavigate();
   const ready = useReady(mine);
   return ready.length === 0 ? null : (
     <Row name={t`Ready-made Souls`}>
@@ -365,28 +347,21 @@ export const ReadyCards = ({
             <Card high soul={soul.look}>
               <div {...stylex.props(look.stack)}>
                 <h3 {...stylex.props(look.medium, styles.name)}>
-                  <button
+                  <Link
                     aria-describedby={does}
-                    aria-label={t`Get ${name}`}
-                    onClick={() => {
-                      take(core, you, soul);
-                      void navigate({
-                        to: "/teammates",
-                        search: { view: "new" },
-                      });
-                    }}
-                    type="button"
-                    {...stylex.props(styles.link, styles.press)}
+                    search={{ view: "new", ready: soul.id }}
+                    to="/teammates"
+                    {...stylex.props(styles.link)}
                   >
                     {name}
-                  </button>
+                  </Link>
                 </h3>
                 <p id={does} {...stylex.props(styles.does)}>
                   {soul.about}
                 </p>
               </div>
               <span aria-hidden="true" {...stylex.props(styles.plus)}>
-                <Icon icon={PlusIcon} />
+                <Icon icon={ArrowRightIcon} />
               </span>
             </Card>
           </Place>

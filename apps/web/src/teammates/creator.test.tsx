@@ -98,12 +98,21 @@ const says = async (words: string) => {
 const page = () => document.body.textContent;
 /** What the box is called, as a screen reader says it. */
 const boxName = () => box()?.getAttribute("aria-label");
-/** All that is asked, answered. */
+const add = async () => {
+  await act(async () => {
+    [...document.querySelectorAll("button")]
+      .find(({ textContent }) => textContent === "Add to my Souls")
+      ?.click();
+    await Promise.resolve();
+  });
+};
+/** All that is asked, answered, and the Soul added. */
 const saysAll = async () => {
   await says("Mila");
   await says("Answer my mail");
   await says("Short and warm");
   await says("About money");
+  await add();
 };
 
 describe("making a Soul", () => {
@@ -164,9 +173,9 @@ describe("making a Soul", () => {
   it("lets the Soul say hello once it is made, and only then calls the chat its own", async () => {
     const address = await opens(["assign"]);
     await saysAll();
-    await goes(3 * 60, () => page().includes("Hi, I’m Mila."));
+    await goes(3 * 60, () => page().includes("Hi, I’m Mila 👋"));
 
-    expect(page()).toContain("Hi, I’m Mila.");
+    expect(page()).toContain("Hi, I’m Mila 👋");
     expect(page()).not.toContain("What shall we call your new Soul?");
     expect(address()).toBe("/");
 
@@ -180,7 +189,7 @@ describe("making a Soul", () => {
     await saysAll();
     await goes(10 * 60);
 
-    expect(page()).toContain("Hi, I’m Mila.");
+    expect(page()).toContain("Hi, I’m Mila 👋");
     expect(address()).toBe("/");
     // The connection was checked for as long as core had something to answer.
     expect(keepAlive).toHaveBeenCalledOnce();

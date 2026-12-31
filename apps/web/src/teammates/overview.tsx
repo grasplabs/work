@@ -28,6 +28,7 @@ import { Unread } from "./pages.tsx";
 import { QuietRow, QuietRows, QuietSection, SeeAll } from "./quiet-rows.tsx";
 import type { Leads } from "./quiet-rows.tsx";
 import { ReadyCards } from "./soul-cards.tsx";
+import { Unfinished } from "./unfinished.tsx";
 
 // My Souls: the person's own in one line round Stephen, then what of their
 // work is ready to be checked, then each with what it does, and what the
@@ -311,7 +312,8 @@ export const Overview = ({
           </p>
         ) : null}
         <Ready waiting={{ ...waiting, items: ready }} you={you} />
-        {canCreate ? <ReadyCards mine={mine} you={you} /> : null}
+        {canCreate ? <Unfinished you={you} /> : null}
+        {canCreate ? <ReadyCards mine={mine} /> : null}
         {own.length === 0 && moreMine === null ? null : (
           <QuietSection
             count={whole ? own.length : undefined}

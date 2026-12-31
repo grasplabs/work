@@ -42,6 +42,8 @@ import { page as pageStyles } from "../teammates/page-styles.ts";
 import { listed, usePages } from "../teammates/pages.tsx";
 import type { Listed } from "../teammates/pages.tsx";
 import { Profile } from "../teammates/profile.tsx";
+import { readySouls } from "../teammates/ready-souls.ts";
+import type { ReadySoulId } from "../teammates/ready-souls.ts";
 import { SearchField } from "../teammates/search-field.tsx";
 import { SoulPage } from "../teammates/soul-page.tsx";
 import {
@@ -58,6 +60,8 @@ interface Search {
   /** The team whose people's Souls the company's page lists. */
   team?: string | undefined;
   for?: string | undefined;
+  /** With `new`, the ready-made Soul to look at. */
+  ready?: ReadySoulId | undefined;
   item?: string | undefined;
   /** The piece of `item`'s work that is open. */
   draft?: string | undefined;
@@ -85,6 +89,10 @@ const validateSearch = (search: Record<string, unknown>): Search => {
         : idOf("tmdraft").safeParse(search.draft).data,
     team: view === "company" ? named.safeParse(search.team).data : undefined,
     for: view === "new" ? named.safeParse(search.for).data : undefined,
+    ready:
+      view === "new"
+        ? readySouls.find(({ id }) => id === search.ready)?.id
+        : undefined,
   };
 };
 
@@ -751,7 +759,11 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
     }
     return (
       <Whole>
-        <Creator owner={whose ? open.owner : undefined} you={you} />
+        <Creator
+          owner={whose ? open.owner : undefined}
+          ready={search.ready}
+          you={you}
+        />
       </Whole>
     );
   }

@@ -138,9 +138,12 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await expect(last).toBeVisible();
   await last.fill("When a date is asked for");
   await last.press("Enter");
+  // It is made only once it is added.
+  await press("Add to my Souls");
   await expect(
-    main.getByText("Hi, I’m Ada. I answer customer questions.").first()
+    main.getByText("I answer customer questions.").first()
   ).toBeVisible({ timeout: 30_000 });
+  await expect(main.getByText("Hi, I’m Ada 👋").first()).toBeVisible();
   await page.emulateMedia({ reducedMotion: null });
   // It goes on in Ada's own chat, and what was said to make it is gone.
   await expect(page).toHaveURL(/chats\//u, { timeout: 30_000 });

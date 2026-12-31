@@ -121,6 +121,8 @@ const styles = stylex.create({
     // All of a long talk can be read clear of a bar over it.
     paddingBlock: `${threadTop.room} ${space["12"]}`,
   },
+  // One message under the other, as in a talk (made-talk.tsx).
+  hello: { display: "flex", flexDirection: "column", gap: space["2"] },
   // From the top down, and at its end as soon as there is more than fits.
   standing: {
     display: "flex",
@@ -635,11 +637,13 @@ export const Hello = ({
   const { name } = soul;
   const greeting = useGreeting();
   return (
-    <div {...stylex.props(speakerRoom)}>
+    <div {...stylex.props(speakerRoom, styles.hello)}>
       <Speaker look={lookOf(soul)} name={name} />
-      <Bubble variant="tinted">
-        <BubbleContent>{greeting(name, job)}</BubbleContent>
-      </Bubble>
+      {greeting(name, job).map((words, nth) => (
+        <Bubble key={nth} variant="tinted">
+          <BubbleContent>{words}</BubbleContent>
+        </Bubble>
+      ))}
     </div>
   );
 };
