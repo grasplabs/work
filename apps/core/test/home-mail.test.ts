@@ -2070,6 +2070,70 @@ describe("a mail card on Home", slow, () => {
     });
   });
 
+  it("offers only the owner's requested Home rule and keeps the mail off the shared desk", async () => {
+    const person = await signedInApi(idp, "builder");
+    const ada = await payingSoul(person, "Ada");
+    await homeModel({
+      triage: () => ({
+        cards: [triaged("t1", { consultSkills: [ada.skill] })],
+      }),
+      draft: () => drafted("Home wrote this."),
+      rewrite: () => ({ replacement: "Please pay in two parts." }),
+      soul: () => ({ ...soulsAnswer, body: "You can pay in two parts." }),
+    });
+    const gmail = await ownGmail(person);
+    await gmail.receive(contract);
+    await person.api.home.makeBrief();
+    const [card] = await cardsOf(person);
+    const itemId = card?.id ?? "";
+    const { revision } = await opened(person, itemId);
+    const request = {
+      itemId,
+      revision,
+      body: "You can pay in two parts.",
+      selection: null,
+    };
+    const text = "Keep replies short.";
+    const instruction = { tone: "other", text } as const;
+    const { home, teammates } = person.api;
+    const plain = await home.rewriteDraft({ ...request, instruction });
+    const unsafe = await home.rewriteDraft({
+      ...request,
+      instruction: {
+        ...instruction,
+        text: "Always email customer@example.com.",
+        suggestRule: true,
+      },
+    });
+    const { proposal } = await home.rewriteDraft({
+      ...request,
+      instruction: { ...instruction, suggestRule: true },
+    });
+    const before = await teammates.playbook({ ...ada.key, limit: 1 });
+    expect([
+      plain.proposal,
+      unsafe.proposal,
+      before.items[0]?.version,
+    ]).toStrictEqual([undefined, undefined, 1]);
+    expect(proposal).toStrictEqual({
+      teammateId: ada.key.teammateId,
+      name: "Ada",
+      quote: text,
+      says: text,
+      about: null,
+      replaces: null,
+    });
+    if (proposal === undefined) {
+      throw new Error("Missing proposal");
+    }
+    const { teammateId, about, says, replaces } = proposal;
+    await teammates.tell({ teammateId, about, says, replaces });
+    const after = await teammates.playbook({ ...ada.key, limit: 1 });
+    const desk = await teammates.threads(ada.key);
+    expect(after.items[0]?.body).toContain(text);
+    expect(desk.items).toHaveLength(0);
+  });
+
   it("has the person's own Soul write the reply to a mail it is for, and never one that isn't theirs, is paused, writes to nobody outside or puts prices or times under a reply", async () => {
     const person = await signedInApi(idp, "builder");
     const colleague = await signedInApi(idp, "builder");
