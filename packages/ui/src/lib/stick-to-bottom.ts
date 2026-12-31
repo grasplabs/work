@@ -474,6 +474,7 @@ export const createStickToBottom = ({
       last = 0;
       // The reader scrolled back to the end: it follows again.
       if (left && foot - top <= threshold) {
+        toTop = undefined;
         rest = top;
         set(true);
       } else {
@@ -677,7 +678,9 @@ export const createStickToBottom = ({
         if (up || down) {
           atHead = false;
           toTop =
-            event.key === "Home" || (event.key === "ArrowUp" && event.metaKey)
+            (event.key === "Home" ||
+              (event.key === "ArrowUp" && event.metaKey)) &&
+            element.scrollTop > 0
               ? { from: element.scrollTop, at: performance.now() }
               : undefined;
         }
@@ -735,6 +738,7 @@ export const createStickToBottom = ({
     },
     scrollToBottom: ({ behavior = "auto" } = {}) => {
       atHead = false;
+      toTop = undefined;
       const was = state.following;
       set(true);
       const element = scroller;
@@ -755,6 +759,7 @@ export const createStickToBottom = ({
     },
     release: () => {
       stop();
+      toTop = undefined;
       left =
         scroller !== undefined &&
         endOf(scroller) - scroller.scrollTop > threshold;
