@@ -847,8 +847,8 @@ describe("a built-in whose release fixes settings in its server's address", () =
       "connect.server_unavailable",
     ]);
     // After the last look at the row, the tool's block and choice are read
-    // once more.
-    expect(raced.went).toBeLessThanOrEqual(2);
+    // once more in one batch.
+    expect(raced.went).toBeLessThanOrEqual(1);
   });
 
   it("reads and renews no credential of a row a release moved as a call read it, and sends nothing, though the row is moved back before the call is sent", async () => {
