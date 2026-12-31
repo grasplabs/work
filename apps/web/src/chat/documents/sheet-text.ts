@@ -75,7 +75,17 @@ export const cellText = (
 /** What a program that opens the CSV file would take for a formula. */
 const formulaStart = /^[\t\r\n =+@-]/u;
 
-const csvText = (value: SheetValue, { type }: SheetColumn): string => {
+/** The mark `locale` writes before a number's decimals. */
+const decimalMark = (locale: string): string =>
+  new Intl.NumberFormat(locale)
+    .formatToParts(1.5)
+    .find(({ type }) => type === "decimal")?.value ?? ".";
+
+const csvText = (
+  value: SheetValue,
+  { type }: SheetColumn,
+  decimal: string
+): string => {
   if (value === null) {
     return "";
   }
@@ -85,25 +95,40 @@ const csvText = (value: SheetValue, { type }: SheetColumn): string => {
   if (typeof value === "number" && type === "date") {
     return dateOfDays(value)?.toISOString().slice(0, 10) ?? String(value);
   }
+  if (typeof value === "number") {
+    return String(value).replace(".", decimal);
+  }
   // Only a text can say a formula: a number below zero is a number.
   return typeof value === "string" && formulaStart.test(value)
     ? `'${value}`
     : String(value);
 };
 
-const csvField = (text: string): string =>
-  /[",\r\n]/u.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+const csvField = (text: string, between: string): string =>
+  /["\r\n]/u.test(text) || text.includes(between)
+    ? `"${text.replaceAll('"', '""')}"`
+    : text;
 
-/** One tab as a CSV file, by RFC 4180, its marks read as UTF-8 by Excel too. */
+/**
+ * One tab as a CSV file, by RFC 4180, its marks read as UTF-8 by Excel too.
+ * Where numbers have a decimal comma (`locale`), Excel takes `;` between
+ * two cells: with a comma it opens a row as one cell.
+ */
 export const csvOf = (
   columns: readonly SheetColumn[],
-  rows: readonly (readonly SheetValue[])[]
-): string =>
-  `\uFEFF${[
-    columns.map(({ name }) => csvText(name, { name })),
+  rows: readonly (readonly SheetValue[])[],
+  locale: string
+): string => {
+  const decimal = decimalMark(locale);
+  const between = decimal === "," ? ";" : ",";
+  return `\uFEFF${[
+    columns.map(({ name }) => csvText(name, { name }, decimal)),
     ...rows.map((row) =>
-      columns.map((column, at) => csvText(row[at] ?? null, column))
+      columns.map((column, at) => csvText(row[at] ?? null, column, decimal))
     ),
   ]
-    .map((row) => `${row.map(csvField).join(",")}\r\n`)
+    .map(
+      (row) => `${row.map((text) => csvField(text, between)).join(between)}\r\n`
+    )
     .join("")}`;
+};

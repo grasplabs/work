@@ -76,7 +76,11 @@ export const ChangesView = ({
     return <Cells after={after} before={before} />;
   }
   if (isChatSheet(before) || isChatSheet(after)) {
-    return <Nothing />;
+    return (
+      <Text as="p" color="muted" size="sm">
+        <Trans>This version is another kind of file than the one before.</Trans>
+      </Text>
+    );
   }
   const was = plainLines(before.markdown);
   const is = plainLines(after.markdown);

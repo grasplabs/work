@@ -28,7 +28,12 @@ export const formatsOf = (
   work: ChatWork
 ): readonly [WorkFormat, ...WorkFormat[]] => {
   if (isChatSheet(work)) {
-    return work.format === "csv" ? ["csv", "excel"] : ["excel", "csv"];
+    if (work.format === "pdf") {
+      return ["pdf", "excel", "csv"];
+    }
+    return work.format === "csv"
+      ? ["csv", "excel", "pdf"]
+      : ["excel", "pdf", "csv"];
   }
   if (work.format === "powerpoint") {
     return ["powerpoint", "pdf", "markdown"];
@@ -94,6 +99,20 @@ export const saveWork = async (
       );
       return;
     }
+    if (format === "pdf") {
+      const { tablesOf } = await import("./sheet-tables.ts");
+      await exportAs(
+        {
+          name,
+          title,
+          markdown: () => tablesOf(document, language),
+          own: { heading: true },
+        },
+        "pdf",
+        language
+      );
+      return;
+    }
     const { csvOf } = await import("./sheet-text.ts");
     const { tabs } = document;
     const shown = tabs[tab] ?? tabs[0];
@@ -102,7 +121,11 @@ export const saveWork = async (
       tabs.length > 1
         ? `${name}-${fileNameOf(shown?.name ?? "", String(of + 1))}.csv`
         : `${name}.csv`,
-      csvOf(shown?.columns ?? [], calculateSheet(tabs).values[of] ?? []),
+      csvOf(
+        shown?.columns ?? [],
+        calculateSheet(tabs).values[of] ?? [],
+        locale
+      ),
       "text/csv;charset=utf-8"
     );
     return;

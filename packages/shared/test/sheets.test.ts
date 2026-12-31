@@ -180,6 +180,40 @@ describe("a sheet's formulas", () => {
     expect(() => calculateSheet([tab])).toThrow(SheetTooHeavyError);
   });
 
+  it("holds a text that doubles with every row to what a cell holds", () => {
+    const tab: SheetTab = {
+      name: "Double",
+      columns: [{ name: "T" }],
+      rows: Array.from({ length: 60 }, (_, row) => [
+        row === 0 ? "ab" : { formula: `A${row + 1}&A${row + 1}` },
+      ]),
+    };
+    const { values } = calculateSheet([tab]);
+    expect(values[0]?.[13]?.[0]).toHaveLength(2 ** 14);
+    expect(values[0]?.[14]?.[0]).toStrictEqual({ error: "#VALUE!" });
+  });
+
+  it("stops at conditions that take too long to compare", () => {
+    const tab: SheetTab = {
+      name: "Slow",
+      columns: [{ name: "T" }, { name: "N" }],
+      rows: Array.from({ length: 1000 }, () => [
+        "a".repeat(2000),
+        { formula: `COUNTIF(A2:A1001,"*${"a".repeat(200)}b")` },
+      ]),
+    };
+    expect(() => calculateSheet([tab])).toThrow(SheetTooHeavyError);
+  });
+
+  it("takes no sheet whose texts together are more than one row of storage holds", () => {
+    const tab = {
+      name: "Long",
+      columns: [{ name: "T" }],
+      rows: Array.from({ length: 201 }, () => ["a".repeat(2000)]),
+    };
+    expect(sheetTabsSchema.safeParse([tab]).success).toBeFalsy();
+  });
+
   it("reads the columns' names as row 1", () => {
     expect(comesTo("'Costs 2027'!B1").value).toBe("Price");
   });

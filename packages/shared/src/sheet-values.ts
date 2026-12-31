@@ -15,6 +15,15 @@ import type {
 /** Gives the value of a cell; an empty or absent one is `null`. */
 export type ReadCell = (place: CellPlace) => SheetValue;
 
+/** Told of work beyond reading cells, in cells' worth; throws where a sheet's is too much. */
+export type CountWork = (more: number) => void;
+
+/** The longest text a cell holds, in Excel: one joined past it would double with every row. */
+const longestText = 32_767;
+
+/** The longest condition with `*` or `?` in it, in Excel. */
+const longestPattern = 255;
+
 /** A value that is no error. */
 type Plain = Exclude<SheetValue, SheetError>;
 
@@ -132,7 +141,10 @@ const isLike = (text: string, pattern: string): boolean => {
 const conditionPattern = /^(?<sign><=|>=|<>|[<=>])?(?<words>.*)$/su;
 
 /** What a condition such as `">100"` or `"Open"` asks of a cell. */
-const conditionOf = (condition: Plain): ((value: SheetValue) => boolean) => {
+const conditionOf = (
+  condition: Plain,
+  count: CountWork
+): ((value: SheetValue) => boolean) => {
   const { sign = "=", words = "" } =
     conditionPattern.exec(textOf(condition))?.groups ?? {};
   const meets = orders[sign] ?? (() => false);
@@ -145,7 +157,14 @@ const conditionOf = (condition: Plain): ((value: SheetValue) => boolean) => {
   }
   if (sign === "=" || sign === "<>") {
     const pattern = words.toLowerCase();
+    const wild = /[*?]/u.test(pattern);
+    if (wild && pattern.length > longestPattern) {
+      return () => false;
+    }
     return (value) => {
+      if (wild && typeof value === "string") {
+        count(Math.floor((value.length * pattern.length) / 20));
+      }
       const same =
         pattern === ""
           ? value === null || value === ""
@@ -254,7 +273,8 @@ const operated = (
     return right;
   }
   if (operator === "&") {
-    return textOf(left) + textOf(right);
+    const joined = textOf(left) + textOf(right);
+    return joined.length > longestText ? failed("#VALUE!") : joined;
   }
   const meets = orders[operator];
   if (meets !== undefined) {
@@ -273,6 +293,7 @@ const operated = (
 /** Works formulas out, each cell they read given by `read`. */
 class Worker {
   readonly #read: ReadCell;
+  readonly #count: CountWork;
   /** The functions that read their parts in a way of their own. */
   readonly #own: Record<string, (parts: Parts) => SheetValue> = {
     AND: (parts) => this.#truths(parts, (values) => values.every(Boolean)),
@@ -310,8 +331,9 @@ class Worker {
     VLOOKUP: (parts) => this.#looked(parts),
   };
 
-  constructor(read: ReadCell) {
+  constructor(read: ReadCell, count: CountWork) {
     this.#read = read;
+    this.#count = count;
   }
 
   /** What `part` comes to; a part left out is empty. */
@@ -422,7 +444,7 @@ class Worker {
       if (isSheetError(condition)) {
         return condition;
       }
-      const meets = conditionOf(condition);
+      const meets = conditionOf(condition, this.#count);
       const cells = this.#cells([pairs[at]]).map((cell) => meets(cell));
       if (met !== undefined && met.length !== cells.length) {
         return failed("#VALUE!");
@@ -532,5 +554,8 @@ class Worker {
 }
 
 /** What `node` comes to, each cell it reads given by `read`; an empty cell read alone is 0, as Excel shows it. */
-export const workedOut = (node: FormulaNode, read: ReadCell): SheetValue =>
-  new Worker(read).value(node) ?? 0;
+export const workedOut = (
+  node: FormulaNode,
+  read: ReadCell,
+  count: CountWork
+): SheetValue => new Worker(read, count).value(node) ?? 0;

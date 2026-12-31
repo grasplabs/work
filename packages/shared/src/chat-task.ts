@@ -52,7 +52,7 @@ export const chatTextFormats = [
 export type ChatTextFormat = (typeof chatTextFormats)[number];
 
 /** What a spreadsheet's file is. */
-export const chatSheetFormats = ["excel", "csv"] as const;
+export const chatSheetFormats = ["excel", "pdf", "csv"] as const;
 
 export type ChatSheetFormat = (typeof chatSheetFormats)[number];
 

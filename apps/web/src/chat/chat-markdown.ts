@@ -4,16 +4,13 @@ import type {
   ChatProvenance,
 } from "@grasp-os/shared/chat";
 import { isChatSheet } from "@grasp-os/shared/chat-task";
-import type { SheetValue } from "@grasp-os/shared/sheet-formulas";
-import { calculateSheet } from "@grasp-os/shared/sheets";
-import type { SheetTab } from "@grasp-os/shared/sheets";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
 import { withoutTitleLine } from "../export/export-file.tsx";
 import { escapeMarkdown } from "../markdown-text.ts";
 import { bubbleText } from "./chat-files.tsx";
-import { cellText } from "./documents/sheet-text.ts";
+import { tablesOf } from "./documents/sheet-tables.ts";
 import { documentsIn, isSameVersion, versionsIn } from "./documents/written.ts";
 import type { Version } from "./documents/written.ts";
 import { answerFailureMessage } from "./thread/failure.ts";
@@ -58,38 +55,11 @@ const endNote = (
   }
 };
 
-/** One row of a Markdown table, its cells as plain text. */
-const line = (cells: readonly string[]): string =>
-  `| ${cells.map((cell) => escapeMarkdown(cell).replaceAll(/\s+/gu, " ")).join(" | ")} |`;
-
-/** A tab of a spreadsheet as a Markdown table, with what its formulas come to. */
-const tableOf = (
-  { name, columns }: SheetTab,
-  rows: readonly (readonly SheetValue[])[],
-  locale: string
-): string =>
-  [
-    `### ${plainText(name)}`,
-    [
-      line(columns.map((column) => column.name)),
-      `| ${columns.map(() => "---").join(" | ")} |`,
-      ...rows.map((row) =>
-        line(
-          columns.map((column, at) => cellText(row[at] ?? null, column, locale))
-        )
-      ),
-    ].join("\n"),
-  ].join("\n\n");
-
 /** One document an answer wrote, titled under the chat's own heading. */
 const documentOf = ({ document, found }: Version, locale: string): string => {
   const { title } = document;
   if (isChatSheet(document)) {
-    const { values } = calculateSheet(document.tabs);
-    return [
-      `## ${plainText(title)}`,
-      ...document.tabs.map((tab, at) => tableOf(tab, values[at] ?? [], locale)),
-    ].join("\n\n");
+    return `## ${plainText(title)}\n\n${tablesOf(document, locale)}`;
   }
   const body = withAddresses(
     withoutTitleLine(document.markdown.trim(), title),

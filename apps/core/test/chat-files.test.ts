@@ -497,7 +497,7 @@ describe("files attached to a question", slow, () => {
       type,
       withPrograms: await attach("kickoff.pptm", deck),
       notSlides: await attach("kickoff.pptx", utf8("Not slides")),
-      noWords: await attach(
+      noSlides: await attach(
         "kickoff.pptx",
         zipSync({ "ppt/presentation.xml": utf8("<p:presentation/>") })
       ),
@@ -505,7 +505,7 @@ describe("files attached to a question", slow, () => {
       type: "pptx",
       withPrograms: "agent.file_unsupported",
       notSlides: "agent.file_unsupported",
-      noWords: "upload.no_text",
+      noSlides: "upload.unreadable",
     });
   });
 

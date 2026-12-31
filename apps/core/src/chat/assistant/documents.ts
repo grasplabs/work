@@ -199,13 +199,18 @@ const toWorkOn = async (
 /** How many results and problems of a sheet its result says. */
 const saidMost = 40;
 
+/** How much of a text a formula made its result says. */
+const textSaid = 200;
+
 const valueSaid = (value: SheetValue): string => {
   if (isSheetError(value)) {
     return value.error;
   }
   return typeof value === "number"
     ? String(Number(value.toPrecision(12)))
-    : JSON.stringify(value);
+    : JSON.stringify(
+        typeof value === "string" ? value.slice(0, textSaid) : value
+      );
 };
 
 const others = (count: number): string[] =>
@@ -312,7 +317,7 @@ export const documentTools = (readLog: ReadLog): ToolRegistration[] => {
       name: writeSheetName,
       callers: ["model"],
       outputLimits: resultLimits,
-      description: `Writes a spreadsheet the person works on with (a budget, a planning, a list with sums), shown as a card they open and save as an Excel file or CSV. Row 1 of each tab is its columns' names, so the first of \`rows\` is row 2. Numbers are plain numbers, 12% is 0.12, a date is "2027-03-31". Whatever can be computed from other cells is a formula, never a figure you worked out: { "formula": "SUM(B2:B9)" }, in English, with commas. It may use ${formulaFunctions.join(", ")}, and another tab as 'Tab name'!B2. Put what may change, such as a rate, in a cell of its own. Its result says what the formulas come to: tell the person those figures.`,
+      description: `Writes a spreadsheet the person works on with (a budget, a planning, a list with sums), shown as a card they open and save as an Excel file, a PDF or CSV. Row 1 of each tab is its columns' names, so the first of \`rows\` is row 2. Numbers are plain numbers, 12% is 0.12, a date is "2027-03-31". Whatever can be computed from other cells is a formula, never a figure you worked out: { "formula": "SUM(B2:B9)" }, in English, with commas. It may use ${formulaFunctions.join(", ")}, and another tab as 'Tab name'!B2. Put what may change, such as a rate, in a cell of its own. Its result says what the formulas come to: tell the person those figures.`,
       parameters: sheetParameters(),
       prepareArguments: (args) => taken(writeSheetName, chatSheetSchema, args),
       execute: async (sheet, _api, context) =>

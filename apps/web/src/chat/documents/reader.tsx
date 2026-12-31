@@ -6,7 +6,6 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@grasp-os/ui/components/dialog";
@@ -23,7 +22,7 @@ import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createContext, use, useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import {
   PagePanel,
@@ -50,6 +49,7 @@ const styles = stylex.create({
     gap: space["2"],
   },
   versions: { width: "auto" },
+  save: { marginInlineStart: "auto" },
   body: { display: "grid", gap: space["4"], minWidth: 0 },
   // A page's width, as a skill opens (brain/skill-doc-dialog.tsx).
   dialog: {
@@ -102,7 +102,7 @@ const VersionTools = ({
       : t`Version ${number}`;
   };
   return (
-    <div {...stylex.props(styles.tools)}>
+    <>
       <NativeSelect
         aria-label={t`Version`}
         onChange={({ target }) => {
@@ -130,23 +130,21 @@ const VersionTools = ({
           <Trans>What changed</Trans>
         </Button>
       ) : null}
-    </div>
+    </>
   );
 };
 
-/** One document open to read; `children` seats its words and how it is saved. */
+/** One document open to read: its versions, how it is saved, and its words. */
 const Reading = ({
   versions,
   opened: { picked },
   onPick,
-  children,
 }: {
   versions: readonly Version[];
   opened: Opened;
   /** Another version picked; none for the newest. */
   onPick: (document?: ChatDocumentWritten) => void;
-  children: (parts: { body: ReactNode; save: ReactNode }) => ReactElement;
-}): ReactElement | null => {
+}) => {
   const [changes, setChanges] = useState(false);
   const [tab, setTab] = useState(0);
   const at =
@@ -163,9 +161,9 @@ const Reading = ({
   // A later version may have fewer tabs.
   const tabs = isChatSheet(document) ? document.tabs.length : 1;
   const tabShown = Math.min(tab, tabs - 1);
-  return children({
-    body: (
-      <div {...stylex.props(styles.body)}>
+  return (
+    <div {...stylex.props(styles.body)}>
+      <div {...stylex.props(styles.tools)}>
         {versions.length > 1 ? (
           <VersionTools
             changes={changes}
@@ -181,32 +179,40 @@ const Reading = ({
             versions={versions}
           />
         ) : null}
-        {document.changed === undefined || before === undefined ? null : (
-          <Text as="p" color="muted" size="sm">
-            {document.changed}
-          </Text>
-        )}
-        {changes && before !== undefined ? (
-          <ChangesView after={document} before={before.document} />
-        ) : (
-          <WorkView onTab={setTab} tab={tabShown} version={version} />
-        )}
+        <div {...stylex.props(styles.save)}>
+          <SaveButtons tab={tabShown} version={version} />
+        </div>
       </div>
-    ),
-    save: <SaveButtons tab={tabShown} version={version} />,
-  });
+      {document.changed === undefined || before === undefined ? null : (
+        <Text as="p" color="muted" size="sm">
+          {document.changed}
+        </Text>
+      )}
+      {changes && before !== undefined ? (
+        <ChangesView after={document} before={before.document} />
+      ) : (
+        <WorkView onTab={setTab} tab={tabShown} version={version} />
+      )}
+    </div>
+  );
 };
 
-/** The chat's documents for the cards in `children`, and the one that is open. */
+/**
+ * The chat's documents for the cards in `children`, and the one that is
+ * open: beside them where the frame seats a panel, unless `over` asks for
+ * it over the page, as where only one of its answers shows.
+ */
 export const ChatDocuments = ({
   messages,
+  over = false,
   children,
 }: {
   messages: readonly ChatMessage[];
+  over?: boolean;
   children: ReactNode;
 }) => {
   const documents = versionsIn(messages);
-  const beside = useHasPagePanel();
+  const seated = useHasPagePanel();
   const [opened, setOpened] = useState<Opened>();
   const [open, setOpen] = useState(false);
   const versionsOf = (
@@ -220,20 +226,20 @@ export const ChatDocuments = ({
   const versions = versionsOf(opened?.first);
   const title = versions?.at(-1)?.document.title ?? "";
   const reading =
-    opened === undefined || versions === undefined
-      ? undefined
-      : {
-          versions,
-          opened,
-          onPick: (picked?: ChatDocumentWritten) => {
-            setOpened({
-              first: opened.first,
-              ...(picked === undefined ? {} : { picked }),
-            });
-          },
-        };
+    opened === undefined || versions === undefined ? undefined : (
+      <Reading
+        key={opened.first.callId}
+        onPick={(picked) => {
+          setOpened({
+            first: opened.first,
+            ...(picked === undefined ? {} : { picked }),
+          });
+        }}
+        opened={opened}
+        versions={versions}
+      />
+    );
   const shows = open && reading !== undefined;
-  const key = opened?.first.callId;
   return (
     <DocumentsContext
       // oxlint-disable-next-line react/jsx-no-constructed-context-values -- compiled
@@ -260,7 +266,7 @@ export const ChatDocuments = ({
       }}
     >
       {children}
-      {beside ? (
+      {seated && !over ? (
         <PagePanel
           byRequest
           label={title}
@@ -269,22 +275,13 @@ export const ChatDocuments = ({
           width={readingWidth}
         >
           <SidePanel aria-label={title}>
-            {reading === undefined ? null : (
-              <Reading key={key} {...reading}>
-                {({ body, save }) => (
-                  <>
-                    <PagePanelHeader
-                      actions={save}
-                      onClose={() => {
-                        setOpen(false);
-                      }}
-                      title={title}
-                    />
-                    <SidePanelContent>{body}</SidePanelContent>
-                  </>
-                )}
-              </Reading>
-            )}
+            <PagePanelHeader
+              onClose={() => {
+                setOpen(false);
+              }}
+              title={title}
+            />
+            <SidePanelContent>{reading}</SidePanelContent>
           </SidePanel>
         </PagePanel>
       ) : (
@@ -293,16 +290,7 @@ export const ChatDocuments = ({
             <DialogHeader>
               <DialogTitle>{title}</DialogTitle>
             </DialogHeader>
-            {reading === undefined ? null : (
-              <Reading key={key} {...reading}>
-                {({ body, save }) => (
-                  <>
-                    <DialogBody>{body}</DialogBody>
-                    <DialogFooter>{save}</DialogFooter>
-                  </>
-                )}
-              </Reading>
-            )}
+            <DialogBody>{reading}</DialogBody>
           </DialogContent>
         </Dialog>
       )}

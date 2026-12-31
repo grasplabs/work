@@ -1132,6 +1132,10 @@ msgstr "{label}, on Grasp’s support site, in a new tab"
 msgid "{label}, read-only"
 msgstr "{label}, read-only"
 
+#: src/chat/cards/document-card.tsx
+msgid "{label}, version {number}"
+msgstr "{label}, version {number}"
+
 #. A label before its value, as in "Owner: Finance". Keep the colon where your language puts it.
 #: src/brain/brain-markdown.ts
 msgid "{label}:"
@@ -2112,6 +2116,10 @@ msgstr "{role}, not invited yet, not interviewed yet"
 #: src/apps/app-data.tsx
 msgid "{rows, plural, one {# row to import.} other {# rows to import.}}"
 msgstr "{rows, plural, one {# row to import.} other {# rows to import.}}"
+
+#: src/chat/documents/work-view.tsx
+msgid "{rowsShown, plural, one {The first # row. The file has them all.} other {The first # rows. The file has them all.}}"
+msgstr "{rowsShown, plural, one {The first # row. The file has them all.} other {The first # rows. The file has them all.}}"
 
 #: src/workflows/workflow-rows.tsx
 msgid "{runs, plural, one {# done} other {# done}}"
@@ -5831,6 +5839,10 @@ msgctxt "a teammate's shape"
 msgid "Bean"
 msgstr "Bean"
 
+#: src/chat/documents/changes-view.tsx
+msgid "Before"
+msgstr "Before"
+
 #: src/frame/ui-words.tsx
 msgctxt "a change's old side"
 msgid "Before"
@@ -6426,6 +6438,10 @@ msgstr "Caution"
 msgctxt "an email's field"
 msgid "Cc"
 msgstr "Cc"
+
+#: src/chat/documents/changes-view.tsx
+msgid "Cell"
+msgstr "Cell"
 
 #: src/apps/app-workflows.tsx
 #: src/settings/ai-provider-list.tsx
@@ -10006,17 +10022,33 @@ msgstr "Download {name}"
 msgid "Download {path}"
 msgstr "Download {path}"
 
+#: src/chat/documents/save-buttons.tsx
+msgid "Download as CSV"
+msgstr "Download as CSV"
+
+#: src/chat/documents/save-buttons.tsx
+msgid "Download as Excel"
+msgstr "Download as Excel"
+
 #: src/brain/note-actions.tsx
-#: src/chat/cards/document-card.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/documents/save-buttons.tsx
 msgid "Download as Markdown"
 msgstr "Download as Markdown"
 
 #: src/brain/note-actions.tsx
-#: src/chat/cards/document-card.tsx
 #: src/chat/chat-more.tsx
+#: src/chat/documents/save-buttons.tsx
 msgid "Download as PDF"
 msgstr "Download as PDF"
+
+#: src/chat/documents/save-buttons.tsx
+msgid "Download as PowerPoint"
+msgstr "Download as PowerPoint"
+
+#: src/chat/documents/save-buttons.tsx
+msgid "Download as Word"
+msgstr "Download as Word"
 
 #: src/brain/interview-links.tsx
 msgid "Download CSV"
@@ -15146,6 +15178,10 @@ msgstr "Its webhook was deleted, so it starts nothing. Delete this, or add one o
 msgid "Its whole result"
 msgstr "Its whole result"
 
+#: src/chat/documents/changes-view.tsx
+msgid "Its words are the same. Only how it looks changed."
+msgstr "Its words are the same. Only how it looks changed."
+
 #: src/brain/brain-article/team-work.tsx
 msgid "Its work"
 msgstr "Its work"
@@ -18816,6 +18852,10 @@ msgctxt "an event's or a task's field"
 msgid "Notes"
 msgstr "Notes"
 
+#: src/chat/documents/work-view.tsx
+msgid "Notes: {notes}"
+msgstr "Notes: {notes}"
+
 #: src/brain/brain-overview.tsx
 msgid "Nothing added yet"
 msgstr "Nothing added yet"
@@ -19070,6 +19110,7 @@ msgctxt "the end of a time line: this moment"
 msgid "now"
 msgstr "now"
 
+#: src/chat/documents/changes-view.tsx
 #: src/drafts/draft-history.tsx
 msgid "Now"
 msgstr "Now"
@@ -20044,6 +20085,10 @@ msgstr "Other"
 #: src/onboarding/send-plan-form.tsx
 msgid "Other day"
 msgstr "Other day"
+
+#: src/chat/documents/save-buttons.tsx
+msgid "Other files"
+msgstr "Other files"
 
 #: src/apps/draft-changes.tsx
 msgctxt "files of an App"
@@ -25354,6 +25399,10 @@ msgctxt "what a carousel's slide is"
 msgid "slide"
 msgstr "slide"
 
+#: src/chat/cards/document-card.tsx
+msgid "Slides"
+msgstr "Slides"
+
 #: src/settings/ai-providers.tsx
 msgid "Small-task model"
 msgstr "Small-task model"
@@ -25824,6 +25873,10 @@ msgstr "Spoken only, and recorded: taking part means Grasp records the conversat
 #: src/connections/descriptions.ts
 msgid "Spot buying signals across your accounts"
 msgstr "Spot buying signals across your accounts"
+
+#: src/chat/cards/document-card.tsx
+msgid "Spreadsheet"
+msgstr "Spreadsheet"
 
 #: src/teammates/look-picker.tsx
 msgctxt "a teammate's shape"
@@ -26564,6 +26617,10 @@ msgstr "Tables"
 #: src/apps/preview-controls.tsx
 msgid "Tablet"
 msgstr "Tablet"
+
+#: src/chat/documents/work-view.tsx
+msgid "Tabs"
+msgstr "Tabs"
 
 #: src/apps/app-connectors.tsx
 msgid "Take {connectorName} off {appName}"
@@ -29128,7 +29185,7 @@ msgid "This costs your company money."
 msgstr "This costs your company money."
 
 #: src/brain/note-actions.tsx
-#: src/chat/cards/document-card.tsx
+#: src/chat/documents/save-buttons.tsx
 msgid "This couldn't be exported. Try again."
 msgstr "This couldn't be exported. Try again."
 
@@ -30118,6 +30175,10 @@ msgstr "This upload was started with a different file. Choose the file again to 
 #: src/pages/frame-failure.tsx
 msgid "This version can't open"
 msgstr "This version can't open"
+
+#: src/chat/documents/changes-view.tsx
+msgid "This version is another kind of file than the one before."
+msgstr "This version is another kind of file than the one before."
 
 #: src/errors/error-words.ts
 #: src/pages/frame-failure.tsx
@@ -31674,6 +31735,7 @@ msgstr "Verified"
 msgid "Verified through {entries}"
 msgstr "Verified through {entries}"
 
+#: src/chat/documents/reader.tsx
 #: src/home/home-item-details.ts
 #: src/workflows/resource-runs.tsx
 msgid "Version"
@@ -31682,6 +31744,14 @@ msgstr "Version"
 #: src/brain/opportunity-assessments.tsx
 msgid "Version {later} is published. Track it to count its runs apart from version {linked}. You can do this once, and the figures so far stay as they are."
 msgstr "Version {later} is published. Track it to count its runs apart from version {linked}. You can do this once, and the figures so far stay as they are."
+
+#: src/chat/documents/reader.tsx
+msgid "Version {number}"
+msgstr "Version {number}"
+
+#: src/chat/documents/reader.tsx
+msgid "Version {number}, the newest"
+msgstr "Version {number}, the newest"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Version {otherVersion}"
@@ -32389,6 +32459,11 @@ msgstr "What came of it can't be shown: it's no longer kept, or you don't have a
 #: src/chat/chat-body.tsx
 msgid "What can you do for me?"
 msgstr "What can you do for me?"
+
+#: src/chat/documents/changes-view.tsx
+#: src/chat/documents/reader.tsx
+msgid "What changed"
+msgstr "What changed"
 
 #: src/connections/connector-prompts.ts
 msgid "What changed most in our numbers this week, and why might that be?"

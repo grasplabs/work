@@ -1,11 +1,16 @@
 import { isChatSheet } from "@grasp-os/shared/chat-task";
-import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
+import type {
+  ChatDocumentWritten,
+  ChatSheet,
+} from "@grasp-os/shared/chat-task";
+import { calculateSheet } from "@grasp-os/shared/sheets";
 import { slidesOf } from "@grasp-os/shared/slides";
-import { FileDocIcon, FileIcon, TableIcon } from "@grasp-os/ui/lib/icons";
+import { FileIcon, MonitorIcon, TableIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 
 import { useDocuments } from "../documents/reader.tsx";
 import { SaveButtons } from "../documents/save-buttons.tsx";
+import { cellText } from "../documents/sheet-text.ts";
 import { isSlides, openingOf } from "../documents/work-files.ts";
 import type { Version } from "../documents/written.ts";
 import { citedAnswer, linesOf } from "../thread/web-citations.ts";
@@ -18,17 +23,36 @@ import { CardFoot, ChatCard } from "./chat-card.tsx";
 // in it. It opens beside the chat (documents/reader.tsx), and is saved as a
 // file from here too.
 
-/** The start of what `version` holds, as plain lines. */
-const startOf = ({ document, found }: Version): string => {
+/** Between two things a card names on one line. */
+const between = " · ";
+
+/** What a spreadsheet comes to, where its first tab ends in a total; else what its columns are. */
+const sheetStart = ({ tabs }: ChatSheet, locale: string): string => {
+  const [first] = tabs;
+  if (first === undefined) {
+    return "";
+  }
+  const { columns, total = false } = first;
+  const last = total ? calculateSheet(tabs).values[0]?.at(-1) : undefined;
+  return (
+    last === undefined
+      ? columns.map(({ name }) => name)
+      : columns
+          .map((column, at) => cellText(last[at] ?? null, column, locale))
+          .filter((text) => text !== "")
+  ).join(between);
+};
+
+/** The start of what `version` holds, as plain words. */
+const startOf = ({ document, found }: Version, locale: string): string => {
   if (isChatSheet(document)) {
-    const [first] = document.tabs;
-    return first?.columns.map(({ name }) => name).join(", ") ?? "";
+    return sheetStart(document, locale);
   }
   const { title, markdown } = document;
   return isSlides(document)
     ? slidesOf(markdown)
         .flatMap((slide) => (slide.title === "" ? [] : [slide.title]))
-        .join("\n")
+        .join(between)
     : linesOf(citedAnswer(openingOf(title, markdown).body, found, false).words);
 };
 
@@ -40,7 +64,7 @@ export const DocumentCard = ({
   document: ChatDocumentWritten;
   found: FoundPages;
 }) => {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const documents = useDocuments();
   const version = documents?.versionOf(document) ?? { document, found };
   const { title, changed, version: number = 1 } = document;
@@ -53,7 +77,7 @@ export const DocumentCard = ({
     icon = TableIcon;
     label = t`Spreadsheet`;
   } else if (isSlides(document)) {
-    icon = FileDocIcon;
+    icon = MonitorIcon;
     label = t`Slides`;
   }
   return (
@@ -71,7 +95,9 @@ export const DocumentCard = ({
           icon={icon}
           label={number > 1 ? t`${label}, version ${number}` : label}
           preview={
-            number > 1 && changed !== undefined ? changed : startOf(version)
+            number > 1 && changed !== undefined
+              ? changed
+              : startOf(version, i18n.locale)
           }
           title={title}
         />

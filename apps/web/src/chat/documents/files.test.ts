@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { docxOf } from "./docx-file.ts";
 import { pptxOf } from "./pptx-file.ts";
+import { tablesOf } from "./sheet-tables.ts";
 import { csvOf } from "./sheet-text.ts";
 import { formatsOf, openingOf, workName } from "./work-files.ts";
 import { xlsxOf } from "./xlsx-file.ts";
@@ -110,10 +111,48 @@ describe("a CSV file of a tab", () => {
         [
           ["=1+1", 46_477, -5],
           ['She said "hi", then left', null, "+31 6"],
-        ]
+        ],
+        "en"
       )
     ).toBe(
       '\uFEFFName,Due,\'=Sum\r\n\'=1+1,2027-03-31,-5\r\n"She said ""hi"", then left",,\'+31 6\r\n'
+    );
+  });
+
+  it("splits and writes numbers as the person's own Excel reads them", () => {
+    expect(
+      csvOf(
+        [{ name: "What" }, { name: "Amount", type: "money" }],
+        [["Desk; oak", 1200.5]],
+        "nl"
+      )
+    ).toBe('\uFEFFWhat;Amount\r\n"Desk; oak";1200,5\r\n');
+  });
+
+  it("reads as tables on a page, a total in bold", () => {
+    expect(
+      tablesOf(
+        {
+          title: "Budget",
+          tabs: [
+            {
+              name: "Costs",
+              columns: [
+                { name: "What | who" },
+                { name: "Pieces", type: "number" },
+              ],
+              rows: [
+                ["*Desk*", 2],
+                ["Total", { formula: "SUM(B2:B2)" }],
+              ],
+              total: true,
+            },
+          ],
+        },
+        "en"
+      )
+    ).toBe(
+      "| What \\| who | Pieces |\n| --- | ---: |\n| \\*Desk\\* | 2 |\n| **Total** | **2** |"
     );
   });
 });

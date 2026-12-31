@@ -13,6 +13,7 @@ import {
   FileIcon,
   FilePdfIcon,
   Icon,
+  MonitorIcon,
   TableIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
@@ -36,7 +37,7 @@ const icons: Readonly<Record<WorkFormat, IconData>> = {
   word: FileDocIcon,
   pdf: FilePdfIcon,
   markdown: FileIcon,
-  powerpoint: FileDocIcon,
+  powerpoint: MonitorIcon,
   excel: TableIcon,
   csv: TableIcon,
 };

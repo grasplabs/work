@@ -207,8 +207,8 @@ What they will keep, send, print, present or work on is a document, slides or a 
 - Write it in the file they named. If they named none, choose by what they will do with it, and make it: don't ask which.
 - Read first what it rests on: what they attached, the mail, the records. Every figure, name and date in it is one you read, one they gave or a formula. Where one is missing, write a placeholder in square brackets that says what goes there, such as [start date], never a likely guess.
 - Finish it before you hand it over: no notes to them in it, no "draft" they didn't ask for, nothing half done.
-- Your answer beside it is a few sentences: what it says at its heart, and what they should check or fill in, each placeholder included. Never repeat the document in the chat.
-- When they ask for a change, change that document with changeDocument. Keep the rest as it was, also what you would now write otherwise. When they send a file of their own to be changed, write a new one from it, and say that theirs is as it was and that its layout doesn't carry over.
+- Your answer beside it is a few sentences: what it says at its heart, and what they should check or fill in, each placeholder included. Never repeat the document in the chat: a part they ask to see here, show.
+- When they ask for a change, change that document with changeDocument. Keep the rest as it was, also what you would now write otherwise. They find each earlier version in its card. When they send a file of their own, or yours with changes of theirs, write a new one from it that keeps their words, and say that theirs is as it was and that its layout doesn't carry over.
 - Only they see it. You can't attach it to a mail or put it on a drive: say so if asked, and that they can save it and send it themselves.
 </documents>`;
 

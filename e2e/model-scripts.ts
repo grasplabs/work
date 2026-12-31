@@ -335,7 +335,111 @@ const request = await tools.buildResolveDependencies({ app: ${JSON.stringify(rea
   ],
 });
 
+/** What the agent writes for its person (`writesDocuments`): each title, and the change to the first. */
+export const documentsWritten = {
+  plan: "Opening the Utrecht office",
+  budget: "Utrecht office budget",
+  slides: "Utrecht office for the team",
+  changed: "The opening is a week later, on 12 March",
+};
+
+const officePlan = `# Opening the Utrecht office
+
+We open on **5 March 2027** with twelve desks. The lease is signed, and the network is the one thing that can still hold us up.
+
+## What happens when
+
+| Week | What | Who |
+| --- | --- | --- |
+| 1 | Walls and floor | Kantoorbouw |
+| 2 | Network and meeting room | IT |
+| 3 | Desks, plants, signs | Facilities |
+
+## What we still decide
+
+1. Who gets a fixed desk.
+2. Whether visitors may park in the garage.
+
+> The network needs three weeks' notice, so it is ordered first.
+
+## Costs
+
+The whole move comes to [amount from the budget], about half of it for the network.`;
+
+const officeSlides = `# We open in Utrecht on 5 March
+
+- Twelve desks and one meeting room
+- Two minutes from the station
+
+Notes:
+Start with the date: it is what everybody asks.
+
+---
+
+# The network decides the date
+
+| Week | What |
+| --- | --- |
+| 1 | Walls and floor |
+| 2 | Network |
+| 3 | Desks |
+
+---
+
+# Tell us what you need
+
+- A fixed desk, or a place for the day
+- A parking space`;
+
 export const modelScripts = {
+  /** The agent writes a document, a spreadsheet and slides, then changes the first. */
+  writesDocuments: {
+    opener: "Write up our move to Utrecht, with a budget and slides.",
+    replies: [
+      calls("write-1", "writeDocument", {
+        title: documentsWritten.plan,
+        markdown: officePlan,
+        format: "word",
+        language: "en",
+      }),
+      calls("write-2", "writeSheet", {
+        title: documentsWritten.budget,
+        tabs: [
+          {
+            name: "Budget",
+            columns: [
+              { name: "What" },
+              { name: "Pieces", type: "number" },
+              { name: "Each", type: "money", currency: "EUR" },
+              { name: "Total", type: "money", currency: "EUR" },
+            ],
+            rows: [
+              ["Desks", 12, 420, { formula: "B2*C2" }],
+              ["Network", 1, 5200, { formula: "B3*C3" }],
+              ["Signs", 3, 180, { formula: "B4*C4" }],
+              ["Total", null, null, { formula: "SUM(D2:D4)" }],
+            ],
+            total: true,
+          },
+        ],
+      }),
+      calls("write-3", "writeDocument", {
+        title: documentsWritten.slides,
+        markdown: officeSlides,
+        format: "powerpoint",
+        language: "en",
+      }),
+      says(
+        "The plan, the budget and three slides are ready. The move comes to €10,780, about half of it for the network. Check who gets a fixed desk, and fill in the amount under Costs."
+      ),
+      calls("write-4", "changeDocument", {
+        title: documentsWritten.plan,
+        changed: documentsWritten.changed,
+        edits: [{ find: "5 March 2027", replace: "12 March 2027" }],
+      }),
+      says("The opening is now on 12 March. Nothing else changed."),
+    ],
+  },
   /**
    * A long answer, given while the person was away: taller than the
    * window, so the reader opens at the question and reads down.

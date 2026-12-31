@@ -573,6 +573,7 @@ const cast = {
   connectionDrops: { member: "user" },
   activity: { admin: "admin", builder: "builder" },
   chat: { user: "user" },
+  chatDocuments: { user: "user" },
   globalChat: { user: "user" },
   exports: { admin: "admin" },
   chatBuilds: { builder: "builder", user: "user" },

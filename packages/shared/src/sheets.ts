@@ -29,6 +29,8 @@ export const sheetLimits = {
   /** Of all its tabs together. */
   cells: 20_000,
   textLength: 2000,
+  /** Of the texts and formulas of all its tabs: a change keeps the whole sheet in one row of its chat's storage. */
+  characters: 400_000,
 } as const;
 
 /** What a column holds, which decides how its cells are shown. */
@@ -102,6 +104,19 @@ const cellsIn = (tabs: readonly SheetTab[]): number => {
   return cells;
 };
 
+/** How many characters `tabs` hold in all. */
+const charactersIn = (tabs: readonly SheetTab[]): number => {
+  let characters = 0;
+  for (const cell of tabs.flatMap(({ rows }) => rows.flat())) {
+    if (typeof cell === "string") {
+      characters += cell.length;
+    } else if (typeof cell === "object" && cell !== null) {
+      characters += cell.formula.length;
+    }
+  }
+  return characters;
+};
+
 /** The tabs of a spreadsheet, as the agent writes them. */
 export const sheetTabsSchema = z
   .array(tabSchema)
@@ -114,6 +129,9 @@ export const sheetTabsSchema = z
   )
   .refine((tabs) => cellsIn(tabs) <= sheetLimits.cells, {
     error: `More than ${sheetLimits.cells} cells in all`,
+  })
+  .refine((tabs) => charactersIn(tabs) <= sheetLimits.characters, {
+    error: `More than ${sheetLimits.characters} characters in all`,
   });
 
 /** What is off about a cell, for the agent to mend: a formula it can't use, or one that comes to nothing. */
@@ -263,10 +281,13 @@ export const calculateSheet = (tabs: readonly SheetTab[]): SheetResult => {
     }
   };
   const read = ({ tab, row, column }: CellPlace): SheetValue => {
-    count(1);
-    return row === 0
-      ? (tabs[tab]?.columns[column]?.name ?? null)
-      : (values[tab]?.[row - 1]?.[column] ?? null);
+    const value =
+      row === 0
+        ? (tabs[tab]?.columns[column]?.name ?? null)
+        : (values[tab]?.[row - 1]?.[column] ?? null);
+    // A long text takes longer to compare and to join.
+    count(1 + (typeof value === "string" ? Math.floor(value.length / 64) : 0));
+    return value;
   };
   /** The formulas `cell` reads that aren't worked out yet. */
   const waitsFor = (cell: FormulaCell): FormulaCell[] =>
@@ -309,7 +330,7 @@ export const calculateSheet = (tabs: readonly SheetTab[]): SheetResult => {
           settle(cell, { error: "#CIRCULAR!" });
         } else if (waits.length === 0) {
           open.pop();
-          settle(cell, workedOut(cell.node, read));
+          settle(cell, workedOut(cell.node, read, count));
         } else {
           open.push(...waits);
         }
