@@ -278,6 +278,15 @@ const answered = (
   return question === undefined ? usual : `${question} ${answers[nth] ?? ""}`;
 };
 
+/** What is said while core writes how it will work: that takes a while. */
+const useWriting = () => {
+  const { t } = useLingui();
+  return ({ answers: [name = ""], ready }: Told): string =>
+    ready === undefined
+      ? t`I’m writing down how ${name} will work. One moment.`
+      : t`I’m reading up on your company first. One moment.`;
+};
+
 const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   const { t, i18n } = useLingui();
   const core = useCore();
@@ -301,6 +310,7 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
     "asks" | "fades" | "hears" | "lives" | "makes"
   >(told.answers.length === ALL ? "makes" : "asks");
   const reduced = useReducedMotion();
+  const writing = useWriting();
   // Core takes a while to write how it will work, and a connection that died
   // without a word would never answer.
   useKeepAlive(
@@ -355,22 +365,26 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   };
   /** There, once core has it; `creating`, what core answers. */
   const bear = async (creating: ReturnType<typeof create>) => {
+    const said = reduced ? undefined : after(spokenIn(writing(told)));
     const soul = await creating;
     if (soul === undefined) {
       setPhase("asks");
       return;
     }
-    setMade(soul);
     // Its chat opens with the same words: they are known before it speaks.
     const starts = soulStart(soul.teammateId);
     const start = await starts.read(core);
     keepRead(core, starts, start);
-    setJob(startIn(start)?.job ?? null);
+    // However quick core was, what is being said is said to the end.
+    await said;
     // What a ready-made one says while it reads up is no talk to clear away.
     if (!reduced && told.ready === undefined) {
       setPhase("fades");
       await after(FADES);
     }
+    // Together: until its hello is there, nothing else takes the place of what was said last.
+    setMade(soul);
+    setJob(startIn(start)?.job ?? null);
     setPhase("lives");
   };
   const make = async (all: Told, creating = create(all)) => {
@@ -622,14 +636,14 @@ const useNo = () => {
 const useSaid = (
   {
     told,
-    made,
     job,
     phase,
-  }: Pick<ReturnType<typeof useMaking>, "job" | "made" | "phase" | "told">,
+  }: Pick<ReturnType<typeof useMaking>, "job" | "phase" | "told">,
   ask: ReturnType<typeof useQuestions>
 ): Said[] => {
   const { t } = useLingui();
   const greeting = useGreeting();
+  const writing = useWriting();
   const { answers } = told;
   const [name = ""] = answers;
   if (phase === "lives") {
@@ -644,7 +658,7 @@ const useSaid = (
         ? { by: "stephen", words: failed }
         : {
             by: "soul",
-            words: t`I’m reading up on your company first. One moment.`,
+            words: writing(told),
           },
     ];
   }
@@ -665,12 +679,7 @@ const useSaid = (
   if (phase === "asks") {
     return [...said, { by: "stephen", words: failed }];
   }
-  // Core is writing how it will work: that takes a while.
-  const words =
-    made === undefined
-      ? t`I’m writing down how ${name} will work. One moment.`
-      : t`${name}, are you ready?`;
-  return [...said, { by: "stephen", words }];
+  return [...said, { by: "stephen", words: writing(told) }];
 };
 
 /** The cursor is where the answer goes. */
