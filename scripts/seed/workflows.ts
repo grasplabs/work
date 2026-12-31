@@ -121,7 +121,7 @@ const invoiceIntake: OwnWorkflowSeed = {
       booked: { $expr: 'args.total.trim() !== ""' },
     },
     steps: [
-      raiseWhen("noSupplier", 'args.supplier.trim() === ""', {
+      raiseWhen("missingSupplier", 'args.supplier.trim() === ""', {
         code: "invoice.no_supplier",
         message: "The invoice names no supplier, so it can't be booked.",
       }),
@@ -148,11 +148,11 @@ const invoiceIntake: OwnWorkflowSeed = {
       booked: { $expr: 'args.total.trim() !== "" && params.ledger !== ""' },
     },
     steps: [
-      raiseWhen("noSupplier", 'args.supplier.trim() === ""', {
+      raiseWhen("missingSupplier", 'args.supplier.trim() === ""', {
         code: "invoice.no_supplier",
         message: "The invoice names no supplier, so it can't be booked.",
       }),
-      raiseWhen("noTotal", 'params.strict && args.total.trim() === ""', {
+      raiseWhen("missingTotal", 'params.strict && args.total.trim() === ""', {
         code: "invoice.no_total",
         message: "The invoice has no total, so it isn't booked.",
       }),
@@ -187,7 +187,7 @@ const kycCheck: OwnWorkflowSeed = {
       cleared: { $expr: "args.idChecked && !args.sanctionsHit" },
     },
     steps: [
-      raiseWhen("noClient", 'args.client.trim() === ""', {
+      raiseWhen("missingClient", 'args.client.trim() === ""', {
         code: "kyc.no_client",
         message: "The check names no client, so it can't be cleared.",
       }),

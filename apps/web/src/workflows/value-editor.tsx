@@ -29,8 +29,10 @@ import {
   newCalculation,
 } from "./calculations.ts";
 import { humanized } from "./canvas/step-words.ts";
+import { conditionIn } from "./conditions.ts";
 import { expressionOf } from "./draft-document.ts";
 import { AddButton, RemoveButton } from "./field-parts.tsx";
+import { FormulaEditor } from "./formula-editor.tsx";
 import { DataPicker, InsertData } from "./insert-data.tsx";
 import type { Literal, ShownData } from "./insert-data.tsx";
 import { NumberBox } from "./number-box.tsx";
@@ -38,6 +40,7 @@ import { pressOver } from "./press.ts";
 import { reach } from "./reach.styles.ts";
 import { insertAt, keyFor } from "./readable-data.ts";
 import type { Caret } from "./readable-data.ts";
+import { RuleEditor } from "./rule-editor.tsx";
 import { dataOf } from "./step-data.ts";
 import { namedApart, valueOfWords, wordsOf } from "./text-with-data.ts";
 import { unfinishedIn, unfinishedNumber } from "./typed-number.ts";
@@ -530,6 +533,7 @@ const FormulaField = ({
   tools,
   label,
   formula,
+  data,
   locked,
   onFormula,
   onLeave,
@@ -538,6 +542,7 @@ const FormulaField = ({
   head: ReactNode;
   tools: ReactNode;
   formula: string;
+  data: readonly ShownData[];
   onFormula: (formula: string) => void;
   onOver: () => void;
 }) => {
@@ -550,14 +555,14 @@ const FormulaField = ({
   };
   return (
     <Entry head={head} tools={tools}>
-      <Textarea
-        aria-label={label}
-        mono
+      <FormulaEditor
+        data={data}
+        label={label}
+        locked={locked}
         onBlur={() => {
           void leave();
         }}
-        onValueChange={onFormula}
-        readOnly={locked}
+        onChange={onFormula}
         rows={2}
         value={formula}
       />
@@ -587,6 +592,84 @@ const useFormula = (
         ? undefined
         : calculationIn(formula, (each) => dataOf(data, each)),
   };
+};
+
+/**
+ * The yes or no `formula` works out as rules, where each of them reads as a
+ * sentence ("Urgency is urgent"): none else, and its formula shows.
+ */
+const rulesOf = (formula: string, data: readonly ShownData[]) => {
+  const condition = conditionIn(formula, data);
+  return condition !== undefined &&
+    condition.rules.length > 0 &&
+    condition.rules.every((rule) => (rule.pair ?? rule.read) !== undefined)
+    ? condition
+    : undefined;
+};
+
+/**
+ * What `formula` works out. A yes or no reads as the rules a path has, and
+ * changes as they do, one rule at the least, so it stays worked out; anything
+ * else, or one being typed (`isWritten`), as its text.
+ */
+const WorkedOut = ({
+  head,
+  tools,
+  label,
+  formula,
+  isWritten,
+  data,
+  locked,
+  onWritten,
+  onValue,
+  onLeave,
+}: Omit<ValueProps, "value"> & {
+  head: ReactNode;
+  tools: ReactNode;
+  formula: string;
+  isWritten: boolean;
+  /** The formula as it is typed; none once it is left. */
+  onWritten: (formula?: string) => void;
+}) => {
+  const rules = isWritten ? undefined : rulesOf(formula, data);
+  if (rules === undefined) {
+    return (
+      <FormulaField
+        data={data}
+        formula={formula}
+        head={head}
+        label={label}
+        locked={locked}
+        onFormula={(typed) => {
+          onWritten(typed);
+          onValue({ $expr: typed }, false);
+        }}
+        onLeave={onLeave}
+        onOver={() => {
+          onWritten();
+        }}
+        tools={tools}
+      />
+    );
+  }
+  return (
+    <Entry head={head} tools={tools}>
+      <RuleEditor
+        always=""
+        condition={rules}
+        data={data}
+        keepsOne
+        locked={locked}
+        onCommit={(text) => {
+          onValue({ $expr: text }, true);
+        }}
+        onLeave={onLeave}
+        onText={(text) => {
+          onValue({ $expr: text }, false);
+        }}
+      />
+    </Entry>
+  );
 };
 
 /** One value with its name: by what it holds. `among` others it stands beside its name where it can. */
@@ -689,19 +772,16 @@ const ValueRow = ({
   }
   if (formula !== undefined) {
     return (
-      <FormulaField
+      <WorkedOut
+        data={data}
         formula={formula}
         head={head}
+        isWritten={isWritten}
         label={label}
         locked={locked}
-        onFormula={(typed) => {
-          setWritten(typed);
-          onValue({ $expr: typed }, false);
-        }}
         onLeave={onLeave}
-        onOver={() => {
-          setWritten(undefined);
-        }}
+        onValue={onValue}
+        onWritten={setWritten}
         tools={tools}
       />
     );
