@@ -1431,6 +1431,7 @@ export class Teammate extends CoreObject {
         // Somebody may be erased since they were read.
         await Promise.all(refused.map(async (each) => await check(each.from)));
         await check(from);
+        return from.map((each) => this.#corrected(this.#draft(each)));
       },
     });
     if (lesson === null) {

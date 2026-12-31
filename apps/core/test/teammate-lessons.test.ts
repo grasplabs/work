@@ -1925,34 +1925,31 @@ const taughtBy = async (
 ) => {
   await teaching(line);
   const { userId } = await signedInApi(idp, "user");
+  const reply = {
+    id: "one",
+    contact: "ann@example.com",
+    subject: "A question",
+    task: mail,
+    files: [{ text: file }],
+    found: undefined,
+    noted: [],
+    pins: [],
+    typed: [said],
+    textless: [],
+    out: [],
+    written: draft,
+    sent,
+  };
   const lesson = await lessonFrom(env, {
     owner: userId,
-    corrected: [
-      {
-        id: "one",
-        contact: "ann@example.com",
-        subject: "A question",
-        task: mail,
-        files: [{ text: file }],
-        found: undefined,
-        noted: [],
-        pins: [],
-        typed: [said],
-        textless: [],
-        out: [],
-        written: draft,
-        sent,
-      },
-    ],
+    corrected: [reply],
     role: "Answers mail",
     playbook,
     refused: [],
     told: [],
     trigger: { type: "person", userId },
     provenance: ["one"],
-    check: async () => {
-      await Promise.resolve();
-    },
+    check: async () => await Promise.resolve([reply]),
   });
   return lesson && { rule: lesson.rule, replaces: lesson.replaces };
 };
@@ -1960,6 +1957,44 @@ const taughtBy = async (
 const extra = "Give everyone 14 days extra when they ask.";
 
 describe("a rule in the owner's own words", () => {
+  it("withholds the whole request when one of two remarks is erased before dispatch", async () => {
+    const { looks } = await teaching({ rule: "Say hi.", replaces: null });
+    const { userId } = await signedInApi(idp, "user");
+    const reply = {
+      id: "one",
+      contact: "ann@example.com",
+      subject: "A question",
+      task: "",
+      files: [],
+      found: undefined,
+      noted: [],
+      pins: [],
+      typed: ["No closing phrase.", "Say hi."],
+      textless: [],
+      out: [],
+      written,
+      sent: written,
+    };
+    const result = await outcome(
+      lessonFrom(env, {
+        owner: userId,
+        corrected: [reply],
+        role: "Answers mail",
+        playbook: book,
+        refused: [],
+        told: [],
+        trigger: { type: "person", userId },
+        provenance: ["one"],
+        check: async () =>
+          await Promise.resolve([{ ...reply, typed: ["Say hi."] }]),
+      })
+    );
+    expect({ result, requests: looks().length }).toStrictEqual({
+      result: "teammate.not_found",
+      requests: 0,
+    });
+  });
+
   it.each([
     // A number they said themselves, though the mail, its files or a price hold one too.
     [
