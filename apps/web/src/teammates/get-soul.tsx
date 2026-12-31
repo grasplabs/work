@@ -141,7 +141,7 @@ export const GetSoul = ({
     place === "page" || place === "talk"
       ? label
       : t({ message: "Get", context: "get your own copy of a Soul" });
-  return place === "row" ? (
+  return place === "row" || place === "talk" ? (
     <Button
       aria-label={label}
       disabled={busy}

@@ -1937,8 +1937,8 @@ msgid "{ownerName} adds the times"
 msgstr "{ownerName} añade los horarios"
 
 #: src/teammates/creator.tsx
-msgid "{ownerName} already has {name} for this. You can ask {name}, or carry on and make your own."
-msgstr "{ownerName} ya tiene a {name} para esto. Puedes preguntarle a {name}, o seguir y crear el tuyo."
+msgid "{ownerName} already has {name} for this: {role}. You can ask {name}, or carry on and make your own."
+msgstr "{ownerName} ya tiene a {name} para esto: {role}. Puedes preguntarle a {name}, o seguir y crear el tuyo."
 
 #: src/chat/cards/reply-card.tsx
 #: src/teammates/profile.tsx
@@ -12545,6 +12545,10 @@ msgstr "Revisa nuestros diseños de campaña recientes y señala lo que no sigue
 #: src/connections/connector-prompts.ts
 msgid "Go through our recent designs and point out what doesn't follow our brand"
 msgstr "Revisa nuestros diseños recientes y señala lo que no sigue nuestra marca"
+
+#: src/teammates/creator.tsx
+msgid "Go to {name}"
+msgstr "Ir a {name}"
 
 #: src/apps/preview-controls.tsx
 msgid "Go to {target}"
@@ -28420,8 +28424,8 @@ msgid "There is a team with this name already."
 msgstr "Ya hay un equipo con este nombre."
 
 #: src/teammates/creator.tsx
-msgid "There is already {name} for this. You can ask {name}, or carry on and make your own."
-msgstr "Ya está {name} para esto. Puedes preguntarle a {name}, o seguir y crear el tuyo."
+msgid "There is already {name} for this: {role}. You can ask {name}, or carry on and make your own."
+msgstr "Ya está {name} para esto: {role}. Puedes preguntarle a {name}, o seguir y crear el tuyo."
 
 #: src/workflows/step-fields.tsx
 msgid "There is no list yet. Add one to the trigger, or a step before this one that gives a list."
@@ -34072,8 +34076,8 @@ msgid "You agreed to an interview without recording. New calls require recording
 msgstr "Aceptaste una entrevista sin grabación. Las llamadas nuevas requieren grabación. Pide otra invitación para participar."
 
 #: src/teammates/creator.tsx
-msgid "You already have {name} for this. You can go to {name}, or carry on here."
-msgstr "Ya tienes a {name} para esto. Puedes ir a {name}, o seguir aquí."
+msgid "You already have {name} for this: {role}. You can go to {name}, or carry on here."
+msgstr "Ya tienes a {name} para esto: {role}. Puedes ir a {name}, o seguir aquí."
 
 #: src/errors/error-words.ts
 msgid "You already have 20 topics to leave out. Remove one in Home preferences first."
@@ -35113,7 +35117,6 @@ msgstr "Tu mapa de trabajo"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/composer/mentions.tsx
-#: src/teammates/soul-cards.tsx
 msgid "Yours"
 msgstr "Tuyos"
 

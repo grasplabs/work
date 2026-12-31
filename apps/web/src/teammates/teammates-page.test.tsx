@@ -3927,20 +3927,13 @@ describe("teammates", () => {
     await say(asksWhat, "Questions from customers");
     await until(() => {
       expect(pageText()).toContain(
-        `${finn.ownerName} already has Finn for this.`
+        `${finn.ownerName} already has Finn for this: ${finn.role}.`
       );
     });
-    // Whoever it is stands there too, with what it does and whose it is.
-    expect(pageText()).toContain(
-      `Finn${finn.shared?.description}${finn.ownerName}`
-    );
     expect(compared).toStrictEqual([{ what: "Questions from customers" }]);
     // Theirs to make all the same: the next question stands there.
     expect(boxFor(asksWay)).not.toBeNull();
-    await act(async () => {
-      document.querySelector<HTMLElement>("[data-soul-row] a")?.click();
-      await Promise.resolve();
-    });
+    await press("Go to Finn");
     await until(() => {
       expect(address()).toMatch(/^\/chats\//u);
     });
