@@ -56,6 +56,7 @@ import {
 } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { recordEvents, recordEventsIf } from "../audit.ts";
 import {
@@ -1050,15 +1051,22 @@ const staleUnlessReadSince = async (
     );
 };
 
+/** A read of the names of the tools an admin blocked on connector `connectorId`. */
+export const connectorBlocksRead = (
+  db: DrizzleD1Database,
+  connectorId: string
+) =>
+  db
+    .select({ name: connectorBlockedTools.name })
+    .from(connectorBlockedTools)
+    .where(eq(connectorBlockedTools.connectorId, connectorId));
+
 /** The names of the tools an admin blocked on connector `connectorId`. */
 export const blockedToolsOf = async (
   db: D1Database,
   connectorId: string
 ): Promise<Set<string>> => {
-  const rows = await drizzle(db)
-    .select({ name: connectorBlockedTools.name })
-    .from(connectorBlockedTools)
-    .where(eq(connectorBlockedTools.connectorId, connectorId));
+  const rows = await connectorBlocksRead(drizzle(db), connectorId);
   return new Set(rows.map(({ name }) => name));
 };
 
@@ -1338,48 +1346,35 @@ const named = (
   name: string
 ): ConnectorTool | undefined => tools.find((tool) => tool.name === name);
 
-/** Refuses `action` (`connect.tool_blocked`) while an admin blocks it on `connectorId`. */
-const requireUnblocked = async (
-  db: D1Database,
-  connectorId: string,
-  action: string
-): Promise<void> => {
-  const blocked = await blockedToolsOf(db, connectorId);
-  if (blocked.has(action)) {
-    throw connectErrors.create("connect.tool_blocked");
-  }
-};
-
 /**
  * The tool a call of `action` on `connection` names, as connect takes it
  * now, and how to reach it: a server that sends nothing but that tool's
- * call. Throws `connect.tool_blocked` for one an admin blocked on the
- * connector, `connect.never` for a tool Grasp never runs,
+ * call. Throws `connect.never` for a tool Grasp never runs,
  * `connect.action_not_found` for one the server doesn't list now,
  * `connect.class_changed` when core let the call through as `checked`
  * (`CapabilityClaims.toolClass`) and the rules class it otherwise now, and
- * `connect.server_unavailable` when its list can't be read. `chosen`, the
- * call's choice for the tool (calls/tool-choices.ts `requireChosen`), is asked
- * right after the admin's block, the last word, and before the list is
- * read, so a tool nobody chose sends nothing either; asked again last, a
- * choice that changed since (Read set to Write, which its person confirms)
- * is `connect.class_changed`: the call was prepared under the first.
+ * `connect.server_unavailable` when its list can't be read. `allowed`
+ * refuses a tool an admin blocked, or that its choice doesn't let run, and
+ * answers the call's choice (calls/tool-choices.ts `requireAllowed`): it is
+ * asked before the list is read, so such a tool sends nothing; asked again
+ * last, a choice that changed since (Read set to Write, which its person
+ * confirms) is `connect.class_changed`: the call was prepared under the
+ * first.
  */
 export const connectorAction = async <Choice>(
   env: Env,
   connection: Connection,
   action: string,
   checked: ToolClass | undefined,
-  chosen: () => Promise<Choice>
+  allowed: () => Promise<Choice>
 ): Promise<{
   tool: McpTool;
   choice: Choice;
   open: () => Promise<Pick<McpServer, "call">>;
 }> => {
   // Refused before its list is read: nothing goes out for it.
-  const [, choice, admitted] = await allInOrder([
-    requireUnblocked(env.DB, connection.server, action),
-    chosen(),
+  const [choice, admitted] = await allInOrder([
+    allowed(),
     // The server its tool is read from, before it is: the call goes to that
     // server or nowhere, should a release move its connector meanwhile.
     connectorRow(env.DB, connection.server),
@@ -1428,10 +1423,8 @@ export const connectorAction = async <Choice>(
           // and a write's key claimed: a tool blocked by then, set to
           // Never, or chosen otherwise than the call was prepared under
           // (held or not), gets nothing (calls/call.ts frees the key).
-          // In turn, not at once: its choice, which goes with a disconnect
-          // too, is the last thing read before the call goes out.
-          await requireUnblocked(env.DB, connection.server, action);
-          if ((await chosen()) !== choice) {
+          // Its choice goes with a disconnect too.
+          if ((await allowed()) !== choice) {
             throw connectErrors.create("connect.class_changed");
           }
           const sent: Record<string, string> = {};

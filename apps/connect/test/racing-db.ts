@@ -54,10 +54,10 @@ export const racingBatch = (
   });
 };
 
-/** `statement`, and what binding it makes, read only after `race`. */
-const racingStatement = (
+/** `statement`, and what binding it makes, each read of it made by `around`. */
+const statementRead = (
   statement: D1PreparedStatement,
-  race: () => Promise<void>
+  around: (read: () => Promise<unknown>) => Promise<unknown>
 ): D1PreparedStatement =>
   new Proxy(statement, {
     get: (target, property) => {
@@ -67,14 +67,24 @@ const racingStatement = (
       }
       if (property === "bind") {
         return (...values: unknown[]) =>
-          racingStatement(target.bind(...values), race);
+          statementRead(target.bind(...values), around);
       }
-      return async (...args: unknown[]): Promise<unknown> => {
-        await race();
-        const answer: unknown = await Reflect.apply(value, target, args);
-        return answer;
-      };
+      return async (...args: unknown[]): Promise<unknown> =>
+        await around(async (): Promise<unknown> => {
+          const answer: unknown = await Reflect.apply(value, target, args);
+          return answer;
+        });
     },
+  });
+
+/** `statement`, and what binding it makes, read only after `race`. */
+const racingStatement = (
+  statement: D1PreparedStatement,
+  race: () => Promise<void>
+): D1PreparedStatement =>
+  statementRead(statement, async (read) => {
+    await race();
+    return await read();
   });
 
 /**
@@ -124,30 +134,60 @@ export const racingRead = (
 
 /**
  * Connect's database, with `first` run once just before trip `step` to it,
- * counted from 0, a batch being one: a change made by someone else at that
- * moment of one request. `trips` says how many trips were made.
+ * counted from 0, a batch being one, or the first trip reading a query that
+ * matches `step`: a change made by someone else at that moment of one
+ * request. The trip is the slowest of those made with it: the others are
+ * answered before `first` runs, so a change that lands between two reads
+ * made at once is raced too. `trips` says how many trips were made.
  */
 export const racingStep = (
-  step: number,
+  step: number | RegExp,
   first: () => Promise<unknown>
 ): { db: D1Database; trips: () => number } => {
   let trips = 0;
-  const each = async (): Promise<void> => {
+  const others = { unanswered: 0 };
+  let raced = false;
+  const trip = async <T>(
+    queries: string[],
+    make: () => Promise<T>
+  ): Promise<T> => {
     trips += 1;
-    if (trips === step + 1) {
+    const here =
+      typeof step === "number"
+        ? trips === step + 1
+        : queries.some((query) => step.test(query));
+    if (here && !raced) {
+      raced = true;
+      do {
+        // oxlint-disable-next-line no-await-in-loop -- until they are answered
+        await scheduler.wait(1);
+      } while (others.unanswered > 0);
       await first();
+    }
+    others.unanswered += 1;
+    try {
+      return await make();
+    } finally {
+      others.unanswered -= 1;
     }
   };
   const db = new Proxy(env.DB, {
     get: (target, property) => {
       if (property === "prepare") {
-        return (sql: string) => racingStatement(target.prepare(sql), each);
+        return (sql: string) =>
+          statementRead(
+            target.prepare(sql),
+            async (read) => await trip([sql], read)
+          );
       }
       if (property === "batch") {
-        return async (statements: D1PreparedStatement[]) => {
-          await each();
-          return await target.batch(statements);
-        };
+        return async (statements: D1PreparedStatement[]) =>
+          await trip(
+            statements.map((statement) =>
+              String(Reflect.get(statement, "statement"))
+            ),
+            async () => await target.batch(statements)
+          );
       }
       const value: unknown = Reflect.get(target, property);
       return typeof value === "function"

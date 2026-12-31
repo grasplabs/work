@@ -71,6 +71,7 @@ import {
   suiteBlockedTools,
 } from "../db/schema.ts";
 import {
+  connectorBlocksRead,
   readKeptList,
   loadList,
   requireConnector,
@@ -202,7 +203,7 @@ import { isPaidConnectorTool } from "../mcp/server-providers.ts";
 //   press costs: refused, for a lookup and for what they press alike
 //   (call.ts `requireAllowedEffect`), whether the tool is set to Write or,
 //   a suite's, nobody chose for it (which runs a tool there,
-//   `requireChosen`). Core offers none there either
+//   `requireAllowed`). Core offers none there either
 //   (`ConnectionOwner.paidTools`, home/calls.ts).
 // - An agent's call core signed as a workflow run's, which no person is
 //   there for and so nothing holds: refused (call.ts
@@ -256,55 +257,20 @@ const choicesOf = async (
 ): Promise<Map<string, Record<string, ToolChoice>>> =>
   choicesIn(await choicesRead(drizzle(db), [connectionId]));
 
-/** The stored choice of `tool` on `connectionId`, if one is. */
-const choiceOf = async (
-  db: D1Database,
-  connectionId: string,
-  tool: string
-): Promise<ToolChoice | undefined> => {
-  const row = await drizzle(db)
-    .select({ choice: connectionToolChoices.choice })
-    .from(connectionToolChoices)
-    .where(
-      and(
-        eq(connectionToolChoices.connectionId, connectionId),
-        eq(connectionToolChoices.tool, tool)
-      )
-    )
-    .get();
-  return toolChoiceSchema.safeParse(row?.choice).data;
-};
+/** A read of the names of the tools an admin blocked on the suite `provider`. */
+const suiteBlocksRead = (db: DrizzleD1Database, provider: string) =>
+  db
+    .select({ name: suiteBlockedTools.name })
+    .from(suiteBlockedTools)
+    .where(eq(suiteBlockedTools.provider, provider));
 
 /** The names of the tools an admin blocked on the suite `provider`. */
 export const suiteBlockedOf = async (
   db: D1Database,
   provider: string
 ): Promise<Set<string>> => {
-  const rows = await drizzle(db)
-    .select({ name: suiteBlockedTools.name })
-    .from(suiteBlockedTools)
-    .where(eq(suiteBlockedTools.provider, provider));
+  const rows = await suiteBlocksRead(drizzle(db), provider);
   return new Set(rows.map(({ name }) => name));
-};
-
-/**
- * Refuses a call of a suite's tool an admin blocked on the suite
- * (`connect.tool_blocked`), whoever makes it, before anything goes out:
- * the admin's last word, as a connector's block is (mcp/mcp-connectors.ts
- * `connectorAction`).
- */
-export const requireSuiteUnblocked = async (
-  db: D1Database,
-  connection: Pick<Connection, "serverKind" | "server" | "provider">,
-  action: string
-): Promise<void> => {
-  if (connection.serverKind !== "native") {
-    return;
-  }
-  const blocked = await suiteBlockedOf(db, connection.provider);
-  if (blocked.has(action)) {
-    throw connectErrors.create("connect.tool_blocked");
-  }
 };
 
 /**
@@ -451,23 +417,48 @@ const heldToChoices = (claims: Pick<CapabilityClaims, "authority">): boolean =>
 
 /**
  * The choice of `action` on `connection` a call by `claims` goes by, read
- * now, before anything is looked up or goes out: `connect.tool_off` for
- * one set to Never or that nobody chose. Undefined for a call that isn't
- * held to choices (`heldToChoices`), and for a suite's tool nobody chose,
- * called on its owner's own Home: a choice says what the chat's agent may
- * do, and there the owner presses themself (core's home/calls.ts). Never
- * holds there too.
+ * now, before anything goes out, with the admin's blocks: both in one
+ * batch, so of one moment, and no change of either lands between the two.
+ * An admin's block is the last word, whoever calls: `connect.tool_blocked`
+ * first; then `connect.tool_off` for a tool set to Never or that nobody
+ * chose. Undefined for a call that isn't held to choices
+ * (`heldToChoices`), and for a suite's tool nobody chose, called on its
+ * owner's own Home: a choice says what the chat's agent may do, and there
+ * the owner presses themself (core's home/calls.ts). Never holds there too.
  */
-export const requireChosen = async (
+export const requireAllowed = async (
   db: D1Database,
   claims: Pick<CapabilityClaims, "authority" | "origin">,
-  connection: Pick<Connection, "id" | "serverKind" | "provider">,
+  connection: Pick<Connection, "id" | "serverKind" | "server" | "provider">,
   action: string
 ): Promise<Exclude<ToolChoice, "never"> | undefined> => {
-  if (!heldToChoices(claims)) {
+  const database = drizzle(db);
+  const held = heldToChoices(claims);
+  const blocksRead =
+    connection.serverKind === "native"
+      ? suiteBlocksRead(database, connection.provider)
+      : connectorBlocksRead(database, connection.server);
+  const [blocks, choices] = held
+    ? await database.batch([
+        blocksRead,
+        database
+          .select({ choice: connectionToolChoices.choice })
+          .from(connectionToolChoices)
+          .where(
+            and(
+              eq(connectionToolChoices.connectionId, connection.id),
+              eq(connectionToolChoices.tool, action)
+            )
+          ),
+      ])
+    : [await blocksRead, []];
+  if (blocks.some(({ name }) => name === action)) {
+    throw connectErrors.create("connect.tool_blocked");
+  }
+  if (!held) {
     return undefined;
   }
-  const choice = await choiceOf(db, connection.id, action);
+  const choice = toolChoiceSchema.safeParse(choices[0]?.choice).data;
   if (
     choice === undefined &&
     claims.origin.context.type === "home" &&
@@ -493,7 +484,7 @@ export const onlyReads = (toolClass: ToolClass): boolean =>
   toolClass === "read-others";
 
 /**
- * `tool` as its choice lets it run (`requireChosen`): a Read only while
+ * `tool` as its choice lets it run (`requireAllowed`): a Read only while
  * the tool only reads now (`readOnly`, a suite's by its class:
  * `onlyReads`; `connect.tool_not_read_only` otherwise) and isn't paid
  * (`connect.tool_paid`); a Write as a change, whatever the tool says of

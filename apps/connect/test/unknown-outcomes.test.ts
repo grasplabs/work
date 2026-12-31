@@ -777,13 +777,13 @@ describe("two resolutions that it didn't happen, at once", () => {
 describe("a native connector's call whose audit couldn't be recorded", () => {
   it("is of unknown outcome, as any lost answer", async () => {
     const connection = await connected();
-    // The call's second batch is its answer with its audit events: it
-    // fails, after Graph sent the mail.
+    // The call's first batch once Graph sent the mail is its answer with
+    // its audit events: it fails.
     const batch = env.DB.batch.bind(env.DB);
-    let batches = 0;
+    let refused = false;
     vi.spyOn(env.DB, "batch").mockImplementation(async (statements) => {
-      batches += 1;
-      if (batches === 2) {
+      if (!refused && writes().length > 0) {
+        refused = true;
         throw new Error("D1 is unavailable");
       }
       return await batch(statements);

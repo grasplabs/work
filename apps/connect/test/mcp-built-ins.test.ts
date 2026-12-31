@@ -671,7 +671,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       currentTools(
         {
           ...env,
-          DB: racingRead(/from "connection_tokens"/iu, async () => {
+          DB: racingRead(/(?:from|join) "connection_tokens"/iu, async () => {
             read = true;
             await Promise.resolve();
           }),
