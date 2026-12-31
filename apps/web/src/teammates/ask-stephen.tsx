@@ -18,6 +18,7 @@ import type { ReactNode } from "react";
 import { Composer } from "../chat/composer/composer.tsx";
 import { unavailableText } from "../chat/composer/models-unavailable.tsx";
 import { useBoxDraft } from "../chat/composer/use-ask.ts";
+import { reading } from "../chat/reading.stylex.ts";
 import { useNewChat } from "../chat/use-new-chat.ts";
 import { SoulFigure } from "../souls/soul-figure.tsx";
 import { look } from "./look-styles.ts";
@@ -35,12 +36,12 @@ const FEW = 4;
 
 /** The room from the page's own line to the box: that puts its middle at the screen's, a little higher on a phone. */
 const OVER = {
-  default: "max(16rem, 50dvh - 8rem)",
+  default: "max(13rem, 50dvh - 9.5rem)",
   [media.maxSm]: "max(11rem, 41dvh - 8.5rem)",
 };
 /** How large he stands in it: his head just under that line, and with more room round him on a phone. */
 const SIDE = {
-  default: "calc(var(--over) * 1.75)",
+  default: "calc(var(--over) * 1.5)",
   [media.maxSm]: "calc(var(--over) * 1.5)",
 };
 /** So much of his square is over the middle of the box. */
@@ -85,13 +86,15 @@ const styles = stylex.create({
     width: "var(--side)",
     height: "var(--side)",
   },
-  // A quarter larger than in a talk: it is what the page is about.
+  // The one of a talk, as wide as it is there: on a phone 12px from the sides.
   box: {
     position: "relative",
     flexShrink: 0,
-    zoom: { default: 1.25, [media.maxSm]: 1 },
-    width: "100%",
-    maxWidth: "36rem",
+    width: {
+      default: "100%",
+      [media.maxSm]: `calc(100vw - 2 * ${space["3"]})`,
+    },
+    maxWidth: `calc(${reading.width} - 4 * ${space["4"]})`,
   },
   whole: { maxWidth: "none" },
   under: {
