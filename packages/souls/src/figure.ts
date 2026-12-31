@@ -55,6 +55,8 @@ export interface Figure {
   /** It is drawn, and at ease: nothing plays, it looks at nobody and its eyes are open, or it sleeps. */
   readonly settled: boolean;
   wave: () => void;
+  /** Shows a little life, unless it is busy: it blinks, and often looks beside it as well. */
+  stir: () => void;
   /** Has it come in so; omitted or undefined: it stands there at once. */
   enter: (entrance?: Entrance) => void;
   /** Looks that way, from -1 to 1 each, as much as `on` says. */
@@ -416,7 +418,7 @@ export const mountFigure = (
         act === null &&
         watching < 0.03 &&
         t > 0.4 &&
-        t - eased > 1.4 &&
+        t - eased > 0.6 &&
         face.L.open > 0.97 &&
         abs(face.gazeX) < 0.25 &&
         abs(head.yaw) < 0.16 &&
@@ -426,6 +428,16 @@ export const mountFigure = (
     wave: () => {
       if (doing !== "sleeping" && entrance === undefined) {
         start("wave");
+      }
+    },
+    stir: () => {
+      if (
+        doing === "idle" &&
+        soul?.acting.length === 0 &&
+        entrance === undefined &&
+        !changing
+      ) {
+        start(chance() < 0.55 ? "glance" : "blink");
       }
     },
     enter: (next) => {

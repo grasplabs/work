@@ -183,7 +183,7 @@ const Card = ({
       )}
     >
       <span {...stylex.props(styles.figure, lying && styles.start)}>
-        <SoulFigure design={design} ground="plate" size="fill" still={!lying} />
+        <SoulFigure design={design} ground="plate" size="fill" calm={!lying} />
       </span>
       <div {...stylex.props(styles.foot, lying && styles.lyingFoot)}>
         {children}

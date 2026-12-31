@@ -85,6 +85,20 @@ describe("a figure", () => {
     ]);
   });
 
+  it("comes to rest between the moments it shows that it lives, and does so no more once it sleeps", async () => {
+    const one = mount({});
+    comeIntoView();
+    await pass(200, { step, until: () => one.settled });
+    one.stir();
+    expect(["blink", "glance"]).toContain(one.act);
+    expect(one.settled).toBeFalsy();
+    await pass(400, { step, until: () => one.settled });
+    expect(one.settled).toBeTruthy();
+    one.does("sleeping", true);
+    one.stir();
+    expect(one.act).toBeNull();
+  });
+
   it("ends as the one it was asked to be last, though another was still being made ready", async () => {
     const one = mount({});
     comeIntoView();
