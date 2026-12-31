@@ -1,4 +1,5 @@
 import { isTelling } from "@grasp-os/brain/words";
+import { lazy } from "@grasp-os/shared/lazy";
 import { sentLine } from "@grasp-os/shared/pasted-mail";
 import type { Card } from "@grasp-os/shared/teammates";
 import { teammateText } from "@grasp-os/shared/teammates";
@@ -51,8 +52,8 @@ const currencies = new Set(
 );
 /** Signs made of letters. The others are a size, a type or a word sooner than a currency: "T-shirt L", "205/55 R16", "per KM", "lei". */
 const lettered = new Set(["kr", "zł", "Kč", "Ft"]);
-/** The currencies a sign can stand for: "$" for a good many. */
-const signs = (() => {
+/** The currencies a sign can stand for: "$" for a good many. Made on first use, like the other tables here: only a quote needs them. */
+const signs = lazy(() => {
   const signed = new Map<string, Set<string>>();
   for (const currency of currencies) {
     const sign = new Intl.NumberFormat("en", {
@@ -67,13 +68,13 @@ const signs = (() => {
     }
   }
   return signed;
-})();
+});
 
 const folded = (word: string) =>
   word.normalize("NFD").replaceAll(/\p{M}/gu, "").toLowerCase();
 
 /** What the currencies price lists here use are called: "euro", "dollars". */
-const namedCurrencies = (() => {
+const namedCurrencies = lazy(() => {
   const named = new Map<string, Set<string>>();
   for (const currency of common) {
     for (const language of languages) {
@@ -99,7 +100,7 @@ const namedCurrencies = (() => {
     }
   }
   return named;
-})();
+});
 
 const plain = (text: string) => text.replaceAll(/\s+/gu, " ").trim();
 /** Whole numbers as they stand in a text, thousands and decimals included. */
@@ -231,7 +232,7 @@ interface Mark {
 const marksIn = (text: string): Mark[] =>
   [...text.matchAll(/R\$|\p{Sc}|\p{L}+/gu)].flatMap(({ 0: word, index }) => {
     const end = index + word.length;
-    const fits = signs.get(word) ?? namedCurrencies.get(folded(word));
+    const fits = signs().get(word) ?? namedCurrencies().get(folded(word));
     if (fits) {
       return [{ index, end, fits }];
     }
@@ -259,7 +260,7 @@ const currenciesOf = ([first, ...more]: Pick<Mark, "fits">[]): string[] =>
       );
 
 const isCurrency = (word: string) =>
-  currencies.has(word.toUpperCase()) || namedCurrencies.has(word);
+  currencies.has(word.toUpperCase()) || namedCurrencies().has(word);
 
 /** The amounts `text` names with a currency beside them, each the same however it is laid out. */
 const pricesIn = (text: string) => {
@@ -438,7 +439,7 @@ const saysMore = (text: string, item = "") => {
         pieces.has(word) ||
         alsoPieces.has(word) ||
         common.includes(word.toUpperCase()) ||
-        namedCurrencies.has(word)
+        namedCurrencies().has(word)
       )
   );
 };
@@ -1099,13 +1100,15 @@ const unitsOf = (
     );
 };
 /** The months in our languages: a price list is "per 15 januari". */
-const months = languages.flatMap((language) =>
-  Array.from({ length: 12 }, (_, month) =>
-    folded(
-      new Intl.DateTimeFormat(language, {
-        month: "long",
-        timeZone: "UTC",
-      }).format(Date.UTC(2026, month))
+const months = lazy(() =>
+  languages.flatMap((language) =>
+    Array.from({ length: 12 }, (_, month) =>
+      folded(
+        new Intl.DateTimeFormat(language, {
+          month: "long",
+          timeZone: "UTC",
+        }).format(Date.UTC(2026, month))
+      )
     )
   )
 );
@@ -1121,7 +1124,7 @@ const isForMany = (above: string) =>
       !/^20[2-3]\d$/u.test(count) &&
       !(
         next.length > 2 &&
-        months.some((month) => month.startsWith(folded(next)))
+        months().some((month) => month.startsWith(folded(next)))
       )
   );
 /** Whether the row's price is for something else than what is counted. */

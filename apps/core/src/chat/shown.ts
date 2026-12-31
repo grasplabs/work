@@ -22,6 +22,7 @@ import type { ShownMention } from "@grasp-os/shared/chat-mentions";
 import { z } from "zod";
 
 import { noUsage } from "../models/models.ts";
+import { routineDecidedText } from "./assistant/agent.ts";
 import { noticeKind, questionText, runTextOf } from "./assistant/chat-agent.ts";
 import { turnRecallTool } from "./assistant/turn-recall.ts";
 import { questionKind, ShownDoc } from "./entries.ts";
@@ -296,7 +297,16 @@ export const wentOnIn = (
   const next = later.find(
     (entry) => UserEntry.is(entry) || turnKinds.has(entry.kind)
   );
-  return next === undefined ? undefined : UserEntry.is(next);
+  if (next === undefined) {
+    return undefined;
+  }
+  // A routine's answer stands though its run went on once a change beside it
+  // was decided (held-steps.ts `answersFirst`).
+  const [told] = next.model ?? [];
+  return (
+    UserEntry.is(next) &&
+    !(told?.role === "user" && told.content === routineDecidedText)
+  );
 };
 
 /**
