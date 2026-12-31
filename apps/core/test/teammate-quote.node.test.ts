@@ -240,38 +240,6 @@ describe(quote, () => {
       ["Machine: 1234,500 euros\nDelivery: 50 euros", ""],
       ["Desk, 80 cm: on request", ""],
     ]);
-    // A CSV cell without a currency sign still reveals decimal usage, while
-    // non-price columns (such as weights) and other currencies never determine a price's separator.
-    const isolated = [
-      cargos(
-        "two Harbour Cargo",
-        "Product;Price\nHarbour Cargo;3,490 EUR\nScrew;0,125\nDesk;129.00",
-        "Harbour Cargo;3,490 EUR",
-        "3,490",
-        "list.csv"
-      ),
-      cargos(
-        "two Harbour Cargo",
-        "Product;Price;Weight\nHarbour Cargo;3,490 EUR;\nDesk;;12.50",
-        "Harbour Cargo;3,490 EUR;",
-        "3,490",
-        "list.csv"
-      ),
-      cargos(
-        "two Harbour Cargo",
-        "Product;Price EUR;Price USD\nHarbour Cargo;3,490;\nDesk;;12.50",
-        "Harbour Cargo;3,490;",
-        "3,490",
-        "list.csv"
-      ),
-      cargos(
-        "two Harbour Cargo",
-        "Harbour Cargo: 3,490 EUR\nDesk: 12.50 USD",
-        "Harbour Cargo: 3,490 EUR",
-        "3,490"
-      ),
-    ];
-    expect(isolated.map(({ block }) => block)).toStrictEqual(["", "", "", ""]);
     // A 3-decimal currency (KWD) must not treat three trailing digits as thousands.
     const kwd = made(
       "two Harbour Cargo",
@@ -290,6 +258,98 @@ describe(quote, () => {
     );
     expect(kwd.block).toBe("");
   });
+
+  it.each([
+    // A price without a currency beside it rules thousands out, whatever else the list has.
+    ["Product;Price", "Harbour Cargo;3,490 EUR", "Screw;0,125\nDesk;49 EUR"],
+    [
+      "Product;Price",
+      "Harbour Cargo;3,490 EUR",
+      "Screw;0,125\nDesk;49 EUR\nBell;15 USD",
+    ],
+    ["Product;Cost", "Harbour Cargo;3,490 EUR", "Screw;0,125\nDesk;49 EUR"],
+    ["Product;Price (EUR)", "Harbour Cargo;3,490", "Desk;49\nLamp;1 234,50"],
+    [
+      "Product;Price (EUR)",
+      "Harbour Cargo;3,490",
+      "Desk;49\nLamp;12,50 excl. VAT",
+    ],
+    ["Product;Price;Weight", "Harbour Cargo;3,490 EUR;", "Desk;49 EUR;12,5"],
+    // What is no price in its currency shows nothing.
+    ["Product;Price;Weight", "Harbour Cargo;3,490 EUR;", "Desk;;12.50"],
+    ["Product;Price EUR;Price USD", "Harbour Cargo;3,490 EUR;", "Desk;;12.50"],
+    [
+      "Product;Price;Currency",
+      "Harbour Cargo;3,490 CAD;CAD",
+      "Desk;$12.50;USD",
+    ],
+    ["Product;Price CAD;Price USD", "Harbour Cargo;3,490 CAD;", "Desk;;$12.50"],
+    [
+      "Product;Price GBP;Weight (pounds)",
+      "Harbour Cargo;3,490;",
+      "Desk;;12.50",
+    ],
+    ["Product;Price", "Harbour Cargo;3,490 GBP", "Desk;12.50 pounds"],
+    ["Product;Price", "Harbour Cargo;3,490 EUR", "Desk;12.50 USD"],
+  ])(
+    "asks about a price that can be read in two ways: %s / %s / %j",
+    (head, row, others) => {
+      const text = `${head}\n${row}\n${others}`;
+      const currency = /CAD|GBP/u.exec(`${row}${head}`)?.[0] ?? "EUR";
+      const priced = (price: string) =>
+        made(
+          "two Harbour Cargo",
+          [
+            line({
+              asked: "two Harbour Cargo",
+              written: "two",
+              quantity: 2,
+              row: row.replace("3,490", price),
+              name: "Harbour Cargo",
+              price,
+              currency,
+            }),
+          ],
+          [file(text.replace("3,490", price))]
+        ).block;
+
+      expect(priced("3,490")).toBe("");
+      // The same row has a price where that can be read in one way.
+      expect(priced("3490")).toContain("6.980,00");
+    }
+  );
+
+  it.each([
+    [
+      "Product;Price",
+      "Harbour Cargo;3,490 EUR",
+      "Desk;129.00 EUR\nBell;15 USD",
+    ],
+    ["Product;Price EUR", "Harbour Cargo;3,490", "Desk;129.00"],
+    ["Product;Cost", "Harbour Cargo;3,490 EUR", "Desk;49 EUR"],
+    ["Product;Price", "Harbour Cargo;$3,490", "Desk;$12.50"],
+  ])(
+    "takes thousands for shown by a sure price in the same currency: %s / %s / %j",
+    (head, row, others) => {
+      const { block } = made(
+        "two Harbour Cargo",
+        [
+          line({
+            asked: "two Harbour Cargo",
+            written: "two",
+            quantity: 2,
+            row,
+            name: "Harbour Cargo",
+            price: "3,490",
+            currency: row.includes("$") ? "USD" : "EUR",
+          }),
+        ],
+        [file(`${head}\n${row}\n${others}`)]
+      );
+
+      expect(block).toContain("6.980,00");
+    }
+  );
 
   it("knows a product by its name with what the title says it is, and by no other word", () => {
     for (const title of [
@@ -330,6 +390,9 @@ describe(quote, () => {
       // An exclusion note, negative heading or sentence is no product kind.
       ["two Harbour Cargo bikes", bikesUnder("Excluding bikes")],
       ["two Harbour Cargo bikes", bikesUnder("No bikes")],
+      ["two Harbour Cargo bikes", bikesUnder("Nor bikes")],
+      ["two Harbour Cargo velos", bikesUnder("Pas de vélos")],
+      ["two Harbour Cargo bicicletas", bikesUnder("Ni bicicletas")],
       ["two Harbour Cargo bikes", bikesUnder("Excluding bikes (incl. VAT)")],
       [
         "two Harbour Cargo delivery",
