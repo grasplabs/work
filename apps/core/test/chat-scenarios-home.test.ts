@@ -48,8 +48,8 @@ const refused: ProviderReply = {
   errorType: "invalid_request_error",
 };
 
-/** The Soul asks its person which of two they mean, which ends its turn. */
-const asksBack = toolStep("askQuestions", {
+/** A call for the question form, which a chat with a Soul doesn't offer: a stray one, as a model may still make. */
+const strayQuestion = toolStep("askQuestions", {
   questions: [
     {
       kind: "choice",
@@ -374,13 +374,13 @@ describe("a chat with a Soul its person left", slow, () => {
     const binding = `MAIL_${crypto.randomUUID().replaceAll("-", "").toUpperCase()}`;
     await heldMail(idp, binding);
     const mailCall = codeStep(sendMailCode(binding));
-    // Even if the same reply also asks a question, Home shows the held write alone.
+    // A stray call beside it is refused, and changes nothing of what waits.
     await fakeProvider(
       {
         ...mailCall,
         toolCalls: [
           ...(mailCall.toolCalls ?? []),
-          ...(asksBack.toolCalls ?? []),
+          ...(strayQuestion.toolCalls ?? []),
         ],
       },
       says("Not sent.")
