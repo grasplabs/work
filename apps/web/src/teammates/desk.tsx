@@ -15,7 +15,6 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
-import type { ReactNode } from "react";
 
 import { canBeAsked } from "../chat/chat-soul.ts";
 import type { Writer } from "./draft-review.tsx";
@@ -165,7 +164,6 @@ export const Desk = ({
   closed: firstClosed,
   you,
   draft,
-  details,
 }: {
   teammate: OpenTeammate;
   /** What waits to be checked or is being written, the newest first. */
@@ -175,7 +173,6 @@ export const Desk = ({
   you: string;
   /** The piece of work the address names. */
   draft: string | undefined;
-  details: ReactNode;
 }) => {
   const navigate = useNavigate();
   const { teammateId, generation, name, state } = teammate;
@@ -258,7 +255,7 @@ export const Desk = ({
     closed.whole;
   return (
     <>
-      <WorkTop detailed={details !== null} teammate={teammate} />
+      <WorkTop teammate={teammate} />
       <output {...stylex.props(visuallyHidden)}>{said}</output>
       <MessageScrollerProvider
         // It keeps to the piece of work it was opened for, never by itself.
@@ -347,7 +344,6 @@ export const Desk = ({
           <WayDown beside teammate={teammate} />
         </Foot>
       </MessageScrollerProvider>
-      {details}
     </>
   );
 };

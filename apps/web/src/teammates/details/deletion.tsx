@@ -1,5 +1,4 @@
 import type { Profile } from "@grasp-os/shared/teammates";
-import { SidePanelSection } from "@grasp-os/ui/components/side-panel";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
@@ -20,23 +19,21 @@ export const Deletion = ({ teammate }: { teammate: Profile }) => {
   const navigate = useNavigate();
   const { teammateId, name } = teammate;
   return (
-    <SidePanelSection title={t`Delete`}>
-      <div {...stylex.props(look.stack, section.box)}>
-        <Asks
-          about={t`All the work ${name} did goes with it. You can’t undo this.`}
-          ask={<Trans>Delete {name}</Trans>}
-          onYes={async (session) => {
-            await session.teammates.delete(keyOf(teammate));
-            // Nothing written for it can go anywhere now: leaving loses nothing.
-            letGoOf(core, teammateId);
-            forget(core, teammateId);
-            await navigate({ to: "/teammates" });
-            await tellDesks();
-          }}
-          title={t`Delete ${name}?`}
-          yes={t`Delete`}
-        />
-      </div>
-    </SidePanelSection>
+    <div {...stylex.props(look.stack, section.box)}>
+      <Asks
+        about={t`All the work ${name} did goes with it. You can’t undo this.`}
+        ask={<Trans>Delete {name}</Trans>}
+        onYes={async (session) => {
+          await session.teammates.delete(keyOf(teammate));
+          // Nothing written for it can go anywhere now: leaving loses nothing.
+          letGoOf(core, teammateId);
+          forget(core, teammateId);
+          await navigate({ to: "/teammates" });
+          await tellDesks();
+        }}
+        title={t`Delete ${name}?`}
+        yes={t`Delete`}
+      />
+    </div>
   );
 };

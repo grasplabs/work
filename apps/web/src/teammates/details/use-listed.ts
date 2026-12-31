@@ -9,7 +9,7 @@ import type { Listed } from "../pages.tsx";
 import { useReadAgain } from "../sync.ts";
 
 /**
- * A list the panel shows, read as it opens on `teammate` and again as
+ * A list a row shows, read as its row opens on `teammate` and again as
  * things change; none until then. What was read stays through a read that
  * fails; one that never was is `unread`.
  */

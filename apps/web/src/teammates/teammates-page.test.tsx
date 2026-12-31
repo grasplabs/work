@@ -652,13 +652,25 @@ const addFile = async (name: string): Promise<void> => {
 /** Whether it says what a price list looks like. */
 const saysColumns = (): boolean =>
   pageText().includes("Each line of a price list has");
-/** Opens what is behind the teammate, beside its page. */
-const openDetails = async (): Promise<void> => {
+/** Presses the row called `title` on a Soul's own page. */
+const turnRow = async (title: string): Promise<void> => {
+  const row = () =>
+    [...document.querySelectorAll<HTMLElement>("h2 button")].find((each) =>
+      each.textContent.startsWith(title)
+    );
   await until(() => {
-    expect(buttonsNamed("Details")).toHaveLength(1);
+    expect(row()).toBeDefined();
   });
-  await press("Details");
+  await act(async () => {
+    row()?.click();
+    await Promise.resolve();
+  });
 };
+/** The rows of a Soul's own page that open, by what an address calls them. */
+const rowsShown = (): string[] =>
+  [...document.querySelectorAll("h2 button")].map(({ id }) =>
+    id.replace("soul-", "")
+  );
 /** The field a label with these words names. */
 const labelled = (words: string): Element | null => {
   const label = [...document.querySelectorAll("label")].find(
@@ -828,7 +840,7 @@ const deskShown = () => ({
 /** The ways to what a Soul did before, on its page. */
 const earlierWork = () =>
   [...document.querySelectorAll("a")].filter(
-    ({ textContent }) => textContent === "See earlier work"
+    ({ textContent }) => textContent === "See all work"
   );
 
 /** The box in which `asked` is answered. */
@@ -2279,8 +2291,8 @@ describe("teammates", () => {
     core.teammates.people = async () =>
       await Promise.resolve(listOf([{ ...olga, email: null, teamNames: [] }]));
     core.failing.add("update");
-    await open(core, at1);
-    await openDetails();
+    await open(core, `?item=${teammateId}`);
+    await turnRow("Who checks");
     await until(() => {
       expect(
         document.querySelector(`option[value="${olga.userId}"]`)
@@ -2312,8 +2324,8 @@ describe("teammates", () => {
     const core = fakeCore();
     core.teammates.get = async () =>
       await Promise.resolve({ ...profile, variant: 7 });
-    await open(core, at1);
-    await openDetails();
+    await open(core, `?item=${teammateId}`);
+    await turnRow("Name and look");
     await until(() => {
       expect(inputOf("Name")?.value).toBe("Ada");
     });
@@ -2339,8 +2351,8 @@ describe("teammates", () => {
   });
 
   it("asks before leaving only while a name or look is changed", async () => {
-    await open(fakeCore(), at1);
-    await openDetails();
+    await open(fakeCore(), `?item=${teammateId}`);
+    await turnRow("Name and look");
     await until(() => {
       expect(inputOf("Name")?.value).toBe("Ada");
     });
@@ -2453,7 +2465,7 @@ describe("teammates", () => {
     await writeIn(areaOf(task), "Sum up my mail.");
     resolve(profile);
     await until(() => {
-      expect(pageText()).toContain("Who checks");
+      expect(pageText()).toContain("Working on");
     });
     expect(areaOf(task)?.value).toBe("Sum up my mail.");
   });
@@ -2681,18 +2693,22 @@ describe("teammates", () => {
     expect(pageText()).not.toMatch(/Ada’s piece|Finn’s piece 2|Liv’s/u);
   });
 
-  it("has beside a chat with a Soul all its page has under Details, and nothing where it works on nothing", async () => {
+  it("leaves what there is to change of a Soul to its own page beside a chat with it, and names no work where there is none", async () => {
     const core = fakeCore();
-    core.teammates.threads = async () => await Promise.resolve(listOf([]));
+    core.teammates.threads = async () => {
+      core.asked.push("threads");
+      return await Promise.resolve(listOf([]));
+    };
     await open(core, "/chat");
     await press("Finn");
     await until(() => {
-      expect(pageText()).toContain("Who checks");
+      expect(core.asked).toContain("threads");
     });
-    for (const part of ["Routines", "How it works", "Name and look"]) {
-      expect(pageText()).toContain(part);
-    }
-    expect(pageText()).not.toContain("Working on");
+    expect(namesOf("a")).toContain("Open Finn’s page");
+    expect(pageText()).toContain("Routines");
+    expect(pageText()).not.toMatch(
+      /Working on|Who checks|How it works|Name and look/u
+    );
   });
 
   it("tries a routine from where its whole brief is read, and leaves it as it was", async () => {
@@ -2778,7 +2794,7 @@ describe("teammates", () => {
     });
     await press("Finn");
     await until(() => {
-      expect(pageText()).toContain("Who checks");
+      expect(pageText()).toContain("Open Finn’s page");
     });
     // Olga's, whom this chat never reaches.
     expect(pageText()).toContain(
@@ -2787,7 +2803,7 @@ describe("teammates", () => {
     expect(pageText()).not.toContain("New routine");
   });
 
-  it("offers its backup no details of a Soul that has none for them", async () => {
+  it("offers its backup nothing to change of a Soul they only check for", async () => {
     const core = fakeCore();
     core.teammates.get = async () =>
       await Promise.resolve({
@@ -2797,11 +2813,11 @@ describe("teammates", () => {
         rights: ["assign", "draft", "threads", "mailboxes"],
         management: null,
       });
-    await open(core, at1);
+    await open(core, `?item=${teammateId}`);
     await until(() => {
-      expect(field()?.value).toBe("Hello Jess");
+      expect(pageText()).toContain("Who checks Olga Park");
     });
-    expect(buttonsNamed("Details")).toStrictEqual([]);
+    expect(rowsShown()).toStrictEqual(["work", "can", "routines", "apps"]);
   });
 
   it("asks its owner whether to always do as they corrected it, does as they say, and takes a yes back", async () => {
@@ -3014,31 +3030,49 @@ describe("teammates", () => {
     expect(core.asked).not.toContain("requests");
   });
 
-  it("reads how a teammate works, and whom to choose from, only while its details are open", async () => {
+  it("reads whom to choose from only while the row for that is open", async () => {
     const core = fakeCore();
-    const { readAgain } = await open(core, at1);
+    const { readAgain } = await open(core, `?item=${teammateId}`);
+    const people = () => core.asked.filter((call) => call === "people");
     await until(() => {
-      expect(field()?.value).toBe("Hello Jess");
+      expect(pageText()).toContain("Who checks");
     });
-    const behind = () =>
-      core.asked.filter((call) => call === "playbook" || call === "people");
     await readAgain();
-    expect(behind()).toStrictEqual([]);
+    expect(people()).toStrictEqual([]);
 
-    await openDetails();
+    await turnRow("Who checks");
     await until(() => {
-      expect(pageText()).toContain("Be kind.");
+      expect(people()).toHaveLength(1);
     });
-    expect(behind().toSorted()).toStrictEqual(["people", "playbook"]);
 
     // Closed again, what was read is kept, and nothing more is asked.
-    await openDetails();
+    await turnRow("Who checks");
     await readAgain();
-    expect(behind()).toHaveLength(2);
+    expect(people()).toHaveLength(1);
+  });
+
+  it("opens the row an address names, and none it doesn't know", async () => {
+    await open(fakeCore(), `?item=${teammateId}&open=checks`);
+    await until(() => {
+      expect(labelled("Backup")).not.toBeNull();
+    });
+    act(() => {
+      root?.unmount();
+    });
+    await open(fakeCore(), `?item=${teammateId}&open=gone`);
+    await until(() => {
+      expect(pageText()).toContain("Who checks");
+    });
+    expect(document.querySelector('h2 [aria-expanded="true"]')).toBeNull();
   });
 
   it("says that how a teammate works changed under a half-written edit, before the edit takes its place", async () => {
     const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        rights: [...profile.rights, "savePlaybook"],
+      });
     const books = [{ version: 1, body: "Be kind.", createdAt: at }];
     core.teammates.playbook = async () =>
       await Promise.resolve(listOf(books.toReversed()));
@@ -3054,10 +3088,10 @@ describe("teammates", () => {
       return { version: version + 1 };
     };
     const changed = "This changed since you began.";
-    await open(core, at1);
-    await openDetails();
+    await open(core, `?item=${teammateId}`);
+    await turnRow("How it works");
     await until(() => {
-      expect(pageText()).toContain("Be kind.");
+      expect(buttonsNamed("Edit")).toHaveLength(1);
     });
     await press("Edit");
     await writeIn(howItWorks(), "Be brief.");
@@ -3109,8 +3143,8 @@ describe("teammates", () => {
       saved.push("profile" in input ? input.profile : input);
       return await Promise.resolve(now);
     };
-    const { readAgain } = await open(core, at1);
-    await openDetails();
+    const { readAgain } = await open(core, `?item=${teammateId}`);
+    await turnRow("Name and look");
     await writeIn(inputOf("What it does"), "Answers suppliers");
 
     // Renamed by an admin meanwhile.
@@ -3133,8 +3167,8 @@ describe("teammates", () => {
       await Promise.resolve();
       throw new Error("The answer was lost");
     };
-    const { readAgain } = await open(core, at1);
-    await openDetails();
+    const { readAgain } = await open(core, `?item=${teammateId}`);
+    await turnRow("Name and look");
     await writeIn(inputOf("What it does"), "Answers suppliers ");
     await press("Save");
     await readAgain();
@@ -3152,8 +3186,8 @@ describe("teammates", () => {
   it("offers to read how a teammate works again where it couldn't be", async () => {
     const core = fakeCore();
     core.failing.add("playbook");
-    await open(core, at1);
-    await openDetails();
+    await open(core, `?item=${teammateId}`);
+    await turnRow("How it works");
     await until(() => {
       expect(pageText()).toContain("This couldn’t be read just now.");
     });
@@ -3461,19 +3495,25 @@ describe("teammates", () => {
     });
     await until(() => {
       expect(pageText()).toContain("Morning inbox");
-      expect(pageText()).toContain("Handle refunds");
     });
-    expect(pageText()).toContain("My weekly notes");
-    expect(pageText()).not.toContain("Chat research");
-    expect(namesOf("main h2, section h2")).toStrictEqual([
-      "What Ada already knows",
-      "What Ada can do",
-      "Jobs that run on their own",
-      "Working on",
-      "More like Ada",
+    expect(rowsShown()).toStrictEqual([
+      "work",
+      "how",
+      "can",
+      "routines",
+      "checks",
+      "may",
+      "looks",
+      "sharing",
+      "delete",
     ]);
-    expect(pageText()).toContain("Be kind.");
-
+    await turnRow("Routines");
+    await turnRow("What it can do");
+    await press("Show all 6");
+    expect(pageText()).toMatch(
+      /Handle refunds.*My weekly notes.*Sum up what came in/u
+    );
+    expect(pageText()).not.toContain("Chat research");
     await act(async () => {
       [...document.querySelectorAll("a")]
         .find(({ textContent }) => textContent.startsWith("2 replies are"))
@@ -3504,6 +3544,7 @@ describe("teammates", () => {
         "Customer questions. Nothing goes out before you have checked it."
       );
     });
+    await turnRow("How it works");
     // Its own words are for the Soul: under how it works, and nowhere else.
     expect(pageText().split("I answer what customers ask")).toHaveLength(2);
     // Its headings and lists are drawn, never their marks.
@@ -3524,7 +3565,7 @@ describe("teammates", () => {
 
   it("asks its owner to fill in the lines still empty, and nobody once none is", async () => {
     const core = fakeCore();
-    const empty = "Some lines are still empty.";
+    const empty = "Still empty: How long a repair takes.";
     const works = (body: string) => {
       core.teammates.playbook = async () =>
         await Promise.resolve(listOf([{ version: 1, body, createdAt: at }]));
@@ -3534,9 +3575,7 @@ describe("teammates", () => {
         root?.unmount();
       });
       await open(core, `?item=${teammateId}`);
-      await until(() => {
-        expect(pageText()).toContain("I answer");
-      });
+      await turnRow("How it works");
     };
     works("I answer\n## Good to know\n- How long a repair takes:");
     await reopened();
@@ -3549,16 +3588,11 @@ describe("teammates", () => {
         rights: [...profile.rights, "savePlaybook"],
       });
     await reopened();
-    expect(pageText()).toContain(empty);
-    expect(pageText()).toContain("How long a repair takes");
-    await press("Fill in what you know.");
     await until(() => {
-      expect(
-        document.querySelector(
-          `[aria-label="Change how ${profile.name} works"]`
-        )
-      ).not.toBeNull();
+      expect(pageText()).toContain(empty);
     });
+    await press("Fill in what you know.");
+    expect(howItWorks()?.value).toContain("- How long a repair takes:");
 
     works(
       "I answer\n## First chat\nI write your answers.\n- Who waits for an order?\n- Write a kind reminder\n## Good to know\n- How long a repair takes: a week"
@@ -3615,25 +3649,26 @@ describe("teammates", () => {
         ])
       );
     await open(core, `?item=${teammateId}`);
-    await until(() => {
-      expect(pageText()).toContain("Say when it left us.");
-    });
+    await turnRow("How it works");
+    await turnRow("What it can do");
+    expect(pageText()).toContain("Say when it left us.");
     expect(namesOf("main h3, section h3")).toStrictEqual(
-      expect.arrayContaining([
-        "How to work",
-        "Good to know",
-        "When an order is late",
-      ])
+      expect.arrayContaining(["Good to know", "When an order is late"])
     );
     expect(pageText()).not.toContain("##");
     // Nobody filled it in, and who reads it here can't.
     expect(pageText()).not.toContain("Who drives for us");
-    expect(namesOf("section h5")).toStrictEqual(["Prices"]);
-    expect(namesOf("section li li")).toStrictEqual([
-      "Answer first - then say why.",
-      "Never guess.",
-      "Who buys from us: shops",
-    ]);
+    expect({
+      headings: namesOf("section h5"),
+      points: namesOf("section li:not(:has(li))").slice(0, 3),
+    }).toStrictEqual({
+      headings: ["Prices"],
+      points: [
+        "Answer first - then say why.",
+        "Never guess.",
+        "Who buys from us: shops",
+      ],
+    });
   });
 
   it("keeps what was written to share a Soul when core can't be reached", async () => {
@@ -3645,8 +3680,8 @@ describe("teammates", () => {
     };
     core.teammates.blueprints.mark = async () =>
       await Promise.reject(new CoreTimeoutError(1));
-    await open(core, at1);
-    await openDetails();
+    await open(core, `?item=${teammateId}`);
+    await turnRow("Sharing");
     await until(() => {
       expect(buttonsNamed("Share Ada")).toHaveLength(1);
     });
@@ -3699,8 +3734,8 @@ describe("teammates", () => {
       blueprintId = null;
       await Promise.resolve();
     };
-    await open(core, at1);
-    await openDetails();
+    await open(core, `?item=${teammateId}`);
+    await turnRow("Sharing");
     await until(() => {
       expect(buttonsNamed("Share Ada")).toHaveLength(1);
     });
@@ -3751,7 +3786,7 @@ describe("teammates", () => {
       await Promise.resolve();
     };
     await open(core, `?item=${finn.teammateId}`);
-    await openDetails();
+    await turnRow("Sharing");
     await until(() => {
       expect(buttonsNamed("Stop sharing")).toHaveLength(1);
     });
@@ -4272,9 +4307,10 @@ describe("teammates", () => {
     await until(() => {
       expect(pageText()).toContain("Morning inbox");
     });
+    await turnRow("Routines");
     expect(buttonsNamed("New routine")).toHaveLength(0);
     expect(core.asked).not.toContain("mailboxes");
-    expect(pageText()).not.toContain("Apps Ada can use");
+    expect(pageText()).not.toContain("None connected yet");
 
     // Switching off and deleting still work while paused.
     await flip();
@@ -4297,6 +4333,7 @@ describe("teammates", () => {
     });
 
     // Closed work is still reachable while paused.
+    await turnRow("Working on");
     expect(earlierWork()).toHaveLength(1);
     await act(async () => {
       earlierWork()[0]?.click();
@@ -4312,6 +4349,7 @@ describe("teammates", () => {
     core.settle(idOf(1), anna);
     core.settle(idOf(2), anna);
     await open(core, `?item=${teammateId}`);
+    await turnRow("Working on");
     await until(() => {
       expect(earlierWork()).toHaveLength(1);
     });
@@ -4328,7 +4366,7 @@ describe("teammates", () => {
     core.teammates.threads = async () => await Promise.resolve(listOf([]));
     await open(core, `?item=${teammateId}`);
     await until(() => {
-      expect(pageText()).toContain("What Ada can do");
+      expect(pageText()).toContain("What it can do");
     });
     expect(earlierWork()).toHaveLength(0);
   });
@@ -4342,6 +4380,7 @@ describe("teammates", () => {
       });
     core.connect("off");
     await open(core, `?item=${teammateId}`);
+    await turnRow("Apps");
     await until(() => {
       expect(pageText()).toContain(
         "Your company hasn't turned on sending mail from Grasp."
@@ -4358,8 +4397,8 @@ describe("teammates", () => {
       throw internalErrors.create("internal.unexpected");
     };
     await open(core, `?item=${teammateId}`);
+    await turnRow("Routines");
     await until(() => {
-      expect(pageText()).toContain("Jobs that run on their own");
       expect(pageText()).toContain("Something went wrong.");
     });
     expect(pageText()).not.toContain("None yet.");
@@ -4381,6 +4420,7 @@ describe("teammates", () => {
           : listOf([requestOf(finn, 1)])
       );
     const { go } = await open(core, `?item=${finn.teammateId}`);
+    await turnRow("Your requests");
     await until(() => {
       expect(buttonsNamed("Show earlier requests")).toHaveLength(1);
     });
@@ -4393,6 +4433,7 @@ describe("teammates", () => {
     core.teammates.get = async () => await Promise.resolve(profile);
     core.failing.add("threads");
     await go(`?item=${teammateId}`);
+    await turnRow("Working on");
     await until(() => {
       expect(pageText()).toContain("Working on");
       expect(pageText()).toContain("This couldn’t be read just now.");
@@ -4549,8 +4590,8 @@ describe("teammates", () => {
           }),
       },
     });
+    await turnRow("Apps");
     await until(() => {
-      expect(pageText()).toContain("Apps Ada can use");
       expect(pageText()).toContain("HubSpot");
     });
     expect(pageText()).toContain("Salesforce");
@@ -4689,6 +4730,7 @@ describe("teammates", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
+    await turnRow("Your requests");
     expect(buttonsNamed("Show earlier requests")).toHaveLength(1);
     await press("Show earlier requests");
     expect(pageText()).toContain("Finn’s piece 2");
@@ -4785,14 +4827,17 @@ describe("teammates", () => {
     core.teammates.threads = async () =>
       await Promise.resolve({ items: six, next: "page-2" });
     await open(core, `?item=${teammateId}`);
+    await turnRow("Working on");
     await until(() => {
       expect(pageText()).toContain("See all work");
     });
     expect(pageText()).toContain("Ready for you");
     expect(pageText()).not.toContain("6 replies are ready for you to check");
     expect(pageText()).not.toContain("Show all 6");
-    expect(pageText()).toContain("How to work");
-    expect(pageText()).toContain("This couldn’t be read just now.");
+    await turnRow("How it works");
+    await until(() => {
+      expect(pageText()).toContain("This couldn’t be read just now.");
+    });
 
     core.failing.delete("playbook");
     await press("Try again");

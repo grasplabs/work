@@ -3,8 +3,8 @@ import { Button } from "@grasp-os/ui/components/button";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useNavigate } from "@tanstack/react-router";
 
-import { usePagePanelShown } from "../frame/page-panel.tsx";
 import { Composer } from "./composer.tsx";
 import { look } from "./look-styles.ts";
 import type { Before } from "./request-draft.ts";
@@ -25,13 +25,16 @@ export const Anew = ({
   onCancel: () => void;
   onSent: () => void;
 }) => {
-  const { show } = usePagePanelShown();
+  const navigate = useNavigate();
   return (
     <div {...stylex.props(look.stack, styles.root)}>
       <Composer
         instead={before}
         onCalendars={() => {
-          show(true);
+          void navigate({
+            to: "/teammates",
+            search: { item: teammate.teammateId, open: "calendars" },
+          });
         }}
         onSent={onSent}
         teammate={teammate}

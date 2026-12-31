@@ -1,5 +1,4 @@
 import type { Profile } from "@grasp-os/shared/teammates";
-import { SidePanelSection } from "@grasp-os/ui/components/side-panel";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { Text } from "@grasp-os/ui/components/text";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -25,44 +24,42 @@ export const Runs = ({ teammate }: { teammate: Profile }) => {
     setAsked(undefined);
   }
   return (
-    <SidePanelSection title={t`What it may do`}>
-      <div {...stylex.props(look.stack, section.box)}>
-        <div {...stylex.props(look.row, look.small, section.line)}>
-          <span>
-            <Trans>Write to people outside the company</Trans>
-          </span>
-          <Switch
-            aria-label={t`Write to people outside the company`}
-            checked={failure === undefined ? (asked ?? outside) : outside}
-            disabled={busy}
-            onCheckedChange={(on) => {
-              setAsked(on);
-              void change(
-                async (session) =>
-                  await session.teammates.update({
-                    ...keyOf(teammate),
-                    profile: profileOf(teammate, {
-                      outsideMail: on ? "review" : "off",
-                    }),
-                  })
-              );
-            }}
-          />
-        </div>
-        <Failed why={failure} />
-        {ownerId === null ? null : (
-          <>
-            <Text as="p" color="muted" size="sm">
-              {state === "paused" ? (
-                <Trans>{name} is paused. Nothing runs.</Trans>
-              ) : (
-                <Trans>While {name} is paused, nobody can give it work.</Trans>
-              )}
-            </Text>
-            <Running teammate={teammate} />
-          </>
-        )}
+    <div {...stylex.props(look.stack, section.box)}>
+      <div {...stylex.props(look.row, look.small, section.line)}>
+        <span>
+          <Trans>Write to people outside the company</Trans>
+        </span>
+        <Switch
+          aria-label={t`Write to people outside the company`}
+          checked={failure === undefined ? (asked ?? outside) : outside}
+          disabled={busy}
+          onCheckedChange={(on) => {
+            setAsked(on);
+            void change(
+              async (session) =>
+                await session.teammates.update({
+                  ...keyOf(teammate),
+                  profile: profileOf(teammate, {
+                    outsideMail: on ? "review" : "off",
+                  }),
+                })
+            );
+          }}
+        />
       </div>
-    </SidePanelSection>
+      <Failed why={failure} />
+      {ownerId === null ? null : (
+        <>
+          <Text as="p" color="muted" size="sm">
+            {state === "paused" ? (
+              <Trans>{name} is paused. Nothing runs.</Trans>
+            ) : (
+              <Trans>While {name} is paused, nobody can give it work.</Trans>
+            )}
+          </Text>
+          <Running teammate={teammate} />
+        </>
+      )}
+    </div>
   );
 };
