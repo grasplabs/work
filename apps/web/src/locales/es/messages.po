@@ -27245,6 +27245,10 @@ msgstr "Son más personas de las que puedo admitir: hasta {most}."
 msgid "That’s more people than I can take: up to {peopleMost} in up to {teamsMost} teams."
 msgstr "Son más personas de las que puedo admitir: hasta {peopleMost} en hasta {teamsMost} equipos."
 
+#: src/teammates/creator.tsx
+msgid "That’s more than I can remember. Can you make it shorter?"
+msgstr "Es más de lo que puedo recordar. ¿Puedes acortarlo?"
+
 #: src/onboarding/team-step.tsx
 msgid "That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link."
 msgstr "Por eso esta semana recibirás un enlace personal para una conversación con Stephen, el entrevistador de IA de Grasp. Stephen te hará algunas preguntas concretas sobre tu trabajo diario y sobre lo que más te gustaría hacer más fácil o más rápido. La conversación dura unos 20 minutos y puedes hablar o escribir. Intenta terminar la entrevista en la semana siguiente a recibir el enlace."

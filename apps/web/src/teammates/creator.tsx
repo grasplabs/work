@@ -320,6 +320,8 @@ const useMaking = ({
       : readyPlace(owner.userId, taken);
   const soul = useReady([]).find(({ id }) => id === taken);
   const [kept, setKept] = useKept<Told>(place);
+  // oxlint-disable-next-line react/hook-use-state -- whether they came back to it stays the same
+  const [resumed] = useState(kept !== undefined);
   const [told, setTold] = useState<Told>(
     () =>
       kept ??
@@ -336,30 +338,44 @@ const useMaking = ({
     if (told.answers.length < ALL) {
       return "asks";
     }
-    return told.asked === true ? "makes" : "offers";
+    if (told.asked === undefined) {
+      return "offers";
+    }
+    return told.asked === "waits" ? "makes" : "fails";
   });
   const reduced = useReducedMotion();
   // Core takes a while to write how it will work, and a connection that died
   // without a word would never answer.
   useKeepAlive(phase === "makes" && made === undefined);
+  /** How it is to work, in their words. */
+  const playbookOf = (all: Told): string => {
+    const [, what = "", way = "", when = ""] = all.answers;
+    return [
+      what,
+      answered(all, 2, t`How we do it: ${way}`),
+      answered(all, 3, t`Ask me first: ${when}`),
+      ...(all.wishes ?? []),
+    ].join("\n");
+  };
+  const wishing = (wish: string): Told => ({
+    ...told,
+    wishes: [...(told.wishes ?? []), wish],
+  });
+  /** Whether core can keep `wish` with all the rest. */
+  const holds = (wish: string): boolean => {
+    const all = playbookOf(wishing(wish));
+    return upTo(all, PLAYBOOK) === all;
+  };
   const setup = (all: Told) => {
-    const { answers, wishes = [], ready, key } = all;
-    const [name = "", what = "", way = "", when = ""] = answers;
+    const { answers, ready, key } = all;
+    const [name = "", what = ""] = answers;
     return {
       name,
       role: ready?.role ?? lineIn(what, 120),
       ...lookOf(all),
       variant: null,
       starter: ready?.starter ?? "answers",
-      playbook: upTo(
-        [
-          what,
-          answered(all, 2, t`How we do it: ${way}`),
-          answered(all, 3, t`Ask me first: ${when}`),
-          ...wishes,
-        ].join("\n"),
-        PLAYBOOK
-      ),
+      playbook: playbookOf(all),
       outsideMail: "review" as const,
       fromAnswers:
         ready === undefined ? ("typed" as const) : ("picked" as const),
@@ -377,18 +393,18 @@ const useMaking = ({
       { repeatable: true }
     );
     // What they said is kept until there is a Soul of it. Another may have been
-    // begun meanwhile, where they left and came back.
-    if (keptAs(core, place) === all) {
-      keep(
-        core,
-        place,
-        added !== undefined || untouched(all)
-          ? undefined
-          : { ...all, asked: false }
-      );
-    }
+    // begun meanwhile, and this one asked for again, where they left and came
+    // back: only the last time it was asked for can fail, and any can succeed.
+    // SAFETY: nothing else is ever kept there.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const now = keptAs(core, place) as Told | undefined;
     if (added !== undefined) {
+      if (now?.key === all.key) {
+        keep(core, place);
+      }
       void tellDesks();
+    } else if (now === all) {
+      setKept({ ...all, asked: "fails" }, untouched(all));
     }
     return added;
   };
@@ -411,23 +427,27 @@ const useMaking = ({
     }
     setPhase("lives");
   };
-  /** They pressed for it. Core has it from here on, also where nobody stays to see it born. */
-  const make = async () => {
-    const all = { ...told, asked: true };
-    setPhase("makes");
+  /** Core has it from here on, also where nobody stays to see it born. */
+  const ask = async () => {
+    const all: Told = { ...told, asked: "waits" };
     setTold(all);
     // Come back to before core answers, it is this one.
     setKept(all, untouched(all));
     // What stands in the box goes along to its own chat.
     keep(core, unsaidAt(place));
-    await bear(create(all));
+    return await create(all);
+  };
+  /** They pressed for it. */
+  const make = async () => {
+    setPhase("makes");
+    await bear(ask());
   };
   /** Called once it is known whether a question fits what was said. */
   const thought = useRef(nothing);
   const tell = async (answer: string) => {
     const next =
       told.answers.length === ALL
-        ? { ...told, wishes: [...(told.wishes ?? []), answer] }
+        ? wishing(answer)
         : { ...told, answers: [...told.answers, answer] };
     const all = next.answers.length === ALL;
     const thinks = Promise.withResolvers<null>();
@@ -450,7 +470,7 @@ const useMaking = ({
   // One they pressed for, and left before core had answered: core makes one
   // Soul by a key, however often it is asked.
   const goOn = useEffectEvent(async (left: () => boolean) => {
-    const creating = create(told);
+    const creating = ask();
     if (!left()) {
       await bear(creating);
     }
@@ -482,6 +502,7 @@ const useMaking = ({
   };
   return {
     reduced,
+    resumed,
     place,
     page,
     told,
@@ -491,6 +512,7 @@ const useMaking = ({
     job,
     make,
     tell,
+    holds,
     forget,
     fits,
     thought,
@@ -970,35 +992,43 @@ const Bar = ({
 const Rows = ({
   making: { told, phase },
   shown,
+  before,
   children,
 }: {
   making: ReturnType<typeof useMaking>;
   shown: readonly Line[];
+  /** So many of them were said before they came back: those just stand there. */
+  before: number;
   children: ReactNode;
 }) => {
   const [name = ""] = told.answers;
   return (
     <div {...stylex.props(styles.said, phase === "fades" && styles.gone)}>
       <MadeRows role="log">
-        {shown.map(({ by, words, waits }, nth) => (
-          <MadeBubble
-            by={by}
-            fresh
-            key={`${by} ${nth}`}
-            lasts={by === "you" ? 0 : spokenIn(words)}
-            name={speakerOf(shown, nth, name)}
-            soul={lookOf(told)}
-            waits={waits}
-          >
-            {by === "you" ? (
-              words
-            ) : (
-              <Says key={words} waits={waits}>
-                {words}
-              </Says>
-            )}
-          </MadeBubble>
-        ))}
+        {shown.map(({ by, words, waits }, nth) => {
+          const stands = nth < before;
+          const plain = stands || by === "you";
+          return (
+            <MadeBubble
+              by={by}
+              fresh={!stands}
+              // Its hello is new, whatever stood in its place.
+              key={`${phase === "lives" ? "hello" : by} ${nth}`}
+              lasts={plain ? 0 : spokenIn(words)}
+              name={speakerOf(shown, nth, name)}
+              soul={lookOf(told)}
+              waits={stands ? 0 : waits}
+            >
+              {plain ? (
+                words
+              ) : (
+                <Says key={words} waits={waits}>
+                  {words}
+                </Says>
+              )}
+            </MadeBubble>
+          );
+        })}
         {children}
       </MadeRows>
     </div>
@@ -1040,7 +1070,19 @@ const Talk = ({
   const [refused, setRefused] = useState<readonly Said[]>([]);
   const no = useNo();
   const said = useSaid(making, ask);
-  const shown = lives ? said : said.toSpliced(1, 0, ...refused);
+  /** What they want more is too much to keep: it still stands in the box. */
+  const [full, setFull] = useState(false);
+  const tooMuch: Line = {
+    by: told.ready === undefined ? "stephen" : "soul",
+    words: t`That’s more than I can remember. Can you make it shorter?`,
+  };
+  const shown = [
+    ...(lives ? said : said.toSpliced(1, 0, ...refused)),
+    ...(full ? [tooMuch] : []),
+  ];
+  // oxlint-disable-next-line react/hook-use-state -- what they came back to stays what it was
+  const [before] = useState(() => (making.resumed ? shown.length : 0));
+  const comes = shown.length > before;
   const { line, offers, spoken } = useFitting(making, question.line);
   const last = shown.at(-1);
   const talk = useRef<HTMLDivElement>(null);
@@ -1048,8 +1090,9 @@ const Talk = ({
   useCursor(page, phase);
   const write = (words: string) => {
     setText(words);
+    setFull(false);
     // Once they have added it, it is for the Soul, in the chat it gets.
-    setUnsaid(told.asked !== true && words !== "" ? words : undefined);
+    setUnsaid(told.asked === undefined && words !== "" ? words : undefined);
   };
   /** An offer goes into the box, under what they wrote themselves: they can change it, add to it, and send it. */
   const pick = (words: string) => {
@@ -1109,12 +1152,16 @@ const Talk = ({
       >
         <div ref={talk} {...stylex.props(readingStyles.underPill, styles.talk)}>
           <Standing>
-            <Rows making={making} shown={shown}>
+            <Rows before={lives ? 0 : before} making={making} shown={shown}>
               <Offers
                 making={making}
                 offers={offers}
-                said={making.reduced || last === undefined ? 0 : endOf(last)}
-                spoken={spoken}
+                said={
+                  making.reduced || last === undefined || !comes
+                    ? 0
+                    : endOf(last)
+                }
+                spoken={comes ? spoken : 0}
                 whose={owner.userId === you ? undefined : owner.name}
                 onAnew={() => {
                   making.forget();
@@ -1135,6 +1182,11 @@ const Talk = ({
               if (hears) {
                 if (naming) {
                   call(words);
+                } else if (
+                  phase === "offers" &&
+                  !making.holds(wordsIn(words))
+                ) {
+                  setFull(true);
                 } else {
                   tell(wordsIn(words));
                 }
