@@ -1118,6 +1118,29 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ["It's €268: €190, €55, €6 and €17 for parking.", "€268"],
     // A share that isn't the company's.
     ["It's €303.71: €190, €55 and €6, plus 21% VAT.", "€303.71"],
+    // Zero promised when nothing is free.
+    ["Delivery is €0.", "€0"],
+    // VAT subtracted instead of added, or only the VAT quoted as the total.
+    [
+      "It's €200.80: €190 roof light, €55 call-out, €6 key, plus 20% VAT.",
+      "€200.80",
+    ],
+    [
+      "It's €50.20: €190 roof light, €55 call-out, €6 key, plus 20% VAT.",
+      "€50.20",
+    ],
+    // A negated discount is not subtracted.
+    ["€190, €55 and €6, no €20 discount: €231.", "€231"],
+    // A deadline beside a price is not a multiplier.
+    [
+      "The call-out is €55 within 14 days, roof light €190, key €6: €966.",
+      "€966",
+    ],
+    // An untaxed price added onto a total that already includes VAT.
+    [
+      "€190, €55 and €6 is €301.20 with 20% VAT, plus a €6 key: €307.20.",
+      "€307.20",
+    ],
   ])("finds the total that isn't its parts in %j: %s", (draft, shown) => {
     expect(
       unfoundedIn(draft, prices).filter((note) => note.shown === shown)
@@ -1136,6 +1159,7 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ["All prices including 20% VAT.", ["€301.20"]],
     ["Without assembly, incl. 20% VAT.", ["€301.20"]],
     ["Prices exclude 20% VAT. For homes they include 20% VAT.", ["€301.20"]],
+    ["Prices exclude 20% VAT. For homes VAT is included.", ["€301.20"]],
     ["VAT is 20%.", ["€301.20"]],
   ])("puts a tax on top only where the company says so: %s", (says, marked) => {
     const draft = "€190, €55 and €6, plus VAT: €301.20.";
@@ -1148,12 +1172,41 @@ describe("what in a draft stands in nothing its writer was given", () => {
     ).toStrictEqual(marked);
   });
 
+  it("does not turn a discount percentage in a VAT sentence into a tax rate", () => {
+    expect(
+      unfoundedIn("€190, €55 and €6, plus VAT: €276.10.", {
+        ours: [
+          `Prices exclude 20% VAT, with 10% off for new customers. ${parts}`,
+        ],
+        mail: [],
+        outside: [],
+      }).map(({ shown }) => shown)
+    ).toStrictEqual(["€276.10"]);
+  });
+
   it("adds up no price that the mail names too: it can be the customer's word for it", () => {
     const given = { ours: [parts], outside: [] };
     const noted = (mail: string[]) =>
       unfoundedIn("€190, €55 and €6: €251.", { ...given, mail });
     expect(noted([])).toStrictEqual([]);
     expect(noted(["You said €6 for a key."])).toHaveLength(1);
+    // Total before parts must still flag when a customer-claimed or ungrounded part is left out.
+    expect(
+      unfoundedIn(
+        "It's €251: €190 roof light, €55 call-out, €6 key and €68 window.",
+        {
+          ours: [`${parts} Window €68.`],
+          outside: [],
+          mail: ["You said €68 for a window."],
+        }
+      ).map(({ shown }) => shown)
+    ).toStrictEqual(["€251"]);
+    expect(
+      unfoundedIn(
+        "It's €251: €190 roof light, €55 call-out, €6 key and €17 parking.",
+        { ...given, mail: ["You said €17 for parking."] }
+      ).map(({ shown }) => shown)
+    ).toStrictEqual(["€251"]);
   });
 
   it("reads no account number in a list of prices", () => {

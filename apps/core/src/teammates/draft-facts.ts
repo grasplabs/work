@@ -497,14 +497,28 @@ const takenOffIn = (remark: string): number[] =>
 const saysTax = /(?<!\p{L})(?:VAT|btw|MwSt|USt|TVA|IVA)(?!\p{L})/iu;
 /** Says that a price is without its tax, in five languages: "excluding 20% VAT", "TVA 20 % en sus". */
 const untaxed =
-  /(?<!\p{L})(?:(?:excl\p{L}*|exkl\p{L}*|plus|without|before|zonder|zzgl|zuzüglich|ohne|hors|sin|más)\.?\s(?:(?!in[ck]l)[^\s,]+\s){0,3}(?:VAT|btw|MwSt|USt|TVA|IVA)|(?:VAT|TVA|IVA)(?:\s[^\s,]+){0,3}\s(?:extra|on top|en sus|aparte))(?!\p{L})/iu;
+  /(?<!\p{L})(?:(?:excl\p{L}*|exkl\p{L}*|plus|without|before|zonder|zzgl|zuzüglich|ohne|hors|sin|más)\.?\s(?:(?!in[ck]l)[^\s,]+\s){0,3}(?:VAT|btw|MwSt|USt|TVA|IVA)(?:\s*\(?\s*\d{1,2}(?:[.,]\d{1,2})?\s*%\)?)?|(?:VAT|TVA|IVA)(?:\s[^\s,]+){0,3}\s(?:extra|on top|en sus|aparte))/iu;
+const untaxedAll = new RegExp(untaxed.source, "giu");
+/** Says that tax is already included in the price, in five languages. */
+const taxed =
+  /(?<!\p{L})(?:in[ck]l\p{L}*|includ\p{L}*|inbegrep\p{L}*|enthalt\p{L}*|compris\p{L}*|ttc|brutto)(?!\p{L})/iu;
+/** A tax rate named beside VAT/btw/MwSt/TVA/IVA, so it is not read as a discount or deposit share. */
+const taxRate =
+  /(?<!\p{L})(?:\d{1,2}(?:[.,]\d{1,2})?\s*%\s+)?(?:VAT|btw|MwSt|USt|TVA|IVA)(?:\s*\(?\s*\d{1,2}(?:[.,]\d{1,2})?\s*%\)?)?/giu;
 /** The tax that comes on top of the prices in `texts`: none where one names it and doesn't say so. */
 const taxesOn = (texts: readonly string[]): number[] => {
   const named = texts
     .flatMap((text) => seen(text).split(/(?<=(?<![ckg]l)[.!?;])\s+|\n+/u))
-    .filter((sentence) => saysTax.test(sentence) && sentence.includes("%"));
+    .filter(
+      (sentence) =>
+        saysTax.test(sentence) &&
+        (sentence.includes("%") || taxed.test(sentence))
+    );
   return named.every((sentence) => untaxed.test(sentence))
-    ? valuesOf(["percent"], named.flatMap(factsOf))
+    ? valuesOf(
+        ["percent"],
+        named.flatMap((sentence) => factsOf(untaxed.exec(sentence)?.[0] ?? ""))
+      )
     : [];
 };
 
@@ -518,6 +532,10 @@ const countsIn = (texts: readonly string[]): number[] =>
     ),
     ...texts.flatMap(writtenIn),
   ].filter((count) => Number.isInteger(count) && count > 1 && count <= 100);
+
+/** A deadline or room number beside a price ("within 14 days", "room 4") counts nothing. */
+const nonCountBeside =
+  /(?<!\p{L})(?:(?:within|after|before|binnen|na|voor|innerhalb(?:\s+von)?|nach|vor|dentro\s+de|después\s+de|antes\s+de|sous|après|avant)\s+\d{1,3}[\s-](?:(?:working|business)[\s-]days?|werktage?n?|arbeitstage?n?|werkdag(?:en)?|días?\s(?:hábil(?:es)?|laborables?)|jours?\s(?:ouvrés?|ouvrables?)|days?|tage?n?|dag(?:en)?|días?|jours?|weeks?|wochen?|weken|semanas?|semaines?|months?|monate?n?|maand(?:en)?|mes(?:es)?|mois|years?|jahre?n?|jaar|jaren|años?|ans?|années?)|(?:rooms?|kamer|zimmer|raum|sala|salle)\s+\d{1,4})(?![\p{L}\d])/giu;
 
 /** The amounts in `texts`, each with the numbers said beside it ("2 windows at €68", "€68 x 2"), whether it comes off, and whether its sentence or list ends with it. */
 const amountsIn = (texts: readonly string[]) =>
@@ -540,11 +558,15 @@ const amountsIn = (texts: readonly string[]) =>
             /^[^.,;:\n\p{Sc}%]*?(?=[.,;:\n]|\s(?:and|en|und|y|et)\s|$)/u.exec(
               rest
             ) ?? [];
+          const around = `${clause} ${after}`;
           return {
             fact,
             value: fact.value ?? 0,
-            beside: countsIn([clause, after]),
-            isOff: comesOff.test(`${clause} ${after}`),
+            beside: countsIn([
+              clause.replaceAll(nonCountBeside, " "),
+              after.replaceAll(nonCountBeside, " "),
+            ]),
+            isOff: comesOff.test(around) && !refuses.test(around),
             isLast: at === length - 1,
           };
         });
@@ -560,32 +582,78 @@ const totalsIn = (
   ours: readonly string[],
   shares: number[],
   isOwn: (fact: Fact) => boolean
-): number[] => {
+): { totals: number[]; untaxed: number[] } => {
   // The 8 of "8 yard skip: £290" is the company's name for it.
   const names = new Set(
     amountsIn(ours).flatMap(({ value, beside }) =>
       beside.map((name) => `${name} ${value}`)
     )
   );
+  // A VAT rate is never a discount or deposit share unless the company also names it apart from tax.
+  const ourTaxRates = new Set(taxesOn(ours));
+  const usableShares =
+    ourTaxRates.size > 0 && shares.some((share) => ourTaxRates.has(share))
+      ? (() => {
+          const nonTaxShares = new Set([
+            ...valuesOf(
+              ["percent"],
+              ours.flatMap((text) =>
+                factsOf(
+                  seen(text)
+                    .replaceAll(untaxedAll, " ")
+                    .replaceAll(taxRate, " ")
+                )
+              )
+            ),
+            ...ours.flatMap(partsIn),
+          ]);
+          return shares.filter(
+            (share) => !ourTaxRates.has(share) || nonTaxShares.has(share)
+          );
+        })()
+      : shares;
   const totals: number[] = [];
-  let taxes = saysTax.test(draft) ? taxesOn(ours) : [];
+  const untaxedTotals: number[] = [];
+  let taxes = saysTax.test(draft) ? [...ourTaxRates] : [];
   let sum = 0;
+  let taxedSum = false;
   let ahead: number[] = [];
   let isLost = false;
-  const isTotal = (value: number) => {
-    const isSum = [
+  const matches = (value: number) =>
+    sum !== 0 &&
+    [
       0,
-      ...shares.flatMap((share) => [share, 100 - share]),
+      ...usableShares.flatMap((share) => [share, 100 - share]),
       ...taxes.map((share) => -share),
     ].some((less) => Math.abs(sum * (1 - less / 100) - value) < 0.0051);
+  const isTotal = (value: number) => {
+    const isSum = matches(value);
     // It comes on top once.
-    taxes = isSum && value > sum + 0.0051 ? [] : taxes;
+    if (isSum && value > sum + 0.0051) {
+      taxes = [];
+      taxedSum = true;
+    }
     return isSum;
+  };
+  const record = (value: number) => {
+    totals.push(value);
+    if (!taxedSum) {
+      untaxedTotals.push(value);
+    }
   };
   const settle = () => {
     if (sum !== 0) {
-      const right = ahead.filter(isTotal);
-      totals.push(...right);
+      const right = ahead.filter((value) => {
+        const wasTaxed = taxedSum;
+        const ok = isTotal(value);
+        if (ok) {
+          totals.push(value);
+          if (!wasTaxed && !taxedSum) {
+            untaxedTotals.push(value);
+          }
+        }
+        return ok;
+      });
       // An amount nobody can follow may be a part of any total after it.
       isLost ||= right.length < ahead.length;
       ahead = [];
@@ -593,16 +661,28 @@ const totalsIn = (
   };
   for (const { fact, value, beside, isOff, isLast } of amountsIn([draft])) {
     if (isOwn(fact)) {
+      if (taxedSum) {
+        // An untaxed price can't be added directly onto a total that already includes tax.
+        sum = 0;
+        taxedSum = false;
+      }
       sum += beside
         .filter((count) => !names.has(`${count} ${value}`))
         .reduce((product, count) => product * count, isOff ? -value : value);
     } else {
-      settle();
+      if (ahead.length === 0 || matches(value)) {
+        settle();
+      } else if (sum !== 0) {
+        // A non-total amount in the same sentence or list means `ahead` left a part out.
+        isLost = true;
+        ahead = [];
+      }
       if (!isLost && isTotal(value)) {
         sum = value;
-        totals.push(value);
+        record(value);
       } else {
         sum = 0;
+        taxedSum = false;
         ahead.push(value);
       }
     }
@@ -611,7 +691,9 @@ const totalsIn = (
     }
   }
   // Not the bare sum, where the reply only speaks of it with the tax.
-  return taxes.length > 0 && !untaxed.test(draft) ? [] : totals;
+  return taxes.length > 0 && !untaxed.test(draft)
+    ? { totals: [], untaxed: [] }
+    : { totals, untaxed: untaxedTotals };
 };
 
 const toCents = (values: number[]) =>
@@ -1018,7 +1100,7 @@ export const unfoundedIn = (
   };
   // A price the mail names too can be the customer's word for it.
   const claimed = valuesOf(["money"], mailed);
-  const totals = totalsIn(
+  const { totals, untaxed: untaxedTotals } = totalsIn(
     draft,
     ours,
     parts.shares,
@@ -1128,7 +1210,18 @@ export const unfoundedIn = (
     value !== undefined &&
     (addsUp(value, parts) || totals.includes(value));
   // A sum the reply names can be gone on from: "135 euros, half of it now, 67.50".
-  parts.prices.push(...valuesOf(["money"], facts.filter(isSum)));
+  // Tax-included totals stay out so untaxed prices aren't added onto them.
+  parts.prices.push(
+    ...valuesOf(
+      ["money"],
+      facts.filter(
+        ({ kind, value }) =>
+          kind === "money" &&
+          value !== undefined &&
+          (addsUp(value, parts) || untaxedTotals.includes(value))
+      )
+    )
+  );
   // "620 euros now and the other 620 within 30 days": the second is the first
   // again, unless the reply counts days or months by that number.
   const again = new Set(facts.filter(isSum).map(({ key }) => key));
