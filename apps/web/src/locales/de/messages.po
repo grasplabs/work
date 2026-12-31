@@ -2149,6 +2149,10 @@ msgstr "{shown} (KI Ihres Unternehmens)"
 msgid "{shown} entries or more"
 msgstr "{shown} Einträge oder mehr"
 
+#: src/teammates/fact-notes.ts
+msgid "{shown} is counted from {from}, a day only their mail gives. Is that day right?"
+msgstr "{shown} ist ab {from} gezählt, einem Tag, der nur in ihrer E-Mail steht. Stimmt dieser Tag?"
+
 #: src/onboarding/company-step.tsx
 msgid "{signIn} didn't connect"
 msgstr "{signIn} wurde nicht verbunden"
@@ -2394,6 +2398,10 @@ msgstr "{total, plural, one {Bisher # Interview abgeschlossen.} other {Bisher # 
 #: src/home/mail/mail-words.ts
 msgid "{total, plural, one {# reply sent} other {All # replies sent}}"
 msgstr "{total, plural, one {# Antwort gesendet} other {Alle # Antworten gesendet}}"
+
+#: src/workflows/workflow-rows.tsx
+msgid "{total, plural, one {# workflow} other {# workflows}}"
+msgstr "{total, plural, one {# Workflow} other {# Workflows}}"
 
 #: src/frame/ui-words.tsx
 msgid "{total, plural, one {Ran # test} other {Ran # tests}}"
