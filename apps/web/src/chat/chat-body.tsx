@@ -76,20 +76,13 @@ import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
-import {
-  reading,
-  readingStyles,
-  speaking,
-  threadTop,
-} from "./reading.stylex.ts";
+import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
 import { SoulReady } from "./soul-ready.tsx";
 import { askAbout, useGreeting, useSoulStart } from "./soul-start.ts";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
 import type { SoulAsking } from "./thread/soul-asks.tsx";
-import { lookOf } from "./thread/soul-line.tsx";
 import type { ThreadSoul } from "./thread/soul-line.tsx";
 import { ChatSources } from "./thread/sources.tsx";
-import { Speaker, speakerRoom } from "./thread/speaker.tsx";
 import type { ChatThread as ChatThreadType } from "./thread/thread.tsx";
 import { useMarkRead } from "./unread.ts";
 import { useStephenIn } from "./with-stephen.ts";
@@ -129,7 +122,6 @@ const styles = stylex.create({
     minHeight: 0,
     overflowY: "auto",
   },
-  // Level with what the Soul says.
   openers: {
     display: "flex",
     flexWrap: "wrap",
@@ -138,7 +130,6 @@ const styles = stylex.create({
     margin: 0,
     marginBlockStart: space["3"],
     padding: 0,
-    paddingInlineStart: speaking.room,
     borderWidth: 0,
   },
   centre: {
@@ -635,8 +626,8 @@ export const Hello = ({
   const { name } = soul;
   const greeting = useGreeting();
   return (
-    <div {...stylex.props(speakerRoom)}>
-      <Speaker look={lookOf(soul)} name={name} />
+    <div>
+      <span {...stylex.props(visuallyHidden)}>{name}</span>
       <Bubble variant="tinted">
         <BubbleContent>{greeting(name, job)}</BubbleContent>
       </Bubble>

@@ -75,6 +75,9 @@ const untilDone = (step: (now: number) => boolean) => {
   };
 };
 
+/** Whether it can be over: one that is awaited is not before its first word. */
+const begun = (text: string, awaited: boolean) => !awaited || text !== "";
+
 /**
  * The text of an answer still being written, let out a word at a time: one each BEAT, and quicker
  * while more waits than that lets out, so all that waits is out within about CATCH_UP. On a
@@ -209,7 +212,7 @@ export const useWordBeat = (
     });
   }, [at, behind, streaming, text]);
   // All of it is out: once its last words have come into focus, it is an answer like any other.
-  const over = seen && !streaming && !behind;
+  const over = seen && !streaming && !behind && begun(text, awaited);
   useEffect(() => {
     if (!over) {
       return nothing;

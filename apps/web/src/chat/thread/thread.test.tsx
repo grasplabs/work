@@ -333,11 +333,18 @@ const soulLine = () => {
   );
 };
 
+/** Lets `ms` go by as they do in a page: what comes of one timer is there before the next. */
+const pass = (ms: number) => {
+  for (let gone = 0; gone <= ms; gone += 50) {
+    act(() => {
+      vi.advanceTimersByTime(gone === 0 ? 0 : 50);
+    });
+  }
+};
+
 /** What that line says `ms` on: the words that stand, not those on their way out. */
 const lineSays = (ms: number) => {
-  act(() => {
-    vi.advanceTimersByTime(ms);
-  });
+  pass(ms);
   const line =
     document.querySelector('[data-slot="soul-line"]')?.textContent ?? "";
   if (line.endsWith("Searching the brain for Notion")) {
@@ -1139,7 +1146,15 @@ describe(ChatThread, () => {
   });
 
   it("says what a Soul works on in one line of its own, once it takes a moment, read out in its answer, and gone with the turn", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
     try {
       const searching = {
         text: "",
@@ -1172,13 +1187,11 @@ describe(ChatThread, () => {
         { name: "Ada", hue: "leaf", shape: "oval" }
       );
       const wait = (ms: number) => {
-        act(() => {
-          vi.advanceTimersByTime(ms);
-        });
+        pass(ms);
         return soulLine();
       };
-      const atOnce = soulLine();
-      const comes = wait(400);
+      // The chat was opened while it is at it: there from the start.
+      const opened = wait(0);
       const answers = document.querySelector('article[aria-label="Ada"]');
       const readOut = answers?.textContent.includes(
         "Searching the brain for Notion"
@@ -1188,8 +1201,9 @@ describe(ChatThread, () => {
         partial: null,
         running: false,
       });
-      // Its first words stand where the line did, never both.
+      // It stands under its words too until the last is out: they come over it.
       const answered = soulLine();
+      const over = wait(2000);
       // A turn that is over before its line comes never shows one.
       showNext({ messages: [aboutNotion], partial: searching, running: true });
       wait(300);
@@ -1201,16 +1215,16 @@ describe(ChatThread, () => {
       const brief = wait(400);
 
       expect({
-        atOnce,
-        comes,
+        opened,
         readOut,
         answered,
+        over,
         brief,
       }).toStrictEqual({
-        atOnce: null,
-        comes: { head: true, says: true },
+        opened: { head: true, says: true },
         readOut: true,
-        answered: null,
+        answered: { head: true, says: true },
+        over: null,
         brief: null,
       });
       // The model's own title for its thought is for the eye alone.
@@ -1224,7 +1238,7 @@ describe(ChatThread, () => {
         },
         running: true,
       });
-      wait(400);
+      wait(1000);
 
       expect(
         document.querySelector('[data-slot="soul-line"]')?.textContent
@@ -1291,7 +1305,7 @@ describe(ChatThread, () => {
       showNext({ messages: [aboutNotion], partial: thinks, running: true });
       const over = lineSays(1200);
       showNext({ messages: [aboutNotion], partial: searching, running: true });
-      const longer = lineSays(0);
+      const longer = lineSays(800);
 
       expect({ sent, searches, over, longer }).toStrictEqual({
         sent: "thinks",

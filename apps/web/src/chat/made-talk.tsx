@@ -1,13 +1,12 @@
 import type { Look } from "@grasp-os/souls/design";
 import { stephen } from "@grasp-os/souls/design";
 import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { soulTint, tintOf } from "./chat-soul.ts";
-import { Speaker, speakerRoom } from "./thread/speaker.tsx";
 
 // What was said while a Soul was made (teammates/creator.tsx): Stephen asks,
 // the person answers, and in the end the Soul speaks for itself, in a chat of its own.
@@ -46,59 +45,36 @@ const styles = stylex.create({
   },
 });
 
-/** Whether it is still being said, `ms` long from when it first stands there. */
-const useSpeaks = (ms: number): boolean => {
-  const [speaks, setSpeaks] = useState(ms > 0);
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSpeaks(false);
-    }, ms);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [ms]);
-  return speaks;
-};
-
 /** One thing somebody said. */
 export const MadeBubble = ({
   by,
   name,
   soul,
   fresh = false,
-  lasts = 0,
   children,
 }: {
   by: Said["by"];
-  /** Whoever says it, by their head before the first of what they say in a row. */
+  /** Whoever says it, before the first of what they say in a row: for who hears the page. */
   name?: string | undefined;
   /** How the one who was made looks. */
   soul: Look;
   /** It has just been said. */
   fresh?: boolean;
-  /** So long it takes to say, in ms. */
-  lasts?: number;
   children: ReactNode;
 }) => {
   const own = by === "you";
-  const speaks = useSpeaks(lasts);
   return (
     <div
       data-said=""
       {...stylex.props(
         styles.one,
-        !own && speakerRoom,
         (own || name !== undefined) && styles.turn,
         fresh && styles.comes,
         by === "soul" ? soulTint(soul) : tintOf(stephen)
       )}
     >
       {name === undefined ? null : (
-        <Speaker
-          look={by === "soul" ? soul : "stephen"}
-          name={name}
-          speaking={speaks}
-        />
+        <span {...stylex.props(visuallyHidden)}>{name}</span>
       )}
       <Bubble
         align={own ? "end" : "start"}

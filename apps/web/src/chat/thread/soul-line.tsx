@@ -1,6 +1,5 @@
 import type { Public } from "@grasp-os/shared/teammates";
 import type { Look } from "@grasp-os/souls/design";
-import { useMessageScrollerScrollable } from "@grasp-os/ui/components/message-scroller";
 import {
   colors,
   duration,
@@ -8,76 +7,85 @@ import {
   media,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { durations } from "@grasp-os/ui/lib/tokens.values";
+import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import type { RefObject } from "react";
 
 import { SoulHead } from "../../souls/soul-head.tsx";
+import { nextStand } from "./soul-work.ts";
+import type { SoulWork, Stands } from "./soul-work.ts";
 import { TurningWords } from "./working-words.tsx";
 
-// The one line a Soul works on, in its chat: its own head, thinking, and what
-// it does. It is no row of the thread: it stands right under the last one, in
-// room that is always there, so it comes and goes and nothing moves. Where the
-// answer begins its first words take the line's place, head and all.
+// The one line a Soul works on, in its chat, from the question to its last
+// word: its own head, alive, and beside it what it does. It is no row of the
+// thread: it stands under the last message, in room that is always there. What
+// it says comes over it and pushes what was said up; the line stays where it
+// is, and only its words change. No head stands beside a message. What the
+// line says is decided in soul-work.ts.
 
-/** So long after it went to work its line comes, in ms: a quick answer has none. */
-const COMES_AFTER = 400;
-/** What it says stands at least this long: a step over sooner is never said, nor flashes by. */
+/** What it says stands at least this long, in ms. */
 const STANDS = 1200;
-/** It stays over a gap this short between two things it does. */
-const STAY = 150;
-/** It is gone once it has faded, in `duration.open`. */
-const LEAVES = 300;
+/** Nothing is said that takes less than this, in ms: a short answer comes over the words that were there. */
+const LASTS = 800;
 
-const comes = stylex.keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
-const goes = stylex.keyframes({ from: { opacity: 1 }, to: { opacity: 0 } });
-const grows = stylex.keyframes({
-  from: { transform: "scale(0.82)" },
-  to: { transform: "scale(1)" },
-});
-const shrinks = stylex.keyframes({
-  from: { transform: "scale(1)" },
-  to: { transform: "scale(0.9)" },
-});
+const comes = stylex.keyframes({ from: { opacity: 0 } });
+const grows = stylex.keyframes({ from: { transform: "scale(0.82)" } });
 
 const styles = stylex.create({
+  room: {
+    flexShrink: 0,
+    boxSizing: "border-box",
+    height: `calc(${space["12"]} + ${space["4"]})`,
+    // A living head is drawn larger than it stands: what goes out under the room
+    // is cut, or the thread would grow by it and the line jump. Above, it has some.
+    marginBlockStart: `calc(-1 * ${space["4"]})`,
+    overflowY: "clip",
+    pointerEvents: "none",
+    // Wherever the thread is read, and however fast it grows, the line stands at
+    // the foot of its view.
+    position: "sticky",
+    insetBlockEnd: 0,
+  },
   // As far in as the thread's rows put their words (MessageScrollerItem).
   line: {
     display: "flex",
     alignItems: "center",
     gap: space["2"],
     boxSizing: "border-box",
-    height: space["10"],
+    height: "100%",
     paddingInline: space["4"],
+    paddingBlock: `${space["4"]} ${space["2"]}`,
+    // What is said comes from behind it, never over the line.
+    backgroundImage: `linear-gradient(to bottom, transparent ${space["2"]}, ${colors.background} ${space["4"]})`,
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
     color: colors.mutedForeground,
+    opacity: 1,
+    animationName: comes,
+    animationDuration: duration.open,
+    animationTimingFunction: duration.ease,
+    transitionProperty: "opacity",
+    transitionDuration: duration.ui,
+    transitionTimingFunction: "ease-in",
   },
-  head: { display: "flex", flexShrink: 0 },
-  grows: {
+  gone: { opacity: 0 },
+  head: {
+    display: "flex",
+    flexShrink: 0,
     animationName: { default: grows, [media.reducedMotion]: "none" },
     animationDuration: duration.open,
     animationTimingFunction: duration.ease,
   },
   words: { display: "flex", minWidth: 0 },
-  arrives: {
-    animationName: comes,
-    animationDuration: duration.open,
-    animationTimingFunction: duration.ease,
-  },
-  leaves: {
-    animationName: goes,
-    animationDuration: duration.open,
-    animationTimingFunction: "ease-in",
-    animationFillMode: "forwards",
-  },
-  shrinks: {
-    animationName: { default: shrinks, [media.reducedMotion]: "none" },
-    animationDuration: duration.open,
-    animationTimingFunction: "ease-in",
-    animationFillMode: "forwards",
-  },
-  room: { flexShrink: 0, height: space["12"] },
 });
 
 /** Who answers in a chat with a Soul, or with Stephen: its name, and its head at work. */
@@ -90,66 +98,89 @@ export type ThreadSoul = { name: string } & (
 export const lookOf = (soul: ThreadSoul): Look | "stephen" =>
   "stephen" in soul ? "stephen" : soul;
 
-/** Where the line stands: not there, there, or on its way out. */
-type Stands = "nothing" | "there" | "leaving";
-
-/** What comes after how it `stands`, from whether there is work, and after how long. */
-const nextOf = (
-  stands: Stands,
-  working: boolean
-): { next: Stands; after: number } | undefined => {
-  if (working) {
-    return stands === "nothing"
-      ? { next: "there", after: COMES_AFTER }
-      : undefined;
-  }
-  if (stands === "nothing") {
-    return undefined;
-  }
-  return stands === "leaving"
-    ? { next: "nothing", after: LEAVES }
-    : { next: "leaving", after: STAY };
+/**
+ * In a thread shorter than its view the line makes way for what comes over it:
+ * it glides there.
+ */
+const useGlides = (line: RefObject<HTMLElement | null>) => {
+  const reduced = useReducedMotion();
+  /** Where it stood last. */
+  const stood = useRef<number>(undefined);
+  const glide = useEffectEvent((own: HTMLElement, room: HTMLElement) => {
+    const at = room.getBoundingClientRect().top;
+    const moved = (stood.current ?? at) - at;
+    stood.current = at;
+    if (Math.abs(moved) > 1 && !reduced) {
+      own.animate(
+        { transform: [`translateY(${moved}px)`, "translateY(0)"] },
+        {
+          duration: durations.ui,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          composite: "add",
+        }
+      );
+    }
+  });
+  useLayoutEffect(() => {
+    const own = line.current;
+    const room = own?.parentElement;
+    const thread = room?.parentElement;
+    if (!own || !room || !thread) {
+      return () => {
+        // Nothing to watch.
+      };
+    }
+    // Before the page is painted.
+    const sizes = new ResizeObserver(() => {
+      glide(own, room);
+    });
+    sizes.observe(thread);
+    return () => {
+      sizes.disconnect();
+    };
+  }, [line]);
 };
 
-const Line = ({
-  soul,
-  words,
-}: {
-  soul: ThreadSoul;
-  /** What it does now; none while it does nothing. */
-  words: string | undefined;
-}) => {
-  const working = words !== undefined;
-  const { end: away } = useMessageScrollerScrollable();
-  const [stands, setStands] = useState<Stands>("nothing");
-  const shows = stands !== "nothing";
-  // What it did last stands until the line is gone.
-  const [said, setSaid] = useState(words);
-  // That, once it stood long enough to be read: then the next may come.
-  const [read, setRead] = useState<string>();
-  if (working && said !== words && (read === said || !shows)) {
-    setSaid(words);
-    setRead(undefined);
-  }
-  // Back to work as it leaves: it never left.
-  if (working && stands === "leaving") {
-    setStands("there");
+/** How the line stands, from whether there is work; `fresh`: what the Soul was asked is only just on its way. */
+const useStands = (works: boolean, fresh: boolean): Stands => {
+  // In a chat opened while the Soul is at it, it is there from the start.
+  const [stands, setStands] = useState<Stands>(
+    works && !fresh ? "there" : "nothing"
+  );
+  const now = nextStand(stands, works, durations.ui);
+  if (now?.after === 0) {
+    setStands(now.next);
   }
   useEffect(() => {
-    const { next, after } = nextOf(stands, working) ?? {};
+    const later = nextStand(stands, works, durations.ui);
     const timer =
-      next === undefined
+      later === undefined
         ? undefined
         : setTimeout(() => {
-            setStands(next);
-            if (next === "nothing") {
-              setRead(undefined);
-            }
-          }, after);
+            setStands(later.next);
+          }, later.after);
     return () => {
       clearTimeout(timer);
     };
-  }, [stands, working]);
+  }, [stands, works]);
+  return stands;
+};
+
+/** What the line says: only what lasts, each thing long enough to be read, and the last until it is gone. */
+const useSaid = (work: SoulWork, shows: boolean): SoulWork => {
+  const [said, setSaid] = useState(work);
+  /** That, once it stood long enough: then the next may come. */
+  const [read, setRead] = useState<string>();
+  /** What it does, once it has done so for a moment. */
+  const [lasts, setLasts] = useState<string>();
+  if (
+    work !== undefined &&
+    work !== said &&
+    (!shows || (said === read && work === lasts))
+  ) {
+    setSaid(work);
+    setRead(undefined);
+  }
   useEffect(() => {
     const timer = shows
       ? setTimeout(() => {
@@ -160,46 +191,74 @@ const Line = ({
       clearTimeout(timer);
     };
   }, [said, shows]);
-  if (!shows) {
-    return null;
-  }
-  const leaving = stands === "leaving";
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setLasts(work);
+    }, LASTS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [work]);
+  return said;
+};
+
+const Line = ({
+  soul,
+  words,
+  leaving,
+}: {
+  soul: ThreadSoul;
+  words: string;
+  leaving: boolean;
+}) => {
+  const line = useRef<HTMLDivElement>(null);
+  useGlides(line);
   return (
     <div
       data-slot="soul-line"
-      {...stylex.props(styles.line, styles.arrives, leaving && styles.leaves)}
+      ref={line}
+      {...stylex.props(styles.line, leaving && styles.gone)}
     >
-      <span
-        {...stylex.props(styles.head, styles.grows, leaving && styles.shrinks)}
-      >
-        <SoulHead
-          beside={said}
-          look={lookOf(soul)}
-          // Where nobody sees it, it rests.
-          mood={away ? "watching" : "working"}
-          size="sm"
-        />
+      <span {...stylex.props(styles.head)}>
+        <SoulHead beside={words} look={lookOf(soul)} mood="working" size="sm" />
       </span>
-      {said === undefined ? null : (
-        <span {...stylex.props(styles.words)}>
-          <TurningWords words={said} />
-        </span>
-      )}
+      <span {...stylex.props(styles.words)}>
+        <TurningWords words={words} />
+      </span>
     </div>
   );
 };
 
-/** The line of the Soul the chat is with, in its room under the last row; none in Grasp's own. */
+/** The line of the Soul the chat is with, in its room under the last message; for the eye alone. */
 export const SoulLine = ({
   soul,
-  words,
+  work,
+  fresh,
 }: {
+  /** None until it is known who that is: the room is there already. */
   soul: ThreadSoul | undefined;
-  /** Null once its answer, or what it worked on, stands in the line's place: it goes at once, or that pushes it down. */
-  words: string | null | undefined;
-}) =>
-  soul === undefined ? null : (
+  work: SoulWork;
+  /** What it was asked is only just on its way. */
+  fresh: boolean;
+}) => {
+  const stands = useStands(work !== undefined, fresh);
+  /** The rows have told what they see: only then is it known what it says first. */
+  const [told, setTold] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setTold(true);
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, []);
+  const shows = told && stands !== "nothing";
+  const said = useSaid(work, shows);
+  return (
     <div aria-hidden="true" {...stylex.props(styles.room)}>
-      {words === null ? null : <Line soul={soul} words={words} />}
+      {soul === undefined || said === undefined || !shows ? null : (
+        <Line leaving={stands === "leaving"} soul={soul} words={said} />
+      )}
     </div>
   );
+};

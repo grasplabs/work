@@ -152,6 +152,12 @@ export interface MessageResponseProps {
    * @default true while the Message's status is streaming
    */
   streaming?: boolean;
+  /**
+   * Said before the answer's last words, which stand in a MessageResponse of their own: whole
+   * at once, however those end.
+   * @default false
+   */
+  earlier?: boolean;
   /** Layout only. */
   style?: LayoutStyle;
 }
@@ -460,6 +466,8 @@ const styles = stylex.create({
 
 const AlignContext = createContext<Align>("start");
 const StatusContext = createContext<MessageStatus>("done");
+/** Whether its words still arrive: not while they have all come and are only still let out. */
+const ArrivesContext = createContext(false);
 /** Whether words of the Message's responses are still to come, and how each says so for itself. */
 const ComingContext = createContext(false);
 const SayComingContext =
@@ -494,6 +502,9 @@ export const MessageGroup = ({ children, style }: MessageGroupProps) => (
     {children}
   </div>
 );
+
+/** Whether words of the Message this stands in are still to come, also once all of them have arrived. */
+export const useMessageComing = (): boolean => use(ComingContext);
 
 /** One message: the row that holds its avatar and its column, at its end of the line. */
 export const Message = ({
@@ -532,30 +543,32 @@ export const Message = ({
       <StatusContext value={status}>
         <SayComingContext value={setComing}>
           <AwaitedContext value={awaited}>
-            <ComingContext value={coming > 0}>
-              <article
-                tabIndex={end ? undefined : -1}
-                aria-label={
-                  labelledBy === undefined
-                    ? (label ?? (end ? words.user : words.assistant))
-                    : label
-                }
-                aria-labelledby={labelledBy}
-                data-slot="message"
-                data-align={align}
-                data-status={status}
-                {...stylex.props(
-                  stylex.defaultMarker(),
-                  styles.root,
-                  end && styles.end,
-                  !end && styles.start,
-                  !end && focusRingText,
-                  style
-                )}
-              >
-                {children}
-              </article>
-            </ComingContext>
+            <ArrivesContext value={given === "streaming"}>
+              <ComingContext value={coming > 0}>
+                <article
+                  tabIndex={end ? undefined : -1}
+                  aria-label={
+                    labelledBy === undefined
+                      ? (label ?? (end ? words.user : words.assistant))
+                      : label
+                  }
+                  aria-labelledby={labelledBy}
+                  data-slot="message"
+                  data-align={align}
+                  data-status={status}
+                  {...stylex.props(
+                    stylex.defaultMarker(),
+                    styles.root,
+                    end && styles.end,
+                    !end && styles.start,
+                    !end && focusRingText,
+                    style
+                  )}
+                >
+                  {children}
+                </article>
+              </ComingContext>
+            </ArrivesContext>
           </AwaitedContext>
         </SayComingContext>
       </StatusContext>
@@ -633,14 +646,16 @@ const Markdown = lazyPart(
 export const MessageResponse = ({
   children,
   streaming: given,
+  earlier = false,
   style,
 }: MessageResponseProps) => {
   const status = use(StatusContext);
   const words = useI18n().message;
+  const arrives = use(ArrivesContext);
   const { shown, writing, coming } = useWordBeat(
     children,
-    given ?? status === "streaming",
-    status === "stopped" || status === "error",
+    given ?? arrives,
+    earlier || status === "stopped" || status === "error",
     use(AwaitedContext)
   );
   const setComing = use(SayComingContext);
@@ -665,13 +680,13 @@ export const MessageResponse = ({
             // A mail in an answer keeps its lines: its sign-off, and the name under it.
             softBreaks
             streaming={writing}
-            truncated={status === "stopped"}
+            truncated={status === "stopped" && !earlier}
           >
             {shown}
           </Markdown>
         </Suspense>
       </div>
-      {status === "stopped" && (
+      {status === "stopped" && !earlier && (
         <p data-slot="message-stopped" {...stylex.props(visuallyHidden)}>
           {words.stopped}
         </p>
@@ -686,13 +701,24 @@ export const MessageResponse = ({
  */
 export const MessageAfter = ({ children }: MessageAfterProps) => {
   const written = !use(ComingContext);
+  const awaited = use(AwaitedContext);
   // What stood from the start (an answer from history) is no news: only what came moves in.
   const [place, setPlace] = useState<"waits" | "came" | "stood">(
-    written ? "stood" : "waits"
+    written && !awaited ? "stood" : "waits"
   );
-  if (written && place === "waits") {
-    setPlace("came");
-  }
+  const comes = written && place === "waits";
+  useEffect(() => {
+    if (!comes) {
+      return nothing;
+    }
+    // Put in together with an awaited answer, whose words say only then that they come.
+    const timer = setTimeout(() => {
+      setPlace("came");
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [comes]);
   return place === "waits" ? null : (
     <div
       data-slot="message-after"

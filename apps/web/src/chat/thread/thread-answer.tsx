@@ -9,6 +9,7 @@ import {
   MessageAfter,
   MessageContent,
   MessageResponse,
+  useMessageComing,
 } from "@grasp-os/ui/components/message";
 import type { MessageStatus } from "@grasp-os/ui/components/message";
 import {
@@ -17,6 +18,7 @@ import {
   InfoIcon,
   RefreshCwIcon,
 } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -41,8 +43,7 @@ import { SoulCard } from "../cards/soul-card.tsx";
 import { answerStatusOf } from "../chat-states.ts";
 import { ConnectAiProvider, ToAiProviders } from "../connect-ai-provider.tsx";
 import { ChatNote } from "../note.tsx";
-import { speaking } from "../reading.stylex.ts";
-import { answerParts, groupActivity } from "./answer-parts.ts";
+import { answerParts, groupActivity, spokenParts } from "./answer-parts.ts";
 import type { AnswerParts, AnswerStep, AnswerWork } from "./answer-parts.ts";
 import { AnswerSteps, stepAtWork, workWaits } from "./answer-steps.tsx";
 import { CutOff } from "./cut-off.tsx";
@@ -52,9 +53,9 @@ import { OwnReaction, ReactionPicker, useReaction } from "./reactions.tsx";
 import { SentAt } from "./sent-at.tsx";
 import { SoulSays } from "./soul-asks.tsx";
 import type { SoulAsking } from "./soul-asks.tsx";
-import { lookOf } from "./soul-line.tsx";
 import type { ThreadSoul } from "./soul-line.tsx";
-import { Speaker } from "./speaker.tsx";
+import { workInAnswer } from "./soul-work.ts";
+import type { ToldWork } from "./soul-work.ts";
 import { TalkBubble, TalkContext } from "./talk-bubble.tsx";
 import type { TalkActions } from "./talk-bubble.tsx";
 import { talkRow } from "./talk-row-styles.ts";
@@ -85,11 +86,6 @@ const styles = stylex.create({
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
     gap: space["3"],
-  },
-  // Beside the head of whoever says it.
-  said: {
-    marginInlineStart: speaking.room,
-    width: `calc(100% - ${speaking.room})`,
   },
   // An answer's foot, as #2503's: its actions, then when it was given, on one line.
   // Small throughout, as the line over the answer is.
@@ -135,8 +131,12 @@ interface AnswerContext extends StepContext {
   soul: ThreadSoul | undefined;
   /** Whether the chat is with a Soul, known from its ID before the Soul is read. */
   withSoul: boolean;
-  /** Hears what the Soul does now, for its own line (soul-line.tsx). */
-  onWorks: (words?: string | null) => void;
+  /** Hears what the Soul does in the last answer (soul-work.ts). */
+  onTold: (told: ToldWork) => void;
+  /** It answers the last question: what the Soul does in it is what it does now. */
+  tells: boolean;
+  /** Hears what the Soul does on a reply that it writes under its answer. */
+  onDrafts: (words: string | undefined) => void;
   /** Nothing was asked since: its Soul's line is free for the reply it has written. */
   isNewest: boolean;
   /** Only pure thought rotates through placeholder words. */
@@ -318,10 +318,13 @@ const AnswerBody = ({
   ending,
   status,
   cited,
+  spoken,
   found,
   documents,
   actions,
 }: {
+  /** What a Soul said on the way to this answer, each in a bubble of its own. */
+  spoken: readonly string[];
   /** What can be done with it beside its bubble, in a chat with a Soul; none elsewhere. */
   actions: TalkActions | undefined;
   cited: CitedAnswer;
@@ -347,35 +350,55 @@ const AnswerBody = ({
   // oxlint-disable-next-line react/hook-use-state -- as it was when it came: whether the person saw it begin
   const [sawIt] = useState(turn.live);
   const asked = turn.live ? undefined : replies.at(-1)?.asked;
-  let says = text === "" ? null : words;
-  if (actions !== undefined && (says !== null || asked !== undefined)) {
-    says = (
-      <SoulSays asked={asked} asking={asking} text={cited.words} words={says} />
-    );
-  }
+  const says =
+    actions !== undefined && (text !== "" || asked !== undefined) ? (
+      <SoulSays
+        asked={asked}
+        asking={asking}
+        text={cited.words}
+        words={text === "" ? null : words}
+      />
+    ) : null;
   return (
     <div {...stylex.props(styles.stack)}>
       {context.card}
       {/* One response carries the stopped announcement, even before any words. */}
       {text === "" && status === "stopped" ? words : null}
-      {says === null || actions === undefined ? null : (
-        <TalkBubble
-          actions={actions}
-          speaker={
-            context.soul === undefined ? null : (
-              <Speaker
-                look={lookOf(context.soul)}
-                name={context.soul.name}
-                outside
-                speaking={turn.live}
-              />
-            )
-          }
-        >
-          {says}
-        </TalkBubble>
-      )}
-      {actions === undefined ? says : null}
+      {actions === undefined || (says === null && spoken.length === 0)
+        ? null
+        : [...spoken, undefined].map((earlier, at) => {
+            // The one it says now, or said last: any before it stay as they were.
+            const last = earlier === undefined;
+            return last && says === null ? null : (
+              <TalkBubble
+                actions={last ? actions : { copyText: "", live: actions.live }}
+                key={at}
+                speaker={
+                  at === 0 && context.soul !== undefined ? (
+                    <span {...stylex.props(visuallyHidden)}>
+                      {context.soul.name}
+                    </span>
+                  ) : null
+                }
+              >
+                {last ? (
+                  says
+                ) : (
+                  <SoulSays
+                    asked={undefined}
+                    asking={undefined}
+                    text={earlier}
+                    words={
+                      <MessageResponse earlier streaming={false}>
+                        {earlier}
+                      </MessageResponse>
+                    }
+                  />
+                )}
+              </TalkBubble>
+            );
+          })}
+      {actions === undefined && text !== "" ? words : null}
       {/* What comes with it, each once the last word is out. */}
       {ending.cutOff || ending.providerMissing ? (
         <MessageAfter>
@@ -426,7 +449,7 @@ const AnswerBody = ({
                     asked={reply.draftId === context.replyAsked}
                     onWorks={
                       sawIt && context.isNewest && turn.rewrites !== true
-                        ? context.onWorks
+                        ? context.onDrafts
                         : undefined
                     }
                     reply={reply}
@@ -830,40 +853,34 @@ const AnswerFailure = ({
 };
 
 /**
- * Tells the Soul's own line what the answer being written does now, for as
- * long as it does. Answers that in plain words, for a screen reader: the
- * model's title for its thought is for the eye alone (working-words.tsx).
+ * Tells the thread what the Soul does in this answer, from inside its Message,
+ * which knows when its last word is out. Before the page is painted: its line
+ * and the words that take its place are never seen together.
  */
-const useWorksOn = (
-  { soul, onWorks }: AnswerContext,
-  working: WorkingNow | undefined,
-  /** It has words of its own: they stand where the line did. */
-  speaks: boolean
-): string | undefined => {
-  const words =
-    soul === undefined ? undefined : (working?.title ?? working?.words);
-  const tell = useEffectEvent(onWorks);
-  const told = useRef(false);
-  // Before the page is painted: the line and the words that take its place
-  // are never seen together.
+const TellsWork = ({
+  row,
+  working,
+  context: { withSoul, tells: isAnswering, onTold },
+}: {
+  row: string;
+  working: WorkingNow | undefined;
+  context: Pick<AnswerContext, "withSoul" | "tells" | "onTold">;
+}) => {
+  const tells = withSoul && isAnswering;
+  const { t } = useLingui();
+  const work = workInAnswer({
+    coming: useMessageComing(),
+    // The model's title for its thought is for the eye alone (working-words.tsx).
+    working: working?.title ?? working?.words,
+    writing: t`Writing`,
+  });
+  const tell = useEffectEvent(onTold);
   useLayoutEffect(() => {
-    if (words !== undefined) {
-      told.current = true;
-      tell(words);
-    } else if (told.current) {
-      told.current = !speaks;
-      tell(speaks ? null : undefined);
+    if (tells) {
+      tell({ row, work });
     }
-  }, [words, speaks]);
-  useLayoutEffect(
-    () => () => {
-      if (told.current) {
-        tell();
-      }
-    },
-    []
-  );
-  return soul === undefined ? undefined : working?.words;
+  }, [row, work, tells]);
+  return null;
 };
 
 const hasAnswerContent = (
@@ -893,6 +910,22 @@ const showsWorkSummary = (
           each.step.calls.some((call) => call.status === "failed"))
     ));
 
+/** What it does now, where a line of its own says that. */
+const elsewhereOf = (
+  { withSoul }: AnswerContext,
+  working: WorkingNow | undefined
+): string | undefined => (withSoul ? working?.words : undefined);
+
+const partsOf = (
+  { live }: AnswerTurn,
+  replies: Parameters<typeof answerParts>[0],
+  { tools, results }: AnswerContext,
+  talks: boolean
+) =>
+  talks
+    ? spokenParts(replies)
+    : { ...answerParts(replies, live, tools, results), spoken: [] };
+
 /** One answer of Grasp's: what it thought, its steps, its words, and what came of them, as one Message. */
 export const AnswerRow = ({
   turn,
@@ -910,11 +943,12 @@ export const AnswerRow = ({
     (_, at) => partial !== null && at === stepped.length - 1
   );
   const stepsByReply = answerSteps(stepped, writing, context);
-  const { notes, body, copyText } = answerParts(
+  const talks = use(TalkContext) !== undefined;
+  const { notes, body, copyText, spoken } = partsOf(
+    turn,
     stepped,
-    turn.live,
-    context.tools,
-    context.results
+    context,
+    talks
   );
   const documents = documentsIn(replies, results);
   const found = webPagesOf(replies, results);
@@ -935,8 +969,6 @@ export const AnswerRow = ({
     thinking,
     notes
   );
-  const elsewhere = useWorksOn(context, working, cited.text !== "");
-  const talks = use(TalkContext) !== undefined;
   const actions = {
     copyText: status === "error" ? "" : withAddresses(copyText, found.ids),
     live: turn.live,
@@ -953,10 +985,12 @@ export const AnswerRow = ({
       status={status}
       style={talks && talkRow.room}
     >
-      <MessageContent style={talks && styles.said}>
+      <TellsWork context={context} row={turn.id} working={working} />
+      <MessageContent>
         <TaskSteps live={turn.live} results={turn.results} />
         <AnswerSteps
-          elsewhere={elsewhere}
+          // Its own line says it, for the eye (soul-line.tsx).
+          elsewhere={elsewhereOf(context, working)}
           // A Soul says what it did in its own words, as anyone in a chat;
           // what waits for the person or failed still shows.
           showSummary={showsWorkSummary(showSummary, talks, work)}
@@ -973,6 +1007,7 @@ export const AnswerRow = ({
               cited={cited}
               context={context}
               found={found}
+              spoken={spoken}
               documents={documents}
               ending={ending}
               status={status}

@@ -1141,7 +1141,6 @@ const Rows = ({
             by={by}
             fresh
             key={`${by} ${nth}`}
-            lasts={by === "you" ? 0 : spokenIn(words)}
             name={speakerOf(shown, nth, name)}
             soul={lookOf(told)}
           >

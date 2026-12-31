@@ -147,8 +147,11 @@ export const useSeed = (): number => {
 const useGlance = (beside: string | undefined) => {
   const last = useRef(beside);
   return (head: Head) => {
-    const news = last.current !== undefined && last.current !== beside;
-    last.current = beside;
+    const news =
+      beside !== undefined &&
+      last.current !== undefined &&
+      last.current !== beside;
+    last.current = beside ?? last.current;
     if (news) {
       head.notice();
     }
