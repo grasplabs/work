@@ -1,12 +1,19 @@
+import type { Input } from "@grasp-os/shared/teammates";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { teammateObject } from "../src/platform/durable-objects.ts";
-import { clearOldDrafts, keptMs } from "../src/teammates/old-drafts.ts";
+import {
+  batch,
+  clearOldDrafts,
+  deleteDrafts,
+  keptMs,
+} from "../src/teammates/old-drafts.ts";
+import { tallyOf } from "../src/teammates/tally.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
-import { signedInApi } from "./sign-in.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
 import {
   answerFor,
   copyOut,
@@ -20,6 +27,8 @@ import {
 // - Something still open, waiting to be sent or taught from goes.
 // - The last replies to an address go, and with them how it was written to.
 // - A list names a draft that is gone, or a run cut off in between leaves one.
+// - The request of one that is gone, asked again, is answered anew.
+// - The numbers a chat may ask for miss what was deleted.
 
 const idp = mockIdp();
 const dayMs = 86_400_000;
@@ -35,16 +44,29 @@ const soulAtWork = async () => {
   });
   const key = { teammateId, generation };
   const soul = teammateObject(env, teammateId);
+  const requests = new Map<string, Input<"assign">>();
+  /** Asks again for what `draftId` answered, with the same key or another. */
+  const again = async (draftId: string, other?: string) => {
+    const request = requests.get(draftId);
+    if (request === undefined) {
+      throw new Error("Nobody asked for it");
+    }
+    return await outcome(
+      api.teammates.assign({ ...request, key: other ?? request.key })
+    );
+  };
   /** A reply to `to`, written and waiting to be checked. */
   const asked = async (to: string) => {
-    const { draftId } = await api.teammates.assign({
+    const request = {
       ...key,
       ...work,
       to,
       // Each its own request: the same one again is the one before.
       task: `${work.task} ${crypto.randomUUID()}`,
       key: crypto.randomUUID(),
-    });
+    };
+    const { draftId } = await api.teammates.assign(request);
+    requests.set(draftId ?? "", request);
     const draft = { ...key, draftId: draftId ?? "" };
     const { revision } = await reviewed(api.teammates, draft);
     return { draft, revision };
@@ -95,7 +117,17 @@ const soulAtWork = async () => {
         )
         .one()
     );
-  return { soul, asked, finished, dismissed, listed, held, around };
+  return {
+    teammateId,
+    soul,
+    again,
+    asked,
+    finished,
+    dismissed,
+    listed,
+    held,
+    around,
+  };
 };
 
 describe("the drafts of a teammate past their year", () => {
@@ -117,13 +149,16 @@ describe("the drafts of a teammate past their year", () => {
     // Within the year everything stays.
     await expect(
       clearOldDrafts(env, new Date(Date.now() + keptMs - dayMs))
-    ).resolves.toBe(0);
+    ).resolves.toStrictEqual({ done: 0, full: false });
     expect({ held: await held(), listed: await listed() }).toStrictEqual({
       held: all,
       listed: all,
     });
 
-    await expect(clearOldDrafts(env, later())).resolves.toBe(0);
+    await expect(clearOldDrafts(env, later())).resolves.toStrictEqual({
+      done: 2,
+      full: false,
+    });
     const left = [...kept, open.draftId].toSorted();
     expect({
       held: await held(),
@@ -172,10 +207,13 @@ describe("the drafts of a teammate past their year", () => {
     const draftId = await dismissed("anna@example.com");
     await held();
     await runInDurableObject(soul, (_soul, { storage }) => {
-      storage.sql.exec("delete from threads");
+      deleteDrafts(storage.sql, [draftId]);
     });
     await expect(listed()).resolves.toStrictEqual([draftId]);
-    await expect(clearOldDrafts(env, later())).resolves.toBe(0);
+    await expect(clearOldDrafts(env, later())).resolves.toStrictEqual({
+      done: 1,
+      full: false,
+    });
     await expect(listed()).resolves.toStrictEqual([]);
   });
 
@@ -205,7 +243,7 @@ describe("the drafts of a teammate past their year", () => {
       }
     });
 
-    await expect(clearOldDrafts(env, later())).resolves.toBe(0);
+    await clearOldDrafts(env, later());
     const keep = [reopened, human, ...wf].toSorted();
     await expect(listed()).resolves.toStrictEqual(keep);
   });
@@ -213,8 +251,158 @@ describe("the drafts of a teammate past their year", () => {
   it("does nothing when the clock is not past the retention window", async () => {
     const { dismissed, held } = await soulAtWork();
     const draftId = await dismissed("anna@example.com");
-    await expect(clearOldDrafts(env, new Date(0))).resolves.toBe(0);
-    await expect(clearOldDrafts(env, new Date(Number.NaN))).resolves.toBe(0);
+    await clearOldDrafts(env, new Date(0));
+    await clearOldDrafts(env, new Date(Number.NaN));
     await expect(held()).resolves.toStrictEqual([draftId]);
+  });
+
+  it("doesn't let what was erased take the place of the last replies to an address", async () => {
+    const { soul, finished, held } = await soulAtWork();
+    const usable = [
+      await finished("anna@example.com"),
+      await finished("anna@example.com"),
+      await finished("anna@example.com"),
+    ];
+    const empty = [
+      await finished("anna@example.com"),
+      await finished("anna@example.com"),
+      await finished("anna@example.com"),
+    ];
+    await held();
+    await runInDurableObject(soul, (_soul, { storage }) => {
+      for (const id of empty) {
+        // As erasing whoever asked for it leaves it (`cleanup`).
+        storage.sql.exec(
+          "update messages set person_id=null,body='',files='[]' where id=(select message_id from drafts where id=?)",
+          id
+        );
+        storage.sql.exec(
+          "update drafts set body=null,proof=null,copied_by=null,copied_at=null,copied_edited=null where id=?",
+          id
+        );
+      }
+    });
+    await clearOldDrafts(env, later());
+    await expect(held()).resolves.toStrictEqual(usable.toSorted());
+  });
+
+  it("deletes a finished one that never said whom it goes to", async () => {
+    const { soul, finished, held, listed } = await soulAtWork();
+    const draftId = await finished("anna@example.com");
+    await held();
+    await runInDurableObject(soul, (_soul, { storage }) => {
+      // As a chat's mail without an address is kept (`unaddressed`).
+      storage.sql.exec(
+        "update threads set contact=null,contact_hash=id,person_id=null,audience='former' where id=(select thread_id from drafts where id=?)",
+        draftId
+      );
+    });
+    await clearOldDrafts(env, later());
+    expect({ held: await held(), listed: await listed() }).toStrictEqual({
+      held: [],
+      listed: [],
+    });
+  });
+
+  it("refuses the request of one it deleted, and takes the same words as a new one", async () => {
+    const { again, dismissed, held } = await soulAtWork();
+    const draftId = await dismissed("anna@example.com");
+    await held();
+    await clearOldDrafts(env, later());
+    await expect(again(draftId)).resolves.toBe("teammate.excluded");
+    await expect(held()).resolves.toStrictEqual([]);
+    await expect(again(draftId, crypto.randomUUID())).resolves.not.toBe(
+      "teammate.excluded"
+    );
+  });
+
+  it("deletes a batch a run until all are gone", async () => {
+    const { teammateId, soul, dismissed, held, listed } = await soulAtWork();
+    const draftId = await dismissed("anna@example.com");
+    await held();
+    const copies = Array.from({ length: 2 * batch }, (_, at) => `copy_${at}`);
+    await runInDurableObject(soul, (_soul, { storage }) => {
+      const copied = (table: string, changed: Record<string, string>) => {
+        const names = storage.sql
+          .exec<{ name: string }>(
+            "select name from pragma_table_info(?)",
+            table
+          )
+          .toArray()
+          .map(({ name }) => name);
+        storage.sql.exec(
+          `insert into ${table}(${names.join(",")}) select ${names.map((name) => (name in changed ? `copy.value||${table}.${name}` : `${table}.${name}`)).join(",")} from ${table},json_each(?) copy where ${changed.where}`,
+          JSON.stringify(copies),
+          draftId
+        );
+      };
+      copied("threads", {
+        id: "",
+        where: "threads.id=(select thread_id from drafts where id=?)",
+      });
+      copied("messages", {
+        id: "",
+        thread_id: "",
+        request_key: "",
+        where: "messages.id=(select message_id from drafts where id=?)",
+      });
+      copied("drafts", {
+        id: "",
+        thread_id: "",
+        message_id: "",
+        where: "drafts.id=?",
+      });
+    });
+    await env.DB.prepare(
+      "insert into teammate_drafts(teammate_id,draft_id,sync_version,state,updated_at,requested_at) select teammate_id,copy.value||draft_id,sync_version,state,updated_at,requested_at from teammate_drafts,json_each(?) copy where teammate_id=?"
+    )
+      .bind(JSON.stringify(copies), teammateId)
+      .run();
+    await expect(held()).resolves.toHaveLength(2 * batch + 1);
+
+    const at = later();
+    const runs = [
+      await clearOldDrafts(env, at),
+      await clearOldDrafts(env, at),
+      await clearOldDrafts(env, at),
+    ];
+    expect(runs).toStrictEqual([
+      { done: batch, full: true },
+      { done: batch, full: true },
+      { done: 1, full: false },
+    ]);
+    expect({ held: await held(), listed: await listed() }).toStrictEqual({
+      held: [],
+      listed: [],
+    });
+  });
+
+  it("keeps all that the numbers over 365 days count", async () => {
+    const { soul, dismissed, held } = await soulAtWork();
+    const within = await dismissed("anna@example.com");
+    const past = await dismissed("anna@example.com");
+    await held();
+    const counted = async () =>
+      await runInDurableObject(soul, (_soul, { storage }) => ({
+        year: tallyOf(storage.sql, null, 365).unused,
+        more: tallyOf(storage.sql, null, 366).unused,
+      }));
+    await runInDurableObject(soul, (_soul, { storage }) => {
+      for (const [id, at] of [
+        [within, Date.now() - 365 * dayMs + 60_000],
+        [past, Date.now() - 365 * dayMs - 60_000],
+      ]) {
+        storage.sql.exec(
+          "update drafts set updated_at=?1,settled_at=?1 where id=?2",
+          at,
+          id
+        );
+      }
+    });
+    await env.DB.prepare("update teammate_drafts set updated_at=0").run();
+    await expect(counted()).resolves.toStrictEqual({ year: 1, more: 2 });
+    await clearOldDrafts(env, new Date());
+    await expect(held()).resolves.toStrictEqual([within]);
+    await expect(counted()).resolves.toStrictEqual({ year: 1, more: 1 });
   });
 });

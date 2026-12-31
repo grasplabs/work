@@ -549,7 +549,7 @@ describe("Approving a teammate's reply to be sent", () => {
     }
     await expect(
       clearOldDrafts(env, new Date(Date.now() + keptMs + 60_000))
-    ).resolves.toBe(0);
+    ).resolves.toStrictEqual({ done: 1, full: false });
     await expect(
       outcome(api.draft({ ...key, draftId: card.draftId }))
     ).resolves.toBe("teammate.not_found");

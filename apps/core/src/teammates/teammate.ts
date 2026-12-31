@@ -98,7 +98,7 @@ import type {
   Taught,
   withTakenOut as WithTakenOut,
 } from "./lessons.ts";
-import { deleteDrafts, oldDrafts, unlistOldDrafts } from "./old-drafts.ts";
+import { deleteDrafts, oldDrafts, unlistDeleted } from "./old-drafts.ts";
 import { became, ofWorkflows, openOf, tallyOf } from "./tally.ts";
 import {
   failureCodeOf,
@@ -4011,33 +4011,28 @@ export class Teammate extends CoreObject {
     this.#wake();
   }
 
-  /** Deletes what is past its time at `now` (`oldDrafts`), here and then in the lists. */
-  async clearOld(now: number): Promise<void> {
-    await this.#serial(async () => {
-      const [meta] = this.#sql
-        .exec<{ terminal: number }>("select terminal from meta")
-        .toArray();
-      if (!meta || meta.terminal) {
-        return;
-      }
+  /**
+   * Deletes a batch of what is past its time at `now` (`oldDrafts`), here and
+   * then, with nobody waiting for it, in the lists. Answers how many went
+   * from those.
+   */
+  async clearOld(now: number): Promise<number> {
+    const [meta] = this.#sql.exec("select 1 from meta").toArray();
+    if (meta === undefined) {
+      return 0;
+    }
+    await this.#serial(() => {
+      // Nothing is left to find in one that was erased.
       const busy = [...this.#looks].map(({ draftId }) => draftId);
-      let count = 0;
-      for (
-        let ids = oldDrafts(this.#sql, now, busy);
-        ids.length > 0;
-        ids = oldDrafts(this.#sql, now, busy)
-      ) {
-        const batch = ids;
-        this.ctx.storage.transactionSync(() => {
-          deleteDrafts(this.#sql, batch);
-        });
-        count += batch.length;
-      }
-      await unlistOldDrafts(this.env.DB, this.#sql, this.#id(), now);
-      if (count > 0) {
-        log.info("teammate.old_drafts_cleared", { count });
+      const ids = oldDrafts(this.#sql, now, busy);
+      this.ctx.storage.transactionSync(() => {
+        deleteDrafts(this.#sql, ids);
+      });
+      if (ids.length > 0) {
+        log.info("teammate.old_drafts_cleared", { count: ids.length });
       }
     });
+    return await unlistDeleted(this.env.DB, this.#sql, this.#id());
   }
 
   /**
