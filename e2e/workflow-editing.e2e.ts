@@ -123,10 +123,19 @@ test("a builder makes a workflow in chat, changes it on the canvas and in chat a
   await expect(settings).toHaveCount(0);
 
   await dockedChat(page);
-  await page
+  const publish = page
     .getByRole("button", { name: "Publish", exact: true })
-    .filter({ visible: true })
-    .click();
+    .filter({ visible: true });
+  // Held a while at the very end of its box, on the edge of the stage: the
+  // button must not draw in from under the pointer and lose the press.
+  const { width, height } = await publish.evaluate((button) => {
+    const box = button.getBoundingClientRect();
+    return { width: box.width, height: box.height };
+  });
+  await publish.click({
+    delay: 215,
+    position: { x: width - 0.5, y: height / 2 },
+  });
   await core.answerTo(["drafts", "publish"], async () => {
     await page
       .getByRole("dialog", { name: /^Publish /u })

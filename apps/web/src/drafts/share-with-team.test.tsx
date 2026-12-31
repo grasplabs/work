@@ -14,10 +14,17 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, useState } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
@@ -67,6 +74,9 @@ const draft: DraftRead = {
   liveOutdated: false,
 };
 
+/** That draft with nothing changed over version 3. */
+const unchanged: DraftRead = { ...draft, definitionChanged: false };
+
 /** Something typed on the page that can't be saved, as a workflow's page guards it. */
 const Unfinished = () => {
   const leave = useLeaveUnsaved({ state: "stuck", onShow: () => {} });
@@ -86,7 +96,14 @@ const shown = async (
     asks,
     source = "{}",
     live = 3,
+    drafted = draft,
+    draftBlocked = false,
+    running = false,
+    discard = async () => {
+      await Promise.resolve();
+    },
     worked,
+    check = (revision) => ({ revision, passed: true, problems: [] }),
   }: {
     /** Whether its draft is still being read. */
     reading?: boolean;
@@ -101,8 +118,18 @@ const shown = async (
     /** What its draft holds, where `triggers` are said. */
     source?: string;
     live?: number | null;
+    /** Its draft, until it is discarded. */
+    drafted?: DraftRead;
+    /** Whether its canvas knows its draft fails its check. */
+    draftBlocked?: boolean;
+    /** Whether Grasp works on it. */
+    running?: boolean;
+    /** Core's answer to discarding the draft over `revision`: once it answers, nothing is changed. */
+    discard?: (revision: number) => Promise<void>;
     /** The draft on its canvas, with what isn't saved yet. */
     worked?: Worked;
+    /** Core's answer to each check of the draft at `revision`. */
+    check?: (revision: number) => DraftCheck;
   } = {}
 ) => {
   const removed: string[] = [];
@@ -142,10 +169,27 @@ const shown = async (
       },
     },
   };
+  /** The draft as core has it, which the page reads as it is told to. */
+  const kept = { draft: drafted };
+  /** Every revision a discard was asked over. */
+  const discards: number[] = [];
   const drafts = {
+    discard: async (_subject: unknown, revision: number): Promise<void> => {
+      discards.push(revision);
+      // As core: a draft written since is not discarded.
+      if (revision !== kept.draft.revision) {
+        throw Object.assign(new Error("Moved"), { code: "draft.conflict" });
+      }
+      await discard(revision);
+      kept.draft = {
+        ...kept.draft,
+        definitionChanged: false,
+        revision: revision + 1,
+      };
+    },
     check: async (): Promise<DraftCheck> => {
       await Promise.resolve();
-      return { revision: 4, passed: true, problems: [] };
+      return check(kept.draft.revision);
     },
   };
   const core = {
@@ -197,26 +241,48 @@ const shown = async (
             // Goes to the canvas.
           },
         };
+  /** What the page hears while it is open: its draft written, Grasp at work, something typed. */
+  interface Now {
+    running: boolean;
+    worked: Worked | undefined;
+    live: number | null;
+    draftBlocked: boolean;
+  }
+  const heard: { hears: (now: Partial<Now>) => void } = { hears: () => {} };
   const Bar = () => {
+    const [now, setNow] = useState<Now>({
+      running,
+      worked,
+      live,
+      draftBlocked,
+    });
     const [shares, setShares] = useState(0);
+    const [drafting, setDrafting] = useState(kept.draft);
     const read = useMembersRead({ kind: "workflow", id: "workflow-1" }, shares);
+    useEffect(() => {
+      heard.hears = (news) => {
+        setNow((before) => ({ ...before, ...news }));
+        setDrafting(kept.draft);
+      };
+    }, []);
     return (
       <>
         <ShareWithTeam
-          draft={reading ? undefined : draft}
-          draftBlocked={false}
+          draft={reading ? undefined : drafting}
+          draftBlocked={now.draftBlocked}
           members={read}
           onShared={() => {
             setShares((before) => before + 1);
+            setDrafting(kept.draft);
           }}
-          running={false}
+          running={now.running}
           {...(workflow === undefined ? {} : { workflow })}
-          {...(worked === undefined ? {} : { worked })}
+          {...(now.worked === undefined ? {} : { worked: now.worked })}
           shared={{
             subject: { kind: "workflow", id: "workflow-1" },
             name: "Invoices",
             owner: "ada",
-            live,
+            live: now.live,
             liveLabel: label,
           }}
         />
@@ -252,7 +318,18 @@ const shown = async (
     await router.load();
     await settled();
   });
-  return { removed, router, opened };
+  /** The page hears `now`, and of its draft as someone wrote it since, if they did. */
+  const hears = async (
+    now: Partial<Now>,
+    written?: DraftRead
+  ): Promise<void> => {
+    await act(async () => {
+      kept.draft = written ?? kept.draft;
+      heard.hears(now);
+      await settled();
+    });
+  };
+  return { removed, router, opened, discards, hears };
 };
 
 /**
@@ -267,6 +344,8 @@ const press = async (name: string): Promise<void> => {
     throw new Error(`No button ${name}`);
   }
   await act(async () => {
+    // As a press does, so what opens gives focus back to it.
+    found.focus();
     found.click();
     await settled();
   });
@@ -282,12 +361,26 @@ const named = (name: string) =>
     )
     .map((each) => ({
       word: each.textContent.trim(),
-      disabled: each.disabled,
+      disabled: each.disabled || each.getAttribute("aria-disabled") === "true",
     }));
 
 /** Opens Publish. */
 const openPublish = async (): Promise<void> => {
   await press("Publish");
+};
+
+/** Presses Escape where focus is. */
+const escape = async (): Promise<void> => {
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+    await settled();
+  });
 };
 
 /** Where Publish says it stands: the words beside its dot, and what they mean. */
@@ -394,6 +487,67 @@ const publishes = (): boolean =>
     (each) => each.textContent.startsWith("Publish changes") && !each.disabled
   );
 
+/** Whether Publish, by its word in the bar, says with a dot that something holds it up. */
+const dotted = (): boolean =>
+  [...document.querySelectorAll("button")].some(
+    (each) =>
+      each.textContent.trim() === "Publish" &&
+      each.querySelector('[data-slot="badge"]') !== null
+  );
+
+/** Publish in the bar: by its word, then by its icon, which show at different widths. */
+const publishButtons = (): HTMLButtonElement[] =>
+  [...document.querySelectorAll("button")].filter(
+    (each) =>
+      each.textContent.trim() === "Publish" ||
+      each.getAttribute("aria-label") === "Publish"
+  );
+
+/** How Publish looks in the bar: marked as held up or not, and whether highlighted. */
+const looks = () => ({
+  dotted: dotted(),
+  variants: publishButtons().map((each) => each.dataset.variant),
+});
+
+/** Whether focus is in the open panel or sheet, or on the button it hangs off, not lost to the page. */
+const focusInPublish = (): boolean => {
+  const { activeElement } = document;
+  return (
+    publishButtons().some((each) => each === activeElement) ||
+    document
+      .querySelector(
+        '[data-slot="popover-content"], [data-slot="dialog-content"]'
+      )
+      ?.contains(activeElement) === true
+  );
+};
+
+/** The panel's or sheet's actions by their words, in order, and whether each is out of use. */
+const actions = () =>
+  [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      ':is([data-slot="popover-footer"], [data-slot="dialog-footer"]) button'
+    ),
+  ].map((each) => ({ word: each.textContent.trim(), off: each.disabled }));
+
+/**
+ * Gives the page the browser's top layer, which happy-dom lacks, so a question
+ * asked from Publish's popover stays inside it, as in a browser.
+ */
+const withTopLayer = (): void => {
+  const page = HTMLElement.prototype;
+  for (const name of ["showPopover", "hidePopover"] as const) {
+    Object.defineProperty(page, name, {
+      configurable: true,
+      value: vi.fn<() => void>(),
+    });
+  }
+  onTestFinished(() => {
+    Reflect.deleteProperty(page, "showPopover");
+    Reflect.deleteProperty(page, "hidePopover");
+  });
+};
+
 /** Makes the window a phone's, as Damsko's Dialog has it. */
 const onPhone = (): void => {
   const media = window.matchMedia.bind(window);
@@ -413,6 +567,27 @@ const surface = () => ({
   ),
   popover: document.querySelector('[data-slot="popover-content"]') !== null,
 });
+
+/** Whether Publish is open, as either. */
+const opens = (): boolean => surface().sheet.length > 0 || surface().popover;
+
+/** Whether it asks before discarding, over the panel or sheet it was asked in, and what has focus. */
+const asking = () => ({
+  asks: document.body.textContent.includes("Discard all unpublished changes?"),
+  open: opens(),
+  focus: document.activeElement?.textContent.trim(),
+});
+
+/** Lets the library check the names of what has a tooltip, which it does a task later. */
+const checked = async (): Promise<void> => {
+  await act(async () => {
+    const { promise, resolve } = Promise.withResolvers<null>();
+    setTimeout(() => {
+      resolve(null);
+    }, 0);
+    await promise;
+  });
+};
 
 const leave = (): void => {
   act(() => {
@@ -846,6 +1021,383 @@ describe("Publish on a workflow's page", () => {
     expect({ shows, left: surface() }).toStrictEqual({
       shows: 1,
       left: { sheet: [], popover: false },
+    });
+  });
+
+  it("marks Publish with a dot while something holds its changes up, quiet as with none", async () => {
+    await shown("26.12.3");
+    const ready = looks();
+    leave();
+    await shown("26.12.3", { drafted: unchanged, draftBlocked: true });
+    const nothing = looks();
+    leave();
+    await shown("26.12.3", { draftBlocked: true });
+
+    expect({ ready, nothing, blocked: looks() }).toStrictEqual({
+      ready: { dotted: false, variants: ["default", "default"] },
+      nothing: { dotted: false, variants: ["outline", "outline"] },
+      blocked: { dotted: true, variants: ["outline", "outline"] },
+    });
+  });
+
+  it.each([
+    ["on a phone", onPhone],
+    ["beside its button", withTopLayer],
+  ])(
+    "discards its changes once confirmed, and comes back to where it was asked when they are kept, %s",
+    async (_where, sized) => {
+      sized();
+      const discarded: number[] = [];
+      await shown("26.12.3", {
+        discard: async (revision) => {
+          await Promise.resolve();
+          discarded.push(revision);
+        },
+      });
+      await openPublish();
+      const offered = actions();
+      await press("Discard");
+      const asked = asking();
+      await press("Cancel");
+      const cancelled = asking();
+      await press("Discard");
+      await escape();
+      const escaped = asking();
+      const kept = [...discarded];
+      await press("Discard");
+      await press("Discard changes");
+
+      expect({
+        offered,
+        asked,
+        cancelled,
+        escaped,
+        kept,
+        discarded,
+        after: asking(),
+        publish: [...document.querySelectorAll("button")].find(
+          (each) => each.textContent.trim() === "Publish"
+        )?.dataset.variant,
+      }).toStrictEqual({
+        offered: [
+          { word: "Discard", off: false },
+          { word: "Publish changes", off: false },
+        ],
+        asked: { asks: true, open: true, focus: "Cancel" },
+        cancelled: { asks: false, open: true, focus: "Discard" },
+        escaped: { asks: false, open: true, focus: "Discard" },
+        kept: [],
+        discarded: [4],
+        after: { asks: false, open: false, focus: "Publish" },
+        publish: "outline",
+      });
+    }
+  );
+
+  it.each([
+    ["on a phone", onPhone],
+    ["beside its button", withTopLayer],
+  ])(
+    "says why its changes couldn't be discarded where it was asked, and discards them when tried again, %s",
+    async (_where, sized) => {
+      sized();
+      let refuses = true;
+      await shown("26.12.3", {
+        discard: async () => {
+          await Promise.resolve();
+          if (refuses) {
+            throw Object.assign(new Error("Moved"), { code: "draft.conflict" });
+          }
+        },
+      });
+      const why =
+        "Someone else changed this at the same time. Check the changes, then try again.";
+      await openPublish();
+      await press("Discard");
+      await press("Discard changes");
+      const refused = {
+        open: opens(),
+        says: document.body.textContent.includes(why),
+        actions: actions(),
+      };
+      refuses = false;
+      await press("Discard");
+      await press("Discard changes");
+
+      expect({
+        refused,
+        open: opens(),
+        says: document.body.textContent.includes(why),
+      }).toStrictEqual({
+        refused: {
+          open: true,
+          says: true,
+          actions: [
+            { word: "Discard", off: false },
+            { word: "Publish changes", off: false },
+          ],
+        },
+        open: false,
+        says: false,
+      });
+    }
+  );
+
+  it.each([
+    ["on a phone", onPhone],
+    ["beside its button", withTopLayer],
+  ])(
+    "never discards what was written while it asked: it says so, and asks again over what is there now, %s",
+    async (_where, sized) => {
+      sized();
+      const { discards, hears } = await shown("26.12.3");
+      await openPublish();
+      await press("Discard");
+      await hears({}, { ...draft, revision: 5 });
+      await press("Discard changes");
+      const refused = {
+        discards: [...discards],
+        open: opens(),
+        says: document.body.textContent.includes(
+          "Someone else changed this at the same time. Check the changes, then try again."
+        ),
+        actions: actions(),
+      };
+      await press("Discard");
+      await press("Discard changes");
+
+      expect({ refused, discards, open: opens() }).toStrictEqual({
+        refused: {
+          discards: [4],
+          open: true,
+          says: true,
+          actions: [
+            { word: "Discard", off: false },
+            { word: "Publish changes", off: false },
+          ],
+        },
+        discards: [4, 5],
+        open: false,
+      });
+    }
+  );
+
+  const saving: Worked = {
+    revision: 4,
+    failed: false,
+    unsaved: { state: "saving", onShow: () => {} },
+  };
+
+  it.each([
+    ["Grasp starts on it, on a phone", onPhone, { running: true }],
+    ["Grasp starts on it, beside its button", withTopLayer, { running: true }],
+    ["something is being saved, on a phone", onPhone, { worked: saving }],
+    [
+      "something is being saved, beside its button",
+      withTopLayer,
+      { worked: saving },
+    ],
+  ])(
+    "takes the question back once %s, discards nothing, keeps focus in Publish and doesn't ask again by itself",
+    async (_when, sized, now) => {
+      sized();
+      const { discards, hears } = await shown("26.12.3");
+      await openPublish();
+      await press("Discard");
+      const asked = asking().asks;
+      // As it was drawn, pressed as the news lands.
+      const confirm = [...document.querySelectorAll("button")].find(
+        (each) => each.textContent.trim() === "Discard changes"
+      );
+      await hears(now);
+      await act(async () => {
+        confirm?.click();
+        await settled();
+      });
+      const held = {
+        ...asking(),
+        focus: focusInPublish(),
+        actions: actions(),
+      };
+      await hears({ running: false, worked: undefined });
+
+      expect({
+        asked,
+        held,
+        after: { asks: asking().asks, actions: actions() },
+        discards,
+      }).toStrictEqual({
+        asked: true,
+        held: {
+          asks: false,
+          open: true,
+          focus: true,
+          actions: [
+            { word: "Discard", off: true },
+            { word: "Publish changes", off: true },
+          ],
+        },
+        after: {
+          asks: false,
+          actions: [
+            { word: "Discard", off: false },
+            { word: "Publish changes", off: false },
+          ],
+        },
+        discards: [],
+      });
+    }
+  );
+
+  it.each([
+    ["on a phone", onPhone],
+    ["beside its button", withTopLayer],
+  ])(
+    "takes the question back once nothing is left to discard, and keeps focus in Publish, %s",
+    async (_where, sized) => {
+      sized();
+      const { discards, hears } = await shown("26.12.3");
+      await openPublish();
+      await press("Discard");
+      // Someone else publishes it.
+      await hears({ live: 4 }, { ...unchanged, base: 4, revision: 5 });
+
+      expect({
+        ...asking(),
+        focus: focusInPublish(),
+        actions: actions(),
+        discards,
+      }).toStrictEqual({
+        asks: false,
+        open: true,
+        focus: true,
+        actions: [{ word: "Publish", off: true }],
+        discards: [],
+      });
+    }
+  );
+
+  it("is quiet while Grasp works on it: neither highlighted nor marked as held up", async () => {
+    const { hears } = await shown("26.12.3", { running: true });
+    const working = looks();
+    await hears({ running: true, draftBlocked: true });
+    const fixing = looks();
+    await hears({ running: false, draftBlocked: true });
+    const stillBlocked = looks();
+    await hears({ running: false, draftBlocked: false });
+
+    expect({ working, fixing, stillBlocked, done: looks() }).toStrictEqual({
+      working: { dotted: false, variants: ["outline", "outline"] },
+      fixing: { dotted: false, variants: ["outline", "outline"] },
+      stillBlocked: { dotted: true, variants: ["outline", "outline"] },
+      done: { dotted: false, variants: ["default", "default"] },
+    });
+  });
+
+  it.each([
+    ["by its word", 0],
+    ["by its icon", 1],
+  ])(
+    "keeps focus on Publish, %s, as the check it starts finds something, and as that is put right",
+    async (_which, at) => {
+      const warned = vi.spyOn(console, "warn").mockImplementation(() => {
+        // Read below.
+      });
+      let passed = false;
+      const { hears } = await shown("26.12.3", {
+        check: (revision) => ({
+          revision,
+          passed,
+          problems: passed ? [] : [{ at: null, line: null, message: "Broken" }],
+        }),
+      });
+      const publish = publishButtons()[at];
+      /** Where focus is, and what the button says besides its name. */
+      const held = () => ({
+        focused: document.activeElement === publish,
+        kept: publishButtons()[at] === publish,
+        blocked: dotted(),
+        // Never the words of a tooltip that isn't there.
+        described: document.querySelector(
+          `[id="${publish?.getAttribute("aria-describedby") ?? "none"}"]`
+        )?.textContent,
+      });
+      const before = dotted();
+      await act(async () => {
+        publish?.focus();
+        await settled();
+      });
+      await checked();
+      const found = held();
+      passed = true;
+      await hears({}, { ...draft, revision: 5 });
+      await act(async () => {
+        publish?.dispatchEvent(
+          new PointerEvent("pointerover", { bubbles: true })
+        );
+        await settled();
+      });
+      await checked();
+
+      expect({
+        before,
+        found,
+        right: held(),
+        warned: warned.mock.calls.filter(([said]) =>
+          String(said).includes("[ui-sdk]")
+        ),
+      }).toStrictEqual({
+        before: false,
+        found: {
+          focused: true,
+          kept: true,
+          blocked: true,
+          described: "Open Publish to see what’s holding it up.",
+        },
+        right: {
+          focused: true,
+          kept: true,
+          blocked: false,
+          described: undefined,
+        },
+        warned: [],
+      });
+    }
+  );
+
+  it("offers Discard only over a live version something changed since, out of use while Grasp works on it or something isn't saved yet", async () => {
+    const offers: Record<string, unknown> = {};
+    for (const [name, options] of Object.entries({
+      neverLive: { live: null },
+      nothingChanged: { drafted: unchanged },
+      working: { running: true },
+      unsaved: {
+        worked: {
+          revision: 4,
+          failed: false,
+          unsaved: { state: "typing", onShow: () => {} },
+        },
+      },
+    } satisfies Record<string, Parameters<typeof shown>[1]>)) {
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      await shown("26.12.3", options);
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      await openPublish();
+      offers[name] = actions();
+      leave();
+    }
+
+    expect(offers).toStrictEqual({
+      neverLive: [{ word: "Publish", off: false }],
+      nothingChanged: [{ word: "Publish", off: true }],
+      working: [
+        { word: "Discard", off: true },
+        { word: "Publish changes", off: true },
+      ],
+      unsaved: [
+        { word: "Discard", off: true },
+        { word: "Publish changes", off: true },
+      ],
     });
   });
 });

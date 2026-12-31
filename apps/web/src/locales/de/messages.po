@@ -297,10 +297,6 @@ msgstr "{cases, plural, one {# Fall/Wo.} other {# Fälle/Wo.}}"
 msgid "{changeCount, plural, one {# change to publish} other {# changes to publish}}"
 msgstr "{changeCount, plural, one {# Änderung zu veröffentlichen} other {# Änderungen zu veröffentlichen}}"
 
-#: src/drafts/share-with-team.tsx
-msgid "{changed, plural, one {# unpublished change} other {# unpublished changes}}"
-msgstr "{changed, plural, one {# unveröffentlichte Änderung} other {# unveröffentlichte Änderungen}}"
-
 #: src/brain/repeated-request.tsx
 msgid "{chats, plural, one {You made this request in # private chat} other {You made this request in # private chats}}"
 msgstr "{chats, plural, one {Sie haben diese Anfrage in # privaten Chat gestellt} other {Sie haben diese Anfrage in # privaten Chats gestellt}}"
@@ -398,10 +394,6 @@ msgstr "{count, plural, one {# Aufruf} other {# Aufrufe}}"
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# cell chosen: {from} to {to}, rows {top} to {bottom}} other {# cells chosen: {from} to {to}, rows {top} to {bottom}}}"
 msgstr "{count, plural, one {# Zelle gewählt: {from} bis {to}, Zeilen {top} bis {bottom}} other {# Zellen gewählt: {from} bis {to}, Zeilen {top} bis {bottom}}}"
-
-#: src/drafts/share-with-team.tsx
-msgid "{count, plural, one {# change to its data} other {# changes to its data}}"
-msgstr "{count, plural, one {# Änderung an den Daten} other {# Änderungen an den Daten}}"
 
 #: src/chat/list/chat-window.tsx
 msgid "{count, plural, one {# chat found} other {# chats found}}"
@@ -511,27 +503,18 @@ msgstr "{count, plural, one {# Notiz} other {# Notizen}}"
 msgid "{count, plural, one {# of these isn't a full address yet.} other {# of these aren't full addresses yet.}}"
 msgstr "{count, plural, one {# davon ist noch keine vollständige Adresse.} other {# davon sind noch keine vollständigen Adressen.}}"
 
-#: src/drafts/share-with-team.tsx
-msgid "{count, plural, one {# other file} other {# other files}}"
-msgstr "{count, plural, one {# weitere Datei} other {# weitere Dateien}}"
-
 #: src/chat/approvals/package-requests.tsx
 msgid "{count, plural, one {# package} other {# packages}}"
 msgstr "{count, plural, one {# Paket} other {# Pakete}}"
 
 #: src/brain/brain-overview.tsx
 #: src/brain/space-page.tsx
-#: src/drafts/share-with-team.tsx
 msgid "{count, plural, one {# page} other {# pages}}"
 msgstr "{count, plural, one {# Seite} other {# Seiten}}"
 
 #: src/workflows/workflow-settings.tsx
 msgid "{count, plural, one {# parameter} other {# parameters}}"
 msgstr "{count, plural, one {# Parameter} other {# Parameter}}"
-
-#: src/drafts/share-with-team.tsx
-msgid "{count, plural, one {# part that works behind the pages} other {# parts that work behind the pages}}"
-msgstr "{count, plural, one {# Teil, der hinter den Seiten arbeitet} other {# Teile, die hinter den Seiten arbeiten}}"
 
 #: src/workflows/after-step.tsx
 msgid "{count, plural, one {# path} other {# paths}}"
@@ -621,10 +604,6 @@ msgstr "{count, plural, one {# Team, mit seinen Rollen} other {# Teams, mit ihre
 #: src/onboarding/company-step.tsx
 msgid "{count, plural, one {# team} other {# teams}}"
 msgstr "{count, plural, one {# Team} other {# Teams}}"
-
-#: src/drafts/share-with-team.tsx
-msgid "{count, plural, one {# test} other {# tests}}"
-msgstr "{count, plural, one {# Test} other {# Tests}}"
 
 #: src/brain/brain.ts
 msgid "{count, plural, one {# time waster} other {# time wasters}}"
@@ -9657,6 +9636,7 @@ msgctxt "sources disagree on something, on a card"
 msgid "Disagreement"
 msgstr "Widerspruch"
 
+#: src/drafts/publish-popover.tsx
 #: src/settings/instruction-file.tsx
 #: src/teammates/sent-request.tsx
 #: src/workflows/autosave.tsx
@@ -11973,9 +11953,7 @@ msgstr "Im Workflow beheben"
 msgid "Fix the output token limit first, then paste the key again."
 msgstr "Korrigieren Sie zuerst das Limit für Ausgabe-Token und fügen Sie dann den Schlüssel erneut ein."
 
-#: src/apps/app-workspace.tsx
 #: src/drafts/publish-popover.tsx
-#: src/drafts/share-with-team.tsx
 #: src/pages/fix-button.tsx
 msgid "Fix with Grasp"
 msgstr "Mit Grasp beheben"
@@ -12331,11 +12309,6 @@ msgstr "Das Zustellen eines Ereignisses, das eine Ausführung gesendet hat, aufg
 
 #: src/apps/settings-sections.ts
 msgctxt "an app's settings section"
-msgid "General"
-msgstr "Allgemein"
-
-#: src/apps/studio-views.tsx
-msgctxt "an app's workspace view"
 msgid "General"
 msgstr "Allgemein"
 
@@ -16870,7 +16843,6 @@ msgstr "Monatliche Nutzung"
 msgid "Months without this day are skipped."
 msgstr "Monate ohne diesen Tag werden übersprungen."
 
-#: src/apps/app-workspace.tsx
 #: src/chat/thread/talk-bubble.tsx
 #: src/drafts/publish-popover.tsx
 #: src/workflows/canvas/canvas-tools.tsx
@@ -19708,7 +19680,6 @@ msgid "Open files"
 msgstr "Geöffnete Dateien"
 
 #: src/apps/app-page.tsx
-#: src/apps/app-workspace.tsx
 msgid "Open full page"
 msgstr "Als ganze Seite öffnen"
 
@@ -22040,7 +22011,6 @@ msgstr "Den Namen eines Workflows freigegeben"
 #: ../research/client/screens.tsx
 #: src/apps/app-data.tsx
 #: src/apps/app-page.tsx
-#: src/apps/app-workspace.tsx
 #: src/apps/preview-controls.tsx
 msgid "Reload"
 msgstr "Neu laden"
@@ -24630,6 +24600,11 @@ msgstr "Einstellungen"
 #: src/routes/_shell.workflows.$workflow.tsx
 #: src/workflows/workflow-menu.tsx
 msgctxt "a workflow's view"
+msgid "Settings"
+msgstr "Einstellungen"
+
+#: src/apps/app-workspace.tsx
+msgctxt "an app's workspace view"
 msgid "Settings"
 msgstr "Einstellungen"
 
@@ -31092,7 +31067,6 @@ msgstr "Laut deiner früheren Vereinbarung kannst du auch nur die Aufnahme lösc
 #: src/brain/memory-document.tsx
 #: src/chat/cards/note-card.tsx
 #: src/chat/cards/saved-memory.tsx
-#: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/organization-logo.ts
 #: src/teammates/draft-body.tsx
@@ -31228,7 +31202,6 @@ msgid "Unpinned {title}"
 msgstr "{title} gelöst"
 
 #: src/drafts/publish-popover.tsx
-#: src/drafts/share-with-team.tsx
 msgid "Unpublished changes"
 msgstr "Unveröffentlichte Änderungen"
 
@@ -32397,10 +32370,6 @@ msgstr "Was hat sich diese Woche in unseren Zahlen am stärksten verändert, und
 #: src/connections/connector-prompts.ts
 msgid "What changed this week, and what is waiting for a review?"
 msgstr "Was hat sich diese Woche geändert, und was wartet auf ein Review?"
-
-#: src/drafts/share-with-team.tsx
-msgid "What changed: {changes}."
-msgstr "Geändert: {changes}."
 
 #: src/drafts/publish-popover.tsx
 msgid "What changes"
@@ -34413,10 +34382,6 @@ msgstr "Sie sind etwas schnell. Warten Sie eine Minute und machen Sie dann weite
 #: src/interview/start.tsx
 msgid "You’re in control:"
 msgstr "Du hast die Kontrolle:"
-
-#: src/drafts/share-with-team.tsx
-msgid "You’re seeing your version."
-msgstr "Sie sehen Ihre Version."
 
 #: src/frame/person-menu.tsx
 msgid "You're still signed in. Try again in a moment."
