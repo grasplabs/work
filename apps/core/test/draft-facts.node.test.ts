@@ -1110,6 +1110,13 @@ describe("what in a draft stands in nothing its writer was given", () => {
       "It's €264:\n- Window: €68\n- Roof: €190\n- Call-out: €55\n- Key: €6",
       "€264",
     ],
+    ["€190, €55 and €6, excluding VAT: €301.20", "€301.20"],
+    ["€190, €55 and €6: €301.20 excluding VAT.", "€301.20"],
+    ["VAT is separate. €190, €55 and €6: €301.20.", "€301.20"],
+    ["€190, €55 and €6: $251", "$251"],
+    ["$251: €190, €55 and €6.", "$251"],
+    ["€190, $55 and €6: €251.", "€251"],
+    ["€190 and €55: £245.", "£245"],
     // The tax twice, or a total with it that is without.
     ["€190, €55 and €6: €301.20 with VAT, so €361.44.", "€361.44"],
     ["It's €251 with 20% VAT: €190, €55 and €6.", "€251"],

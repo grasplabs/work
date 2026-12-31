@@ -538,6 +538,45 @@ const nonCountBeside =
   /(?<!\p{L})(?:(?:within|after|before|binnen|na|voor|innerhalb(?:\s+von)?|nach|vor|dentro\s+de|después\s+de|antes\s+de|sous|après|avant)\s+\d{1,3}[\s-](?:(?:working|business)[\s-]days?|werktage?n?|arbeitstage?n?|werkdag(?:en)?|días?\s(?:hábil(?:es)?|laborables?)|jours?\s(?:ouvrés?|ouvrables?)|days?|tage?n?|dag(?:en)?|días?|jours?|weeks?|wochen?|weken|semanas?|semaines?|months?|monate?n?|maand(?:en)?|mes(?:es)?|mois|years?|jahre?n?|jaar|jaren|años?|ans?|années?)|(?:rooms?|kamer|zimmer|raum|sala|salle)\s+\d{1,4})(?![\p{L}\d])/giu;
 
 /** The amounts in `texts`, each with the numbers said beside it ("2 windows at €68", "€68 x 2"), whether it comes off, and whether its sentence or list ends with it. */
+// A numeric match alone cannot convert an amount to a different currency.
+// Keep ambiguous signs (especially "$") distinct from specific codes.
+const moneyMark = new RegExp(currency, "iu");
+const unitOf = ({ shown }: Fact) => {
+  const mark = moneyMark.exec(shown)?.[0].toLowerCase();
+  if (mark === undefined) {
+    return "";
+  }
+  if (/^(?:€|euros?)$/u.test(mark)) {
+    return "eur";
+  }
+  if (/^(?:£|pounds?|pfund|pond|libras?|livres?)$/u.test(mark)) {
+    return "gbp";
+  }
+  return mark;
+};
+
+const oneCurrency = (facts: Fact[]) =>
+  new Set(facts.filter(({ kind }) => kind === "money").map(unitOf)).size <= 1;
+
+// A tax can be added to this amount only where its own wording says so.
+// "plus VAT" can also stand after the parts of a total given first.
+const taxAt = (before: string, after: string, parts: string) => {
+  const local = [before, after].join(" ");
+  const named = saysTax.test(local) ? local : parts;
+  if (!saysTax.test(named)) {
+    return "none";
+  }
+  if (
+    untaxed.test(named) &&
+    !/(?:plus|zzgl|zuzüglich|más|en sus|on top|extra|aparte)(?!\p{L})/iu.test(
+      untaxed.exec(named)?.[0] ?? ""
+    )
+  ) {
+    return "excluded";
+  }
+  return untaxed.test(named) ? "added" : "included";
+};
+
 const amountsIn = (texts: readonly string[]) =>
   texts
     .flatMap((text) => seen(text).split(/(?<=[.!?])[^\S\n]+|\n\s*\n/u))
@@ -545,7 +584,9 @@ const amountsIn = (texts: readonly string[]) =>
       let rest = part;
       return factsOf(part)
         .filter(({ kind }) => kind === "money")
-        .map((fact, at, { length }) => {
+        .map((fact, at, list) => {
+          const { length } = list;
+          const next = list[at + 1];
           const [before = ""] = rest.split(fact.shown, 1);
           rest = rest.slice(before.length + fact.shown.length);
           const [clause = ""] = before
@@ -567,6 +608,11 @@ const amountsIn = (texts: readonly string[]) =>
               after.replaceAll(nonCountBeside, " "),
             ]),
             isOff: comesOff.test(around) && !refuses.test(around),
+            tax: taxAt(
+              before,
+              next === undefined ? rest : (rest.split(next.shown, 1)[0] ?? ""),
+              at === 0 && length > 1 ? rest : ""
+            ),
             isLast: at === length - 1,
           };
         });
@@ -614,20 +660,25 @@ const totalsIn = (
       : shares;
   const totals: number[] = [];
   const untaxedTotals: number[] = [];
-  let taxes = saysTax.test(draft) ? [...ourTaxRates] : [];
+  const amounts = amountsIn([draft]);
+  type Amount = (typeof amounts)[number];
+  let taxes = [...ourTaxRates];
   let sum = 0;
   let taxedSum = false;
-  let ahead: number[] = [];
+  let ahead: Amount[] = [];
   let isLost = false;
-  const matches = (value: number) =>
+  const matches = ({ value, tax }: Amount) =>
     sum !== 0 &&
     [
-      0,
+      ...(tax === "included" && taxes.length > 0 ? [] : [0]),
       ...usableShares.flatMap((share) => [share, 100 - share]),
-      ...taxes.map((share) => -share),
+      ...(tax === "added" || tax === "included"
+        ? taxes.map((share) => -share)
+        : []),
     ].some((less) => Math.abs(sum * (1 - less / 100) - value) < 0.0051);
-  const isTotal = (value: number) => {
-    const isSum = matches(value);
+  const isTotal = (entry: Amount) => {
+    const { value } = entry;
+    const isSum = matches(entry);
     // It comes on top once.
     if (isSum && value > sum + 0.0051) {
       taxes = [];
@@ -643,9 +694,10 @@ const totalsIn = (
   };
   const settle = () => {
     if (sum !== 0) {
-      const right = ahead.filter((value) => {
+      const right = ahead.filter((entry) => {
+        const { value } = entry;
         const wasTaxed = taxedSum;
-        const ok = isTotal(value);
+        const ok = isTotal(entry);
         if (ok) {
           totals.push(value);
           if (!wasTaxed && !taxedSum) {
@@ -654,12 +706,13 @@ const totalsIn = (
         }
         return ok;
       });
-      // An amount nobody can follow may be a part of any total after it.
+      // An entry nobody can follow may be a part of any total after it.
       isLost ||= right.length < ahead.length;
       ahead = [];
     }
   };
-  for (const { fact, value, beside, isOff, isLast } of amountsIn([draft])) {
+  for (const entry of amounts) {
+    const { fact, value, beside, isOff, isLast } = entry;
     if (isOwn(fact)) {
       if (taxedSum) {
         // An untaxed price can't be added directly onto a total that already includes tax.
@@ -670,30 +723,27 @@ const totalsIn = (
         .filter((count) => !names.has(`${count} ${value}`))
         .reduce((product, count) => product * count, isOff ? -value : value);
     } else {
-      if (ahead.length === 0 || matches(value)) {
+      if (ahead.length === 0 || matches(entry)) {
         settle();
       } else if (sum !== 0) {
-        // A non-total amount in the same sentence or list means `ahead` left a part out.
+        // A non-total entry in the same sentence or list means `ahead` left a part out.
         isLost = true;
         ahead = [];
       }
-      if (!isLost && isTotal(value)) {
+      if (!isLost && isTotal(entry)) {
         sum = value;
         record(value);
       } else {
         sum = 0;
         taxedSum = false;
-        ahead.push(value);
+        ahead.push(entry);
       }
     }
     if (isLast) {
       settle();
     }
   }
-  // Not the bare sum, where the reply only speaks of it with the tax.
-  return taxes.length > 0 && !untaxed.test(draft)
-    ? { totals: [], untaxed: [] }
-    : { totals, untaxed: untaxedTotals };
+  return { totals, untaxed: untaxedTotals };
 };
 
 const toCents = (values: number[]) =>
@@ -1205,7 +1255,9 @@ export const unfoundedIn = (
       );
     })?.shown;
   };
+  const consistent = oneCurrency(facts);
   const isSum = ({ kind, value }: Fact) =>
+    consistent &&
     kind === "money" &&
     value !== undefined &&
     (addsUp(value, parts) || totals.includes(value));
