@@ -292,13 +292,13 @@ test("a builder sees every declared branch of the checked definition, a test run
   await page.keyboard.press("Escape");
   await publish(page, core);
   await history.click(pageRead);
-  // The new version listed first, as the team's.
+  // The new version listed first, as the one that runs.
   await expect(versions.getByRole("listitem")).toHaveCount(
     listed + 1,
     pageRead
   );
   await expect(
-    versions.getByRole("listitem").first().getByText("Your team has this one")
+    versions.getByRole("listitem").first().getByText("Live", { exact: true })
   ).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name })).toBeAttached();
 });

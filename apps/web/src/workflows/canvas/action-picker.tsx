@@ -2,6 +2,7 @@ import type {
   WorkflowAction,
   WorkflowAppFunction,
 } from "@grasp-os/shared/workflow-actions";
+import { Button } from "@grasp-os/ui/components/button";
 import {
   Command,
   CommandEmpty,
@@ -19,12 +20,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@grasp-os/ui/components/popover";
+import { popoverMarker } from "@grasp-os/ui/components/popover.stylex";
 import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@grasp-os/ui/components/toggle-group";
 import {
-  AppWindowIcon,
   ArrowUpRightIcon,
   CableIcon,
   ChevronLeftIcon,
@@ -75,24 +76,37 @@ import type { StepGroup, StepTone } from "./step-mark.tsx";
 
 // What a builder adds where a `+` was pressed: a searchable list, its
 // field focused as it opens, the arrows, Enter and Escape as a command
-// list takes them. As it opens it names the apps the workflow may work in,
-// each opening its own actions, then the workflow's own steps, with one
-// group of them a press away however many apps come before it; a search
-// goes through every one of them at once. What a step may call is core's
+// list takes them. As it opens it names the steps of every day, then the
+// apps the workflow may work in, each opening its own actions, then what
+// chooses the way, with one group of them a press away; a search goes
+// through every one of them at once. What a step may call is core's
 // one catalog (workflows/actions.ts), the same Grasp's chat reads. An app
 // that isn't connected says so and where to connect it, and what Grasp
 // can't check says that: neither adds a step that could never run. Each row
 // has the mark its step has on the canvas (step-mark.tsx), and one that
-// opens more says so at its end. A choice makes the step; its panel then
-// fills it in. On a phone it is a sheet along the bottom, as a test and
-// Publish are: beside its `+` there is no room for it.
+// opens more says so at its end, and what it opened has the way back above
+// its list. A choice makes the step; its panel then fills it in. On a phone
+// it is a sheet along the bottom, as a test and Publish are: beside its `+`
+// there is no room for it.
 
 // Read as the list opens rather than followed: a workflow has several of
 // these for each step.
 
 // Tall enough to choose from at a glance, and never past the room there is.
-const ROOM = "var(--available-height, 28rem)";
-const TALL = `min(28rem, ${ROOM})`;
+// Short enough to fit below the `+` under a canvas's steps on a laptop's
+// window, 800 pixels high and up, so it seldom turns above one and covers
+// them; turned above one, it stops short of the page's top bar, as the
+// window's edge stops it, so it stays over the canvas. It is this tall
+// whatever it lists, so opening an app or typing never moves it from beside
+// its `+`. At its most, the steps of every day show whole, with the fade at
+// its foot saying the list goes on.
+const MOST = "clamp(20rem, 100dvh - 32rem, 24rem)";
+const TALL = `min(${MOST}, var(--available-height, ${MOST}))`;
+const ABOVE = `min(${MOST}, calc(var(--available-height, ${MOST}) - ${size.appShellBar}))`;
+const turnedUp = ":is([data-side=top])";
+// More Apps than this are one row that opens them, so the steps of every day
+// stay in sight as the list opens.
+const APPS_SHOWN = 3;
 // The sheet's search row, as tall as puts its middle level with Damsko's close
 // button, and what that button takes of its end.
 const HEAD = `calc(2 * ${space["6"]} + ${font.textBaseLine})`;
@@ -101,12 +115,19 @@ const CLOSE = `calc(${space["6"]} + ${size.controlSm})`;
 const styles = stylex.create({
   picker: {
     width: "min(360px, calc(100vw - 2rem))",
-    maxHeight: TALL,
+    maxHeight: { default: TALL, [turnedUp]: ABOVE },
   },
-  // One height whatever it lists, so it stays put while someone searches.
-  // Damsko's own most keeps it within the window, and over a keyboard.
-  sheet: { height: "40rem" },
-  sheetBody: { flexGrow: 1, minHeight: 0 },
+  chooser: {
+    height: {
+      default: TALL,
+      [stylex.when.ancestor(turnedUp, popoverMarker)]: ABOVE,
+    },
+  },
+  // As tall as what it lists, up to most of a phone, and never so short that
+  // a search's every keystroke moves its top. Damsko's own most keeps it
+  // within the window, and over a keyboard.
+  sheet: { minHeight: "16rem" },
+  sheetBody: { flexGrow: 1, minHeight: 0, maxHeight: "40rem" },
   // Its line goes on under the close button; `overflow: hidden` clips the
   // search row's own bottom hairline so the two borders never double-stack.
   sheetHead: {
@@ -121,23 +142,26 @@ const styles = stylex.create({
     minHeight: HEAD,
     marginBlockEnd: `calc(-1 * ${size.hairline})`,
   },
-  // What the search above it leaves of that. It scrolls here, not in the list,
-  // to keep what the keys are on clear of the foot.
+  // All the search and what is above the list leave. It scrolls here, not in
+  // the list, to keep what the keys are on clear of the foot.
   scroller: {
+    flexGrow: 1,
+    minHeight: 0,
     overflowY: "auto",
     overscrollBehavior: "contain",
     scrollPaddingBlockEnd: space["6"],
   },
-  scrollerBeside: { maxHeight: `calc(${TALL} - 3rem)` },
-  // The groups above it take their room too.
-  scrollerBelowGroups: { maxHeight: `calc(${TALL} - 5.5rem)` },
-  // All the sheet has left, its last row clear of a phone's home bar.
-  scrollerSheet: {
-    flexGrow: 1,
-    minHeight: 0,
-    paddingBlockEnd: "env(safe-area-inset-bottom)",
+  // Its last row clear of a phone's home bar.
+  scrollerSheet: { paddingBlockEnd: "env(safe-area-inset-bottom)" },
+  // The way back to where it was opened from, on the list's own inset.
+  back: {
+    flexShrink: 0,
+    alignSelf: "flex-start",
+    marginInline: space["2"],
+    marginBlockStart: space["2"],
   },
   groups: {
+    flexShrink: 0,
     width: "auto",
     marginInline: space["2"],
     marginBlockStart: space["2"],
@@ -164,7 +188,11 @@ const styles = stylex.create({
     },
   },
   onward: { display: "inline-flex", color: colors.mutedForeground },
-  failure: { paddingInline: space["3"], paddingBlock: space["2"] },
+  failure: {
+    flexShrink: 0,
+    paddingInline: space["3"],
+    paddingBlock: space["2"],
+  },
 });
 
 /** The built-in kinds, by the value the list gives them. */
@@ -182,12 +210,15 @@ export type LackOf = (
 
 /** An app the list is opened to, and what a row of it leads to. */
 type Shown =
-  | { kind: "connector"; key: string }
+  | { kind: "connector"; key: string; name: string }
   | { kind: "files" }
   | { kind: "souls" }
   /** The apps that aren't connected yet. */
   | { kind: "connect" }
-  | { kind: "app"; app: CallableApp };
+  /** Every Grasp App, where there are more than the list shows as it opens. */
+  | { kind: "apps" }
+  /** A Grasp App's functions, opened from the list of every App or not. */
+  | { kind: "app"; app: CallableApp; inApps?: true };
 
 /** A row of the list: what it says, what finds it, and what choosing it does. */
 interface Row
@@ -430,7 +461,7 @@ const useKindRows = (lackOf: LackOf, onPick: OnPick): Row[] => {
     }),
     row("recall", {
       label: t`Search the Brain`,
-      description: t`Find company information for the next step.`,
+      description: t`Finds what your company already knows.`,
     }),
     row("value", {
       label: t({ message: "Prepare data", context: "a workflow step" }),
@@ -473,7 +504,7 @@ const useKindRows = (lackOf: LackOf, onPick: OnPick): Row[] => {
           context: "words a workflow step is searched by, apart by spaces",
         }),
       ],
-      description: t`Says what happens when steps fail.`,
+      description: t`Decides what happens if steps fail.`,
     }),
     row("wait", {
       label: t({ message: "Wait", context: "a workflow step" }),
@@ -493,7 +524,7 @@ const useKindRows = (lackOf: LackOf, onPick: OnPick): Row[] => {
           context: "words a workflow step is searched by, apart by spaces",
         }),
       ],
-      description: t`Goes on once it happens.`,
+      description: t`Goes on as soon as it arrives.`,
     }),
     row("end", {
       label: t`Finish successfully`,
@@ -707,6 +738,43 @@ const membersLeft = (
 
 const nothing: ActionList = { actions: [], apps: [] };
 
+/** An App function's step name and the part of its App it is in: `board.setStage` is "Set stage" in "Board". */
+interface CallName {
+  called: string;
+  area: string;
+}
+
+/**
+ * What each of an App's `functions` is called, by its ID: by the last part
+ * of its path, what it does ("Set stage"), the part before it as its area;
+ * by its whole path where another of them ends the same way.
+ */
+const callNamesOf = (
+  functions: readonly WorkflowAppFunction[]
+): ReadonlyMap<string, CallName> => {
+  const parts = functions.map(({ function: id, path }) => {
+    const at = path.lastIndexOf(".");
+    return {
+      id,
+      path,
+      area: at === -1 ? "" : humanized(path.slice(0, at)),
+      does: humanized(path.slice(at + 1)),
+    };
+  });
+  return new Map(
+    parts.map(({ id, path, area, does }) => [
+      id,
+      {
+        called:
+          parts.filter((other) => other.does === does).length > 1
+            ? humanized(path)
+            : does,
+        area,
+      },
+    ])
+  );
+};
+
 /** What is read of the catalog while the list is open. */
 interface Reading {
   list: ActionList | undefined;
@@ -755,9 +823,10 @@ const useRows = ({
   const apps = reading.list === undefined ? [] : appsOf(list.actions, catalog);
   const connected = apps.filter((app) => app.connected);
   const others = apps.filter((app) => !app.connected);
+  // The mark its steps have on the canvas: its logo, else a call's.
   const markOf = ({ source, id }: ListedApp) => {
     const app = stepAppOf({ kind: "connection", source, id }, catalog);
-    return { app, icon: CableIcon, tone: toneOf("call", app) };
+    return { app, icon: kindIconOf("call"), tone: toneOf("call", app) };
   };
   const groups = useGroupNames();
   const inApps = groups.apps;
@@ -774,25 +843,44 @@ const useRows = ({
     words: [],
     group: inApps,
     go: () => {
-      onShow({ kind: "connector", key: app.key });
+      onShow({ kind: "connector", key: app.key, name: app.name });
     },
   });
   const countOf = ({ actions: { length } }: ListedApp): string =>
     t`${plural(length, { one: "# action", other: "# actions" })}`;
+  const yourApps = t`Your Apps`;
+  const appDoor = (app: CallableApp, fromAll: boolean): Row => ({
+    value: `open:app:${app.id}`,
+    label: app.name,
+    icon: kindIconOf("app"),
+    opens: "here",
+    words: [],
+    group: fromAll ? yourApps : inApps,
+    go: () => {
+      onShow(
+        fromAll ? { kind: "app", app, inApps: true } : { kind: "app", app }
+      );
+    },
+  });
+  const appCount = list.apps.length;
   const ready: Row[] = [
     ...connected.map((app) => doorTo(app, countOf(app))),
-    ...list.apps.map((app): Row => ({
-      value: `open:app:${app.id}`,
-      label: app.name,
-      icon: AppWindowIcon,
-      description: t`Your own App`,
-      opens: "here",
-      words: [],
-      group: inApps,
-      go: () => {
-        onShow({ kind: "app", app });
-      },
-    })),
+    ...(appCount > APPS_SHOWN
+      ? [
+          {
+            value: "open:apps",
+            label: yourApps,
+            description: t`${plural(appCount, { one: "# App", other: "# Apps" })}`,
+            icon: kindIconOf("app"),
+            opens: "here",
+            words: [],
+            group: inApps,
+            go: () => {
+              onShow({ kind: "apps" });
+            },
+          } satisfies Row,
+        ]
+      : list.apps.map((app) => appDoor(app, false))),
   ];
   const connecting: Row[] =
     others.length === 0
@@ -816,7 +904,7 @@ const useRows = ({
     label: files[0]?.group ?? "",
     icon: kindIconOf("files"),
     tone: toneOf("files"),
-    description: t`Read a PDF or text file, or save text.`,
+    description: t`Reads a PDF or text, or saves text.`,
     opens: "here",
     words: [],
     group: groups[groupOf("files")],
@@ -829,7 +917,7 @@ const useRows = ({
     label: t({ message: "Ask a Soul", context: "a workflow step" }),
     icon: kindIconOf("teammate"),
     tone: toneOf("teammate"),
-    description: t`Writes an email someone checks first.`,
+    description: t`Drafts an email someone checks first.`,
     opens: "here",
     words: [],
     group: groups[groupOf("teammate")],
@@ -894,31 +982,42 @@ const useRows = ({
             add: onAsk,
           },
         ];
-  /** What an App's functions are, each as a row that calls it. */
+  /** What an App's functions are, each as a row that calls it, saying whether it changes anything: on the App's mark, as the step it adds stands on the canvas. */
   const callsOf = (app: CallableApp): Row[] => {
     const read = reading.functions[app.id];
-    return read === undefined || read === "failed"
-      ? []
-      : read.map(({ function: id, path, readOnly }): Row => {
-          const called = humanized(path);
-          return {
-            value: `function:${app.id}:${id}`,
-            label: called,
-            icon: readOnly ? SearchIcon : PencilIcon,
-            words: [app.name, path],
-            group: app.name,
-            add: () => {
-              onPick({
-                kind: "function",
-                app: app.id,
-                title: app.name,
-                function: id,
-                path,
-                called,
-              });
-            },
-          };
-        });
+    if (read === undefined || read === "failed") {
+      return [];
+    }
+    const names = callNamesOf(read);
+    return read.map(({ function: id, path, readOnly }): Row => {
+      const { called, area } = names.get(id) ?? { called: path, area: "" };
+      let description = readOnly
+        ? t`Looks something up.`
+        : t`Changes something.`;
+      if (area !== "") {
+        description = readOnly
+          ? t`Looks something up in ${area}.`
+          : t`Changes something in ${area}.`;
+      }
+      return {
+        value: `function:${app.id}:${id}`,
+        label: called,
+        description,
+        icon: kindIconOf("app"),
+        words: [app.name, path, area],
+        group: app.name,
+        add: () => {
+          onPick({
+            kind: "function",
+            app: app.id,
+            title: app.name,
+            function: id,
+            path,
+            called,
+          });
+        },
+      };
+    });
   };
   /** How far a search of the Souls and of every App is, said under what it found: none once each was read. */
   const searching: Row[] =
@@ -937,19 +1036,20 @@ const useRows = ({
       value: "search-again",
       label: t`Search your Apps again`,
       description: t`Some of them couldn't be searched.`,
-      icon: AppWindowIcon,
+      icon: kindIconOf("app"),
       words: [],
       group: inApps,
       go: onSearchApps,
     });
   }
   /** What of an App's functions is read, or why there are none to show. */
-  const functionsOf = (app: CallableApp): Row[] => {
+  const functionsOf = (shown: Extract<Shown, { kind: "app" }>): Row[] => {
+    const { app } = shown;
     const read = reading.functions[app.id];
     const say = (label: string, more: Partial<Row> = {}): Row => ({
       value: `state:${app.id}`,
       label,
-      icon: AppWindowIcon,
+      icon: kindIconOf("app"),
       disabled: true,
       words: [],
       group: app.name,
@@ -964,7 +1064,7 @@ const useRows = ({
           description: t`What it can do couldn't be loaded.`,
           disabled: false,
           go: () => {
-            onShow({ kind: "app", app });
+            onShow(shown);
           },
         }),
       ];
@@ -975,18 +1075,14 @@ const useRows = ({
   };
   const inApp = [...states, ...ready, ...connecting];
   const steps = [...kinds, soulsDoor, filesDoor];
+  const inGroup = (group: StepGroup) =>
+    steps.filter((row) => row.group === groups[group]);
   return {
-    /** As the list opens: what is ready first, so apps lead once one is there to act in. */
-    opening: [
-      ...own,
-      ...(ready.length > 0 ? [...inApp, ...steps] : [...steps, ...inApp]),
-      ...ask,
-    ],
+    /** As the list opens: the steps of every day first, then the apps, then what chooses the way. */
+    opening: [...inGroup("work"), ...inApp, ...own, ...inGroup("next"), ...ask],
     /** One group of that; Grasp's chat can make a step of any. */
     only: (group: StepGroup): Row[] => [
-      ...(group === "apps"
-        ? [...own, ...inApp]
-        : steps.filter((row) => row.group === groups[group])),
+      ...(group === "apps" ? [...inApp, ...own] : inGroup(group)),
       ...ask,
     ],
     /** Everything a search goes through: each app's actions rather than the app. */
@@ -1003,7 +1099,8 @@ const useRows = ({
       ...souls.rows,
       ...files,
       ...kinds,
-      ...ready.filter(({ value }) => value.startsWith("open:app:")),
+      ...list.apps.map((app) => appDoor(app, false)),
+      // Out of its App, with its name, as an app's actions are.
       ...list.apps.flatMap((app) =>
         callsOf(app).map((row) => ({ ...row, description: app.name }))
       ),
@@ -1023,7 +1120,10 @@ const useRows = ({
         return [...souls.states, ...souls.rows];
       }
       if (shown.kind === "app") {
-        return functionsOf(shown.app);
+        return functionsOf(shown);
+      }
+      if (shown.kind === "apps") {
+        return list.apps.map((app) => appDoor(app, true));
       }
       if (shown.kind === "connect") {
         // Those Grasp knows the actions of; a search finds every other.
@@ -1088,13 +1188,40 @@ const grouped = (rows: readonly Row[]): CommandGroupData[] => {
   }));
 };
 
+/** What the search field asks for: steps, or what of the app it was opened to. */
+const usePlaceholder = (): ((shown: Shown | undefined) => string) => {
+  const { t } = useLingui();
+  return (shown) => {
+    if (shown === undefined) {
+      return t`Search steps…`;
+    }
+    const asked: Record<Exclude<Shown["kind"], "app" | "connector">, string> = {
+      souls: t`Search Souls…`,
+      files: t`Search file steps…`,
+      connect: t`Search apps…`,
+      apps: t`Search your Apps…`,
+    };
+    if (shown.kind !== "app" && shown.kind !== "connector") {
+      return asked[shown.kind];
+    }
+    const name = shown.kind === "app" ? shown.app.name : shown.name;
+    return t`Search ${name}…`;
+  };
+};
+
 /** The list's search field: heading the sheet, its close button at the end. */
-const StepSearch = ({ sheet }: { sheet: boolean }) => {
+const StepSearch = ({
+  sheet,
+  placeholder,
+}: {
+  sheet: boolean;
+  placeholder: string;
+}) => {
   const { t } = useLingui();
   const field = (
     <CommandInput
       aria-label={t`Search steps`}
-      placeholder={t`Search steps…`}
+      placeholder={placeholder}
       style={sheet && styles.sheetSearch}
     />
   );
@@ -1128,7 +1255,8 @@ const Surface = ({
   return (
     <>
       <Popover onOpenChange={onOpenChange} open={open && !sheet}>
-        <PopoverTrigger asChild ref={opener}>
+        {/* Marked, so what floats over the canvas's top steps aside while it is open (canvas.styles.ts's `PICKING`). */}
+        <PopoverTrigger asChild data-step-picker="" ref={opener}>
           {trigger}
         </PopoverTrigger>
         <PopoverContent align="start" side={side} style={styles.picker}>
@@ -1288,20 +1416,20 @@ const Chooser = ({
     onSearchApps: searchApps,
   });
   const groups = useGroupNames();
-  const back: Row = {
-    value: "back",
-    // Back to the group it was opened from, where one was chosen.
-    label:
-      only === undefined
-        ? t({ message: "All steps", context: "back to the whole list" })
-        : groups[only],
-    icon: ChevronLeftIcon,
-    words: [],
-    group: "",
-    go: () => {
-      show();
-    },
-  };
+  const placeholderOf = usePlaceholder();
+  // Back to the list of every App an App was opened from, else to the group
+  // it was opened from, where one was chosen.
+  const backTo: Shown | undefined =
+    shown?.kind === "app" && shown.inApps === true
+      ? { kind: "apps" }
+      : undefined;
+  let backLabel =
+    only === undefined
+      ? t({ message: "All steps", context: "back to the whole list" })
+      : groups[only];
+  if (backTo !== undefined) {
+    backLabel = t`Your Apps`;
+  }
   const browsing = shown === undefined && !searching;
   let rows = only === undefined ? all.opening : all.only(only);
   if (shown !== undefined) {
@@ -1311,7 +1439,7 @@ const Chooser = ({
     rows = [...found(all.searched(), query), ...all.searching];
   }
   const pick = async (value: string): Promise<void> => {
-    const row = [back, ...rows].find((each) => each.value === value);
+    const row = rows.find((each) => each.value === value);
     if (row?.go !== undefined) {
       row.go();
       return;
@@ -1323,65 +1451,75 @@ const Chooser = ({
     }
     onDone();
   };
-  const items = [
-    ...(shown === undefined
-      ? []
-      : [{ value: back.value, label: back.label, icon: back.icon }]),
-    // Found, the best stands first, whatever group it is in.
-    ...(searching ? rows.map(itemOf) : grouped(rows)),
-  ];
+  // Found, the best stands first, whatever group it is in.
+  const items = searching ? rows.map(itemOf) : grouped(rows);
   return (
-    <>
-      <Command
-        // Ranked here (`found`): by whole words, an app's description too.
-        filter={false}
-        inputValue={query}
-        items={items}
-        onAction={pick}
-        onInputValueChange={(text) => {
-          // A search of everything begins: within an app, it is of that app.
-          if (browsing && text.trim() !== "") {
-            void readSouls();
-          }
-          setQuery(text);
-          setFailure(undefined);
-        }}
-        style={sheet && styles.sheetBody}
-      >
-        <StepSearch sheet={sheet} />
-        {browsing ? (
-          <GroupFilter
-            only={only}
-            onOnly={(group) => {
-              setOnly(group);
-              setFailure(undefined);
-              scroller.current?.scrollTo({ top: 0 });
-            }}
-          />
-        ) : null}
-        <CommandEmpty>{t`No step matches.`}</CommandEmpty>
-        <div
-          ref={scroller}
-          {...stylex.props(
-            styles.scroller,
-            sheet ? styles.scrollerSheet : styles.scrollerBeside,
-            !sheet && browsing && styles.scrollerBelowGroups,
-            scrollbarHidden
-          )}
+    <Command
+      // Ranked here (`found`): by whole words, an app's description too.
+      filter={false}
+      inputValue={query}
+      items={items}
+      onAction={pick}
+      onInputValueChange={(text) => {
+        // A search of everything begins: within an app, it is of that app.
+        if (browsing && text.trim() !== "") {
+          void readSouls();
+        }
+        setQuery(text);
+        setFailure(undefined);
+      }}
+      style={sheet ? styles.sheetBody : styles.chooser}
+    >
+      <StepSearch placeholder={placeholderOf(shown)} sheet={sheet} />
+      {shown === undefined ? null : (
+        <Button
+          onClick={(event) => {
+            // It may go with what it went back from: the search keeps the keys.
+            event.currentTarget
+              .closest("[data-slot='command']")
+              ?.querySelector("input")
+              ?.focus();
+            show(backTo);
+          }}
+          size="xs"
+          style={styles.back}
+          variant="ghost"
         >
-          <CommandList style={styles.list} />
-          <span
-            aria-hidden="true"
-            {...stylex.props(styles.foot, sheet && styles.footSheet)}
-          />
-        </div>
-      </Command>
+          <Icon icon={ChevronLeftIcon} />
+          {backLabel}
+        </Button>
+      )}
+      {browsing ? (
+        <GroupFilter
+          only={only}
+          onOnly={(group) => {
+            setOnly(group);
+            setFailure(undefined);
+            scroller.current?.scrollTo({ top: 0 });
+          }}
+        />
+      ) : null}
+      <CommandEmpty>{t`No step matches.`}</CommandEmpty>
+      <div
+        ref={scroller}
+        {...stylex.props(
+          styles.scroller,
+          sheet && styles.scrollerSheet,
+          scrollbarHidden
+        )}
+      >
+        <CommandList style={styles.list} />
+        <span
+          aria-hidden="true"
+          {...stylex.props(styles.foot, sheet && styles.footSheet)}
+        />
+      </div>
       {failure === undefined ? null : (
         <div {...stylex.props(styles.failure)}>
           <ErrorText>{failure}</ErrorText>
         </div>
       )}
-    </>
+    </Command>
   );
 };
 
