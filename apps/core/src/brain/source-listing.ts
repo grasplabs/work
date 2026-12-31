@@ -275,6 +275,8 @@ export interface AboutWanted {
   until: Date;
   after?: AboutAfter;
   order?: "latest" | "earliest";
+  /** An address in lower case: only the mails from it or to it. */
+  who?: string;
 }
 
 /**
@@ -344,6 +346,7 @@ export const ownSyncedReaderAs = async (
         from: wanted.from,
         until: wanted.until,
         ...(wanted.order === undefined ? {} : { order: wanted.order }),
+        ...(wanted.who === undefined ? {} : { who: wanted.who }),
         ...(after === undefined
           ? {}
           : { after: { at: after.at, source: sourceKeyOf(after.source) } }),

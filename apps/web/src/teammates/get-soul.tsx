@@ -11,16 +11,18 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useNavigate } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { useChatWith } from "../chat/chat-soul.ts";
 import { useCoreAction } from "../core/use-core-action.ts";
 import { look } from "./look-styles.ts";
 import { tellDesks } from "./sync.ts";
 
 // "Get": the person's own copy of a Soul a colleague shared, made by core
-// from what its owner shared of it, and nothing of the work it did.
+// from what its owner shared of it, and nothing of the work it did. It opens
+// in its chat.
 
 const styles = stylex.create({
   // Solid white in light and dark alike: what is under it is always a Soul's own colour.
@@ -108,13 +110,15 @@ export const GetSoul = ({
   place: "card" | "page" | "row";
 }) => {
   const { t } = useLingui();
-  const navigate = useNavigate();
+  const router = useRouter();
+  const { chatWith } = useChatWith();
   const { busy, run } = useCoreAction();
   // One key however often it is pressed, so a press made again after a dropped connection makes no second one.
   // oxlint-disable-next-line react/hook-use-state -- made once, never set
   const [key] = useState(() => crypto.randomUUID());
   const label = t`Get ${name}`;
   const get = async () => {
+    const visit = router.latestLocation.state.__TSR_key;
     const got = await run(
       async (session) =>
         await session.teammates.blueprints.create({ blueprint, key }),
@@ -123,8 +127,9 @@ export const GetSoul = ({
       },
       { repeatable: true }
     );
-    if (got !== undefined) {
-      await navigate({ to: "/teammates", search: { item: got.teammateId } });
+    if (got !== undefined && router.latestLocation.state.__TSR_key === visit) {
+      // Nobody talked with it before: a chat of its own, from the start.
+      await chatWith(got, { fresh: true });
     }
     // Refused too: what its owner shares may be something else by now.
     void tellDesks();

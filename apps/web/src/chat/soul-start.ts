@@ -147,17 +147,21 @@ export const askAbout = (request: string, locale: string): string => {
     : `${ask} ${request}`;
 };
 
-/** Its first words: who it is, and its `job` where that is known. */
+/** Its first words, one message after the other: hello, and its `job` where that is known. */
 export const useGreeting = () => {
   const { t } = useLingui();
-  return (name: string, job: string | null = null): string => {
+  return (
+    name: string,
+    job: string | null = null
+  ): readonly [hello: string, does: string] => {
+    const hello = t`Hi, I’m ${name} 👋`;
     if (job === null) {
-      return t`Hi, I’m ${name}. What can I help you with?`;
+      return [hello, t`What can I help you with?`];
     }
     const does = /[.!?…。]$/u.test(job) ? job : `${job}.`;
-    // "I answer customers." goes on from its name by itself.
+    // "I answer customers." says it by itself.
     return Object.values(spoken).some(({ self }) => self.test(does))
-      ? t`Hi, I’m ${name}. ${does}`
-      : t`Hi, I’m ${name}. What I do: ${does}`;
+      ? [hello, does]
+      : [hello, t`What I do: ${does}`];
   };
 };

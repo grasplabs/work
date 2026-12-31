@@ -1,5 +1,14 @@
+import {
+  runIdSchema,
+  workflowIdSchema,
+  workflowResourceIdSchema,
+} from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { WaitingApi, WaitingFeed } from "@grasp-os/shared/waiting";
+import type {
+  WaitingApi,
+  WaitingFeed,
+  WaitingItem,
+} from "@grasp-os/shared/waiting";
 import { i18n } from "@lingui/core";
 import {
   afterEach,
@@ -13,7 +22,7 @@ import {
 import type { CoreConnection } from "../core/core-connection.ts";
 import { timeoutMs } from "../core/core.ts";
 import { withSessionOn } from "../testing/test-core.ts";
-import { readWaiting } from "./read-waiting.ts";
+import { readWaiting, readWaitingFeed } from "./read-waiting.ts";
 
 // What waits for the person, read for Home, which marks the
 // notifications it lists as read: a change made as the page reads, which
@@ -57,6 +66,29 @@ const feed: WaitingFeed = {
   unreadNotifications: 1,
 };
 
+/** Decision `id`, waiting on the person, as core's feed lists it. */
+const decisionItem = (id: string): WaitingItem => ({
+  kind: "decision",
+  id: `decision:${id}`,
+  at: null,
+  urgent: true,
+  waitsOn: { type: "person", userId: "user-1" },
+  verdicts: [],
+  decision: {
+    id,
+    workflowResource: {
+      id: workflowResourceIdSchema.parse("wr-1"),
+      name: "invoices",
+    },
+    workflow: workflowIdSchema.parse("invoices"),
+    run: runIdSchema.parse("run-1"),
+    description: "Pay Globex?",
+    status: "open",
+    expiresAt: at,
+    revision: "revision-1",
+  },
+});
+
 const said = async (code: string): Promise<unknown> => {
   const session = {
     waiting: {
@@ -81,6 +113,44 @@ const said = async (code: string): Promise<unknown> => {
   const read = await readWaiting(core, identity);
   const [part] = read.state === "ready" ? read.data.notRead : [];
   return part?.state === "refused" ? part.message : null;
+};
+
+/** What the feed comes to with two more pages of decisions, the last of which core can't give when `failing`. */
+const readOf = async (failing: boolean) => {
+  const cursors: string[] = [];
+  const session = {
+    waiting: {
+      list: async () =>
+        await Promise.resolve({
+          ...feed,
+          items: [decisionItem("1"), ...feed.items],
+          nextDecisions: "after-1",
+        }),
+      decisions: async (cursor: string) => {
+        cursors.push(cursor);
+        if (failing && cursor === "after-2") {
+          throw new Error("Grasp can't be reached");
+        }
+        return await Promise.resolve(
+          cursor === "after-1"
+            ? { items: [decisionItem("2")], next: "after-2" }
+            : { items: [decisionItem("3")], next: null }
+        );
+      },
+    },
+  };
+  // SAFETY: `readWaitingFeed` reaches only the feed and its decisions.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion, anti-slop/no-chained-type-assertions -- see SAFETY
+  const core = { withSession: withSessionOn(session) } as unknown as Pick<
+    CoreConnection,
+    "withSession"
+  >;
+  const read = await readWaitingFeed(core, identity);
+  return {
+    cursors,
+    items: read.state === "ready" ? read.data.items.map(({ id }) => id) : [],
+    unread: read.state === "ready" ? read.data.unread : [],
+  };
 };
 
 describe("what waits, read for Home", () => {
@@ -116,6 +186,29 @@ describe("what waits, read for Home", () => {
     await vi.advanceTimersByTimeAsync(timeoutMs + 1000);
 
     expect({ read, marks }).toStrictEqual({ read: "ready", marks: 1 });
+  });
+
+  it("lists the decisions past core's first page with the rest, a page at a time, and says so when a page couldn't be read", async () => {
+    expect({
+      whole: await readOf(false),
+      failed: await readOf(true),
+    }).toStrictEqual({
+      whole: {
+        cursors: ["after-1", "after-2"],
+        items: [
+          "decision:1",
+          "decision:2",
+          "decision:3",
+          "openQuestion:note-1",
+        ],
+        unread: [],
+      },
+      failed: {
+        cursors: ["after-1", "after-2"],
+        items: ["decision:1", "decision:2", "openQuestion:note-1"],
+        unread: [{ part: "decisions", code: "internal.unexpected" }],
+      },
+    });
   });
 
   it("tells core the language the page is in", async () => {

@@ -1,7 +1,14 @@
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
-import { HashIcon, Icon, TagIcon, TextIcon } from "@grasp-os/ui/lib/icons";
-import { font, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { HashIcon, TextIcon } from "@grasp-os/ui/lib/icons";
+import {
+  colors,
+  font,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
@@ -12,20 +19,28 @@ import {
   comparable,
   conditionText,
   firstValue,
+  isCustom,
   opsOf,
   pairOf,
   ruleOf,
   takesValue,
 } from "./conditions.ts";
 import type { Condition, Rule, RuleOp, RuleValue } from "./conditions.ts";
-import { AddButton, RemoveButton } from "./field-parts.tsx";
+import { corners } from "./corners.stylex.ts";
+import {
+  AddButton,
+  InfoMark,
+  RemoveButton,
+  useInfoNote,
+} from "./field-parts.tsx";
 import { useFocusLanding } from "./focus-landing.ts";
+import { HighlightedExpression } from "./highlighted-expression.tsx";
 import { DataPicker } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
 import { NumberWord } from "./number-box.tsx";
-import { reach } from "./reach.styles.ts";
 import {
   ChoiceWord,
+  ChooseDataWord,
   PlainWord,
   Sentence,
   TypedWord,
@@ -36,10 +51,11 @@ import {
 // A condition as its rules, each a sentence to change where it stands: "Order
 // total is more than 500". What it asks about and how are pressed, what it
 // asks for is typed; other data that can hold the same is a press away, under
-// the mark data has everywhere, where there is any. Where data comes from shows only where its name alone
-// could be another's. From two rules on, the word that joins them settles
-// whether all must hold or any one. A rule Grasp wrote that no sentence here
-// says stays as it is, its formula shown, and can only be taken out.
+// the mark data has everywhere, where there is any. Where data comes from
+// shows only where its name alone could be another's. From two rules on, the
+// word that joins them settles whether all must hold or any one. A rule Grasp
+// wrote that no sentence here says shows as it is written, a custom rule:
+// changed as a formula, or taken out.
 
 const styles = stylex.create({
   stack: {
@@ -49,12 +65,13 @@ const styles = stylex.create({
     gap: space["2"],
     minWidth: 0,
   },
-  // No rule yet: what comes of none and what adds one, on one line.
+  // No rule yet: what comes of none and what adds one, on one line, the
+  // keyboard's ring round Add rule clear of the words before it.
   none: {
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
-    columnGap: space["3"],
+    columnGap: space["4"],
     rowGap: space["1"],
   },
   list: {
@@ -65,25 +82,63 @@ const styles = stylex.create({
     padding: 0,
     listStyle: "none",
   },
+  // Each rule a row of its own, framed: its words a space-1 in from its
+  // edge, its corner theirs plus that room, so the two run round one middle.
   rule: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr) auto",
     alignItems: "start",
     columnGap: space["2"],
+    padding: space["1"],
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    borderRadius: `calc(${corners.field} + ${space["1"]})`,
+    cornerShape: radius.shape,
+    backgroundColor: colors.card,
   },
-  // In the middle of the rule's first line.
-  remove: {
+  // A custom rule's own words, beside the word that joins them on whatever
+  // is left of the line, and on in it over as many as they need.
+  source: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
+    minWidth: "12ch",
+    // Its first line as high as a word in the frame, so both stand level.
+    paddingBlock: {
+      default: `calc((${size.controlXs} - ${font.textSmLine}) / 2)`,
+      [media.pointerCoarse]: `calc((${size.tapTarget} - ${font.textSmLine}) / 2 - ${space["1"]})`,
+    },
+    fontFamily: font.mono,
+    fontSize: { default: font.textXs, [media.pointerCoarse]: font.textSm },
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightNormal,
+    fontVariantLigatures: "none",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+  },
+  // First in its frame, as far in from its edge as any rule's first word.
+  starts: { paddingInlineStart: space["2"] },
+  // What more there is to know of a custom rule, on a touch screen: under
+  // its words, in line with them.
+  note: {
+    gridColumn: "1 / -1",
+    paddingInline: space["2"],
+    paddingBlockEnd: space["1"],
+  },
+  // What is done with a rule, at the end of its first line: as tall as the
+  // words in the frame, which on a touch screen is 44px. The cross reaches
+  // past its place to stand flush with a field's edge: here it stays a
+  // space-1 inside the frame's.
+  tools: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    paddingInlineEnd: `calc((${size.controlXs} - ${size.iconSm}) / 2)`,
     minHeight: {
       default: size.controlXs,
-      [media.pointerCoarse]: size.tapTarget,
+      [media.pointerCoarse]: `calc(${size.tapTarget} - 2 * ${space["1"]})`,
     },
-  },
-  formula: {
-    minWidth: 0,
-    fontFamily: font.mono,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    overflowWrap: "anywhere",
   },
 });
 
@@ -234,7 +289,6 @@ const Against = ({
   const [asked, setAsked] = useState(fresh);
   const { label: about, kind = "string" } = item;
   const label = t`Compare ${about} with`;
-  const choose = t`Choose data`;
   const others = data.filter((each) => comparable(item, op, each));
   const picker =
     others.length === 0 || (locked && other === undefined) ? null : (
@@ -263,15 +317,7 @@ const Against = ({
         }}
         trigger={
           other === undefined ? (
-            <Button
-              aria-label={`${label}: ${choose}`}
-              size="icon-xs"
-              tooltip={choose}
-              type="button"
-              variant="ghost"
-            >
-              <Icon icon={TagIcon} />
-            </Button>
+            <ChooseDataWord disabled={locked} label={label} />
           ) : (
             <Word
               aria-label={`${label}: ${other.label}`}
@@ -302,7 +348,7 @@ const Against = ({
   );
 };
 
-/** One rule, as a sentence; and out with it. `joined` is the word that joins it to the one before. */
+/** One rule, as a sentence; and out with it, given `onRemove`. `joined` is the word that joins it to the one before. */
 const RuleRow = ({
   rule,
   joined,
@@ -310,6 +356,7 @@ const RuleRow = ({
   fresh,
   locked,
   onRule,
+  onEditFormula,
   onRemove,
   onLeave,
 }: {
@@ -320,27 +367,34 @@ const RuleRow = ({
   fresh: boolean;
   locked: boolean;
   onRule: (rule: Rule<ShownData>, now: boolean) => void;
-  onRemove: () => void;
+  /** Shows the condition as its formula, to change a custom rule there. */
+  onEditFormula?: () => void;
+  onRemove?: () => void;
   onLeave: () => void;
 }) => {
   const { t } = useLingui();
   const words = useOpWords();
+  const { source } = rule;
   const asks = rule.pair ?? rule.read;
   const other = rule.pair?.other;
   const value = rule.read?.value;
+  const custom = isCustom(rule);
+  const editsFormula = custom && onEditFormula !== undefined;
+  const said =
+    editsFormula && !locked
+      ? t`Written as a formula. Edit it directly or ask Grasp in the chat.`
+      : t`Written as a formula, as it says more than a simple rule can.`;
+  const { note, shown } = useInfoNote(said);
+  const starts = joined === null;
   let says: ReactNode;
-  if (asks === undefined) {
-    says =
-      rule.source === "false" ? (
-        <PlainWord>{t`Never`}</PlainWord>
-      ) : (
-        <span {...stylex.props(styles.stack)}>
-          <span {...stylex.props(styles.formula)}>{rule.source}</span>
-          <Text as="span" color="muted" size="sm">
-            {t`A formula. Grasp can change it for you in the chat.`}
-          </Text>
-        </span>
-      );
+  if (custom) {
+    says = (
+      <code {...stylex.props(styles.source, starts && styles.starts)}>
+        <HighlightedExpression source={source} />
+      </code>
+    );
+  } else if (asks === undefined) {
+    says = <PlainWord starts={starts}>{t`Never`}</PlainWord>;
   } else {
     const { item, op } = asks;
     const { label: about } = item;
@@ -348,7 +402,7 @@ const RuleRow = ({
     says = (
       <>
         {data.length === 1 ? (
-          <PlainWord>{name}</PlainWord>
+          <PlainWord starts={starts}>{name}</PlainWord>
         ) : (
           <DataPicker
             align="start"
@@ -412,32 +466,59 @@ const RuleRow = ({
     );
   }
   return (
-    <li {...stylex.props(styles.rule, stylex.defaultMarker())}>
-      <Sentence>
+    <li {...stylex.props(styles.rule)}>
+      <Sentence inWell>
         {joined}
         {says}
       </Sentence>
-      <span {...stylex.props(reach.tool, styles.remove)}>
-        <RemoveButton
-          label={t`Remove this rule`}
-          locked={locked}
-          onRemove={onRemove}
-        />
-      </span>
+      {custom || onRemove !== undefined ? (
+        <span {...stylex.props(styles.tools)}>
+          {custom ? (
+            <InfoMark about={note} label={t`More about this rule`}>
+              {said}
+            </InfoMark>
+          ) : null}
+          {editsFormula ? (
+            <Button
+              aria-label={t`Edit custom rule: ${source}`}
+              disabled={locked}
+              onClick={onEditFormula}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              {t`Edit`}
+            </Button>
+          ) : null}
+          {onRemove === undefined ? null : (
+            <RemoveButton
+              label={t`Remove this rule`}
+              locked={locked}
+              onRemove={onRemove}
+            />
+          )}
+        </span>
+      ) : null}
+      {custom && shown !== null ? (
+        <div {...stylex.props(styles.note)}>{shown}</div>
+      ) : null}
     </li>
   );
 };
 
 /**
  * A condition's rules to change, add and take out; `always` says what comes
- * of none. Written as the expression a run evaluates (`conditionText`),
- * empty for none.
+ * of none (nothing for ""). Written as the expression a run evaluates
+ * (`conditionText`), empty for none; one that `keepsOne` has no way to take
+ * out its last.
  */
 export const RuleEditor = ({
   condition,
   data: given,
   always,
+  keepsOne = false,
   locked,
+  onEditFormula,
   onText,
   onCommit,
   onLeave,
@@ -445,7 +526,10 @@ export const RuleEditor = ({
   condition: Condition<ShownData>;
   data: readonly ShownData[];
   always: string;
+  keepsOne?: boolean;
   locked: boolean;
+  /** Shows the condition as its formula, to change a custom rule there. */
+  onEditFormula?: () => void;
   onText: (text: string) => void;
   onCommit: (text: string) => void;
   onLeave: () => void;
@@ -473,7 +557,9 @@ export const RuleEditor = ({
         ? t({ message: "or", context: "between two rules" })
         : t({ message: "and", context: "between two rules" });
     return index > 1 ? (
-      <PlainWord quiet>{word}</PlainWord>
+      <PlainWord quiet starts>
+        {word}
+      </PlainWord>
     ) : (
       <ChoiceWord
         choices={[
@@ -492,11 +578,12 @@ export const RuleEditor = ({
   };
   return (
     <div {...stylex.props(styles.stack, rules.length === 0 && styles.none)}>
-      {rules.length === 0 ? (
+      {rules.length === 0 && always !== "" ? (
         <Text color="muted" size="sm">
           {always}
         </Text>
-      ) : (
+      ) : null}
+      {rules.length === 0 ? null : (
         <ul {...stylex.props(styles.list)}>
           {rules.map((rule, index) => (
             <RuleRow
@@ -505,11 +592,16 @@ export const RuleEditor = ({
               joined={joinedBy(index)}
               key={index}
               locked={locked}
+              onEditFormula={onEditFormula}
               onLeave={onLeave}
-              onRemove={() => {
-                setRemoved((removed ?? 0) + 1);
-                write({ join, rules: rules.toSpliced(index, 1) }, true);
-              }}
+              onRemove={
+                keepsOne && rules.length === 1
+                  ? undefined
+                  : () => {
+                      setRemoved((removed ?? 0) + 1);
+                      write({ join, rules: rules.toSpliced(index, 1) }, true);
+                    }
+              }
               onRule={(next, now) => {
                 write({ join, rules: rules.with(index, next) }, now);
               }}

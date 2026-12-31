@@ -88,3 +88,7 @@ export const useKept = <T>(
     },
   ];
 };
+
+/** Everything that is kept now, by its name. */
+export const useAllKept = (): ReadonlyMap<string, unknown> =>
+  words.usePart((now) => now);
