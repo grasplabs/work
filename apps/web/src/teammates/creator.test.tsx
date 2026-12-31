@@ -143,7 +143,7 @@ describe("making a Soul", () => {
     await goes(60);
     const asked = page();
     await says("My own");
-    await goes(5 * 60);
+    await goes(15 * 60);
     late.resolve({
       question: "Who decides on a refund?",
       changes: {},

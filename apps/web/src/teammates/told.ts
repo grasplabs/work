@@ -15,10 +15,12 @@ export interface Told {
   fitting?: Readonly<Record<number, { question: string }>>;
   /** All that was said, but for what was said to them last: that follows from the rest. */
   talk: readonly Line[];
-  /** How what they said last was taken, where that was no answer: a new name, or one it can't have (`nameTrouble`), other words for something they told before, or one more wish. */
+  /** How what they said last was taken, where that was no answer: a new name, or one it can't have (`nameTrouble`), other words for something they told before, one more wish, or nothing anybody could tell (`missed`, and the next time `noted`). */
   heard?:
     | "changed"
+    | "missed"
     | "nonsense"
+    | "noted"
     | "renamed"
     | "rude again"
     | "rude"

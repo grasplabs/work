@@ -465,21 +465,32 @@ describe("the first playbook of a Soul made from a few answers", () => {
 
 const question = "Wat staat er altijd in een goede offerte?";
 const stays = { name: null, what: null, way: null, when: null };
-/** The model asks `next`, having understood what was said as `heard`. */
-const asks = (
-  next: string | null,
-  heard: {
-    changes?: Partial<Record<keyof typeof stays, string>>;
-    answer?: string;
-  } = {}
-) =>
+interface Turn {
+  /** What it asks next. */
+  next?: string | null;
+  changes?: Partial<Record<keyof typeof stays, string>>;
+  answer?: string;
+}
+const understands = ({ changes, answer }: Turn = {}) =>
   says(
     JSON.stringify({
-      changes: { ...stays, ...heard.changes },
-      answer: heard.answer ?? null,
-      question: next,
+      changes: { ...stays, ...changes },
+      answer: answer ?? null,
     })
   );
+const asks = ({ next }: Turn = {}) =>
+  says(JSON.stringify({ question: next ?? null }));
+/** Whether it is asked what they meant, and not for the next question: two calls, side by side. */
+const isHeard = (request: { body: unknown } | undefined) =>
+  request !== undefined && sentText([request]).includes("Understand said.");
+/** A model that takes one of `turns` for each thing they say. */
+const listens = async (...turns: Turn[]) => {
+  const heard = [...turns];
+  const asked_ = [...turns];
+  return await answeringProvider((requests) =>
+    isHeard(requests.at(-1)) ? understands(heard.shift()) : asks(asked_.shift())
+  );
+};
 
 describe("what is asked while a Soul is being made", () => {
   const what =
@@ -493,7 +504,7 @@ describe("what is asked while a Soul is being made", () => {
   it("follows from what they typed, first for how it is done and then for when it asks", async () => {
     const { api } = await signedInApi(idp, "user");
     const last = "Wie beslist over meer dan 10% korting?";
-    const provider = await fakeProvider(asks(question), asks(last));
+    const provider = await listens({ next: question }, { next: last });
 
     const how = await api.teammates.suggest({ ...typed, locale: "nl" });
     const when = await api.teammates.suggest({
@@ -511,7 +522,8 @@ describe("what is asked while a Soul is being made", () => {
         answer: "Altijd de leverweek noemen",
       },
     });
-    const [one, two] = provider.requests.map((request) => sentText([request]));
+    const sent = provider.requests.map((request) => sentText([request]));
+    const [one, two] = [sent[0], sent[2]];
     expect(one).toContain("Offertes maken voor kozijnen");
     expect(one).not.toContain("Altijd de leverweek noemen");
     // Their words may be of several languages: "mail".
@@ -521,7 +533,7 @@ describe("what is asked while a Soul is being made", () => {
 
   it("asks nothing where the question is empty, or names a figure they didn't", async () => {
     const { api } = await signedInApi(idp, "user");
-    await fakeProvider(asks(" "), asks("Antwoord je binnen 24 uur?"));
+    await listens({ next: " " }, { next: "Antwoord je binnen 24 uur?" });
 
     const empty = await api.teammates.suggest(typed);
     const figure = await api.teammates.suggest(typed);
@@ -536,12 +548,12 @@ describe("what is asked while a Soul is being made", () => {
   it("tells what they take back: a name they typed just now, and only what they had told, in no figure of ours", async () => {
     const { api } = await signedInApi(idp, "user");
     const changes = { name: "Lily", what: "Facturen", when: "Altijd" };
-    await fakeProvider(
-      asks(question, { changes, answer: "ze beantwoordt mail" }),
+    await listens(
+      { next: question, changes, answer: "ze beantwoordt mail" },
       // Of a name nobody typed, one that is only part of a word, and a figure nobody gave.
-      asks(null, { changes: { name: "Lily" } }),
-      asks(null, { changes: { name: "Lil" } }),
-      asks(null, { changes: { what: "Facturen boven 500 euro" } })
+      { changes: { name: "Lily" } },
+      { changes: { name: "Lil" } },
+      { changes: { what: "Facturen boven 500 euro" } }
     );
     const hears = async (words: string) =>
       await api.teammates.suggest({
@@ -573,10 +585,31 @@ describe("what is asked while a Soul is being made", () => {
     });
   });
 
+  it("hears the name it has already as its name only where they say no more than that", async () => {
+    const { api } = await signedInApi(idp, "user");
+    await listens(
+      { changes: { name: "Pip" } },
+      { changes: { name: "Pip" }, answer: "Pip doet offertes" }
+    );
+    const hears = async (words: string) =>
+      await api.teammates.suggest({ ...typed, what, said: words });
+
+    await expect(hears("noem hem toch maar Pip")).resolves.toStrictEqual({
+      question: null,
+      changes: { name: "Pip" },
+      answer: null,
+    });
+    await expect(hears("Pip doet offertes")).resolves.toStrictEqual({
+      question: null,
+      changes: {},
+      answer: "Pip doet offertes",
+    });
+  });
+
   it("asks the small model, and only for somebody who may make one", async () => {
     const admin = await signedInApi(idp, "admin");
     const { api } = await signedInApi(idp, "user");
-    const provider = await fakeProvider(asks(question));
+    const provider = await listens({ next: question });
     await admin.api.orgSettings.updateMemberTeammates({ on: false });
     const refused = await outcome(api.teammates.suggest(typed));
     await admin.api.orgSettings.updateMemberTeammates({ on: true });
@@ -591,20 +624,78 @@ describe("what is asked while a Soul is being made", () => {
       suggested: { question, changes: {}, answer: what },
     });
     // Not the one the organization chose for everything else.
-    expect(models).toHaveLength(1);
+    expect(models).toHaveLength(2);
     expect(provider.models).not.toContain(`anthropic/${models[0]}`);
   });
 
-  it("is nothing where no model answers, or not in time", async () => {
+  it("asks for no question where it has no name yet, or only the last answer is to come", async () => {
     const { api } = await signedInApi(idp, "user");
-    await fakeProvider({ status: 400, errorType: "invalid_request_error" });
-    const refused = await api.teammates.suggest(typed);
-    const late = Promise.withResolvers<ReturnType<typeof asks>>();
-    await answeringProvider(async () => await late.promise);
+    const provider = await listens({ changes: { name: "Lily" } }, {});
 
-    const waited = await api.teammates.suggest(typed);
-    late.resolve(asks(question));
+    await api.teammates.suggest({
+      asked: "Hoe heet je nieuwe Soul?",
+      said: "noem haar maar Lily",
+    });
+    await api.teammates.suggest({
+      ...typed,
+      what,
+      way: "Kort",
+      asked: question,
+      said: "Bij klachten",
+    });
 
-    expect({ refused, waited }).toStrictEqual({ refused: null, waited: null });
+    expect(provider.requests.map(isHeard)).toStrictEqual([true, true]);
   });
+
+  it(
+    "tries once more where an answer hangs, with no question that comes too late",
+    { timeout: 30_000 },
+    async () => {
+      const { api } = await signedInApi(idp, "user");
+      const late = Promise.withResolvers<ReturnType<typeof asks>>();
+      let tried = 0;
+      await answeringProvider(async (requests) => {
+        if (isHeard(requests.at(-1))) {
+          tried += 1;
+          if (tried > 1) {
+            return understands({ changes: { name: "Lily" } });
+          }
+        }
+        return await late.promise;
+      });
+
+      const heard = await api.teammates.suggest({
+        ...typed,
+        said: "noem haar Lily",
+      });
+      late.resolve(asks());
+
+      expect(heard).toStrictEqual({
+        question: null,
+        changes: { name: "Lily" },
+        answer: null,
+      });
+    }
+  );
+
+  it(
+    "is nothing where no model answers, or not in time",
+    { timeout: 30_000 },
+    async () => {
+      const { api } = await signedInApi(idp, "user");
+      const no = { status: 400, errorType: "invalid_request_error" };
+      await fakeProvider(no, no);
+      const refused = await api.teammates.suggest(typed);
+      const late = Promise.withResolvers<ReturnType<typeof asks>>();
+      await answeringProvider(async () => await late.promise);
+
+      const waited = await api.teammates.suggest(typed);
+      late.resolve(asks());
+
+      expect({ refused, waited }).toStrictEqual({
+        refused: null,
+        waited: null,
+      });
+    }
+  );
 });

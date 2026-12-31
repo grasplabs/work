@@ -1,7 +1,7 @@
 import type { Suggested } from "@grasp-os/shared/teammates";
 import { describe, expect, it } from "vite-plus/test";
 
-import { answeredBy, understood } from "./hear.ts";
+import { answeredBy, understood, unheard } from "./hear.ts";
 import type { Told } from "./told.ts";
 
 const told = (more: Partial<Told> = {}): Told => ({
@@ -120,6 +120,23 @@ describe(answeredBy, () => {
     expect(answeredBy(told({ answers: [] }), "asdf")).toMatchObject({
       answers: [],
       heard: "nonsense",
+    });
+  });
+});
+
+describe(unheard, () => {
+  it("is an answer to what was asked, and is asked for once more where it may take something back", () => {
+    const words = "call her Lily";
+    const once = unheard(told(), words);
+
+    expect(unheard(told({ answers: ["Bodien"] }), words)).toMatchObject({
+      answers: ["Bodien", words],
+      heard: undefined,
+    });
+    expect(once).toStrictEqual(told({ heard: "missed" }));
+    expect(unheard(once, words)).toMatchObject({
+      heard: "noted",
+      wishes: [words],
     });
   });
 });

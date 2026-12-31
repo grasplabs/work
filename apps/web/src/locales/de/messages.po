@@ -14243,6 +14243,10 @@ msgstr "Ich bin bereit"
 msgid "I’m writing down how {name} will work. One moment."
 msgstr "Ich schreibe auf, wie {name} arbeiten wird. Einen Moment."
 
+#: src/teammates/creator.tsx
+msgid "I’ve written that down for {name}. Anything else?"
+msgstr "Ich habe es für {name} aufgeschrieben. Sonst noch etwas?"
+
 #: src/activity/audit-event.tsx
 msgid "ID"
 msgstr "ID"
@@ -25703,6 +25707,10 @@ msgstr "Etwas, das Sie korrigiert haben und nicht mehr lesen dürfen"
 #: src/brain/own-export.tsx
 msgid "Something your export held was erased since, so the export was deleted with it. Make a new one."
 msgstr "Etwas, das Ihr Export enthielt, wurde inzwischen gelöscht, daher wurde der Export mitgelöscht. Erstellen Sie einen neuen."
+
+#: src/teammates/creator.tsx
+msgid "Sorry, I didn’t get that. Can you say it once more?"
+msgstr "Entschuldigung, das habe ich nicht mitbekommen. Können Sie es noch einmal sagen?"
 
 #: src/frame/ui-words.tsx
 msgid "Sort by this next"

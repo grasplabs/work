@@ -1,6 +1,5 @@
 import { interviewLocaleSchema } from "@grasp-os/shared/onboarding";
 import type { Profile } from "@grasp-os/shared/teammates";
-import { designOf } from "@grasp-os/souls/design";
 import type { Look } from "@grasp-os/souls/design";
 import { Button } from "@grasp-os/ui/components/button";
 import { ArrowLeftIcon, Icon } from "@grasp-os/ui/lib/icons";
@@ -38,7 +37,7 @@ import { useCore } from "../core/use-core.ts";
 import { keepRead } from "../frame/frame-read.ts";
 import { PillHead } from "../souls/pill-head.tsx";
 import { lineIn, NAME, nameIn, upTo, WORDS, wordsIn } from "./answers.ts";
-import { answeredBy, understood } from "./hear.ts";
+import { answeredBy, understood, unheard } from "./hear.ts";
 import { look } from "./look-styles.ts";
 import { page as pageStyles } from "./page-styles.ts";
 import { Failed } from "./parts.tsx";
@@ -51,9 +50,8 @@ import { keep, keptAs, useKept } from "./unsent-drafts.ts";
 import type { Whom } from "./whom.ts";
 
 // Making a Soul: a chat like any other, with Stephen. Only its name is asked,
-// and then a few things are said with him. One thing is special: over the chat,
-// beside its name, is a small light in its own colours. It grows with every
-// answer, until it opens, and there is the Soul's head. What was said until then
+// and then a few things are said with him. Over the chat is nobody until there
+// is a Soul: then it comes up there, with its head and its name. What was said until then
 // fades, as nobody needs it any more, and the Soul says hello: from there on it
 // is its own chat (chat/chat-page.tsx). Nobody fills in anything or picks a look.
 // A ready-made one says itself what it does. Either is made only once somebody
@@ -71,22 +69,12 @@ const opens = stylex.keyframes({
   },
   to: { gridTemplateRows: "1fr", marginBlockStart: 0 },
 });
-/** Out of its light: a little too large, and then as it is. */
+/** From nothing: a little too large, and then as it is. */
 const arrives = stylex.keyframes({
   "0%": { opacity: 0, transform: "scale(0.6)" },
-  "60%": { opacity: 1, transform: "scale(1.16)" },
+  "60%": { opacity: 1, transform: "scale(1.06)" },
   "100%": { transform: "none" },
 });
-/** The light runs out over the name as it opens. */
-const opensUp = stylex.keyframes({
-  from: { opacity: 0.7, transform: "scale(0.5)" },
-  to: { opacity: 0, transform: "scale(2.6)" },
-});
-const breathes = stylex.keyframes({
-  from: { filter: "brightness(1)" },
-  to: { filter: "brightness(1.12)" },
-});
-
 /** A phone with its keyboard open: what is asked keeps its place there. */
 const low = "@container chat-page (height < 36rem)";
 
@@ -151,7 +139,6 @@ const styles = stylex.create({
     backgroundColor: colors.card,
   },
   head: {
-    position: "relative",
     display: "grid",
     placeItems: "center",
     flexShrink: 0,
@@ -164,47 +151,11 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  place: { gridArea: "1 / 1" },
   comes: {
     animationName: { default: arrives, [media.reducedMotion]: "none" },
     animationDuration: duration.open,
     animationTimingFunction: "ease-out",
   },
-  // As large as what is known of it, in its own colours.
-  light: (
-    scale: number,
-    light: string,
-    middle: string,
-    deep: string,
-    dark: string
-  ) => ({
-    gridArea: "1 / 1",
-    width: "100%",
-    height: "100%",
-    borderRadius: "50%",
-    backgroundImage: `radial-gradient(circle at 35% 28%, ${light}, ${middle} 24%, ${deep} 58%, ${dark})`,
-    boxShadow: `0 0 10px color-mix(in srgb, ${deep} 55%, transparent)`,
-    scale: `${scale}`,
-    transitionProperty: "scale",
-    transitionDuration: { default: duration.open, [media.reducedMotion]: "0s" },
-    transitionTimingFunction: duration.ease,
-    animationName: { default: breathes, [media.reducedMotion]: "none" },
-    animationDuration: "1.6s",
-    animationDirection: "alternate",
-    animationIterationCount: "infinite",
-    animationTimingFunction: "ease-in-out",
-  }),
-  ring: (colour: string) => ({
-    gridArea: "1 / 1",
-    width: "100%",
-    height: "100%",
-    borderRadius: "50%",
-    backgroundImage: `radial-gradient(closest-side, transparent 45%, ${colour} 75%, transparent)`,
-    opacity: 0,
-    animationName: { default: opensUp, [media.reducedMotion]: "none" },
-    animationDuration: duration.arrive,
-    animationTimingFunction: "ease-out",
-  }),
 });
 
 /** One word more is there after so long, in ms: as fast as somebody listens. */
@@ -245,11 +196,11 @@ const after = async (ms: number) => {
     setTimeout(resolve, ms);
   });
 };
-/** So long Stephen says nothing after an answer, in ms: the light is looked at for a moment. */
+/** So long Stephen says nothing after an answer, in ms: an answer at once is no colleague's. */
 const GROWS = 600;
 
-/** So long core has to understand what was said, in ms: then it is an answer, and he asks what he asks everybody. As long as core itself takes for it at most. */
-const THINKS = 5000;
+/** So long core has to understand what was said, in ms: a little longer than it takes for it at most, with its second try. */
+const THINKS = 14_000;
 
 /** A first name of more words than this may be a sentence with the name in it: "call her Lily". */
 const NAMES = 2;
@@ -473,7 +424,9 @@ const useMaking = ({
           asked: spoken.map(({ words }) => words).join(" "),
           said,
           locale: interviewLocaleSchema.safeParse(i18n.locale).data,
-        })
+        }),
+      undefined,
+      THINKS
     );
     return answer.state === "ready" ? answer.data : null;
   };
@@ -502,15 +455,15 @@ const useMaking = ({
       setTold(naming && long ? before : answer);
       setKept(answer);
     });
+    const plain = naming && !long;
     const [heard] = await Promise.all([
-      naming && !long
-        ? null
-        : Promise.race([listen(words, spoken), after(THINKS)]),
+      plain ? null : listen(words, spoken),
       reduced ? undefined : after(GROWS),
     ]);
     // Whoever left and came back meanwhile may have said more.
     if (keptAs(core, place) === answer) {
-      goes(heard ? understood(before, words, heard) : answer);
+      const missed = plain ? answer : unheard(before, words);
+      goes(heard === null ? missed : understood(before, words, heard));
     }
   };
   // One they pressed for, and left before core had answered: core makes one
@@ -614,44 +567,25 @@ const inTurn = (lines: readonly Line[]): Line[] => {
 /** So long until `line` is said to the end, in ms. */
 const endOf = ({ words, waits = 0 }: Line): number => waits + spokenIn(words);
 
-/** Over the chat, whom it is with: a light as long as nobody is there. */
+/** Over the chat, whom it is with. */
 const Pill = ({
   name,
-  known,
   soul,
-  there,
   born,
 }: {
   name: string;
-  /** So much was said. */
-  known: number;
   /** What it looks like. */
   soul: Look;
-  there: boolean;
   /** It came just now. */
   born: boolean;
-}) => {
-  const { colours } = designOf(soul);
-  return (
-    <div {...stylex.props(chatPill, styles.pill)}>
-      <span aria-hidden="true" {...stylex.props(styles.head)}>
-        {there ? (
-          <span {...stylex.props(styles.place, born && styles.comes)}>
-            <PillHead look={soul} mood="watching" />
-          </span>
-        ) : (
-          <span
-            {...stylex.props(styles.light(0.4 + 0.15 * known, ...colours))}
-          />
-        )}
-        {born ? <span {...stylex.props(styles.ring(colours[2]))} /> : null}
-      </span>
-      <span {...stylex.props(styles.name)}>
-        {name === "" ? <Trans>New Soul</Trans> : name}
-      </span>
-    </div>
-  );
-};
+}) => (
+  <div {...stylex.props(chatPill, styles.pill, born && styles.comes)}>
+    <span aria-hidden="true" {...stylex.props(styles.head)}>
+      <PillHead look={soul} mood="watching" />
+    </span>
+    <span {...stylex.props(styles.name)}>{name}</span>
+  </div>
+);
 
 /** What Stephen says to a name a Soul can't have. */
 const useNo = () => {
@@ -692,6 +626,9 @@ const useReply = () => {
     ) {
       return [no(heard)];
     }
+    if (heard === "missed") {
+      return [t`Sorry, I didn’t get that. Can you say it once more?`];
+    }
     if (ready !== undefined) {
       if (heard !== undefined) {
         return [
@@ -711,6 +648,9 @@ const useReply = () => {
     }
     if (heard === "wished") {
       return [t`I’ll pass that on to ${name}. Anything else?`];
+    }
+    if (heard === "noted") {
+      return [t`I’ve written that down for ${name}. Anything else?`];
     }
     const next = all
       ? t`That’s all I need. Add ${name} when you’re ready, or tell me what should still be different.`
@@ -896,7 +836,7 @@ const Bar = ({
   making: ReturnType<typeof useMaking>;
 }) => {
   const { t } = useLingui();
-  const { answers } = told;
+  const { answers, ready } = told;
   const back = t`Back to Souls`;
   return (
     <ChatBar
@@ -909,14 +849,14 @@ const Bar = ({
       }
       menu={undefined}
     >
-      <Pill
-        born={told.ready === undefined && phase === "lives"}
-        known={answers.length}
-        name={answers[0] ?? ""}
-        soul={lookOf(told)}
-        // One that is ready made is up there from the start.
-        there={told.ready !== undefined || phase === "lives"}
-      />
+      {/* Nobody is up there before there is a Soul. A ready-made one is from the start. */}
+      {ready !== undefined || phase === "lives" ? (
+        <Pill
+          born={ready === undefined}
+          name={answers[0] ?? ""}
+          soul={lookOf(told)}
+        />
+      ) : null}
     </ChatBar>
   );
 };

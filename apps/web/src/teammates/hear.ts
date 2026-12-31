@@ -64,6 +64,16 @@ export const answeredBy = (told: Told, words: string): Told => {
     : { ...told, wishes: [...(told.wishes ?? []), words], heard: "wished" };
 };
 
+/** `told`, with `words` nobody could make out in time: an answer to what was asked or, once all of that is known, said again, as it may take something back. The next time it is written down as it is. */
+export const unheard = (told: Told, words: string): Told => {
+  if (told.answers.length < ALL) {
+    return answeredBy(told, words);
+  }
+  return told.heard === "missed"
+    ? { ...answeredBy(told, words), heard: "noted" }
+    : { ...told, heard: "missed" };
+};
+
 /** `told`, with `words` as core understood them. What a ready-made one was told is ours: of that only its name changes, and the rest is a wish. */
 export const understood = (
   told: Told,

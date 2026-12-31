@@ -896,6 +896,9 @@ const wantStillness = () => {
 /** The field to look for a Soul in. */
 const seeks = () =>
   document.querySelector<HTMLInputElement>('input[type="search"]');
+/** Core takes all they say for what they want, and nothing back. */
+const takesAll = async ({ said: answer }: Input<"suggest">) =>
+  await Promise.resolve({ question: null, changes: {}, answer });
 /** Whom the chat is with, over it. */
 const top = () => document.querySelector("header")?.textContent;
 const asksName = "What shall we call your new Soul?";
@@ -3873,6 +3876,7 @@ describe("teammates", () => {
     // Its birth takes half a second otherwise: too close to all a slow machine is given.
     wantStillness();
     const core = fakeCore();
+    core.teammates.suggest = takesAll;
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       made.push(input);
@@ -3996,7 +4000,7 @@ describe("teammates", () => {
     }
   );
 
-  it("takes another name at any moment, on top, in what is asked, saved and said", async () => {
+  it("takes another name at any moment, in what is asked, saved and said, and is on top once it is there", async () => {
     wantStillness();
     const core = fakeCore();
     const answers: Record<string, Suggested> = {
@@ -4043,7 +4047,8 @@ describe("teammates", () => {
       "sorry naam moet lily zijn",
       asksLily
     );
-    expect(top()).toContain("Lily");
+    // Nobody is up there until there is a Soul.
+    expect(top()).toBe("");
     await goesOn(asksLily, "Answer my mail", asksWay);
     await goesOn(
       asksWay,
@@ -4059,7 +4064,6 @@ describe("teammates", () => {
     expect(pageText()).toContain(`Done, it’s Noor now.${noor}`);
     await goesOn(noor, "noem haar maar Kut", noor);
     expect(pageText()).toContain("Not that one");
-    expect(top()).toContain("Noor");
     await say(noor, "I do");
     await until(() => {
       expect(pageText()).toContain("Add Noor when you’re ready");
@@ -4072,6 +4076,7 @@ describe("teammates", () => {
     await until(() => {
       expect(pageText()).toContain("Hi, I’m Mila 👋");
     });
+    expect(top()).toBe("Mila");
     expect(made).toMatchObject([
       {
         name: "Mila",
@@ -4186,6 +4191,7 @@ describe("teammates", () => {
     vi.useFakeTimers();
     wantStillness();
     const core = fakeCore();
+    core.teammates.suggest = takesAll;
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       made.push(teammateInputs.create.parse(input));
@@ -4352,6 +4358,7 @@ describe("teammates", () => {
   it("takes no more wishes than core can keep, and leaves the one too many in the box", async () => {
     wantStillness();
     const core = fakeCore();
+    core.teammates.suggest = takesAll;
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       made.push(teammateInputs.create.parse(input));
