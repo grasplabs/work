@@ -97,6 +97,7 @@ import {
   routineIn,
   routinesIn,
   soulsIn,
+  talksIn,
 } from "../teammate.ts";
 import type { ChatTeammate } from "../teammate.ts";
 import { ChatTranscript, messageIdOf } from "../transcript.ts";
@@ -4083,6 +4084,7 @@ export class AgentConversation {
             ...context,
             worked: this.workedNow().length > 0,
             ...soulsIn(teammate, personal, scope),
+            ...talksIn(teammate),
             ...reviewsIn(teammate, personal),
             ...routinesIn(teammate, personal, scope, member),
             ...routineIn(personal, scope, key),
