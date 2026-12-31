@@ -46,8 +46,8 @@ export interface Take {
 export interface Stance {
   /** 1 on a dark page, 0 on a light one. */
   night?: number;
-  face: { gazeX: number; L: { open: number } };
-  head: { yaw: number };
+  face: { gazeX: number; gazeY: number; L: { open: number } };
+  head: { yaw: number; pitch: number };
   /** `skin`: how far its last change of colour has come. */
   turning: { skin: number };
 }

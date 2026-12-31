@@ -21840,6 +21840,7 @@ msgstr "Lit, écrit ou décide pour vous."
 msgid "Ready"
 msgstr "Prêt"
 
+#: src/teammates/overview.tsx
 #: src/teammates/soul-page.tsx
 msgid "Ready for you"
 msgstr "Prêt pour vous"
@@ -22893,6 +22894,7 @@ msgstr "Consulter et rechercher des notes de réunion"
 msgid "Review candidates, interviews, and hiring pipelines"
 msgstr "Examiner candidats, entretiens et pipelines de recrutement"
 
+#: src/teammates/overview.tsx
 #: src/workflows/workflow-menu.tsx
 msgid "Review in Inbox"
 msgstr "Examiner dans la boîte de réception"

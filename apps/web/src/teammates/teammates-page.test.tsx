@@ -3202,6 +3202,68 @@ describe("teammates", () => {
         .querySelector('a[aria-label="Stephen, your Chief of Staff"]')
         ?.getAttribute("href")
     ).toBe("/?with=stephen");
+    expect(document.querySelector('a[href="/inbox"]')).toBeNull();
+  });
+
+  it("omits exact ready counts and offers the Inbox when more drafts wait than the feed read", async () => {
+    await open(fakeCore(), "", {
+      ...waitingOn(2, "Liv"),
+      teammateDrafts: { toCheck: 25, whole: false },
+    });
+    await until(() => {
+      expect(pageText()).toContain("AdaReady for you");
+    });
+    expect(pageText()).not.toContain("1 ready for you");
+    const inbox = document.querySelector<HTMLAnchorElement>('a[href="/inbox"]');
+    expect(inbox?.textContent).toBe("Review in Inbox");
+  });
+
+  it("keeps the search field open through clearing after blur and refocus on My Souls", async () => {
+    const core = fakeCore();
+    const own = [
+      ada,
+      ...["Bea", "Cleo", "Dora", "Elsa", "Faye"].map((name, n) => ({
+        ...another(n, name),
+        ownerId: anna.userId,
+        ownerName: anna.name,
+      })),
+    ];
+    core.teammates.list = async () => await Promise.resolve(listOf(own));
+    await open(core, "");
+    const searchButton = 'button[aria-label="Search your Souls"]';
+    await until(() => {
+      expect(document.querySelector(searchButton)).not.toBeNull();
+    });
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>(searchButton)?.click();
+      await Promise.resolve();
+    });
+    await writeIn(seeks(), "Ada");
+    act(() => {
+      seeks()?.blur();
+    });
+    expect(seeks()?.value).toBe("Ada");
+    act(() => {
+      seeks()?.focus();
+    });
+    await writeIn(seeks(), "");
+    expect({
+      open: seeks() !== null,
+      focused: document.activeElement === seeks(),
+    }).toStrictEqual({ open: true, focused: true });
+    await writeIn(seeks(), "Bea");
+    await until(() => {
+      expect(pageText()).toContain("Bea");
+      expect(pageText()).not.toContain("Cleo");
+    });
+    await writeIn(seeks(), "");
+    act(() => {
+      seeks()?.blur();
+    });
+    expect({
+      field: seeks(),
+      button: document.querySelector(searchButton) !== null,
+    }).toStrictEqual({ field: null, button: true });
   });
 
   it("leaves everything as it is for who goes to ask Stephen something", async () => {

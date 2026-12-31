@@ -4,11 +4,13 @@ import type {
 } from "@grasp-os/shared/teammates";
 import type { TeammateDraftItem } from "@grasp-os/shared/waiting";
 import { designOf } from "@grasp-os/souls/design";
+import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { useOpensChat } from "../chat/chat-soul.ts";
@@ -49,6 +51,7 @@ export const Overview = ({
   whole,
   moreMine,
   waiting,
+  moreWaiting,
   unread,
   requests,
   moreRequests,
@@ -64,6 +67,8 @@ export const Overview = ({
   moreMine: ReactNode;
   /** What waits to be checked, as the frame last read it. */
   waiting: readonly TeammateDraftItem[];
+  /** More wait than the feed read. */
+  moreWaiting: boolean;
   /** Not all of that could be read. */
   unread: boolean;
   requests: readonly OwnRequest[];
@@ -96,10 +101,12 @@ export const Overview = ({
   const doing = (teammate: Teammate): string | undefined => {
     const count = of(teammate).length;
     if (count > 0) {
-      return plural(count, {
-        one: "# ready for you",
-        other: "# ready for you",
-      });
+      return moreWaiting || unread
+        ? t`Ready for you`
+        : plural(count, {
+            one: "# ready for you",
+            other: "# ready for you",
+          });
     }
     if (
       waiting.some(
@@ -204,6 +211,13 @@ export const Overview = ({
           {unread ? (
             <p {...stylex.props(look.small, look.muted, styles.first)}>
               <Trans>What waits couldn’t be read just now.</Trans>
+            </p>
+          ) : null}
+          {moreWaiting ? (
+            <p {...stylex.props(look.small, look.muted, styles.first)}>
+              <TextLink asChild variant="plain">
+                <Link to="/inbox">{t`Review in Inbox`}</Link>
+              </TextLink>
             </p>
           ) : null}
           {moreMine}

@@ -28,6 +28,7 @@ const pointAt = (clientX: number, clientY: number) => {
 describe("the life of one of many Souls", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
     const box = document.createElement("span");
     vi.spyOn(box, "getBoundingClientRect").mockReturnValue(
       new DOMRect(600, 260, 100, 100)
@@ -38,6 +39,7 @@ describe("the life of one of many Souls", () => {
     life.leave();
     document.body.replaceChildren();
     vi.useRealTimers();
+    vi.restoreAllMocks();
     vi.clearAllMocks();
   });
 

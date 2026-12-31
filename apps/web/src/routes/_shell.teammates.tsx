@@ -346,7 +346,8 @@ const useWaiting = () => {
   const drafts = items.map(({ draft }) => draft);
   const unread =
     failed || feed?.unread.some(({ part }) => part === "teammates") === true;
-  return { items, unread, drafts, moodOf: moodFrom(drafts) };
+  const more = feed?.teammateDrafts?.whole === false;
+  return { items, unread, more, drafts, moodOf: moodFrom(drafts) };
 };
 
 /** The work of one whose work isn't the person's to see: what they asked of it. */
@@ -607,7 +608,7 @@ const First = ({
     async (api, cursor) => await api.list({ view: "mine", cursor, limit: 100 })
   );
   const requests = useRequests(open.requests);
-  const { items, unread, moodOf } = useWaiting();
+  const { items, unread, more, moodOf } = useWaiting();
   const own = new Set(mine.items.map(({ teammateId }) => teammateId));
   return (
     <Overview
@@ -616,6 +617,7 @@ const First = ({
       moodOf={moodOf}
       moreMine={mine.button}
       moreRequests={requests.button}
+      moreWaiting={more}
       requests={requests.items.filter(({ teammateId }) => !own.has(teammateId))}
       sought={sought}
       unread={unread}
@@ -691,8 +693,15 @@ const Views = ({
           >
             {seeks ? (
               <span
-                onBlur={() => {
-                  setSeeking(false);
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) {
+                    setSeeking(false);
+                  }
+                }}
+                onFocus={() => {
+                  if (!company) {
+                    setSeeking(true);
+                  }
                 }}
                 {...stylex.props(pageStyles.search)}
               >

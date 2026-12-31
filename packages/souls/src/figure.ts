@@ -421,7 +421,9 @@ export const mountFigure = (
         t - eased > 0.6 &&
         face.L.open > 0.97 &&
         abs(face.gazeX) < 0.25 &&
+        abs(face.gazeY) < 0.25 &&
         abs(head.yaw) < 0.16 &&
+        abs(head.pitch) < 0.12 &&
         turning.skin > 4
       );
     },

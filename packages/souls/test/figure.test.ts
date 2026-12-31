@@ -99,6 +99,31 @@ describe("a figure", () => {
     expect(one.act).toBeNull();
   });
 
+  it("stays active until a look straight up returns to rest", async () => {
+    const one = mount({});
+    comeIntoView();
+    await pass(200, { step, until: () => one.settled });
+    one.look(0, -1, 1);
+    await pass(120, {
+      step,
+      until: () =>
+        (one.soul?.stance.face.gazeY ?? 0) > 0.4 &&
+        (one.soul?.stance.head.pitch ?? 0) > 0.2,
+    });
+    expect({
+      gazeY: (one.soul?.stance.face.gazeY ?? 0) > 0.4,
+      pitch: (one.soul?.stance.head.pitch ?? 0) > 0.2,
+    }).toStrictEqual({ gazeY: true, pitch: true });
+    one.look(0, 0, 0);
+    expect(one.settled).toBeFalsy();
+    await pass(400, { step, until: () => one.settled });
+    expect(one.settled).toBeTruthy();
+    expect({
+      gazeY: Math.abs(one.soul?.stance.face.gazeY ?? 1) < 0.25,
+      pitch: Math.abs(one.soul?.stance.head.pitch ?? 1) < 0.12,
+    }).toStrictEqual({ gazeY: true, pitch: true });
+  });
+
   it("ends as the one it was asked to be last, though another was still being made ready", async () => {
     const one = mount({});
     comeIntoView();

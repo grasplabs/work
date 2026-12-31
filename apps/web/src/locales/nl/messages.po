@@ -21840,6 +21840,7 @@ msgstr "Leest, schrijft of beslist voor je."
 msgid "Ready"
 msgstr "Klaar"
 
+#: src/teammates/overview.tsx
 #: src/teammates/soul-page.tsx
 msgid "Ready for you"
 msgstr "Klaar voor jou"
@@ -22893,6 +22894,7 @@ msgstr "Vergadernotities bekijken en doorzoeken"
 msgid "Review candidates, interviews, and hiring pipelines"
 msgstr "Kandidaten, gesprekken en wervingspipelines bekijken"
 
+#: src/teammates/overview.tsx
 #: src/workflows/workflow-menu.tsx
 msgid "Review in Inbox"
 msgstr "Beoordelen in Inbox"

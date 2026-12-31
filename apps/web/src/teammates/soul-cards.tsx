@@ -4,7 +4,6 @@ import type { Look } from "@grasp-os/souls/design";
 import { edgeFade, scrollbarHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
-  duration,
   font,
   media,
   size,
@@ -99,33 +98,6 @@ const styles = stylex.create({
     "::after": { content: '""', position: "absolute", inset: 0 },
   },
   whose: { opacity: 0.82 },
-  // What it does, on as many lines as that takes.
-  does: {
-    margin: 0,
-    fontSize: font.textSm,
-    lineHeight: "19px",
-    textWrap: "pretty",
-  },
-  plus: {
-    position: "absolute",
-    insetBlockStart: 12,
-    insetInlineEnd: 12,
-    display: "grid",
-    placeItems: "center",
-    width: 32,
-    height: 32,
-    borderRadius: "50%",
-    backgroundColor: {
-      default: "rgb(255 255 255 / 22%)",
-      [stylex.when.ancestor(":hover")]: "#fff",
-    },
-    color: {
-      default: "#fff",
-      [stylex.when.ancestor(":hover")]: "#111",
-    },
-    transitionProperty: "background-color, color",
-    transitionDuration: duration.popup,
-  },
   get: { position: "relative", zIndex: 1, flexShrink: 0 },
 });
 
@@ -135,13 +107,7 @@ const Card = ({ soul, children }: { soul: Look; children: ReactNode }) => {
   const [, light, middle, deep] = design.colours;
   const floor = `color-mix(in oklab, ${middle}, ${deep} 30%)`;
   return (
-    <div
-      data-soul-row=""
-      {...stylex.props(
-        stylex.defaultMarker(),
-        styles.card(light, middle, floor)
-      )}
-    >
+    <div data-soul-row="" {...stylex.props(styles.card(light, middle, floor))}>
       <span {...stylex.props(styles.figure)}>
         <SoulFigure calm design={design} ground="plate" size="fill" />
       </span>

@@ -1,6 +1,7 @@
 import type { Public as Teammate } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import type { Look } from "@grasp-os/souls/design";
+import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { ArrowRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
@@ -20,7 +21,7 @@ import { Link } from "@tanstack/react-router";
 
 import { BackPill } from "../frame/back-pill.tsx";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
-import { BackRow, CalmPage } from "../frame/calm-page.tsx";
+import { BackRow } from "../frame/calm-page.tsx";
 import { SoulHead } from "../souls/soul-head.tsx";
 import { useReady } from "./ready.ts";
 import { RoundSoul, RoundSouls } from "./round-souls.tsx";
@@ -54,8 +55,9 @@ const styles = stylex.create({
     [iconVars.size]: size.iconSm,
     display: "flex",
     alignItems: "center",
-    gap: space["4"],
+    gap: { default: space["4"], [media.maxSm]: space["3"] },
     width: "fit-content",
+    maxWidth: "100%",
     minHeight: size.tapTarget,
     marginInline: "auto",
     borderRadius: radius.full,
@@ -64,10 +66,10 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
     textDecorationLine: "none",
   },
-  // Four of them on a phone.
+  // Up to four of them on a phone, yielding room to longer labels.
   heads: {
     display: "flex",
-    flexShrink: 0,
+    minWidth: 0,
     gap: space["2"],
     maxWidth: { default: null, [media.maxSm]: "9.5rem" },
     overflowX: "clip",
@@ -76,7 +78,7 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     gap: space["1"],
-    whiteSpace: "nowrap",
+    minWidth: 0,
   },
   all: { paddingBlock: { default: space["10"], [media.maxSm]: space["6"] } },
 });
@@ -131,7 +133,7 @@ export const ReadyPage = ({ mine }: { mine: readonly Teammate[] }) => {
           style={calmPageStyles.backPill}
         />
       </BackRow>
-      <CalmPage>
+      <AppShellPage>
         <PageHeader title={t`Ready-made Souls`} />
         <div {...stylex.props(styles.all)}>
           <RoundSouls label={t`Ready-made Souls`}>
@@ -147,7 +149,7 @@ export const ReadyPage = ({ mine }: { mine: readonly Teammate[] }) => {
             ))}
           </RoundSouls>
         </div>
-      </CalmPage>
+      </AppShellPage>
     </>
   );
 };
