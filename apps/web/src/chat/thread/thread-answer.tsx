@@ -42,7 +42,6 @@ import { SoulCard } from "../cards/soul-card.tsx";
 import { answerStatusOf } from "../chat-states.ts";
 import { ConnectAiProvider, ToAiProviders } from "../connect-ai-provider.tsx";
 import { ChatNote } from "../note.tsx";
-import { speaking } from "../reading.stylex.ts";
 import { answerParts, groupActivity } from "./answer-parts.ts";
 import type { AnswerParts, AnswerStep, AnswerWork } from "./answer-parts.ts";
 import { AnswerSteps, stepAtWork, workWaits } from "./answer-steps.tsx";
@@ -86,11 +85,6 @@ const styles = stylex.create({
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
     gap: space["3"],
-  },
-  // Beside the head of whoever says it.
-  said: {
-    marginInlineStart: speaking.room,
-    width: `calc(100% - ${speaking.room})`,
   },
   // An answer's foot, as #2503's: its actions, then when it was given, on one line.
   // Small throughout, as the line over the answer is.
@@ -367,7 +361,6 @@ const AnswerBody = ({
               <Speaker
                 look={lookOf(context.soul)}
                 name={context.soul.name}
-                outside
                 speaking={turn.live}
               />
             )
@@ -941,7 +934,7 @@ export const AnswerRow = ({
       status={status}
       style={talks && talkRow.room}
     >
-      <MessageContent style={talks && styles.said}>
+      <MessageContent>
         <TaskSteps live={turn.live} results={turn.results} />
         <AnswerSteps
           elsewhere={elsewhere}

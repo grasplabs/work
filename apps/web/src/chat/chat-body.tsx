@@ -76,12 +76,7 @@ import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
-import {
-  reading,
-  readingStyles,
-  speaking,
-  threadTop,
-} from "./reading.stylex.ts";
+import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
 import { SoulReady } from "./soul-ready.tsx";
 import { askAbout, useGreeting, useSoulStart } from "./soul-start.ts";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
@@ -131,7 +126,6 @@ const styles = stylex.create({
     minHeight: 0,
     overflowY: "auto",
   },
-  // Level with what the Soul says.
   openers: {
     display: "flex",
     flexWrap: "wrap",
@@ -140,7 +134,6 @@ const styles = stylex.create({
     margin: 0,
     marginBlockStart: space["3"],
     padding: 0,
-    paddingInlineStart: speaking.room,
     borderWidth: 0,
   },
   centre: {

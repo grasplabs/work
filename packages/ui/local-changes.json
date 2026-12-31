@@ -245,6 +245,11 @@
     "since": "2026-12-25"
   },
   {
+    "path": "src/components/message-scroller.tsx",
+    "reason": "What hangs out under a row (`data-hangs-under`), as the head of whoever is speaking, is drawn whole.",
+    "since": "2026-12-31"
+  },
+  {
     "path": "src/components/message.stylex.ts",
     "reason": "A stopped message is announced to screen readers without reserving a visible status row.",
     "since": "2026-12-15"

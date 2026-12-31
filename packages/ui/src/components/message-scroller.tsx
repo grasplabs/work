@@ -352,7 +352,11 @@ const styles = stylex.create({
     paddingInline: space["4"],
     paddingBlock: space["4"],
     // A row out of view is not laid out or drawn; once drawn it keeps its size while it is away.
-    contentVisibility: "auto",
+    // Whole while something hangs out under it (`data-hangs-under`), which that would cut off.
+    contentVisibility: {
+      default: "auto",
+      ":has([data-hangs-under])": "visible",
+    },
     containIntrinsicSize: "auto 96px",
   },
   // A row beside what is read, laid out always at its own size: it is small, so skipping it saves
