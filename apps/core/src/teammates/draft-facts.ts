@@ -481,11 +481,17 @@ const comesOff =
 /** Refuses what is said with it, and is no "invoice no. 12". */
 const refuses =
   /(?<!\p{L})(?:no(?!\.)|(?:can)?not|\p{L}+n['’]t|never|without|niet|nooit|geen|zonder|nicht|nie|kein\p{L}{0,2}|ohne|nunca|sin|ning(?:ún|una)|tampoco|pas|jamais|sans|aucune?)(?!\p{L})/iu;
-/** An answer that only says yes, in five languages, with a few words more at most: "yes, that's right". One with a "but" or a figure says something else. */
-const agrees =
-  /^(?:yes|yep|yeah|correct|right|ok(?:ay)?|sure|ja|jawohl|klopt|juist|akkoord|genau|stimmt|richtig|sí|si|correcto|vale|oui|exact|d['’]accord)(?!\p{L})/iu;
-const turns =
-  /(?<!\p{L})(?:but|except|unless|maar|behalve|tenzij|aber|außer|pero|salvo|mais|sauf)(?!\p{L})|\d/iu;
+/** A yes, in five languages. */
+const yes =
+  "yes|yep|yeah|correct|right|exactly|sure|ok(?:ay)?|(?:that|it)(?:['’]s| is) (?:right|correct|fine|ok(?:ay)?)|ja|jawohl|klopt|juist|akkoord|prima|(?:dat|het) (?:klopt|is (?:goed|juist|correct))|genau|richtig|stimmt|korrekt|einverstanden|das (?:stimmt|passt|ist (?:richtig|korrekt))|sí|si|correcto|exacto|vale|de acuerdo|(?:es|está) (?:así|bien|correcto)|oui|exact|exactement|d['’]accord|c['’]est (?:ça|bon|exact|correct|juste)";
+/** What a yes is said with, and changes nothing in it. */
+const politely =
+  "please|thanks|thank you|graag|bedankt|dank je(?: wel)?|bitte|gerne?|danke|por favor|gracias|merci";
+/** An answer that says yes and nothing besides: any other word may be a condition, a correction or a no. */
+const onlyYes = new RegExp(
+  `^(?:${yes})(?:[\\s,.!]+(?:${yes}|${politely}))*[\\s.!]*$`,
+  "iu"
+);
 /**
  * What a reviewer vouches for in `remark`. An answer to one of a draft's
  * questions comes with the question before it, a line each ("Is it 30 days?:
@@ -499,10 +505,7 @@ export const vouchedIn = (remark: string): string =>
     .map((line) => {
       const end = line.lastIndexOf("?: ");
       const answer = line.slice(end + 3).trim();
-      return end === -1 ||
-        (agrees.test(answer) && !refuses.test(answer) && !turns.test(answer))
-        ? line
-        : answer;
+      return end === -1 || onlyYes.test(answer) ? line : answer;
     })
     .join("\n");
 
