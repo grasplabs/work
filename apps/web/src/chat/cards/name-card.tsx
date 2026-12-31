@@ -14,7 +14,7 @@ import { useReadAgain } from "../../teammates/sync.ts";
 import { useChange } from "../../teammates/use-change.ts";
 import { FailureLine } from "../failure-line.tsx";
 import { ChatNote } from "../note.tsx";
-import { CardFoot, ChatCard } from "./chat-card.tsx";
+import { CardLine, ChatCard } from "./chat-card.tsx";
 
 // Another name a Soul proposes for itself (`proposeName`), in its chat. It has
 // the name only from the yes here on. What can go wrong: a card further up the
@@ -50,7 +50,8 @@ const useSoulNow = (teammateId: NameProposal["teammateId"]) => {
         );
       }
     },
-    {},
+    // As the speaker beside it does: one never says another name than the other.
+    { onReturn: true },
     `${teammateId} ${attempt}`
   );
   return {
@@ -70,53 +71,61 @@ const Asked = ({
   soul: Profile;
 }) => {
   const { busy, failure, change } = useChange();
+  /** What it was called as they pressed: what went wrong then says nothing of a Soul called otherwise since. */
+  const [pressed, setPressed] = useState<string>();
   const now = soul.name;
   const goes = now === called;
   if (!goes && now !== name) {
     return (
-      <Text color="muted" wrap="anywhere">
-        <Trans>The name was changed since. It’s {now} now.</Trans>
-      </Text>
+      <CardLine>
+        <Text color="muted" wrap="anywhere">
+          <Trans>The name was changed since. It’s {now} now.</Trans>
+        </Text>
+      </CardLine>
     );
   }
   return (
     <>
-      {goes ? (
-        <output>
-          <Text as="span" wrap="anywhere">
+      <CardLine
+        action={
+          <Button
+            disabled={busy}
+            focusableWhenDisabled
+            onClick={() => {
+              setPressed(now);
+              void change(
+                async ({ teammates }) =>
+                  await teammates.update({
+                    ...keyOf(soul),
+                    profile: profileOf(soul, { name: goes ? name : called }),
+                  })
+              );
+            }}
+            size="sm"
+            status={busy ? "loading" : "idle"}
+            variant={goes ? "outline" : "default"}
+          >
+            {goes ? <Trans>Undo</Trans> : <Trans>Yes, change it</Trans>}
+          </Button>
+        }
+      >
+        {goes ? (
+          <output>
+            <Text as="span" wrap="anywhere">
+              <Trans>
+                {name} is called {called} now.
+              </Trans>
+            </Text>
+          </output>
+        ) : (
+          <Text wrap="anywhere">
             <Trans>
-              {name} is called {called} now.
+              Rename {name} to {called}?
             </Trans>
           </Text>
-        </output>
-      ) : (
-        <Text wrap="anywhere">
-          <Trans>
-            Rename {name} to {called}?
-          </Trans>
-        </Text>
-      )}
-      <CardFoot>
-        <Button
-          disabled={busy}
-          focusableWhenDisabled
-          onClick={() => {
-            void change(
-              async ({ teammates }) =>
-                await teammates.update({
-                  ...keyOf(soul),
-                  profile: profileOf(soul, { name: goes ? name : called }),
-                })
-            );
-          }}
-          size="sm"
-          status={busy ? "loading" : "idle"}
-          variant={goes ? "outline" : "default"}
-        >
-          {goes ? <Trans>Undo</Trans> : <Trans>Yes, change it</Trans>}
-        </Button>
-      </CardFoot>
-      <FailureLine>{failure}</FailureLine>
+        )}
+      </CardLine>
+      <FailureLine>{pressed === now ? failure : undefined}</FailureLine>
     </>
   );
 };
@@ -127,14 +136,16 @@ export const NameCard = ({ proposal }: { proposal: NameProposal }) => {
   const { read, again } = useSoulNow(teammateId);
   const title = t`Another name for ${name}: ${called}`;
   return (
-    <ChatCard label={title}>
+    <ChatCard label={title} slim>
       {read?.state === "ready" ? (
         <Asked proposal={proposal} soul={read.data} />
       ) : (
         // Neither asked nor done before it is known which.
-        <Text color="muted" wrap="anywhere">
-          {title}
-        </Text>
+        <CardLine>
+          <Text color="muted" wrap="anywhere">
+            {title}
+          </Text>
+        </CardLine>
       )}
       {read === undefined || read.state === "ready" ? null : (
         <ChatNote

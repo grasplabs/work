@@ -243,6 +243,16 @@ describe(NameCard, () => {
     }
   );
 
+  it("says nothing went wrong where another device gave it that name first", async () => {
+    const { elsewhere, sent } = await render();
+    await elsewhere("Lily", false);
+    await press("Yes, change it");
+
+    expect(sent).toStrictEqual([]);
+    expect(shown()).toContain("Bodien is called Lily now.");
+    expect(document.querySelector("[role=alert]")).toBeNull();
+  });
+
   it("is under the answer that proposed it, and only for the last name proposed", async () => {
     const at = new Date().toISOString();
     const proposes = (id: number, called: string): ChatMessage[] => [
