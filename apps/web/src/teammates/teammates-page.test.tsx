@@ -671,6 +671,11 @@ const rowsShown = (): string[] =>
   [...document.querySelectorAll("h2 button")].map(({ id }) =>
     id.replace("soul-", "")
   );
+/** Which of them are open. */
+const rowsOpen = (): string[] =>
+  [...document.querySelectorAll('h2 [aria-expanded="true"]')].map(({ id }) =>
+    id.replace("soul-", "")
+  );
 /** The field a label with these words names. */
 const labelled = (words: string): Element | null => {
   const label = [...document.querySelectorAll("label")].find(
@@ -720,6 +725,8 @@ const open = async (
     chats?: { listForSubject: () => Promise<[]> };
     soul?: typeof finn;
     chatBarOnChat?: boolean;
+    /** Whoever looks is an admin. */
+    admin?: boolean;
   }
 ) => {
   const core = tabOn({
@@ -738,7 +745,10 @@ const open = async (
   const shell = createRoute({
     getParentRoute: () => top,
     id: "_shell",
-    beforeLoad: () => ({ identity: person }),
+    beforeLoad: () => ({
+      identity:
+        extra?.admin === true ? { ...person, role: "admin" as const } : person,
+    }),
     component: Outlet,
   });
   // SAFETY: Teammates' place in the tree, as routeTree.gen.ts gives it.
@@ -2816,8 +2826,8 @@ describe("teammates", () => {
     await open(core, `?item=${teammateId}`);
     await until(() => {
       expect(pageText()).toContain("Who checks Olga Park");
+      expect(rowsShown()).toStrictEqual(["work", "can", "routines", "apps"]);
     });
-    expect(rowsShown()).toStrictEqual(["work", "can", "routines", "apps"]);
   });
 
   it("asks its owner whether to always do as they corrected it, does as they say, and takes a yes back", async () => {
@@ -3064,6 +3074,71 @@ describe("teammates", () => {
       expect(pageText()).toContain("Who checks");
     });
     expect(document.querySelector('h2 [aria-expanded="true"]')).toBeNull();
+  });
+
+  it("opens and focuses the row of each next link to the same Soul, and leaves the others and what is written in them", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        rights: [...profile.rights, "savePlaybook"],
+      });
+    const { go } = await open(core, `?item=${teammateId}&open=how`);
+    await until(() => {
+      expect(buttonsNamed("Edit")).toHaveLength(1);
+    });
+    expect(document.activeElement?.id).toBe("soul-how");
+    await press("Edit");
+    await writeIn(howItWorks(), "Be brief.");
+    await go(`?item=${teammateId}&open=looks`);
+    await until(() => {
+      expect(rowsOpen()).toStrictEqual(["how", "looks"]);
+    });
+    expect(document.activeElement?.id).toBe("soul-looks");
+    expect(howItWorks()?.value).toBe("Be brief.");
+  });
+
+  it("keeps how it works to read beside a retry where its versions can't be read", async () => {
+    const core = fakeCore();
+    core.teammates.playbook = async (input) => {
+      if (input.limit === 1) {
+        return await Promise.resolve(
+          listOf([{ version: 1, body: "Be kind.", createdAt: at }])
+        );
+      }
+      throw internalErrors.create("internal.unexpected");
+    };
+    await open(core, `?item=${teammateId}&open=how`);
+    await until(() => {
+      expect(buttonsNamed("Try again")).toHaveLength(1);
+    });
+    expect(pageText()).toContain("Be kind.");
+    expect(buttonsNamed("Edit")).toHaveLength(0);
+  });
+
+  it("shows an admin who has a colleague's Soul now beside whom to give it to, and doesn't call requests it couldn't read none", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({
+        ...profile,
+        ownerId: olga.userId,
+        ownerName: olga.name,
+        rights: ["assign"],
+        management: null,
+      });
+    core.teammates.requests = async () => {
+      await Promise.resolve();
+      throw internalErrors.create("internal.unexpected");
+    };
+    await open(core, `?item=${teammateId}&open=checks`, undefined, {
+      admin: true,
+    });
+    await until(() => {
+      expect(labelled("New owner")).not.toBeNull();
+    });
+    expect(pageText()).toContain("Who checks Olga Park");
+    expect(pageText()).toContain("Your requests");
+    expect(pageText()).not.toContain("Nothing open right now");
   });
 
   it("says that how a teammate works changed under a half-written edit, before the edit takes its place", async () => {

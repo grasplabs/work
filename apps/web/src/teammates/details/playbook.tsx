@@ -111,7 +111,16 @@ type Book = Awaited<ReturnType<TeammatesApi["playbook"]>>["items"][number];
 type Books = Listed<Book>;
 
 /** How it works, in its own words: one text, saved over the version the person had in front of them. */
-const Written = ({ teammate, books }: { teammate: Profile; books: Books }) => {
+const Written = ({
+  teammate,
+  playbook,
+  books,
+}: {
+  teammate: Profile;
+  /** What the page has of it, for where `books` couldn't be read. */
+  playbook: string | undefined;
+  books: Books;
+}) => {
   const { t } = useLingui();
   const now = useMinute();
   const { busy, failure, change } = useChange();
@@ -131,7 +140,10 @@ const Written = ({ teammate, books }: { teammate: Profile; books: Books }) => {
   const [current, ...earlier] = pages.items;
   if (current === undefined) {
     return pages.unread ? (
-      <div {...stylex.props(look.stack, section.box)}>{pages.button}</div>
+      <div {...stylex.props(look.stack, section.box)}>
+        {playbook === undefined ? null : <Reads playbook={playbook} />}
+        {pages.button}
+      </div>
     ) : null;
   }
   const edit = () => {
@@ -292,7 +304,7 @@ export const Playbook = ({
     async (api) => await api.playbook({ teammateId, generation })
   );
   if (books !== undefined) {
-    return <Written books={books} teammate={teammate} />;
+    return <Written books={books} playbook={playbook} teammate={teammate} />;
   }
   return playbook === undefined ? null : <Reads playbook={playbook} />;
 };

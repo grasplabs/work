@@ -1,4 +1,5 @@
 import type { Profile } from "@grasp-os/shared/teammates";
+import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -26,17 +27,21 @@ export const Owner = ({
   const { name, ownerId } = teammate;
   return (
     <div {...stylex.props(look.stack, section.box)}>
-      <PersonSelect
-        chosen={next}
-        label={t`New owner`}
-        none={t`Choose someone`}
-        onChoose={(person, told) => {
-          setNext(person);
-          setWhom(told);
-        }}
-        people={people}
-        without={[ownerId]}
-      />
+      <Field>
+        <FieldLabel>
+          <Trans>New owner</Trans>
+        </FieldLabel>
+        <PersonSelect
+          chosen={next}
+          none={t`Choose someone`}
+          onChoose={(person, told) => {
+            setNext(person);
+            setWhom(told);
+          }}
+          people={people}
+          without={[ownerId]}
+        />
+      </Field>
       {next === null ? null : (
         <Asks
           about={t`${whom} will see everything ${name} was asked and wrote. ${name} is paused until ${whom} wakes it up, and has no backup any more.`}

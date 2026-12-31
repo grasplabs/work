@@ -8,6 +8,7 @@ import { focusRing, focusRingText } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
+  font,
   media,
   radius,
   size,
@@ -17,7 +18,7 @@ import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { look } from "./look-styles.ts";
@@ -64,6 +65,11 @@ const styles = stylex.create({
     transitionDuration: motionVars.hover,
   },
   title: { margin: 0 },
+  // As far in as a chevron lets the rows around it be.
+  only: {
+    paddingInlineEnd: `calc(${space["3"]} + ${space["4"]} + ${size.iconSm})`,
+    fontWeight: font.weightNormal,
+  },
   columns: {
     display: "grid",
     gridTemplateColumns: COLUMNS,
@@ -185,7 +191,7 @@ const Top = ({ title, says }: { title: string; says: ReactNode }) => (
 /** One that only says something. */
 export const Said = ({ title, says }: { title: string; says: ReactNode }) => (
   <section {...stylex.props(styles.row)}>
-    <h2 {...stylex.props(look.medium, styles.title, styles.top)}>
+    <h2 {...stylex.props(styles.title, styles.top, styles.only)}>
       <Top says={says} title={title} />
     </h2>
   </section>
@@ -195,7 +201,9 @@ export const Row = ({
   id,
   title,
   says,
+  keeps = false,
   open,
+  led,
   onOpen,
   children,
 }: {
@@ -204,7 +212,11 @@ export const Row = ({
   title: string;
   /** How it stands, for as long as what it opens doesn't say so itself. */
   says?: ReactNode;
+  /** What it opens doesn't say it: it stands there open too. */
+  keeps?: boolean;
   open: boolean;
+  /** The address leads here. */
+  led: boolean;
   onOpen: (open: boolean) => void;
   children: ReactNode;
 }) => {
@@ -213,6 +225,12 @@ export const Row = ({
   if (open && !opened) {
     setOpened(true);
   }
+  const top = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (led) {
+      top.current?.focus();
+    }
+  }, [led]);
   return (
     <Collapsible asChild onOpenChange={onOpen} open={open}>
       <section aria-labelledby={id} {...stylex.props(styles.row)}>
@@ -220,10 +238,11 @@ export const Row = ({
           <CollapsibleTrigger asChild>
             <button
               id={id}
+              ref={top}
               type="button"
               {...stylex.props(look.press, styles.top, styles.press, focusRing)}
             >
-              <Top says={open ? undefined : says} title={title} />
+              <Top says={open && !keeps ? undefined : says} title={title} />
               <span
                 aria-hidden="true"
                 {...stylex.props(styles.chevron, open && styles.turned)}

@@ -78,14 +78,19 @@ const validateSearch = (search: Record<string, unknown>): Search => {
   const asked = views.safeParse(search.view).data;
   // "work" is a Soul's own, and the only page beside its own that names one.
   const view = (asked === "work") === (item !== undefined) ? asked : undefined;
+  const draft =
+    item === undefined
+      ? undefined
+      : idOf("tmdraft").safeParse(search.draft).data;
   return {
     view,
     item,
-    draft:
-      item === undefined
+    draft,
+    // Its work, and a piece of that, are on a page without these rows.
+    open:
+      item === undefined || view === "work" || draft !== undefined
         ? undefined
-        : idOf("tmdraft").safeParse(search.draft).data,
-    open: item === undefined ? undefined : rows.safeParse(search.open).data,
+        : rows.safeParse(search.open).data,
     team: view === "company" ? named.safeParse(search.team).data : undefined,
     for: view === "new" ? named.safeParse(search.for).data : undefined,
   };

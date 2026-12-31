@@ -61,7 +61,7 @@ const Checks = ({
   const says = backup === null ? owner : t`${owner}, with ${backup} as backup`;
   const row = rows.row("checks");
   return owns || admin ? (
-    <Row {...row} says={says} title={t`Who checks`}>
+    <Row {...row} keeps says={says} title={t`Who checks`}>
       <WhoChecks
         admin={admin}
         open={row.open}

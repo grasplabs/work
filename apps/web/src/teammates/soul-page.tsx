@@ -9,14 +9,7 @@ import type {
 } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { focusRingText } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  duration,
-  media,
-  radius,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -122,16 +115,6 @@ const styles = stylex.create({
     flexWrap: "wrap",
     alignItems: "center",
     gap: space["2"],
-  },
-  app: {
-    display: "inline-flex",
-    borderRadius: radius.base,
-    transitionProperty: "transform",
-    transitionDuration: duration.ui,
-    transform: {
-      default: "none",
-      ":hover": { default: "translateY(-2px)", [media.reducedMotion]: "none" },
-    },
   },
 });
 
@@ -446,6 +429,8 @@ const WorkRow = ({
   const seesWork = rights.includes("threads");
   const cut = threads !== null && threads.next !== null;
   const unread = threads?.unread === true;
+  // With more to read, or a read that failed, there may be some after all.
+  const known = seesWork ? !unread && !cut : moreRequests === null;
   let more: ReactNode = moreRequests;
   if (seesWork) {
     more = unread ? <Unread /> : null;
@@ -467,7 +452,7 @@ const WorkRow = ({
       {...rows.row("work")}
       says={
         firstOf(work.map(({ name }) => name)) ??
-        (unread ? undefined : t`Nothing open right now`)
+        (known ? t`Nothing open right now` : undefined)
       }
       title={seesWork ? t`Working on` : t`Your requests`}
     >
@@ -565,8 +550,9 @@ export const SoulPage = ({
   const { busy, chatWith } = useChatWith();
   const { name, role, rights, ownerId, shared } = teammate;
   const rows = useRows(
+    first,
     // Without an owner nothing else of it works: that comes first.
-    first ?? (admin && ownerId === null ? "checks" : undefined)
+    admin && ownerId === null ? "checks" : undefined
   );
   const how = rows.row("how");
   const does = useDoes(teammate);

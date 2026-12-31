@@ -18330,7 +18330,7 @@ msgstr "Ninguna"
 
 #: src/teammates/soul-settings.tsx
 msgid "None chosen yet"
-msgstr "Aún no has elegido ninguno"
+msgstr "Aún sin elegir"
 
 #: src/teammates/soul-page.tsx
 msgid "None connected yet"
