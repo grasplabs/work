@@ -6,6 +6,7 @@ import { playbookParts } from "@grasp-os/shared/playbook-parts";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun } from "@grasp-os/shared/shared-runs";
+import { nameTrouble } from "@grasp-os/shared/soul-names";
 import {
   soulDefinitionSchema,
   teammateErrors,
@@ -342,6 +343,10 @@ const understoodSchema = z.strictObject({
   question: changed,
 });
 
+/** What is asked of a Soul after its name, in this order. */
+const OPEN = ["what", "way", "when"] as const;
+type OpenField = (typeof OPEN)[number];
+
 /** What the small model says to `input`, or null where it says nothing in time. */
 const quickly = async (
   env: Env,
@@ -439,43 +444,43 @@ const calledIn = (
     : undefined;
 };
 
-/** What was `understood`, with what it gives for something they hadn't told yet as their answer: that changes nothing. */
-const answerApart = (
-  understood: z.infer<typeof understoodSchema>,
+/** What is still to be told first, once it has a name that stands: what it is `called` now, or was before. */
+const openIn = (
   {
+    name: was,
     what,
     way,
     when,
-    said,
-  }: Record<Exclude<keyof Suggested["changes"], "name">, string | null> & {
-    said: string;
+    done,
+  }: Record<OpenField | "done" | "name", string | null>,
+  called: string | undefined
+): OpenField | undefined => {
+  const name = called ?? was;
+  if (done !== null || name === null || nameTrouble(name) !== undefined) {
+    return undefined;
   }
-): z.infer<typeof understoodSchema> => {
-  const { changes } = understood;
-  const taken = {
-    name: changes.name,
-    what: what === null ? null : changes.what,
-    way: way === null ? null : changes.way,
-    when: when === null ? null : changes.when,
-  };
-  const told = [
-    what === null ? changes.what : null,
-    way === null ? changes.way : null,
-    when === null ? changes.when : null,
-  ].find((one) => one !== null);
-  if (understood.answer !== null || told === undefined) {
-    return { ...understood, changes: taken };
-  }
-  return {
-    ...understood,
-    changes: taken,
-    answer: partOf(said, told) ? told : null,
-  };
+  const known = { what, way, when };
+  return OPEN.find((field) => known[field] === null);
 };
 
-/** Drop questions about a rejected change or a name that no longer applies. */
+/** What they `said` in answer. Where that was given as a change of the `open` one, which they hadn't told yet, it is `moved` from there, in their own words. */
+const answerIn = (
+  { changes, answer: rest }: z.infer<typeof understoodSchema>,
+  open: OpenField | undefined,
+  said: string
+): { heard: string | null; moved: boolean } => {
+  const given = open === undefined ? null : changes[open];
+  const moved =
+    given !== null &&
+    partOf(said, given) &&
+    (rest === null || plain(rest) === plain(given));
+  return { heard: moved ? given : rest, moved };
+};
+
+/** Drop questions about a rejected change or a name that no longer applies: of all that was given, only so many `taken` hold. */
 const fittedQuestion = (
   output: z.infer<typeof understoodSchema>,
+  taken: number,
   changes: Suggested["changes"],
   name: string | undefined,
   told: string
@@ -486,7 +491,7 @@ const fittedQuestion = (
   );
   if (
     question === undefined ||
-    proposed.length !== Object.keys(changes).length ||
+    proposed.length !== taken ||
     nowhereIn(question, told).length > 0
   ) {
     return null;
@@ -521,11 +526,10 @@ export const suggestedFor = async (
     page: locale ? NAMED[locale] : null,
     done: done === true ? "yes" : null,
   };
-  const written = await quickly(env, by, input);
-  if (written === null) {
+  const output = await quickly(env, by, input);
+  if (output === null) {
     return null;
   }
-  const output = answerApart(written, input);
   const told = [name, what, way, when, said].join("\n");
   /** `text` as they may have said it: nothing where it is empty, or holds a figure they never gave. */
   const theirs = (text: string | null, most: number): string | undefined => {
@@ -555,7 +559,8 @@ export const suggestedFor = async (
     ...(now.way === undefined ? {} : { way: now.way }),
     ...(now.when === undefined ? {} : { when: now.when }),
   };
-  const rest = theirs(output.answer, 2000);
+  const { heard, moved } = answerIn(output, openIn(input, called), said);
+  const rest = theirs(heard, 2000);
   const remainder =
     rest !== undefined &&
     nowhereIn(rest, said).length === 0 &&
@@ -564,9 +569,15 @@ export const suggestedFor = async (
       : null;
   return {
     question:
-      output.answer !== null && remainder === null
+      heard !== null && remainder === null
         ? null
-        : fittedQuestion(output, changes, name, told),
+        : fittedQuestion(
+            output,
+            Object.keys(changes).length + (moved ? 1 : 0),
+            changes,
+            name,
+            told
+          ),
     changes,
     answer:
       remainder === null || Object.keys(changes).length > 0 ? remainder : said,

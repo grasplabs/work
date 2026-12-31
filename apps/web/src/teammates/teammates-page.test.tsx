@@ -4098,8 +4098,12 @@ describe("teammates", () => {
       },
       "nee, Mila": { question: null, changes: { name: "Mila" }, answer: null },
     };
-    core.teammates.suggest = async ({ said: words }) =>
-      await (answers[words] ?? takesAll({ asked: "", said: words }));
+    const context = new Map<string, string>();
+    core.teammates.suggest = async (input) => {
+      context.set(input.said, input.asked);
+      return await (answers[input.said] ??
+        takesAll({ asked: "", said: input.said }));
+    };
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
       made.push(input);
@@ -4154,13 +4158,20 @@ describe("teammates", () => {
       expect(pageText()).toContain("Hi, I’m Mila 👋");
     });
     expect(top()).toBe("Mila");
-    expect(made).toMatchObject([
-      {
-        name: "Mila",
-        playbook:
-          "Answer my mail\nHow we do it: Short and warm\nAsk me first: I do",
-      },
-    ]);
+    expect({
+      made,
+      open: context.get("I do")?.startsWith(`${noor} Not that one`),
+    }).toMatchObject({
+      made: [
+        {
+          name: "Mila",
+          playbook:
+            "Answer my mail\nHow we do it: Short and warm\nAsk me first: I do",
+        },
+      ],
+      // They still answer what was open, though the refusal was said last.
+      open: true,
+    });
   });
 
   it("replaces stale fitted questions when the job changes, while keeping unaffected ones", async () => {

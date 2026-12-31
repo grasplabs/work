@@ -131,6 +131,34 @@ describe(understood, () => {
     ).toBeUndefined();
   });
 
+  it("keeps the step open where they only have again what it knows, and takes an answer beside that", () => {
+    const before = told({ answers: ["Bodien", "Quotes", "Short"] });
+    const echo = { name: "Bodien", way: " short" };
+
+    expect([
+      understood(before, "asdf", heard({ changes: { way: "short" } })),
+      understood(
+        before,
+        "haha",
+        heard({ changes: { way: "Short" }, question: "😄" })
+      ),
+      understood(before, "above 10%", {
+        ...heard({ changes: echo }),
+        answer: "above 10%",
+      }),
+      understood(before, "just Bodien", heard({ changes: echo })),
+    ]).toStrictEqual([
+      { ...before, heard: { missed: "asdf" } },
+      { ...before, heard: { reply: "😄" } },
+      {
+        ...before,
+        answers: [...before.answers, "above 10%"],
+        heard: undefined,
+      },
+      { ...before, fitting: undefined, heard: "renamed" },
+    ]);
+  });
+
   it("keeps the step and question intact on a refused rename, even with a remainder or question", () => {
     const before = told({
       answers: ["Noor", "Quotes"],

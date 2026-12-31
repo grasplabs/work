@@ -577,8 +577,9 @@ const useMaking = ({
       listen(
         words,
         [
-          // After a remark, or asked for once more, they still answer this.
-          ...(typeof told.heard === "object" && told.answers.length < ALL
+          // After a remark, a refused name, or asked for once more, they still answer this.
+          ...(told.answers.length < ALL &&
+          !spoken.some((one) => one.words === question)
             ? [question]
             : []),
           ...spoken.map((one) => one.words),

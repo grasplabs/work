@@ -593,7 +593,7 @@ describe("what is asked while a Soul is being made", () => {
       await hears("alleen grote facturen"),
     ]).toStrictEqual([
       {
-        question,
+        question: null,
         changes: { name: "Lily", what: "Facturen" },
         answer: "altijd kort",
       },
@@ -669,19 +669,64 @@ describe("what is asked while a Soul is being made", () => {
     expect(provider.requests).toHaveLength(4);
   });
 
-  it("takes a job given as a change of one they never told for their answer, and only in their own words", async () => {
+  it("takes what was given as a change for the answer only where that is what was asked, in their own words", async () => {
     const { api } = await signedInApi(idp, "user");
+    const next = "Hoe maak je die?";
+    const job = { changes: { what: "offertes maken" }, next };
     await listens(
-      { changes: { what: "offertes maken" }, next: "Hoe maak je die?" },
-      { changes: { what: "facturen" }, next: "😄" }
+      job,
+      { ...job, answer: "Offertes maken" },
+      // Nobody said it: nothing of it holds, and neither does what follows from it.
+      { changes: { what: "facturen" }, next },
+      // More than what was asked, and beside another answer: the answer stays.
+      { changes: { what: "offertes maken", way: "kort" }, next },
+      { answer: "offertes maken", changes: { way: "netjes" }, next }
     );
+    const hears = async (typing: string) =>
+      await api.teammates.suggest({ ...typed, said: typing });
+
+    const words = "offertes maken, kort";
+    expect([
+      await hears("Offertes maken"),
+      await hears("Offertes maken"),
+      await hears("even denken"),
+      await hears(words),
+      await hears(words),
+    ]).toStrictEqual([
+      { changes: {}, question: next, answer: "Offertes maken" },
+      { changes: {}, question: next, answer: "Offertes maken" },
+      { changes: {}, question: null, answer: null },
+      { changes: {}, question: null, answer: words },
+      { changes: {}, question: null, answer: words },
+    ]);
+  });
+
+  it("takes no later answer for an earlier one, and no job for a name that is missing or refused", async () => {
+    const { api } = await signedInApi(idp, "user");
+    const next = "Hoe maak je die?";
+    const quotes = "offertes maken";
+    await listens(
+      { changes: { name: "Lily", when: "bij twijfel" }, next },
+      { changes: { name: "Lily", what: quotes }, next },
+      { changes: { name: "Kut", what: quotes }, next },
+      { changes: { what: quotes }, next }
+    );
+    const hears = async (typing: string) =>
+      await api.teammates.suggest({
+        asked: "Hoe heet je Soul?",
+        said: typing,
+      });
 
     expect([
-      await api.teammates.suggest({ ...typed, said: "Offertes maken" }),
-      await api.teammates.suggest({ ...typed, said: "haha" }),
+      await hears("noem haar Lily, vraag me eerst bij twijfel"),
+      await hears("noem haar Lily, offertes maken"),
+      await hears("noem haar Kut, offertes maken"),
+      await hears("offertes maken"),
     ]).toStrictEqual([
-      { changes: {}, question: "Hoe maak je die?", answer: "Offertes maken" },
-      { changes: {}, question: "😄", answer: null },
+      { changes: { name: "Lily" }, question: null, answer: null },
+      { changes: { name: "Lily" }, question: next, answer: quotes },
+      { changes: { name: "Kut" }, question: null, answer: null },
+      { changes: {}, question: null, answer: null },
     ]);
   });
 

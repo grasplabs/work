@@ -113,28 +113,42 @@ const firstUnderstood = (
   return withQuestion(next, question);
 };
 
+/** `text`, however it is written: said again like that, nothing changed. */
+const plain = (text: string): string =>
+  text.normalize("NFKC").toLowerCase().replaceAll(/\s+/gu, " ").trim();
+
+/** `told`, with `words` that answer nothing and take nothing back: they belong in the conversation, never in the playbook. */
+const aside = (told: Told, words: string, question: string | null): Told =>
+  question === null
+    ? unheard(told, words)
+    : { ...told, heard: { reply: question } };
+
 /** `told`, with `words` as core understood them. What a ready-made one was told is ours: of that only its name changes, and the rest is a wish. */
 export const understood = (
   told: Told,
   words: string,
   suggested: Suggested
 ): Told => {
-  // A clarification belongs in the conversation, never in the playbook.
-  if (
-    suggested.answer === null &&
-    Object.keys(suggested.changes).length === 0
-  ) {
-    return suggested.question === null
-      ? unheard(told, words)
-      : { ...told, heard: { reply: suggested.question } };
+  const { question, changes, answer } = suggested;
+  if (answer === null && Object.keys(changes).length === 0) {
+    return aside(told, words, question);
   }
   const [called, ...rest] = told.answers;
   if (called === undefined) {
     return firstUnderstood(told, words, suggested);
   }
-  const { question, changes, answer } = suggested;
+  const others =
+    told.ready === undefined
+      ? rest.map((was, nth) => {
+          const now = [changes.what, changes.way, changes.when][nth];
+          return now === undefined || plain(now) === plain(was)
+            ? undefined
+            : now;
+        })
+      : [];
+  const changed = others.some((now) => now !== undefined);
   // The name it has already is said again only on its own: beside anything else it is an echo.
-  const alone = answer === null && Object.keys(changes).length === 1;
+  const alone = answer === null && !changed;
   const name =
     changes.name !== undefined && (alone || nameIn(changes.name) !== called)
       ? changes.name
@@ -145,14 +159,12 @@ export const understood = (
       return renamed;
     }
   }
-  const others =
-    told.ready === undefined
-      ? rest.map((was, nth) => {
-          const now = [changes.what, changes.way, changes.when][nth];
-          return now === undefined || now === was ? undefined : now;
-        })
-      : [];
-  const changed = others.some((now) => now !== undefined);
+  if (!changed && name === undefined) {
+    // All of it is known like that: only an answer beside it is new.
+    return answer === null
+      ? aside(told, words, question)
+      : withQuestion(answeredBy(told, words), question);
+  }
   let next = told;
   if (changed) {
     const answers = [called, ...rest.map((was, nth) => others[nth] ?? was)];
@@ -166,9 +178,7 @@ export const understood = (
   if (name !== undefined) {
     next = named({ ...next, heard: told.heard }, name);
   }
-  if (!changed && name === undefined) {
-    next = answeredBy(told, words);
-  } else if (answer !== null) {
+  if (answer !== null) {
     next = { ...answeredBy(next, answer), heard: next.heard };
   }
   // Beside a correction alone it is only a remark: what was asked is still open, and that is what the answer goes with.
