@@ -26,7 +26,11 @@ import type {
 import { routineDecidedText } from "../assistant/agent.ts";
 import { heldCallOf, heldReadOf } from "../assistant/connections.ts";
 import type { HeldRead } from "../assistant/connections.ts";
-import { proposeSoulName } from "../assistant/messages.ts";
+import {
+  proposeSoulName,
+  teammateWriteName,
+  writeAppPlanName,
+} from "../assistant/messages.ts";
 import type { AgentScope } from "../assistant/scope.ts";
 import type { HeldOutcome } from "./calls.ts";
 import type { PendingWriteRow } from "./pending-write.ts";
@@ -507,6 +511,8 @@ const endsTurn: ReadonlySet<string> = new Set([
   "proposePlan",
   "requestSecret",
   proposeSoulName,
+  teammateWriteName,
+  writeAppPlanName,
 ]);
 
 /**
@@ -554,8 +560,9 @@ export const heldWaits = (host: HeldWaitsHost): Extension => {
     hooks: host.answersFirst
       ? [
           hook(GenerationTask, {
-            onYield: () => {
-              const held = host.waiting();
+            onYield: (answer) => {
+              const held =
+                answer.stopReason === "stop" ? host.waiting() : undefined;
               return held === undefined
                 ? undefined
                 : { kind: "tasks" as const, tasks: [hookTask(Wait, held)] };

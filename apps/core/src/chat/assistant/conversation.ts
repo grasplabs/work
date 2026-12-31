@@ -1545,7 +1545,7 @@ export class AgentConversation {
     await this.ownedBy(personId);
     const active = await this.activeTurn();
     const waits = await this.work(
-      async (harness) => await harness.answeredFirst()
+      async (harness) => await harness.answeredFirst(turnId)
     );
     if (
       (!waits && (active === turnId || this.live?.id === turnId)) ||

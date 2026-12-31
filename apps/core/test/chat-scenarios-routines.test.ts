@@ -14,6 +14,7 @@ import {
   askedLeadText,
   routineDecidedText,
 } from "../src/chat/assistant/agent.ts";
+import { teammateWriteName } from "../src/chat/assistant/messages.ts";
 import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { personalWorkspaceId } from "../src/chat/rpc.ts";
 import { ChatSession } from "../src/chat/session.ts";
@@ -733,6 +734,7 @@ describe("a routine", slow, () => {
       send,
       // Would end its turn, and the change with it, before its answer.
       toolStep("requestSecret", { purpose: "A key", label: "Key" }),
+      toolStep(teammateWriteName, {}),
       says("Two invoices are due. A mail to Ben waits for your OK."),
       toolStep("answerBefore", {}),
       says("Nothing new.")
@@ -756,7 +758,7 @@ describe("a routine", slow, () => {
 
     const [read] = await toolResults(own(ann), next);
     expect(read?.text).toContain("Two invoices are due.");
-    expect(provider.requests).toHaveLength(5);
+    expect(provider.requests).toHaveLength(6);
     // The first morning's change still waits, the only one.
     await expect(inboxHeld(ann)).resolves.toHaveLength(1);
     await expect(chats()).resolves.toHaveLength(2);
@@ -860,17 +862,26 @@ describe("a routine", slow, () => {
   });
 
   it("sends nothing where its answer is cut off before it is whole, or its person stops it", async () => {
-    const [ann, bob] = [await member(idp), await member(idp)];
+    const [ann, bob, cy] = [
+      await member(idp),
+      await member(idp),
+      await member(idp),
+    ];
     const { mail, send } = await mayMail();
     await fakeProvider(
       send,
       { status: 400, errorType: "invalid_request_error" },
+      send,
+      { ...says("Two invoices are due, and the rest is cut"), truncated: true },
       send,
       says("One mail waits.")
     );
     await routineOf(ann);
     await own(ann).askRoutines(Date.now() + 2 * day);
     await expect(told(ann)).resolves.toMatchObject({ state: "stopped" });
+    await routineOf(cy);
+    await own(cy).askRoutines(Date.now() + 2 * day);
+    await expect(told(cy)).resolves.toMatchObject({ state: "done" });
     await routineOf(bob);
     await own(bob).askRoutines(Date.now() + 2 * day);
     const { chatId } = await besideAnswer(bob);
@@ -880,6 +891,7 @@ describe("a routine", slow, () => {
       await expect(inboxHeld(bob)).resolves.toStrictEqual([]);
     }, slow);
     await expect(inboxHeld(ann)).resolves.toStrictEqual([]);
+    await expect(inboxHeld(cy)).resolves.toStrictEqual([]);
     await expect(mail.did()).resolves.toMatchObject({ calls: 0, sent: [] });
   });
 

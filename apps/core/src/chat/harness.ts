@@ -3478,12 +3478,18 @@ export class ChatHarness {
   }
 
   /**
-   * Whether the chat's turn gave its whole answer already and only waits on
-   * its person: a routine's, parked on a change (held-steps.ts `answersFirst`).
+   * Whether the chat's turn `turnId` gave its whole answer already and only
+   * waits on its person: a routine's, parked on a held change
+   * (held-steps.ts `answersFirst`).
    */
-  async answeredFirst(): Promise<boolean> {
+  async answeredFirst(turnId: string): Promise<boolean> {
     const request = await this.#requestNow();
-    return this.#parked() && isRoutineKey(request?.question.key);
+    return (
+      this.#write.get() !== undefined &&
+      this.#waitTaskId() !== undefined &&
+      request?.turnId === turnId &&
+      isRoutineKey(request.question.key)
+    );
   }
 
   /**
