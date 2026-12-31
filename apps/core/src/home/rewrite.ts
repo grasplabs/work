@@ -5,31 +5,35 @@ import {
   rewriteResultSchema,
 } from "@grasp-os/shared/home-preferences";
 import type {
-  HomePrepared,
   HomeWriter,
   ReplyBriefEntry,
   rewriteDraftSchema,
 } from "@grasp-os/shared/home-preferences";
 import { hasRewriteText } from "@grasp-os/shared/home-skills";
 import { promptTextOf } from "@grasp-os/shared/instruction-files";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { playbookFilledIn } from "@grasp-os/shared/playbook-parts";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   cleanTeammateText,
   noteProposalSchema,
+  teammateErrors,
 } from "@grasp-os/shared/teammates";
 import type { z } from "zod";
 
 import { companyEvidenceRead } from "../chat/assistant/history-access.ts";
 import { companyDayOf, daysAround } from "../organization/company-day.ts";
 import { teammateObject } from "../platform/durable-objects.ts";
+import { requireTeammate } from "../teammates/access.ts";
+import type { KeptPrepared } from "./brief-cache.ts";
+import { checkCompanyEvidence } from "./company-evidence.ts";
 import {
   requirePins,
   requireStanding,
   withStandingDrafts,
 } from "./knowledge.ts";
 import { protectedParts } from "./mail-facts.ts";
-import { ownCard } from "./mail-read.ts";
+import { cardMailsOf, ownCard } from "./mail-read.ts";
 import { setAsideAmong } from "./set-aside.ts";
 import { homeModelCall } from "./spend.ts";
 
@@ -53,17 +57,84 @@ The passage follows the playbook below. Keep to how it says to write, and never 
 ${promptTextOf(playbookFilledIn(cleanTeammateText(playbook)))}
 </playbook>`;
 
+const originalContextOf = async (
+  env: Env,
+  person: Identity,
+  { entry, prepared }: { entry: ReplyBriefEntry; prepared: KeptPrepared },
+  writer: HomeWriter
+) => {
+  // App lookups store only a digest, so their text is unavailable without
+  // re-running the workflow; treat that context as incomplete.
+  if (prepared.looked !== undefined) {
+    return null;
+  }
+  try {
+    const [teammate, cardMails, evidence, notedFacts] = await Promise.all([
+      requireTeammate(
+        env,
+        person.userId,
+        { teammateId: writer.teammateId },
+        "owner"
+      ),
+      cardMailsOf(env, person, entry),
+      prepared.pins.length === 0
+        ? { state: "current" as const, evidence: [] }
+        : checkCompanyEvidence(env, person.userId, prepared.pins),
+      prepared.noted === undefined
+        ? null
+        : teammateObject(env, prepared.noted.teammateId).facts(person.userId, {
+            teammateId: prepared.noted.teammateId,
+            about: prepared.noted.address,
+          }),
+    ]);
+    if (
+      cardMails === null ||
+      evidence.state !== "current" ||
+      evidence.evidence.length !== prepared.pins.length
+    ) {
+      return null;
+    }
+    let noted: string[] = [];
+    if (prepared.noted !== undefined) {
+      const byId = new Map(
+        (notedFacts ?? []).map((fact) => [fact.id, fact.text])
+      );
+      if (!prepared.noted.ids.every((id) => byId.has(id))) {
+        return null;
+      }
+      noted = prepared.noted.ids.map((id) => byId.get(id) ?? "");
+    }
+    return {
+      name: cleanTeammateText(teammate.name),
+      ...cardMails,
+      evidence: evidence.evidence,
+      noted,
+    };
+  } catch (error) {
+    if (teammateErrors.codeOf(error) === undefined) {
+      log.warn("home.rule_context_unread", errorFields(error));
+    }
+    return null;
+  }
+};
+
 const proposedRule = async (
-  prepared: HomePrepared,
+  env: Env,
+  person: Identity,
+  card: { entry: ReplyBriefEntry; prepared: KeptPrepared },
   writer: HomeWriter,
   playbook: string,
   text: string,
-  body: string,
-  entry: ReplyBriefEntry
+  body: string
 ) => {
   // The sender and the rewrite model cannot supply a rule. The owner
   // must explicitly offer their own instruction, then confirm it. Do not
   // put mail, an edit history or a draft on the backup's shared desk.
+  const context = await originalContextOf(env, person, card, writer);
+  if (context === null) {
+    return null;
+  }
+  const { entry, prepared } = card;
   const { correctionOf, heldBy, lineOf, namesOf } =
     await import("../teammates/lessons.ts");
   // The writer's replacement is not evidence of what the sender said.
@@ -71,19 +142,42 @@ const proposedRule = async (
     entry.address,
     entry.from,
     ...entry.people,
+    context.weighed.address,
+    ...context.primaryPeople,
     ...entry.related.flatMap(({ address, from }) => [address, from]),
+    ...context.mails.flatMap((mail) => [
+      ...(mail.yours ? [] : [mail.address, mail.from]),
+      ...mail.people,
+    ]),
     prepared.sender,
     ...Object.values(prepared.recipients ?? {}).flat(),
-  ].join(" ");
+    prepared.noted?.address,
+  ]
+    .filter((part): part is string => Boolean(part))
+    .join(" ");
   const theirs = [
     participants,
     entry.subject,
     ...entry.related.map(({ subject }) => subject),
     entry.summary,
     entry.snippet,
+    context.weighed.text,
+    ...context.mails.flatMap(({ subject, text: mailText }) => [
+      subject,
+      mailText,
+    ]),
+    ...context.evidence.flatMap(({ about, title, text: evidenceText }) => [
+      about,
+      title,
+      evidenceText,
+    ]),
+    ...context.noted,
+    ...prepared.sources,
     prepared.reply,
     body,
-  ].join("\n");
+  ]
+    .filter((part): part is string => Boolean(part))
+    .join("\n");
   const foreign = heldBy(theirs);
   const correction = correctionOf({
     typed: [text],
@@ -101,12 +195,20 @@ const proposedRule = async (
       foreign,
     }
   );
-  if (line === null || line.rule !== text || correction.typed.length !== 1) {
+  // Require the single surviving sentence to equal the full instruction so a
+  // copied or repeated sentence cannot drop out of the count while staying in
+  // the proposed rule.
+  if (
+    line === null ||
+    line.rule !== text ||
+    correction.typed.length !== 1 ||
+    correction.typed[0] !== text
+  ) {
     return null;
   }
   const { data: proposal } = noteProposalSchema.safeParse({
     teammateId: writer.teammateId,
-    name: writer.name,
+    name: context.name,
     quote: text,
     about: null,
     says: line.rule,
@@ -216,12 +318,13 @@ export const rewriteDraft = async (
     return { replacement };
   }
   const proposal = await proposedRule(
-    card.prepared,
+    env,
+    person,
+    { entry, prepared: card.prepared },
     writer,
     playbook,
     instruction.text,
-    body,
-    entry
+    body
   );
   return proposal === null ? { replacement } : { replacement, proposal };
 };

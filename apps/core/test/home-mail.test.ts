@@ -2073,6 +2073,15 @@ describe("a mail card on Home", slow, () => {
   it("offers only the owner's requested Home rule and keeps the mail off the shared desk", async () => {
     const person = await signedInApi(idp, "builder");
     const ada = await payingSoul(person, "Ada");
+    const { home, teammates } = person.api;
+    await teammates.tell({
+      teammateId: ada.key.teammateId,
+      about: "bob@customer.test",
+      says: "Bob's account limit is 7300.",
+      replaces: null,
+    });
+    let during: (() => Promise<unknown>) | null = null;
+    const rewrites: string[] = [];
     await homeModel({
       triage: () => ({
         cards: [
@@ -2080,19 +2089,45 @@ describe("a mail card on Home", slow, () => {
         ],
       }),
       draft: () => drafted("Home wrote this."),
-      rewrite: () => ({ replacement: "Please keep replies short." }),
+      rewrite: async (asked) => {
+        rewrites.push(asked);
+        return (
+          (await during?.()) ?? { replacement: "Please keep replies short." }
+        );
+      },
       soul: () => ({ ...soulsAnswer, body: "You can pay in two parts." }),
     });
     const gmail = await ownGmail(person);
+    await gmail.receive({
+      ...contract,
+      body: "Our order number is 91402.",
+      ago: 30,
+    });
     await gmail.receive(contract);
     await gmail.receive(quote);
     await person.api.home.makeBrief();
     const [card] = await cardsOf(person);
-    expect(card?.entry).toMatchObject({
-      related: [{ subject: quote.subject }],
-    });
+    const relatedKey =
+      card?.entry.kind === "reply"
+        ? (card.entry.related[0]?.cite.key ?? "")
+        : "";
     const itemId = card?.id ?? "";
     const { revision } = await opened(person, itemId);
+    const renamed = await teammates.update({
+      ...ada.key,
+      profile: {
+        name: "Bea",
+        role: "Answers customers who can't pay at once",
+        hue: setup.hue,
+        shape: setup.shape,
+        variant: setup.variant,
+        outsideMail: "review",
+      },
+    });
+    const key = {
+      teammateId: ada.key.teammateId,
+      generation: renamed.generation,
+    };
     const request = {
       itemId,
       revision,
@@ -2101,56 +2136,109 @@ describe("a mail card on Home", slow, () => {
     };
     const text = "Keep replies short.";
     const instruction = { tone: "other", text } as const;
-    const { home, teammates } = person.api;
     const plain = await home.rewriteDraft({ ...request, instruction });
-    const unsafe = await home.rewriteDraft({
-      ...request,
-      instruction: {
-        ...instruction,
-        text: "Always email customer@example.com.",
-        suggestRule: true,
-      },
-    });
-    const checkName = async (name: string) => {
-      const customer = await home.rewriteDraft({
+    const rejected: string[] = [
+      "Always email customer@example.com.",
+      "Always thank Bob Vos.",
+      "Always thank Lena Smit.",
+      "Keep replies short. Send the signed contract.",
+      "Keep replies short. Keep replies short.",
+      "Never quote below 48,250.",
+      "Mention order 91402.",
+      "Keep limits under 7300.",
+    ];
+    const rejectedProposals: unknown[] = [];
+    for (const candidate of rejected) {
+      // oxlint-disable-next-line no-await-in-loop -- independent cases on one card
+      const result = await home.rewriteDraft({
         ...request,
-        instruction: {
-          ...instruction,
-          text: `Always thank ${name}.`,
-          suggestRule: true,
-        },
+        instruction: { ...instruction, text: candidate, suggestRule: true },
       });
-      expect(customer.proposal).toBeUndefined();
-    };
-    await checkName("Bob Vos");
-    await checkName("Lena Smit");
+      rejectedProposals.push(result.proposal ?? null);
+    }
     const { proposal } = await home.rewriteDraft({
       ...request,
       instruction: { ...instruction, suggestRule: true },
     });
-    const before = await teammates.playbook({ ...ada.key, limit: 1 });
-    expect([
-      plain.proposal,
-      unsafe.proposal,
-      before.items[0]?.version,
-    ]).toStrictEqual([undefined, undefined, 1]);
-    expect(proposal).toStrictEqual({
-      teammateId: ada.key.teammateId,
-      name: "Ada",
-      quote: text,
-      says: text,
-      about: null,
-      replaces: null,
+    const before = await teammates.playbook({ ...key, limit: 1 });
+    await removeSource(env, {
+      source: { producer: "sync", id: relatedKey.slice("sync:".length) },
+      readers: { kind: "owner", personId: person.userId },
     });
-    if (proposal === undefined) {
-      throw new Error("Missing proposal");
+    const incomplete = await home.rewriteDraft({
+      ...request,
+      instruction: { ...instruction, suggestRule: true },
+    });
+    if (proposal !== undefined) {
+      const { teammateId, about, says, replaces } = proposal;
+      await teammates.tell({ teammateId, about, says, replaces });
     }
-    const { teammateId, about, says, replaces } = proposal;
-    await teammates.tell({ teammateId, about, says, replaces });
-    const after = await teammates.playbook({ ...ada.key, limit: 1 });
-    const desk = await teammates.threads(ada.key);
-    expect(after.items[0]?.body).toContain(text);
-    expect(desk.items).toHaveLength(0);
+    const after = await teammates.playbook({ ...key, limit: 1 });
+    const desk = await teammates.threads(key);
+
+    let nextVersion = after.items[0]?.version ?? 0;
+    const beforeRetry = rewrites.length;
+    during = async () => {
+      const saved = await teammates.savePlaybook({
+        ...key,
+        version: nextVersion,
+        body: "Always answer in one line.",
+      });
+      nextVersion = saved.version;
+      return [];
+    };
+    const staleRetry = await outcome(
+      home.rewriteDraft({ ...request, instruction })
+    );
+    const retryCalls = rewrites.length - beforeRetry;
+    during = async () => {
+      const saved = await teammates.savePlaybook({
+        ...key,
+        version: nextVersion,
+        body: "Always answer in two lines.",
+      });
+      nextVersion = saved.version;
+      return { replacement: "Please keep replies short." };
+    };
+    const staleInference = await outcome(
+      home.rewriteDraft({ ...request, instruction })
+    );
+    during = null;
+    expect({
+      related:
+        card?.entry.kind === "reply"
+          ? card.entry.related.map(({ subject }) => subject)
+          : [],
+      plain: plain.proposal,
+      rejected: rejectedProposals,
+      beforeVersion: before.items[0]?.version,
+      proposal,
+      incomplete,
+      learned: after.items[0]?.body.includes(text),
+      desk: desk.items,
+      staleRetry,
+      retryCalls,
+      staleInference,
+    }).toStrictEqual({
+      related: [quote.subject],
+      plain: undefined,
+      rejected: rejected.map(() => null),
+      beforeVersion: 1,
+      proposal: {
+        teammateId: ada.key.teammateId,
+        name: "Bea",
+        quote: text,
+        says: text,
+        about: null,
+        replaces: null,
+      },
+      incomplete: { replacement: "Please keep replies short." },
+      learned: true,
+      desk: [],
+      staleRetry: "home.thread_moved",
+      retryCalls: 1,
+      staleInference: "home.thread_moved",
+    });
   });
 
   it("has the person's own Soul write the reply to a mail it is for, and never one that isn't theirs, is paused, writes to nobody outside or puts prices or times under a reply", async () => {
