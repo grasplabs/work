@@ -1,6 +1,6 @@
 /**
- * The demo Apps' pages: each App keeps one table of the work its process
- * moves through four stages, and its page (`src/routes/index.tsx`) counts
+ * The demo Apps' pages: each App keeps one table of the work it moves
+ * through four stages, and its page (`src/routes/index.tsx`) counts
  * the records in each stage and lists them, a record's stage changed in
  * place. Written as an App's builder would, with the public SDK and
  * `@grasp-os/app-kit` only. The seed adds each table's records through the

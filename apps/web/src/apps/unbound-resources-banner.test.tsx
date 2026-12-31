@@ -47,7 +47,6 @@ const appOf = (overrides: Partial<ViewedApp> = {}): ViewedApp => ({
   owner: "user-1",
   responsible: "user-1",
   audience: null,
-  process: null,
   blueprint: null,
   currentVersion: 1,
   liveLabel: "26.12.1",

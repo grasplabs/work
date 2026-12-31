@@ -9,7 +9,6 @@
  * on purpose, so some runs fail as real ones do.
  */
 import { v } from "@grasp-os/runtime/app";
-import type { BusinessProcess } from "@grasp-os/shared/business-processes";
 
 import type { PersonKey, TeamName } from "./company.ts";
 import { boolean, listOf, objectOf, raiseWhen, text } from "./definitions.ts";
@@ -95,8 +94,6 @@ export interface WorkflowSeed {
 
 export interface AppSeed {
   name: string;
-  /** The business process it serves, which gives it its icon. */
-  process: BusinessProcess;
   description: string;
   owner: PersonKey;
   /** The teams it is shared with, and their role in it. */
@@ -250,7 +247,6 @@ ${failsWith("application.no_client")}`,
 
 const opportunityToCash: AppSeed = {
   name: "Opportunity-to-Cash",
-  process: "o2c",
   description:
     "Everything from a first client conversation until the money is in the bank.",
   owner: "nina",
@@ -377,7 +373,6 @@ ${failsWith("triage.empty_email")}`,
 
 const issueToResolution: AppSeed = {
   name: "Issue-to-Resolution",
-  process: "i2r",
   description:
     "Every client question or complaint, from the first message until it is solved.",
   owner: "lisa",
@@ -399,7 +394,6 @@ Every question and complaint that reaches customer service.
 
 const purchaseToPay: AppSeed = {
   name: "Purchase-to-Pay",
-  process: "p2p",
   description:
     "Everything from ordering from a supplier until their invoice is paid.",
   owner: "eva",
@@ -505,7 +499,6 @@ await expect(t.runs.untilTerminal(run)).resolves.toStrictEqual({
 
 const recordToReport: AppSeed = {
   name: "Record-to-Report",
-  process: "r2r",
   description:
     "Closing the books and producing the numbers leadership looks at.",
   owner: "eva",
@@ -523,7 +516,6 @@ The numbers the board reads.
 
 const riskToCompliance: AppSeed = {
   name: "Risk-to-Compliance",
-  process: "r2c",
   description:
     "The checks, reviews and records the regulator expects from you.",
   owner: "pieter",
@@ -546,7 +538,6 @@ Nothing runs here yet.
  */
 const hireToRetire: AppSeed = {
   name: "Hire-to-Retire",
-  process: "h2r",
   description: "Everything around employees, from hiring to leaving.",
   owner: "sanne",
   teams: [],
@@ -558,11 +549,8 @@ Everything around employees, from hiring to leaving. Nothing runs here yet.
 };
 
 /**
- * The prototype's processes (`lib/processes.ts`), each one App,
- * with the workflows of the prototype's that core can run: those that ask
- * someone to decide (mortgage handovers, complaint compensation, invoice
- * approval, enhanced due diligence) come back once workflow/1 has
- * its decision step.
+ * The demo company's Apps, a part of its work each, with the workflows that
+ * do it.
  */
 export const apps: AppSeed[] = [
   opportunityToCash,

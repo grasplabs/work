@@ -14,7 +14,6 @@ import {
 } from "@earendil-works/pi-schema";
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { App, AppFiles, AppVersion } from "@grasp-os/shared/apps";
-import { businessProcesses } from "@grasp-os/shared/business-processes";
 import { waitedCallWallMs } from "@grasp-os/shared/function-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { memberRoleSchema } from "@grasp-os/shared/subject-members";
@@ -446,7 +445,6 @@ export const appsApi: AgentApi = {
           ),
           archived: bool(),
           link: nullable(str({ description: "Its own address's last part." })),
-          process: nullable(oneOf(businessProcesses)),
           role: oneOf(memberRoleSchema.options, {
             description: "The person's role in it.",
           }),

@@ -85,7 +85,6 @@ const resourceAs = (role: WorkflowResource["role"]): WorkflowResource => ({
   currentVersion: null,
   liveLabel: null,
   role,
-  process: null,
   paused: false,
   createdAt: "2026-10-20T08:00:00.000Z",
 });

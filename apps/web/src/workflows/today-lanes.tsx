@@ -1,4 +1,3 @@
-import type { BusinessProcess } from "@grasp-os/shared/business-processes";
 import type {
   DecisionAnswerInput,
   DecisionView,
@@ -39,7 +38,6 @@ import type { PendingConfirmation } from "../decisions/decision-confirmation.tsx
 import { ErrorText } from "../errors/error-text.tsx";
 import { formatTime } from "../format.ts";
 import { useGrace } from "../hooks/use-grace.ts";
-import { ProcessGlyph } from "./business-process.tsx";
 import { hoursOf, laneDay, laterDay, listedRuns, placeOf } from "./lanes.ts";
 import type { Lane, LaneDay, LaneRun } from "./lanes.ts";
 
@@ -446,31 +444,11 @@ const Dot = ({
   );
 };
 
-/** The business process each lane's workflow serves, by its ID, for their marks. */
-export type LaneProcesses = ReadonlyMap<string, BusinessProcess | null>;
-
-/** None known: lanes without their marks. */
-const noProcesses: LaneProcesses = new Map();
-
 /** Each lane's workflow by the name people see (`workflowLabel`), by its ID. */
 export type LaneNames = ReadonlyMap<string, string>;
 
 /** None known: lanes by their workflows' own names. */
 const noNames: LaneNames = new Map();
-
-/** A lane's process, by its mark, before its name, as the prototype has it. */
-const LaneMark = ({
-  lane,
-  processes,
-}: {
-  lane: Lane;
-  processes: LaneProcesses;
-}) => {
-  const process = processes.get(lane.of.id);
-  return process === undefined || process === null ? null : (
-    <ProcessGlyph process={process} />
-  );
-};
 
 /** A lane's name, opening its workflow. */
 const LaneLink = ({ lane }: { lane: Lane }) => (
@@ -486,9 +464,7 @@ const Lanes = ({
   day,
   chosen,
   onChoose,
-  processes,
 }: {
-  processes: LaneProcesses;
   day: LaneDay;
   chosen: string | null;
   onChoose: (id: string | null) => void;
@@ -501,7 +477,6 @@ const Lanes = ({
       <ul {...stylex.props(styles.names)}>
         {day.lanes.map((lane) => (
           <li key={lane.key} {...stylex.props(styles.name)}>
-            <LaneMark lane={lane} processes={processes} />
             <LaneLink lane={lane} />
           </li>
         ))}
@@ -596,16 +571,13 @@ const ListLane = ({
   lane,
   chosen,
   onChoose,
-  processes,
 }: {
-  processes: LaneProcesses;
   lane: Lane;
   chosen: string | null;
   onChoose: (id: string | null) => void;
 }) => (
   <li {...stylex.props(styles.narrowLane)}>
     <span {...stylex.props(styles.row)}>
-      <LaneMark lane={lane} processes={processes} />
       <span {...stylex.props(styles.truncate)}>
         <LaneLink lane={lane} />
       </span>
@@ -882,12 +854,9 @@ const useLatestToday = (loaded: WorkflowsToday): WorkflowsToday => {
 
 export const TodayLanes = ({
   today: loaded,
-  processes = noProcesses,
   names = noNames,
 }: {
   today: WorkflowsToday;
-  /** The process each lane's workflow serves, for its mark. */
-  processes?: LaneProcesses;
   /** Each lane's workflow by the name people see. */
   names?: LaneNames;
 }) => {
@@ -940,12 +909,7 @@ export const TodayLanes = ({
       {day.lanes.length === 0 ? null : (
         <>
           <div {...stylex.props(styles.wide)}>
-            <Lanes
-              chosen={run?.id ?? null}
-              day={day}
-              onChoose={choose}
-              processes={processes}
-            />
+            <Lanes chosen={run?.id ?? null} day={day} onChoose={choose} />
           </div>
           <ul {...stylex.props(styles.narrow)}>
             {day.lanes.map((lane) => (
@@ -954,7 +918,6 @@ export const TodayLanes = ({
                 key={lane.key}
                 lane={lane}
                 onChoose={choose}
-                processes={processes}
               />
             ))}
           </ul>
