@@ -98,7 +98,7 @@ export const stepsOpenText = (
   open: readonly number[],
   onForm: boolean
 ): string =>
-  `Steps of your list are still open (${open.join(", ")}), so the person hasn't got your last response. Do them now. One that waits for their yes: show the list again with \`waits\` on it. ${onForm ? "What only they can decide, ask with askQuestions." : "What only they can decide: show the list again with `waits` on its step, then ask it in the words of your answer."} One you can't do: take it off the list, and say in your answer that you couldn't and why. Then answer again, whole. Grasp tells you this, not the person.`;
+  `Steps of your list are still open (${open.join(", ")}), so the person hasn't got your last response. Do them now. One that waits for their yes: show the list again with \`waits\` on it. ${onForm ? "What only they can decide, ask with askQuestions." : "What only they can decide: first do every step that needs no answer to it, show the list again with `waits` on each step that does, then ask it in the words of your answer."} One you can't do: take it off the list, and say in your answer that you couldn't and why. Then answer again, whole. Grasp tells you this, not the person.`;
 
 /**
  * The steps still open in the list the turn showed last, by their place in
