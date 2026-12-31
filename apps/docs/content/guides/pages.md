@@ -81,6 +81,8 @@ export const Route = createFileRoute("/tasks/$taskId")({
 });
 ```
 
+When a list can show hundreds of rows with buttons or other controls, give the row a component of its own. Pass it the record and functions that take the record's ID (`<TaskRow key={task._id} onComplete={completeTask} task={task} />`), not a new arrow function per row. When one record changes, only that row's controls draw again, while rows written inline in `.map()` all do. Short lists are fine inline.
+
 For growing lists, pair a paginated query with `usePaginatedQuery(ref, args, { initialPageSize })`. It subscribes to each loaded page independently so inserts, updates, and deletes never duplicate or drop items across page boundaries, and exposes `items`, `hasMore`, `isLoading`, and `loadMore`.
 
 ## Run mutations and actions
