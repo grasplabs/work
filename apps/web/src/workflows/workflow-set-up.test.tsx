@@ -433,6 +433,24 @@ const says = (text: string): boolean =>
     (each) => each.childElementCount === 0 && wordsOf(each) === text
   );
 
+/** Presses the button or menu item called `name`. */
+const press = async (name: string): Promise<void> => {
+  const found = [
+    ...document.querySelectorAll<HTMLElement>("button, [role='menuitem']"),
+  ].find(
+    (each) => each.getAttribute("aria-label") === name || wordsOf(each) === name
+  );
+  if (found === undefined) {
+    throw new Error(`Nothing called ${name}`);
+  }
+  await acted(async () => {
+    found.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    found.click();
+    await Promise.resolve();
+  });
+  await settled();
+};
+
 /** What its empty canvas says to one who builds it. */
 const nothingDrawn =
   "Nothing is drawn yet. Tell Grasp in the chat how this work runs and its steps come here.";
@@ -557,6 +575,98 @@ describe("a new workflow's page while Grasp builds it", () => {
       building: settingUp,
       written: drawn,
       done: drawn,
+    });
+  });
+
+  it("draws no step again while an answer beside it is written, and asks about a step in the chat as it is by then", async () => {
+    await loadExpressionParser();
+    const { watch, send } = watchSending(update({ running: true }));
+    const drawnAgain = { count: 0 };
+    const task = {
+      id: "wait",
+      pointer: "/steps/0/then/0",
+      kind: "wait",
+      label: "Wait a minute",
+      detail: "1 minute",
+      app: null,
+      scopes: [],
+      // Read as its card is drawn.
+      get guarded() {
+        drawnAgain.count += 1;
+        return false;
+      },
+    };
+    const definition: WorkflowDraft = {
+      ...definitionAt(1, true),
+      source: JSON.stringify({
+        steps: [
+          {
+            id: "large",
+            type: "if",
+            condition: { $expr: "args.total > 5" },
+            // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+            then: [{ id: "wait", type: "wait", for: "1 minute" }],
+          },
+        ],
+      }),
+      diagram: {
+        tasks: [
+          {
+            ...task,
+            id: "large",
+            pointer: "/steps/0",
+            kind: "if",
+            label: "Is it large?",
+            detail: null,
+            guarded: false,
+            scopes: [
+              { kind: "then", name: null, guarded: false, tasks: [task] },
+            ],
+          },
+        ],
+      },
+    };
+    await opened({
+      watch,
+      shared: () => sharedAt(1),
+      definition: () => definition,
+    });
+    /** How often the step is drawn for Grasp having written `text`. */
+    const drawnFor = async (text: string): Promise<number> => {
+      const before = drawnAgain.count;
+      await send(
+        afterwards({
+          running: true,
+          partial: {
+            from: 0,
+            text,
+            code: [],
+            tools: [],
+            reasoning: { from: 0, text: "" },
+          },
+        })
+      );
+      return drawnAgain.count - before;
+    };
+    // The page may still settle with the first word: its controls are locked.
+    await drawnFor("It");
+    const words = [
+      await drawnFor("It reads"),
+      await drawnFor("It reads your"),
+      await drawnFor("It reads your invoices"),
+    ];
+    // Its turn over: until then a step's menu stays shut.
+    await send(afterwards({ messages: [answer("done")] }));
+    await press("More for Wait a minute");
+    await press("Ask Grasp");
+
+    expect({
+      words,
+      asks: document.querySelector("form [contenteditable='true']")
+        ?.textContent,
+    }).toStrictEqual({
+      words: [0, 0, 0],
+      asks: "Change the step “Wait a minute” (wait) so that ",
     });
   });
 

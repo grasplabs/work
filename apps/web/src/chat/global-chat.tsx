@@ -4,7 +4,15 @@ import type { OfferedModels } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
 import { useRouteContext } from "@tanstack/react-router";
-import { createContext, use, useEffect, useEffectEvent, useState } from "react";
+import {
+  createContext,
+  use,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 
 import { loadFromCore, notLoadedText } from "../core/load-from-core.tsx";
@@ -810,6 +818,20 @@ export const askOfferOf = (chat: GlobalChat): AskOffer | undefined => {
 
 const GlobalChatContext = createContext<GlobalChat | null>(null);
 
+/** Starts a question in Grasp's chat (`useAskInChat`). */
+type AskInChat = (
+  text: string,
+  label: string,
+  mentions?: readonly BoxMention[]
+) => void;
+
+/**
+ * Apart from the chat itself, which changes with every word of an answer: a
+ * page that only offers to ask, such as each step of a workflow's canvas, is
+ * drawn again only when the chat comes to the page or leaves it.
+ */
+const AskInChatContext = createContext<AskInChat | undefined>(undefined);
+
 /** Grasp's one chat, as its panel and Chat's pages show it. */
 export const useGlobalChat = (): GlobalChat => {
   const chat = use(GlobalChatContext);
@@ -838,6 +860,35 @@ export const useStarterChat = () => {
   };
 };
 
+const askIn = (
+  chat: GlobalChat,
+  text: string,
+  label: string,
+  mentions: readonly BoxMention[] | undefined
+): void => {
+  openChat(chat.placement);
+  if (noProviderIn(chat)) {
+    return;
+  }
+  chat.asked();
+  const { composer } = chat;
+  if (isEmptyAt(composer.draftKey)) {
+    if (mentions !== undefined) {
+      composer.onMentions(mentions);
+    }
+    composer.onText(text);
+    chat.setOfferedAsk(undefined);
+  } else {
+    chat.setOfferedAsk({
+      text,
+      label,
+      mentions,
+      box: chat.box,
+      slot: chat.slot,
+    });
+  }
+};
+
 /**
  * Starts a question in Grasp's chat: `text` in its box, to finish and send,
  * and the chat open where this page has it, its box shown; `label` its
@@ -849,37 +900,7 @@ export const useStarterChat = () => {
  * and nothing of the box's changes. None where the chat isn't on the
  * page, and never outside the chat's provider.
  */
-export const useAskInChat = ():
-  | ((text: string, label: string, mentions?: readonly BoxMention[]) => void)
-  | undefined => {
-  const chat = use(GlobalChatContext);
-  if (chat === null || !chat.available) {
-    return undefined;
-  }
-  return (text, label, mentions) => {
-    openChat(chat.placement);
-    if (noProviderIn(chat)) {
-      return;
-    }
-    chat.asked();
-    const { composer } = chat;
-    if (isEmptyAt(composer.draftKey)) {
-      if (mentions !== undefined) {
-        composer.onMentions(mentions);
-      }
-      composer.onText(text);
-      chat.setOfferedAsk(undefined);
-    } else {
-      chat.setOfferedAsk({
-        text,
-        label,
-        mentions,
-        box: chat.box,
-        slot: chat.slot,
-      });
-    }
-  };
-};
+export const useAskInChat = (): AskInChat | undefined => use(AskInChatContext);
 
 /**
  * The chat open in front of the person beside or over the page, if any;
@@ -1021,12 +1042,27 @@ export const useChatAbout = (
   };
 };
 
+/** What starts a question in `chat` as it is by then, the same for as long as it is on the page. */
+const useAskIn = (chat: GlobalChat): AskInChat | undefined => {
+  const latest = useRef(chat);
+  useLayoutEffect(() => {
+    latest.current = chat;
+  });
+  const { available } = chat;
+  return available
+    ? (text, label, mentions) => {
+        askIn(latest.current, text, label, mentions);
+      }
+    : undefined;
+};
+
 /** The key that opens the chat, or closes it: ⌘J, or Ctrl J off a Mac. */
 export const chatKey = "j";
 
 /** Holds Grasp's one chat for the shell, and opens or closes it on ⌘J. */
 export const GlobalChatProvider = ({ children }: { children: ReactNode }) => {
   const chat = useGlobalChatValue();
+  const ask = useAskIn(chat);
   const openHere = useOpenChat();
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (!(chat.available && isShortcut(event, chatKey))) {
@@ -1045,5 +1081,9 @@ export const GlobalChatProvider = ({ children }: { children: ReactNode }) => {
       window.removeEventListener("keydown", onKey);
     };
   }, []);
-  return <GlobalChatContext value={chat}>{children}</GlobalChatContext>;
+  return (
+    <GlobalChatContext value={chat}>
+      <AskInChatContext value={ask}>{children}</AskInChatContext>
+    </GlobalChatContext>
+  );
 };

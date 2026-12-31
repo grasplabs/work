@@ -143,8 +143,14 @@ export const useStepHint = (): ((task: DiagramTask) => string | undefined) => {
   return (task) => (isNamed(task) ? lineOf(task) : kindOf(task.kind).hint);
 };
 
-/** What a way of a step is called, on its row and as the list inside it. */
+/**
+ * What a way of a step is called, on its row and as the list inside it. The
+ * same while the language is, as the canvas draws every card again for new
+ * words: asked of the compiler in words, which passes over a hook that calls
+ * no other than Lingui's.
+ */
 const useScopeWords = (): ((scope: DiagramScope) => string) => {
+  "use memo";
   const { t } = useLingui();
   const words = new Map<DiagramScope["kind"], string>([
     ["then", t`Yes`],

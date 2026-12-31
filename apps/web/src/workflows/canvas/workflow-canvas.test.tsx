@@ -20,6 +20,8 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { logoOf } from "../../connections/saved-logos.ts";
+import { messages as dutch } from "../../locales/nl/messages.po";
+import { wordsOf } from "../../testing/test-words.ts";
 import { firstPathOf } from "../choice-paths.ts";
 import { layoutOf, END_ID, START_ID } from "./canvas-layout.ts";
 import { useUnderFlow } from "./panel-place.ts";
@@ -412,6 +414,10 @@ const addButtons = () =>
   [...document.querySelectorAll("button[aria-label^='Add ']")].map((button) =>
     button.getAttribute("aria-label")
   );
+
+/** Every step's words, with its ways'. */
+const everyWord = (): string =>
+  wordsOf(document.querySelector("ol") ?? document.body);
 
 /** The zoom's figure between the zoom buttons. */
 const figure = (): string =>
@@ -1671,6 +1677,23 @@ describe("a workflow's canvas", () => {
       rendersZooming: 1,
       figure: ["100%", "125%"],
     });
+  });
+
+  it("says its steps and their ways in the language the person switches to", async () => {
+    await drawn(routing);
+    const before = everyWord();
+    await act(async () => {
+      i18n.loadAndActivate({ locale: "nl", messages: dutch });
+      await Promise.resolve();
+    });
+    const after = everyWord();
+    act(() => {
+      i18n.loadAndActivate({ locale: "en", messages: {} });
+    });
+
+    expect(before).toContain("Yes or no, by a ruleYes");
+    expect(after).toContain("Ja of nee, volgens een regelJa");
+    expect(after).not.toContain("Wait");
   });
 
   it("opens a step of 200, or says one isn't saved, without drawing the others again", async () => {

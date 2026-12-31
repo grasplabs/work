@@ -575,7 +575,7 @@ const BuilderViews = ({
   onDraft,
   onUnsaved,
   renderStarts,
-  labels,
+  versions,
   backOver,
 }: {
   view: WorkflowView | undefined;
@@ -606,14 +606,17 @@ const BuilderViews = ({
   onUnsaved: (unsaved: Unsaved | undefined) => void;
   /** What starts it, to set in its Start's panel. */
   renderStarts: (at: StartAt) => ReactElement;
-  /** Each version's label, as History names it, by its number. */
-  labels: ReadonlyMap<number, string> | undefined;
+  /** Its published versions, for each one's label, as History names it. */
+  versions: Loaded<WorkflowResourceVersion[]>;
   /** Whether the page's way back floats over the canvas's top left corner. */
   backOver: boolean;
 }) => {
   const [part, setPart] = useState<TracesPart>("runs");
   const core = useCore();
   const actions = coreActions(core);
+  // Made here, where the page's chat moving on doesn't make it anew: the
+  // runs' table, kept while another view shows, would draw every row again.
+  const labels = labelsOf(versions);
   // Its builders' own changes on the canvas, saved to its draft.
   // What core answers is the draft as it now is, which the page's bar and
   // its line of unpublished changes hear of here, not only from the watch:
@@ -1006,7 +1009,6 @@ const WorkflowResourceView = ({
           catalog={read.catalog}
           decisions={going.decisions}
           draft={draft}
-          labels={labelsOf(read.versions)}
           latest={latest}
           live={read.published}
           names={names}
@@ -1030,6 +1032,7 @@ const WorkflowResourceView = ({
               workflow={resource.id}
             />
           )}
+          versions={read.versions}
           view={view}
           workflow={resource.id}
         />
