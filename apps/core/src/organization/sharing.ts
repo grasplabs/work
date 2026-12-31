@@ -6,7 +6,7 @@ import type {
   ShareCandidates,
   SubjectMemberRef,
 } from "@grasp-os/shared/subject-members";
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
@@ -48,23 +48,28 @@ export interface MemberColumns {
  */
 const boundTeamsMax = 10;
 
-/** The member rows that are `by`'s: their own, or one of their teams'. */
+/**
+ * The member rows that are `by`'s: their own, or one of their teams'. As a
+ * list of pairs, so SQLite looks each up by the table's key: as a person's
+ * row `OR` a team's, someone in a few teams had it read everyone the
+ * resource is shared with.
+ */
 export const rowsOf = (
   columns: MemberColumns,
   by: Pick<Identity, "userId" | "teams">
 ): SQL => {
   const ids = by.teams.map(({ id }) => id);
+  if (ids.length <= boundTeamsMax) {
+    const pairs = [
+      sql`('person', ${by.userId})`,
+      ...ids.map((id) => sql`('team', ${id})`),
+    ];
+    return sql`(${columns.memberType}, ${columns.memberId}) IN (VALUES ${sql.join(pairs, sql`, `)})`;
+  }
   return (
     or(
       and(eq(columns.memberType, "person"), eq(columns.memberId, by.userId)),
-      ids.length === 0
-        ? undefined
-        : and(
-            eq(columns.memberType, "team"),
-            ids.length <= boundTeamsMax
-              ? inArray(columns.memberId, ids)
-              : inList(columns.memberId, ids)
-          )
+      and(eq(columns.memberType, "team"), inList(columns.memberId, ids))
     ) ?? sql`0`
   );
 };

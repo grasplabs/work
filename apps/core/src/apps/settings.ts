@@ -58,7 +58,9 @@ const inTeam = alias(teamMembers, "open_to_team");
  * App `app` now, as SQL: an admin, its owner, or someone it is shared with,
  * as a person or through a team they are in. As
  * `appsFoundBy` decides it; what the App read (provenance.ts) can't be
- * decided in SQL, and isn't part of it.
+ * decided in SQL, and isn't part of it. A person's share and a team's are
+ * asked apart, each found by the table's key: as one `OR`, they read
+ * everyone the App is shared with.
  */
 export const openTo = (
   env: Pick<Env, "SIGN_IN">,
@@ -70,10 +72,14 @@ export const openTo = (
   OR EXISTS (
     SELECT 1 FROM ${appMembers} AS ${sharedWith}
     WHERE ${sharedWith.appId} = ${app}
-      AND ((${sharedWith.memberType} = 'person' AND ${sharedWith.memberId} = ${userId})
-        OR (${sharedWith.memberType} = 'team' AND ${sharedWith.memberId} IN (
-          SELECT ${inTeam.teamId} FROM ${teamMembers} AS ${inTeam}
-          WHERE ${inTeam.userId} = ${userId})))
+      AND ${sharedWith.memberType} = 'person' AND ${sharedWith.memberId} = ${userId}
+  )
+  OR EXISTS (
+    SELECT 1 FROM ${appMembers} AS ${sharedWith}
+    WHERE ${sharedWith.appId} = ${app}
+      AND ${sharedWith.memberType} = 'team' AND ${sharedWith.memberId} IN (
+        SELECT ${inTeam.teamId} FROM ${teamMembers} AS ${inTeam}
+        WHERE ${inTeam.userId} = ${userId})
   )
 )`;
 
@@ -123,10 +129,14 @@ const mayAnswer = (
       OR EXISTS (
         SELECT 1 FROM ${appMembers}
         WHERE ${appMembers.appId} = ${app} AND ${appMembers.role} = 'builder'
-          AND ((${appMembers.memberType} = 'person' AND ${appMembers.memberId} = ${userId})
-            OR (${appMembers.memberType} = 'team' AND ${appMembers.memberId} IN (
-              SELECT ${teamMembers.teamId} FROM ${teamMembers}
-              WHERE ${teamMembers.userId} = ${userId})))
+          AND ${appMembers.memberType} = 'person' AND ${appMembers.memberId} = ${userId}
+      )
+      OR EXISTS (
+        SELECT 1 FROM ${appMembers}
+        WHERE ${appMembers.appId} = ${app} AND ${appMembers.role} = 'builder'
+          AND ${appMembers.memberType} = 'team' AND ${appMembers.memberId} IN (
+            SELECT ${teamMembers.teamId} FROM ${teamMembers}
+            WHERE ${teamMembers.userId} = ${userId})
       )
     ))
   )
