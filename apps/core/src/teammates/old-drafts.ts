@@ -71,6 +71,16 @@ export const deleteDrafts = (sql: SqlStorage, ids: string[]) => {
         id
       )
       .one();
+    // Preserve thread-to-contact links for drafts that started unaddressed so
+    // later contact or person erasure still erases chat pins keyed by thread ID.
+    sql.exec(
+      `insert or replace into addressed_threads(thread_id,contact_hash,person_id)
+      select t.id,t.contact_hash,t.person_id
+      from threads t join drafts d on d.thread_id=t.id
+      where d.id=? and json_extract(d.mail,'$.addressed')
+        and (t.contact_hash is not null or t.person_id is not null)`,
+      id
+    );
     sql.exec("delete from messages where id=?", message);
     sql.exec(
       "delete from threads where id=?1 and not exists(select 1 from messages where thread_id=?1)",

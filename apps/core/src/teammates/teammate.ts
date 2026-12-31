@@ -4002,6 +4002,7 @@ export class Teammate extends CoreObject {
       this.#sql.exec("delete from playbook_versions");
       this.#sql.exec("delete from facts");
       this.#sql.exec("delete from erasure_cleanup");
+      this.#sql.exec("delete from addressed_threads");
       this.#sql.exec("update meta set terminal=1,prepare_until=null");
     });
     for (const id of this.#writers.keys()) {
@@ -4050,7 +4051,9 @@ export class Teammate extends CoreObject {
   }: Cleanup) {
     const said = this.#sql
       .exec<{ id: string }>(
-        "select t.id from threads t join drafts d on d.thread_id=t.id where (t.contact_hash=?1 or t.person_id=?1) and json_extract(d.mail,'$.addressed')",
+        `select t.id from threads t join drafts d on d.thread_id=t.id where (t.contact_hash=?1 or t.person_id=?1) and json_extract(d.mail,'$.addressed')
+        union
+        select thread_id id from addressed_threads where contact_hash=?1 or person_id=?1`,
         lookup
       )
       .toArray();
@@ -4128,6 +4131,10 @@ export class Teammate extends CoreObject {
           this.#unask();
           this.#sql.exec(
             `delete from facts where ${person ? "person_id=?1 or about_id=?1" : "contact_hash=?1"}`,
+            lookup
+          );
+          this.#sql.exec(
+            `delete from addressed_threads where ${person ? "person_id=?1" : "contact_hash=?1"}`,
             lookup
           );
           const affected = this.#sql
