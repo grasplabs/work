@@ -4272,6 +4272,8 @@ describe("teammates", () => {
     });
     expect(boxFor("Message Bram…")?.textContent).toBe(wish);
     await addSoul();
+    expect(pageText()).not.toContain("That’s more than I can remember.");
+    expect(boxFor("Message Bram…")?.textContent).toBe(wish);
     await until(() => {
       expect(made).toHaveLength(1);
     });

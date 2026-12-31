@@ -1087,7 +1087,7 @@ const Talk = ({
   };
   const shown = [
     ...(lives ? said : said.toSpliced(1, 0, ...refused)),
-    ...(full ? [tooMuch] : []),
+    ...(full && phase === "offers" ? [tooMuch] : []),
   ];
   // oxlint-disable-next-line react/hook-use-state -- what they came back to stays what it was
   const [before] = useState(() => (making.resumed ? shown.length : 0));
