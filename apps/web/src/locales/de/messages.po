@@ -1697,10 +1697,6 @@ msgstr "{name} gehört jetzt Ihnen"
 msgid "{name} isn’t on the sign-in page yet."
 msgstr "{name} ist noch nicht auf der Anmeldeseite."
 
-#: src/teammates/creator.tsx
-msgid "{name} it is. What should {name} do for you?"
-msgstr "{name} also. Was soll {name} für Sie tun?"
-
 #: src/chat/cards/note-card.tsx
 msgid "{name} keeps to this from now on."
 msgstr "{name} hält sich ab jetzt daran."
@@ -1760,6 +1756,10 @@ msgstr "{name} war zu diesem Zeitpunkt pausiert."
 #: src/home/home-item-text.ts
 msgid "{name} was switched off"
 msgstr "{name} wurde ausgeschaltet"
+
+#: src/teammates/creator.tsx
+msgid "{name} will draft replies for you to review. Nothing gets sent automatically."
+msgstr "{name} bereitet Antworten für Sie vor. Sie entscheiden, was Sie versenden."
 
 #: src/teammates/lesson.tsx
 msgid "{name} won’t ask this again."
@@ -5302,10 +5302,6 @@ msgstr "Grasp mit {app} fragen"
 #: src/home/home-card-tools.tsx
 msgid "Ask in chat"
 msgstr "Im Chat fragen"
-
-#: src/teammates/creator.tsx
-msgid "Ask me first: {when}"
-msgstr "Frag mich zuerst: {when}"
 
 #: src/chat/home-starters.ts
 msgid "Ask me which process I want to automate and how I do it today."
@@ -11913,8 +11909,8 @@ msgid "Find, edit, and publish content for websites and apps"
 msgstr "Inhalte für Websites und Apps finden, bearbeiten und veröffentlichen"
 
 #: src/teammates/creator.tsx
-msgid "Fine by me, I’m {name} now. Anything else?"
-msgstr "Gern, ich heiße jetzt {name}. Sonst noch etwas?"
+msgid "Fine by me, I’m {name} now."
+msgstr "Alles klar, ich heiße jetzt {name}."
 
 #: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that ends it successfully"
@@ -12695,8 +12691,8 @@ msgid "Got it"
 msgstr "Verstanden"
 
 #: src/teammates/creator.tsx
-msgid "Got it, I’ll keep that in mind. Anything else?"
-msgstr "Alles klar, das behalte ich im Kopf. Sonst noch etwas?"
+msgid "Got it, I’ll keep that in mind."
+msgstr "Alles klar, das merke ich mir."
 
 #: src/onboarding/leads-step.tsx
 msgid "Got it, I’ll start with them."
@@ -13834,10 +13830,6 @@ msgctxt "a source of the Brain"
 msgid "How a team works"
 msgstr "Wie ein Team arbeitet"
 
-#: src/teammates/creator.tsx
-msgid "How do you do that today? Tell it as you would to a new colleague."
-msgstr "Wie machen Sie das heute? Erzählen Sie es wie einem neuen Kollegen."
-
 #: src/connections/connector-prompts.ts
 msgid "How does our revenue this quarter compare with the same quarter last year?"
 msgstr "Wie schneidet unser Umsatz in diesem Quartal im Vergleich zum selben Quartal im Vorjahr ab?"
@@ -13965,10 +13957,6 @@ msgstr "So wird gearbeitet"
 #: src/interview/rating.tsx
 msgid "How was talking to {who}?"
 msgstr "Wie war das Gespräch mit {who}?"
-
-#: src/teammates/creator.tsx
-msgid "How we do it: {way}"
-msgstr "So machen wir es: {way}"
 
 #: src/brain/goals-editor.tsx
 msgid "How we notice it"
@@ -14110,6 +14098,10 @@ msgstr "Ich konnte diese Datei nicht lesen. Eine CSV- oder Excel-Datei funktioni
 msgid "I could not read who works where from {signIn}. Connect it again with an administrator’s account."
 msgstr "Ich konnte aus {signIn} nicht lesen, wer wo arbeitet. Verbinden Sie es noch einmal mit einem Administratorkonto."
 
+#: src/teammates/creator.tsx
+msgid "I couldn’t read that. Can you send it once more?"
+msgstr "Ich konnte Ihre Nachricht nicht lesen. Können Sie sie noch einmal schicken?"
+
 #: src/onboarding/documents-step.tsx
 msgid "I couldn’t read this one"
 msgstr "Diese konnte ich nicht lesen"
@@ -14187,8 +14179,8 @@ msgid "I’ll delete what was said and everything I learned from it, including w
 msgstr "Ich lösche das Gespräch und alles, was ich daraus gelernt habe – einschließlich dem, was Ihr Gehirn gespeichert hat. Dadurch weiß ich weniger über Ihr Unternehmen, was den Start von Grasp verzögern kann. Dies kann nicht rückgängig gemacht werden."
 
 #: src/teammates/creator.tsx
-msgid "I’ll pass that on to {name}. Anything else?"
-msgstr "Das gebe ich an {name} weiter. Sonst noch etwas?"
+msgid "I’ll pass that on to {name}."
+msgstr "Ich gebe das an {name} weiter."
 
 #: src/teammates/draft-review.tsx
 msgid "I’ll send it"
@@ -14242,10 +14234,6 @@ msgstr "Ich bin bereit"
 #: src/teammates/creator.tsx
 msgid "I’m writing down how {name} will work. One moment."
 msgstr "Ich schreibe auf, wie {name} arbeiten wird. Einen Moment."
-
-#: src/teammates/creator.tsx
-msgid "I’ve written that down for {name}. Anything else?"
-msgstr "Ich habe es für {name} aufgeschrieben. Sonst noch etwas?"
 
 #: src/activity/audit-event.tsx
 msgid "ID"
@@ -19404,10 +19392,6 @@ msgstr "Nach der Veröffentlichung sind neue Ausführungen erst nach der Adminfr
 #: src/home/home-item-text.ts
 msgid "One document library"
 msgstr "Eine Dokumentbibliothek"
-
-#: src/teammates/creator.tsx
-msgid "One last thing. When should {name} ask you first?"
-msgstr "Noch eins. Wann soll {name} Sie zuerst fragen?"
 
 #: src/home/home-item-text.ts
 msgid "One mail folder"
@@ -25708,10 +25692,6 @@ msgstr "Etwas, das Sie korrigiert haben und nicht mehr lesen dürfen"
 msgid "Something your export held was erased since, so the export was deleted with it. Make a new one."
 msgstr "Etwas, das Ihr Export enthielt, wurde inzwischen gelöscht, daher wurde der Export mitgelöscht. Erstellen Sie einen neuen."
 
-#: src/teammates/creator.tsx
-msgid "Sorry, I didn’t get that. Can you send it once more? If I still don’t get it, I’ll write it down the way you said it."
-msgstr "Entschuldigung, das habe ich nicht verstanden. Können Sie es noch einmal senden? Wenn ich es dann immer noch nicht verstehe, schreibe ich es so auf, wie Sie es gesagt haben."
-
 #: src/frame/ui-words.tsx
 msgid "Sort by this next"
 msgstr "Danach hiernach sortieren"
@@ -27208,10 +27188,6 @@ msgstr "Diese Anmeldemethode ist hier nicht eingerichtet."
 #: src/teammates/creator.tsx
 msgid "That’s a whole sentence. Just a name is enough."
 msgstr "Das ist ein ganzer Satz. Ein Name reicht."
-
-#: src/teammates/creator.tsx
-msgid "That’s all I need. Add {name} when you’re ready, or tell me what should still be different."
-msgstr "Mehr brauche ich nicht. Fügen Sie {name} hinzu, wenn Sie so weit sind, oder sagen Sie mir, was noch anders sein soll."
 
 #: src/onboarding/waiting-for-go.tsx
 msgid "That’s everything I need from you for now. I’ll let you know when you can start using Grasp."
@@ -32474,6 +32450,10 @@ msgstr "Was hereinkam"
 msgid "What came of it can't be shown: it's no longer kept, or you don't have access to everything this workflow used."
 msgstr "Das Ergebnis kann nicht angezeigt werden: Es ist nicht mehr gespeichert, oder Sie haben nicht auf alles Zugriff, was dieser Workflow verwendet hat."
 
+#: src/teammates/creator.tsx
+msgid "What can {name} help you with?"
+msgstr "Wobei kann {name} Ihnen helfen?"
+
 #: src/chat/soul-start.ts
 msgid "What can I help you with?"
 msgstr "Wobei kann ich Ihnen helfen?"
@@ -34187,6 +34167,14 @@ msgstr "Sie gehören nicht zu den Personen, die das beantworten sollen."
 #: src/teammates/sent-request.tsx
 msgid "You asked"
 msgstr "Sie haben gefragt"
+
+#: src/teammates/creator.tsx
+msgid "You can add {name} with the button below."
+msgstr "Mit der Schaltfläche unten können Sie {name} hinzufügen."
+
+#: src/teammates/creator.tsx
+msgid "You can add me with the button below."
+msgstr "Mit der Schaltfläche unten können Sie mich hinzufügen."
 
 #: src/onboarding/setup-steps.tsx
 msgid "You can also set this up later in Settings."

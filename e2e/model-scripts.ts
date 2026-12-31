@@ -793,6 +793,16 @@ export const scriptedAnswer = (body: unknown): Answer | undefined => {
     );
   }
 
+  if (JSON.stringify(body)?.includes("You are helping someone make a Soul")) {
+    return says(
+      JSON.stringify({
+        changes: { name: null, what: null },
+        answer: "Answers customer questions",
+        reply: "Ada will draft answers for you to review.",
+      })
+    );
+  }
+
   if (JSON.stringify(body)?.includes("You set up a new Soul")) {
     return says(
       JSON.stringify({

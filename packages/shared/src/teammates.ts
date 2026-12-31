@@ -290,8 +290,7 @@ export const teammateInputs = {
      */
     fromAnswers: z.enum(["picked", "typed"]).optional(),
     /**
-     * The person's language, where what they `picked` is a ready-made Soul:
-     * its answers stand in English, and its playbook is written in this.
+     * The page language. Used for templates and as a fallback for short jobs.
      */
     locale: interviewLocaleSchema.optional(),
     ownerId: person.optional(),
@@ -301,10 +300,6 @@ export const teammateInputs = {
     /** What it was told before what they `said` last: none of it yet, or all. */
     name: name.optional(),
     what: playbook.optional(),
-    /** After the question it answers, where that was one of `suggest`'s own. */
-    way: playbook.optional(),
-    /** As `way`. */
-    when: playbook.optional(),
     /** What was said to them last, such as the question they answer; that question first, where only a remark came after it. */
     asked: teammateText(1000),
     said: playbook,
@@ -633,12 +628,12 @@ export type Card = Decision & {
   )[];
   updatedAt: string;
 };
-/** What a person who makes a Soul said last, as it was understood, and what they are asked next. */
+/** What a person who makes a Soul said last, as it was understood, and the reply. */
 export interface Suggested {
-  /** The next question, or a reply that leaves the current step open. */
-  question: string | null;
+  /** A conversational reply. Only a missing name or job calls for a question. */
+  reply: string | null;
   /** What they take back of what they told before, each as it is now. */
-  changes: { name?: string; what?: string; way?: string; when?: string };
+  changes: { name?: string; what?: string };
   /** The answer in their own words. With no answer or changes, stay on the same step. */
   answer: string | null;
 }
@@ -697,13 +692,9 @@ export interface TeammatesApi {
   get: (input: Input<"get">) => Promise<Profile>;
   create: (input: Input<"create">) => Promise<Profile>;
   /**
-   * What a person `said` last about the Soul they are making: whether it
-   * answers what was `asked`, or takes back something they told before, its
-   * name above all. And the next question: how it does its work or, once they
-   * said so (`way`), when it asks them first. With no answer and no change the
-   * step stays open, and the question is a reply to what they said. Null where
-   * nobody can tell, or not in time: then they are asked for the same words
-   * once more, and only those sent again as they are count as the answer.
+   * Pick out a name, job, correction or extra instruction from this turn.
+   * A reply by itself leaves the draft unchanged. Null means the turn could
+   * not be read, even when the person has tried the same words before.
    */
   suggest: (input: Input<"suggest">) => Promise<Suggested | null>;
   /**

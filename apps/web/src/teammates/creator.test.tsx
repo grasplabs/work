@@ -110,8 +110,6 @@ const add = async () => {
 const saysAll = async () => {
   await says("Mila");
   await says("Answer my mail");
-  await says("Short and warm");
-  await says("About money");
   await add();
 };
 
@@ -122,7 +120,7 @@ describe("making a Soul", () => {
       .mockReset()
       .mockImplementation(
         async ({ said }) =>
-          await Promise.resolve({ question: null, changes: {}, answer: said })
+          await Promise.resolve({ reply: null, changes: {}, answer: said })
       );
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
@@ -135,7 +133,7 @@ describe("making a Soul", () => {
   });
 
   it("asks one question at a time: the one that fits what was said, and for their words once more where that takes too long", async () => {
-    const which = "Which mails: from customers, or your own inbox?";
+    const which = "What should Mila do with the mail?";
     const fits = Promise.withResolvers<Suggested>();
     const late = Promise.withResolvers<Suggested>();
     suggest.mockReturnValueOnce(fits.promise).mockReturnValueOnce(late.promise);
@@ -144,39 +142,38 @@ describe("making a Soul", () => {
     await says("mail");
     await goes(60);
     const waiting = page();
-    fits.resolve({ question: which, changes: {}, answer: "mail" });
+    fits.resolve({ reply: which, changes: {}, answer: null });
     await goes(60);
     const asked = page();
-    await says("My own");
+    await says("Draft answers");
     await goes(15 * 60);
     late.resolve({
-      question: "Who decides on a refund?",
+      reply: "Who decides on a refund?",
       changes: {},
-      answer: "My own",
+      answer: "Draft answers",
     });
     await goes(90);
 
-    expect(waiting).not.toContain("How do you do that today?");
+    expect(waiting).not.toContain(which);
     expect(asked).toContain(which);
-    expect(page()).not.toContain("How do you do that today?");
+    expect(page()).not.toContain("Add to my Souls");
     expect(page()).toContain("Can you send it once more?");
     expect(page()).not.toContain("Who decides on a refund?");
   });
 
-  it("names the box by a question only once that is asked, as nothing can be sent before", async () => {
+  it("offers Add only after the job is understood", async () => {
     const nothing = Promise.withResolvers<Suggested>();
     suggest.mockReturnValueOnce(nothing.promise);
     await opens();
     await says("Mila");
     await says("mail");
-    const waiting = boxName();
-    nothing.resolve({ question: null, changes: {}, answer: "mail" });
+    const waiting = page();
+    nothing.resolve({ reply: null, changes: {}, answer: "mail" });
     await goes(60);
 
-    expect(waiting).toBe("Tell Stephen");
-    expect(boxName()).toBe(
-      "How do you do that today? Tell it as you would to a new colleague."
-    );
+    expect(waiting).not.toContain("Add to my Souls");
+    expect(boxName()).toBe("Tell Stephen");
+    expect(page()).toContain("Add to my Souls");
   });
 
   it("lets the Soul say hello once it is made, and only then calls the chat its own", async () => {

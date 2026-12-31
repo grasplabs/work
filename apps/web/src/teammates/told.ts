@@ -9,19 +9,17 @@ export type Line = Said & { waits?: number };
 
 /** What a new Soul was told so far (creator.tsx). */
 export interface Told {
-  /** Its name, what it does, how that is done, and when it asks: as far as they are known. */
+  /** Name and job, in that order. */
   answers: readonly string[];
-  /** What fitted the answers before it, by how many those were: what was asked. */
-  fitting?: Readonly<Record<number, { question: string }>>;
   /** All that was said, but for what was said to them last: that follows from the rest. */
   talk: readonly Line[];
-  /** How the last turn changed setup, or what leaves the same question open: a conversational `reply`, or words nobody could read (`missed`), which are written down once they are sent again as they are. */
+  /** What to say back. Only the person's job and explicit wishes go into the playbook. */
   heard?:
     | { missed: string }
     | { reply: string }
     | "changed"
     | "nonsense"
-    | "noted"
+    | "ready"
     | "renamed"
     | "rude again"
     | "rude"
@@ -31,7 +29,14 @@ export interface Told {
   /** What they still want different, once all of that is known. */
   wishes?: readonly string[];
   /** The job of one that was ready made, and what it says of itself; none where somebody said it in their own words. */
-  ready?: { role: string; starter: Starter; about: string; first: string };
+  ready?: {
+    role: string;
+    starter: Starter;
+    about: string;
+    first: string;
+    way: string;
+    asks: string;
+  };
   /** They pressed to have it: core is making it, or didn't say that it did. Nothing of it changes from then on, as core may have it by its key. */
   asked?: "fails" | "waits";
   /** Core makes it once by this, however often it is asked. */
@@ -39,8 +44,7 @@ export interface Told {
   /** Its look, where that isn't made from its key. */
   look?: Look;
 }
-/** So many things are asked. */
-export const ALL = 4;
+export const canAdd = (told: Told): boolean => told.answers[1] !== undefined;
 
 /** What it looks like, or will. */
 export const lookOf = ({ key, look }: Told): Look => look ?? lookFrom(key);

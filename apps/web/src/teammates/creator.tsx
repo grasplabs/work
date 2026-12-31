@@ -35,7 +35,6 @@ import { keepDraft } from "../chat/composer/drafts.ts";
 import { MadeBubble, MadeRows, speakerOf } from "../chat/made-talk.tsx";
 import { readingStyles } from "../chat/reading.stylex.ts";
 import { soulStart, startIn, useGreeting } from "../chat/soul-start.ts";
-import { speakerRoom } from "../chat/thread/speaker.tsx";
 import type { CoreConnection } from "../core/core-connection.ts";
 import { loadFromCore } from "../core/load-from-core.tsx";
 import { useCoreAction } from "../core/use-core-action.ts";
@@ -51,7 +50,7 @@ import { Failed } from "./parts.tsx";
 import type { ReadySoulId } from "./ready-souls.ts";
 import { toldOf, useReady } from "./ready.ts";
 import { tellDesks } from "./sync.ts";
-import { ALL, lookOf, newPlace, readyPlace, unsaidAt } from "./told.ts";
+import { canAdd, lookOf, newPlace, readyPlace, unsaidAt } from "./told.ts";
 import type { Line, Told } from "./told.ts";
 import { keep, keptAs, useKept } from "./unsent-drafts.ts";
 import type { Whom } from "./whom.ts";
@@ -67,14 +66,6 @@ import type { Whom } from "./whom.ts";
 const clears = stylex.keyframes({
   from: { opacity: 0, filter: "blur(4px)" },
   to: { opacity: 1, filter: "blur(0)" },
-});
-/** From no height at all, and without the room over it. */
-const opens = stylex.keyframes({
-  from: {
-    gridTemplateRows: "0fr",
-    marginBlockStart: `calc(-1 * ${space["3"]})`,
-  },
-  to: { gridTemplateRows: "1fr", marginBlockStart: 0 },
 });
 /** From nothing: a little too large, and then as it is. */
 const arrives = stylex.keyframes({
@@ -121,6 +112,7 @@ const styles = stylex.create({
     animationDelay: delay,
   }),
   offers: {
+    pointerEvents: "auto",
     display: "flex",
     flexWrap: { default: "wrap", [low]: "nowrap" },
     gap: space["2"],
@@ -128,19 +120,11 @@ const styles = stylex.create({
     overflowX: { default: null, [low]: "auto" },
     scrollbarWidth: "none",
   },
-  add: { alignItems: "center", gap: space["3"] },
-  // They come later than the question over them: what was said glides up for them, and never jumps.
-  glides: (delay: string) => ({
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr)",
-    gridTemplateRows: "1fr",
-    animationName: { default: opens, [media.reducedMotion]: "none" },
-    animationDuration: duration.open,
-    animationTimingFunction: duration.ease,
-    animationFillMode: "backwards",
-    animationDelay: delay,
-  }),
-  opening: { minHeight: 0, overflowY: "hidden" },
+  add: {
+    alignItems: "center",
+    gap: space["3"],
+    marginBlockEnd: space["2"],
+  },
   pill: {
     cursor: "default",
     backgroundColor: colors.card,
@@ -239,16 +223,6 @@ const useOwnChat = (you: string) => {
   };
 };
 
-/** What they said to the question after `nth` answers, with that question where it was one of its own, as it says little without: "both". Else `usual`. */
-const answered = (
-  { answers, fitting }: Told,
-  nth: number,
-  usual: string
-): string => {
-  const question = fitting?.[nth]?.question;
-  return question === undefined ? usual : `${question} ${answers[nth] ?? ""}`;
-};
-
 /** What is said while core writes how it will work: that takes a while. */
 const useWriting = () => {
   const { t } = useLingui();
@@ -296,6 +270,18 @@ const setFlight = (
   }
 };
 
+/** How it is to work, in their words. */
+const playbookOf = (all: Told): string => {
+  const [, what = ""] = all.answers;
+  return [
+    what,
+    ...(all.ready === undefined
+      ? []
+      : [`How we do it: ${all.ready.way}`, `Ask me first: ${all.ready.asks}`]),
+    ...(all.wishes ?? []),
+  ].join("\n");
+};
+
 const useMaking = ({
   you,
   owner,
@@ -306,7 +292,7 @@ const useMaking = ({
   /** The ready-made one this is about. */
   ready: ReadySoulId | undefined;
 }) => {
-  const { t, i18n } = useLingui();
+  const { i18n } = useLingui();
   const core = useCore();
   const page = useRef<HTMLDivElement>(null);
   const { failure, run } = useCoreAction();
@@ -344,7 +330,7 @@ const useMaking = ({
     if (joining !== undefined) {
       return "hears";
     }
-    if (told.answers.length < ALL) {
+    if (!canAdd(told)) {
       return "asks";
     }
     if (told.asked === undefined) {
@@ -357,16 +343,6 @@ const useMaking = ({
   // Core takes a while to write how it will work, and a connection that died
   // without a word would never answer.
   useKeepAlive(phase === "makes" || phase === "fades");
-  /** How it is to work, in their words. */
-  const playbookOf = (all: Told): string => {
-    const [, what = "", way = "", when = ""] = all.answers;
-    return [
-      what,
-      answered(all, 2, t`How we do it: ${way}`),
-      answered(all, 3, t`Ask me first: ${when}`),
-      ...(all.wishes ?? []),
-    ].join("\n");
-  };
   /** Whether core can keep `wish` with all the rest. */
   const holds = (wish: string): boolean => {
     const all = playbookOf(answeredBy(told, wish));
@@ -385,9 +361,7 @@ const useMaking = ({
       outsideMail: "review" as const,
       fromAnswers:
         ready === undefined ? ("typed" as const) : ("picked" as const),
-      ...(ready === undefined
-        ? {}
-        : { locale: interviewLocaleSchema.safeParse(i18n.locale).data }),
+      locale: interviewLocaleSchema.safeParse(i18n.locale).data,
       key,
       ...(owner.userId === you ? {} : { ownerId: owner.userId }),
     };
@@ -441,7 +415,7 @@ const useMaking = ({
   /** Advances the mounted page to `next`. */
   const show = (next: Told) => {
     setTold(next);
-    setPhase(next.answers.length === ALL ? "offers" : "asks");
+    setPhase(canAdd(next) ? "offers" : "asks");
   };
   const onDone = useEffectEvent((next: Told | null) => {
     // SAFETY: nothing else is ever kept there.
@@ -499,23 +473,16 @@ const useMaking = ({
   };
   /** What core makes of `said`, an answer to what was `spoken`; nothing where it can't say. */
   const listen = async (said: string, asked: string) => {
-    const [name, what, way, when] = told.answers;
+    const [name, what] = told.answers;
     const answer = await loadFromCore(
       core,
       async ({ teammates }) =>
         await teammates.suggest({
           name,
-          // What a ready-made one was told is ours, and no words of theirs.
-          ...(told.ready === undefined
-            ? {
-                what,
-                way: way === undefined ? way : answered(told, 2, way),
-                when: when === undefined ? when : answered(told, 3, when),
-              }
-            : {}),
+          ...(told.ready === undefined ? { what } : {}),
           asked,
           said,
-          ...(told.answers.length === ALL ? { done: true as const } : {}),
+          ...(canAdd(told) ? { done: true as const } : {}),
           locale: interviewLocaleSchema.safeParse(i18n.locale).data,
         }),
       undefined,
@@ -578,8 +545,7 @@ const useMaking = ({
         words,
         [
           // After a remark, a refused name, or asked for once more, they still answer this.
-          ...(told.answers.length < ALL &&
-          !spoken.some((one) => one.words === question)
+          ...(!canAdd(told) && !spoken.some((one) => one.words === question)
             ? [question]
             : []),
           ...spoken.map((one) => one.words),
@@ -661,14 +627,7 @@ const useQuestions = (
   you: string
 ) => {
   const { t } = useLingui();
-  return ({
-    answers,
-    fitting,
-  }: Told): {
-    line: string;
-    placeholder: string;
-  } => {
-    const [name = "", ...rest] = answers;
+  return ({ answers: [name = ""] }: Told) => {
     if (name === "") {
       return {
         line:
@@ -678,25 +637,8 @@ const useQuestions = (
         placeholder: t`A name`,
       };
     }
-    const [what, way] = rest;
-    /** One made of what they said themselves comes before the one everybody gets. */
-    const own = fitting?.[answers.length]?.question;
-    if (what === undefined) {
-      return {
-        line: t`${name} it is. What should ${name} do for you?`,
-        placeholder: t`Tell Stephen`,
-      };
-    }
-    if (way === undefined) {
-      return {
-        line:
-          own ??
-          t`How do you do that today? Tell it as you would to a new colleague.`,
-        placeholder: t`Tell Stephen`,
-      };
-    }
     return {
-      line: own ?? t`One last thing. When should ${name} ask you first?`,
+      line: t`What can ${name} help you with?`,
       placeholder: t`Tell Stephen`,
     };
   };
@@ -711,9 +653,6 @@ const inTurn = (lines: readonly Line[]): Line[] => {
     return one;
   });
 };
-
-/** So long until `line` is said to the end, in ms. */
-const endOf = ({ words, waits = 0 }: Line): number => waits + spokenIn(words);
 
 /** Over the chat, whom it is with. */
 const Pill = ({
@@ -768,7 +707,7 @@ const useReply = () => {
   const greeting = useGreeting();
   const no = useNo();
   return (
-    { answers: [name = "", ...known], heard, ready }: Told,
+    { answers: [name = ""], heard, ready }: Told,
     question: string,
     all: boolean
   ): string[] => {
@@ -776,7 +715,14 @@ const useReply = () => {
       return [
         "reply" in heard
           ? heard.reply
-          : t`Sorry, I didn’t get that. Can you send it once more? If I still don’t get it, I’ll write it down the way you said it.`,
+          : t`I couldn’t read that. Can you send it once more?`,
+      ];
+    }
+    if (heard === "ready") {
+      return [
+        ready === undefined
+          ? t`You can add ${name} with the button below.`
+          : t`You can add me with the button below.`,
       ];
     }
     if (isNameTrouble(heard)) {
@@ -786,8 +732,8 @@ const useReply = () => {
       if (heard !== undefined) {
         return [
           heard === "renamed"
-            ? t`Fine by me, I’m ${name} now. Anything else?`
-            : t`Got it, I’ll keep that in mind. Anything else?`,
+            ? t`Fine by me, I’m ${name} now.`
+            : t`Got it, I’ll keep that in mind.`,
         ];
       }
       const { about, first: asksFirst } = ready;
@@ -800,23 +746,19 @@ const useReply = () => {
       ];
     }
     if (heard === "wished") {
-      return [t`I’ll pass that on to ${name}. Anything else?`];
+      return [t`I’ll pass that on to ${name}.`];
     }
-    if (heard === "noted") {
-      return [t`I’ve written that down for ${name}. Anything else?`];
+    if (!all) {
+      return [question];
     }
-    const next = all
-      ? t`That’s all I need. Add ${name} when you’re ready, or tell me what should still be different.`
-      : question;
-    // Asked what it is to do, its name is said already.
-    if (heard === undefined || known.length === 0) {
-      return [next];
+    if (heard === "renamed") {
+      return [t`Done, it’s ${name} now.`];
+    }
+    if (heard === "changed") {
+      return [t`Got it, I’ve changed that.`];
     }
     return [
-      heard === "renamed"
-        ? t`Done, it’s ${name} now.`
-        : t`Got it, I’ve changed that.`,
-      next,
+      t`${name} will draft replies for you to review. Nothing gets sent automatically.`,
     ];
   };
 };
@@ -874,15 +816,12 @@ const useCursor = (page: RefObject<HTMLDivElement | null>, phase: string) => {
 const Offers = ({
   making: { told, made, phase, make },
   whose,
-  said,
   spoken,
   onAnew,
 }: {
   making: ReturnType<typeof useMaking>;
   /** Everything that was said is to go. */
   onAnew: () => void;
-  /** So long until everything over them is said, in ms. */
-  said: number;
   /** What was said to them last. */
   spoken: readonly Line[];
   /** Whom it is made for, where that is somebody else. */
@@ -901,33 +840,24 @@ const Offers = ({
   }
   if (phase === "offers") {
     return (
-      <div {...stylex.props(speakerRoom, styles.glides(`${said}ms`))}>
-        <div
-          {...stylex.props(
-            styles.offers,
-            styles.add,
-            styles.opening,
-            ringInsetMarker
-          )}
+      <div {...stylex.props(styles.offers, styles.add, ringInsetMarker)}>
+        <Button
+          onClick={() => {
+            void make(spoken);
+          }}
+          size="sm"
         >
-          <Button
-            onClick={() => {
-              void make(spoken);
-            }}
-            size="sm"
-          >
-            {whose === undefined ? (
-              <Trans>Add to my Souls</Trans>
-            ) : (
-              <Trans>Add to the Souls of {whose}</Trans>
-            )}
-          </Button>
           {whose === undefined ? (
-            <span {...stylex.props(look.small, look.muted)}>
-              <Trans>Not one of your Souls yet</Trans>
-            </span>
-          ) : null}
-        </div>
+            <Trans>Add to my Souls</Trans>
+          ) : (
+            <Trans>Add to the Souls of {whose}</Trans>
+          )}
+        </Button>
+        {whose === undefined ? (
+          <span {...stylex.props(look.small, look.muted)}>
+            <Trans>Not one of your Souls yet</Trans>
+          </span>
+        ) : null}
       </div>
     );
   }
@@ -1110,8 +1040,6 @@ const Talk = ({
   ];
   // oxlint-disable-next-line react/hook-use-state -- what they came back to stays what it was
   const [before] = useState(() => (making.resumed ? shown.length : 0));
-  const comes = shown.length > before;
-  const last = shown.at(-1);
   const talk = useRef<HTMLDivElement>(null);
   useLeaving(making, you, text);
   useCursor(page, phase);
@@ -1155,25 +1083,20 @@ const Talk = ({
         <div ref={talk} {...stylex.props(readingStyles.underPill, styles.talk)}>
           <Standing>
             <Rows before={lives ? 0 : before} making={making} shown={shown}>
-              <Offers
-                making={making}
-                spoken={spoken}
-                said={
-                  making.reduced || last === undefined || !comes
-                    ? 0
-                    : endOf(last)
-                }
-                whose={owner.userId === you ? undefined : owner.name}
-                onAnew={() => {
-                  making.forget();
-                  onAnew();
-                }}
-              />
               {phase === "fails" ? <Failed why={making.failure} /> : null}
             </Rows>
           </Standing>
         </div>
         <Foot>
+          <Offers
+            making={making}
+            spoken={spoken}
+            whose={owner.userId === you ? undefined : owner.name}
+            onAnew={() => {
+              making.forget();
+              onAnew();
+            }}
+          />
           <Composer
             busy={!hears}
             label={its ? message : boxName}
