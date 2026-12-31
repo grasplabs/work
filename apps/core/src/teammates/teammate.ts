@@ -5,6 +5,7 @@ import { connectErrors } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { unresolvedPlaceholdersOf } from "@grasp-os/shared/home-skills";
 import { teammateActorSchema } from "@grasp-os/shared/ids";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { playbookSays } from "@grasp-os/shared/playbook";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -47,7 +48,6 @@ import migrations from "../db/teammate/migrations/migrations.js";
 import type { Check, Evidence } from "../home/company-evidence.ts";
 import { wakeFor } from "../platform/alarms.ts";
 import { CoreObject } from "../platform/durable-objects.ts";
-import { allInOrder } from "../platform/in-order.ts";
 import {
   checkAddresses,
   changeProfile,

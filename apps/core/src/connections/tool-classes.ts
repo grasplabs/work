@@ -22,6 +22,7 @@ import type {
   ConnectionToolChoice,
   StandingToolChoice,
 } from "@grasp-os/shared/connector-tools";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import type { PermissionObject, Authority } from "@grasp-os/shared/permissions";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -49,7 +50,6 @@ import {
 import { inList } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { requireStillAdmin, stillAdminSql } from "../organization/admin.ts";
-import { allInOrder } from "../platform/in-order.ts";
 import {
   nativeMailTools,
   nativeTenants,

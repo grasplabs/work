@@ -14,6 +14,7 @@ import { appErrors } from "@grasp-os/shared/apps";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { draftSealFailures } from "@grasp-os/shared/functions";
 import type { AppId } from "@grasp-os/shared/ids";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import { pageErrors } from "@grasp-os/shared/pages";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
@@ -24,7 +25,6 @@ import { buildRecords, gateResults } from "../../db/draft-store/schema.ts";
 import { migrateOnWake } from "../../db/migrate.ts";
 import { packageTypesNow } from "../../packages/build.ts";
 import type { PackageTypesNow } from "../../packages/build.ts";
-import { allInOrder } from "../../platform/in-order.ts";
 import {
   batchesOf,
   callSplitting,

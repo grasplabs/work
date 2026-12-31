@@ -13,6 +13,7 @@ import type { ConnectCall, ConnectResult } from "@grasp-os/shared/connect";
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
 import { isExpectedError, toOpaqueError } from "@grasp-os/shared/errors";
 import type { ConnectionId, PermissionId } from "@grasp-os/shared/ids";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
 import type {
@@ -38,7 +39,6 @@ import {
   requireHomeConnection,
   ungrantedConnection,
 } from "../permissions/ungranted-reads.ts";
-import { allInOrder } from "../platform/in-order.ts";
 import { stampedMail } from "../workflows/mail-stamps.ts";
 import type { StampingRun } from "../workflows/mail-stamps.ts";
 

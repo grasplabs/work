@@ -22,13 +22,13 @@ import {
 import type { HeldCapabilities } from "@grasp-os/brain/skill-needs";
 import { skillCardOf, skillNameSchema } from "@grasp-os/brain/skills";
 import { skillProviderSchema } from "@grasp-os/shared/connectors";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { z } from "zod";
 
 import type { Member } from "../auth/identity.ts";
 import { shippedNames } from "../builtins/shipped-skills.ts";
-import { allInOrder } from "../platform/in-order.ts";
 import { ownSkillPrefix } from "./access.ts";
 import { companyGroup, readerMemberOf } from "./readers.ts";
 import type { ReaderEnv, SkillsReach } from "./readers.ts";

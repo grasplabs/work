@@ -59,6 +59,7 @@ import type { ChatFile, ChatPictureType } from "@grasp-os/shared/chat-files";
 import type { KeptChatMake } from "@grasp-os/shared/chat-plans";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import type {
@@ -88,7 +89,6 @@ import {
   sameCredential,
 } from "../models/transport-connect.ts";
 import type { CodeRunStatus } from "../platform/code-run-statuses.ts";
-import { allInOrder } from "../platform/in-order.ts";
 import { isChannelWorkspace } from "../platform/personal-workspace.ts";
 import { unquoted } from "./addresses.ts";
 import { askSoul, SoulAnswered, waitsForAsk } from "./ask-soul.ts";
