@@ -64,7 +64,7 @@ const styles = stylex.create({
     paddingInline: space["4"],
     paddingBlock: `${space["4"]} ${space["2"]}`,
     // What is said comes from behind it, never over the line.
-    backgroundImage: `linear-gradient(to bottom, transparent ${space["2"]}, ${colors.background} ${space["4"]})`,
+    backgroundImage: `linear-gradient(to bottom, transparent ${space["2"]}, ${colors.sidebarCard} ${space["4"]})`,
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
