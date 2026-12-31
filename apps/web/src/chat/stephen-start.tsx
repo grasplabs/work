@@ -11,6 +11,7 @@ import { Composer } from "./composer/composer.tsx";
 import { unavailableText } from "./composer/models-unavailable.tsx";
 import { useBoxDraft } from "./composer/use-ask.ts";
 import { returningStarters } from "./home-starters.ts";
+import { OverLog } from "./over-log.tsx";
 import { readingStyles } from "./reading.stylex.ts";
 import { StephenBar } from "./stephen-bar.tsx";
 import { useNewChat } from "./use-new-chat.ts";
@@ -51,36 +52,41 @@ export const StephenStart = () => {
         aria-label="Stephen"
         {...stylex.props(chatColumn.canvas, readingStyles.underPill)}
       >
-        <Standing>
-          <Hello soul={stephenThere} />
-          <div {...stylex.props(openers.row)}>
-            {returningStarters(canBuild(identity.role)).map((starter) =>
-              starter.kind === "prompt" ? (
-                <button
-                  disabled={start.send === undefined}
-                  key={starter.key}
-                  onClick={() => {
-                    start.send?.(i18n._(starter.prompt), starter.make);
-                  }}
-                  type="button"
-                  {...stylex.props(openers.one, focusRing)}
-                >
-                  {i18n._(starter.title)}
-                </button>
-              ) : null
-            )}
-          </div>
-        </Standing>
-        <Foot>
-          <Composer
-            onRetry={retry}
-            personalUnavailable={modelsUnavailable?.why === "personal"}
-            placeholder={t`Message Stephen…`}
-            style={styles.box}
-            {...(unavailable === undefined ? {} : { unavailable })}
-            {...draft}
-          />
-        </Foot>
+        <OverLog
+          foot={
+            <Foot>
+              <Composer
+                onRetry={retry}
+                personalUnavailable={modelsUnavailable?.why === "personal"}
+                placeholder={t`Message Stephen…`}
+                style={styles.box}
+                {...(unavailable === undefined ? {} : { unavailable })}
+                {...draft}
+              />
+            </Foot>
+          }
+        >
+          <Standing>
+            <Hello soul={stephenThere} />
+            <div {...stylex.props(openers.row)}>
+              {returningStarters(canBuild(identity.role)).map((starter) =>
+                starter.kind === "prompt" ? (
+                  <button
+                    disabled={start.send === undefined}
+                    key={starter.key}
+                    onClick={() => {
+                      start.send?.(i18n._(starter.prompt), starter.make);
+                    }}
+                    type="button"
+                    {...stylex.props(openers.one, focusRing)}
+                  >
+                    {i18n._(starter.title)}
+                  </button>
+                ) : null
+              )}
+            </div>
+          </Standing>
+        </OverLog>
       </section>
     </div>
   );

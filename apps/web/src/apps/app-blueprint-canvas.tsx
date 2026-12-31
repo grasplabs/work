@@ -239,7 +239,7 @@ const AppSketch = () => {
       </svg>
       {phase === "waiting" ? null : (
         <div ref={figure} {...stylex.props(styles.stephen)}>
-          <SoulFigure design={stephen} size="fill" still />
+          <SoulFigure design={stephen} size="fill" calm />
         </div>
       )}
     </div>

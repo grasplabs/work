@@ -38,21 +38,23 @@ const answering =
     const yes = `${not}${id}.approved`;
     const exact = `${id}.approved === ${said}`;
     return [
-      `${id}${link}timedOut === false && ${yes}`,
-      ...[yes, exact].flatMap((answer) => [
-        `!${id}.timedOut && ${answer}`,
-        `${id}.timedOut === false && ${answer}`,
-      ]),
-      exact,
+      ...[yes, exact].map(
+        (answer) => `${id}${link}timedOut === false && ${answer}`
+      ),
+      // Of a skipped step, `!` holds and what is read after it fails.
+      ...(link === "."
+        ? [yes, exact].map((answer) => `!${id}.timedOut && ${answer}`)
+        : []),
       `${id}${link}approved === ${said}`,
       // Alone, `!` also holds for an answer that never came: not declined.
-      ...(not === "" ? [yes, `${id}${link}approved`] : []),
+      ...(not === "" ? [`${id}${link}approved`] : []),
     ];
   };
 
 /**
  * Each way a rule asks what came of step `id`, the one this page writes
- * first; `link` reads a step its own condition may skip (`?.`).
+ * first; `link` reads a step its own condition may skip (`?.`), and then
+ * none reads it without, which fails where it was skipped.
  */
 export const answerWays: Record<
   Answer,
@@ -62,14 +64,11 @@ export const answerWays: Record<
   declined: answering("!", "false"),
   unanswered: (id, link) => [
     `${id}${link}timedOut`,
-    `${id}.timedOut`,
     `${id}${link}timedOut === true`,
-    `${id}.timedOut === true`,
   ],
   answered: (id, link) => [
     `${id}${link}timedOut === false`,
-    `${id}.timedOut === false`,
-    `!${id}.timedOut`,
+    ...(link === "." ? [`!${id}.timedOut`] : []),
   ],
 };
 

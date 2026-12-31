@@ -279,7 +279,7 @@ export const CardMenu = ({
             editing.onDuplicate(task);
           }}
         >
-          {isNamed(task) ? t`Duplicate the whole choice` : t`Duplicate`}
+          {isNamed(task) ? t`Duplicate the whole branch` : t`Duplicate`}
         </DropdownMenuItem>
         <DropdownMenuItem
           icon={TrashIcon}
@@ -288,7 +288,7 @@ export const CardMenu = ({
           }}
           variant="destructive"
         >
-          {isNamed(task) ? t`Delete the whole choice` : t`Delete`}
+          {isNamed(task) ? t`Delete the whole branch` : t`Delete`}
         </DropdownMenuItem>
       </MenuAt>
     </>

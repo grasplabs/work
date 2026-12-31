@@ -250,35 +250,45 @@ export const fieldValueOf = (
   return paramValueOf(kind, text);
 };
 
-/** What a field's shown value came from: its text, switch and revision. */
+/** What a field's shown value came from: its text, switch and revision, and whether that value was saved. */
 export interface FieldBase {
   text: string;
   checked: boolean;
+  /** Whether a value is saved: a default a field shows as its value reads the same as that value saved. */
+  set: boolean;
   revision: number;
 }
 
 /**
- * The base a field takes as the page reads its parameter at a newer
- * revision (`next`), and whether it shows the new value: an untouched
- * field does, at that revision. An edited one keeps what is typed, and
- * moves to that revision only if its own value is unchanged there, so a
- * save of another field doesn't make its edit conflict; otherwise, or for
- * a sensitive one, whose value is never shown to compare, it keeps the
+ * The base a field takes as the page reads its parameter again (`next`),
+ * and whether it shows the new value: an untouched field does. An edited
+ * one keeps what is typed. At the same revision only a newly published
+ * version's default can differ, as every saved value makes a revision: the
+ * edit now stands against that default. At a newer one it moves there only
+ * if its own value is unchanged, and still saved or still its default, so a
+ * save of another field doesn't make its edit conflict; otherwise, or for a
+ * sensitive one, whose value is never shown to compare, it keeps the
  * revision it read, and its save is refused as a conflict
  * (`workflow.params_conflict`), never let overwrite another's change.
+ * `base` itself where nothing changes.
  */
 export const nextFieldBase = (
   base: FieldBase,
   next: FieldBase,
   { edited, sensitive }: { edited: boolean; sensitive: boolean }
 ): { base: FieldBase; refill: boolean } => {
+  const unchanged =
+    next.text === base.text &&
+    next.checked === base.checked &&
+    next.set === base.set;
   if (next.revision === base.revision) {
-    return { base, refill: false };
+    return unchanged
+      ? { base, refill: false }
+      : { base: next, refill: !edited };
   }
   if (!edited) {
     return { base: next, refill: true };
   }
-  const unchanged = next.text === base.text && next.checked === base.checked;
   return {
     base: unchanged && !sensitive ? { ...base, revision: next.revision } : base,
     refill: false,

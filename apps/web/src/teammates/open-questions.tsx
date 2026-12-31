@@ -77,12 +77,19 @@ export const rulesOn = (
   ),
 ];
 
-/** The answers given, each after what was asked, a line each. */
+/**
+ * The answers given, each after what was asked, a line each. Core tells the
+ * two apart by the "?: " between them (its teammates/draft-facts.ts
+ * `vouchedIn`), so a question always ends in one.
+ */
 const said = (questions: readonly string[], answers: Answered): string =>
   questions
     .flatMap((question) => {
       const answer = answers[question]?.trim() ?? "";
-      return answer === "" ? [] : [`${question}: ${answer}`];
+      const asked = question
+        .replaceAll(/\s+/gu, " ")
+        .replace(/[\s.:?]*$/u, "?");
+      return answer === "" ? [] : [`${asked}: ${answer}`];
     })
     .join("\n");
 
