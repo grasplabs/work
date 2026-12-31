@@ -36,6 +36,7 @@ import {
   FieldParts,
   Missing,
   RemoveButton,
+  toolInk,
 } from "./field-parts.tsx";
 import { DataPicker, InsertData } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
@@ -54,6 +55,7 @@ import type { WorkflowActionCall } from "./workflow-actions.ts";
 // it is hidden or lost.
 
 const styles = stylex.create({
+  // Its fields' tools quiet, as Finish's and End's values have them.
   fields: {
     display: "flex",
     flexDirection: "column",
@@ -150,8 +152,23 @@ const ChoiceField = ({ field, value, locked, onValue }: ControlProps) => {
   );
 };
 
+/** A number, typed; or data in its place, from Insert data on its name's line, as words have it. */
 const NumberField = ({ field, value, data, locked, onValue }: ControlProps) => (
-  <FieldParts description={field.about} label={field.label}>
+  <FieldParts
+    description={field.about}
+    label={field.label}
+    tools={
+      <InsertData
+        data={data.filter(({ only }) => only !== "rule")}
+        field={() => null}
+        label={field.label}
+        locked={locked}
+        onPick={(item) => {
+          onValue({ $expr: item.expression }, true);
+        }}
+      />
+    }
+  >
     <NumberBox
       label={field.label}
       locked={locked}
@@ -163,17 +180,6 @@ const NumberField = ({ field, value, data, locked, onValue }: ControlProps) => (
         typeof value === "number" || typeof value === "string" ? value : ""
       }
     />
-    <span>
-      <InsertData
-        data={data.filter(({ only }) => only !== "rule")}
-        field={() => null}
-        label={field.label}
-        locked={locked}
-        onPick={(item) => {
-          onValue({ $expr: item.expression }, true);
-        }}
-      />
-    </span>
   </FieldParts>
 );
 
@@ -268,7 +274,7 @@ const FilesField = ({ field, value, files, locked, onValue }: ControlProps) => {
   );
 };
 
-/** Values one after another, each out of what wraps it. */
+/** Values one after another, each out of what wraps it: by its name, as any field is, its items set in under it. */
 const ListField = ({
   field,
   value,
@@ -283,27 +289,27 @@ const ListField = ({
       ? [""]
       : itemsOf(value ?? [], field.wrap);
   return (
-    <FieldParts description={field.about} label={field.label}>
-      <ValueEditor
-        data={data}
-        label={field.label}
-        locked={locked}
-        onLeave={onLeave}
-        onValue={(next, now) => {
-          onValue(
-            items !== undefined && Array.isArray(next)
-              ? wrapped(next, field.wrap)
-              : next,
-            now
-          );
-        }}
-        value={items ?? value}
-      />
-    </FieldParts>
+    <ValueEditor
+      data={data}
+      info={field.about}
+      label={field.label}
+      locked={locked}
+      named
+      onLeave={onLeave}
+      onValue={(next, now) => {
+        onValue(
+          items !== undefined && Array.isArray(next)
+            ? wrapped(next, field.wrap)
+            : next,
+          now
+        );
+      }}
+      value={items ?? value}
+    />
   );
 };
 
-/** Words, or what no other control shows: its value as it is. */
+/** Words, or what no other control shows: its value as it is, by its name and with what its app says of it, details and lists too. */
 const PlainField = ({
   field,
   value,
@@ -311,28 +317,20 @@ const PlainField = ({
   locked,
   onValue,
   onLeave,
-}: ControlProps) => {
-  const empty = field.kind === "text" ? "" : undefined;
-  return (
-    <div>
-      <ValueEditor
-        data={data}
-        label={field.label}
-        locked={locked}
-        onLeave={onLeave}
-        onValue={(next, now) => {
-          onValue(next === "" ? undefined : next, now);
-        }}
-        value={value ?? empty}
-      />
-      {field.about === undefined ? null : (
-        <Text color="muted" size="sm">
-          {field.about}
-        </Text>
-      )}
-    </div>
-  );
-};
+}: ControlProps) => (
+  <ValueEditor
+    data={data}
+    info={field.about}
+    label={field.label}
+    locked={locked}
+    named
+    onLeave={onLeave}
+    onValue={(next, now) => {
+      onValue(next === "" ? undefined : next, now);
+    }}
+    value={value ?? (field.kind === "text" ? "" : undefined)}
+  />
+);
 
 /** The control of a field: its kind's while it shows what the field holds, else the value as it is. */
 const Control = (props: ControlProps) => {
@@ -397,7 +395,7 @@ const Fields = ({
   const files = filesIn(data, document);
   const rest = fields.filter((field) => !isShown(field));
   return (
-    <div {...stylex.props(styles.fields)}>
+    <div {...stylex.props(toolInk.quiet, styles.fields)}>
       {fields.length === 0 ? (
         <Text color="muted" size="sm">
           {t`It needs nothing filled in.`}

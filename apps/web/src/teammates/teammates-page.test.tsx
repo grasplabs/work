@@ -854,6 +854,12 @@ const say = async (asked: string, words: string) => {
     await Promise.resolve();
   });
 };
+/** On a clock of the test's own, so many ms go by. */
+const passes = async (ms: number) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
 /** The person wants nothing to move: what they say is there at once. */
 const wantStillness = () => {
   vi.spyOn(window, "matchMedia").mockImplementation((query) =>
@@ -1956,7 +1962,7 @@ describe("teammates", () => {
     await press("Write it with this");
     await until(() => {
       expect(redrafts).toMatchObject([
-        { instruction: "whether we pay the taxi: Yes, with the receipt" },
+        { instruction: "whether we pay the taxi?: Yes, with the receipt" },
       ]);
     });
   });
@@ -3424,12 +3430,39 @@ describe("teammates", () => {
     expect(address()).toBe("/teammates?view=company");
     await pressGet();
     await until(() => {
-      expect(address()).toContain(`item=${copy}`);
+      expect(address()).toMatch(/^\/chats\//u);
     });
     expect(made).toStrictEqual([
       { blueprint: editionId(1), key: made[0]?.key },
       { blueprint: editionId(2), key: made[0]?.key },
     ]);
+  });
+
+  it("leaves the person where they went while their copy was being made", async () => {
+    const core = fakeCore();
+    const copied = Promise.withResolvers<Profile>();
+    const started = Promise.withResolvers<null>();
+    core.teammates.list = async () =>
+      await Promise.resolve(listOf([ada, finn]));
+    core.teammates.blueprints.create = async () => {
+      started.resolve(null);
+      return await copied.promise;
+    };
+    const { address, go } = await open(core, "?view=company");
+    const get = 'button[aria-label="Get Finn"]:not(:disabled)';
+    await until(() => {
+      expect(document.querySelectorAll(get)).toHaveLength(1);
+    });
+    await act(async () => {
+      document.querySelector<HTMLElement>(get)?.click();
+      await started.promise;
+    });
+    await go("");
+    await act(async () => {
+      copied.resolve({ ...profile, teammateId: another(3, "Finn").teammateId });
+      await copied.promise;
+    });
+    expect(address()).toBe("/teammates");
   });
 
   it("shows what else a colleague shares under their Soul", async () => {
@@ -3911,6 +3944,46 @@ describe("teammates", () => {
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
   });
 
+  it.each([
+    { core: "slow to say how it starts", takes: 3000 },
+    { core: "quicker than that is said", takes: 0 },
+  ])(
+    "says what it is doing until its hello comes, with core $core",
+    async ({ takes }) => {
+      vi.useFakeTimers();
+      const core = fakeCore();
+      core.teammates.playbook = async () => {
+        const known = Promise.withResolvers<null>();
+        globalThis.setTimeout(known.resolve, takes, null);
+        await known.promise;
+        return listOf([{ version: 1, body: "Be kind.", createdAt: at }]);
+      };
+      core.teammates.create = async ({ name }) =>
+        await Promise.resolve({ ...profile, name });
+      await open(core, "?view=new");
+      await say(asksName, "Mila");
+      await passes(4000);
+      await say(asksWhat, "Answer my mail");
+      await passes(4000);
+      await say(asksWay, "Short and warm");
+      await passes(4000);
+      await say(
+        "One last thing. When should Mila ask you first?",
+        "About money"
+      );
+      // The light grows, and all of it is said, or core is waited for.
+      await passes(600 + Math.max(takes, 630));
+      const writes = "I’m writing down how Mila will work. One moment.";
+      expect(pageText()).toContain(writes);
+      // It fades, and only then is the hello there.
+      await passes(450);
+      expect(pageText()).toContain(writes);
+      await passes(100);
+      expect(pageText()).toContain("Hi, I’m Mila.");
+      expect(pageText()).not.toContain(writes);
+    }
+  );
+
   it("asks on about what was said, with answers to pick from, once it is clear what the Soul is for", async () => {
     wantStillness();
     const core = fakeCore();
@@ -3969,7 +4042,8 @@ describe("teammates", () => {
     });
   });
 
-  it("has a ready-made Soul born at a press, and keeps one half made for later", async () => {
+  it("opens a ready-made Soul's own chat at a press, and keeps one half made for later", async () => {
+    vi.useFakeTimers();
     wantStillness();
     const core = fakeCore();
     const made: Input<"create">[] = [];
@@ -3987,7 +4061,7 @@ describe("teammates", () => {
           },
         ])
       );
-    const { go } = await open(core, "?view=new");
+    const { address, go } = await open(core, "?view=new");
     await say(asksName, "Mila");
     await go("");
     await until(() => {
@@ -3998,6 +4072,10 @@ describe("teammates", () => {
       expect(pageText()).toContain(
         "Hi, I’m Bram. What I do: Price each request."
       );
+    });
+    expect(address()).not.toContain("/chats/");
+    await until(() => {
+      expect(address()).toContain("/chats/");
     });
     expect(made).toMatchObject([
       {
@@ -4016,6 +4094,7 @@ describe("teammates", () => {
   });
 
   it("makes a ready-made Soul once, though its card is pressed again while core still writes", async () => {
+    vi.useFakeTimers();
     wantStillness();
     const core = fakeCore();
     const made: Input<"create">[] = [];
@@ -4025,7 +4104,7 @@ describe("teammates", () => {
       await saved.promise;
       return { ...profile, name: input.name };
     };
-    const { go } = await open(core, "");
+    const { address, go } = await open(core, "");
     await until(() => {
       expect(buttonsNamed("Bram")).toHaveLength(1);
     });
@@ -4036,13 +4115,15 @@ describe("teammates", () => {
     );
     await press("Bram");
     await until(() => {
-      expect(pageText()).toContain("Bram knows the work already.");
+      expect(pageText()).toContain("I’m reading up on your company first.");
     });
     await go("");
     await press("Bram");
     await until(() => {
-      expect(pageText()).toContain("Bram knows the work already.");
+      expect(pageText()).toContain("I’m reading up on your company first.");
     });
+    // It speaks for itself from the start: nobody makes it with Stephen.
+    expect(names()).toStrictEqual(["Bram"]);
     // What it says next is added to what was said: a screen reader reads out
     // only what comes into a log that was there.
     const log = document.querySelector('[role="log"]');
@@ -4054,6 +4135,9 @@ describe("teammates", () => {
       expect(pageText()).toContain("Hi, I’m Bram.");
     });
     expect(document.querySelector('[role="log"]')).toBe(log);
+    await until(() => {
+      expect(address()).toContain("/chats/");
+    });
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
   });
 
@@ -4189,10 +4273,6 @@ describe("teammates", () => {
     await say("One last thing. When should Mila ask you first?", "About money");
     await until(() => {
       expect(pageText()).toContain("Hi, I’m Mila.");
-    });
-    // It was looked at, and is over the chat now.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2600);
     });
     await typeFor("Message Mila…", "Good morning");
     await until(() => {

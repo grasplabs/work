@@ -200,7 +200,7 @@ export const soulYesSchema = setup
 export type SoulYes = z.infer<typeof soulYesSchema>;
 const generation = z.int().positive();
 const sample = z.strictObject({ to: email, subject, message: task });
-/** What a new teammate can be tried on, held to what a request is. */
+/** What a teammate can be tried on, held to what a request is. */
 export const sampleSchema = sample;
 /** One mail of the person's own, as `TeammatesApi.trial` names it. */
 const trialMail = z.strictObject({
@@ -216,6 +216,7 @@ export const trialDays = 7;
 /** Most of them. */
 export const trialMailsMax = 4;
 const key = z.strictObject({ teammateId: teammateIdSchema, generation });
+const savedTrial = key.extend({ bookVersion: generation });
 const page = z.strictObject({
   cursor: z.string().max(4096).optional(),
   limit: z.int().min(1).max(100).optional(),
@@ -308,9 +309,10 @@ export const teammateInputs = {
   rehearse: z.union([
     z.strictObject({ setup, sample }),
     z.strictObject({ setup, mail: trialMail }),
-    key.extend({ bookVersion: generation, sample }),
+    savedTrial.extend({ sample }),
+    savedTrial.extend({ mail: trialMail }),
   ]),
-  trial: z.strictObject({ setup }),
+  trial: z.union([z.strictObject({ setup }), savedTrial]),
   update: z.union([
     key.extend({ profile }),
     key.extend({ backupId: person.nullable() }),
@@ -397,7 +399,7 @@ export type Starter = Setup["starter"];
 export type Shape = Setup["shape"];
 export type Hue = Setup["hue"];
 export type Sample = z.infer<typeof sample>;
-/** A mail the person answered themselves, that a new teammate can be tried on. */
+/** A mail the person answered themselves, that a teammate can be tried on. */
 export interface TrialMail {
   /** Names it to `rehearse`. */
   mail: z.infer<typeof trialMail>;
@@ -713,7 +715,7 @@ export interface TeammatesApi {
    */
   rehearse: (input: Input<"rehearse">) => Promise<RehearsalResult>;
   /**
-   * The mails to try a new teammate on before there is one: the latest its
+   * The mails to try a proposed teammate or a saved playbook on: the latest its
    * person answered themselves, of the last {@link trialDays} days, that ask
    * for what it would write, each with their answer. From their own
    * mailboxes that are on for Home; none where nothing fits. Each is then

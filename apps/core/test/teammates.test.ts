@@ -2086,6 +2086,58 @@ describe("Desk review", () => {
     }
   );
 
+  it("takes what it proposed in a question for the reviewer's word only where they said yes to it, in later versions too", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const made = "It is €270.";
+    const provider = await answeringProvider((sent) =>
+      isLook(sent.at(-1)?.body) ? teachesNothing : answerFor(made)
+    );
+    const marksAfter = async (...remarks: string[]) => {
+      const { draftId } = await api.assign({
+        teammateId,
+        generation,
+        ...work,
+        // A mail in the same words would go on with the same draft.
+        task: `What do I pay for three? ${remarks.join(" ")}`.replaceAll(
+          "€270",
+          ""
+        ),
+        key: crypto.randomUUID(),
+      });
+      const key = { teammateId, generation, draftId: draftId ?? "" };
+      for (const instruction of remarks) {
+        // oxlint-disable-next-line no-await-in-loop -- one version after the other
+        const { revision } = await reviewed(api, key);
+        // oxlint-disable-next-line no-await-in-loop -- one version after the other
+        await api.redraft({ ...key, revision, instruction });
+      }
+      const { notes } = await reviewed(api, key);
+      return notes.map(({ shown: what }) => what);
+    };
+    const asked = "By her numbers it is €270. Is that right?:";
+
+    expect({
+      yes: await marksAfter(`${asked} yes`),
+      yesThenWarmer: await marksAfter(`${asked} yes`, "Warmer."),
+      no: await marksAfter(`${asked} no, ask her for the quote`),
+      noThenWarmer: await marksAfter(`${asked} no`, "Warmer."),
+    }).toStrictEqual({
+      yes: [],
+      yesThenWarmer: [],
+      no: ["€270"],
+      noThenWarmer: ["€270"],
+    });
+    // The writer still reads what was asked, beside the answer.
+    expect(JSON.stringify(provider.requests.map(({ body }) => body))).toContain(
+      "Is that right?: no, ask her for the quote"
+    );
+  });
+
   it("goes on with what reviewers said and wrote themselves, and keeps the marks of what nobody gave", async () => {
     const owner = await signedInApi(idp, "user");
     const backup = await signedInApi(idp, "user");

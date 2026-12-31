@@ -1,4 +1,4 @@
-import type { DecisionView } from "@grasp-os/shared/decisions";
+import type { DecisionPage } from "@grasp-os/shared/decisions";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { useEffect, useRef, useState } from "react";
 
@@ -28,7 +28,8 @@ const mostFollowed = 3;
 /** The runs read and the answers waiting, as one read of core has them. */
 interface Heard {
   runs: WorkflowResourceRun[];
-  decisions: DecisionView[];
+  /** The first page of them. */
+  decisions: DecisionPage;
 }
 
 /**
@@ -62,10 +63,10 @@ const idsIn = (key: string): string[] => (key === "" ? [] : key.split(" "));
 export const useLiveRuns = (
   workflow: string,
   runs: Loaded<WorkflowResourceRun[]>,
-  decisions: Loaded<DecisionView[]>
+  decisions: Loaded<DecisionPage>
 ): {
   runs: Loaded<WorkflowResourceRun[]>;
-  decisions: Loaded<DecisionView[]>;
+  decisions: Loaded<DecisionPage>;
   failure: string | undefined;
   retry: () => void;
   started: (runId: string) => void;
@@ -74,7 +75,7 @@ export const useLiveRuns = (
   // What was heard since, as read, with the page's read it came after.
   const [heard, setHeard] = useState<{
     runs: Loaded<WorkflowResourceRun[]>;
-    decisions: Loaded<DecisionView[]>;
+    decisions: Loaded<DecisionPage>;
     after: Loaded<WorkflowResourceRun[]>;
   }>();
   const [failure, setFailure] = useState<string>();

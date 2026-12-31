@@ -1,4 +1,4 @@
-import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { sourceOf } from "@ui-sdk/core";
@@ -6,8 +6,8 @@ import type { PrimitiveHandle } from "@ui-sdk/react/primitive";
 import { createContext, use, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
+import { corners } from "../corners.stylex.ts";
 import type { canvasBehaviour, CardPlace } from "./canvas-behaviour.ts";
-import { BESIDE_W } from "./canvas-framing.ts";
 import { END_ID, START_ID } from "./canvas-layout.ts";
 import type { Box, CanvasLayout } from "./canvas-layout.ts";
 import { ROOM_ABOVE } from "./canvas-tools.tsx";
@@ -32,6 +32,9 @@ const PANEL_MOST = 640;
 const PANEL_UNDER_W = 400;
 const PANEL_UNDER_SHARE = 0.55;
 
+/** The least width for placing a tool's window under the flow. */
+const BESIDE_W = 580;
+
 const styles = stylex.create({
   // An open step's panel, beside its card: as tall as what it holds, which
   // scrolls once the canvas has no more room.
@@ -43,7 +46,7 @@ const styles = stylex.create({
     maxHeight: `min(40rem, calc(100% - ${String(PANEL_TOP + PANEL_FOOT)}px))`,
     display: "flex",
     flexDirection: "column",
-    borderRadius: radius.xl,
+    borderRadius: corners.panel,
     userSelect: "text",
     // Its ring, for the panel in it that takes focus as it opens (`panelIn`).
     outline: {
@@ -85,7 +88,9 @@ export const rectsOf = (layout: CanvasLayout, start: boolean, end: boolean) =>
       ] as const;
     }),
     ...layout.rules.map((rule) => [rule.key, boxOf(rule)] as const),
-    ...(end ? [[END_ID, boxOf(layout.end)] as const] : []),
+    ...(end && layout.end !== undefined
+      ? [[END_ID, boxOf(layout.end)] as const]
+      : []),
   ]);
 
 /** Whether the frame has no room for a panel beside `card`, wherever that stands. */
@@ -119,7 +124,12 @@ const footBetween = (
     });
   });
   return Math.max(
-    ...[...[start, end, ...stages, ...loops].map(boxOf), ...stretches]
+    ...[
+      ...[start, ...(end === undefined ? [] : [end]), ...stages, ...loops].map(
+        boxOf
+      ),
+      ...stretches,
+    ]
       .filter((each) => each.left < right && each.right > left)
       .map(({ bottom }) => bottom)
   );

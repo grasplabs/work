@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isBareGreeting, isBareGreetingTurn } from "../src/chat/greetings.ts";
+import {
+  isBareGreeting,
+  isBareGreetingTurn,
+  needsNoCheck,
+} from "../src/chat/greetings.ts";
 
 // A chat's first question that only greets is answered at the model's
 // least effort (chat/assistant/conversation.ts `#greetingEffort`); anything
@@ -60,5 +64,39 @@ describe("a bare greeting turn", () => {
       isBareGreetingTurn("Hi", { ...context, planMode: true }),
       isBareGreetingTurn("Hi", { ...context, make: { id: "task" } }),
     ]).toStrictEqual([true, false, false, false, false, false]);
+  });
+});
+
+describe("a message nothing is recalled for", () => {
+  it.each([
+    "hi",
+    "Hello there!",
+    "Hi! 👋",
+    "Good morning.",
+    "Goedemorgen!",
+    "Thanks!",
+    "thank you 🙏🏽",
+    "Dank je wel!",
+    "Vielen Dank!",
+    "Merci beaucoup !",
+    "¡Muchas gracias!",
+    "Buenos di\u0301as",
+  ])("is %j", (text) => {
+    expect(needsNoCheck(text)).toBeTruthy();
+  });
+
+  it.each([
+    "hi, what does the Cargo cost?",
+    "Thanks, and what else is new?",
+    "hi?",
+    "Hello Fresh",
+    "Hi, ERG?",
+    '"thank you"',
+    "ok",
+    "yes, thanks",
+    "👋",
+    "",
+  ])("is never %j, which may need what the Brain holds", (text) => {
+    expect(needsNoCheck(text)).toBeFalsy();
   });
 });

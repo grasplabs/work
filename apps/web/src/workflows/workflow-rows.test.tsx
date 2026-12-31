@@ -32,7 +32,6 @@ const row = (name: string, change: Partial<OverviewRow>): OverviewRow => ({
   unapproved: 0,
   triggers: null,
   role: "builder",
-  process: null,
   owner: "Ada Lovelace",
   runs: 12,
   version: 3,

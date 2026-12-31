@@ -93,10 +93,10 @@ const written = async (
   }
 };
 
-/** Switches views from the workflow's workspace bar. */
+/** Opens Runs, one of the views in the workflow's workspace bar, or Settings by its icon there. */
 const open = async (page: Page, name: "Runs" | "Settings"): Promise<void> => {
   await page
-    .getByRole("group", { name: "Views" })
+    .locator('[data-slot="studio-bar"]')
     .getByRole("button", { name, exact: true })
     .click(pageRead);
 };

@@ -597,7 +597,7 @@ describe("a workflow's canvas", () => {
     ]);
   });
 
-  it("opens with what starts it over its steps where all of it then shows at a size that reads, beside them where that shows it too or nothing does, and leaves it there as steps come", async () => {
+  it("always lays Start out beside the first steps at every viewport width", async () => {
     const simple = {
       tasks: [
         step("read"),
@@ -608,58 +608,27 @@ describe("a workflow's canvas", () => {
       Element.prototype,
       "getBoundingClientRect"
     );
+    const { lines, start } = layoutOf(simple);
+    const horizontal = lines.find(({ from }) => from === start.id)?.d ?? "";
     const opens = async (width: number, height: number) => {
       Object.defineProperty(Element.prototype, "getBoundingClientRect", {
         configurable: true,
         value: () => new DOMRect(0, 0, width, height),
       });
-      const { redraw } = await drawn(simple);
-      const isOver = () => {
-        const { lines, start } = layoutOf(simple, { stacked: true });
-        const down = lines.find(({ from }) => from === start.id)?.d;
-        return document.querySelector(`path[d="${down ?? ""}"]`) !== null;
-      };
-      const over = isOver();
-      const { bounds } = layoutOf(simple, { stacked: over });
-      const { x, zoom } = view();
-      const pane = document.querySelector("[data-slot='workflow-canvas-pane']");
-      const left = x - (pane?.scrollLeft ?? 0);
-      await redraw(
-        {
-          tasks: [
-            ...simple.tasks,
-            step("next"),
-            step("last", "if", [scope("then", [step("more")])]),
-          ],
-        },
-        null
-      );
-      const stays = isOver() === over;
+      await drawn(simple);
+      const beside = document.querySelector(`path[d="${horizontal}"]`) !== null;
       act(() => {
         root?.unmount();
       });
       document.body.replaceChildren();
-      return {
-        over,
-        whole: left >= 0 && left + bounds.right * zoom <= width,
-        reads: zoom >= 0.85,
-        stays,
-      };
+      return beside;
     };
     try {
       expect({
         wide: await opens(1500, 900),
         medium: await opens(931, 940),
-        low: await opens(931, 400),
-        small: await opens(700, 900),
         phone: await opens(390, 760),
-      }).toStrictEqual({
-        wide: { over: false, whole: true, reads: true, stays: true },
-        medium: { over: true, whole: true, reads: true, stays: true },
-        low: { over: false, whole: false, reads: true, stays: true },
-        small: { over: false, whole: false, reads: true, stays: true },
-        phone: { over: true, whole: false, reads: true, stays: true },
-      });
+      }).toStrictEqual({ wide: true, medium: true, phone: true });
     } finally {
       Object.defineProperty(
         Element.prototype,
@@ -874,6 +843,23 @@ describe("a workflow's canvas", () => {
     });
   });
 
+  it("opens on a step already open (a link to it) with the drawing across the frame as it opens with none, never from the frame's corner", async () => {
+    const { redraw } = await drawn(routing, [], {
+      panel: { content: <aside>Its fields</aside>, onClose: nothing },
+    });
+    sized(3000, 1000);
+    await redraw(routing, "ada");
+    const { bounds } = layoutOf(routing);
+    const { x, zoom } = view();
+    const rest =
+      document.querySelector("[data-slot='workflow-canvas-pane']")
+        ?.scrollLeft ?? 0;
+    const left = bounds.left * zoom + x - rest;
+    const right = bounds.right * zoom + x - rest;
+    // Its card and its panel fit beside the drawing: nothing moved it.
+    expect(left).toBeCloseTo(3000 - right);
+  });
+
   it.each(["over", "review"])(
     "opens the panel of %s under its block where there is room, over no block and no line, and keeps it there as it grows",
     async (id) => {
@@ -906,7 +892,11 @@ describe("a workflow's canvas", () => {
       const { x, y, zoom } = view();
       const across = (at: number) => at * zoom + x - (pane?.scrollLeft ?? 0);
       const down = (at: number) => at * zoom + y - (pane?.scrollTop ?? 0);
-      const over = [start, end, ...stages].filter(
+      const over = [
+        start,
+        ...(end === undefined ? [] : [end]),
+        ...stages,
+      ].filter(
         (box) =>
           across(box.x) < opened.left + 360 &&
           across(box.x + box.width) > opened.left &&
@@ -1947,7 +1937,8 @@ describe("a workflow's canvas", () => {
       row: "Large",
       words: [],
       first: "",
-      finishes: false,
+      // An outcome says what it does as every Finish card does.
+      finishes: true,
       end: false,
     });
   });
@@ -2153,21 +2144,15 @@ describe("a workflow's canvas", () => {
     ).toStrictEqual(["routeYes or no, by a rule", "Yes"]);
   });
 
-  it("opens what the workflow gives back from what starts it, where no way comes to its End", async () => {
-    let opened = 0;
-    await drawn({ tasks: [step("done", "end")] }, [], {
-      onEnd: () => {
-        opened += 1;
-      },
-    });
-    const gives = document.querySelector<HTMLElement>(
-      '[data-slot="workflow-canvas-step"][aria-label="What it gives back"]'
-    );
-    await act(async () => {
-      gives?.click();
-      await Promise.resolve();
-    });
-    expect(opened).toBe(1);
+  it("draws no End where no way comes to it: each Finish step says what it returns", async () => {
+    await drawn({ tasks: [step("done", "end")] });
+    const steps = [
+      ...document.querySelectorAll('[data-slot="workflow-canvas-step"]'),
+    ].map((each) => each.textContent);
+
+    expect(
+      steps.filter((words) => words.includes("Workflow finishes"))
+    ).toStrictEqual([]);
   });
 
   it("moves a path of a choice by hand and adds one, only as its builder may", async () => {
@@ -2190,8 +2175,8 @@ describe("a workflow's canvas", () => {
     };
     await drawn(diagram, [], { editing });
     const plain = [
-      document.body.textContent.split("Takes the first path that fits").length -
-        1,
+      document.body.textContent.split("Takes the first path that matches")
+        .length - 1,
       rowOf("one")?.getAttribute("draggable"),
       document.querySelector('[aria-label="Add a path to one"]'),
       document.querySelector('[aria-label="More for two"]'),

@@ -85,7 +85,6 @@ const resourceAs = (role: WorkflowResource["role"]): WorkflowResource => ({
   currentVersion: null,
   liveLabel: null,
   role,
-  process: null,
   paused: false,
   createdAt: "2026-10-20T08:00:00.000Z",
 });
@@ -471,15 +470,25 @@ const views = () =>
     .map((button) => button.getAttribute("aria-label"))
     .filter((label) => ["Flow", "Runs", "Settings"].includes(label ?? ""));
 
+/** What the bar says shows: which of its views and Settings are pressed. */
+const pressedInBar = () =>
+  [
+    ...document.querySelectorAll(
+      '[data-slot="app-shell-header"] [aria-pressed="true"]'
+    ),
+  ].map((button) => button.getAttribute("aria-label"));
+
 /** The workflow's name in the bar over the page, and whether it says Draft. */
 const inBar = () => ({
   name: document.querySelector('[data-slot="title-edit"]')?.textContent,
   draft: says("Draft"),
 });
 
-/** Whether the page says it has changes only its builders see. */
+/** Whether the bar's Publish says it has changes only its builders see. */
 const saysChanges = () =>
-  document.querySelector('section[aria-label="Unpublished changes"]') !== null;
+  [...document.querySelectorAll<HTMLElement>("button")].find(
+    (each) => wordsOf(each) === "Publish"
+  )?.dataset.variant === "default";
 
 const settingUp = { settingUp: true, badge: true, canvas: false, empty: false };
 const drawn = { settingUp: false, badge: false, canvas: true, empty: false };
@@ -605,6 +614,64 @@ describe("a new workflow's page while Grasp builds it", () => {
       beside: ["Flow", "Runs", "Settings"],
       folded: ["Flow", "Runs", "Settings"],
       sidebar: true,
+    });
+  });
+
+  it("opens Settings from its icon in the bar in place of either view, and the same icon leads back to the canvas", async () => {
+    const { watch } = watchSending(
+      afterwards({ messages: [answer("done")], worked: wrote(1) })
+    );
+    await opened({
+      watch,
+      shared: () => sharedAt(1),
+      definition: () => definitionAt(1, true),
+    });
+    const pressInBar = async (name: string) => {
+      await acted(async () => {
+        document
+          .querySelector<HTMLElement>(
+            `[data-slot="app-shell-header"] button[aria-label="${name}"]`
+          )
+          ?.click();
+        await Promise.resolve();
+      });
+      await settled();
+      return pressedInBar();
+    };
+    const seen = [
+      pressedInBar(),
+      await pressInBar("Settings"),
+      await pressInBar("Settings"),
+      await pressInBar("Runs"),
+      await pressInBar("Settings"),
+      await pressInBar("Flow"),
+    ];
+    // By the keyboard it says its name, as an icon alone.
+    await acted(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+      );
+      document
+        .querySelector<HTMLElement>(
+          '[data-slot="app-shell-header"] button[aria-label="Settings"]'
+        )
+        ?.focus();
+      await Promise.resolve();
+    });
+    const said = document.querySelector(
+      '[role="tooltip"][data-open]'
+    )?.textContent;
+
+    expect({ seen, said }).toStrictEqual({
+      seen: [
+        ["Flow"],
+        ["Settings"],
+        ["Flow"],
+        ["Runs"],
+        ["Settings"],
+        ["Flow"],
+      ],
+      said: "Settings",
     });
   });
 
