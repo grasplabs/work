@@ -1,11 +1,12 @@
 // Records how long each test file takes, for the split between CI's
 // shards (scripts/test-runs/test-shards.ts), from the shards' test-progress
 // artifacts (scripts/test-runs/stall-reporter.ts writes them), of the
-// last passing nightly runs, which run every file. Not the merge queue's:
+// last nightly runs, which run every file, whatever else in them failed.
+// Not the merge queue's:
 // one whose change can't reach core leaves core's files out
 // (scripts/test-runs/test-reach.ts), and they would lose their times.
 //
-//   gh run list --workflow ci.yml --event schedule --status success \
+//   gh run list --workflow ci.yml --event schedule --status completed \
 //     --limit 5 --json databaseId -q '.[].databaseId' |
 //     xargs -I{} gh run download {} -p 'test-progress-*' -D runs/{}
 //   vp run test:durations runs/*/*/test-progress.log
