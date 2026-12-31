@@ -1556,6 +1556,10 @@ msgstr "{name} ist bereits hinzugefügt"
 msgid "{name} is approved"
 msgstr "{name} ist genehmigt"
 
+#: src/chat/cards/name-card.tsx
+msgid "{name} is called {called} now."
+msgstr "{name} heißt jetzt {called}."
+
 #: src/chat/cards/connector-proposal-card.tsx
 #: src/settings/add-connection/words.ts
 msgid "{name} is connected"
@@ -4552,6 +4556,10 @@ msgstr "Ein anderes Feld hat bereits diesen Namen. Wählen Sie einen anderen."
 msgid "Another link is waiting for your answer, or you just turned one down. Try again in a moment."
 msgstr "Ein anderer Link wartet auf Ihre Antwort, oder Sie haben gerade einen abgelehnt. Versuchen Sie es gleich noch einmal."
 
+#: src/chat/cards/name-card.tsx
+msgid "Another name for {name}"
+msgstr "Ein anderer Name für {name}"
+
 #: src/brain/source-search.tsx
 msgctxt "how search found a memory"
 msgid "Another side of a disputed fact"
@@ -5372,6 +5380,10 @@ msgstr "Einen Server gefragt, was zum Hinzufügen als Connector nötig ist"
 msgid "Asked a Soul for a new draft"
 msgstr "Neuen Entwurf eines Souls angefordert"
 
+#: src/chat/thread/tool-lines.ts
+msgid "Asked about the new name"
+msgstr "Nach dem neuen Namen gefragt"
+
 #: src/connections/requested-connectors.tsx
 msgid "Asked by {asker}"
 msgstr "Angefragt von {asker}"
@@ -5540,6 +5552,10 @@ msgstr "Wird gefragt"
 #: src/chat/thread/tool-lines.ts
 msgid "Asking {soul}"
 msgstr "{soul} wird gefragt"
+
+#: src/chat/thread/tool-lines.ts
+msgid "Asking about the new name"
+msgstr "Fragt nach dem neuen Namen"
 
 #: src/chat/thread/tool-lines.ts
 msgid "Asking to connect {binding}"
@@ -22403,6 +22419,10 @@ msgstr "Umbenennen"
 msgid "Rename {name}"
 msgstr "{name} umbenennen"
 
+#: src/chat/cards/name-card.tsx
+msgid "Rename {name} to {called}?"
+msgstr "{name} ab jetzt {called} nennen?"
+
 #: src/chat/list/chat-window.tsx
 msgid "Rename chat"
 msgstr "Chat umbenennen"
@@ -30796,6 +30816,7 @@ msgstr "Versuchen Sie es mit einem kleineren PDF mit auswählbarem Text oder ver
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/builds.tsx
+#: src/chat/cards/name-card.tsx
 #: src/chat/cards/note-card.tsx
 #: src/chat/chat-body.tsx
 #: src/chat/composer/mention-panel.tsx
@@ -31090,6 +31111,7 @@ msgid "Under your earlier agreement, you can also delete just the audio. This en
 msgstr "Laut deiner früheren Vereinbarung kannst du auch nur die Aufnahme löschen. Damit endet dein Interview endgültig. Das Transkript bleibt bis zur Löschung oder bis zum Ablauf der Aufbewahrungsfrist erhalten."
 
 #: src/brain/memory-document.tsx
+#: src/chat/cards/name-card.tsx
 #: src/chat/cards/note-card.tsx
 #: src/chat/cards/saved-memory.tsx
 #: src/drafts/share-with-team.tsx
@@ -33999,6 +34021,10 @@ msgstr "Ja oder nein, optional"
 #: src/teammates/lesson.tsx
 msgid "Yes, always"
 msgstr "Ja, immer"
+
+#: src/chat/cards/name-card.tsx
+msgid "Yes, change it"
+msgstr "Ja, ändern"
 
 #: src/chat/cards/note-card.tsx
 msgid "Yes, keep it"

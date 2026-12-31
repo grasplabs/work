@@ -75,6 +75,7 @@ const toolKinds: Readonly<Record<LineToolName, StepKind>> = {
   answerBefore: "read",
   proposeRoutine: "write",
   proposeNote: "write",
+  proposeName: "write",
   proposeAddMcp: "connect",
   proposeConnectApp: "connect",
   searchFiles: "search",
@@ -203,6 +204,8 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       done ? t`Saved to memory` : t`Saving to memory`,
     proposeNote: (_input, done) =>
       done ? t`Asked what to keep` : t`Asking what to keep`,
+    proposeName: (_input, done) =>
+      done ? t`Asked about the new name` : t`Asking about the new name`,
     connectionsList: (_input, done) =>
       done ? t`Checked connected apps` : t`Checking connected apps`,
     connectionsSearch: (_input, done) =>

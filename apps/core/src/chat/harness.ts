@@ -195,6 +195,7 @@ import {
 } from "./shown.ts";
 import type { ShownRange } from "./shown.ts";
 import { viewedSubject } from "./subjects.ts";
+import { proposeNameTool } from "./teammate-name.ts";
 import { proposeNoteTool } from "./teammate-notes.ts";
 import type { ChatTeammate } from "./teammate.ts";
 import { answeredAtIn, asksPerson, messageIdOf } from "./transcript.ts";
@@ -4775,6 +4776,12 @@ export class ChatHarness {
           ? {}
           : {
               note: proposeNoteTool(
+                env,
+                scope.personId,
+                request.context.reviews,
+                async () => await this.#recentQuestions()
+              ),
+              rename: proposeNameTool(
                 env,
                 scope.personId,
                 request.context.reviews,

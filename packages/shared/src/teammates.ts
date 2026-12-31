@@ -267,6 +267,13 @@ export const noteProposalSchema = note
       : replaces === null && within(says, noteLimits.fact)
   );
 export type NoteProposal = z.infer<typeof noteProposalSchema>;
+/** Another name a Soul proposes for itself in its chat: `name` is the one it had then. */
+export const nameProposalSchema = z.strictObject({
+  teammateId: teammateIdSchema,
+  name,
+  called: name,
+});
+export type NameProposal = z.infer<typeof nameProposalSchema>;
 export const teammateInputs = {
   markBlueprint: key.extend(
     soulDefinitionSchema.pick({ description: true, playbook: true }).shape
