@@ -713,37 +713,23 @@ const totalsIn = (
         ? taxes.map((share) => -share)
         : []),
     ].some((less) => Math.abs(sum * (1 - less / 100) - value) < 0.0051);
-  const isTotal = (entry: Amount) => {
-    const { value } = entry;
-    const isSum = matches(entry);
-    // It comes on top once.
-    if (isSum && value > sum + 0.0051) {
-      taxedSum = true;
-    }
-    return isSum;
-  };
-  const record = (value: number) => {
+  const record = (value: number, includesTax: boolean) => {
     totals.push(value);
-    if (!taxedSum) {
+    if (!includesTax) {
       untaxedTotals.push(value);
     }
   };
   const settle = () => {
     if (sum !== 0) {
-      const right = ahead.filter((entry) => {
-        const { value } = entry;
-        const wasTaxed = taxedSum;
-        const ok = isTotal(entry);
-        if (ok) {
-          totals.push(value);
-          if (!wasTaxed && !taxedSum) {
-            untaxedTotals.push(value);
-          }
+      // Each leading amount describes the same parts. Checking a gross
+      // total must not turn the net sum of those parts into a gross sum.
+      for (const entry of ahead) {
+        if (matches(entry)) {
+          record(entry.value, taxedSum || entry.value > sum + 0.0051);
+        } else {
+          isLost = true;
         }
-        return ok;
-      });
-      // An entry nobody can follow may be a part of any total after it.
-      isLost ||= right.length < ahead.length;
+      }
       ahead = [];
     }
   };
@@ -766,9 +752,10 @@ const totalsIn = (
         isLost = true;
         ahead = [];
       }
-      if (!isLost && isTotal(entry)) {
+      if (!isLost && matches(entry)) {
+        taxedSum ||= value > sum + 0.0051;
         sum = value;
-        record(value);
+        record(value, taxedSum);
       } else {
         sum = 0;
         taxedSum = false;
