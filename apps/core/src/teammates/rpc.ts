@@ -195,7 +195,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
             book: async () => await Promise.resolve(key.setup.playbook),
           }
         : {
-            may: async (contact: string | null = null) => {
+            may: async (addresses: string[] = []) => {
               const row = await requireTeammate(
                 this.#env,
                 by.userId,
@@ -203,11 +203,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
                 "owner",
                 "working",
                 {
-                  parties: {
-                    author: null,
-                    participant: null,
-                    contact_hash: contact,
-                  },
+                  addresses,
                   acting: true,
                 }
               );
@@ -269,7 +265,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
           refuse("changed");
         }
         await asked.book();
-        await asked.may(hash);
+        await asked.may([hash]);
       };
       try {
         const { writeDraft } = await import("./writing.ts");
@@ -322,15 +318,8 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       const { setup, asked } = await this.#trying(by, key);
       const { readTrialMails } = await import("./trial.ts");
       const check = async (hashes: string[]) => {
-        if ("teammateId" in key) {
-          await checkAddresses(
-            this.#env,
-            key.teammateId,
-            hashes.map((lookup) => ({ kind: "address", lookup }))
-          );
-          await asked.book();
-        }
-        await asked.may();
+        await asked.book();
+        await asked.may(hashes);
       };
       return await readTrialMails(
         this.#env,

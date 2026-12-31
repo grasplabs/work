@@ -149,6 +149,29 @@ describe("a new teammate's trial", slow, () => {
     expect(provider.requests).toHaveLength(1);
   });
 
+  it("withholds the trial when the owner forgets a sender during selection", async () => {
+    const { api } = await someoneWith(answered(asked));
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const provider = await answeringProvider(async () => {
+      await api.eraseContact({
+        teammateId,
+        generation,
+        address: "bob@customer.test",
+      });
+      return picks(0);
+    });
+    const result = await outcome(
+      api.trial({ teammateId, generation, bookVersion: 1 })
+    );
+    expect({ result, calls: provider.requests.length }).toStrictEqual({
+      result: "teammate.not_found",
+      calls: 1,
+    });
+  });
+
   it("shows what came in and what the person sent back, and tells no model their answer", async () => {
     const { api, person } = await someoneWith(answered(asked));
     const provider = await fakeProvider(

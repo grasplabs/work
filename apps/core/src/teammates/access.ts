@@ -306,10 +306,13 @@ export const requireTeammate = async (
   state: "any" | "working" | "workingOrOwned" = "any",
   {
     parties,
+    addresses,
     acting,
     wrote = [],
   }: {
     parties?: Parties;
+    /** Batch of senders considered for a saved trial, checked with ownership. */
+    addresses?: readonly string[];
     acting?: boolean;
     wrote?: (string | null | undefined)[];
   } = {}
@@ -320,7 +323,13 @@ export const requireTeammate = async (
     state === "any" && need !== "owner" && need !== "review"
       ? mayActSql(user, true)
       : sql`0`;
-  const edges = parties === undefined ? [] : edgesOf(parties);
+  const edges = [
+    ...(parties === undefined ? [] : edgesOf(parties)),
+    ...[...new Set(addresses)].map((lookup) => ({
+      kind: "address" as const,
+      lookup,
+    })),
+  ];
   const row = await drizzle(env.DB).get<
     LiveRow & { stands: number; gone: string }
   >(
