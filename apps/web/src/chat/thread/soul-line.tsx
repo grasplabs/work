@@ -16,12 +16,13 @@ import { TurningWords } from "./working-words.tsx";
 
 // The one line a Soul works on, in its chat: its own head, thinking, and what
 // it does. It is no row of the thread: it stands right under the last one, in
-// room that is always there, so it comes and goes and nothing moves.
+// room that is always there, so it comes and goes and nothing moves. Where the
+// answer begins its first words take the line's place, head and all.
 
-/** So long after it went to work its head comes, in ms: a quick answer has none. */
-const HEAD_AFTER = 500;
-/** And its words after its head. */
-const WORDS_AFTER = 700;
+/** So long after it went to work its line comes, in ms: a quick answer has none. */
+const COMES_AFTER = 400;
+/** What it says stands at least this long: a step over sooner is never said, nor flashes by. */
+const STANDS = 1200;
 /** It stays over a gap this short between two things it does. */
 const STAY = 150;
 /** It is gone once it has faded, in `duration.open`. */
@@ -53,17 +54,13 @@ const styles = stylex.create({
     color: colors.mutedForeground,
   },
   head: { display: "flex", flexShrink: 0 },
-  comes: {
-    animationName: {
-      default: `${comes}, ${grows}`,
-      [media.reducedMotion]: comes,
-    },
+  grows: {
+    animationName: { default: grows, [media.reducedMotion]: "none" },
     animationDuration: duration.open,
     animationTimingFunction: duration.ease,
   },
-  words: {
-    display: "flex",
-    minWidth: 0,
+  words: { display: "flex", minWidth: 0 },
+  arrives: {
     animationName: comes,
     animationDuration: duration.open,
     animationTimingFunction: duration.ease,
@@ -93,32 +90,25 @@ export type ThreadSoul = { name: string } & (
 export const lookOf = (soul: ThreadSoul): Look | "stephen" =>
   "stephen" in soul ? "stephen" : soul;
 
-/** How much of the line shows, and whether that is on its way out. */
-interface Stands {
-  shows: "head" | "nothing" | "words";
-  leaving: boolean;
-}
-const nothing: Stands = { shows: "nothing", leaving: false };
+/** Where the line stands: not there, there, or on its way out. */
+type Stands = "nothing" | "there" | "leaving";
 
 /** What comes after how it `stands`, from whether there is work, and after how long. */
 const nextOf = (
-  { shows, leaving }: Stands,
+  stands: Stands,
   working: boolean
 ): { next: Stands; after: number } | undefined => {
   if (working) {
-    if (shows === "nothing") {
-      return { next: { shows: "head", leaving: false }, after: HEAD_AFTER };
-    }
-    return shows === "head"
-      ? { next: { shows: "words", leaving: false }, after: WORDS_AFTER }
+    return stands === "nothing"
+      ? { next: "there", after: COMES_AFTER }
       : undefined;
   }
-  if (shows === "nothing") {
+  if (stands === "nothing") {
     return undefined;
   }
-  return leaving
-    ? { next: nothing, after: LEAVES }
-    : { next: { shows, leaving: true }, after: STAY };
+  return stands === "leaving"
+    ? { next: "nothing", after: LEAVES }
+    : { next: "leaving", after: STAY };
 };
 
 const Line = ({
@@ -131,16 +121,19 @@ const Line = ({
 }) => {
   const working = words !== undefined;
   const { end: away } = useMessageScrollerScrollable();
-  const [stands, setStands] = useState(nothing);
-  const { shows, leaving } = stands;
+  const [stands, setStands] = useState<Stands>("nothing");
+  const shows = stands !== "nothing";
   // What it did last stands until the line is gone.
   const [said, setSaid] = useState(words);
-  if (working && said !== words) {
+  // That, once it stood long enough to be read: then the next may come.
+  const [read, setRead] = useState<string>();
+  if (working && said !== words && (read === said || !shows)) {
     setSaid(words);
+    setRead(undefined);
   }
   // Back to work as it leaves: it never left.
-  if (working && leaving) {
-    setStands({ shows: "words", leaving: false });
+  if (working && stands === "leaving") {
+    setStands("there");
   }
   useEffect(() => {
     const { next, after } = nextOf(stands, working) ?? {};
@@ -149,25 +142,35 @@ const Line = ({
         ? undefined
         : setTimeout(() => {
             setStands(next);
+            if (next === "nothing") {
+              setRead(undefined);
+            }
           }, after);
     return () => {
       clearTimeout(timer);
     };
   }, [stands, working]);
-  if (shows === "nothing") {
+  useEffect(() => {
+    const timer = shows
+      ? setTimeout(() => {
+          setRead(said);
+        }, STANDS)
+      : undefined;
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [said, shows]);
+  if (!shows) {
     return null;
   }
+  const leaving = stands === "leaving";
   return (
     <div
       data-slot="soul-line"
-      {...stylex.props(styles.line, leaving && styles.leaves)}
+      {...stylex.props(styles.line, styles.arrives, leaving && styles.leaves)}
     >
       <span
-        {...stylex.props(
-          styles.head,
-          shows === "head" && styles.comes,
-          leaving && styles.shrinks
-        )}
+        {...stylex.props(styles.head, styles.grows, leaving && styles.shrinks)}
       >
         <SoulHead
           beside={said}
@@ -177,7 +180,7 @@ const Line = ({
           size="sm"
         />
       </span>
-      {shows === "head" || said === undefined ? null : (
+      {said === undefined ? null : (
         <span {...stylex.props(styles.words)}>
           <TurningWords words={said} />
         </span>
@@ -192,7 +195,7 @@ export const SoulLine = ({
   words,
 }: {
   soul: ThreadSoul | undefined;
-  /** Null once what it worked on stands in the line's place: it goes at once, or that pushes it down. */
+  /** Null once its answer, or what it worked on, stands in the line's place: it goes at once, or that pushes it down. */
   words: string | null | undefined;
 }) =>
   soul === undefined ? null : (

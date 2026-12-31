@@ -464,6 +464,8 @@ const StatusContext = createContext<MessageStatus>("done");
 const ComingContext = createContext(false);
 const SayComingContext =
   createContext<Dispatch<SetStateAction<number>>>(nothing);
+/** Whether the Message was there before it had any words. */
+const AwaitedContext = createContext(false);
 
 const isLive = (status: MessageStatus) =>
   status === "thinking" || status === "streaming";
@@ -508,6 +510,9 @@ export const Message = ({
   const status = given === "done" && coming > 0 ? "streaming" : given;
   const was = useRef<MessageStatus | null>(null);
   const { streaming, done, stopped } = words;
+  // Seen before it had any words: all of them are news.
+  // oxlint-disable-next-line react/hook-use-state -- as it was when it came
+  const [awaited] = useState(given === "thinking");
   // Said once as the status changes; a message drawn done or stopped (from history) says nothing.
   useEffect(() => {
     const before = was.current;
@@ -526,30 +531,32 @@ export const Message = ({
     <AlignContext value={align}>
       <StatusContext value={status}>
         <SayComingContext value={setComing}>
-          <ComingContext value={coming > 0}>
-            <article
-              tabIndex={end ? undefined : -1}
-              aria-label={
-                labelledBy === undefined
-                  ? (label ?? (end ? words.user : words.assistant))
-                  : label
-              }
-              aria-labelledby={labelledBy}
-              data-slot="message"
-              data-align={align}
-              data-status={status}
-              {...stylex.props(
-                stylex.defaultMarker(),
-                styles.root,
-                end && styles.end,
-                !end && styles.start,
-                !end && focusRingText,
-                style
-              )}
-            >
-              {children}
-            </article>
-          </ComingContext>
+          <AwaitedContext value={awaited}>
+            <ComingContext value={coming > 0}>
+              <article
+                tabIndex={end ? undefined : -1}
+                aria-label={
+                  labelledBy === undefined
+                    ? (label ?? (end ? words.user : words.assistant))
+                    : label
+                }
+                aria-labelledby={labelledBy}
+                data-slot="message"
+                data-align={align}
+                data-status={status}
+                {...stylex.props(
+                  stylex.defaultMarker(),
+                  styles.root,
+                  end && styles.end,
+                  !end && styles.start,
+                  !end && focusRingText,
+                  style
+                )}
+              >
+                {children}
+              </article>
+            </ComingContext>
+          </AwaitedContext>
         </SayComingContext>
       </StatusContext>
     </AlignContext>
@@ -633,7 +640,8 @@ export const MessageResponse = ({
   const { shown, writing, coming } = useWordBeat(
     children,
     given ?? status === "streaming",
-    status === "stopped" || status === "error"
+    status === "stopped" || status === "error",
+    use(AwaitedContext)
   );
   const setComing = use(SayComingContext);
   useLayoutEffect(() => {

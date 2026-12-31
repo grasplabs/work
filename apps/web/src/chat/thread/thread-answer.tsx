@@ -18,11 +18,10 @@ import {
   RefreshCwIcon,
 } from "@grasp-os/ui/lib/icons";
 import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { nothing } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { use, useEffect, useEffectEvent, useRef, useState } from "react";
+import { use, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatDuration, formatList } from "../../format.ts";
@@ -837,20 +836,33 @@ const AnswerFailure = ({
  */
 const useWorksOn = (
   { soul, onWorks }: AnswerContext,
-  working: WorkingNow | undefined
+  working: WorkingNow | undefined,
+  /** It has words of its own: they stand where the line did. */
+  speaks: boolean
 ): string | undefined => {
   const words =
     soul === undefined ? undefined : (working?.title ?? working?.words);
   const tell = useEffectEvent(onWorks);
-  useEffect(() => {
-    if (words === undefined) {
-      return nothing;
+  const told = useRef(false);
+  // Before the page is painted: the line and the words that take its place
+  // are never seen together.
+  useLayoutEffect(() => {
+    if (words !== undefined) {
+      told.current = true;
+      tell(words);
+    } else if (told.current) {
+      told.current = !speaks;
+      tell(speaks ? null : undefined);
     }
-    tell(words);
-    return () => {
-      tell();
-    };
-  }, [words]);
+  }, [words, speaks]);
+  useLayoutEffect(
+    () => () => {
+      if (told.current) {
+        tell();
+      }
+    },
+    []
+  );
   return soul === undefined ? undefined : working?.words;
 };
 
@@ -923,7 +935,7 @@ export const AnswerRow = ({
     thinking,
     notes
   );
-  const elsewhere = useWorksOn(context, working);
+  const elsewhere = useWorksOn(context, working, cited.text !== "");
   const talks = use(TalkContext) !== undefined;
   const actions = {
     copyText: status === "error" ? "" : withAddresses(copyText, found.ids),

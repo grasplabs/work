@@ -204,6 +204,46 @@ describe(MessageResponse, () => {
     expect(brought[all.indexOf(before)]).toBe(1);
   });
 
+  it("lets an answer that was waited for out from its first word, also where it comes whole and done, and one from before at once", async () => {
+    const clock = pageClock();
+    const { host, root, gone } = page();
+    const message = (status: "done" | "thinking") => (
+      <Message status={status}>
+        <MessageContent>
+          {status === "thinking" ? null : (
+            <MessageResponse>{textOf(WORDS)}</MessageResponse>
+          )}
+        </MessageContent>
+      </Message>
+    );
+    act(() => {
+      root.render(message("thinking"));
+    });
+    act(() => {
+      root.render(message("done"));
+    });
+    const first = host.textContent.match(/word\d+/gu)?.length ?? 0;
+    const start = clock.now();
+    while (clock.now() - start < 6000) {
+      // oxlint-disable-next-line no-await-in-loop -- one frame after another
+      await clock.frame(FRAME);
+    }
+    const end = host.textContent.trim();
+    gone();
+
+    expect(first).toBe(0);
+    expect(end).toBe(textOf(WORDS).trim());
+
+    const before = page();
+    act(() => {
+      before.root.render(message("done"));
+    });
+    const atOnce = before.host.textContent.trim();
+    before.gone();
+
+    expect(atOnce).toBe(textOf(WORDS).trim());
+  });
+
   it("asks for no more frames once it is gone while words come", async () => {
     const clock = pageClock();
     const { root, gone } = page();

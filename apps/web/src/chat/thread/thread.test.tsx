@@ -333,6 +333,19 @@ const soulLine = () => {
   );
 };
 
+/** What that line says `ms` on: the words that stand, not those on their way out. */
+const lineSays = (ms: number) => {
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+  const line =
+    document.querySelector('[data-slot="soul-line"]')?.textContent ?? "";
+  if (line.endsWith("Searching the brain for Notion")) {
+    return "searches";
+  }
+  return line.endsWith("Thinking") ? "thinks" : line;
+};
+
 const lineFor = async (
   messages: readonly ChatMessage[],
   modelWait: ModelWait
@@ -1165,8 +1178,7 @@ describe(ChatThread, () => {
         return soulLine();
       };
       const atOnce = soulLine();
-      const soon = wait(500);
-      const later = wait(700);
+      const comes = wait(400);
       const answers = document.querySelector('article[aria-label="Ada"]');
       const readOut = answers?.textContent.includes(
         "Searching the brain for Notion"
@@ -1176,34 +1188,30 @@ describe(ChatThread, () => {
         partial: null,
         running: false,
       });
-      const fades = wait(150);
-      const after = wait(300);
-      // A turn that is over while only its head was there never says a word.
+      // Its first words stand where the line did, never both.
+      const answered = soulLine();
+      // A turn that is over before its line comes never shows one.
       showNext({ messages: [aboutNotion], partial: searching, running: true });
-      wait(500);
+      wait(300);
       showNext({
         messages: [aboutNotion, answerBy(2, "It is there.")],
         partial: null,
         running: false,
       });
-      const brief = [wait(150), wait(300)];
+      const brief = wait(400);
 
       expect({
         atOnce,
-        soon,
-        later,
+        comes,
         readOut,
-        fades,
-        after,
+        answered,
         brief,
       }).toStrictEqual({
         atOnce: null,
-        soon: { head: true, says: false },
-        later: { head: true, says: true },
+        comes: { head: true, says: true },
         readOut: true,
-        fades: { head: true, says: true },
-        after: null,
-        brief: [{ head: true, says: false }, null],
+        answered: null,
+        brief: null,
       });
       // The model's own title for its thought is for the eye alone.
       showNext({
@@ -1216,8 +1224,7 @@ describe(ChatThread, () => {
         },
         running: true,
       });
-      wait(500);
-      wait(700);
+      wait(400);
 
       expect(
         document.querySelector('[data-slot="soul-line"]')?.textContent
@@ -1225,6 +1232,73 @@ describe(ChatThread, () => {
       expect(
         document.querySelector('article[aria-label="Ada"]')?.textContent
       ).toMatch(/^Thinking/u);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("works from the moment a question is sent to its Soul, and never flashes a step that is over at once", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const soul: ThreadSoul = { name: "Ada", hue: "leaf", shape: "oval" };
+      const searching = {
+        text: "",
+        code: [],
+        tools: [
+          {
+            callId: "search",
+            tool: "searchBrain" as const,
+            codeBefore: 0,
+            input: { question: "Notion" },
+          },
+        ],
+        reasoning: "",
+      };
+      const thinks = { ...searching, tools: [], reasoning: "Hm." };
+      await thread(
+        [asked, answerBy(2, "Four.")],
+        null,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+          text: "And Notion?",
+          mentions: [],
+          files: [],
+          at: "2026-10-27T09:00:05.000Z",
+          queues: false,
+          key: "key-1",
+          chatId: "chat",
+          userId: "ada",
+          told: { model: "openai/gpt-5" },
+          asked: "",
+          owner: "box",
+          state: "sending",
+        },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        soul
+      );
+      const sent = lineSays(400);
+      showNext({ messages: [aboutNotion], partial: searching, running: true });
+      const searches = lineSays(300);
+      showNext({ messages: [aboutNotion], partial: thinks, running: true });
+      const over = lineSays(1200);
+      showNext({ messages: [aboutNotion], partial: searching, running: true });
+      const longer = lineSays(0);
+
+      expect({ sent, searches, over, longer }).toStrictEqual({
+        sent: "thinks",
+        searches: "thinks",
+        over: "thinks",
+        longer: "searches",
+      });
     } finally {
       vi.useRealTimers();
     }

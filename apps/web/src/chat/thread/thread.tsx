@@ -193,6 +193,21 @@ const noTools: readonly ChatToolEvent[] = [];
 /** Where nothing is queued. */
 const noQueued: readonly ChatQueued[] = [];
 
+/**
+ * What the Soul does now, and how it is told: at it from the moment a question
+ * is sent, not only once core says so.
+ */
+const useSoulWorks = (pending: PendingQuestion | undefined) => {
+  const { t } = useLingui();
+  const [works, setWorks] = useState<string | null>();
+  const takesUp = pending !== undefined && !pending.queues;
+  if (takesUp && works === null) {
+    // Its last answer took the line's place; this one has not.
+    setWorks(undefined);
+  }
+  return [takesUp ? (works ?? t`Thinking`) : works, setWorks] as const;
+};
+
 /** The keys of the loading pairs: the same each time. */
 const loadingPairs = ["first", "second"] as const;
 
@@ -483,8 +498,7 @@ export const ChatThread = ({
   children?: ReactNode;
 }) => {
   const { t } = useLingui();
-  /** What the Soul does now. */
-  const [works, setWorks] = useState<string | null>();
+  const [works, setWorks] = useSoulWorks(pending);
   const workingLabelOf = useWorkingLabel();
   const said = useThreadFacts(messages, running);
   const { answerThinking, lastAnswer, answersLast, lastFailed } = said;
