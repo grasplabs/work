@@ -2,7 +2,7 @@ import { isRecord } from "@grasp-os/shared/json";
 
 import { calculationIn } from "./calculations.ts";
 import { namesApart, recordName } from "./canvas/step-words.ts";
-import { stepAncestors, stepRecordsOf, stepWithId } from "./draft-document.ts";
+import { stepAncestors, stepRecordsOf } from "./draft-document.ts";
 import { expressionShape, templateReads } from "./expression-reads.ts";
 import { readablesAt, readDocument } from "./readable-data.ts";
 import type { Readable, ReadableSource } from "./readable-data.ts";
@@ -401,6 +401,7 @@ const preparedType = (
 /** What readable `each` of a step is, as its controls take it; `before` is what steps before it gave. */
 const stepItems = (
   document: JsonRecord,
+  step: Readonly<JsonRecord> | undefined,
   each: Readable,
   before: readonly StepData[],
   called: Called
@@ -409,7 +410,6 @@ const stepItems = (
     return [];
   }
   const { id } = each.source;
-  const step = stepWithId(document, id);
   if (step === undefined) {
     return [];
   }
@@ -495,9 +495,13 @@ export const stepDataAt = (
       expression: "item",
     });
   }
+  // Walked once, not again for each step before this one: the canvas reads
+  // all of them for every card. Of two steps with one ID, the first is read.
+  const steps = stepRecordsOf(document);
+  const byId = new Map(steps.toReversed().map((step) => [step.id, step]));
   // Two steps of one name give data of the same names: only this tells it apart.
   const names = namesApart(
-    stepRecordsOf(document).map((step) => ({
+    steps.map((step) => ({
       id: String(step.id),
       name: recordName(step),
     }))
@@ -508,6 +512,7 @@ export const stepDataAt = (
       const title = names.get(from.id) ?? from.title;
       return stepItems(
         document,
+        byId.get(from.id),
         { ...each, source: { ...from, title } },
         before,
         called

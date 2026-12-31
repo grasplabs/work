@@ -16,9 +16,13 @@ import {
 
 export type JsonRecord = Record<string, unknown>;
 
+const listPaths: ReadonlyMap<unknown, readonly string[]> = new Map(
+  Object.entries(stepListPaths)
+);
+
 /** The paths of the lists of steps a step of `type` holds (the format's `stepListPaths`): none for a type the format doesn't have. */
 export const listPathsOf = (type: unknown): readonly string[] =>
-  Object.entries(stepListPaths).find(([each]) => each === type)?.[1] ?? [];
+  listPaths.get(type) ?? [];
 
 /** The list path of each kind of a diagram's scope. */
 export const scopePaths = {

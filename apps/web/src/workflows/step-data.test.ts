@@ -1,7 +1,7 @@
 import type { WorkflowActionInput } from "@grasp-os/shared/workflow-actions";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { loadExpressionParser } from "./expression-reads.ts";
+import { loadExpressionParser, parsedExpression } from "./expression-reads.ts";
 import { dataOf, givenType, stepDataAt } from "./step-data.ts";
 import type { Called } from "./test-calls.ts";
 
@@ -64,6 +64,31 @@ const readsAt = (source: string, at: string | null, called?: Called) =>
   stepDataAt(source, at, false, called).map(
     ({ name, expression, kind, maybe }) => [name, expression, kind, maybe]
   );
+
+/** How often the first of `count` steps is come by, for what the last may read. */
+const timesRead = (count: number): number => {
+  let times = 0;
+  const steps = Array.from({ length: count }, (_, index) => ({
+    get id() {
+      times += index === 0 ? 1 : 0;
+      return `step${String(index)}`;
+    },
+    type: "value",
+    value: { $expr: "args.total" },
+  }));
+  stepDataAt({ steps }, `step${String(count - 1)}`);
+  return times;
+};
+
+/** Two steps of one ID, which prepare `first` and `second`. */
+const twice = (first: unknown, second: unknown) =>
+  JSON.stringify({
+    steps: [
+      { id: "same", type: "value", value: first },
+      { id: "same", type: "value", value: second },
+      { id: "last", type: "wait", for: "1 day" },
+    ],
+  });
 
 describe("what a call answers, detail by detail", () => {
   beforeAll(async () => {
@@ -211,5 +236,21 @@ describe("what a call answers, detail by detail", () => {
       ],
       loopItem: { kind: "json" },
     });
+  });
+
+  it("goes through a long draft as often as a short one, and reads each expression once", () => {
+    const [short, long] = [timesRead(20), timesRead(200)];
+    const sum = "args.total * 1.21";
+
+    expect(long).toBe(short);
+    expect(parsedExpression(sum)?.node.type).toBe("BinaryExpression");
+    expect(parsedExpression(sum)).toBe(parsedExpression(sum));
+  });
+
+  it("reads the first of two steps with one ID", () => {
+    expect(readsAt(twice(1, "words"), "last")).toStrictEqual([
+      [undefined, "same", "number", false],
+      [undefined, "same", "number", false],
+    ]);
   });
 });
