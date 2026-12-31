@@ -4192,9 +4192,10 @@ describe("teammates", () => {
     await go("");
     await meet("Bram");
     await until(() => {
-      expect(made).toHaveLength(3);
+      expect(pageText()).toContain("I’m reading up on your company first.");
     });
-    expect(pageText()).toContain("I’m reading up on your company first.");
+    // It is the same one they wait for.
+    expect(made).toHaveLength(2);
     expect(new Set(made.map(({ key }) => key)).size).toBe(1);
   });
 
@@ -4224,7 +4225,7 @@ describe("teammates", () => {
     expect(made).toHaveLength(1);
   });
 
-  it("holds a Soul as made once core says so, whatever became of another time it was asked for", async () => {
+  it("says the same of a Soul to whoever left and came back, and asks for a new one only after it failed", async () => {
     wantStillness();
     const core = fakeCore();
     const asked: PromiseWithResolvers<Profile>[] = [];
@@ -4238,23 +4239,25 @@ describe("teammates", () => {
     await addSoul();
     await go("");
     await go("?view=new&ready=quotes");
-    await until(() => {
-      expect(asked).toHaveLength(2);
-    });
-    await go("");
     await act(async () => {
       asked[0]?.reject(internalErrors.create("internal.unexpected"));
       await Promise.resolve();
     });
-    // The second is still on its way.
+    await until(() => {
+      expect(pageText()).toContain("That didn’t work. Shall we try again?");
+    });
+    await press("Try again");
+    await go("");
     expect(pageText()).not.toContain("Not finished yet");
+    await go("?view=new&ready=quotes");
     await act(async () => {
-      asked[1]?.reject(internalErrors.create("internal.unexpected"));
+      asked[1]?.resolve({ ...profile, name: "Bram" });
       await Promise.resolve();
     });
     await until(() => {
-      expect(pageText()).toContain("Not finished yet");
+      expect(pageText()).toContain("Hi, I’m Bram 👋");
     });
+    expect(asked).toHaveLength(2);
   });
 
   it("takes no more wishes than core can keep, and leaves the one too many in the box", async () => {

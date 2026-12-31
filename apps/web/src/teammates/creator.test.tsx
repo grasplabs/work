@@ -103,10 +103,10 @@ const says = async (words: string) => {
 const page = () => document.body.textContent;
 /** What the box is called, as a screen reader says it. */
 const boxName = () => box()?.getAttribute("aria-label");
-const add = async () => {
+const press = async (button: string) => {
   await act(async () => {
     [...document.querySelectorAll("button")]
-      .find(({ textContent }) => textContent === "Add to my Souls")
+      .find(({ textContent }) => textContent === button)
       ?.click();
     await Promise.resolve();
   });
@@ -117,7 +117,7 @@ const saysAll = async () => {
   await says("Answer my mail");
   await says("Short and warm");
   await says("About money");
-  await add();
+  await press("Add to my Souls");
 };
 
 interface MadeSoul {
@@ -128,9 +128,7 @@ interface MadeSoul {
 
 /** New Soul mounted in Strict Mode with `told` already kept under `place`. */
 const opensStrict = async (place: string, told: Told, ready?: ReadySoulId) => {
-  const first = Promise.withResolvers<MadeSoul>();
-  const second = Promise.withResolvers<MadeSoul>();
-  const pending = [first, second];
+  const making = Promise.withResolvers<MadeSoul>();
   const keys: string[] = [];
   const get = vi.fn<
     () => Promise<{
@@ -150,11 +148,7 @@ const opensStrict = async (place: string, told: Told, ready?: ReadySoulId) => {
     teammates: {
       create: async ({ key }: { key: string }) => {
         keys.push(key);
-        const next = pending.shift();
-        if (next === undefined) {
-          throw new Error("unexpected create");
-        }
-        return await next.promise;
+        return await making.promise;
       },
       get,
       suggest,
@@ -183,7 +177,7 @@ const opensStrict = async (place: string, told: Told, ready?: ReadySoulId) => {
     );
     await router.load();
   });
-  return { first, second, keys, get };
+  return { making, keys, get };
 };
 
 describe("making a Soul", () => {
@@ -268,7 +262,7 @@ describe("making a Soul", () => {
   });
 
   it("reads how a ready-made Soul starts and greets once when the page mounts twice", async () => {
-    const { first, second, keys, get } = await opensStrict(
+    const { making, keys, get } = await opensStrict(
       readyPlace("user_1", "customer-questions"),
       {
         answers: ["Mila", "Answer my mail", "Short and warm", "About money"],
@@ -285,39 +279,25 @@ describe("making a Soul", () => {
     );
 
     const soul: MadeSoul = { teammateId: "tm_1", name: "Mila", rights: [] };
-    first.resolve(soul);
-    await goes(90);
-    const afterFirst = {
-      reads: get.mock.calls.length,
-      waiting: page().includes(
-        "I’m reading up on your company first. One moment."
-      ),
-      greeted: page().includes("What I do: Answer my mail."),
-    };
-
-    second.resolve(soul);
+    making.resolve(soul);
     // Its own chat takes the place of this talk once that has faded.
     await goes(90, () => page().includes("What I do: Answer my mail."));
 
-    expect(keys).toStrictEqual(["ready-key", "ready-key"]);
-    expect(afterFirst).toStrictEqual({
-      reads: 0,
-      waiting: true,
-      greeted: false,
-    });
+    // Both mounts wait for the same one.
+    expect(keys).toStrictEqual(["ready-key"]);
     expect(get).toHaveBeenCalledOnce();
     expect(page()).toContain("Hi, I’m Mila 👋What I do: Answer my mail.");
   });
 
-  it("keeps a resumed Soul's hello when an earlier mount's answer comes in late", async () => {
-    const { first, second, keys, get } = await opensStrict("new user_1", {
+  it("says a resumed Soul's hello once, after what is being said", async () => {
+    const { making, keys, get } = await opensStrict("new user_1", {
       answers: ["Mila", "Answer my mail", "Short and warm", "About money"],
       asked: "waits",
       key: "resumed-key",
     });
 
     const soul: MadeSoul = { teammateId: "tm_1", name: "Mila", rights: [] };
-    second.resolve(soul);
+    making.resolve(soul);
     await goes(10);
     const early = {
       writing: page().includes(
@@ -327,15 +307,34 @@ describe("making a Soul", () => {
     };
 
     await goes(90);
-    const greeted = page();
 
-    first.resolve(soul);
-    await goes(5);
-
-    expect(keys).toStrictEqual(["resumed-key", "resumed-key"]);
+    expect(keys).toStrictEqual(["resumed-key"]);
     expect(early).toStrictEqual({ writing: true, greeted: false });
-    expect(greeted).toContain("Hi, I’m Mila 👋What I do: Answer my mail.");
     expect(get).toHaveBeenCalledOnce();
     expect(page()).toContain("Hi, I’m Mila 👋What I do: Answer my mail.");
   });
+
+  it.each([
+    { asked: undefined, button: "Add to my Souls" },
+    { asked: "fails" as const, button: "Try again" },
+  ])(
+    'reads nothing for a page they left after "$button"',
+    async ({ asked, button }) => {
+      const { making, keys, get } = await opensStrict("new user_1", {
+        answers: ["Mila", "Answer my mail", "Short and warm", "About money"],
+        ...(asked === undefined ? {} : { asked }),
+        key: "left-key",
+      });
+      await press(button);
+      act(() => {
+        root?.unmount();
+        root = undefined;
+      });
+      making.resolve({ teammateId: "tm_1", name: "Mila", rights: [] });
+      await goes(90);
+
+      expect(keys).toStrictEqual(["left-key"]);
+      expect(get).not.toHaveBeenCalled();
+    }
+  );
 });
