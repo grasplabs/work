@@ -1403,12 +1403,12 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
     expect(earlier.text).toContain("a file can't go along with a change");
   });
 
-  it("changes no reply once a sole owner's chat read private or outside content", async () => {
+  it("changes a sole owner's reply by their own words alone, whatever the chat read before", async () => {
     const ann = await member(idp);
     const finn = await finnOf(ann, {});
     const { conversation: chatObject } =
       await import("../src/platform/durable-objects.ts");
-    const { isError, text, given } = await hasAnswered(
+    const { isError, given } = await hasAnswered(
       ann,
       finn,
       [pasted, "Shorter please"],
@@ -1430,8 +1430,11 @@ describe("a mail pasted in a chat with a teammate", slow, () => {
       }
     );
 
-    expect([isError, given().length]).toStrictEqual([true, 1]);
-    expect(text).toContain("can't change a reply from here");
+    expect(isError).toBeFalsy();
+    expect(given().map(({ context }) => context.instruction)).toStrictEqual([
+      undefined,
+      "Shorter please",
+    ]);
   });
 
   it("changes no reply by what a mail says, and answers that mail", async () => {

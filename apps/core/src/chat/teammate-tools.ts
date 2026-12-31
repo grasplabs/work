@@ -595,16 +595,18 @@ const applyChange = async (
   person: Pick<Member, "userId" | "staff">,
   teammateId: Key["teammateId"],
   change: { draftId: string; instruction: string; question: number },
-  othersRead: boolean,
   fileIds: readonly string[]
 ): Promise<Outcome> => {
-  // Even for a sole owner, tainted chat context must not trigger a redraft on an unrelated turn.
-  if (!othersRead && (await mustConfirmForOthers(env, scope))) {
+  // Nobody typed it. Whatever else the chat has read, a change is no more than
+  // what the person typed themselves, right after the reply (`changeIn`), and
+  // only who checks that reply sees it; with a second reader the caller asks
+  // first (`mustConfirmForOthers`).
+  if (scope.unattended === true) {
     return {
       ok: false,
-      reason: "teammate.tainted",
+      reason: "teammate.unattended",
       message:
-        "This chat read outside or private content, so it can't change a reply from here. Ask the person to change it on its card.",
+        "Nobody is here to ask for that change, so nothing was changed. The person can change the reply on its card.",
     };
   }
   const given = await chatSession(env, scope).files(person.userId);
@@ -722,7 +724,6 @@ export const teammateWriteApi = (teammateId: Key["teammateId"]): AgentApi => ({
                 person,
                 teammateId,
                 change,
-                othersRead,
                 fileIds
               );
             }
