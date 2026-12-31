@@ -7,7 +7,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, RefObject } from "react";
 
-import type { Spot } from "./deck-lay.ts";
+import { lightWide, TITLE_LINE } from "./deck-lay.ts";
+import type { Setting, Spot } from "./deck-lay.ts";
 import { leaveCardOut, titleCard } from "./deck.ts";
 import type { DeckCard } from "./deck.ts";
 import { face } from "./face.stylex.ts";
@@ -134,13 +135,15 @@ const styles = stylex.create({
   },
   // Clear of the button in the corner.
   first: { maxWidth: "calc(100% - 46px)" },
-  // One long sentence never grows out of the card.
+  // One long sentence never grows out of the card. Inside its bubble: the
+  // line after the last would show in the bubble's own padding.
   short: {
     display: "-webkit-box",
     WebkitBoxOrient: "vertical",
     WebkitLineClamp: { default: 4, [fits.low]: 1 },
     overflow: "hidden",
   },
+  shortTo: (lines: number) => ({ WebkitLineClamp: lines }),
   name: {
     position: "relative",
     flexShrink: 0,
@@ -235,27 +238,42 @@ const styles = stylex.create({
     backgroundColor: "transparent",
     cursor: "pointer",
   },
-  lyingName: { minWidth: 0, paddingInline: "10px 8px" },
+  lyingName: (high: number) => ({
+    minWidth: 0,
+    minHeight: high,
+    paddingInline: "10px 8px",
+  }),
   lying: { padding: "9px", borderRadius: "32px" },
-  lyingField: { flexShrink: 0, padding: "14px", borderRadius: "24px" },
-  lyingTitle: { fontSize: "1.5rem" },
+  lyingField: { padding: "14px", borderRadius: "24px" },
+  // As large as fits (deck-lay.ts); a name longer than its room ends in dots.
+  lyingTitle: (size: string, lines: number) => ({
+    display: "-webkit-box",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: lines,
+    overflow: "hidden",
+    fontSize: size,
+    lineHeight: TITLE_LINE,
+    // The tail of a "y" reaches under its line.
+    paddingBlockEnd: "0.11em",
+    marginBlockEnd: "-0.11em",
+  }),
   // Its light at the start, its name beside it.
   flat: { flexDirection: "row", padding: "8px", borderRadius: "28px" },
   flatField: {
     flexGrow: 0,
     flexShrink: 0,
-    width: "72px",
     padding: 0,
     borderRadius: "20px",
   },
+  flatLight: (width: number) => ({ width }),
   flatName: {
     flexGrow: 1,
     flexShrink: 1,
     minWidth: 0,
     minHeight: 0,
+    paddingBlock: 0,
     paddingInline: "16px 10px",
   },
-  flatTitle: { fontSize: "1.3rem" },
   unseen: { display: "none" },
 });
 
@@ -267,7 +285,7 @@ const Title = ({
   id,
   title,
   open,
-  lying,
+  setting,
   flat,
   draft,
   onDraft,
@@ -279,7 +297,8 @@ const Title = ({
   title: string;
   /** It is the card before them: the pencil is there. */
   open: boolean;
-  lying: boolean;
+  /** How it is set once all of them lie there. */
+  setting: Setting | null;
   flat: boolean;
   draft: string | null;
   onDraft: (next: string | null) => void;
@@ -315,7 +334,7 @@ const Title = ({
     <div
       {...stylex.props(
         styles.name,
-        lying && styles.lyingName,
+        setting !== null && styles.lyingName(setting.named),
         flat && styles.flatName
       )}
     >
@@ -324,8 +343,8 @@ const Title = ({
         {...stylex.props(
           styles.title,
           title.length > longTitle && styles.longer,
-          lying && styles.lyingTitle,
-          flat && styles.flatTitle,
+          setting !== null &&
+            styles.lyingTitle(`${setting.size / 16}rem`, setting.lines),
           draft !== null && styles.written
         )}
       >
@@ -380,14 +399,16 @@ const Title = ({
 const Field = ({
   card: { feels, said },
   opened,
-  lying,
-  flat,
+  setting,
+  light: lit,
   dim,
 }: {
   card: DeckCard;
   opened: boolean;
-  lying: boolean;
-  flat: boolean;
+  /** How it is set once all of them lie there. */
+  setting: Setting | null;
+  /** How wide its light is at the start of a card that lies flat. */
+  light: number | null;
   dim: boolean;
 }) => {
   const { t } = useLingui();
@@ -397,8 +418,9 @@ const Field = ({
       {...stylex.props(
         styles.field,
         styles.ground(bright, full, deep),
-        lying && styles.lyingField,
-        flat && styles.flatField,
+        setting !== null && styles.lyingField,
+        lit !== null && styles.flatField,
+        lit !== null && styles.flatLight(lit),
         dim && styles.dimField
       )}
     >
@@ -411,18 +433,21 @@ const Field = ({
       />
       <ul
         aria-label={t`What you said about it`}
-        {...stylex.props(styles.said, flat && styles.unseen)}
+        {...stylex.props(styles.said, lit !== null && styles.unseen)}
       >
         {(opened ? said : said.slice(0, 1)).map((sentence, at) => (
           <li
             key={sentence}
-            {...stylex.props(
-              styles.bubble,
-              opened && at === 0 && styles.first,
-              !opened && styles.short
-            )}
+            {...stylex.props(styles.bubble, opened && at === 0 && styles.first)}
           >
-            {sentence}
+            <span
+              {...stylex.props(
+                !opened && styles.short,
+                setting !== null && styles.shortTo(setting.saidLines)
+              )}
+            >
+              {sentence}
+            </span>
           </li>
         ))}
       </ul>
@@ -502,6 +527,7 @@ export const Card = ({
   middle,
   all,
   flat: flatly,
+  setting: set,
   mine,
   opened,
   onOpen,
@@ -516,6 +542,8 @@ export const Card = ({
   all: boolean;
   /** Then it lies flat, its name beside its light. */
   flat: boolean;
+  /** How the words on them are set then. */
+  setting: Setting;
   /** They chose this one, or another; null until they do. */
   mine: boolean | null;
   /** Everything that was said about it stands on it. */
@@ -530,6 +558,7 @@ export const Card = ({
   const now = place === "now";
   const lying = all && place === "kept";
   const flat = lying && flatly;
+  const setting = lying ? set : null;
   const [draft, setDraft] = useState<string | null>(null);
   const editing = now ? draft : null;
   const fieldRef = useRef<HTMLTextAreaElement>(null);
@@ -574,9 +603,9 @@ export const Card = ({
       <Field
         card={card}
         dim={lying && mine === false}
-        flat={flat}
-        lying={lying}
+        light={flat ? lightWide(spot) : null}
         opened={opened}
+        setting={setting}
       />
       <Title
         draft={editing}
@@ -584,10 +613,10 @@ export const Card = ({
         flat={flat}
         id={id}
         leaveRef={leaveRef}
-        lying={lying}
         onCommit={commitDraft}
         onDraft={setDraft}
         open={now}
+        setting={setting}
         title={title}
       />
       {now ? (

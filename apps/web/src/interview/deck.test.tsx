@@ -624,6 +624,7 @@ describe("the cards at the end of the talk", () => {
           <Card
             all={false}
             flat={false}
+            setting={{ size: 24, lines: 2, named: 92, saidLines: 4 }}
             card={current}
             middle={200}
             mine={null}

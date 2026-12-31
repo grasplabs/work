@@ -10,7 +10,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { Card } from "./deck-card.tsx";
-import { cardSize, layOf, liesFlat, pressY, stackTop } from "./deck-lay.ts";
+import {
+  cardSize,
+  layOf,
+  liesFlat,
+  pressY,
+  settingIn,
+  stackTop,
+} from "./deck-lay.ts";
 import type { Span } from "./deck-lay.ts";
 import { DeckWords, wordsMarked } from "./deck-words.tsx";
 import { keepCard, keepPick, makeDeck, pickCard, useDeck } from "./deck.ts";
@@ -350,12 +357,12 @@ export const Cards = ({
   const { lines } = useProgress();
   const { room, span } = useSpan();
   const narrow = span.width < NARROW;
-  const flat = liesFlat(span);
   const cards = deck?.cards ?? [];
   const now = cards.findIndex(({ place }) => place === "now");
   const all = deck !== null && now === -1;
   const mine = deck?.mine ?? null;
   const kept = cards.filter(({ place }) => place === "kept").length;
+  const flat = liesFlat(span, kept);
   useSeat(all ? "cards" : "card");
   useHisLook(deck, all);
   // Made anew for each summary he gives; what is there stays when nothing was said since.
@@ -376,6 +383,14 @@ export const Cards = ({
     span,
     { all, mine }
   );
+  const lying = cards.findIndex(({ place }) => place === "kept");
+  const setting = settingIn(spots[lying] ?? cardSize(span), {
+    flat,
+    longest: Math.max(
+      0,
+      ...cards.map(({ place, title }) => (place === "kept" ? title.length : 0))
+    ),
+  });
   const words = wordsMarked(lines, narrow ? 6 : 10);
   return (
     <section aria-labelledby="cards" ref={room} {...stylex.props(styles.room)}>
@@ -421,12 +436,18 @@ export const Cards = ({
               }
             }}
             opened={opened === at}
+            setting={setting}
             spot={spot}
           />
         );
       })}
       {deck === null ? null : (
-        <div {...stylex.props(styles.press, styles.pressAt(pressY(span, all)))}>
+        <div
+          {...stylex.props(
+            styles.press,
+            styles.pressAt(pressY(span, all ? kept : null))
+          )}
+        >
           <div
             key={all ? `all ${mine === null}` : "one"}
             {...stylex.props(styles.presses)}

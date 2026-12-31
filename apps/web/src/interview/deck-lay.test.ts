@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { layOf } from "./deck-lay.ts";
+import { layOf, liesFlat, pressY, settingIn, TITLE_LINE } from "./deck-lay.ts";
 import type { Lying, Span, Spot } from "./deck-lay.ts";
 import { headIn } from "./stage/stephen.ts";
 
@@ -24,15 +24,15 @@ const screens: [string, Span][] = [
   ["a small window", { width: 780, height: 600 }],
   ["a phone", { width: 390, height: 780 }],
   ["a small phone", { width: 320, height: 568 }],
+  ["the smallest phone on its side", { width: 568, height: 272 }],
   ["a phone on its side", { width: 667, height: 319 }],
   ["a larger phone on its side", { width: 844, height: 334 }],
 ];
 
 describe(layOf, () => {
   it.each(screens)("keeps five cards in sight and apart on %s", (_, span) => {
-    const cards = layOf(kept(5), span, { all: true, mine: null }).map((spot) =>
-      sides(spot, span)
-    );
+    const spots = layOf(kept(5), span, { all: true, mine: null });
+    const cards = spots.map((spot) => sides(spot, span));
     const outside = cards.filter(
       ({ left, right, top, bottom }) =>
         left < 0 || right > span.width || top < 0 || bottom > span.height
@@ -49,8 +49,13 @@ describe(layOf, () => {
         )
     );
 
-    // Lower than two lines of its name, a card would cut it.
-    const cut = cards.filter(({ top, bottom }) => bottom - top < 40);
+    // Two lines of a name fit on each, with what they said above it or its light beside it.
+    const flat = liesFlat(span, 5);
+    const cut = spots.filter((spot) => {
+      const { size, lines, named } = settingIn(spot, { flat, longest: 40 });
+      const high = 2 * size * TITLE_LINE;
+      return lines < 2 || high > (flat ? spot.height : named - 22);
+    });
 
     expect({ outside, over, cut }).toStrictEqual({
       outside: [],
@@ -58,6 +63,46 @@ describe(layOf, () => {
       cut: [],
     });
   });
+
+  it.each(screens)(
+    "keeps the one they chose clear of what there is to press on %s",
+    (_, span) => {
+      const ring = 5;
+      const over = [2, 3, 4, 5].flatMap((many) =>
+        [0, many - 1].filter((mine) => {
+          const spot = layOf(kept(many), span, { all: true, mine })[mine];
+          return (
+            spot === undefined ||
+            sides(spot, span).bottom + ring * spot.scale > pressY(span, many)
+          );
+        })
+      );
+
+      expect(over).toStrictEqual([]);
+    }
+  );
+});
+
+describe(settingIn, () => {
+  it.each(screens)(
+    "leaves room for the longest name under what they said on %s",
+    (_, span) => {
+      const over = [2, 3, 4, 5].filter((many) => {
+        const [spot] = layOf(kept(many), span, { all: true, mine: null });
+        if (spot === undefined || liesFlat(span, many)) {
+          return false;
+        }
+        const { saidLines, named } = settingIn(spot, {
+          flat: false,
+          longest: 90,
+        });
+        // The edges of the card, those of the light, and the bubble's own.
+        return 18 + 28 + 21 + saidLines * 21 + named > spot.height;
+      });
+
+      expect(over).toStrictEqual([]);
+    }
+  );
 });
 
 describe(headIn, () => {
