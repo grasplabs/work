@@ -545,11 +545,13 @@ const taxRate =
   /(?<!\p{L})(?:\d{1,2}(?:[.,]\d{1,2})?\s*%\s+)?(?:VAT|btw|MwSt|USt|TVA|IVA)(?:\s*\(?\s*\d{1,2}(?:[.,]\d{1,2})?\s*%\)?)?/giu;
 const taxPct = String.raw`\d{1,2}(?:[.,]\d{1,2})?\s*%`;
 const taxAmount = String.raw`(?:${taxWord}\.?(?:\s*(?:\(\s*)?${taxPct}\)?)?)`;
-// Only a rate or definite article/preposition may sit between a tax marker and
-// VAT/btw/MwSt/TVA/IVA, and a following document noun ("VAT invoice", "btw-factuur")
-// describes paperwork rather than tax inclusion.
+// Only a rate or definite article/preposition (or a coordinated noun + conjunction
+// like "delivery and VAT") may sit before VAT/btw/MwSt/TVA/IVA, and a following
+// document noun ("VAT invoice", "btw-factuur") describes paperwork rather than tax.
 const taxQual = String.raw`(?:(?:${taxPct}|the|de|het|die|der|el|la|les|du|des)\s+){0,3}`;
-const taxAfter = String.raw`(?![\p{L}-]|(?<!\.)\s+(?:invoices?|receipts?|numbers?|returns?|certificates?|factur(?:es?|as?|en)|factuur|rechnungen?|belege?|reçus?|recibos?)(?!\p{L}))`;
+const taxAfter = String.raw`(?![\p{L}-]|\s+(?:invoices?|receipts?|numbers?|returns?|certificates?|factur(?:es?|as?|en)|factuur|rechnung(?:en)?|belege?|reçus?|recibos?)(?!\p{L}))`;
+const taxCoord = String.raw`(?:\p{L}+(?:['’-]\p{L}+)?\s+){1,2}(?:and|en|und|y|et|&)\s+`;
+const taxInclTarget = String.raw`(?:${taxCoord})?${taxQual}${taxAmount}${taxAfter}`;
 const taxAdded = new RegExp(
   String.raw`(?<!\p{L})(?:(?:plus|zzgl|zuzüglich|más)\.?\s+${taxQual}${taxAmount}${taxAfter}|${taxAmount}(?:\s+(?:is|est|es|${taxPct})){0,2}\s+(?:extra|on top|en sus|aparte)(?!\p{L}))`,
   "iu"
@@ -559,11 +561,11 @@ const taxNegAdv = String.raw`(?:yet|already|currently|still|noch|mehr|meer|encor
 const taxInclStem = String.raw`(?:in[ck]l\p{L}*|inbegr(?:ep|iff)\p{L}*|enthalt\p{L}*|compris\p{L}*|comprend\p{L}*)`;
 const taxExclStem = String.raw`(?:excl\p{L}*|exkl\p{L}*)`;
 const taxExcluded = new RegExp(
-  String.raw`(?<!\p{L})(?:(?:${taxExclStem}|without|before|zonder|ohne|hors|sans|sin|no(?!\.)|geen|kein\p{L}{0,2}|${taxNegWord}\s+(?:${taxNegAdv}\s+)?${taxInclStem}|(?:n['’]inclut|ne\s+comprend)\s+pas|${taxInclStem}\s+(?:pas\s+(?:la|de)|kein\p{L}{0,2}))\.?\s+${taxQual}${taxAmount}${taxAfter}|${taxAmount}\s+(?:(?:is|are|est|es|está|ist|wordt|wird)\s+)?(?:(?:(?:nog|noch|todavía|aún)\s+)?${taxNegWord}\s+(?:${taxNegAdv}\s+){0,2}${taxInclStem}|n['’]est\s+pas\s+(?:encore\s+)?${taxInclStem}|${taxExclStem}\.?|separate(?:ly)?)(?!\p{L}))`,
+  String.raw`(?<!\p{L})(?:(?:${taxExclStem}|without|before|zonder|ohne|hors|sans|sin|no(?!\.)|geen|kein\p{L}{0,2})\.?\s+${taxQual}${taxAmount}${taxAfter}|(?:${taxNegWord}\s+(?:${taxNegAdv}\s+)?${taxInclStem}|(?:n['’]inclut|ne\s+comprend)\s+pas|${taxInclStem}\s+(?:pas\s+(?:la|de)|kein\p{L}{0,2}))\.?\s+${taxInclTarget}|${taxAmount}\s+(?:(?:is|are|est|es|está|ist|wordt|wird)\s+)?(?:(?:(?:nog|noch|todavía|aún)\s+)?${taxNegWord}\s+(?:${taxNegAdv}\s+){0,2}${taxInclStem}|n['’]est\s+pas\s+(?:encore\s+)?${taxInclStem}|${taxExclStem}\.?|separate(?:ly)?)(?!\p{L}))`,
   "iu"
 );
 const taxIncluded = new RegExp(
-  String.raw`(?<!\p{L})(?:(?:ttc|brutto)(?!\p{L})|(?:in[ck]l\p{L}*|with|met|mit|avec|con)\.?\s+${taxQual}${taxAmount}${taxAfter}|${taxAmount}\s+(?:(?:is|are|est|es|está|ist|wordt|wird)\s+)?${taxInclStem}\.?(?!\p{L}))`,
+  String.raw`(?<!\p{L})(?:(?:ttc|brutto)(?!\p{L})|(?:in[ck]l\p{L}*|with|met|mit|avec|con)\.?\s+${taxInclTarget}|${taxAmount}\s+(?:(?:is|are|est|es|está|ist|wordt|wird)\s+)?${taxInclStem}\.?(?!\p{L}))`,
   "iu"
 );
 /** The tax that comes on top of the prices in `texts`: none where one names it and doesn't say so. */
