@@ -126,7 +126,7 @@ const lookAt = (nth: number): Look => ({
 });
 
 /** One of them, as it is shown. */
-type Ready = (typeof readySouls)[number] & Words & { look: Look };
+export type Ready = (typeof readySouls)[number] & Words & { look: Look };
 
 /** Those nobody of `mine` does the work of yet. */
 export const useReady = (

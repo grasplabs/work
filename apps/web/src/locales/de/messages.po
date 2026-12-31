@@ -576,10 +576,6 @@ msgstr "{count, plural, one {# Frage} other {# Fragen}}"
 msgid "{count, plural, one {# ready for you} other {# ready for you}}"
 msgstr "{count, plural, one {# bereit für Sie} other {# bereit für Sie}}"
 
-#: src/teammates/ready-line.tsx
-msgid "{count, plural, one {# ready-made Soul} other {# ready-made Souls}}"
-msgstr "{count, plural, one {# fertiger Soul} other {# fertige Souls}}"
-
 #: src/brain/brain.ts
 msgid "{count, plural, one {# remark on tools} other {# remarks on tools}}"
 msgstr "{count, plural, one {# Anmerkung zu Tools} other {# Anmerkungen zu Tools}}"
@@ -5757,7 +5753,7 @@ msgstr "Zurück zu Verweis {number}-{mark}"
 
 #: src/chat/stephen-bar.tsx
 #: src/teammates/creator.tsx
-#: src/teammates/ready-line.tsx
+#: src/teammates/ready-page.tsx
 #: src/teammates/soul-page.tsx
 msgid "Back to Souls"
 msgstr "Zurück zu Souls"
@@ -7210,6 +7206,10 @@ msgstr "Wählen Sie ein PNG-, JPEG- oder WebP-Bild."
 #: src/onboarding/ai-choice.tsx
 msgid "Choose a provider."
 msgstr "Wählen Sie einen Anbieter."
+
+#: src/teammates/overview.tsx
+msgid "Choose a ready-made Soul"
+msgstr "Fertigen Soul auswählen"
 
 #: src/workflows/soul-picker.tsx
 msgid "Choose a Soul"
@@ -21853,7 +21853,7 @@ msgstr "Sofort einsatzbereit, keine Einrichtung nötig."
 msgid "Ready to check: {subject}"
 msgstr "Bereit zur Prüfung: {subject}"
 
-#: src/teammates/ready-line.tsx
+#: src/teammates/ready-page.tsx
 msgid "Ready-made Souls"
 msgstr "Fertige Souls"
 
@@ -25735,7 +25735,7 @@ msgstr "soul teammitglied kollege"
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.settings.workspace.tsx
 #: src/routes/_shell.teammates.tsx
-#: src/teammates/ready-line.tsx
+#: src/teammates/ready-page.tsx
 #: src/teammates/soul-page.tsx
 msgid "Souls"
 msgstr "Souls"

@@ -12,11 +12,13 @@ import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
 import { NotAll } from "./parts.tsx";
 import { QuietRow, QuietRows, QuietSection, SeeAll } from "./quiet-rows.tsx";
+import { ReadySection } from "./ready-page.tsx";
+import { useReady } from "./ready.ts";
 import { FEW, SoulCards, toMeet } from "./soul-cards.tsx";
 
-// The company's Souls: a few to meet, then some of each team's, or all of one
-// team's, or those a search finds. Each leads to its page, and one its owner
-// shared can be got.
+// The company's Souls: a few to meet, a few ready-made ones to take, then some
+// of each team's, or all of one team's, or those a search finds. Each leads to
+// its page, and one its owner shared can be got.
 
 const styles = stylex.create({
   parts: { gap: "2.75rem", paddingBlockStart: "0.5rem" },
@@ -102,6 +104,7 @@ export const CompanySoul = ({
 
 export const Company = ({
   teammates,
+  mine,
   whole,
   more,
   canGet,
@@ -113,6 +116,8 @@ export const Company = ({
   onTeam,
 }: {
   teammates: readonly Teammate[];
+  /** The person's own: a ready-made one among them isn't offered again. */
+  mine: readonly Teammate[];
   /** They are all of them: only then are they counted, and does finding none mean there is none. */
   whole: boolean;
   /** The way to the next page of them. */
@@ -129,6 +134,9 @@ export const Company = ({
 }) => {
   const { t } = useLingui();
   const words = folded(sought.trim());
+  const ready = useReady(mine).filter(({ name, role, about }) =>
+    folded(`${name} ${role} ${about}`).includes(words)
+  );
   const whose = ({ ownerName }: Teammate) => ownerName ?? t`No owner`;
   const teamsOf = ({ ownerId }: Teammate) =>
     ownerId === null ? [] : (teams.get(ownerId) ?? []);
@@ -167,19 +175,27 @@ export const Company = ({
   const rest = teammates.filter((each) => teamsOf(each).length === 0);
   const counted = (souls: readonly Teammate[]) =>
     whole ? souls.length : undefined;
+  // A ready-made one is in no team.
+  const offered = canGet && chosen === undefined ? ready : [];
   let shown: ReactNode;
   if (found.length === 0) {
-    shown =
-      whole || teammates.length > 0 ? (
-        <Text as="p" color="muted" size="sm">
-          <NoneFound sought={words !== ""} whole={whole} />
-        </Text>
-      ) : null;
+    shown = (
+      <>
+        {(whole || teammates.length > 0) &&
+        (words === "" || offered.length === 0) ? (
+          <Text as="p" color="muted" size="sm">
+            <NoneFound sought={words !== ""} whole={whole} />
+          </Text>
+        ) : null}
+        <ReadySection ready={offered} />
+      </>
+    );
   } else if (words !== "") {
     shown = (
       <>
         {rowsOf(found)}
         {whole ? null : <NotAll count={teammates.length} />}
+        <ReadySection ready={offered} />
       </>
     );
   } else if (chosen === undefined) {
@@ -188,6 +204,7 @@ export const Company = ({
         {met.length >= FEW ? (
           <SoulCards canGet={canGet} teammates={met} />
         ) : null}
+        <ReadySection ready={offered} />
         {filters.length === 0 ? (
           <QuietSection count={counted(teammates)} name={t`All Souls`}>
             {rowsOf(teammates)}

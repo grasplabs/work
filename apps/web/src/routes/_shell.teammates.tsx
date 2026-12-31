@@ -44,7 +44,7 @@ import { page as pageStyles } from "../teammates/page-styles.ts";
 import { listed, usePages } from "../teammates/pages.tsx";
 import type { Listed } from "../teammates/pages.tsx";
 import { Profile } from "../teammates/profile.tsx";
-import { ReadyPage } from "../teammates/ready-line.tsx";
+import { ReadyPage } from "../teammates/ready-page.tsx";
 import { readySouls } from "../teammates/ready-souls.ts";
 import type { ReadySoulId } from "../teammates/ready-souls.ts";
 import { SearchField } from "../teammates/search-field.tsx";
@@ -248,11 +248,12 @@ const readView = async (
     return work ? await readWork(api, item) : await readOne(api, item, you);
   }
   if (view === "company") {
-    const [directory, teams] = await Promise.all([
+    const [directory, mine, teams] = await Promise.all([
       listed(api.list({ view: "directory", limit: 100 })),
+      listed(api.list({ view: "mine", limit: 100 })),
       teamsOfPeople(api),
     ]);
-    return { view, directory, teams } as const;
+    return { view, directory, mine, teams } as const;
   }
   if (view === "new") {
     // Only an admin makes one for someone else.
@@ -571,6 +572,7 @@ const Everyone = ({
       moodOf={moodOf}
       more={directory.button}
       canGet={canCreate}
+      mine={open.mine.items}
       onTeam={(chosen) => {
         void navigate({
           to: "/teammates",

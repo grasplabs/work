@@ -880,9 +880,25 @@ const follow = async (name: string) => {
     await Promise.resolve();
   });
 };
-/** Goes to the ready-made Soul `name` from the first page, by the page of all of them. */
+const companyTab = () =>
+  [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+    ({ textContent }) => textContent === "Company"
+  );
+/** Goes to the company's Souls from the person's own. */
+const toCompany = async () => {
+  await until(() => {
+    expect(companyTab()).toBeDefined();
+  });
+  await act(async () => {
+    companyTab()?.click();
+    await Promise.resolve();
+  });
+};
+/** The ready-made Souls on the page, each with what it is for. */
+const readyMade = () => namesOf('ul[aria-label="Ready-made Souls"] a');
+/** Goes to the ready-made Soul `name` from the first page, by the company's. */
 const meet = async (name: string) => {
-  await follow("16 ready-made Souls");
+  await toCompany();
   await follow(name);
 };
 /** On a clock of the test's own, so many ms go by. */
@@ -3011,8 +3027,10 @@ describe("teammates", () => {
     await until(() => {
       expect(pageText()).toContain("Finn");
     });
+    // The directory, and the person's own: no ready-made one is offered twice.
     expect(core.asked.toSorted()).toStrictEqual([
       "capabilities",
+      "list",
       "list",
       "people",
     ]);
@@ -3335,13 +3353,57 @@ describe("teammates", () => {
     });
   });
 
-  it("says what a Soul is to someone who has none", async () => {
+  it("says what a Soul is to someone who has none, and leads to the ready-made ones", async () => {
     const none = fakeCore();
     none.teammates.list = async () => await Promise.resolve(listOf([]));
-    await open(none, "");
+    const { address } = await open(none, "");
     await until(() => {
       expect(pageText()).toContain("A Soul is a teammate with one job");
     });
+    await follow("Choose a ready-made Soul");
+    expect(address()).toBe("/teammates?view=ready");
+    await until(() => {
+      expect(readyMade()).toHaveLength(16);
+    });
+  });
+
+  it("offers a few ready-made Souls among the company's, but none the person has", async () => {
+    const core = fakeCore();
+    core.teammates.list = async ({ view }) =>
+      await Promise.resolve(
+        listOf([
+          ...(view === "mine" ? [] : [finn]),
+          { ...ada, name: "Bram", role: "Quotes" },
+        ])
+      );
+    const { readAgain } = await open(core, "?view=company");
+    await until(() => {
+      expect(readyMade()).toStrictEqual([
+        "Noor, Customer questions",
+        "Ines, Demos and appointments",
+        "Femi, Complaints",
+        "Marit, Payment reminders",
+        "Tomek, Quote follow-up",
+        "Priya, Applicant replies",
+      ]);
+    });
+    // A search finds them too, also by what they do.
+    const search = document.querySelector<HTMLInputElement>(
+      'input[type="search"]'
+    );
+    await writeIn(search, "tenders");
+    expect(readyMade()).toHaveLength(1);
+    expect(pageText()).not.toContain("No Soul fits.");
+
+    // Who may have none of their own is offered none.
+    core.teammates.capabilities = async () =>
+      await Promise.resolve({ canCreate: false });
+    await writeIn(search, "");
+    await readAgain();
+    await until(() => {
+      expect(readyMade()).toStrictEqual([]);
+    });
+    expect(pageText()).toContain("Finn");
   });
 
   it("shows Get to know them for someone without a Soul of their own and exposes its list role", async () => {
@@ -4124,7 +4186,8 @@ describe("teammates", () => {
     await say(asksName, "Mila");
     await go("");
     // Whoever hears the page is told what it does before they go there.
-    await follow("16 ready-made Souls");
+    await toCompany();
+    await follow("See all: Ready-made Souls");
     await follow("Bram, I turn requests into priced draft quotes.");
     await until(() => {
       expect(pageText()).toContain(

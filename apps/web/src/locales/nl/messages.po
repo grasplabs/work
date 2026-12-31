@@ -576,10 +576,6 @@ msgstr "{count, plural, one {# vraag} other {# vragen}}"
 msgid "{count, plural, one {# ready for you} other {# ready for you}}"
 msgstr "{count, plural, one {# klaar voor jou} other {# klaar voor jou}}"
 
-#: src/teammates/ready-line.tsx
-msgid "{count, plural, one {# ready-made Soul} other {# ready-made Souls}}"
-msgstr "{count, plural, one {# kant-en-klare Soul} other {# kant-en-klare Souls}}"
-
 #: src/brain/brain.ts
 msgid "{count, plural, one {# remark on tools} other {# remarks on tools}}"
 msgstr "{count, plural, one {# opmerking over tools} other {# opmerkingen over tools}}"
@@ -5757,7 +5753,7 @@ msgstr "Terug naar verwijzing {number}-{mark}"
 
 #: src/chat/stephen-bar.tsx
 #: src/teammates/creator.tsx
-#: src/teammates/ready-line.tsx
+#: src/teammates/ready-page.tsx
 #: src/teammates/soul-page.tsx
 msgid "Back to Souls"
 msgstr "Terug naar Souls"
@@ -7210,6 +7206,10 @@ msgstr "Kies een PNG-, JPEG- of WebP-afbeelding."
 #: src/onboarding/ai-choice.tsx
 msgid "Choose a provider."
 msgstr "Kies een provider."
+
+#: src/teammates/overview.tsx
+msgid "Choose a ready-made Soul"
+msgstr "Kies een kant-en-klare Soul"
 
 #: src/workflows/soul-picker.tsx
 msgid "Choose a Soul"
@@ -21853,7 +21853,7 @@ msgstr "Direct klaar, niets in te stellen."
 msgid "Ready to check: {subject}"
 msgstr "Klaar om te controleren: {subject}"
 
-#: src/teammates/ready-line.tsx
+#: src/teammates/ready-page.tsx
 msgid "Ready-made Souls"
 msgstr "Kant-en-klare Souls"
 
@@ -25735,7 +25735,7 @@ msgstr "soul teamgenoot collega"
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.settings.workspace.tsx
 #: src/routes/_shell.teammates.tsx
-#: src/teammates/ready-line.tsx
+#: src/teammates/ready-page.tsx
 #: src/teammates/soul-page.tsx
 msgid "Souls"
 msgstr "Souls"

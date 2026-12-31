@@ -24,8 +24,11 @@ import { pressed } from "./quiet-rows.tsx";
 import type { Leads } from "./quiet-rows.tsx";
 
 // Souls beside each other, each a round portrait it comes out of with its name
-// under it, as many in a row as there is room for. On a phone they are smaller,
-// and under a name stands only what there is to know now.
+// under it, as many in a row as there is room for, or a few that fill it. On a
+// phone they are smaller, and under a name of the person's own stands only what
+// there is to know now.
+
+const ONE = "@container agents (width < 44rem)";
 
 const styles = stylex.create({
   row: {
@@ -33,20 +36,32 @@ const styles = stylex.create({
     flexWrap: "wrap",
     justifyContent: "center",
     columnGap: { default: space["2"], [media.maxSm]: 0 },
-    rowGap: { default: "2.75rem", [media.maxSm]: "1.75rem" },
+    rowGap: { default: "2.25rem", [media.maxSm]: "1.5rem" },
     width: "100%",
     margin: 0,
     padding: 0,
     listStyle: "none",
   },
+  // Every row of it full, so none has one alone under the others.
+  few: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "repeat(6, minmax(0, 1fr))",
+      [ONE]: "repeat(3, minmax(0, 1fr))",
+    },
+    columnGap: space["2"],
+    // A head comes out of its circle: under the words over it there is air.
+    paddingBlockStart: space["3"],
+  },
   place: {
     position: "relative",
     flexShrink: 0,
-    width: { default: "9rem", [media.maxSm]: "5.25rem" },
+    width: { default: "8rem", [media.maxSm]: "5.25rem" },
   },
   wide: {
     width: { default: "12.5rem", [media.maxSm]: "50%" },
   },
+  cell: { width: "100%" },
   link: {
     display: "flex",
     flexDirection: "column",
@@ -59,8 +74,8 @@ const styles = stylex.create({
   },
   circle: {
     display: "block",
-    width: { default: "7.25rem", [media.maxSm]: "4rem" },
-    marginBlockEnd: { default: "1.125rem", [media.maxSm]: "0.75rem" },
+    width: { default: "6rem", [media.maxSm]: "3.5rem" },
+    marginBlockEnd: { default: "0.875rem", [media.maxSm]: "0.625rem" },
     borderRadius: "50%",
     transform: {
       default: null,
@@ -74,20 +89,20 @@ const styles = stylex.create({
   },
   // Round it, with some air between: the page's own ground shows there.
   ring: {
-    outlineWidth: { default: 4, [media.maxSm]: 2.5 },
-    outlineOffset: { default: 5, [media.maxSm]: 3 },
+    outlineWidth: { default: 3.5, [media.maxSm]: 2.5 },
+    outlineOffset: { default: 4, [media.maxSm]: 3 },
     outlineColor: colors.mint,
     outlineStyle: "solid",
   },
   begun: {
     outlineWidth: 1.5,
-    outlineOffset: { default: 5, [media.maxSm]: 3 },
+    outlineOffset: { default: 4, [media.maxSm]: 3 },
     outlineColor: colors.mutedForeground,
     outlineStyle: "dashed",
     opacity: 0.72,
   },
   plus: {
-    [iconVars.size]: { default: "1.375rem", [media.maxSm]: "1.125rem" },
+    [iconVars.size]: { default: "1.25rem", [media.maxSm]: "1.125rem" },
     display: "grid",
     placeItems: "center",
     aspectRatio: "1",
@@ -103,8 +118,8 @@ const styles = stylex.create({
   },
   name: {
     maxWidth: "100%",
-    fontSize: { default: "1rem", [media.maxSm]: font.textSm },
-    lineHeight: { default: "1.375rem", [media.maxSm]: font.textSmLine },
+    fontSize: { default: font.textBase, [media.maxSm]: font.textSm },
+    lineHeight: { default: font.textBaseLine, [media.maxSm]: font.textSmLine },
   },
   line: {
     display: "-webkit-box",
@@ -114,32 +129,45 @@ const styles = stylex.create({
     fontSize: { default: font.textSm, [media.maxSm]: font.textXs },
     lineHeight: { default: font.textSmLine, [media.maxSm]: font.textXsLine },
     textWrap: "balance",
+    // A long word never runs into the one beside it.
+    maxWidth: "100%",
+    hyphens: "auto",
+    hyphenateLimitChars: "18",
+    overflowWrap: "break-word",
   },
+  // A sentence is there to its end.
+  sentence: { display: "block" },
   // What it is for is known by who has it: there is no room for that on a phone.
   spare: { display: { default: "-webkit-box", [media.maxSm]: "none" } },
   // On one line, also on a phone, where that takes a little of the room between them.
-  news: { marginInline: { default: null, [media.maxSm]: "-0.5rem" } },
+  news: {
+    maxWidth: { default: "100%", [media.maxSm]: "calc(100% + 1rem)" },
+    marginInline: { default: null, [media.maxSm]: "-0.5rem" },
+  },
   good: { color: colors.pine, fontWeight: font.weightMedium },
   corner: {
     position: "absolute",
     insetBlockStart: "-0.5rem",
-    insetInlineEnd: { default: "0.25rem", [media.maxSm]: "-0.25rem" },
+    insetInlineEnd: { default: "0.375rem", [media.maxSm]: 0 },
   },
 });
 
 /** The Souls in it, and what else stands among them, each a `li`. */
 export const RoundSouls = ({
   label,
+  few = false,
   children,
 }: {
   label: string;
+  /** They are six at the most, in one row, or three to a row where there is less room. */
+  few?: boolean;
   children: ReactNode;
 }) => (
   <ul
     aria-label={label}
     // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
     role="list"
-    {...stylex.props(styles.row)}
+    {...stylex.props(styles.row, few && styles.few)}
   >
     {children}
   </ul>
@@ -152,7 +180,7 @@ export const RoundSoul = ({
   line,
   news = false,
   state = "awake",
-  wide = false,
+  chosen,
   to,
   onOpen,
   corner,
@@ -165,15 +193,21 @@ export const RoundSoul = ({
   news?: boolean;
   /** It has something ready, sleeps, or isn't one of theirs yet. */
   state?: "asleep" | "awake" | "begun" | "ready" | undefined;
-  /** What it is for is what it is chosen by: it has more room, on a phone too. */
-  wide?: boolean;
+  /** What it is for is what it is chosen by, on a phone too: among a few, or with room for a sentence. */
+  chosen?: "few" | "wide";
   to: Leads;
   /** What a press does in place of going there. */
   onOpen?: (() => void) | undefined;
   /** What else can be done with it. */
   corner?: ReactNode;
 }) => (
-  <li {...stylex.props(styles.place, wide && styles.wide)}>
+  <li
+    {...stylex.props(
+      styles.place,
+      chosen === "wide" && styles.wide,
+      chosen === "few" && styles.cell
+    )}
+  >
     <Link
       {...to}
       aria-label={`${name}, ${line}`}
@@ -201,7 +235,8 @@ export const RoundSoul = ({
         {...stylex.props(
           look.muted,
           styles.line,
-          !news && !wide && styles.spare,
+          !news && chosen === undefined && styles.spare,
+          chosen === "wide" && styles.sentence,
           news && styles.news,
           state === "ready" && styles.good
         )}

@@ -22,16 +22,15 @@ import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
 import { isGoing, isReady } from "./message.ts";
 import { QuietRow, QuietRows, QuietSection } from "./quiet-rows.tsx";
-import { ReadyLine } from "./ready-line.tsx";
-import { useReady } from "./ready.ts";
 import { RoundNew, RoundSoul, RoundSouls } from "./round-souls.tsx";
 import { Unfinished } from "./unfinished.tsx";
 
 // My Souls: Stephen over the box to ask him in, and under it the person's own,
 // each a round portrait: those with something ready first, then what was begun
-// and the way to one more. At the foot a quiet line leads to the ready-made ones,
-// and under that is what the person asked of others. A press on a Soul opens the
-// chat with it, which says what of its work is ready to be checked.
+// and the way to one more. Whoever has none yet is told what one is, and led to
+// the ready-made ones. Under them is what the person asked of others. A press on
+// a Soul opens the chat with it, which says what of its work is ready to be
+// checked.
 
 const styles = stylex.create({
   own: { gap: space["6"] },
@@ -42,8 +41,6 @@ const styles = stylex.create({
     textAlign: "center",
     textWrap: "balance",
   },
-  // At the foot of the screen, where there is room to spare.
-  foot: { marginBlockStart: "auto", paddingBlockStart: space["8"] },
 });
 
 export const Overview = ({
@@ -83,8 +80,6 @@ export const Overview = ({
   const { t } = useLingui();
   const opens = useOpensChat();
   const jobs = useJobs();
-  const taken = useReady(mine);
-  const toTake = canCreate ? taken : [];
   const stands = useRequestStands();
   const ready = waiting.filter(({ draft }) => isReady(draft));
   const of = (teammate: Teammate) =>
@@ -208,6 +203,15 @@ export const Overview = ({
               </Trans>
             </p>
           ) : null}
+          {own.length === 0 && whole && canCreate ? (
+            <p {...stylex.props(look.small, styles.first)}>
+              <TextLink asChild>
+                <Link search={{ view: "ready" }} to="/teammates">
+                  {t`Choose a ready-made Soul`}
+                </Link>
+              </TextLink>
+            </p>
+          ) : null}
           {unread ? (
             <p {...stylex.props(look.small, look.muted, styles.first)}>
               <Trans>What waits couldn’t be read just now.</Trans>
@@ -222,11 +226,6 @@ export const Overview = ({
           ) : null}
           {moreMine}
         </div>
-        {canCreate ? (
-          <div {...stylex.props(styles.foot)}>
-            <ReadyLine ready={toTake} />
-          </div>
-        ) : null}
       </AskStephen>
       {requests.length === 0 && moreRequests === null ? null : (
         <QuietSection name={t`Your requests`}>
