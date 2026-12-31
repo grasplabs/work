@@ -44,7 +44,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, useEffect } from "react";
+import { act, useEffect, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -54,7 +54,12 @@ import { loadFromCore } from "../core/load-from-core.tsx";
 import { droppedUnder, withSessionOn } from "../testing/test-core.ts";
 import { wordsOf } from "../testing/test-words.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
-import { closeChat, expandChat, openChat } from "./chat-layout.ts";
+import {
+  closeChat,
+  expandChat,
+  openChat,
+  useChatLayout,
+} from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
 import { ChatPanel } from "./chat-panel.tsx";
 import { openedStarting, startOf, starting } from "./chat-starts.ts";
@@ -158,6 +163,31 @@ const Probe = () => {
     seen.ask = ask;
   });
   return null;
+};
+
+/**
+ * The chat beside another page as it first stood on screen, closed and then
+ * open: whether its thread was drawn by then.
+ */
+const dock: {
+  drawn: { open: boolean; thread: boolean }[];
+  /** Has the person open it the moment the page is there. */
+  opensAtOnce: boolean;
+} = { drawn: [], opensAtOnce: false };
+
+/** Another page with the chat beside it. */
+const PageBeside = () => {
+  const { open } = useChatLayout();
+  useLayoutEffect(() => {
+    dock.drawn.push({
+      open,
+      thread: document.querySelector('[role="log"]') !== null,
+    });
+    if (dock.opensAtOnce) {
+      openChat("docked");
+    }
+  }, [open]);
+  return <ChatPanel />;
 };
 
 /** The chat's route as the app names it, which the page under test stands in for. */
@@ -399,7 +429,7 @@ const opened = async (
   const apps = createRoute({
     getParentRoute: () => shell,
     path: "/apps",
-    component: ChatPanel,
+    component: PageBeside,
   });
   const app = createRoute({
     getParentRoute: () => shell,
@@ -1041,6 +1071,9 @@ const leaves = async () => {
   setActiveChat(undefined, "chat");
   seen.chat = undefined;
   seen.ask = undefined;
+  closeChat();
+  dock.drawn = [];
+  dock.opensAtOnce = false;
 };
 
 describe("a chat's own page", () => {
@@ -2385,6 +2418,59 @@ describe("a chat's own page", () => {
       expect(threadLog().scrollTop).toBe(scroll ? 32 : 416);
     }
   );
+
+  it("shows the page a chat is left for before it draws that chat's closed panel, whose thread then waits, for whichever chat is chosen", async () => {
+    const { router } = await opened(
+      "left",
+      undefined,
+      async (id, _after, push) => {
+        push({
+          messages: [
+            { ...message(1, "user"), text: `Asked in ${id}` },
+            message(2, "assistant"),
+          ],
+          partial: null,
+          running: false,
+          stopped: null,
+          cutOff: false,
+          checking: false,
+          waiting: null,
+        });
+        return await Promise.withResolvers<never>().promise;
+      }
+    );
+    await act(async () => {
+      await router.navigate({ to: "/apps" });
+    });
+    await settled();
+    expect(dock.drawn).toStrictEqual([{ open: false, thread: false }]);
+    expect(threadLog().textContent).toContain("Asked in left");
+    act(() => {
+      setActiveChat("other", "chat");
+    });
+    await settled();
+    const log = threadLog();
+    expect(log.textContent).toContain("Asked in other");
+    act(() => {
+      openChat("docked");
+    });
+    await settled();
+    // Opening it only shows what was drawn already.
+    expect(threadLog()).toBe(log);
+  });
+
+  it("has the thread in the panel at once when it is opened before the page left it time to draw", async () => {
+    const chat = await followedThread("early", "running");
+    dock.opensAtOnce = true;
+    await chat.leave();
+    expect(dock.drawn).toStrictEqual([
+      { open: false, thread: false },
+      { open: true, thread: true },
+    ]);
+    await chat.answer();
+    expect(threadLog().textContent).toContain("Answer 4");
+    expect(chat.markRead).toHaveBeenLastCalledWith("early", 4);
+  });
 
   it("opens the dock at the question when the answer arrived while it was closed", async () => {
     const chat = await followedThread("docked", "running");
