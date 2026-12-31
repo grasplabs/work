@@ -2157,6 +2157,10 @@ msgstr "{shown} (your company’s AI)"
 msgid "{shown} entries or more"
 msgstr "{shown} entries or more"
 
+#: src/teammates/fact-notes.ts
+msgid "{shown} is counted from {from}, a day only their mail gives. Is that day right?"
+msgstr "{shown} is counted from {from}, a day only their mail gives. Is that day right?"
+
 #: src/onboarding/company-step.tsx
 msgid "{signIn} didn't connect"
 msgstr "{signIn} didn't connect"

@@ -2157,6 +2157,10 @@ msgstr "{shown} (KI Ihres Unternehmens)"
 msgid "{shown} entries or more"
 msgstr "{shown} Einträge oder mehr"
 
+#: src/teammates/fact-notes.ts
+msgid "{shown} is counted from {from}, a day only their mail gives. Is that day right?"
+msgstr "{shown} ist ab {from} gezählt, einem Tag, der nur in ihrer E-Mail steht. Stimmt dieser Tag?"
+
 #: src/onboarding/company-step.tsx
 msgid "{signIn} didn't connect"
 msgstr "{signIn} wurde nicht verbunden"

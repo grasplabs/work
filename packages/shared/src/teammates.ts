@@ -527,11 +527,15 @@ export interface Note {
    * someone outside the company says so. done: it says that something was
    * done, and whoever wrote it only writes. price: a quote names it from
    * the company's own words, with no row of a list to hold it against.
-   * customer: the list has a price of the quote for this customer.
+   * customer: the list has a price of the quote for this customer. counted:
+   * a day that ends a term of the company's, counted from a day (`from`)
+   * that only the mail gives.
    */
-  why: "nowhere" | "outsider" | "done" | "price" | "customer";
+  why: "nowhere" | "outsider" | "done" | "price" | "customer" | "counted";
   /** The words of the draft it is about, or the customer as the list names it. */
   shown: string;
+  /** Of `counted` alone: the day it is counted from, as the mail has it. */
+  from?: string;
 }
 export type Card = Decision & {
   /** The whole message as its reviewer last approved or copied it, in place of `body` and `block`, which stay as they were written. `copied`: it was copied, not approved. */
