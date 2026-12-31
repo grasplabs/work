@@ -41,6 +41,7 @@ const typed = ({ target }: Event) => {
 /** Calls `hear` with where that is, until what it gives is called. */
 export const onBusy = (hear: (busy: Busy) => void): (() => void) => {
   if (heard.size === 0) {
+    told = Number.NEGATIVE_INFINITY;
     window.addEventListener("pointermove", moved, { passive: true });
     document.addEventListener("input", typed);
   }
