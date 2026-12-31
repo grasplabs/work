@@ -7,6 +7,7 @@ import {
 import type {
   HomePrepared,
   HomeWriter,
+  ReplyBriefEntry,
   rewriteDraftSchema,
 } from "@grasp-os/shared/home-preferences";
 import { hasRewriteText } from "@grasp-os/shared/home-skills";
@@ -58,16 +59,29 @@ const proposedRule = async (
   playbook: string,
   text: string,
   body: string,
-  replacement: string
+  entry: ReplyBriefEntry
 ) => {
   // The sender and the rewrite model cannot supply a rule. The owner
   // must explicitly offer their own instruction, then confirm it. Do not
   // put mail, an edit history or a draft on the backup's shared desk.
   const { correctionOf, heldBy, lineOf, namesOf } =
     await import("../teammates/lessons.ts");
-  const theirs = [prepared.reply, body, replacement, prepared.sender].join(
-    "\n"
-  );
+  // The writer's replacement is not evidence of what the sender said.
+  const participants = [
+    entry.address,
+    entry.from,
+    ...entry.people,
+    prepared.sender,
+    ...Object.values(prepared.recipients ?? {}).flat(),
+  ].join(" ");
+  const theirs = [
+    participants,
+    entry.subject,
+    entry.summary,
+    entry.snippet,
+    prepared.reply,
+    body,
+  ].join("\n");
   const foreign = heldBy(theirs);
   const correction = correctionOf({
     typed: [text],
@@ -81,7 +95,7 @@ const proposedRule = async (
       playbook,
       refused: [],
       corrections: [correction],
-      names: namesOf(prepared.sender ?? "", [body], theirs),
+      names: namesOf(participants, [body], theirs),
       foreign,
     }
   );
@@ -205,7 +219,7 @@ export const rewriteDraft = async (
     playbook,
     instruction.text,
     body,
-    replacement
+    entry
   );
   return proposal === null ? { replacement } : { replacement, proposal };
 };

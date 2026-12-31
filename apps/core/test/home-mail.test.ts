@@ -2078,7 +2078,7 @@ describe("a mail card on Home", slow, () => {
         cards: [triaged("t1", { consultSkills: [ada.skill] })],
       }),
       draft: () => drafted("Home wrote this."),
-      rewrite: () => ({ replacement: "Please pay in two parts." }),
+      rewrite: () => ({ replacement: "Please keep replies short." }),
       soul: () => ({ ...soulsAnswer, body: "You can pay in two parts." }),
     });
     const gmail = await ownGmail(person);
@@ -2105,6 +2105,15 @@ describe("a mail card on Home", slow, () => {
         suggestRule: true,
       },
     });
+    const customer = await home.rewriteDraft({
+      ...request,
+      instruction: {
+        ...instruction,
+        text: "Always thank Bob Vos.",
+        suggestRule: true,
+      },
+    });
+    expect(customer.proposal).toBeUndefined();
     const { proposal } = await home.rewriteDraft({
       ...request,
       instruction: { ...instruction, suggestRule: true },
