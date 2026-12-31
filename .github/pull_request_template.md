@@ -10,6 +10,6 @@ We don't accept outside pull requests.
 
 ## Checklist
 
-- [ ] `vp check` and `vp test` pass
+- [ ] `vp check` on the changed files and the tests that cover the change pass
 - [ ] New external calls go through connect; new model calls through the model gateway
 - [ ] No secrets, client names or client configuration
