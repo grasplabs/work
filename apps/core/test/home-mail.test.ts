@@ -2075,7 +2075,9 @@ describe("a mail card on Home", slow, () => {
     const ada = await payingSoul(person, "Ada");
     await homeModel({
       triage: () => ({
-        cards: [triaged("t1", { consultSkills: [ada.skill] })],
+        cards: [
+          triaged("t1", { consultSkills: [ada.skill], relatedThreads: ["t2"] }),
+        ],
       }),
       draft: () => drafted("Home wrote this."),
       rewrite: () => ({ replacement: "Please keep replies short." }),
@@ -2083,8 +2085,12 @@ describe("a mail card on Home", slow, () => {
     });
     const gmail = await ownGmail(person);
     await gmail.receive(contract);
+    await gmail.receive(quote);
     await person.api.home.makeBrief();
     const [card] = await cardsOf(person);
+    expect(card?.entry).toMatchObject({
+      related: [{ subject: quote.subject }],
+    });
     const itemId = card?.id ?? "";
     const { revision } = await opened(person, itemId);
     const request = {
@@ -2105,15 +2111,19 @@ describe("a mail card on Home", slow, () => {
         suggestRule: true,
       },
     });
-    const customer = await home.rewriteDraft({
-      ...request,
-      instruction: {
-        ...instruction,
-        text: "Always thank Bob Vos.",
-        suggestRule: true,
-      },
-    });
-    expect(customer.proposal).toBeUndefined();
+    const checkName = async (name: string) => {
+      const customer = await home.rewriteDraft({
+        ...request,
+        instruction: {
+          ...instruction,
+          text: `Always thank ${name}.`,
+          suggestRule: true,
+        },
+      });
+      expect(customer.proposal).toBeUndefined();
+    };
+    await checkName("Bob Vos");
+    await checkName("Lena Smit");
     const { proposal } = await home.rewriteDraft({
       ...request,
       instruction: { ...instruction, suggestRule: true },

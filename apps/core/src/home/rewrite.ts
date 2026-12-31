@@ -71,12 +71,14 @@ const proposedRule = async (
     entry.address,
     entry.from,
     ...entry.people,
+    ...entry.related.flatMap(({ address, from }) => [address, from]),
     prepared.sender,
     ...Object.values(prepared.recipients ?? {}).flat(),
   ].join(" ");
   const theirs = [
     participants,
     entry.subject,
+    ...entry.related.map(({ subject }) => subject),
     entry.summary,
     entry.snippet,
     prepared.reply,
@@ -95,7 +97,7 @@ const proposedRule = async (
       playbook,
       refused: [],
       corrections: [correction],
-      names: namesOf(participants, [body], theirs),
+      names: namesOf(participants, [prepared.reply ?? "", body], theirs),
       foreign,
     }
   );
