@@ -602,6 +602,7 @@ const heard = async (
   ].join("\n");
   const foreign = foreignTo(theirs);
   const correction = correctionOf({ typed, written, about, sent, foreign });
+  const sentFigures = new Set(figuresIn(sent));
   return correction.typed.length + correction.was.length === 0 &&
     correction.now.length === 0
     ? null
@@ -613,8 +614,9 @@ const heard = async (
         // One that went out after all is theirs again.
         out: [
           ...takenOut(written, sent),
-          ...out.filter((each) => !figuresIn(sent).includes(each)),
-        ],
+          ...(about === undefined ? [] : takenOut(about, sent)),
+          ...out,
+        ].filter((each) => !sentFigures.has(each)),
       };
 };
 /**

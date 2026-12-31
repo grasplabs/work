@@ -1,4 +1,5 @@
 import type { TeammatesApi } from "@grasp-os/shared/teammates";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -461,6 +462,59 @@ describe("a line a correction teaches", () => {
       ]);
     }
   );
+
+  it("refuses a rule that brings back a figure a remark took out of the first reply, while keeping the one that went out", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const oldRule = { rule: "Allow 14 days to pay.", replaces: null };
+    const newRule = { rule: "Allow 7 days to pay.", replaces: null };
+    const { held } = await teaching(oldRule, newRule);
+    const key = await soulOf(owner, undefined, "Allow 14 days by default.");
+    const askReply = async (to: string) => {
+      held.push(answerFor("You have 14 days to pay."));
+      const draft = await asks(api, key, { to });
+      held.push(answerFor("You have 7 days to pay."));
+      await rewrite(api, draft, "Change 14 to 7.");
+      await copyOut(api, draft);
+      return await askedLine(api, key);
+    };
+
+    expect({
+      bringingBack: await askReply("first@example.net"),
+      goingOut: await askReply("second@example.net"),
+    }).toMatchObject({
+      bringingBack: undefined,
+      goingOut: newRule,
+    });
+  });
+
+  it("shows the model nothing of the reply a remark was about once a calendar grant it rested on is gone", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { held, looks } = await teaching(null);
+    const key = await soulOf(owner);
+    held.push(answerFor("Free Tuesday afternoon. We check your order."));
+    const draft = await asks(api, key);
+    await runInDurableObject(
+      teammateObject(env, key.teammateId),
+      (_soul, { storage }) => {
+        storage.sql.exec(
+          `update drafts set proof=json_set(proof,'$.grantIds',json('["grant-gone"]')) where id=?`,
+          draft.draftId
+        );
+      }
+    );
+    held.push(answerFor("We check your order."));
+    await rewrite(api, draft, "Too stiff.");
+    await copyOut(api, draft);
+    await askedLine(api, key);
+
+    expect(
+      looks().map(
+        ({ input }) => sentSchema.parse(JSON.parse(input)).corrections
+      )
+    ).toMatchObject([[{ typed: ["Too stiff."], was: [] }]]);
+  });
 
   it("asks nothing where the model puts a wish in the place of what it must never write", async () => {
     const owner = await signedInApi(idp, "user");

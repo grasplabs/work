@@ -390,12 +390,17 @@ const firstAsked = (
   redraft: Job["redraft"]
 ): NonNullable<Proof["asked"]> =>
   redraft ? [{ by, text: redraft.instruction ?? "" }] : [];
-/** The reply the first remark on `draft` was about, while `next` rests on all that did: it is written on from it, with the same looked up. */
+/** The reply the first remark on `draft` was about, while `next` rests on all that did: it is written on from it, with the same looked up, pinned and granted. */
 const aboutStill = (draft: Draft, next: Proof) => {
   const last = proofOf(draft);
-  return draft.body !== null &&
-    JSON.stringify(last?.found) === JSON.stringify(next.found)
-    ? last?.about
+  return last !== null &&
+    draft.body !== null &&
+    JSON.stringify(last.found) === JSON.stringify(next.found) &&
+    last.grantIds.every((id) => next.grantIds.includes(id)) &&
+    last.pins.every((pin) =>
+      next.pins.some((each) => JSON.stringify(each) === JSON.stringify(pin))
+    )
+    ? last.about
     : undefined;
 };
 /** What stays of `proof` once a file it rests on is taken away: what reviewers said, and the figures that stood in it. */
@@ -1299,6 +1304,7 @@ export class Teammate extends CoreObject {
             each.decided_by,
             ...editorsOf(each),
             ...writtenBy(each),
+            proof?.about?.by,
             ...(proof?.asked ?? []).map((wish) => wish.by),
           ];
         }),
@@ -4133,7 +4139,7 @@ export class Teammate extends CoreObject {
               job_by: string | null;
               audience: Draft["audience"];
             }>(
-              `select d.id,d.thread_id,d.state,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') is ?1 or exists(select 1 from json_each(d.proof,'$.readers') where value=?1) or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1 and json_extract(value,'$.added') is not null) behind,json_extract(d.job,'$.by') job_by,${audience} from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1 or exists(select 1 from json_each(d.mail,'$.editors') where value=?1) or exists(select 1 from json_each(d.proof,'$.readers') where value=?1) or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1)" : "t.contact_hash=?1"} limit 50`,
+              `select d.id,d.thread_id,d.state,m.request_key,m.person_id author,t.person_id target,json_extract(d.proof,'$.reader') is ?1 or exists(select 1 from json_each(d.proof,'$.readers') where value=?1) or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1 and json_extract(value,'$.added') is not null) behind,json_extract(d.job,'$.by') job_by,${audience} from drafts d join messages m on m.id=d.message_id join threads t on d.thread_id=t.id where ${person ? "m.person_id=?1 or t.person_id=?1 or d.decided_by=?1 or d.copied_by=?1 or json_extract(d.job,'$.by')=?1 or json_extract(d.proof,'$.reader')=?1 or json_extract(d.proof,'$.about.by')=?1 or exists(select 1 from json_each(d.mail,'$.editors') where value=?1) or exists(select 1 from json_each(d.proof,'$.readers') where value=?1) or exists(select 1 from json_each(d.proof,'$.asked') where json_extract(value,'$.by')=?1)" : "t.contact_hash=?1"} limit 50`,
               lookup
             )
             .toArray();
@@ -4181,7 +4187,12 @@ export class Teammate extends CoreObject {
               );
               // That a change was asked for stays, and counts; the words were theirs, and what those were about goes with them.
               this.#sql.exec(
-                "update drafts set proof=json_set(iif(json_extract(proof,'$.about.by')=?1,json_remove(proof,'$.about'),proof),'$.asked',json((select json_group_array(json(iif(json_extract(value,'$.by')=?1,'{\"by\":null,\"text\":\"\"}',value))) from json_each(proof,'$.asked')))) where id=?2 and exists(select 1 from json_each(proof,'$.asked') where json_extract(value,'$.by')=?1)",
+                "update drafts set proof=json_remove(proof,'$.about') where id=?2 and json_extract(proof,'$.about.by')=?1",
+                lookup,
+                item.id
+              );
+              this.#sql.exec(
+                "update drafts set proof=json_set(proof,'$.asked',json((select json_group_array(json(iif(json_extract(value,'$.by')=?1,'{\"by\":null,\"text\":\"\"}',value))) from json_each(proof,'$.asked')))) where id=?2 and exists(select 1 from json_each(proof,'$.asked') where json_extract(value,'$.by')=?1)",
                 lookup,
                 item.id
               );
