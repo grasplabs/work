@@ -23,13 +23,12 @@ const nothing = () => {
 };
 
 /** The names of the box's controls, in their order, by the side they stand at. */
-const controlsOf = async (compact: boolean) => {
+const controlsOf = async (text: string) => {
   const router = createRouter({
     routeTree: createRootRoute({
       component: () => (
         <Composer
           busy={false}
-          compact={compact}
           model="openai/gpt-5"
           models={["openai/gpt-5"]}
           onAttach={nothing}
@@ -37,7 +36,7 @@ const controlsOf = async (compact: boolean) => {
           onSend={nothing}
           onText={nothing}
           plan={{ on: false, disabled: false, onToggle: nothing }}
-          text=""
+          text={text}
         />
       ),
     }),
@@ -71,15 +70,15 @@ const controlsOf = async (compact: boolean) => {
 };
 
 describe("the box's controls", () => {
-  it("stand together at the start of their own row, with Send alone at its end", async () => {
-    await expect(controlsOf(false)).resolves.toStrictEqual([
-      ["Add", "Build", "Model: GPT-5. Change model", "Dictate"],
-      ["Send"],
+  it("leave what answers out while nothing is typed", async () => {
+    await expect(controlsOf("")).resolves.toStrictEqual([
+      ["Add", "Build"],
+      ["Dictate", "Send"],
     ]);
   });
 
-  it("keep what answers and the microphone by Send in one row with the words", async () => {
-    await expect(controlsOf(true)).resolves.toStrictEqual([
+  it("have what answers and the microphone by Send once something is", async () => {
+    await expect(controlsOf("Hi")).resolves.toStrictEqual([
       ["Add", "Build"],
       ["Model: GPT-5. Change model", "Dictate", "Send"],
     ]);
@@ -98,7 +97,6 @@ describe("the box's controls", () => {
         component: () => (
           <Composer
             busy={false}
-            compact={false}
             credential="personal"
             model={shared}
             models={[shared]}
@@ -109,7 +107,7 @@ describe("the box's controls", () => {
             organizationModels={[shared, "openai/gpt-5"]}
             personalModels={[shared]}
             plan={{ on: false, disabled: false, onToggle: nothing }}
-            text=""
+            text="Hi"
           />
         ),
       }),

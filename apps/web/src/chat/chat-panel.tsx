@@ -11,16 +11,9 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { bindLayer } from "@ui-sdk/core";
-import {
-  use,
-  useDeferredValue,
-  useEffect,
-  useEffectEvent,
-  useRef,
-} from "react";
+import { useDeferredValue, useEffect, useEffectEvent, useRef } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
-import { PanelPlaceContext } from "../frame/panels/float-window.tsx";
 import type { PanelPlacement } from "../frame/panels/float-window.tsx";
 import type { PanelPosition } from "../frame/panels/floating.ts";
 import { PanelBody, PanelHead, PanelTitle } from "../frame/panels/head.tsx";
@@ -273,7 +266,6 @@ const PanelConversation = (props: ComponentProps<typeof ChatConversation>) => {
  */
 const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
   const body = useRef<HTMLDivElement>(null);
-  const { beside } = use(PanelPlaceContext);
   const chat = useGlobalChat();
   const { summary, words, asks } = chat;
   // Escape closes it.
@@ -356,12 +348,7 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
         >
           <BrainGaps />
           {/* The panel stays while it is closed: nothing listens from it then. */}
-          <ChatFooter
-            chat={chat}
-            docked={beside && !expanded}
-            inColumn={expanded}
-            listening={open}
-          />
+          <ChatFooter chat={chat} inColumn={expanded} listening={open} />
         </div>
       </section>
     </div>

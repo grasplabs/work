@@ -55,7 +55,6 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useAdmin } from "../../hooks/use-admin.ts";
-import { useNarrow } from "../../hooks/use-narrow.ts";
 import { loadVoiceHill } from "../../voice/voice-hill-load.ts";
 import { askedWords, fileMediaType, TrayFiles } from "../chat-files.tsx";
 import type { CardFile } from "../chat-files.tsx";
@@ -86,11 +85,11 @@ import { quoteOf, withQuote } from "./quote.ts";
 import { QuotedInBox } from "./quoted.tsx";
 
 // Where a question is written, on Damsko's PromptInput: a capsule, one
-// 48px row, that opens into a card once the words take more than their
+// 44px row, that opens into a card once the words take more than their
 // line (or Shift+Enter), and closes to the row again once they fit. At its
 // start the + menu (files or photos, also pasted or dropped; a mention); at
-// its end the model that answers, by its short name, quiet, whose menu
-// lists the models, each that thinks with how hard in a submenu beside it
+// its end, once something is typed, the model that answers, by its short
+// name, quiet, whose menu lists the models, each that thinks with how hard in a submenu beside it
 // (model-picker.tsx); then the microphone, a quiet round button that
 // dictates (dictation.ts), there in every state, out of use with why where
 // the box can't; then one circle: Send, pale green while nothing is typed
@@ -98,14 +97,11 @@ import { QuotedInBox } from "./quoted.tsx";
 // (its status from the chat: chat/chat-states.ts), and what the page adds. Each
 // keeps its place whatever the state: nothing at the end moves. While a
 // dictation runs, Damsko's bar takes the row, its microphone (mute) where
-// the microphone stood and Done in the circle's place. Docked beside a
-// page the words have the width to themselves and the controls a row under
-// them, all together at its start, with Send alone at its end. While Grasp
-// answers the box still takes a question, which core queues for it
+// the microphone stood and Done in the circle's place. It is the same box
+// wherever it stands, docked beside a page too. While Grasp answers the box still takes a question, which core queues for it
 // (`ChatsApi.send`): once something is typed or attached, Send takes
 // Stop's place and sends it; stopping waits until the box is empty again,
-// as no key stops an answer. On a phone the model shows only once something is typed, so
-// the placeholder keeps its room, as on #2503. `/` invokes skills and `@` adds
+// as no key stops an answer. `/` invokes skills and `@` adds
 // context, each from a panel that rises out of the box (mention-panel.tsx). The text is the page's (use-ask.ts):
 // the box follows it, and tells it each change. Files are the page's too:
 // whatever is picked, pasted or dropped is handed to it, which checks each
@@ -123,9 +119,6 @@ const styles = stylex.create({
   },
   modeLabel: { fontSize: font.textXs },
   chevron: { width: space["3"], height: space["3"] },
-  // Docked, the tools take the room Send leaves, and the model's name is
-  // what gives way in it.
-  footerStart: { flexBasis: 0, flexGrow: 1 },
   // Send with nothing to send, in the green of the person's own bubble: the
   // names Damsko draws its pale blue with, for Send alone.
   send: {
@@ -374,12 +367,10 @@ const Microphone = ({
 };
 
 /**
- * The capsule's tools: at the start the + menu; at the end what answers,
- * the microphone, then Send (or Stop) and what the page adds. In one row
- * the text stands between the two; on a phone what answers shows only
- * once something is typed, as #2503's bar has it. In a row of their own
- * under the text, what answers and the microphone follow the + menu, and
- * the end is Send's.
+ * The capsule's tools: at the start the + menu; at the end what answers
+ * (only once something is typed or its model failed, so the box is calm at
+ * rest and its placeholder keeps its room), the microphone, then Send (or Stop) and
+ * what the page adds.
  */
 const BoxTools = ({
   before,
@@ -387,8 +378,8 @@ const BoxTools = ({
   onMention,
   plan,
   modeDisabled,
-  compact,
   typed,
+  modelFailed = false,
   answerer,
   speech,
   unavailable,
@@ -404,9 +395,8 @@ const BoxTools = ({
   /** Plan mode, in an App's chat. */
   plan: BoxPlan | undefined;
   modeDisabled: boolean;
-  compact: boolean;
-  /** Something is typed: in one row on a phone, what answers shows only then. */
   typed: boolean;
+  modelFailed: boolean | undefined;
   answerer: ReactNode;
   speech: PromptInputSpeechButtonProps | undefined;
   /** Why the box can't dictate now. */
@@ -418,47 +408,33 @@ const BoxTools = ({
    */
   status: PromptStatus;
   children: ReactNode;
-}) => {
-  // In one row on a phone, what answers folds away at rest, so the
-  // placeholder keeps its room, as #2503's row does.
-  const phone = useNarrow();
-  const folded = compact && phone && !typed;
-  const microphone = <Microphone speech={speech} unavailable={unavailable} />;
-  return (
-    <>
-      <PromptInputTools
-        style={
-          !compact && before === undefined ? styles.footerStart : undefined
-        }
-      >
-        {attaches || onMention !== undefined ? (
-          <AddMenu attaches={attaches} onMention={onMention} />
-        ) : null}
-        {plan === undefined ? null : (
-          <ModeMenu plan={plan} disabled={modeDisabled || plan.disabled} />
-        )}
-        {compact ? null : answerer}
-        {compact ? null : microphone}
-      </PromptInputTools>
-      <PromptInputTools align="end">
-        {before}
-        {compact && !folded ? answerer : null}
-        {compact ? microphone : null}
-        <span {...stylex.props(styles.send)}>
-          <PromptInputSubmit
-            status={status}
-            {...(stop === undefined ? {} : { onStop: stop })}
-          />
-        </span>
-        {children}
-      </PromptInputTools>
-    </>
-  );
-};
+}) => (
+  <>
+    <PromptInputTools>
+      {attaches || onMention !== undefined ? (
+        <AddMenu attaches={attaches} onMention={onMention} />
+      ) : null}
+      {plan === undefined ? null : (
+        <ModeMenu plan={plan} disabled={modeDisabled || plan.disabled} />
+      )}
+    </PromptInputTools>
+    <PromptInputTools align="end">
+      {before}
+      {typed || modelFailed ? answerer : null}
+      <Microphone speech={speech} unavailable={unavailable} />
+      <span {...stylex.props(styles.send)}>
+        <PromptInputSubmit
+          status={status}
+          {...(stop === undefined ? {} : { onStop: stop })}
+        />
+      </span>
+      {children}
+    </PromptInputTools>
+  </>
+);
 
 /** The model to answer with, to pick. */
 const modelPicker = ({
-  inFooter,
   plan,
   before,
   models,
@@ -472,7 +448,6 @@ const modelPicker = ({
   effort,
   onEffort,
 }: {
-  inFooter: boolean;
   plan: BoxPlan | undefined;
   /** What the page puts in the row too. */
   before: ReactNode;
@@ -499,7 +474,6 @@ const modelPicker = ({
   model !== undefined &&
   onModel !== undefined ? (
     <ModelPicker
-      inFooter={inFooter}
       credential={credential}
       crowded={plan !== undefined || before !== undefined}
       effort={effort}
@@ -1014,6 +988,7 @@ export const Composer = ({
   model,
   credential,
   onModel,
+  modelFailed,
   efforts = noEfforts,
   effort,
   onEffort,
@@ -1028,7 +1003,6 @@ export const Composer = ({
   reconnecting = false,
   onSend,
   onStop,
-  compact = true,
   dictates = true,
   label,
   placeholder,
@@ -1068,6 +1042,8 @@ export const Composer = ({
   model?: string;
   credential?: ChatQuestionCredential;
   onModel?: (model: string, credential?: ChatQuestionCredential) => void;
+  /** The last question's model could not answer: another can be picked before anything is typed. */
+  modelFailed?: boolean;
   /**
    * The efforts each of `models` takes (`chats.offered()`), the one the
    * question names, and what picks a model at an effort; none for a model
@@ -1101,12 +1077,6 @@ export const Composer = ({
   onSend: (question: string) => void;
   /** Stops the answer being written; only where one can be. */
   onStop?: () => void;
-  /**
-   * The capsule: one row, its tools, the text and Send side by side,
-   * opening into a card once the words take more than their line.
-   * Without it, the card at every length.
-   */
-  compact?: boolean;
   /** Whether it is in sight: it offers dictation then, and takes what is pasted beside it. */
   dictates?: boolean;
   /** What the box is called; "Your question" without it. */
@@ -1199,7 +1169,6 @@ export const Composer = ({
     failed: failed !== undefined,
   });
   const answerer = modelPicker({
-    inFooter: !compact,
     plan,
     before,
     credential,
@@ -1233,7 +1202,7 @@ export const Composer = ({
     <>
       <PromptInput
         accent={light}
-        compact={compact}
+        compact
         controller={controller}
         codec={boxCodec}
         onFiles={(chosen, insert) => {
@@ -1295,11 +1264,11 @@ export const Composer = ({
             before={before}
             answerer={answerer}
             typed={typed}
+            modelFailed={modelFailed}
             onMention={mentionFrom(mentioning, controller, menu, words)}
             plan={plan}
             modeDisabled={!dictates || busy}
             attaches={onAttach !== undefined}
-            compact={compact}
             speech={dictation.speech}
             unavailable={dictation.unavailable}
             // Stop lets a held question go; else it stops the answer, where one can be.

@@ -201,14 +201,14 @@ const styles = stylex.create({
   // the panel's sides and foot as the page's words are (#2503's), or,
   // docked beside the page, as far from the gutter's seam as from the
   // window's end and foot (the panels' `panelFoot`). On a phone, 12px from
-  // the window's sides and foot.
+  // the window's sides and 8px from its foot.
   footer: {
     display: "flex",
     flexDirection: "column",
     flexShrink: 0,
     gap: space["1"],
     paddingInline: { default: panelFoot.room, [PHONE]: space["3"] },
-    paddingBlockEnd: { default: panelFoot.room, [PHONE]: space["3"] },
+    paddingBlockEnd: { default: space["4"], [PHONE]: space["2"] },
   },
   // In the chat's column (`chatColumn`) the box stands in as far as the
   // thread's rows put their words (MessageScrollerItem's own space4): its
@@ -1070,7 +1070,6 @@ export const boxOf = (
 
 interface FooterProps {
   chat: GlobalChat;
-  docked?: boolean;
   listening: boolean;
   inColumn?: boolean;
 }
@@ -1114,17 +1113,18 @@ const modelFailed = ({ view }: GlobalChat): boolean => {
 };
 
 /** Which model a Soul thinks with is nothing to choose at each message, unless the one it has can't be called. */
-const withoutModels = (
+const modelsIn = (
   chat: GlobalChat,
   unavailable: boolean
-): { onModel?: undefined } =>
-  chat.soulId === undefined || unavailable || modelFailed(chat)
-    ? {}
-    : { onModel: undefined };
+): { modelFailed: boolean; onModel?: undefined } => {
+  const failed = unavailable || modelFailed(chat);
+  return chat.soulId === undefined || failed
+    ? { modelFailed: failed }
+    : { modelFailed: failed, onModel: undefined };
+};
 
 const ActiveFooter = ({
   chat,
-  docked,
   listening,
   inColumn = false,
   scope: { bound, viewing },
@@ -1198,7 +1198,6 @@ const ActiveFooter = ({
       ) : null}
       <AskOrCompose
         {...composer}
-        compact={docked !== true}
         onText={(text) => {
           setPicked(undefined);
           composer.onText(text);
@@ -1223,7 +1222,7 @@ const ActiveFooter = ({
         placeholder={placeholder}
         {...(answer === undefined ? {} : { answer })}
         unlit={chat.soul !== undefined}
-        {...withoutModels(chat, modelsUnavailable !== undefined)}
+        {...modelsIn(chat, modelsUnavailable !== undefined)}
       />
     </div>
   );

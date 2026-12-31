@@ -895,12 +895,9 @@ export interface PromptInputVoiceProps {
 const FORCED = media.forcedColors;
 const REDUCED = media.reducedMotion;
 const HOVER = media.hover;
-// A capsule opened into a card: a step less round than the capsule's 48px row (24px), 22px.
-const CARD_CORNER = `calc(${radius.promptInputRadius} - 2px)`;
-// The capsule's own corner: half its 48px row (its 8px and half its 32px controls), so its ends are
-// true half circles and its corner eases to the card's 22px and back with no jump, as a corner
-// written as radius.full (thousands of pixels) never could.
-const CAPSULE_CORNER = `calc(${space["2"]} + ${space["4"]})`;
+// The capsule's own corner: half its 44px row (its 8px and half its 28px controls), so its ends are
+// true half circles; opened into a card it keeps it.
+const CAPSULE_CORNER = `calc(${space["2"]} + ${size.controlXs} / 2)`;
 // The room a one-row card keeps over and under its row.
 const ROW_ROOM = "--prompt-input-row-room";
 const TYPING = media.maxSmOrCoarse;
@@ -954,6 +951,9 @@ const trayDown = stylex.keyframes({ from: { marginBlockStart: TRAY_HIDDEN } });
 // it stands off the page crisply, never in a haze.
 const cardLift = `0 1px 2px ${colors.shadowColorSoft}, 0 4px 12px color-mix(in oklab, ${colors.shadowColorSoft} 60%, transparent)`;
 
+// The capsule's: hardly there, and only under it.
+const capsuleLift = `0 1px 2px ${colors.shadowColorFaint}, 0 3px 10px ${colors.shadowColorFaint}`;
+
 const styles = stylex.create({
   root: {
     display: "grid",
@@ -991,8 +991,6 @@ const styles = stylex.create({
   // A capsule's box: as round as it is tall, its ends true half circles. A squircle's corner reads
   // boxy at a capsule's size, so its corners are round arcs.
   roomCapsule: { borderRadius: CAPSULE_CORNER, cornerShape: "round" },
-  // A one-row card opened into a card, a step less round than its capsule, its corners round arcs.
-  roomTall: { borderRadius: CARD_CORNER, cornerShape: "round" },
   // The working light, behind the card so only what reaches past its top edge shows: three soft
   // beams travelling along the edge at three speeds, light moving and never a spinner. Its layer
   // reaches past the card's top and foot, not its sides, so it never widens the page. Only
@@ -1221,10 +1219,12 @@ const styles = stylex.create({
     },
     backdropFilter: size.promptInputGlassBlur,
   },
-  // One row: the tools, the text and Submit, 12px in from the card's edge, so the row of 32px
-  // controls is 56px tall. The rows are named, so the text can take the whole width over a foot
+  // One row: the tools, the text and Submit, 8px in from the card's edge, so the row of 28px
+  // controls is 44px tall. The rows are named, so the text can take the whole width over a foot
   // row of the tools and Submit (compactTall) with nothing moved in the page.
   compact: {
+    // Its controls are a step smaller than a card's.
+    "--damsko-control-sm": size.controlXs,
     // The row answers to its own width: on a phone's, a model chip's level folds to the maker's
     // mark (model-selector.tsx).
     containerType: "inline-size",
@@ -1237,33 +1237,26 @@ const styles = stylex.create({
     // the card would not do it: a fieldset's grid is not stretched to it.
     gridTemplateRows: `auto minmax(calc(2 * (${CAPSULE_CORNER} - var(${ROW_ROOM}))), auto)`,
     columnGap: space["2"],
-    // A capsule: 32px controls 8px from its edge, 48px tall, as round as it is tall, its ends true
+    // A capsule: 28px controls 8px from its edge, 44px tall, as round as it is tall, its ends true
     // half circles (round arcs: a squircle's corner reads boxy at this size). On a touch screen the
-    // text alone is 44px tall, so the card keeps only what is left of the 48px over and under it:
-    // the same capsule, Submit as round in its end as with a pointer.
+    // text alone is 44px tall, so the card keeps no room over and under it: the same capsule,
+    // Submit as round in its end as with a pointer.
     [ROW_ROOM]: {
       default: space["2"],
-      [COARSE]: `calc(${space["2"]} - (${size.tapTarget} - ${size.controlSm}) / 2)`,
+      [COARSE]: `calc(${space["2"]} - (${size.tapTarget} - ${size.controlXs}) / 2)`,
     },
     paddingInline: space["2"],
     paddingBlock: `var(${ROW_ROOM})`,
     borderRadius: CAPSULE_CORNER,
     cornerShape: "round",
-    // Flat and calm: a hairline edge and a one-pixel contact shadow in the faintest shade, barely
-    // there and never a halo under it, in light and dark alike. Writing in it, the edge takes
-    // prompt-input-border-focus, crisp one pixel, with no halo.
+    // Calm: a hairline edge over a very soft shadow, in light and dark alike. Writing in it, the
+    // edge takes prompt-input-border-focus, crisp one pixel, with no halo.
     boxShadow: {
-      default: `inset 0 0 0 ${size.hairline} ${colors.border}, 0 1px 1px ${colors.shadowColorFaint}`,
-      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.promptInputBorderFocus}, 0 1px 1px ${colors.shadowColorFaint}`,
+      default: `inset 0 0 0 ${size.hairline} ${colors.border}, ${capsuleLift}`,
+      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.promptInputBorderFocus}, ${capsuleLift}`,
     },
-    // Opening into a card and closing back, the corner eases as the edge does on focus; under reduced
-    // motion it is simply the other shape.
-    transitionProperty: "box-shadow, background-color, border-radius",
-    transitionDuration: { default: duration.hover, [REDUCED]: "0s" },
-    transitionTimingFunction: duration.ease,
   },
-  // The words no longer fit their line: the text takes the row, the tools and Submit go under it,
-  // and the capsule opens into a card a step less round.
+  // The words no longer fit their line: the text takes the row, the tools and Submit go under it.
   compactTall: {
     gridTemplateAreas:
       '"header header header" "field field field" "start . end"',
@@ -1271,7 +1264,6 @@ const styles = stylex.create({
     // The text a step above the row: each control's touch target reaches the middle between.
     "--tap-room-block": `calc(${space["2"]} / 2)`,
     [ROW_ROOM]: space["2"],
-    borderRadius: CARD_CORNER,
   },
   // A file is dragged over the page: the card is a target, tinted in mint, its words say what a
   // drop does. Over the card itself the tint and the edge go a step stronger.
@@ -1401,7 +1393,8 @@ const styles = stylex.create({
   placeholder: {
     "::before": {
       content: "attr(aria-placeholder)",
-      color: colors.mutedForeground,
+      // As light as words on the card can be and still read.
+      color: `color-mix(in oklch, ${colors.mutedForeground} 88%, transparent)`,
       pointerEvents: "none",
     },
   },
@@ -1582,6 +1575,7 @@ const styles = stylex.create({
     "--tap-room-inline": `calc(${space["1"]} / 2)`,
     minWidth: 0,
   },
+  toolMark: { display: "inline-flex", color: colors.mutedForeground },
   // On one row with the text, a step from it: the tools' and Submit's touch targets stop at the
   // middle of that step on every side.
   compactTools: { gridArea: "start", "--tap-reach": `calc(${space["2"]} / 2)` },
@@ -3109,11 +3103,10 @@ const useGlidingHeight = (
   });
 };
 
-/** The card's own box: a capsule's, or a card's once the one row has gone tall. */
-const roomLook = (compact: boolean, tall: boolean) => [
+/** The card's own box, a capsule's in one row. */
+const roomLook = (compact: boolean) => [
   styles.room,
   compact && styles.roomCapsule,
-  tall && styles.roomTall,
 ];
 
 /** The card's look: its surface, the one row (and tall in it), a file dragged over the page. */
@@ -3918,7 +3911,7 @@ export const PromptInput = ({
       >
         <div {...stylex.props(styles.stack)}>
           <OutsideContext value>{outside.above}</OutsideContext>
-          <div {...stylex.props(roomLook(compact, tall))}>
+          <div {...stylex.props(roomLook(compact))}>
             <Light
               ref={light}
               on={busy}
@@ -4292,8 +4285,15 @@ export const PromptInputTools = ({
   );
 };
 
+/** What a tool wears, a step quieter than the words. */
+const ToolMark = ({ icon }: { icon: IconData }) => (
+  <span {...stylex.props(styles.toolMark)}>
+    <Icon icon={icon} />
+  </span>
+);
+
 /**
- * A bare (ghost) Button, small, named, pressed on or off (filled, for the one that ends a
+ * A small Button on a quiet round ground, named, pressed on or off (filled, for the one that ends a
  * dictation): an element, not a part of its own, so a TooltipTrigger around it gives its props to
  * the Button itself.
  */
@@ -4304,14 +4304,14 @@ const toolButton = ({
   onClick,
   off,
   slot,
-  variant = "ghost",
+  variant = "secondary",
   focusableWhenDisabled = false,
   ref,
   style,
 }: Omit<PromptInputButtonProps, "tooltip" | "disabled"> & {
   off: boolean;
   slot: string;
-  variant?: "ghost" | "default";
+  variant?: "secondary" | "default";
   /** Out of use, it still takes the focus (`aria-disabled`), for a tooltip that says why. */
   focusableWhenDisabled?: boolean;
   ref?: (element: HTMLButtonElement | null) => void;
@@ -4558,13 +4558,13 @@ export const PromptInputActionMenuTrigger = ({
   return (
     <DropdownMenuTrigger asChild disabled={off}>
       <Button
-        variant="ghost"
+        variant="secondary"
         size="icon-sm"
         aria-label={ariaLabel ?? words.add}
         disabled={off}
         style={style}
       >
-        {children ?? <Icon icon={PlusIcon} />}
+        {children ?? <ToolMark icon={PlusIcon} />}
       </Button>
     </DropdownMenuTrigger>
   );
@@ -4870,7 +4870,7 @@ const Dictation = ({
         off: false,
         slot: "prompt-input-dictation-cancel",
         onClick: onCancel,
-        children: <Icon icon={XIcon} />,
+        children: <ToolMark icon={XIcon} />,
       })}
       <span role="timer" {...stylex.props(styles.time)}>
         {clock(seconds)}
@@ -4884,7 +4884,7 @@ const Dictation = ({
         onClick: () => {
           onMutedChange(!muted);
         },
-        children: <Icon icon={MicIcon} />,
+        children: <ToolMark icon={MicIcon} />,
       })}
       {toolButton({
         "aria-label": words.done,
@@ -4961,12 +4961,6 @@ const useHeardInForm = (
   }, [interim, setInterim]);
 };
 
-/** The speech button's look: a bare button, a waveform while it listens. */
-const speechLook = (on: boolean) => ({
-  variant: "ghost" as const,
-  children: <Icon icon={on ? AudioWaveformIcon : MicIcon} />,
-});
-
 /**
  * Dictation's button. The product listens, and writes what it hears; while it does, the footer
  * gives way to a bar: Cancel, the time, the voice's level, the microphone, and Done. Outside a
@@ -5017,7 +5011,7 @@ export const PromptInputSpeechButton = ({
     pressed: on,
     off,
     slot: "prompt-input-speech-button",
-    ...speechLook(on),
+    children: <ToolMark icon={on ? AudioWaveformIcon : MicIcon} />,
     focusableWhenDisabled: !isBlank(tooltip),
     ref: setMic,
     style,
@@ -5300,7 +5294,7 @@ export const PromptInputVoice = ({
               setOwnMuted(!off);
               onMutedChange?.(!off);
             },
-            children: <Icon icon={off ? MicOffIcon : MicIcon} />,
+            children: <ToolMark icon={off ? MicOffIcon : MicIcon} />,
           })}
           {onClose &&
             toolButton({

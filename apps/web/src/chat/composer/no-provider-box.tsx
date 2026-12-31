@@ -15,8 +15,8 @@ import { Link } from "@tanstack/react-router";
 // the person typed before stays in its store, unread and untouched, and
 // comes back with the box once a provider is connected.
 
-/** The capsule's one-line height: its 8px edge around a 32px row (Damsko's PromptInput). */
-const capsuleHeight = `calc(${space["2"]} * 2 + ${space["8"]})`;
+/** The capsule's one-line height: its 8px edge around a 28px row (Damsko's PromptInput). */
+const capsuleHeight = `calc(${space["2"]} * 2 + ${size.controlXs})`;
 
 const styles = stylex.create({
   box: {

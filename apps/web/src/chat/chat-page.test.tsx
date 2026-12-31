@@ -2758,7 +2758,7 @@ describe("a chat's own page", () => {
       [...(box()?.closest("form")?.querySelectorAll("button") ?? [])].map(
         (each) => wordsOf(each) || each.getAttribute("aria-label")
       )
-    ).toStrictEqual(["Add", "GPT-5", "Dictate", "Send"]);
+    ).toStrictEqual(["Add", "Dictate", "Send"]);
   });
 
   it("shows an App's chat its mode and its plan to approve on the chat's own page too, and reviews the plan on the App's, beside the same chat", async () => {

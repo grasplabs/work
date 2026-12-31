@@ -82,8 +82,7 @@ const still: PanelPlaceValue = {
   pullable: false,
 };
 
-/** The actual place on screen: even a docked panel can cover the page for lack of room. */
-export const PanelPlaceContext = createContext({ ...still, beside: true });
+export const PanelPlaceContext = createContext(still);
 
 // The resize corner's square, which the edges leave free at their ends: its
 // own size, not the card's corner (a squircle's radius is larger than the

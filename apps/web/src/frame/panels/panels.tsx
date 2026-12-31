@@ -1013,9 +1013,7 @@ const PanelsCard = ({
             ...float.look
           )}
         >
-          <PanelPlaceContext value={{ ...float.value, beside: !over }}>
-            {panels}
-          </PanelPlaceContext>
+          <PanelPlaceContext value={float.value}>{panels}</PanelPlaceContext>
           <CardLine />
           {headLine && !docked && (
             <span

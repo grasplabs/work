@@ -902,7 +902,7 @@
   /* The Prompt input's card, and how far the bands above and under it tuck behind it: a button's corner at its size (16px at 32px tall) plus the footer's inset (8px), so the card nests round its buttons. Its own token, not 2xl: it is the same in a browser that draws no squircle, where 2xl is smaller. */
   --damsko-prompt-input-radius: 24px;
   /* The widest a prompt input grows. */
-  --damsko-prompt-input-width: 36rem;
+  --damsko-prompt-input-width: 48rem;
   /* The tallest a prompt input's text grows before it scrolls inside. */
   --damsko-prompt-input-height: 12rem;
   /* The widest a file waiting to be sent grows, in the strip above a prompt input's text: its width is its name's, up to this or the strip's width, and only a name longer than that is cut. */
@@ -1064,8 +1064,8 @@
   /* A setting row's least height, a 32px control with room above and below; with a line of help it is 56px. */
   --damsko-field-row: var(--damsko-space-12);
   /* Confirmation: confirmation. */
-  /* The widest an approval request stands: the prompt input's width, as it sits in the same thread. */
-  --damsko-confirmation-width: var(--damsko-prompt-input-width);
+  /* The widest an approval request stands: narrower than the prompt input of the thread it sits in. */
+  --damsko-confirmation-width: 36rem;
   /* How long a decided request takes to settle into its one quiet line. */
   --damsko-confirmation-settle: var(--damsko-duration-ui);
   /* Diff: diff. */
