@@ -6142,10 +6142,6 @@ msgctxt "where a connector comes from"
 msgid "Built-in"
 msgstr "Built-in"
 
-#: src/workflows/workflow-settings.tsx
-msgid "Business process"
-msgstr "Business process"
-
 #: src/activity/audit-log.tsx
 msgid "By"
 msgstr "By"
@@ -6655,10 +6651,6 @@ msgstr "Changed a workflow"
 #: src/activity/audit-words.ts
 msgid "Changed a workflow's parameters"
 msgstr "Changed a workflow's parameters"
-
-#: src/activity/audit-words.ts
-msgid "Changed a workflow's process"
-msgstr "Changed a workflow's process"
 
 #: src/activity/audit-words.ts
 msgid "Changed AI provider access"
@@ -7547,10 +7539,6 @@ msgstr "Closed one of the Brain's questions"
 #: src/brain/interviews.tsx
 msgid "Closes {close}"
 msgstr "Closes {close}"
-
-#: src/workflows/business-process.tsx
-msgid "Closing the books and producing the numbers leadership looks at."
-msgstr "Closing the books and producing the numbers leadership looks at."
 
 #: src/teammates/look-picker.tsx
 msgctxt "a teammate's shape"
@@ -11042,10 +11030,6 @@ msgstr "Every App opens at an address below this one"
 msgid "Every App, agent and workflow loses it, and actions waiting on it are dropped. To use it again, add it by its address again."
 msgstr "Every App, agent and workflow loses it, and actions waiting on it are dropped. To use it again, add it by its address again."
 
-#: src/workflows/business-process.tsx
-msgid "Every client question or complaint, from the first message until it is solved."
-msgstr "Every client question or complaint, from the first message until it is solved."
-
 #: src/teammates/routine-when.ts
 msgid "Every day"
 msgstr "Every day"
@@ -11271,18 +11255,6 @@ msgstr "Everyone with the {role} role"
 #: src/teammates/details/customers.tsx
 msgid "Everything {name} was asked and wrote for this address goes. You can’t undo this, and {name} can’t write to it again. What was said in a chat stays, and can still be used. Deleting that chat removes it there."
 msgstr "Everything {name} was asked and wrote for this address goes. You can’t undo this, and {name} can’t write to it again. What was said in a chat stays, and can still be used. Deleting that chat removes it there."
-
-#: src/workflows/business-process.tsx
-msgid "Everything around employees, from hiring to leaving."
-msgstr "Everything around employees, from hiring to leaving."
-
-#: src/workflows/business-process.tsx
-msgid "Everything from a first client conversation until the money is in the bank."
-msgstr "Everything from a first client conversation until the money is in the bank."
-
-#: src/workflows/business-process.tsx
-msgid "Everything from ordering from a supplier until their invoice is paid."
-msgstr "Everything from ordering from a supplier until their invoice is paid."
 
 #: src/brain/brain.ts
 msgid "Everything Grasp learned about {company}, each fact traceable to the conversation, document or connection it came from."
@@ -13786,11 +13758,6 @@ msgstr "High"
 msgid "Highest"
 msgstr "Highest"
 
-#: src/workflows/business-process.tsx
-msgctxt "business process"
-msgid "Hire-to-Retire"
-msgstr "Hire-to-Retire"
-
 #: src/apps/app-data.tsx
 #: src/brain/memory-document.tsx
 msgid "History"
@@ -14696,11 +14663,6 @@ msgstr "Is this reply ready to send?"
 msgctxt "a rule about a yes or no"
 msgid "is yes"
 msgstr "is yes"
-
-#: src/workflows/business-process.tsx
-msgctxt "business process"
-msgid "Issue-to-Resolution"
-msgstr "Issue-to-Resolution"
 
 #: src/decisions/decision-asks.tsx
 msgid "It also asks someone who can no longer answer. Change who decides in the workflow, or runs stop when they ask them."
@@ -17733,10 +17695,6 @@ msgstr "No audio kept:"
 msgid "No billing details yet"
 msgstr "No billing details yet"
 
-#: src/workflows/business-process.tsx
-msgid "No business process"
-msgstr "No business process"
-
 #: src/apps/app-data.tsx
 msgid "No changes are kept for this record."
 msgstr "No changes are kept for this record."
@@ -18385,10 +18343,6 @@ msgstr "Nobody sees the records in {table}, Sam included."
 #: src/brain/skill-doc-dialog.tsx
 msgid "Nobody's agents use {title} from then on. Its versions stay as history, and a new approved share of its name brings it back."
 msgstr "Nobody's agents use {title} from then on. Its versions stay as history, and a new approved share of its name brings it back."
-
-#: src/workflows/workflow-settings.tsx
-msgid "None"
-msgstr "None"
 
 #: src/settings/backdrop-settings.tsx
 msgctxt "no background"
@@ -20020,11 +19974,6 @@ msgstr "Opportunities"
 msgid "Opportunity"
 msgstr "Opportunity"
 
-#: src/workflows/business-process.tsx
-msgctxt "business process"
-msgid "Opportunity-to-Cash"
-msgstr "Opportunity-to-Cash"
-
 #: src/apps/field-editor.tsx
 msgid "Option {place}"
 msgstr "Option {place}"
@@ -21327,11 +21276,6 @@ msgstr "Pulse"
 msgid "Pulse on company devices. Adds which applications, MCP servers and skills are actually used, AI tools and shadow IT included."
 msgstr "Pulse on company devices. Adds which applications, MCP servers and skills are actually used, AI tools and shadow IT included."
 
-#: src/workflows/business-process.tsx
-msgctxt "business process"
-msgid "Purchase-to-Pay"
-msgstr "Purchase-to-Pay"
-
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Purpose"
@@ -21944,11 +21888,6 @@ msgstr "Record"
 #: src/apps/access-view.tsx
 msgid "Record every time someone looks at these records, and keep no past values"
 msgstr "Record every time someone looks at these records, and keep no past values"
-
-#: src/workflows/business-process.tsx
-msgctxt "business process"
-msgid "Record-to-Report"
-msgstr "Record-to-Report"
 
 #: src/activity/audit-event.tsx
 msgid "Recorded by"
@@ -23083,11 +23022,6 @@ msgstr "Rewrote an App's records with its version's migration"
 #: src/frame/ui-words.tsx
 msgid "Right arrow for more"
 msgstr "Right arrow for more"
-
-#: src/workflows/business-process.tsx
-msgctxt "business process"
-msgid "Risk-to-Compliance"
-msgstr "Risk-to-Compliance"
 
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/invitations.tsx
@@ -27586,10 +27520,6 @@ msgstr "The Brain stopped syncing a connection"
 msgid "The Brain's pages"
 msgstr "The Brain's pages"
 
-#: src/workflows/business-process.tsx
-msgid "The business process {name} serves"
-msgstr "The business process {name} serves"
-
 #: src/teammates/draft-review.tsx
 msgid "The calendar couldn’t be checked, so there are no times in it."
 msgstr "The calendar couldn’t be checked, so there are no times in it."
@@ -27650,10 +27580,6 @@ msgstr "The check that you’re a person couldn’t load. Turn off anything that
 #: ../research/client/enroll.tsx
 msgid "The check that you’re a person didn’t pass. Try again."
 msgstr "The check that you’re a person didn’t pass. Try again."
-
-#: src/workflows/business-process.tsx
-msgid "The checks, reviews and records the regulator expects from you."
-msgstr "The checks, reviews and records the regulator expects from you."
 
 #: src/connections/connection-tools.tsx
 msgid "The choices here are kept. They apply again once Team access is turned on."

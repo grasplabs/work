@@ -595,7 +595,6 @@ export const rpcParamNames: ParamNames = {
     "runs": ["id"],
     "setAskable": ["id","askable"],
     "setParams": ["id","input"],
-    "setProcess": ["id","process"],
     "setTitle": ["id","title"],
     "source": ["id","version"],
     "start": ["id","input"],

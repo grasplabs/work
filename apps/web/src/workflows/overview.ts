@@ -1,4 +1,3 @@
-import type { BusinessProcess } from "@grasp-os/shared/business-processes";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 import { workflowLabel } from "@grasp-os/shared/workflow-resources";
 import type { ListedWorkflowResource } from "@grasp-os/shared/workflow-resources";
@@ -90,8 +89,6 @@ export interface OverviewRow {
   triggers: readonly RowTrigger[] | null;
   /** The reader's role in it: a user sees only their own runs. Null where its record wasn't read. */
   role: MemberRole | null;
-  /** The business process it serves, if a builder set one. */
-  process: BusinessProcess | null;
   /** Its owner's name, where core knows it. */
   owner: string | null;
   /** The runs it completed this week; null before its first run. */
@@ -210,7 +207,7 @@ const overviewRows = ({
   inbox,
 }: {
   listed: readonly WorkflowSummary[];
-  /** The workflows' own records, for the process each serves, whether it is paused and what starts it; none read without them. */
+  /** The workflows' own records, for whether each is paused and what starts it; none read without them. */
   resources: readonly ListedWorkflowResource[];
   inbox: StartsWith["inbox"];
 }): OverviewRow[] => {
@@ -240,7 +237,6 @@ const overviewRows = ({
         unapproved: summary.unapproved,
         triggers,
         role: record?.role ?? null,
-        process: record?.process ?? null,
         owner: summary.owner.name,
         madeAt: record?.createdAt ?? null,
         runs: summary.lastRun === null ? null : summary.handled,
@@ -258,8 +254,8 @@ const overviewRows = ({
 /**
  * Reads the page's rows: the
  * workflows core lists for the person, and their records beside them, for
- * the process each serves, whether it is paused and what starts it, left
- * out if they can't be read.
+ * whether each is paused and what starts it, left out if they can't be
+ * read.
  */
 export const readOverview = async (
   core: Pick<CoreConnection, "withSession">

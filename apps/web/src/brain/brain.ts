@@ -4,7 +4,6 @@ import type {
   Candidate,
   Gap,
   Goal,
-  ProcessId,
   Role,
   Source,
   Stakeholder,
@@ -157,8 +156,6 @@ export interface Note {
   backlinks: string[];
   /** A tool's logo as a full path: its connector's. */
   logoSrc?: string;
-  /** The standard business processes of the workflows this note leads to, in list order. */
-  processIds: ProcessId[];
   /**
    * The statements about this note, oldest source first: said by its team, naming its tool, about
    * its process, said in it as a source, or asked about in it as a gap. Statements are not notes;
@@ -988,7 +985,7 @@ export const teamClaimBasis = (statementId: string): string =>
 
 type Draft = Omit<
   Note,
-  "backlinks" | "linked" | "mentions" | "processIds" | "statementIds"
+  "backlinks" | "linked" | "mentions" | "statementIds"
 > & {
   /** Sources behind this note, for the side panel. */
   sourceIds: string[];
@@ -1960,7 +1957,7 @@ const linkUp = (cx: Context, ids: Set<string>): void => {
   }
 };
 
-/** A draft as the note it is: its side panel, mentions, statements and processes, from what links to it. */
+/** A draft as the note it is: its side panel, mentions and statements, from what links to it. */
 const finished = (
   cx: Context,
   ids: Set<string>,
@@ -2009,17 +2006,11 @@ const finished = (
         names.some((name) => name.test(statement.text))
     )
     .map((statement) => quote(statement));
-  const processIds = unique(
-    workflowIds
-      .map((id) => cx.workflowById.get(id)?.processId)
-      .filter((id): id is ProcessId => id !== undefined)
-  );
   return {
     ...note,
     backlinks: back,
     linked,
     mentions,
-    processIds,
     statementIds,
   };
 };

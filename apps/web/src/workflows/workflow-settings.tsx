@@ -39,11 +39,6 @@ import { SavedField } from "../frame/saved-field.tsx";
 import { FactRow, SettingRow, SettingsGroup } from "../settings/section.tsx";
 import type { Names } from "./activity-words.ts";
 import { AskStephen } from "./ask-stephen.tsx";
-import {
-  ProcessBadge,
-  ProcessPicker,
-  processCovers,
-} from "./business-process.tsx";
 import { DeleteWorkflow } from "./delete-workflow.tsx";
 import { FilesAndApps } from "./files-and-apps.tsx";
 import { KeptState } from "./kept-state.tsx";
@@ -62,14 +57,14 @@ import { WorkflowTriggers } from "./workflow-triggers.tsx";
 
 // Everything about a workflow besides its drawing and its runs, as one
 // calm column, as an agent's page is (agents/agent-page.tsx): what it is
-// and where it stands, a row each (its name, the business process it
-// serves, its owner, its status with Pause, its draft), then a row each
-// for what opens in a dialog: When it runs (its triggers), What it asks
-// for (its inputs, parameters and what it keeps between runs), What it
-// may use (its connections, apps and files), Who can use it (sharing, its
-// builders') and History (its checkpoints and versions, each version's
-// source in its menu). The dialog open is the address's `?section=`, so a
-// link to a section opens it, over the column or over the Flow.
+// and where it stands, a row each (its name, its owner, its status with
+// Pause, its draft), then a row each for what opens in a dialog: When it
+// runs (its triggers), What it asks for (its inputs, parameters and what
+// it keeps between runs), What it may use (its connections, apps and
+// files), Who can use it (sharing, its builders') and History (its
+// checkpoints and versions, each version's source in its menu). The dialog
+// open is the address's `?section=`, so a link to a section opens it, over
+// the column or over the Flow.
 
 const styles = stylex.create({
   scroll: { flexGrow: 1, minHeight: 0, minWidth: 0, overflowY: "auto" },
@@ -235,33 +230,6 @@ const NameRow = ({ resource }: { resource: WorkflowResource }) => {
         value={resource.title}
       />
     </SettingRow>
-  );
-};
-
-/** The business process it serves: its builders pick it, anyone else reads it. */
-const ProcessRow = ({ resource }: { resource: WorkflowResource }) => {
-  const { t, i18n } = useLingui();
-  const router = useRouter();
-  const { process } = resource;
-  const covers = process === null ? undefined : i18n._(processCovers[process]);
-  if (resource.role === "builder") {
-    return (
-      <SettingRow info={covers} label={t`Business process`}>
-        <ProcessPicker
-          name={resource.name}
-          onChange={() => {
-            void router.invalidate();
-          }}
-          process={process}
-          workflow={resource.id}
-        />
-      </SettingRow>
-    );
-  }
-  return (
-    <FactRow info={covers} label={t`Business process`}>
-      {process === null ? t`None` : <ProcessBadge process={process} />}
-    </FactRow>
   );
 };
 
@@ -613,7 +581,6 @@ export const WorkflowSettings = ({ read }: { read: WorkflowRead }) => {
         >
           <FieldGroup>
             {builder ? <NameRow resource={resource} /> : null}
-            <ProcessRow resource={resource} />
             <FactRow label={t`Owner`}>
               <OwnerName names={names} owner={resource.owner} />
             </FactRow>

@@ -204,7 +204,6 @@ const fakeApps = ({
     owner: "user-1",
     responsible: "user-1",
     audience: null,
-    process: null,
     blueprint: null,
     currentVersion,
     liveLabel: currentVersion === null ? null : `26.11.${currentVersion}`,

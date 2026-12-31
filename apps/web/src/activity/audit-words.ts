@@ -1064,7 +1064,6 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Was refused creating a workflow`,
   },
   { action: "workflow.title_set", text: msg`Renamed a workflow` },
-  { action: "workflow.process_set", text: msg`Changed a workflow's process` },
   {
     action: "workflow.askable_changed",
     text: msg`Changed who may ask for a workflow`,
