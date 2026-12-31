@@ -13,7 +13,6 @@ import {
   NativeSelectOption,
 } from "@grasp-os/ui/components/native-select";
 import { Text } from "@grasp-os/ui/components/text";
-import { Textarea } from "@grasp-os/ui/components/textarea";
 import { Icon, SlidersHorizontalIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
@@ -22,12 +21,13 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
-import { conditionIn } from "./conditions.ts";
+import { conditionIn, isWithoutRule } from "./conditions.ts";
 import { ActionFields } from "./connected-action.tsx";
 import { expressionOf } from "./draft-document.ts";
 import { EarlyEndField } from "./early-end-field.tsx";
 import { EventField, EventMatch } from "./event-field.tsx";
 import { FieldParts } from "./field-parts.tsx";
+import { FormulaEditor } from "./formula-editor.tsx";
 import { useValueKindWords } from "./insert-data.tsx";
 import type { ShownData } from "./insert-data.tsx";
 import { endsBefore } from "./never-runs.ts";
@@ -143,6 +143,8 @@ export interface FieldOf {
   options?: readonly { value: string; label: string }[];
   /** What rules come to when there are none. */
   always?: string;
+  /** What more comes of what it holds, under its control or its text: nothing while it is empty. */
+  note?: string;
   /** How details are added, and what is said of none. */
   add?: string;
   empty?: string;
@@ -290,35 +292,6 @@ const Labelled = ({
   </Field>
 );
 
-/** Its text, as written: an expression, or JSON. */
-const FormulaControl = ({
-  label,
-  text,
-  locked,
-  onText,
-  onLeave,
-}: {
-  /** What it is called, where no field round it says so. */
-  label?: string;
-  text: string;
-  locked: boolean;
-  onText: (text: string) => void;
-  onLeave: () => void;
-}) => (
-  <Textarea
-    aria-label={label}
-    mono
-    onBlur={onLeave}
-    onValueChange={(typed: string) => {
-      onText(typed);
-    }}
-    readOnly={locked}
-    rows={3}
-    submitShortcut="mod+enter"
-    value={text}
-  />
-);
-
 /** What every field's control takes. */
 export interface FieldEditorProps {
   field: FieldOf;
@@ -428,21 +401,35 @@ const WaitControl = ({
       )}
       {until !== undefined &&
       (typing || (item === undefined && until !== "")) ? (
-        <FormulaControl
+        <FormulaEditor
+          data={data}
           label={t`Date and time`}
           locked={locked}
-          onLeave={onLeave}
-          onText={(typed) => {
+          onBlur={onLeave}
+          onChange={(typed) => {
             setTyping(true);
             onText(jsonText({ until: { $expr: typed } }));
           }}
-          text={until}
+          value={until}
         />
       ) : null}
       <Invalid>{invalid}</Invalid>
     </FieldParts>
   );
 };
+
+const jsonLooks: ReadonlySet<FieldOf["look"]> = new Set([
+  "value",
+  "action",
+  "ending",
+  "people",
+  "event",
+  "match",
+  "wait",
+]);
+
+/** Whether a field of this look holds its value as JSON, not an expression or words. */
+const isJsonLook = (look: FieldOf["look"]): boolean => jsonLooks.has(look);
 
 /** Whether a control shows what the field holds: else only its text does. */
 const isShown = ({ field, text, data }: FieldEditorProps): boolean => {
@@ -452,18 +439,11 @@ const isShown = ({ field, text, data }: FieldEditorProps): boolean => {
   if (field.look === "list") {
     return ["", "[]"].includes(text.trim()) || dataOf(data, text) !== undefined;
   }
-  const holdsJson = [
-    "value",
-    "action",
-    "ending",
-    "people",
-    "event",
-    "match",
-    "wait",
-  ].includes(field.look);
   return (
     field.look !== "formula" &&
-    (!holdsJson || text.trim() === "" || jsonOf(text) !== undefined)
+    (!isJsonLook(field.look) ||
+      text.trim() === "" ||
+      jsonOf(text) !== undefined)
   );
 };
 
@@ -535,10 +515,11 @@ const RulesControl = ({
   invalid,
   locked,
   data: given,
+  onEditFormula,
   onText,
   onCommit,
   onLeave,
-}: FieldEditorProps) => {
+}: FieldEditorProps & { onEditFormula?: () => void }) => {
   const data = field.data ?? given;
   const condition = conditionIn(text, data);
   return condition === undefined ? null : (
@@ -550,6 +531,7 @@ const RulesControl = ({
         data={data}
         locked={locked}
         onCommit={onCommit}
+        onEditFormula={onEditFormula}
         onLeave={onLeave}
         onText={onText}
       />
@@ -763,7 +745,7 @@ const OutputControl = ({
 };
 
 /** The control of a field, by its look, where one shows it. */
-const Control = (props: FieldEditorProps) => {
+const Control = (props: FieldEditorProps & { onEditFormula?: () => void }) => {
   const { field, text, invalid, locked, data, onText, onCommit, onLeave } =
     props;
   switch (field.look) {
@@ -847,11 +829,25 @@ export const FieldEditor = (props: FieldEditorProps) => {
   const { field, text, invalid, locked, written, onWritten, onText, onLeave } =
     props;
   const { t } = useLingui();
+  // Its formula was asked for from a rule in it: focus goes along.
+  const [editing, setEditing] = useState(false);
   const shown = isShown(props);
+  const isJson = isJsonLook(field.look);
+  // What comes of no rule is said in its place.
+  const isEmpty =
+    field.look === "rules" ? isWithoutRule(text) : text.trim() === "";
+  const note = isEmpty ? undefined : field.note;
   if (shown && !written) {
     return (
       <div {...stylex.props(styles.section)}>
-        <Control {...props} />
+        <Control
+          {...props}
+          onEditFormula={() => {
+            setEditing(true);
+            onWritten(true);
+          }}
+        />
+        <Described>{note}</Described>
       </div>
     );
   }
@@ -864,23 +860,28 @@ export const FieldEditor = (props: FieldEditorProps) => {
         }}
         invalid={invalid}
       >
-        <FormulaControl
+        <FormulaEditor
+          data={isJson ? [] : (field.data ?? props.data)}
+          focus={editing}
+          language={isJson ? "json" : "js"}
           locked={locked}
-          onLeave={onLeave}
-          onText={(typed) => {
+          onBlur={onLeave}
+          onChange={(typed) => {
             // It may read as a control's halfway through a word: the text
             // stays under the caret until its builder asks for the fields.
             onWritten(true);
             onText(typed);
           }}
-          text={text}
+          value={text}
         />
       </Labelled>
+      <Described>{note}</Described>
       {written && field.look !== "formula" ? (
         <span>
           <Button
             disabled={!shown}
             onClick={() => {
+              setEditing(false);
               onWritten(false);
             }}
             size="xs"

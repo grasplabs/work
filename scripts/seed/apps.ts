@@ -204,7 +204,7 @@ const clientOnboarding: WorkflowSeed = {
       },
     },
     steps: [
-      raiseWhen("noClient", 'args.client.trim() === ""', {
+      raiseWhen("missingClient", 'args.client.trim() === ""', {
         code: "application.no_client",
         message:
           "The application has no client name, so no file can be opened for it.",
@@ -336,7 +336,7 @@ const emailTriage: WorkflowSeed = {
       },
     },
     steps: [
-      raiseWhen("noText", 'args.body.trim() === ""', {
+      raiseWhen("emptyEmail", 'args.body.trim() === ""', {
         code: "triage.empty_email",
         message: "The email has no text to sort.",
       }),
