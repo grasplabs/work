@@ -23,7 +23,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import { Section, SectionHeader } from "@grasp-os/ui/components/section-header";
+import { SectionHeader } from "@grasp-os/ui/components/section-header";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   ClockIcon,
@@ -61,9 +61,9 @@ import { triggerBlockText } from "./trigger-block.ts";
 import { exactlyWhen, whenOf } from "./when-words.ts";
 
 // The Workflows page, composed from Damsko's own parts: the workflows in
-// three Sections (needs attention, live, paused and drafts), each a plain
+// three sections (needs attention, live, paused and drafts), each a plain
 // heading over a Card of Items that open their workflow, under the pills
-// that keep one phase, each with its phase's dot of standing, and, once
+// that keep one phase, each with its phase's dot of standing and how many it holds, and, once
 // there are many, a search by name or owner. A row's mark is its
 // trigger's icon in the Item's square; one that needs attention says what
 // is wrong first, with the way straight to it at its end: the runs that
@@ -175,9 +175,24 @@ const rowLook = stylex.create({
   // The row's end: its runs and when it last ran. Plain words, so not above
   // the row's stretched link as actions are: a press on them opens the workflow.
   words: { position: "static", zIndex: "auto" },
-  end: { display: "flex", alignItems: "center", columnGap: space["4"] },
+  // Two short lines on the lines of the row's own words, so the ends of a list
+  // read down as one column.
+  end: {
+    display: "grid",
+    justifyItems: "end",
+    rowGap: space["1"],
+    whiteSpace: "nowrap",
+    fontVariantNumeric: "tabular-nums",
+  },
   // On a phone the count gives way: the last run says enough.
   count: { display: { default: null, [media.maxSm]: "none" } },
+  // Whose it is gives way there too, to how it stands.
+  owner: { display: { default: null, [media.maxSm]: "none" } },
+  // The way to what is wrong goes on a line of its own there in every row, so
+  // a short one never narrows its row's words beside the rows round it.
+  asks: { flexBasis: { default: null, [media.maxSm]: "100%" } },
+  // On that line, at the row's end.
+  ask: { marginInlineStart: "auto" },
 });
 
 /** The way straight to what a row that needs attention is about, where there is one for this reader. */
@@ -234,7 +249,7 @@ const RowAction = ({
     );
   }
   return (
-    <Button asChild size="xs" variant="outline">
+    <Button asChild size="xs" style={rowLook.ask} variant="outline">
       {link({ "aria-label": `${words}: ${name}`, children: words })}
     </Button>
   );
@@ -292,7 +307,7 @@ const madeOn = (at: string): string =>
     ? formatDayMonth(at)
     : formatDate(at);
 
-/** A row's one line: how it stands, then what starts it, then whose it is. */
+/** A row's line of what matters: how it stands, then what starts it, or when it was made. */
 const aboutOf = (
   row: OverviewRow,
   state: WorkflowState,
@@ -314,19 +329,25 @@ const aboutOf = (
       ? madeOn(row.madeAt)
       : undefined;
   const made = date === undefined ? undefined : i18n._(msg`Made on ${date}`);
-  return [...standingOf(row, i18n), next ?? never, made, row.owner]
-    .filter((part) => part !== undefined && part !== null)
+  return [...standingOf(row, i18n), next ?? never, made]
+    .filter((part) => part !== undefined)
     .join(" · ");
 };
 
-/** A row's end: its runs and when it last ran, else that it never ran. */
+/** A row's end: when it last ran and the runs it completed this week, else that it never ran. */
 const RowEnd = ({ row, state }: { row: OverviewRow; state: WorkflowState }) => {
   const { t, i18n } = useLingui();
   const runs = row.runs ?? 0;
   const done =
     row.role === "user"
-      ? plural(runs, { one: "# of yours done", other: "# of yours done" })
-      : plural(runs, { one: "# done", other: "# done" });
+      ? plural(runs, {
+          one: "# of yours completed in 7 days",
+          other: "# of yours completed in 7 days",
+        })
+      : plural(runs, {
+          one: "# completed in 7 days",
+          other: "# completed in 7 days",
+        });
   if (row.lastRun === null) {
     return (
       <Text as="span" color="subtle" size="xs">
@@ -336,14 +357,16 @@ const RowEnd = ({ row, state }: { row: OverviewRow; state: WorkflowState }) => {
   }
   return (
     <>
+      <Text as="span" color="secondary" size="xs">
+        <span title={exactlyWhen(row.lastRun, i18n.locale)}>
+          {whenOf(row.lastRun, i18n)}
+        </span>
+      </Text>
       {row.phase === "running" ? (
-        <Text as="span" color="secondary" size="xs" style={rowLook.count}>
+        <Text as="span" color="subtle" size="xs" style={rowLook.count}>
           {done}
         </Text>
       ) : null}
-      <Text as="span" color="subtle" size="xs">
-        {whenOf(row.lastRun, i18n)}
-      </Text>
     </>
   );
 };
@@ -369,6 +392,7 @@ const WorkflowItem = ({
   const { i18n } = useLingui();
   const state = stateOf(row);
   const asks = row.phase === "needsYou";
+  const about = aboutOf(row, state, i18n);
   return (
     <Item asChild showChevron={false} size="sm">
       <Link
@@ -390,10 +414,17 @@ const WorkflowItem = ({
         </ItemMedia>
         <ItemContent>
           <ItemTitle>{row.name}</ItemTitle>
-          <ItemDescription>{aboutOf(row, state, i18n)}</ItemDescription>
+          <ItemDescription>
+            {about}
+            {row.owner === null ? null : (
+              <span {...stylex.props(about !== "" && rowLook.owner)}>
+                {about === "" ? row.owner : ` · ${row.owner}`}
+              </span>
+            )}
+          </ItemDescription>
         </ItemContent>
         {/* The Item's own child, which is what lets it drop under the words in a narrow row. */}
-        <ItemActions style={asks ? undefined : rowLook.words}>
+        <ItemActions style={asks ? rowLook.asks : rowLook.words}>
           {asks ? (
             <RowAction admin={admin} row={row} state={state} />
           ) : (
@@ -439,6 +470,24 @@ const filterDot = stylex.create({
   },
 });
 
+const page = stylex.create({
+  sections: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    rowGap: space["8"],
+  },
+  // A heading stands close over its card, clear of the one before.
+  section: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    rowGap: space["3"],
+  },
+  // The filters stand over all they filter.
+  filters: { marginBlockEnd: space["6"] },
+  // Under the filters on a phone, as wide as the rows.
+  search: { width: { default: "16rem", [media.maxSm]: "100%" } },
+});
+
 /** How many of a phase's workflows are drawn at first, and with every step further down. */
 const step = 50;
 
@@ -464,12 +513,10 @@ const PhaseSection = ({
   const id = useId();
   const total = rows.length;
   const { drawn, mark, drawFor } = useDrawnOnPage(phase, total, step, scope);
-  // Paused and drafts: the card's edge alone, no lift.
-  const quiet = phase === "building";
   return (
-    <Section aria-labelledby={id}>
+    <section aria-labelledby={id} {...stylex.props(page.section)}>
       <SectionHeader id={id} title={label} variant="group" />
-      <Card padding="none" variant={quiet ? "outline" : "default"}>
+      <Card padding="none">
         <ItemGroup
           // A screen reader counts the rows that are drawn: with more to come, the list says how many there are.
           aria-label={
@@ -491,20 +538,9 @@ const PhaseSection = ({
         </ItemGroup>
       </Card>
       {mark}
-    </Section>
+    </section>
   );
 };
-
-const page = stylex.create({
-  sections: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr)",
-    rowGap: space["8"],
-  },
-  // The filters sit close over what they filter.
-  filters: { marginBlockEnd: space["4"] },
-  search: { width: "16rem", maxWidth: "100%" },
-});
 
 /** From how many workflows on they can be searched: fewer are read at a glance. */
 const searchFrom = 8;
@@ -613,8 +649,8 @@ export const WorkflowRows = ({
           <PhaseSection
             admin={admin}
             key={group.phase}
-            label={group.label}
             phase={group.phase}
+            label={group.label}
             rows={group.rows}
             scope={String(revision)}
           />
@@ -630,6 +666,7 @@ export const WorkflowRows = ({
     ...groups.map((group): PillTab<Filter> => ({
       value: group.phase,
       label: group.filter,
+      count: group.rows.length,
       leading: (
         <span
           aria-hidden="true"

@@ -30,11 +30,6 @@ import {
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-} from "@grasp-os/ui/components/empty";
-import {
   Item,
   ItemActions,
   ItemContent,
@@ -87,12 +82,12 @@ import { ErrorText } from "../errors/error-text.tsx";
 import { formatBytes, formatDateTime, formatList } from "../format.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import type { PeopleAndTeams } from "../people/people-teams-picker.tsx";
+import { GroupLine, SettingsGroup } from "../settings/section.tsx";
 import { personOf } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
 import { purposesOf } from "./binding-purposes.ts";
 import { useHeldDialog } from "./held-dialog.ts";
 import { useLiveVersion } from "./live-version.ts";
-import { SectionCard } from "./section-card.tsx";
 import { servingApproval, workflowAppsOf } from "./workflow-apps.ts";
 import type { WorkflowApps } from "./workflow-apps.ts";
 
@@ -129,7 +124,7 @@ const styles = stylex.create({
   loading: { padding: space["4"] },
 });
 
-/** One part of the tab, on a card of its own under its title. */
+/** One part of the tab, on a card under its title, as every group of settings is. */
 const Section = ({
   title,
   flush = false,
@@ -137,18 +132,20 @@ const Section = ({
   children,
 }: {
   title: string;
+  /** What it holds runs to the card's edge: a list or a table. */
   flush?: boolean;
   /** More about it behind the info mark beside its title. */
   info?: string;
   children: ReactNode;
 }) => (
-  <SectionCard
+  <SettingsGroup
     flush={flush}
+    headOnEdge
     title={title}
     {...(info === undefined ? {} : { info })}
   >
     {children}
-  </SectionCard>
+  </SettingsGroup>
 );
 
 /** How a connected app stands, in words: a badge only when it needs someone. */
@@ -178,13 +175,7 @@ const Apps = ({ apps }: { apps: WorkflowApps }) => {
   }));
   const purposeFor = purposesOf(unconnected, i18n);
   if (apps.connected.length === 0 && apps.unconnected.length === 0) {
-    return (
-      <Empty size="sm">
-        <EmptyHeader>
-          <EmptyDescription>{t`It works in no app.`}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
+    return <GroupLine>{t`It works in no app.`}</GroupLine>;
   }
   return (
     <ItemGroup separated>
@@ -232,11 +223,7 @@ const Files = ({ files }: { files: WorkflowFile[] }) => {
   const { t } = useLingui();
   if (files.length === 0) {
     return (
-      <Empty size="sm">
-        <EmptyHeader>
-          <EmptyDescription>{t`Its runs have written no file you may see.`}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <GroupLine>{t`Its runs have written no file you may see.`}</GroupLine>
     );
   }
   return (
@@ -702,11 +689,7 @@ const Approved = ({
     const named = label ?? t`v${version}`;
     if (bindings.length === 0) {
       return (
-        <Empty size="sm">
-          <EmptyHeader>
-            <EmptyDescription>{t`Live version ${named} needs no approval.`}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <GroupLine>{t`Live version ${named} needs no approval.`}</GroupLine>
       );
     }
     return (
@@ -741,7 +724,9 @@ const Approved = ({
   return (
     <>
       {current === undefined ? null : (
-        <Section title={t`Permissions`}>{currentBindings(current)}</Section>
+        <Section flush={current.bindings.length === 0} title={t`Permissions`}>
+          {currentBindings(current)}
+        </Section>
       )}
       {others.length === 0 ? null : (
         <Section title={t`Not used by the live version`}>
@@ -876,12 +861,15 @@ export const FilesAndApps = ({
   names,
   approves,
   builds,
+  onChanged,
 }: {
   workflow: string;
   currentVersion: number | null;
   versions: Loaded<WorkflowResourceVersion[]>;
   names: Names;
   approves: boolean;
+  /** Told once something was approved or revoked here: what the page says waits may have changed. */
+  onChanged?: (() => void) | undefined;
   /** Whether the reader builds it, as its admins do: who may know whom it asks. */
   builds: boolean;
 }) => {
@@ -985,6 +973,7 @@ export const FilesAndApps = ({
   // tab's first reads among them, as one started before a later change
   // would miss it.
   const changed = async (): Promise<void> => {
+    onChanged?.();
     rereads.current += 1;
     const reread = rereads.current;
     const latest = (): boolean => reread === rereads.current;

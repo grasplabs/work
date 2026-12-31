@@ -179,15 +179,20 @@ export const Desk = ({
   const pages = usePages(
     first,
     ({ draftId }) => draftId,
-    async (api, cursor) =>
-      await api.threads({ teammateId, generation, cursor }),
+    async ({ teammates }, cursor) =>
+      await teammates.threads({ teammateId, generation, cursor }),
     <Trans>Show earlier</Trans>
   );
   const closed = usePages(
     firstClosed,
     ({ draftId }) => draftId,
-    async (api, cursor) =>
-      await api.threads({ teammateId, generation, cursor, state: "closed" }),
+    async ({ teammates }, cursor) =>
+      await teammates.threads({
+        teammateId,
+        generation,
+        cursor,
+        state: "closed",
+      }),
     <Trans>Show earlier</Trans>
   );
   const listed = new Set(pages.items.map(({ draftId }) => draftId));

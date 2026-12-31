@@ -130,7 +130,6 @@ const fakeApps = ({
     currentVersion: current,
     liveLabel: `26.10.${current}`,
     archived,
-    process: null,
     createdAt: "2026-10-01T09:00:00.000Z",
     role,
     link: null,

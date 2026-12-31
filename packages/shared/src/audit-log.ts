@@ -505,7 +505,6 @@ const typeRules: readonly {
   { action: "workflow.created", type: "config" },
   { action: "workflow.create_refused", type: "config" },
   { action: "workflow.title_set", type: "config" },
-  { action: "workflow.process_set", type: "config" },
   { action: "workflow.askable_changed", type: "config" },
   { action: "workflow.params", type: "config" },
   { action: "workflow.paused", type: "config" },

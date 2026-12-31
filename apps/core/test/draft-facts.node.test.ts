@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { addedIn, unfoundedIn } from "../src/teammates/draft-facts.ts";
+import {
+  addedIn,
+  unfoundedIn,
+  vouchedIn,
+} from "../src/teammates/draft-facts.ts";
 import type { Given } from "../src/teammates/draft-facts.ts";
 
 /** What a writer was given of three invented companies, and the mail it answers. */
@@ -1014,6 +1018,82 @@ describe("what in a draft stands in nothing its writer was given", () => {
     }
   );
 
+  const proposedSum = "It is 255 euros: 285 less 30 euros off. Is that right?";
+  const proposedDay = "He has 30 days, so until 13 January. Is that right?";
+
+  it.each([
+    "yes",
+    "Yes, that's right.",
+    "ja, klopt",
+    "Stimmt",
+    "Sí, correcto",
+    "oui",
+    "Yes please, that is correct!",
+    "ja, dat klopt, dank je wel",
+    "Ja, das ist richtig. Danke",
+    "sí, está bien, gracias",
+    "¡Sí, correcto!",
+    "Oui, c’est ça, merci",
+    "Oui, d’accord !",
+    "Oui, c’est exact\u202F!",
+  ])("takes what a question proposed for the reviewer's after %j", (answer) => {
+    const vouched = vouchedIn(
+      `${proposedSum}: ${answer}\n${proposedDay}: ${answer}`
+    );
+
+    expect(vouched).toBe(
+      `${proposedSum}: ${answer}\n${proposedDay}: ${answer}`
+    );
+    expect(afterRemark(vouched, "You pay 255 euros.")).toStrictEqual([]);
+  });
+
+  it.each([
+    "no",
+    "No, use 14 days",
+    "yes, but 14 days",
+    "yes, unless it was used",
+    "ja, maar niet voor haar",
+    "I don't know",
+    "nein",
+    "okapi",
+    // A yes with more to it, or a word that only begins like one.
+    "Correct the amount first",
+    "Yes, only if they pay today",
+    "yes if paid today",
+    "yes?",
+    "right after we checked it",
+    "thanks",
+    "ja als hij vandaag betaalt",
+    "Juist niet",
+    "ja, wenn er heute zahlt",
+    "richtig wäre weniger",
+    "si paga hoy",
+    "¡Sí, si pagan hoy!",
+    "vale solo para ella",
+    "Si le client accepte",
+    "oui, sous réserve",
+    "Oui ?",
+  ])("takes only the answer for the reviewer's after %j", (answer) => {
+    const vouched = vouchedIn(
+      `${proposedSum}: ${answer}\n${proposedDay}: ${answer}`
+    );
+
+    expect(vouched).toBe(`${answer}\n${answer}`);
+    // Neither the sum nor what it takes off.
+    expect(afterRemark(vouched, "You pay 255 euros.")).toStrictEqual([
+      "255 euros",
+    ]);
+    expect(afterRemark(vouched, "You have until 13 January.")).toStrictEqual([
+      "13 January",
+    ]);
+  });
+
+  it("takes a remark that answers no question as it stands", () => {
+    const remark = "Say this: 30 euros off.\nIs it dear? Then 20 euros off.";
+
+    expect(vouchedIn(remark)).toBe(remark);
+  });
+
   it.each([
     "Add 30 euros for delivery.",
     "The deposit is 30 euros.",
@@ -1079,6 +1159,25 @@ describe("what in a draft stands in nothing its writer was given", () => {
     // A share on top, also by its name alone, and one off.
     "€115 plus €55 call-out, so €170, plus 20% VAT makes €204.",
     "It's €301.20: €190, €55 and €6, plus 20% VAT.",
+    "€190, €55 and €6 (excluding VAT): €301.20 including VAT.",
+    "€190, €55 and €6: €251 excl. VAT, €301.20 incl. VAT.",
+    "€190, €55 and €6: €251 excluding VAT, plus 20% VAT makes €301.20.",
+    "€190, €55 and €6: €251 excl. VAT (€301.20 incl. VAT).",
+    "€190, €55 and €6: €301.20 incl. VAT (€251 excl. VAT).",
+    "Total €251: €190, €55 and €6 (€301.20 incl. VAT).",
+    "€190, €55 and €6: €301,20 TTC.",
+    "Including 20% VAT, €190, €55 and €6 come to €301.20.",
+    "€190, €55 and €6, plus 20% VAT. That makes €301.20.",
+    "€190, €55 and €6: €251 (VAT is separate).",
+    "€190, €55 and €6: €251 with a VAT invoice.",
+    "It's €301.20 incl. VAT (€251 excl. VAT): €190, €55 and €6.",
+    "It's €301.20 incl. VAT: €190, €55 and €6. That's €251 excl. VAT.",
+    "It's €301.20 incl. VAT: €190, €55 and €6. €115, €55 and €6: €176.",
+    "€190, €55 and €6: €251 (VAT isn't included).",
+    "€190, €55 and €6: €301.20 with VAT. That's €301.20 incl. VAT. €115, €55 and €6: €211.20 incl. VAT.",
+    "€190, €55 and €6: €301.20 including VAT (no hidden fees).",
+    "€190, €55 and €6: €301.20 including delivery and VAT.",
+    "€190, €55 and €6: €301.20 with VAT. €115, €55 and €6: €211.20 including VAT.",
     "It's €170 plus VAT (€204): €115 and €55 call-out.",
     "€190, €55 and €6 is €251, less 10%: €225.90.",
     // An amount off.
@@ -1110,6 +1209,47 @@ describe("what in a draft stands in nothing its writer was given", () => {
       "It's €264:\n- Window: €68\n- Roof: €190\n- Call-out: €55\n- Key: €6",
       "€264",
     ],
+    ["€190, €55 and €6, excluding VAT: €301.20", "€301.20"],
+    ["€190, €55 and €6: €301.20 excluding VAT.", "€301.20"],
+    ["VAT is separate. €190, €55 and €6: €301.20.", "€301.20"],
+    ["€190, €55 and €6: $251", "$251"],
+    ["$251: €190, €55 and €6.", "$251"],
+    ["$190, $55 and $6: $251.", "$251"],
+    ["€190, €55 and €6: €301.20 (VAT is separate).", "€301.20"],
+    ["€190, €55 and €6: €301.20 VAT not included.", "€301.20"],
+    [
+      "It's €301.20 incl. VAT: €190, €55 and €6. That's €251 incl. VAT.",
+      "€251",
+    ],
+    ["It's €301.20 incl. VAT (€251 incl. VAT): €190, €55 and €6.", "€251"],
+    ["€190, €55 and €6: €301.20 (VAT isn't included).", "€301.20"],
+    ["€190, €55 and €6: €301.20 doesn't include VAT.", "€301.20"],
+    ["€190, €55 and €6: €301.20 (VAT not yet included).", "€301.20"],
+    ["€190, €55 and €6: €301.20 plus VAT.", "€301.20"],
+    ["€190, €55 and €6: €301.20 (VAT extra).", "€301.20"],
+    ["€190, €55 and €6: €251 including VAT (delivery not included).", "€251"],
+    ["€190, €55 and €6: €251 including delivery and VAT.", "€251"],
+    ["Including 20% VAT, €190, €55 and €6 come to €251.", "€251"],
+    ["€190, €55 and €6: €301,20 (el IVA no está incluido).", "€301,20"],
+    ["€190, €55 and €6: €301,20 (la TVA n'est pas incluse).", "€301,20"],
+    ["€190, €55 and €6: €301,20 (MwSt. nicht enthalten).", "€301,20"],
+    ["€190, €55 and €6: €301.20 with delivery (VAT excluded).", "€301.20"],
+    ["€190, €55 and €6: €301.20 with a VAT invoice.", "€301.20"],
+    ["€190 and €55: €245 including VAT.", "€245"],
+    ["Two windows at €68: €136 including VAT.", "€136"],
+    ["€190, €55 and €6: €301.20 incl. VAT (€251 incl. VAT).", "€251"],
+    ["€190, €55 and €6: €251 excl. VAT. That's €251 incl. VAT.", "€251"],
+    [
+      "€190, €55 and €6: €301.20 with VAT. That's €301.20 excl. VAT.",
+      "€301.20",
+    ],
+    ["It's €251 including VAT (no extra fees): €190, €55 and €6.", "€251"],
+    [
+      "€190, €55 and €6: €301.20 with VAT. €115, €55 and €6: €176 including VAT.",
+      "€176",
+    ],
+    ["€190, $55 and €6: €251.", "€251"],
+    ["€190 and €55: £245.", "£245"],
     // The tax twice, or a total with it that is without.
     ["€190, €55 and €6: €301.20 with VAT, so €361.44.", "€361.44"],
     ["It's €251 with 20% VAT: €190, €55 and €6.", "€251"],
@@ -1145,6 +1285,30 @@ describe("what in a draft stands in nothing its writer was given", () => {
     expect(
       unfoundedIn(draft, prices).filter((note) => note.shown === shown)
     ).toStrictEqual([{ why: "nowhere", shown }]);
+  });
+
+  it("uses only prices in the currency of each total", () => {
+    const quote = {
+      ...prices,
+      ours: [...prices.ours, "CHF 10, CHF 20."],
+      mail: ["€190"],
+      cited: ["€55"],
+    };
+    expect(
+      unfoundedIn("It's €251: €190, €55 and €6 (or CHF 10).", {
+        ...quote,
+        mail: [],
+      })
+    ).toStrictEqual([]);
+    expect(unfoundedIn("Total: $245.", quote)).toStrictEqual([
+      { why: "nowhere", shown: "$245" },
+    ]);
+    expect(
+      unfoundedIn(
+        "€190 and €55: €245. 10 francs and CHF 20: 30 Franken.",
+        quote
+      )
+    ).toStrictEqual([]);
   });
 
   const parts = "Roof light €190. Call-out €55. Key €6.";

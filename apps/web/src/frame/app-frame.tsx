@@ -35,6 +35,7 @@ import { useNarrow } from "../hooks/use-narrow.ts";
 import { frameSidebar } from "../outline/outline.tsx";
 import { AiKeyBanner } from "./ai-key-banner.tsx";
 import { AppSidebar } from "./app-sidebar.tsx";
+import { frameVars } from "./frame-vars.stylex.ts";
 import {
   HeaderPresenceProvider,
   useHasOwnSidebarTrigger,
@@ -53,6 +54,7 @@ import {
   sidebarTriggerFade,
   sidebarTriggerPlace,
 } from "./sidebar-trigger-place.ts";
+import { followHeight, TellStudioBarHeight } from "./studio-bar-height.ts";
 import { goesUnderButtons } from "./under-buttons.ts";
 
 /**
@@ -85,6 +87,12 @@ const styles = stylex.create({
     flexShrink: 0,
   },
   bannerStack: { position: "relative" },
+  // Round the whole shell, a box of no layout: where a studio's stage starts,
+  // under the card's margin, the notices and the studio's bar.
+  shell: (notices: string, studioBar: string) => ({
+    [frameVars.stageTop]: `calc(${size.sidebarCardGap} + ${notices} + ${studioBar})`,
+    display: "contents",
+  }),
   // Clip the banners independently of pages that clip themselves. The
   // sidebar trigger stands outside this box so it can sit below them.
   bannerEdges: {
@@ -297,10 +305,18 @@ export const AppFrame = ({
     corner &&
     (placements.includes("floating") || placements.includes("docked"));
   const [bannerSlot, setBannerSlot] = useState<HTMLDivElement | null>(null);
+  const [noticesHeight, setNoticesHeight] = useState(0);
+  // The studio's bar as it stands, while the page is one (studio-frame.tsx).
+  const [studioBarHeight, setStudioBarHeight] = useState<number | null>(null);
+  const studioBar =
+    studioBarHeight === null ? size.appShellBar : `${studioBarHeight}px`;
   const card = (
     <AppShellCard
       banner={
-        <div {...stylex.props(styles.banners, styles.bannerStack)}>
+        <div
+          ref={(stack) => followHeight(stack, setNoticesHeight)}
+          {...stylex.props(styles.banners, styles.bannerStack)}
+        >
           {phone ? null : (
             <FloatingSidebarTrigger covered={covered} force={false} />
           )}
@@ -332,7 +348,9 @@ export const AppFrame = ({
       <PageBannerProvider slot={bannerSlot}>
         <PageWithPanel chatButtonRoom={chatBeside} chatToggle={corner}>
           <PageScroller>
-            <InFrame value>{children}</InFrame>
+            <TellStudioBarHeight value={setStudioBarHeight}>
+              <InFrame value>{children}</InFrame>
+            </TellStudioBarHeight>
           </PageScroller>
         </PageWithPanel>
       </PageBannerProvider>
@@ -349,15 +367,17 @@ export const AppFrame = ({
     // Damsko's Toaster (below) is the app's one place for toasts: a page
     // mounts none of its own and calls Damsko's `toast`.
     <HeaderPresenceProvider>
-      <SidebarProvider {...frameSidebar}>
-        <AppSidebar core={core} identity={identity} />
-        {panels === undefined ? (
-          lent
-        ) : (
-          <ChatPanelsBeside card={lent} cover={cover} panels={panels} />
-        )}
-        {edge ? <ChatEdge /> : null}
-      </SidebarProvider>
+      <div {...stylex.props(styles.shell(`${noticesHeight}px`, studioBar))}>
+        <SidebarProvider {...frameSidebar}>
+          <AppSidebar core={core} identity={identity} />
+          {panels === undefined ? (
+            lent
+          ) : (
+            <ChatPanelsBeside card={lent} cover={cover} panels={panels} />
+          )}
+          {edge ? <ChatEdge /> : null}
+        </SidebarProvider>
+      </div>
       <Toaster />
     </HeaderPresenceProvider>
   );

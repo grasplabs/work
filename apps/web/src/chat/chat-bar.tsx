@@ -18,6 +18,7 @@ import {
   sidebarTriggerFade,
   sidebarTriggerPlace,
 } from "../frame/sidebar-trigger-place.ts";
+import { useChatEdge, useChatToggles } from "./global-chat.tsx";
 import { chatPage, reading } from "./reading.stylex.ts";
 
 // The bar over a chat's page (chat-page.tsx). It floats over the thread,
@@ -107,6 +108,15 @@ const styles = stylex.create({
   },
   triggerButton: { width: TRIGGER, height: TRIGGER, minHeight: TRIGGER },
   menu: { gridColumn: "3", justifySelf: "end" },
+  // Round the button the frame lays over the card's corner (app-frame.tsx).
+  corner: {
+    position: "absolute",
+    insetBlockStart: `calc((${size.appShellBar} - ${PILL}) / 2)`,
+    insetInlineEnd: `calc(${size.appShellPageInline} + (${size.sidebarIcon} - ${PILL}) / 2)`,
+    width: PILL,
+    height: PILL,
+    pointerEvents: "none",
+  },
   name: {
     gridColumn: "2",
     gridRow: "1",
@@ -200,6 +210,15 @@ export const chatPill = stylex.create({
   },
 }).pill;
 
+/** What the frame's own button stands on, in a chat with no menu in its place. */
+const CornerGround = () => {
+  const toggles = useChatToggles();
+  const { mode: edge } = useChatEdge();
+  return toggles && !edge ? (
+    <span {...stylex.props(styles.end, styles.corner)} />
+  ) : null;
+};
+
 /**
  * The bar over a chat's page: the chat's name as `children`, and its `menu`
  * once the chat is read; or, with a way `back`, a pill of its own there.
@@ -231,7 +250,9 @@ export const ChatBar = ({
           <span {...stylex.props(styles.round)}>{back}</span>
         </div>
         <div {...stylex.props(styles.middle)}>{children}</div>
-        {menu === undefined ? null : (
+        {menu === undefined ? (
+          <CornerGround />
+        ) : (
           <div {...stylex.props(styles.end, styles.menu)}>{menu}</div>
         )}
       </header>
