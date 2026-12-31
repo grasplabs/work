@@ -124,7 +124,6 @@ const opened = async (paused = false) => {
     currentVersion: 1,
     liveLabel: "26.12.1",
     role: "builder",
-    process: null,
     paused,
     createdAt: "2026-12-01T09:00:00.000Z",
   };

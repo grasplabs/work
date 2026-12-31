@@ -7,6 +7,7 @@ import { useLingui } from "@lingui/react/macro";
 import { formatList } from "../format.ts";
 import { isAddress } from "../home/mail/recipients.ts";
 import { humanized } from "./canvas/step-words.ts";
+import { isWithoutRule } from "./conditions.ts";
 import { expressionOf } from "./draft-document.ts";
 import { awaitedOf } from "./event-field.tsx";
 import { useValueKindWords } from "./insert-data.tsx";
@@ -575,9 +576,9 @@ export const useKindParts = (): ((
   /** What comes of no rule: a new path is taken by no run till it has one. */
   const withoutRule = (step: StepRecord): string => {
     if (step.case === undefined) {
-      return t`No rule yet, so every run goes to Yes.`;
+      return t`No rule yet, so every run takes the Yes path.`;
     }
-    return textOf(step.condition) === "false"
+    return textOf(step.condition).trim() === "false"
       ? t`No rule yet, so no run takes this path.`
       : t`No rule yet, so every run that gets here takes this path.`;
   };
@@ -585,13 +586,16 @@ export const useKindParts = (): ((
     essentials: [
       fieldPart({
         key: "condition",
-        label: step.case === undefined ? t`Goes to Yes when` : pathRule(of),
+        label:
+          step.case === undefined ? t`Takes the Yes path when` : pathRule(of),
         look: "rules",
         always: withoutRule(step),
+        note:
+          step.case === undefined ? t`Otherwise continues on No.` : undefined,
         read: (each) => {
           const text = textOf(each.condition);
-          return text === "true" ||
-            (each.case !== undefined && text === "false")
+          return isWithoutRule(text) ||
+            (each.case !== undefined && text.trim() === "false")
             ? ""
             : text;
         },

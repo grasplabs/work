@@ -1,4 +1,5 @@
 import type { AdminSoulSignals } from "@grasp-os/shared/admin-snapshot";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -15,6 +16,11 @@ const dayMs = 86_400_000;
 /** What is shown, and the weeks before it that it is held to. */
 const days = 7;
 const daysBefore = 28;
+/**
+ * How many teammates count at once, however many the company has: enough
+ * that all but the largest answer within what the snapshot waits.
+ */
+const askedAtOnce = 64;
 
 /**
  * How the company's teammates fared up to `now`, all together. Null while an
@@ -36,10 +42,10 @@ export const soulSignalsOf = async (
   if (worked.some((teammate) => teammate.erasing === 1)) {
     return null;
   }
-  const fares = await Promise.all(
-    worked.map(
-      async ({ id }) => await teammateObject(env, id).fares(days, longer)
-    )
+  const fares = await mapConcurrently(
+    worked,
+    askedAtOnce,
+    async ({ id }) => await teammateObject(env, id).fares(days, longer)
   );
   const none = { asWritten: 0, changed: 0, unused: 0, noAnswer: 0, unknown: 0 };
   const signals: AdminSoulSignals = {

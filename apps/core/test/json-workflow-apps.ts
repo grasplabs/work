@@ -398,7 +398,7 @@ export const decisionOf = async (
   runId: string
 ): Promise<string> =>
   await vi.waitFor(async () => {
-    const waiting = await recipient.api.decisions.waiting();
+    const { items: waiting } = await recipient.api.decisions.waiting();
     const asked = waiting.find(({ run }) => run === runId);
     if (asked === undefined) {
       throw new Error("No decision yet");

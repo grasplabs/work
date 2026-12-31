@@ -20,6 +20,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { pageOf } from "./test-waiting.ts";
 import { Traces } from "./traces.tsx";
 
 // A workflow's Traces, for its builders. Before its first run, whether it
@@ -45,7 +46,7 @@ const shown = async (
     component: () => (
       <Traces
         activity={{ state: "ready", data: [] }}
-        decisions={{ state: "ready", data: decisions }}
+        decisions={{ state: "ready", data: pageOf(decisions) }}
         labels={labels}
         names={{ me: "ada", people: new Map() }}
         onPartChange={() => {

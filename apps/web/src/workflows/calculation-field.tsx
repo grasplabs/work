@@ -1,6 +1,5 @@
-import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
-import { HashIcon, Icon, TagIcon } from "@grasp-os/ui/lib/icons";
+import { HashIcon } from "@grasp-os/ui/lib/icons";
 import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -15,7 +14,7 @@ import type { ShownData } from "./insert-data.tsx";
 import { NumberWord } from "./number-box.tsx";
 import { reach } from "./reach.styles.ts";
 import { namedIn } from "./rule-editor.tsx";
-import { ChoiceWord, Sentence, Word } from "./sentence.tsx";
+import { ChoiceWord, ChooseDataWord, Sentence, Word } from "./sentence.tsx";
 
 // A calculation as lines to change where they stand, done from the top down:
 // "Amount", "plus Shipping", "times 1.21", "Rounded to 2 decimals". Each
@@ -76,7 +75,6 @@ const AmountWord = ({
   // A number just asked for in place of data is there to be typed.
   const [asked, setAsked] = useState(false);
   const item = "item" in amount ? amount.item : undefined;
-  const choose = t`Choose data`;
   const picker =
     data.length === 0 || (locked && item === undefined) ? null : (
       <DataPicker
@@ -98,15 +96,7 @@ const AmountWord = ({
         }}
         trigger={
           item === undefined ? (
-            <Button
-              aria-label={`${label}: ${choose}`}
-              size="icon-xs"
-              tooltip={choose}
-              type="button"
-              variant="ghost"
-            >
-              <Icon icon={TagIcon} />
-            </Button>
+            <ChooseDataWord disabled={locked} label={label} />
           ) : (
             <Word
               aria-label={`${label}: ${item.label}`}

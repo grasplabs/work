@@ -420,10 +420,9 @@ export const Route = createFileRoute("/later")({ component: Page });
         "src/routes/alpha.tsx": pageSaying("/alpha", "Alpha"),
       })
     );
-    // A draft that serves a business process.
+    // A committed version, made live.
     const { version } = await commitApp(owner.api, middle, files);
     await makeLive(env, await owner.api.whoami(), middle, version);
-    await owner.api.apps.update(middle, { process: "o2c" });
     // Published, then archived.
     await release(owner, newest, files);
     await owner.api.apps.archive(newest);
@@ -449,7 +448,6 @@ export const Route = createFileRoute("/later")({ component: Page });
           id: app.id,
           name: app.name,
           archived: app.archived,
-          process: app.process,
           pages: contents.pages,
         }))
     ).toStrictEqual([
@@ -458,28 +456,24 @@ export const Route = createFileRoute("/later")({ component: Page });
         id: oldest,
         name: names.oldest,
         archived: false,
-        process: null,
         pages: true,
       },
       {
         id: middle,
         name: names.middle,
         archived: false,
-        process: "o2c",
         pages: true,
       },
       {
         id: newest,
         name: names.newest,
         archived: true,
-        process: null,
         pages: true,
       },
       {
         id: empty,
         name: names.empty,
         archived: false,
-        process: null,
         pages: false,
       },
     ]);

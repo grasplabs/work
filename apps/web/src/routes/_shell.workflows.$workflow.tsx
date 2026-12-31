@@ -1,4 +1,4 @@
-import type { DecisionView } from "@grasp-os/shared/decisions";
+import type { DecisionPage } from "@grasp-os/shared/decisions";
 import type { DraftRead } from "@grasp-os/shared/drafts";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -20,12 +20,7 @@ import type {
   TriggerKind,
   WorkflowTrigger,
 } from "@grasp-os/shared/workflow-triggers";
-import {
-  HistoryIcon,
-  SettingsIcon,
-  Icon,
-  WorkflowIcon,
-} from "@grasp-os/ui/lib/icons";
+import { HistoryIcon, Icon, WorkflowIcon } from "@grasp-os/ui/lib/icons";
 import { duration, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -53,11 +48,7 @@ import {
 import type { Loaded } from "../core/load-from-core.tsx";
 import { useCore } from "../core/use-core.ts";
 import type { Worked } from "../drafts/publish-review.ts";
-import {
-  ShareWithTeam,
-  showsUnpublishedChanges,
-  UnpublishedChanges,
-} from "../drafts/share-with-team.tsx";
+import { ShareWithTeam } from "../drafts/share-with-team.tsx";
 import {
   memberNames,
   membersKnown,
@@ -70,7 +61,6 @@ import type { DraftUnread } from "../drafts/use-draft.ts";
 import { CanvasBar } from "../frame/canvas-bar.tsx";
 import type { LinkedCrumb } from "../frame/crumb.tsx";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
-import { OverPage } from "../frame/page-banner.tsx";
 import {
   NotLoadedState,
   PageLoading,
@@ -82,6 +72,7 @@ import {
   ShareOnceReady,
 } from "../frame/setting-up.tsx";
 import { StudioShell } from "../frame/studio-frame.tsx";
+import { StudioSettings } from "../frame/studio-settings.tsx";
 import { StudioTabs } from "../frame/studio-tabs.tsx";
 import { TitleEdit } from "../frame/title-edit.tsx";
 import { useMediaQuery } from "../hooks/use-media-query.ts";
@@ -140,9 +131,9 @@ import { WorkflowTriggers } from "../workflows/workflow-triggers.tsx";
 // canvas's toolbar. Beside the canvas, in the page's panel
 // (`runs-panel.tsx`), what waits on the reader and its runs, each opening
 // its own page (routes/_shell.workflows.$workflow_.runs.$run.tsx); the
-// page's menu shows and hides it, and says how many answers wait. Once it
-// is shared, a line over the page says it has changes only its builders
-// see, with Undo.
+// page's menu shows and hides it, and says how many answers wait. That it
+// has changes only its builders see, Publish in the bar says, with Discard
+// (drafts/share-with-team.tsx).
 //
 // - Runs, for its builders: every run and what happened to it lately
 //   (`traces.tsx`).
@@ -152,7 +143,8 @@ import { WorkflowTriggers } from "../workflows/workflow-triggers.tsx";
 //   its History, each opening in a dialog (`?section=` names the open one)
 //   over whichever view asked for it: What starts it, over the canvas.
 //
-// Builders switch views in the same workspace bar as Apps.
+// Builders switch between the canvas and Runs in the same workspace bar as
+// Apps, and open and close Settings by its icon before the page's menu.
 
 // The canvas comes in softly as it is shown again.
 const fadeIn = stylex.keyframes({
@@ -304,7 +296,7 @@ interface WorkflowPageRead {
   state: Loaded<WorkflowState> | undefined;
   runs: Loaded<WorkflowResourceRun[]>;
   /** The answers its runs wait for that the reader may give. */
-  decisions: Loaded<DecisionView[]>;
+  decisions: Loaded<DecisionPage>;
   /** What starts it, where the reader manages its triggers. */
   triggers: Loaded<WorkflowTrigger[]> | undefined;
   /** What its live version asks of them. */
@@ -428,34 +420,41 @@ const WorkflowBar = ({
     </>
   );
   if (builder) {
+    /** Shows a view in place of the one open; its canvas for none. */
+    const show = (next: WorkflowView | undefined): void => {
+      void navigate({
+        to: "/workflows/$workflow",
+        params: { workflow: resource.id },
+        replace: true,
+        search: next === undefined ? {} : { view: next },
+      });
+    };
     return (
       <ItemBar
         seamless
         name={label}
         back={back}
-        actions={actions}
+        actions={
+          <>
+            <StudioSettings
+              label={viewNames.settings}
+              onOpenChange={(open) => {
+                show(open ? "settings" : undefined);
+              }}
+              open={view === "settings"}
+            />
+            {actions}
+          </>
+        }
         lead={
           <>
             <StudioTabs
-              order={["flow", "runs", "settings"] as const}
-              names={{
-                flow: t`Flow`,
-                runs: t`Runs`,
-                settings: viewNames.settings,
-              }}
-              icons={{
-                flow: WorkflowIcon,
-                runs: HistoryIcon,
-                settings: SettingsIcon,
-              }}
-              view={view ?? "flow"}
+              order={["flow", "runs"] as const}
+              names={{ flow: t`Flow`, runs: t`Runs` }}
+              icons={{ flow: WorkflowIcon, runs: HistoryIcon }}
+              view={view === "settings" ? undefined : (view ?? "flow")}
               onPick={(next) => {
-                void navigate({
-                  to: "/workflows/$workflow",
-                  params: { workflow: resource.id },
-                  replace: true,
-                  search: next === "flow" ? {} : { view: next },
-                });
+                show(next === "flow" ? undefined : next);
               }}
             />
             <span {...stylex.props(styles.named)}>
@@ -593,7 +592,7 @@ const BuilderViews = ({
   workflow: string;
   runs: Loaded<WorkflowResourceRun[]>;
   /** The answers its runs wait for that the reader may give. */
-  decisions: Loaded<DecisionView[]>;
+  decisions: Loaded<DecisionPage>;
   activity: Loaded<WorkflowActivity[]>;
   names: Names;
   /** The catalog, for the app each step acts in. */
@@ -615,9 +614,9 @@ const BuilderViews = ({
   const core = useCore();
   const actions = coreActions(core);
   // Its builders' own changes on the canvas, saved to its draft.
-  // What core answers is the draft as it now is, which the page's bar and
-  // its line of unpublished changes hear of here, not only from the watch:
-  // a telling it lost would leave them saying nothing changed.
+  // What core answers is the draft as it now is, which the page's bar hears
+  // of here, not only from the watch: a telling it lost would leave Publish
+  // saying nothing changed.
   const store: DraftStore = {
     edit: async (input) => {
       const saved = await core.withSession(
@@ -877,8 +876,6 @@ const WorkflowResourceView = ({
   const Shell = builder ? StudioShell : ItemShell;
   const live = resource.currentVersion;
   const starting = startsOf(read, live);
-  const unpublished =
-    builder && showsUnpublishedChanges(live, shared, members ?? []);
   const run = runOf(resource.id, label, live, {
     onFiles: () => {
       open({ view, section: "files" });
@@ -934,7 +931,7 @@ const WorkflowResourceView = ({
           onShared={rereadShared}
           resource={resource}
           waiting={
-            going.decisions.state === "ready" ? going.decisions.data.length : 0
+            going.decisions.state === "ready" ? going.decisions.data.total : 0
           }
           latest={latest}
           worked={worked}
@@ -960,16 +957,6 @@ const WorkflowResourceView = ({
         />
       }
     >
-      {unpublished && shared !== undefined ? (
-        <OverPage>
-          <UnpublishedChanges
-            subject={{ kind: "workflow", id: resource.id }}
-            draft={shared}
-            onChanged={reread}
-            running={chat.busy}
-          />
-        </OverPage>
-      ) : null}
       <WaitingAccessNotice
         access={access}
         admin={read.admin}

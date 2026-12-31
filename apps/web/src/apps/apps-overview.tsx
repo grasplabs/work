@@ -175,6 +175,10 @@ export const AppsOverview = ({
   const { t } = useLingui();
   const [query, setQuery] = useState("");
   const [standing, setStanding] = useState<Standing>("any");
+  const [revision, setRevision] = useState(0);
+  const nextScope = () => {
+    setRevision((count) => count + 1);
+  };
   const { pinned, togglePin } = usePinnedApps(viewer.userId);
   const { view, choose } = useAppsView(viewer.userId);
   const builds = canBuild(viewer.role);
@@ -228,6 +232,7 @@ export const AppsOverview = ({
                 aria-label={t`Search apps`}
                 onValueChange={(value: string) => {
                   setQuery(value);
+                  nextScope();
                 }}
                 placeholder={t`Search`}
                 type="search"
@@ -249,12 +254,21 @@ export const AppsOverview = ({
       />
       <PillTabs
         label={t`Which apps`}
-        onChange={setTab}
+        onChange={(next) => {
+          setTab(next);
+          nextScope();
+        }}
         style={styles.bar}
         tabs={TABS.map((each) => ({ value: each, label: tabName[each] }))}
         trailing={
           <div {...stylex.props(styles.tools)}>
-            <StandingFilter onChange={setStanding} value={standing} />
+            <StandingFilter
+              onChange={(next) => {
+                setStanding(next);
+                nextScope();
+              }}
+              value={standing}
+            />
             <ToggleGroup
               aria-label={t`Show apps as`}
               onValueChange={(value) => {
@@ -295,6 +309,7 @@ export const AppsOverview = ({
             togglePin(app);
           }}
           pinned={pinned}
+          scope={String(revision)}
           view={view}
           viewer={viewer}
         />

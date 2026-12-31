@@ -305,10 +305,6 @@ msgstr "{cases, plural, one {# case/wk} other {# cases/wk}}"
 msgid "{changeCount, plural, one {# change to publish} other {# changes to publish}}"
 msgstr "{changeCount, plural, one {# change to publish} other {# changes to publish}}"
 
-#: src/drafts/share-with-team.tsx
-msgid "{changed, plural, one {# unpublished change} other {# unpublished changes}}"
-msgstr "{changed, plural, one {# unpublished change} other {# unpublished changes}}"
-
 #: src/brain/repeated-request.tsx
 msgid "{chats, plural, one {You made this request in # private chat} other {You made this request in # private chats}}"
 msgstr "{chats, plural, one {You made this request in # private chat} other {You made this request in # private chats}}"
@@ -406,10 +402,6 @@ msgstr "{count, plural, one {# call} other {# calls}}"
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# cell chosen: {from} to {to}, rows {top} to {bottom}} other {# cells chosen: {from} to {to}, rows {top} to {bottom}}}"
 msgstr "{count, plural, one {# cell chosen: {from} to {to}, rows {top} to {bottom}} other {# cells chosen: {from} to {to}, rows {top} to {bottom}}}"
-
-#: src/drafts/share-with-team.tsx
-msgid "{count, plural, one {# change to its data} other {# changes to its data}}"
-msgstr "{count, plural, one {# change to its data} other {# changes to its data}}"
 
 #: src/chat/list/chat-window.tsx
 msgid "{count, plural, one {# chat found} other {# chats found}}"
@@ -519,27 +511,18 @@ msgstr "{count, plural, one {# note} other {# notes}}"
 msgid "{count, plural, one {# of these isn't a full address yet.} other {# of these aren't full addresses yet.}}"
 msgstr "{count, plural, one {# of these isn't a full address yet.} other {# of these aren't full addresses yet.}}"
 
-#: src/drafts/share-with-team.tsx
-msgid "{count, plural, one {# other file} other {# other files}}"
-msgstr "{count, plural, one {# other file} other {# other files}}"
-
 #: src/chat/approvals/package-requests.tsx
 msgid "{count, plural, one {# package} other {# packages}}"
 msgstr "{count, plural, one {# package} other {# packages}}"
 
 #: src/brain/brain-overview.tsx
 #: src/brain/space-page.tsx
-#: src/drafts/share-with-team.tsx
 msgid "{count, plural, one {# page} other {# pages}}"
 msgstr "{count, plural, one {# page} other {# pages}}"
 
 #: src/workflows/workflow-settings.tsx
 msgid "{count, plural, one {# parameter} other {# parameters}}"
 msgstr "{count, plural, one {# parameter} other {# parameters}}"
-
-#: src/drafts/share-with-team.tsx
-msgid "{count, plural, one {# part that works behind the pages} other {# parts that work behind the pages}}"
-msgstr "{count, plural, one {# part that works behind the pages} other {# parts that work behind the pages}}"
 
 #: src/workflows/after-step.tsx
 msgid "{count, plural, one {# path} other {# paths}}"
@@ -595,6 +578,7 @@ msgstr "{count, plural, one {# requested app} other {# requested apps}}"
 
 #: src/chat/composer/mention-panel.tsx
 #: src/frame/ui-words.tsx
+#: src/workflows/formula-editor.tsx
 msgid "{count, plural, one {# result} other {# results}}"
 msgstr "{count, plural, one {# result} other {# results}}"
 
@@ -629,10 +613,6 @@ msgstr "{count, plural, one {# team, with its roles} other {# teams, with their 
 #: src/onboarding/company-step.tsx
 msgid "{count, plural, one {# team} other {# teams}}"
 msgstr "{count, plural, one {# team} other {# teams}}"
-
-#: src/drafts/share-with-team.tsx
-msgid "{count, plural, one {# test} other {# tests}}"
-msgstr "{count, plural, one {# test} other {# tests}}"
 
 #: src/brain/brain.ts
 msgid "{count, plural, one {# time waster} other {# time wasters}}"
@@ -2157,6 +2137,10 @@ msgstr "{shown} (your company’s AI)"
 msgid "{shown} entries or more"
 msgstr "{shown} entries or more"
 
+#: src/teammates/fact-notes.ts
+msgid "{shown} is counted from {from}, a day only their mail gives. Is that day right?"
+msgstr "{shown} is counted from {from}, a day only their mail gives. Is that day right?"
+
 #: src/onboarding/company-step.tsx
 msgid "{signIn} didn't connect"
 msgstr "{signIn} didn't connect"
@@ -2402,6 +2386,10 @@ msgstr "{total, plural, one {# interview finished so far.} other {# interviews f
 #: src/home/mail/mail-words.ts
 msgid "{total, plural, one {# reply sent} other {All # replies sent}}"
 msgstr "{total, plural, one {# reply sent} other {All # replies sent}}"
+
+#: src/workflows/workflow-rows.tsx
+msgid "{total, plural, one {# workflow} other {# workflows}}"
+msgstr "{total, plural, one {# workflow} other {# workflows}}"
 
 #: src/frame/ui-words.tsx
 msgid "{total, plural, one {Ran # test} other {Ran # tests}}"
@@ -2745,7 +2733,6 @@ msgstr "A form is sent"
 msgid "A former member"
 msgstr "A former member"
 
-#: src/workflows/rule-editor.tsx
 #: src/workflows/value-editor.tsx
 msgid "A formula. Grasp can change it for you in the chat."
 msgstr "A formula. Grasp can change it for you in the chat."
@@ -2870,6 +2857,14 @@ msgstr "A page was refused the App's data"
 #: src/chat/cards/plan-card.tsx
 msgid "A page your team opens"
 msgstr "A page your team opens"
+
+#: src/workflows/formula-editor.tsx
+msgid "A part of the list"
+msgstr "A part of the list"
+
+#: src/workflows/formula-editor.tsx
+msgid "A part of the text"
+msgstr "A part of the text"
 
 #: src/workflows/workflow-settings.tsx
 msgid "A paused workflow starts no new runs until it is resumed."
@@ -4111,6 +4106,10 @@ msgstr "All chats"
 msgid "All connectors"
 msgstr "All connectors"
 
+#: src/workflows/formula-editor.tsx
+msgid "All items as one text"
+msgstr "All items as one text"
+
 #: src/workflows/rule-editor.tsx
 msgid "All of these are true"
 msgstr "All of these are true"
@@ -4705,6 +4704,10 @@ msgstr "Any event its connection reports of the types its contract admits"
 msgid "Any event its webhook source sends of the types its contract admits"
 msgstr "Any event its webhook source sends of the types its contract admits"
 
+#: src/workflows/formula-editor.tsx
+msgid "Any item matches"
+msgstr "Any item matches"
+
 #: src/workflows/rule-editor.tsx
 msgid "Any of these is true"
 msgstr "Any of these is true"
@@ -4725,6 +4728,10 @@ msgstr "Any type"
 msgctxt "a kind of value"
 msgid "Any value"
 msgstr "Any value"
+
+#: src/workflows/formula-editor.tsx
+msgid "Any value as JSON text"
+msgstr "Any value as JSON text"
 
 #: src/activity/audit-log.tsx
 #: src/teammates/soul-page.tsx
@@ -6126,10 +6133,6 @@ msgctxt "where a connector comes from"
 msgid "Built-in"
 msgstr "Built-in"
 
-#: src/workflows/workflow-settings.tsx
-msgid "Business process"
-msgstr "Business process"
-
 #: src/activity/audit-log.tsx
 msgid "By"
 msgstr "By"
@@ -6639,10 +6642,6 @@ msgstr "Changed a workflow"
 #: src/activity/audit-words.ts
 msgid "Changed a workflow's parameters"
 msgstr "Changed a workflow's parameters"
-
-#: src/activity/audit-words.ts
-msgid "Changed a workflow's process"
-msgstr "Changed a workflow's process"
 
 #: src/activity/audit-words.ts
 msgid "Changed AI provider access"
@@ -7270,8 +7269,7 @@ msgstr "Choose another Soul in “{step}”"
 msgid "Choose at least one day."
 msgstr "Choose at least one day."
 
-#: src/workflows/calculation-field.tsx
-#: src/workflows/rule-editor.tsx
+#: src/workflows/sentence.tsx
 msgid "Choose data"
 msgstr "Choose data"
 
@@ -7532,10 +7530,6 @@ msgstr "Closed one of the Brain's questions"
 #: src/brain/interviews.tsx
 msgid "Closes {close}"
 msgstr "Closes {close}"
-
-#: src/workflows/business-process.tsx
-msgid "Closing the books and producing the numbers leadership looks at."
-msgstr "Closing the books and producing the numbers leadership looks at."
 
 #: src/teammates/look-picker.tsx
 msgctxt "a teammate's shape"
@@ -8166,6 +8160,14 @@ msgstr "contains"
 msgctxt "a table filter"
 msgid "contains"
 msgstr "contains"
+
+#: src/workflows/formula-editor.tsx
+msgid "Contains these words"
+msgstr "Contains these words"
+
+#: src/workflows/formula-editor.tsx
+msgid "Contains this item"
+msgstr "Contains this item"
 
 #: src/settings/event-source-activity.tsx
 msgid "Contents"
@@ -9657,6 +9659,7 @@ msgctxt "sources disagree on something, on a card"
 msgid "Disagreement"
 msgstr "Disagreement"
 
+#: src/drafts/publish-popover.tsx
 #: src/settings/instruction-file.tsx
 #: src/teammates/sent-request.tsx
 #: src/workflows/autosave.tsx
@@ -10365,6 +10368,7 @@ msgstr "Earlier versions"
 #: src/chat/thread/thread-question.tsx
 #: src/teammates/details/playbook.tsx
 #: src/teammates/routines.tsx
+#: src/workflows/rule-editor.tsx
 msgid "Edit"
 msgstr "Edit"
 
@@ -10402,6 +10406,10 @@ msgstr "Edit as SKILL.md"
 #: src/settings/billing-card.tsx
 msgid "Edit billing information"
 msgstr "Edit billing information"
+
+#: src/workflows/rule-editor.tsx
+msgid "Edit custom rule: {source}"
+msgstr "Edit custom rule: {source}"
 
 #: src/workflows/trigger-input-fields.tsx
 msgid "Edit fields"
@@ -10644,6 +10652,10 @@ msgstr "Ends the run here as completed."
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Ends the workflow"
 msgstr "Ends the workflow"
+
+#: src/workflows/formula-editor.tsx
+msgid "Ends with these words"
+msgstr "Ends with these words"
 
 #: src/connections/descriptions.ts
 msgid "Engage prospects and keep deals moving"
@@ -11006,10 +11018,6 @@ msgstr "Every App opens at an address below this one"
 msgid "Every App, agent and workflow loses it, and actions waiting on it are dropped. To use it again, add it by its address again."
 msgstr "Every App, agent and workflow loses it, and actions waiting on it are dropped. To use it again, add it by its address again."
 
-#: src/workflows/business-process.tsx
-msgid "Every client question or complaint, from the first message until it is solved."
-msgstr "Every client question or complaint, from the first message until it is solved."
-
 #: src/teammates/routine-when.ts
 msgid "Every day"
 msgstr "Every day"
@@ -11054,6 +11062,10 @@ msgstr "Every invitation was delivered."
 #: src/brain/brain.ts
 msgid "Every invited team interviewed"
 msgstr "Every invited team interviewed"
+
+#: src/workflows/formula-editor.tsx
+msgid "Every item matches"
+msgstr "Every item matches"
 
 #: src/brain/interview-links.tsx
 msgid "Every link that is out has been sent."
@@ -11231,18 +11243,6 @@ msgstr "Everyone with the {role} role"
 #: src/teammates/details/customers.tsx
 msgid "Everything {name} was asked and wrote for this address goes. You can’t undo this, and {name} can’t write to it again. What was said in a chat stays, and can still be used. Deleting that chat removes it there."
 msgstr "Everything {name} was asked and wrote for this address goes. You can’t undo this, and {name} can’t write to it again. What was said in a chat stays, and can still be used. Deleting that chat removes it there."
-
-#: src/workflows/business-process.tsx
-msgid "Everything around employees, from hiring to leaving."
-msgstr "Everything around employees, from hiring to leaving."
-
-#: src/workflows/business-process.tsx
-msgid "Everything from a first client conversation until the money is in the bank."
-msgstr "Everything from a first client conversation until the money is in the bank."
-
-#: src/workflows/business-process.tsx
-msgid "Everything from ordering from a supplier until their invoice is paid."
-msgstr "Everything from ordering from a supplier until their invoice is paid."
 
 #: src/brain/brain.ts
 msgid "Everything Grasp learned about {company}, each fact traceable to the conversation, document or connection it came from."
@@ -11969,9 +11969,7 @@ msgstr "Fix it in the workflow"
 msgid "Fix the output token limit first, then paste the key again."
 msgstr "Fix the output token limit first, then paste the key again."
 
-#: src/apps/app-workspace.tsx
 #: src/drafts/publish-popover.tsx
-#: src/drafts/share-with-team.tsx
 #: src/pages/fix-button.tsx
 msgid "Fix with Grasp"
 msgstr "Fix with Grasp"
@@ -12330,11 +12328,6 @@ msgctxt "an app's settings section"
 msgid "General"
 msgstr "General"
 
-#: src/apps/studio-views.tsx
-msgctxt "an app's workspace view"
-msgid "General"
-msgstr "General"
-
 #: src/connections/descriptions.ts
 msgid "Generate images, video, and audio"
 msgstr "Generate images, video, and audio"
@@ -12614,10 +12607,6 @@ msgstr "Goes through"
 #: src/workflows/kind-parts.tsx
 msgid "Goes through every item."
 msgstr "Goes through every item."
-
-#: src/workflows/kind-parts.tsx
-msgid "Goes to Yes when"
-msgstr "Goes to Yes when"
 
 #: src/interview/rating.tsx
 msgid "Good"
@@ -13733,11 +13722,6 @@ msgstr "High"
 msgid "Highest"
 msgstr "Highest"
 
-#: src/workflows/business-process.tsx
-msgctxt "business process"
-msgid "Hire-to-Retire"
-msgstr "Hire-to-Retire"
-
 #: src/apps/app-data.tsx
 #: src/brain/memory-document.tsx
 msgid "History"
@@ -14363,6 +14347,14 @@ msgstr "In {teams} documents"
 msgid "In an hour"
 msgstr "In an hour"
 
+#: src/workflows/formula-editor.tsx
+msgid "In capitals"
+msgstr "In capitals"
+
+#: src/workflows/formula-editor.tsx
+msgid "In lowercase"
+msgstr "In lowercase"
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "In Markdown, explain when to use the skill and list the steps."
 msgstr "In Markdown, explain when to use the skill and list the steps."
@@ -14703,11 +14695,6 @@ msgstr "Is this reply ready to send?"
 msgctxt "a rule about a yes or no"
 msgid "is yes"
 msgstr "is yes"
-
-#: src/workflows/business-process.tsx
-msgctxt "business process"
-msgid "Issue-to-Resolution"
-msgstr "Issue-to-Resolution"
 
 #: src/decisions/decision-asks.tsx
 msgid "It also asks someone who can no longer answer. Change who decides in the workflow, or runs stop when they ask them."
@@ -16921,7 +16908,6 @@ msgstr "Monthly usage"
 msgid "Months without this day are skipped."
 msgstr "Months without this day are skipped."
 
-#: src/apps/app-workspace.tsx
 #: src/chat/thread/talk-bubble.tsx
 #: src/drafts/publish-popover.tsx
 #: src/workflows/canvas/canvas-tools.tsx
@@ -16935,6 +16921,10 @@ msgstr "More about {header}"
 #: src/onboarding/sources-step.tsx
 msgid "More about these connections"
 msgstr "More about these connections"
+
+#: src/workflows/rule-editor.tsx
+msgid "More about this rule"
+msgstr "More about this rule"
 
 #: src/frame/info-tip.tsx
 #: src/settings/section.tsx
@@ -17649,6 +17639,7 @@ msgstr "Nice try. I’ll wait for one you’d say to a customer."
 #: src/components/json-fields.tsx
 #: src/teammates/lesson.tsx
 #: src/workflows/canvas/kind-words.ts
+#: src/workflows/formula-editor.tsx
 #: src/workflows/run-result.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/test-answers.tsx
@@ -17734,10 +17725,6 @@ msgstr "No audio kept:"
 #: src/settings/billing-card.tsx
 msgid "No billing details yet"
 msgstr "No billing details yet"
-
-#: src/workflows/business-process.tsx
-msgid "No business process"
-msgstr "No business process"
 
 #: src/apps/app-data.tsx
 msgid "No changes are kept for this record."
@@ -18081,8 +18068,8 @@ msgid "No row in the price list fits: {items}"
 msgstr "No row in the price list fits: {items}"
 
 #: src/workflows/kind-parts.tsx
-msgid "No rule yet, so every run goes to Yes."
-msgstr "No rule yet, so every run goes to Yes."
+msgid "No rule yet, so every run takes the Yes path."
+msgstr "No rule yet, so every run takes the Yes path."
 
 #: src/workflows/kind-parts.tsx
 msgid "No rule yet, so every run that gets here takes this path."
@@ -18387,10 +18374,6 @@ msgstr "Nobody sees the records in {table}, Sam included."
 #: src/brain/skill-doc-dialog.tsx
 msgid "Nobody's agents use {title} from then on. Its versions stay as history, and a new approved share of its name brings it back."
 msgstr "Nobody's agents use {title} from then on. Its versions stay as history, and a new approved share of its name brings it back."
-
-#: src/workflows/workflow-settings.tsx
-msgid "None"
-msgstr "None"
 
 #: src/settings/backdrop-settings.tsx
 msgctxt "no background"
@@ -19112,6 +19095,14 @@ msgstr "Nothing you may read matched."
 msgid "Nothing, as the draft says."
 msgstr "Nothing, as the draft says."
 
+#: src/workflows/formula-editor.tsx
+msgid "Nothing, left empty"
+msgstr "Nothing, left empty"
+
+#: src/workflows/formula-editor.tsx
+msgid "Nothing, not there"
+msgstr "Nothing, not there"
+
 #: src/brain/brain.ts
 msgctxt "note property"
 msgid "Noticed in"
@@ -19174,6 +19165,14 @@ msgstr "Number"
 msgctxt "a kind of value"
 msgid "Number"
 msgstr "Number"
+
+#: src/workflows/formula-editor.tsx
+msgid "Number of characters"
+msgstr "Number of characters"
+
+#: src/workflows/formula-editor.tsx
+msgid "Number of items"
+msgstr "Number of items"
 
 #: src/chat/cards/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
@@ -19385,9 +19384,17 @@ msgstr "Once you publish an improved version, you can track its runs here apart 
 msgid "Once you publish, new runs can’t start until its connections have admin approval for this version."
 msgstr "Once you publish, new runs can’t start until its connections have admin approval for this version."
 
+#: src/workflows/formula-editor.tsx
+msgid "One character of it"
+msgstr "One character of it"
+
 #: src/home/home-item-text.ts
 msgid "One document library"
 msgstr "One document library"
+
+#: src/workflows/formula-editor.tsx
+msgid "One item of the list"
+msgstr "One item of the list"
 
 #: src/teammates/creator.tsx
 msgid "One last thing. When should {name} ask you first?"
@@ -19549,6 +19556,10 @@ msgstr "Only the company's own admins can change teams."
 #: src/workflows/kind-parts.tsx
 msgid "Only the event whose"
 msgstr "Only the event whose"
+
+#: src/workflows/formula-editor.tsx
+msgid "Only the items that match"
+msgstr "Only the items that match"
 
 #: src/workflows/run-detail.tsx
 msgid "Only the person it ran for and the company's admins see what it returned or why it failed."
@@ -19768,7 +19779,6 @@ msgid "Open files"
 msgstr "Open files"
 
 #: src/apps/app-page.tsx
-#: src/apps/app-workspace.tsx
 msgid "Open full page"
 msgstr "Open full page"
 
@@ -20003,11 +20013,6 @@ msgstr "Opportunities"
 msgid "Opportunity"
 msgstr "Opportunity"
 
-#: src/workflows/business-process.tsx
-msgctxt "business process"
-msgid "Opportunity-to-Cash"
-msgstr "Opportunity-to-Cash"
-
 #: src/apps/field-editor.tsx
 msgid "Option {place}"
 msgstr "Option {place}"
@@ -20127,6 +20132,10 @@ msgstr "Other teams"
 #: src/workflows/test-start.tsx
 msgid "Otherwise"
 msgstr "Otherwise"
+
+#: src/workflows/kind-parts.tsx
+msgid "Otherwise continues on No."
+msgstr "Otherwise continues on No."
 
 #: src/onboarding/forget-kickoff.tsx
 msgid "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
@@ -21306,11 +21315,6 @@ msgstr "Pulse"
 msgid "Pulse on company devices. Adds which applications, MCP servers and skills are actually used, AI tools and shadow IT included."
 msgstr "Pulse on company devices. Adds which applications, MCP servers and skills are actually used, AI tools and shadow IT included."
 
-#: src/workflows/business-process.tsx
-msgctxt "business process"
-msgid "Purchase-to-Pay"
-msgstr "Purchase-to-Pay"
-
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Purpose"
@@ -21924,11 +21928,6 @@ msgstr "Record"
 msgid "Record every time someone looks at these records, and keep no past values"
 msgstr "Record every time someone looks at these records, and keep no past values"
 
-#: src/workflows/business-process.tsx
-msgctxt "business process"
-msgid "Record-to-Report"
-msgstr "Record-to-Report"
-
 #: src/activity/audit-event.tsx
 msgid "Recorded by"
 msgstr "Recorded by"
@@ -22100,7 +22099,6 @@ msgstr "Released a workflow's name"
 #: ../research/client/screens.tsx
 #: src/apps/app-data.tsx
 #: src/apps/app-page.tsx
-#: src/apps/app-workspace.tsx
 #: src/apps/preview-controls.tsx
 msgid "Reload"
 msgstr "Reload"
@@ -23063,11 +23061,6 @@ msgstr "Rewrote an App's records with its version's migration"
 msgid "Right arrow for more"
 msgstr "Right arrow for more"
 
-#: src/workflows/business-process.tsx
-msgctxt "business process"
-msgid "Risk-to-Compliance"
-msgstr "Risk-to-Compliance"
-
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/invitations.tsx
 msgid "Role"
@@ -23124,6 +23117,10 @@ msgstr "Rotate the secret of {name}?"
 #: src/workflows/calculation-field.tsx
 msgid "Rounded to 2 decimals"
 msgstr "Rounded to 2 decimals"
+
+#: src/workflows/formula-editor.tsx
+msgid "Rounded to 2 decimals, as text"
+msgstr "Rounded to 2 decimals, as text"
 
 #: src/workflows/calculation-field.tsx
 msgid "Rounded to a whole number"
@@ -24693,6 +24690,11 @@ msgctxt "a workflow's view"
 msgid "Settings"
 msgstr "Settings"
 
+#: src/apps/app-workspace.tsx
+msgctxt "an app's workspace view"
+msgid "Settings"
+msgstr "Settings"
+
 #: src/routes/_shell.apps.$app_.settings.tsx
 msgid "Settings of {name}"
 msgstr "Settings of {name}"
@@ -25632,6 +25634,10 @@ msgstr "Something changed since this was written. Redraft it first."
 msgid "Something else"
 msgstr "Something else"
 
+#: src/workflows/formula-editor.tsx
+msgid "Something from each item"
+msgstr "Something from each item"
+
 #: src/apps/fix-with-grasp.ts
 msgid "Something in my version of the App isn't working as it should. Find out why and fix it:"
 msgstr "Something in my version of the App isn't working as it should. Find out why and fix it:"
@@ -25865,6 +25871,10 @@ msgstr "Spend"
 msgid "Spend so far this month, day by day"
 msgstr "Spend so far this month, day by day"
 
+#: src/workflows/formula-editor.tsx
+msgid "Split into a list"
+msgstr "Split into a list"
+
 #: src/errors/error-words.ts
 msgid "Spoken answers are used up for today. Keep reading; the voice is back tomorrow."
 msgstr "Spoken answers are used up for today. Keep reading; the voice is back tomorrow."
@@ -26054,6 +26064,10 @@ msgstr "Starts when something happens in a connected account, such as a new emai
 #: src/workflows/calculation-field.tsx
 msgid "Starts with"
 msgstr "Starts with"
+
+#: src/workflows/formula-editor.tsx
+msgid "Starts with these words"
+msgstr "Starts with these words"
 
 #: src/brain/brain-lists.tsx
 msgctxt "a Brain list's column: Known or Still waiting"
@@ -26392,6 +26406,7 @@ msgstr "Suggested skills to review"
 
 #: ../research/client/results.tsx
 #: src/frame/ui-words.tsx
+#: src/workflows/formula-editor.tsx
 msgid "Suggestions"
 msgstr "Suggestions"
 
@@ -26665,6 +26680,10 @@ msgstr "Takes out"
 #: src/workflows/canvas/kind-words.ts
 msgid "Takes the first path that fits"
 msgstr "Takes the first path that fits"
+
+#: src/workflows/kind-parts.tsx
+msgid "Takes the Yes path when"
+msgstr "Takes the Yes path when"
 
 #: src/workflows/kind-parts.tsx
 msgid "Takes this path when"
@@ -27544,10 +27563,6 @@ msgstr "The Brain stopped syncing a connection"
 msgid "The Brain's pages"
 msgstr "The Brain's pages"
 
-#: src/workflows/business-process.tsx
-msgid "The business process {name} serves"
-msgstr "The business process {name} serves"
-
 #: src/teammates/draft-review.tsx
 msgid "The calendar couldn’t be checked, so there are no times in it."
 msgstr "The calendar couldn’t be checked, so there are no times in it."
@@ -27608,10 +27623,6 @@ msgstr "The check that you’re a person couldn’t load. Turn off anything that
 #: ../research/client/enroll.tsx
 msgid "The check that you’re a person didn’t pass. Try again."
 msgstr "The check that you’re a person didn’t pass. Try again."
-
-#: src/workflows/business-process.tsx
-msgid "The checks, reviews and records the regulator expects from you."
-msgstr "The checks, reviews and records the regulator expects from you."
 
 #: src/connections/connection-tools.tsx
 msgid "The choices here are kept. They apply again once Team access is turned on."
@@ -27831,6 +27842,10 @@ msgstr "The filter hides apps named “{asked}”: choose Any status."
 msgid "The first answer decides. Whoever a run is for can't answer it."
 msgstr "The first answer decides. Whoever a run is for can't answer it."
 
+#: src/workflows/formula-editor.tsx
+msgid "The first item that matches"
+msgstr "The first item that matches"
+
 #: src/chat/composer/skill-preview-dialog.tsx
 msgid "The full instructions can't be opened here. Grasp follows them when you use the skill."
 msgstr "The full instructions can't be opened here. Grasp follows them when you use the skill."
@@ -27897,6 +27912,7 @@ msgstr "The interviews are paused for now. Try again a little later."
 msgid "The interviews at a glance"
 msgstr "The interviews at a glance"
 
+#: src/workflows/formula-editor.tsx
 #: src/workflows/insert-data.tsx
 msgid "The item"
 msgstr "The item"
@@ -28271,6 +28287,10 @@ msgstr "The tools you use"
 #: src/workflows/workflow-menu.tsx
 msgid "The trigger can’t start this workflow."
 msgstr "The trigger can’t start this workflow."
+
+#: src/workflows/formula-editor.tsx
+msgid "The value in JSON text"
+msgstr "The value in JSON text"
 
 #: src/apps/data-model-changes.tsx
 msgid "The values of {from} in {table} move to {to}."
@@ -31160,7 +31180,6 @@ msgstr "Under your earlier agreement, you can also delete just the audio. This e
 #: src/brain/memory-document.tsx
 #: src/chat/cards/note-card.tsx
 #: src/chat/cards/saved-memory.tsx
-#: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/organization-logo.ts
 #: src/teammates/draft-body.tsx
@@ -31296,7 +31315,6 @@ msgid "Unpinned {title}"
 msgstr "Unpinned {title}"
 
 #: src/drafts/publish-popover.tsx
-#: src/drafts/share-with-team.tsx
 msgid "Unpublished changes"
 msgstr "Unpublished changes"
 
@@ -32466,10 +32484,6 @@ msgstr "What changed most in our numbers this week, and why might that be?"
 msgid "What changed this week, and what is waiting for a review?"
 msgstr "What changed this week, and what is waiting for a review?"
 
-#: src/drafts/share-with-team.tsx
-msgid "What changed: {changes}."
-msgstr "What changed: {changes}."
-
 #: src/drafts/publish-popover.tsx
 msgid "What changes"
 msgstr "What changes"
@@ -32708,6 +32722,10 @@ msgstr "What its steps keep for later runs, which each run reads as it starts."
 #: src/apps/field-editor.tsx
 msgid "What kind of field?"
 msgstr "What kind of field?"
+
+#: src/workflows/formula-editor.tsx
+msgid "What kind of value it is"
+msgstr "What kind of value it is"
 
 #: src/workflows/kind-parts.tsx
 msgid "What later steps can use"
@@ -33177,6 +33195,10 @@ msgstr "Where people can reach Stephen"
 msgid "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
 msgstr "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
 
+#: src/workflows/formula-editor.tsx
+msgid "Where the first match stands"
+msgstr "Where the first match stands"
+
 #: src/brain/work-knowledge.tsx
 msgid "Where the time goes"
 msgstr "Where the time goes"
@@ -33184,6 +33206,10 @@ msgstr "Where the time goes"
 #: src/brain/brain-article/team-work.tsx
 msgid "Where the work passes on"
 msgstr "Where the work passes on"
+
+#: src/workflows/formula-editor.tsx
+msgid "Where these words start"
+msgstr "Where these words start"
 
 #: src/chat/approvals/held-writes.tsx
 #: src/home/home-held-write-body.tsx
@@ -33193,6 +33219,10 @@ msgstr "Where this came from couldn't be checked: look at it closely before you 
 #: src/chat/approvals/approval-parts.tsx
 msgid "Where this came from couldn't be checked. Look at it closely before you approve it."
 msgstr "Where this came from couldn't be checked. Look at it closely before you approve it."
+
+#: src/workflows/formula-editor.tsx
+msgid "Where this item stands"
+msgstr "Where this item stands"
 
 #: src/chat/home-starters.ts
 msgid "Where we lose the most time"
@@ -33532,6 +33562,14 @@ msgstr "With everything you share, we’ll make a clear overview of where AI can
 msgid "With Grasp"
 msgstr "With Grasp"
 
+#: src/workflows/formula-editor.tsx
+msgid "With more items after it"
+msgstr "With more items after it"
+
+#: src/workflows/formula-editor.tsx
+msgid "With more text after it"
+msgstr "With more text after it"
+
 #. Folder of the conversations with the board: the vision conversation and its check-ins
 #: src/brain/brain.ts
 msgid "With the board"
@@ -33618,6 +33656,18 @@ msgstr "Without a team"
 #: src/workflows/publish-facts.tsx
 msgid "Without a yes to “{asked}”, the following may still run: {steps}."
 msgstr "Without a yes to “{asked}”, the following may still run: {steps}."
+
+#: src/workflows/formula-editor.tsx
+msgid "Without spaces around it"
+msgstr "Without spaces around it"
+
+#: src/workflows/formula-editor.tsx
+msgid "Without spaces at the end"
+msgstr "Without spaces at the end"
+
+#: src/workflows/formula-editor.tsx
+msgid "Without spaces at the start"
+msgstr "Without spaces at the start"
 
 #: src/activity/audit-words.ts
 msgid "Woke a waiting run whose wake hadn't got through"
@@ -33992,6 +34042,14 @@ msgctxt "what something known rests on: a document says it"
 msgid "Written"
 msgstr "Written"
 
+#: src/workflows/rule-editor.tsx
+msgid "Written as a formula, as it says more than a simple rule can."
+msgstr "Written as a formula, as it says more than a simple rule can."
+
+#: src/workflows/rule-editor.tsx
+msgid "Written as a formula. Edit it directly or ask Grasp in the chat."
+msgstr "Written as a formula. Edit it directly or ask Grasp in the chat."
+
 #: src/workflows/step-fields.tsx
 msgid "Written as a formula. Grasp can change it for you in the chat."
 msgstr "Written as a formula. Grasp can change it for you in the chat."
@@ -34025,6 +34083,7 @@ msgstr "Wrote what a workflow keeps between its runs"
 #: src/workflows/canvas/kind-words.ts
 #: src/workflows/canvas/path-control.tsx
 #: src/workflows/choice-paths.ts
+#: src/workflows/formula-editor.tsx
 #: src/workflows/run-result.tsx
 #: src/workflows/sample-fields.tsx
 #: src/workflows/test-answers.tsx
@@ -34485,10 +34544,6 @@ msgstr "You're going a bit fast. Wait a minute, then continue."
 #: src/interview/start.tsx
 msgid "You’re in control:"
 msgstr "You’re in control:"
-
-#: src/drafts/share-with-team.tsx
-msgid "You’re seeing your version."
-msgstr "You’re seeing your version."
 
 #: src/frame/person-menu.tsx
 msgid "You're still signed in. Try again in a moment."

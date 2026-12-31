@@ -99,6 +99,10 @@ const triaged: Pick<
   related: [],
 };
 
+/** The IDs of the decisions among `items`. */
+const idsOf = (items: WaitingFeed["items"]) =>
+  items.flatMap((item) => (item.kind === "decision" ? [item.decision.id] : []));
+
 const invoiceMail = { to: "ben@acme.test", subject: "Invoice INV-7" };
 
 /** The feed's items of `kind`, for `person`. */
@@ -447,6 +451,59 @@ describe("what waits", slow, () => {
       urgent: true,
       verdicts: [],
       builder: [],
+    });
+  });
+
+  it("lists a page of decisions, and the rest a page at a time after it, each as the feed lists one", async () => {
+    const { signedIn } = jsonWorkflowAppsOf(idp);
+    const admin = await signedIn("admin");
+    const builder = await signedIn("builder");
+    const decider = await signedIn("user");
+    const workflow = await decidingWorkflow(
+      { admin, builder },
+      { recipient: `person:${decider.userId}` }
+    );
+    const runId = await startedBy(builder, workflow.id);
+    const decision = await decisionOf(decider, runId);
+    // The run asks 50 times more, each a little earlier.
+    const asked = Array.from({ length: 50 }, (_, index) => ({
+      id: crypto.randomUUID(),
+      step: `again-${index}`,
+      earlier: index + 1,
+    }));
+    await env.DB.prepare(
+      `INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, description, status, opened_at, expires_at)
+       SELECT each.value ->> 'id', resource_run_id, each.value ->> 'step', deciders, description, status,
+         opened_at - (each.value ->> 'earlier'), expires_at
+       FROM workflow_decisions, json_each(?) AS each WHERE workflow_decisions.id = ?`
+    )
+      .bind(JSON.stringify(asked), decision)
+      .run();
+    const feed = await decider.api.waiting.list();
+    const rest = await decider.api.waiting.decisions(feed.nextDecisions ?? "");
+    expect({
+      listed: idsOf(feed.items).toSorted(),
+      rest: rest.items.map(({ id, kind, urgent, waitsOn }) => ({
+        id,
+        kind,
+        urgent,
+        waitsOn,
+      })),
+      next: rest.next,
+      // Another person's cursor shows nobody else what waits on them.
+      builder: await builder.api.waiting.decisions(feed.nextDecisions ?? ""),
+    }).toStrictEqual({
+      listed: [decision, ...asked.slice(0, 49).map(({ id }) => id)].toSorted(),
+      rest: [
+        {
+          id: `decision:${asked.at(-1)?.id}`,
+          kind: "decision",
+          urgent: true,
+          waitsOn: { type: "person", userId: decider.userId },
+        },
+      ],
+      next: null,
+      builder: { items: [], next: null },
     });
   });
 
