@@ -2158,9 +2158,20 @@ describe("teammates", () => {
     const day = "2026-10-05T09:00:00.000Z";
     core.change(idOf(1), {
       to: "jess@example.com",
+      mailsRead: ["2026-10-08T09:00:00.000Z"],
+    });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Ada read your mail with jess@example.com of Oct 8, 2026 for this."
+      );
+    });
+    const { revision } = core.cardOf(idOf(1));
+    core.change(idOf(1), {
+      revision: revision + 1,
       mailsRead: ["2026-10-08T09:00:00.000Z", day, day],
     });
-    await open(core, at1);
+    await readAgain();
     await until(() => {
       expect(pageText()).toContain(
         "Ada read your mails with jess@example.com of Oct 8, 2026 and Oct 5, 2026 for this."

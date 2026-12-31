@@ -6,6 +6,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { unresolvedPlaceholdersOf } from "@grasp-os/shared/home-skills";
 import { teammateActorSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { onlyNames } from "@grasp-os/shared/pasted-mail";
 import { playbookSays } from "@grasp-os/shared/playbook";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
@@ -834,25 +835,38 @@ export class Teammate extends CoreObject {
    * its own drafts, as not every reader may read its data. What its reviewer
    * turned away tells nothing: it may be forged. What somebody asked for to
    * their own address is a try, as one customer and then another, so it is
-   * given nothing and given to nobody. A reply that rests on what an app
-   * said that day is left out: it may say otherwise now, and not everyone
-   * may read it; so is one that rests on its reviewer's own mails. Whoever is
-   * erased is left out, also before the clean-up ran.
+   * given nothing and given to nobody. A pasted mail whose sender doesn't
+   * clearly match `draft.contact` is neither given earlier mails nor passed
+   * on to later ones. A reply that rests on what an app said that day is left
+   * out: it may say otherwise now, and not everyone may read it; so is one
+   * that rests on its reviewer's own mails. Whoever is erased is left out,
+   * also before the clean-up ran.
    */
   async #history(draft: Draft): Promise<Earlier[]> {
-    if (draft.workflow === null && draft.participant === draft.author) {
+    if (
+      draft.contact === null ||
+      (draft.workflow === null && draft.participant === draft.author) ||
+      onlyNames(draft.task, draft.contact)
+    ) {
       return [];
     }
-    const rows = this.#sql
-      .exec<Draft>(
-        `${fields} where t.contact_hash=? and t.person_id is ? and ((m.workflow is null and (t.person_id is null or t.person_id is not m.person_id)) or m.workflow=?) and d.state!='dismissed' and m.body not in ('',?) and d.created_at<? order by d.created_at desc limit 3`,
-        draft.contact_hash,
-        draft.participant,
-        draft.workflow,
-        draft.task,
-        draft.created_at
-      )
-      .toArray();
+    const rows: Draft[] = [];
+    for (const row of this.#sql.exec<Draft>(
+      `${fields} where t.contact_hash=? and t.person_id is ? and ((m.workflow is null and (t.person_id is null or t.person_id is not m.person_id)) or m.workflow=?) and d.state!='dismissed' and m.body not in ('',?) and d.created_at<? order by d.created_at desc`,
+      draft.contact_hash,
+      draft.participant,
+      draft.workflow,
+      draft.task,
+      draft.created_at
+    )) {
+      if (onlyNames(row.task, draft.contact)) {
+        continue;
+      }
+      rows.push(row);
+      if (rows.length === 3) {
+        break;
+      }
+    }
     const whose = (row: Draft) => [...wroteOf(row), row.copied_by];
     const gone = await this.#gone(
       ...rows.flatMap((row) => [row.author, ...whose(row)])
@@ -1984,10 +1998,22 @@ export class Teammate extends CoreObject {
         ...noted.map((fact) => fact.id),
         ...history.flatMap((earlier) => earlier.noted),
       ];
+      const address = draft.contact;
+      const reviewers = reviewersOf(row);
+      const { soleOnly, ...carried } = writtenOn(
+        draft,
+        redraft && {
+          ...redraft,
+          // Forgotten since it was asked for, it is no text to go on with either.
+          keeps: redraft.keeps && this.#stillNoted(proofOf(draft)?.noted),
+        },
+        row.gone,
+        reviewers
+      );
       const look = this.#mailboxFor(draft, row, by);
       // Only a mail that was read keeps a new backup out: without one, nothing
       // in the reply is its owner's alone. The text it goes on from may rest on one.
-      let readMail = redraft !== null && proofOf(draft)?.mailbox !== undefined;
+      let readMail = carried.previous?.mailbox !== undefined;
       const mailbox =
         look &&
         (async () => {
@@ -2001,18 +2027,6 @@ export class Teammate extends CoreObject {
         ...wrote.filter((person) => !row.gone.has(person)),
         ...history.flatMap(({ author, people }) => [author, ...people]),
       ];
-      const address = draft.contact;
-      const reviewers = reviewersOf(row);
-      const { soleOnly, ...carried } = writtenOn(
-        draft,
-        redraft && {
-          ...redraft,
-          // Forgotten since it was asked for, it is no text to go on with either.
-          keeps: redraft.keeps && this.#stillNoted(proofOf(draft)?.noted),
-        },
-        row.gone,
-        reviewers
-      );
       const check = async () => {
         const current = await authority(told);
         if (

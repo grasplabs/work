@@ -366,6 +366,10 @@ msgstr "{count, plural, one {„{name}“ läuft sowohl nach Ja als auch nach Ne
 msgid "{count, plural, one {{first} and # more} other {{first} and # more}}"
 msgstr "{count, plural, one {{first} und # weiteres} other {{first} und # weitere}}"
 
+#: src/teammates/draft-review.tsx
+msgid "{count, plural, one {{name} read your mail with {to} of {days} for this.} other {{name} read your mails with {to} of {days} for this.}}"
+msgstr "{count, plural, one {{name} hat dafür Ihre E-Mail mit {to} vom {days} gelesen.} other {{name} hat dafür Ihre E-Mails mit {to} ({days}) gelesen.}}"
+
 #: src/onboarding/plan-story.tsx
 #: src/onboarding/team-step.tsx
 msgid "{count, plural, one {{names} follows later, on a day you plan with Grasp’s team.} other {{names} follow later, on a day you plan with Grasp’s team.}}"
@@ -1724,10 +1728,6 @@ msgstr "{name} bietet keine Tools an."
 #: src/teammates/details/calendars.tsx
 msgid "{name} only sees when you are free or busy."
 msgstr "{name} sieht nur, wann Sie frei oder beschäftigt sind."
-
-#: src/teammates/draft-review.tsx
-msgid "{name} read your mails with {to} of {days} for this."
-msgstr "{name} hat dafür Ihre E-Mails mit {to} vom {days} gelesen."
 
 #: src/frame/ui-words.tsx
 msgid "{name} removed"

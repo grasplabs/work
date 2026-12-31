@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { lastMailsWith } from "../src/teammates/last-mails.ts";
 import { pausedReply, steeredObjects } from "./agent-chat.ts";
-import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
+import { ownGmail, reachingOthers, syncedMail } from "./home-mail-harness.ts";
 import type { Mail } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -81,7 +81,7 @@ const fixture = async (mails: Mail[], hasBackup = false) => {
       0
     );
   };
-  return { owner, backup, api, key, answers, switchOff };
+  return { owner, backup, gmail, api, key, answers, switchOff };
 };
 
 describe("the last mails with who a teammate's reply goes to", slow, () => {
@@ -429,6 +429,174 @@ describe("the last mails with who a teammate's reply goes to", slow, () => {
       thirdPartyQuoted: false,
       raceRetry: [true, false, "Plain reply.", []],
       backupSeesAskCount: null,
+    });
+  });
+
+  it("keeps pasted draft history isolated by sender in both directions while retaining matching history", async () => {
+    const { answers } = await fixture([]);
+    await answers(
+      "Noted.",
+      `From: Nora <${work.to}>\nSubject: Terms\n\nPrivate marker ALPHA.`
+    );
+    const second = await answers(
+      "Noted.",
+      "From: Stranger <stranger@evil.test>\nSubject: Terms\n\nPrivate marker BETA."
+    );
+    const third = await answers(
+      "Noted.",
+      `From: Nora <${work.to}>\nSubject: Terms\n\nWhat did we agree?`
+    );
+
+    expect({
+      firstLeakedToSecond: second.told.includes("ALPHA"),
+      secondLeakedToThird: third.told.includes("BETA"),
+      firstKeptForThird: third.told.includes("ALPHA"),
+    }).toStrictEqual({
+      firstLeakedToSecond: false,
+      secondLeakedToThird: false,
+      firstKeptForThird: true,
+    });
+  });
+
+  it("rechecks refreshed mail facts when reading the body without an extra version read", async () => {
+    const { owner, gmail } = await fixture([]);
+    const id = "refresh-race-mail";
+    const at = Date.now() - day;
+    const mail = theirs("My code word is Heliodor.", day);
+    await syncedMail(owner, gmail.connectionId, gmail.mailbox, {
+      id,
+      at,
+      mail,
+    });
+
+    const before = await lastMailsWith(env, owner.userId, work.to, "Hello");
+    let versionReads = 0;
+    let refreshed = false;
+    const raced = {
+      ...env,
+      // SAFETY: the real store, refreshing facts to automated right after listing.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      BRAIN_STORE: steeredObjects(env.BRAIN_STORE, {
+        listAbout: (own) => async (request) => {
+          const page = await own(request);
+          if (!refreshed) {
+            refreshed = true;
+            await syncedMail(owner, gmail.connectionId, gmail.mailbox, {
+              id,
+              at,
+              mail: { ...mail, autoSubmitted: "auto-replied" },
+            });
+          }
+          return page;
+        },
+        readVersion: (own) => (request) => {
+          versionReads += 1;
+          return own(request);
+        },
+      }) as Env["BRAIN_STORE"],
+    };
+
+    const during = await lastMailsWith(raced, owner.userId, work.to, "Hello");
+    const after = await lastMailsWith(env, owner.userId, work.to, "Hello");
+
+    expect({
+      before: before.mails.length,
+      during: during.mails.length,
+      after: after.mails.length,
+      versionReads,
+    }).toStrictEqual({
+      before: 1,
+      during: 0,
+      after: 0,
+      versionReads: 1,
+    });
+  });
+
+  it("skips a backup-change restart on a fresh rewrite that dropped prior mailbox text, while still retrying for private remarks", async () => {
+    const fresh = await fixture([theirs("My code word is Heliodor.", day)]);
+    const initial = await fresh.answers("As you wrote: Heliodor.");
+    await fresh.switchOff();
+    // Outdating the playbook makes the next redraft drop the prior text (`keeps: false`).
+    await fresh.api.savePlaybook({
+      ...fresh.key,
+      version: 1,
+      body: "Updated playbook.",
+    });
+    const freshPause = pausedReply(answerFor("Clean rewrite."), 3);
+    const freshProvider = await fakeProvider(
+      freshPause.reply,
+      answerFor("Should not retry.")
+    );
+    const freshDraft = { ...fresh.key, draftId: initial.card.draftId };
+    await fresh.api.redraft({
+      ...freshDraft,
+      revision: initial.card.revision,
+    });
+    let freshGen = fresh.key.generation;
+    try {
+      await freshPause.reached;
+      ({ generation: freshGen } = await fresh.api.update({
+        ...fresh.key,
+        backupId: fresh.backup.userId,
+      }));
+    } finally {
+      freshPause.release();
+    }
+    const freshCard = await reviewed(fresh.api, {
+      teammateId: fresh.key.teammateId,
+      generation: freshGen,
+      draftId: initial.card.draftId,
+    });
+
+    const privateNote = await fixture([
+      theirs("My code word is Heliodor.", day),
+    ]);
+    const noted = await privateNote.answers("As you wrote: Heliodor.");
+    await privateNote.switchOff();
+    await privateNote.api.savePlaybook({
+      ...privateNote.key,
+      version: 1,
+      body: "Updated playbook.",
+    });
+    const notePause = pausedReply(answerFor("With secret note."), 3);
+    const noteProvider = await fakeProvider(
+      notePause.reply,
+      answerFor("Without secret note.")
+    );
+    await privateNote.api.redraft({
+      ...privateNote.key,
+      draftId: noted.card.draftId,
+      revision: noted.card.revision,
+      instruction: "Keep the private remark Zircon.",
+    });
+    let noteGen = privateNote.key.generation;
+    try {
+      await notePause.reached;
+      ({ generation: noteGen } = await privateNote.api.update({
+        ...privateNote.key,
+        backupId: privateNote.backup.userId,
+      }));
+    } finally {
+      notePause.release();
+    }
+    const noteCard = await reviewed(privateNote.api, {
+      teammateId: privateNote.key.teammateId,
+      generation: noteGen,
+      draftId: noted.card.draftId,
+    });
+
+    expect({
+      freshCalls: freshProvider.requests.length,
+      freshBody: freshCard.body,
+      freshMailsRead: freshCard.mailsRead,
+      noteCalls: noteProvider.requests.length,
+      noteBody: noteCard.body,
+    }).toStrictEqual({
+      freshCalls: 1,
+      freshBody: "Clean rewrite.",
+      freshMailsRead: [],
+      noteCalls: 2,
+      noteBody: "Without secret note.",
     });
   });
 });

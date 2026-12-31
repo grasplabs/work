@@ -1,6 +1,7 @@
 import type { ConnectionId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { onlyNames, quotesAnother } from "@grasp-os/shared/pasted-mail";
+import type { SyncAbout } from "@grasp-os/shared/sync";
 import { cleanTeammateText } from "@grasp-os/shared/teammates";
 
 import { memberOf } from "../auth/identity.ts";
@@ -86,6 +87,19 @@ export const lastMailsWith = async (
     if (own.has(address) || companyAddresses(env, [person.email])(address)) {
       return;
     }
+    const isTheirs = (about: SyncAbout): boolean => {
+      if (!("thread" in about) || about.automated) {
+        return false;
+      }
+      const at = Date.parse(about.at);
+      return (
+        at >= from.getTime() &&
+        at < until.getTime() &&
+        (about.sent === true
+          ? about.to.some((to) => addressIn(to) === address)
+          : addressIn(about.from) === address)
+      );
+    };
     await inTurns(suites, async ({ connectionId }) => {
       let after: AboutAfter | null | undefined;
       let left = mailsMax;
@@ -100,20 +114,18 @@ export const lastMailsWith = async (
         });
         after = page.next;
         for (const source of page.sources) {
-          const { about } = source;
-          const isTheirs =
-            "thread" in about &&
-            !about.automated &&
-            (about.sent === true
-              ? about.to.some((to) => addressIn(to) === address)
-              : addressIn(about.from) === address);
-          if (isTheirs && left > 0 && !isLate()) {
+          if (isTheirs(source.about) && left > 0 && !isLate()) {
+            // Facts can refresh without changing the text version: recheck with the body read.
             // oxlint-disable-next-line no-await-in-loop -- stops at the last one wanted
-            const mail = await writtenMailOf(reader, {
-              key: citeKeyOf(source),
-              connectionId,
-              version: source.version,
-            });
+            const mail = await writtenMailOf(
+              reader,
+              {
+                key: citeKeyOf(source),
+                connectionId,
+                version: source.version,
+              },
+              isTheirs
+            );
             const words = mail === null ? [] : wordsIn(mail.text);
             if (
               mail !== null &&

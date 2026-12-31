@@ -1881,6 +1881,67 @@ describe("Approving a teammate's reply to be sent", () => {
     expect(earlierIn(provider)?.at(-1)).toMatchObject({ reply: null });
   });
 
+  it("keeps fact source citations aligned when earlier reply dependencies appear in another order", async () => {
+    const { api, key, box, alarm, stub } = await fixture();
+    const beta = "Beta fact: ship on Tuesdays.";
+    await api.tell({
+      teammateId: key.teammateId,
+      about: work.to,
+      says: beta,
+      replaces: null,
+    });
+    await fakeProvider(
+      answerFor("We ship on Tuesdays."),
+      answerFor("Alpha applies.", "en", { cited: [1] })
+    );
+    const first = await api.assign({
+      ...key,
+      ...work,
+      task: "When do you ship?",
+      key: crypto.randomUUID(),
+    });
+    const firstCard = await reviewed(api, {
+      ...key,
+      draftId: first.draftId ?? "",
+    });
+    advance(await api.approveSend(press(firstCard, box)));
+    await alarm();
+    vi.useRealTimers();
+
+    const alpha = "Alpha fact: use courier A.";
+    await api.tell({
+      teammateId: key.teammateId,
+      about: work.to,
+      says: alpha,
+      replaces: null,
+    });
+    // Place alpha before beta in fact order while the earlier reply still depends on beta.
+    await runInDurableObject(stub(), (_obj, { storage }) => {
+      storage.sql.exec("update facts set created_at=1 where body=?", alpha);
+    });
+
+    const second = await api.assign({
+      ...key,
+      ...work,
+      task: "Which courier do you use?",
+      key: crypto.randomUUID(),
+    });
+    const secondCard = await reviewed(api, {
+      ...key,
+      draftId: second.draftId ?? "",
+    });
+    expect(
+      secondCard.sources.map(({ index, excerpt, cited }) => ({
+        index,
+        excerpt,
+        cited,
+      }))
+    ).toStrictEqual([
+      { index: 1, excerpt: alpha, cited: true },
+      { index: 2, excerpt: beta, cited: false },
+    ]);
+  });
+
   it("drops an earlier reply once a colleague who wrote a remark on it is erased, before and after clean-up", async () => {
     const { api, backup, key, draft, box, alarm } = await fixture();
     const admin = await signedInApi(idp, "admin");

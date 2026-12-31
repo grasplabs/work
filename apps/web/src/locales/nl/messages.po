@@ -366,6 +366,10 @@ msgstr "{count, plural, one {‘{name}’ draait zowel na Ja als na Nee.} other 
 msgid "{count, plural, one {{first} and # more} other {{first} and # more}}"
 msgstr "{count, plural, one {{first} en nog #} other {{first} en nog #}}"
 
+#: src/teammates/draft-review.tsx
+msgid "{count, plural, one {{name} read your mail with {to} of {days} for this.} other {{name} read your mails with {to} of {days} for this.}}"
+msgstr "{count, plural, one {{name} heeft hiervoor je mail met {to} van {days} gelezen.} other {{name} heeft hiervoor je mails met {to} van {days} gelezen.}}"
+
 #: src/onboarding/plan-story.tsx
 #: src/onboarding/team-step.tsx
 msgid "{count, plural, one {{names} follows later, on a day you plan with Grasp’s team.} other {{names} follow later, on a day you plan with Grasp’s team.}}"
@@ -1724,10 +1728,6 @@ msgstr "{name} biedt geen tools aan."
 #: src/teammates/details/calendars.tsx
 msgid "{name} only sees when you are free or busy."
 msgstr "{name} ziet alleen wanneer je vrij of bezet bent."
-
-#: src/teammates/draft-review.tsx
-msgid "{name} read your mails with {to} of {days} for this."
-msgstr "{name} heeft hiervoor je mails met {to} van {days} gelezen."
 
 #: src/frame/ui-words.tsx
 msgid "{name} removed"

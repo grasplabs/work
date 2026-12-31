@@ -1118,7 +1118,8 @@ const effectiveWork = async (
 
 /** What a reply rests on beside its pins: whose text it goes on from, and the facts its writer was told. */
 const restingOn = ({ noted }: Writing, before: Before) => {
-  const ids = [...new Set([...before.noted, ...noted.map(({ id }) => id)])];
+  // Keep this draft's facts first in writer order so citations align with `sourcesOf`.
+  const ids = [...new Set([...noted.map(({ id }) => id), ...before.noted])];
   return {
     readers: [...new Set([...before.readers, ...noted.map(({ by }) => by)])],
     ...(ids.length > 0 && { noted: ids }),
