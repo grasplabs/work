@@ -14,7 +14,6 @@ import { z } from "zod";
 import { checkCompanyEvidence } from "../home/company-evidence.ts";
 import type { Pin } from "../home/company-evidence.ts";
 import { tellsOf } from "../home/drafts.ts";
-import { refuse } from "./access.ts";
 import { currency, percentWord } from "./draft-facts.ts";
 import type { Found } from "./lookup.ts";
 import { linesOf, wordsIn } from "./writing.ts";
@@ -648,7 +647,7 @@ export const lessonFrom = async (
     trigger: AuditActor;
     provenance: string[];
     /** Asked right before the model is, of the replies it is given. */
-    check: (from: string[]) => Promise<(Corrected | undefined)[]>;
+    check: (from: string[]) => Promise<void>;
   }
 ): Promise<(Lesson & Pick<Taught, "from">) | null> => {
   const first = await heard(env, owner, latest);
@@ -669,7 +668,6 @@ export const lessonFrom = async (
     }
   }
   const from = all.map(({ id }) => id);
-  const used = [latest, ...before].filter(({ id }) => from.includes(id));
   const corrections = all.map(({ correction }) => correction);
   const typed = corrections.flatMap(({ typed: words }) => words).join("\n");
   const { models } = await import("../models/models.ts");
@@ -689,12 +687,7 @@ export const lessonFrom = async (
     effort: "low",
     timeoutMs: 20_000,
     reauthorize: async () => {
-      // Erasing one reviewer can leave a valid correction by another.
-      // The exact words in the pending request must still be allowed.
-      const current = await check(from);
-      if (JSON.stringify(current) !== JSON.stringify(used)) {
-        refuse("not_found");
-      }
+      await check(from);
     },
   });
   const lesson = lineOf(output, {

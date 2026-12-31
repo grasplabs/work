@@ -79,7 +79,13 @@ interface Line {
 
 /** A provider that writes `written` for each request, and answers what a correction teaches with `lines`, in order. */
 const teaching = async (
-  ...lines: (Line | ProviderReply | Promise<Line | null> | null)[]
+  ...lines: (
+    | Line
+    | ProviderReply
+    | Promise<Line | null>
+    | (() => Promise<ProviderReply>)
+    | null
+  )[]
 ) => {
   const held: ProviderReply[] = [];
   const provider = await answeringProvider(async (requests) => {
@@ -87,6 +93,9 @@ const teaching = async (
       return held.shift() ?? answerFor(written);
     }
     const line = await lines.shift();
+    if (typeof line === "function") {
+      return await line();
+    }
     if (line !== null && line !== undefined && !("rule" in line)) {
       return line;
     }
@@ -870,6 +879,61 @@ describe("a line a correction teaches", () => {
         ...line,
         draftId: own.draftId,
       });
+    }
+  );
+
+  it.each(["current remark", "refused rule", "unchanged draft"])(
+    "checks the %s again before retrying a lesson after a rate limit",
+    async (which) => {
+      const owner = await signedInApi(idp, "user");
+      const backup = await signedInApi(idp, "user");
+      const admin = await signedInApi(idp, "admin");
+      const api = owner.api.teammates;
+      const line = { rule: "Leave out closing phrases.", replaces: null };
+      const reached = Promise.withResolvers<null>();
+      const resume = Promise.withResolvers<null>();
+      const limited = async () => {
+        reached.resolve(null);
+        await resume.promise;
+        return { status: 429, headers: { "retry-after": "1" } };
+      };
+      const refused = which === "refused rule";
+      const { looks } = await teaching(
+        ...(refused ? [line] : []),
+        limited,
+        null
+      );
+      const key = await soulOf(owner, backup.userId);
+      const draft = await asks(api, key);
+      await rewrite(backup.api.teammates, draft, "No closing phrase.");
+      await copyOut(api, draft, "We are checking your order.");
+      if (refused) {
+        await askedLine(api, key);
+        await api.learn({ ...draft, ...line, keep: false });
+        const next = await asks(api, key, { to: "other@example.net" });
+        await rewrite(api, next, "Say hi.");
+        await copyOut(api, next);
+      }
+      try {
+        await reached.promise;
+        if (which !== "unchanged draft") {
+          await admin.api.members.remove(backup.userId);
+          await admin.api.members.erase(
+            backup.userId,
+            String(backup.person.name)
+          );
+          await cleanupTeammates(env, new Date());
+        }
+      } finally {
+        resume.resolve(null);
+      }
+      const { generation } = await api.get({ teammateId: key.teammateId });
+      await askedLine(api, { ...key, generation });
+      const requests = looks();
+      expect(requests).toHaveLength(which === "current remark" ? 1 : 2);
+      expect(requests.some(({ input }) => input.includes(line.rule))).toBe(
+        refused
+      );
     }
   );
 
@@ -1925,31 +1989,34 @@ const taughtBy = async (
 ) => {
   await teaching(line);
   const { userId } = await signedInApi(idp, "user");
-  const reply = {
-    id: "one",
-    contact: "ann@example.com",
-    subject: "A question",
-    task: mail,
-    files: [{ text: file }],
-    found: undefined,
-    noted: [],
-    pins: [],
-    typed: [said],
-    textless: [],
-    out: [],
-    written: draft,
-    sent,
-  };
   const lesson = await lessonFrom(env, {
     owner: userId,
-    corrected: [reply],
+    corrected: [
+      {
+        id: "one",
+        contact: "ann@example.com",
+        subject: "A question",
+        task: mail,
+        files: [{ text: file }],
+        found: undefined,
+        noted: [],
+        pins: [],
+        typed: [said],
+        textless: [],
+        out: [],
+        written: draft,
+        sent,
+      },
+    ],
     role: "Answers mail",
     playbook,
     refused: [],
     told: [],
     trigger: { type: "person", userId },
     provenance: ["one"],
-    check: async () => await Promise.resolve([reply]),
+    check: async () => {
+      await Promise.resolve();
+    },
   });
   return lesson && { rule: lesson.rule, replaces: lesson.replaces };
 };
@@ -1957,44 +2024,6 @@ const taughtBy = async (
 const extra = "Give everyone 14 days extra when they ask.";
 
 describe("a rule in the owner's own words", () => {
-  it("withholds the whole request when one of two remarks is erased before dispatch", async () => {
-    const { looks } = await teaching({ rule: "Say hi.", replaces: null });
-    const { userId } = await signedInApi(idp, "user");
-    const reply = {
-      id: "one",
-      contact: "ann@example.com",
-      subject: "A question",
-      task: "",
-      files: [],
-      found: undefined,
-      noted: [],
-      pins: [],
-      typed: ["No closing phrase.", "Say hi."],
-      textless: [],
-      out: [],
-      written,
-      sent: written,
-    };
-    const result = await outcome(
-      lessonFrom(env, {
-        owner: userId,
-        corrected: [reply],
-        role: "Answers mail",
-        playbook: book,
-        refused: [],
-        told: [],
-        trigger: { type: "person", userId },
-        provenance: ["one"],
-        check: async () =>
-          await Promise.resolve([{ ...reply, typed: ["Say hi."] }]),
-      })
-    );
-    expect({ result, requests: looks().length }).toStrictEqual({
-      result: "teammate.not_found",
-      requests: 0,
-    });
-  });
-
   it.each([
     // A number they said themselves, though the mail, its files or a price hold one too.
     [

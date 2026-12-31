@@ -1431,7 +1431,26 @@ export class Teammate extends CoreObject {
         // Somebody may be erased since they were read.
         await Promise.all(refused.map(async (each) => await check(each.from)));
         await check(from);
-        return from.map((each) => this.#corrected(this.#draft(each)));
+        // Cleanup can erase a refused rule or a single remark while
+        // leaving a valid correction by somebody else. Check both snapshots
+        // together after the last permission read, including on retries.
+        const current = this.#refused();
+        const used = corrected.filter((each) => from.includes(each.id));
+        const now = used.map(({ id: source }) =>
+          this.#corrected(this.#draft(source))
+        );
+        if (
+          refused.some(
+            (each) =>
+              !current.some(
+                (entry) =>
+                  entry.draftId === each.draftId && entry.rule === each.rule
+              )
+          ) ||
+          JSON.stringify(now) !== JSON.stringify(used)
+        ) {
+          refuse("not_found");
+        }
       },
     });
     if (lesson === null) {
