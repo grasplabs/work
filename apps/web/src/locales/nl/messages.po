@@ -1773,10 +1773,6 @@ msgstr "{name} schrijft dit zodra dat is opgelost."
 msgid "{name}, {when}"
 msgstr "{name}, {when}"
 
-#: src/teammates/creator.tsx
-msgid "{name}, are you ready?"
-msgstr "{name}, ben je er klaar voor?"
-
 #: src/apps/app-workspace.tsx
 msgid "{name}, as your team sees it"
 msgstr "{name}, zoals je team het ziet"
@@ -1939,10 +1935,6 @@ msgstr "{owner} kan antwoorden"
 #: src/teammates/composer.tsx
 msgid "{ownerName} adds the times"
 msgstr "{ownerName} voegt de tijden toe"
-
-#: src/teammates/creator.tsx
-msgid "{ownerName} already has {name} for this. You can ask {name}, or carry on and make your own."
-msgstr "{ownerName} heeft hier al {name} voor. Je kunt het {name} vragen, of doorgaan en je eigen Soul maken."
 
 #: src/chat/cards/reply-card.tsx
 #: src/teammates/profile.tsx
@@ -27233,6 +27225,10 @@ msgstr "Dat zijn meer mensen dan ik aankan: tot {most}."
 msgid "That’s more people than I can take: up to {peopleMost} in up to {teamsMost} teams."
 msgstr "Dat zijn meer mensen dan ik aankan: tot {peopleMost} in tot {teamsMost} teams."
 
+#: src/teammates/creator.tsx
+msgid "That’s more than I can remember. Can you make it shorter?"
+msgstr "Dat is meer dan ik kan onthouden. Kan het wat korter?"
+
 #: src/onboarding/team-step.tsx
 msgid "That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link."
 msgstr "Daarom ontvang je deze week een persoonlijke link voor een gesprek met Stephen, de AI-interviewer van Grasp. Stephen stelt je een paar gerichte vragen over jouw dagelijkse werkzaamheden en de dingen die je het liefst makkelijker of sneller zou willen regelen. Het gesprek duurt ongeveer 20 minuten en je kunt het sprekend of typend doen. Probeer het interview in ieder geval binnen een week na ontvangst van de link af te ronden."
@@ -28494,10 +28490,6 @@ msgstr "Er zijn nog geen workflows om te koppelen."
 #: src/settings/teams.tsx
 msgid "There is a team with this name already."
 msgstr "Er is al een team met deze naam."
-
-#: src/teammates/creator.tsx
-msgid "There is already {name} for this. You can ask {name}, or carry on and make your own."
-msgstr "Hier is {name} al voor. Je kunt het {name} vragen, of doorgaan en je eigen Soul maken."
 
 #: src/workflows/step-fields.tsx
 msgid "There is no list yet. Add one to the trigger, or a step before this one that gives a list."
@@ -34163,10 +34155,6 @@ msgstr "Jou"
 msgid "You agreed to an interview without recording. New calls require recording. Ask for a new invitation to take part."
 msgstr "Je hebt ingestemd met een interview zonder opname. Nieuwe gesprekken worden altijd opgenomen. Vraag een nieuwe uitnodiging aan om mee te doen."
 
-#: src/teammates/creator.tsx
-msgid "You already have {name} for this. You can go to {name}, or carry on here."
-msgstr "Je hebt hier al {name} voor. Je kunt naar {name} gaan, of hier doorgaan."
-
 #: src/errors/error-words.ts
 msgid "You already have 20 topics to leave out. Remove one in Home preferences first."
 msgstr "Je hebt al 20 onderwerpen om weg te laten. Verwijder er eerst een in de Home-voorkeuren."
@@ -35201,7 +35189,6 @@ msgstr "Je werkkaart"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/composer/mentions.tsx
-#: src/teammates/soul-cards.tsx
 msgid "Yours"
 msgstr "Van jou"
 

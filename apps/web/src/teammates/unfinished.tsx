@@ -23,7 +23,7 @@ export const Unfinished = ({ you }: { you: string }) => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     const told = kept.get(place) as Told | undefined;
     // One that core is making now is on its way to be theirs.
-    if (told === undefined || told.asked === true) {
+    if (told === undefined || told.asked === "waits") {
       return null;
     }
     const [name = ""] = told.answers;

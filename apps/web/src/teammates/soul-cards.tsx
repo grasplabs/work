@@ -1,7 +1,6 @@
 import type { Public as Teammate } from "@grasp-os/shared/teammates";
 import { designOf } from "@grasp-os/souls/design";
 import type { Look } from "@grasp-os/souls/design";
-import { ArrowRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { edgeFade, scrollbarHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -128,66 +127,25 @@ const styles = stylex.create({
     transitionDuration: duration.popup,
   },
   get: { position: "relative", zIndex: 1, flexShrink: 0 },
-  // Said in a talk: it lies along the line there, whoever it is at its start.
-  lying: (light: string, middle: string, dark: string) => ({
-    aspectRatio: "auto",
-    maxWidth: 440,
-    minHeight: 128,
-    justifyContent: "center",
-    paddingInlineStart: { default: 148, [media.maxSm]: 116 },
-    backgroundImage: {
-      default: `radial-gradient(96px 110px at 60px 52%, color-mix(in oklab, ${light}, #fff 45%), transparent), linear-gradient(90deg, ${middle}, ${dark} 116px)`,
-      [media.forcedColors]: "none",
-    },
-  }),
-  start: {
-    insetInlineStart: { default: 4, [media.maxSm]: -8 },
-    insetInlineEnd: "auto",
-    insetBlockStart: "50%",
-    width: { default: 140, [media.maxSm]: 124 },
-    transform: "translateY(-50%)",
-  },
-  // Clear of the arrow in the corner.
-  told: { gap: 2, paddingInlineEnd: { default: 0, [media.maxSm]: 36 } },
-  lyingFoot: {
-    flexDirection: { default: "row", [media.maxSm]: "column" },
-    alignItems: { default: "flex-end", [media.maxSm]: "flex-start" },
-    paddingInlineStart: 0,
-    paddingBlock: 14,
-  },
 });
 
 /** The card itself: whoever it is of, over what stands at its foot. */
-const Card = ({
-  soul,
-  lying = false,
-  children,
-}: {
-  soul: Look;
-  /** Wider than high, its words beside it: the only one there, so it lives. */
-  lying?: boolean;
-  children: ReactNode;
-}) => {
+const Card = ({ soul, children }: { soul: Look; children: ReactNode }) => {
   const design = designOf(soul);
   const [, light, middle, deep] = design.colours;
   const floor = `color-mix(in oklab, ${middle}, ${deep} 30%)`;
-  // Dark enough for small white words, in each of the colours.
-  const dark = `color-mix(in oklab, color-mix(in oklab, ${middle}, ${deep} 45%), #1a0052 36%)`;
   return (
     <div
       data-soul-row=""
       {...stylex.props(
         stylex.defaultMarker(),
-        styles.card(light, middle, floor),
-        lying && styles.lying(light, middle, dark)
+        styles.card(light, middle, floor)
       )}
     >
-      <span {...stylex.props(styles.figure, lying && styles.start)}>
-        <SoulFigure design={design} ground="plate" size="fill" calm={!lying} />
+      <span {...stylex.props(styles.figure)}>
+        <SoulFigure calm design={design} ground="plate" size="fill" />
       </span>
-      <div {...stylex.props(styles.foot, lying && styles.lyingFoot)}>
-        {children}
-      </div>
+      <div {...stylex.props(styles.foot)}>{children}</div>
     </div>
   );
 };
@@ -254,54 +212,6 @@ const SoulCard = ({
           <GetSoul blueprint={shared.id} name={name} place="card" />
         </span>
       ) : null}
-    </Card>
-  );
-};
-
-/** One Stephen speaks of in a talk: a press on it opens its chat. */
-export const SoulTold = ({
-  teammate,
-  you,
-}: {
-  teammate: Teammate;
-  you: string;
-}) => {
-  const { teammateId, name, role, ownerId, ownerName, shared } = teammate;
-  const opens = useOpensChat();
-  const does = `told-${teammateId}`;
-  return (
-    <Card lying soul={teammate}>
-      <div {...stylex.props(look.stack, styles.told)}>
-        <h3 {...stylex.props(look.line, look.medium, styles.name)}>
-          <Link
-            aria-describedby={does}
-            onClick={pressed(opens(teammate))}
-            search={{ item: teammateId }}
-            to="/teammates"
-            {...stylex.props(styles.link)}
-          >
-            {name}
-          </Link>
-        </h3>
-        <p id={does} {...stylex.props(styles.does)}>
-          {shared?.description ?? role}
-        </p>
-        <span {...stylex.props(look.line, look.small, styles.whose)}>
-          {ownerId === you ? (
-            <Trans>Yours</Trans>
-          ) : (
-            (ownerName ?? <Trans>No owner</Trans>)
-          )}
-        </span>
-      </div>
-      {ownerId === you || shared === null ? null : (
-        <span {...stylex.props(styles.get)}>
-          <GetSoul blueprint={shared.id} name={name} place="talk" />
-        </span>
-      )}
-      <span aria-hidden="true" {...stylex.props(styles.plus)}>
-        <Icon icon={ArrowRightIcon} />
-      </span>
     </Card>
   );
 };
