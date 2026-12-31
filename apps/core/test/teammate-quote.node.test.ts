@@ -207,6 +207,10 @@ describe(quote, () => {
       "Desk: 2,150 euros",
       "Desk: 129 euros\nBolt: 1,125 euros",
       "Desk: 129.00 euros\nBolt: 1,125 euros",
+      // Three-decimal or four-decimal prices prove the mark is a decimal separator.
+      "Machine: 1.234,500 euros\nDelivery: 50 euros",
+      "Bolt: 1,2500 euros\nDelivery: 50 euros",
+      "Machine: 1234,500 euros\nDelivery: 50 euros",
       // A number that is no price shows nothing.
       "Desk, 80 cm: on request",
     ].map((other) => {
@@ -231,8 +235,37 @@ describe(quote, () => {
       ["Desk: 2,150 euros", ""],
       ["Desk: 129 euros\nBolt: 1,125 euros", ""],
       ["Desk: 129.00 euros\nBolt: 1,125 euros", "€ 6.980,00"],
+      ["Machine: 1.234,500 euros\nDelivery: 50 euros", ""],
+      ["Bolt: 1,2500 euros\nDelivery: 50 euros", ""],
+      ["Machine: 1234,500 euros\nDelivery: 50 euros", ""],
       ["Desk, 80 cm: on request", ""],
     ]);
+    // A CSV cell without a currency sign still reveals decimal usage.
+    const csvMixed = cargos(
+      "two Harbour Cargo",
+      "Product;Price\nHarbour Cargo;3,490 EUR\nScrew;0,125\nDesk;129.00",
+      "Harbour Cargo;3,490 EUR",
+      "3,490",
+      "list.csv"
+    );
+    expect(csvMixed.block).toBe("");
+    // A 3-decimal currency (KWD) must not treat three trailing digits as thousands.
+    const kwd = made(
+      "two Harbour Cargo",
+      [
+        line({
+          asked: "two Harbour Cargo",
+          written: "two",
+          quantity: 2,
+          row: "Harbour Cargo: 3.490 KWD",
+          name: "Harbour Cargo",
+          price: "3.490",
+          currency: "KWD",
+        }),
+      ],
+      [file("Harbour Cargo: 3.490 KWD\nDesk: 129 KWD", "list.docx")]
+    );
+    expect(kwd.block).toBe("");
   });
 
   it("knows a product by its name with what the title says it is, and by no other word", () => {
@@ -261,6 +294,24 @@ describe(quote, () => {
       [
         "two Harbour Cargo bikes",
         `Bikes\nDesk;EUR;80\n${bikesUnder("# Seats")}`,
+      ],
+      // A generic heading or new table header after rows clears the earlier kind.
+      [
+        "two Harbour Cargo bikes",
+        `# Bikes\nDesk;EUR;80\n${bikesUnder("# Other products")}`,
+      ],
+      [
+        "two Harbour Cargo bikes",
+        `# Bikes\nDesk;EUR;80\n${bikesUnder("Product;Currency;Price")}`,
+      ],
+      // An exclusion note or sentence is no product kind.
+      [
+        "two Harbour Cargo delivery",
+        `# Price list 2027\nExcl. delivery\nHarbour City;EUR;2150\nHarbour Cargo;EUR;3490`,
+      ],
+      [
+        "two Harbour Cargo delivery",
+        `# Price list 2027\nPrices exclude delivery.\nHarbour City;EUR;2150\nHarbour Cargo;EUR;3490`,
       ],
     ] as const) {
       expect([asked, text, cargoAsk(asked, text)]).toStrictEqual([

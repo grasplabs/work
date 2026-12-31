@@ -216,6 +216,9 @@ const money = (value: string, currency: string, thousands?: string | null) => {
       style: "currency",
       currency,
     }).resolvedOptions().maximumFractionDigits ?? 2;
+  if (mark !== undefined && digits === 3) {
+    return null;
+  }
   const [whole, fraction = ""] = bare.split(/[.,]/u);
   const minor = Number(whole + fraction.padEnd(digits, "0"));
   return fraction.length <= digits && Number.isSafeInteger(minor)
@@ -821,13 +824,33 @@ const thousandsIn = (lines: Line[]): string | null => {
   if (mark === undefined || more.length > 0) {
     return null;
   }
-  const isDecimal = amounts.some(
-    (value) =>
-      value.startsWith(`0${mark}`) ||
-      (value.includes(mark) &&
-        /[.,]\d{1,2}$/u.test(value) &&
-        value.at(value.search(/\d{1,2}$/u) - 1) === mark)
-  );
+  const checked = [
+    ...amounts,
+    ...lines.flatMap(({ cells, isRow }) =>
+      isRow ? cells.filter((cell) => /^\d+(?:[.,]\d+)+$/u.test(cell)) : []
+    ),
+  ];
+  const other = mark === "," ? "." : ",";
+  const isDecimal = checked.some((value) => {
+    if (value.startsWith(`0${mark}`)) {
+      return true;
+    }
+    if (!value.includes(mark)) {
+      return false;
+    }
+    if (
+      value.includes(other) &&
+      value.lastIndexOf(mark) > value.lastIndexOf(other)
+    ) {
+      return true;
+    }
+    const firstSep = value.search(/[.,]/u);
+    if (firstSep >= 4 && value[firstSep] === mark) {
+      return true;
+    }
+    const tail = value.search(/(?:\d{1,2}|\d{4,})$/u);
+    return tail > 0 && value[tail - 1] === mark;
+  });
   const isRound = amounts.every(
     (value) => !twoWays.test(value) || value.endsWith("0")
   );
@@ -842,6 +865,9 @@ const listWords = new Set(
     ","
   )
 );
+const exclusionWord =
+  /^(?:excl|exkl|without|zonder|ohne|sin|hors|no|not|niet|geen|nicht|non)$/u;
+const taxWord = /^(?:btw|vat|mwst|ust|tva|iva|ht|ttc)$/u;
 /** The one kind of product a line says that all below it is, "" where it says more than that, or null where it says nothing of it. */
 const kindIn = ({ line, cells, isHead }: Line): string | null => {
   const [first = "", ...others] = cells;
@@ -849,8 +875,18 @@ const kindIn = ({ line, cells, isHead }: Line): string | null => {
     // "Assembly; incl. VAT" is a product without a price, and no title.
     return "";
   }
+  if (!isTable({ cells }) && /[.!?]\s*$/u.test(line)) {
+    return "";
+  }
   const said = undated(isTable({ cells }) ? first : line);
-  const kinds = wordsOf(said).filter(
+  const words = wordsOf(said);
+  if (
+    words.some((word) => exclusionWord.test(word)) &&
+    !words.some((word) => taxWord.test(word))
+  ) {
+    return "";
+  }
+  const kinds = words.filter(
     (word) =>
       isTelling(word) &&
       !(
@@ -881,8 +917,12 @@ const kindsIn = (lines: Line[]): Map<number, string[]> => {
       kinds.set(line.at, kind === "" ? [] : [kind]);
     } else {
       const said = kindIn(line);
-      if (said !== null) {
-        kind = hasRows && !line.line.startsWith("#") ? "" : said;
+      if (line.line.startsWith("#")) {
+        kind = said ?? "";
+      } else if (hasRows && line.isHead) {
+        kind = "";
+      } else if (said !== null) {
+        kind = hasRows ? "" : said;
       }
     }
   }
