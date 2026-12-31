@@ -7,6 +7,7 @@ import {
 } from "@grasp-os/shared/brain-sources";
 import { sha256HexOfBytes, utf8Bytes } from "@grasp-os/shared/encoding";
 import { hasUnresolvedPlaceholders } from "@grasp-os/shared/home-skills";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import { promptTextOf } from "@grasp-os/shared/instruction-files";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -48,7 +49,6 @@ import type { Check, Evidence, Pin } from "../home/company-evidence.ts";
 import { namesAppointment } from "../home/mail-facts.ts";
 import { ownWordsOf } from "../home/mail-text.ts";
 import { companyDayZone, dayInWords } from "../organization/company-day.ts";
-import { allInOrder } from "../platform/in-order.ts";
 import { lookupGone, mayAllRead, refuse } from "./access.ts";
 import {
   addedIn,

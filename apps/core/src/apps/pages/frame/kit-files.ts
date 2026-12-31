@@ -6,10 +6,10 @@ import {
   unbrotli,
 } from "@grasp-os/compiler";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import { log } from "@grasp-os/shared/log";
 import { pageKitPath } from "@grasp-os/shared/pages";
 
-import { allInOrder } from "../../../platform/in-order.ts";
 import { frameObjectMaxBytes } from "./builds.ts";
 import { signMac, isValidMac } from "./macs.ts";
 

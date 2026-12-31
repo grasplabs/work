@@ -2,6 +2,7 @@ import { canSignInAgain } from "@grasp-os/shared/connections";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { briefItemIdPattern } from "@grasp-os/shared/home-preferences";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { pageLanguages } from "@grasp-os/shared/page-limits";
 import type { PageLanguage } from "@grasp-os/shared/page-limits";
@@ -72,7 +73,6 @@ import {
 import type { NotificationsRpc } from "../organization/notifications.ts";
 import type { PermissionsRpc } from "../permissions/rpc.ts";
 import { workspace } from "../platform/durable-objects.ts";
-import { allInOrder } from "../platform/in-order.ts";
 import { personalWorkspaceId } from "../platform/personal-workspace.ts";
 import { withPerson } from "../rpc/session-check.ts";
 import type { SessionCheck } from "../rpc/session-check.ts";

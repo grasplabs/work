@@ -1,4 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
+import { allInOrder } from "@grasp-os/shared/in-order";
 import { NAMED } from "@grasp-os/shared/interviewers/stephen";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
@@ -26,7 +27,6 @@ import {
   verifyCompanyEvidence,
 } from "../home/company-evidence.ts";
 import { readsWithoutGrant } from "../permissions/ungranted-reads.ts";
-import { allInOrder } from "../platform/in-order.ts";
 import { unfoundedIn } from "./draft-facts.ts";
 import { skillFor } from "./skill.ts";
 
