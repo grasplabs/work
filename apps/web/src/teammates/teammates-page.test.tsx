@@ -4254,6 +4254,88 @@ describe("teammates", () => {
     });
   });
 
+  it("advances once when a person types ahead or erases type-ahead while a previous answer is still being read", async () => {
+    wantStillness();
+    const core = fakeCore();
+    const first = Promise.withResolvers<Suggested>();
+    const second = Promise.withResolvers<Suggested>();
+    const quoteWay = "What does a good quote always say?";
+    const quoteWhen = "When should Mila ask about a quote?";
+    core.teammates.suggest = async ({ said: words }) => {
+      if (words === "Quotes") {
+        return await first.promise;
+      }
+      if (words === "Short and warm") {
+        return await second.promise;
+      }
+      return await Promise.resolve(null);
+    };
+    const { go } = await open(core, "?view=new");
+    await say(asksName, "Mila");
+    await say(asksWhat, "Quotes");
+
+    // While suggest is pending, typing ahead writes into the real Composer.
+    await typeFor("Tell Stephen", "Short and warm");
+    await act(async () => {
+      first.resolve({ question: quoteWay, changes: {}, answer: "Quotes" });
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(boxFor(quoteWay)).not.toBeNull();
+    });
+    const inBoxAfterFirst = boxFor(quoteWay)?.textContent;
+    await go("");
+    await go("?view=new");
+    await until(() => {
+      expect(boxFor(quoteWay)).not.toBeNull();
+    });
+    const inBoxAfterReopen = boxFor(quoteWay)?.textContent;
+
+    // Submit the preserved type-ahead, type ahead again, then erase it while the second read waits.
+    await act(async () => {
+      boxFor(quoteWay)?.closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    await typeFor("Tell Stephen", "Above 500 euros");
+    await act(async () => {
+      const into = boxFor("Tell Stephen");
+      if (into !== null) {
+        into.textContent = "";
+        typeInPrompt(into, "");
+      }
+      await Promise.resolve();
+    });
+    await act(async () => {
+      second.resolve({
+        question: quoteWhen,
+        changes: {},
+        answer: "Short and warm",
+      });
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(boxFor(quoteWhen)).not.toBeNull();
+    });
+    const inBoxAfterErase = boxFor(quoteWhen)?.textContent;
+    await go("");
+    await go("?view=new");
+    await until(() => {
+      expect(boxFor(quoteWhen)).not.toBeNull();
+    });
+
+    expect({
+      inBoxAfterFirst,
+      inBoxAfterReopen,
+      inBoxAfterErase,
+      inBoxAfterEraseReopen: boxFor(quoteWhen)?.textContent,
+    }).toStrictEqual({
+      inBoxAfterFirst: "Short and warm",
+      inBoxAfterReopen: "Short and warm",
+      inBoxAfterErase: "",
+      inBoxAfterEraseReopen: "",
+    });
+  });
+
   it("attributes a refused rename of a ready-made Soul to Stephen, then lets the Soul speak again", async () => {
     wantStillness();
     const core = fakeCore();

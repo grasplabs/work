@@ -455,15 +455,28 @@ const useMaking = ({
     setPhase("lives");
   };
   const live = useRef(true);
+  /** Submitted words waiting on core; restored to the box only if they leave with it empty. */
+  const pending = useRef<{ words: string; restored: boolean } | undefined>(
+    undefined
+  );
   useLayoutEffect(() => {
     live.current = true;
     bump(core, place);
     return () => {
       live.current = false;
+      const inFlight = pending.current;
+      if (
+        inFlight !== undefined &&
+        keptAs(core, unsaidAt(place)) === undefined
+      ) {
+        inFlight.restored = true;
+        keep(core, unsaidAt(place), inFlight.words);
+      }
     };
   }, [core, place]);
   /** Core has it from here on, also where nobody stays to see it born. */
   const ask = async (spoken: readonly Line[]) => {
+    pending.current = undefined;
     bump(core, place);
     const all: Told = {
       ...told,
@@ -505,6 +518,11 @@ const useMaking = ({
     );
     return answer.state === "ready" ? answer.data : null;
   };
+  /** Advances the mounted page to `next`. */
+  const show = (next: Told) => {
+    setTold(next);
+    setPhase(next.answers.length === ALL ? "offers" : "asks");
+  };
   /** They say `words` to what was `spoken` last. */
   const tell = async (words: string, spoken: readonly Line[]) => {
     const naming = told.answers.length === 0;
@@ -513,55 +531,54 @@ const useMaking = ({
       talk: [...told.talk, ...spoken, { by: "you", words }],
     };
     const answer = answeredBy(before, words);
-    const long = words.split(" ").length > NAMES;
-    const fast = naming && !long;
-    if (fast && answer.heard !== undefined) {
-      // Refused first name: no unnamed draft is kept.
-      keep(core, unsaidAt(place));
-      setTold(answer);
-      setPhase("asks");
+    if (naming && words.split(" ").length <= NAMES) {
+      if (answer.heard !== undefined) {
+        // Refused first name: no unnamed draft is kept.
+        show(answer);
+        return;
+      }
+      const mine = bump(core, place);
+      keep(core, place, answer);
+      flushSync(() => {
+        setPhase("hears");
+        setTold(answer);
+      });
+      if (!reduced) {
+        await after(GROWS);
+      }
+      if (live.current && stampOf(core, place) === mine) {
+        show(answer);
+      }
       return;
     }
     const base = keptAs(core, place);
     const mine = bump(core, place);
-    if (fast) {
-      keep(core, unsaidAt(place));
-      keep(core, place, answer);
-    } else {
-      // Keep tentative words in the box alone until core says what they mean.
-      keep(core, unsaidAt(place), words);
-    }
+    const flight = { words, restored: false };
+    pending.current = flight;
     flushSync(() => {
       setPhase("hears");
-      setTold(fast ? answer : before);
+      setTold(before);
     });
     const [heard] = await Promise.all([
-      fast ? null : Promise.race([listen(words, spoken), after(THINKS)]),
+      Promise.race([listen(words, spoken), after(THINKS)]),
       reduced ? undefined : after(GROWS),
     ]);
-    if (fast) {
-      if (live.current && stampOf(core, place) === mine) {
-        setTold(answer);
-        setPhase("asks");
-      }
-      return;
+    if (pending.current === flight) {
+      pending.current = undefined;
     }
-    // Whoever reopened the draft, typed something else or threw it away wins.
-    if (
-      stampOf(core, place) !== mine ||
-      keptAs(core, place) !== base ||
-      keptAs(core, unsaidAt(place)) !== words
-    ) {
+    // Whoever reopened the draft or threw it away wins.
+    if (stampOf(core, place) !== mine || keptAs(core, place) !== base) {
       return;
     }
     const next = heard ? understood(before, words, heard) : answer;
-    keep(core, unsaidAt(place));
+    if (flight.restored && keptAs(core, unsaidAt(place)) === words) {
+      keep(core, unsaidAt(place));
+    }
     if (next.answers.length > 0) {
       keep(core, place, next);
     }
     if (live.current) {
-      setTold(next);
-      setPhase(next.answers.length === ALL ? "offers" : "asks");
+      show(next);
     }
   };
   // One they pressed for, and left before core had answered: core makes one
@@ -586,6 +603,7 @@ const useMaking = ({
     };
   }, []);
   const forget = () => {
+    pending.current = undefined;
     bump(core, place);
     setKept(undefined);
     keep(core, unsaidAt(place));
@@ -1084,13 +1102,10 @@ const Talk = ({
   };
   /** An answer, from the box: nothing of it is left there. */
   const tell = (answer: string) => {
-    setText("");
-    setFull(false);
+    write("");
     // Whoever read back through it is where it goes on again.
     talk.current?.firstElementChild?.scrollTo?.({ top: 0 });
-    if (answer === "") {
-      setUnsaid(undefined);
-    } else {
+    if (answer !== "") {
       void making.tell(answer, spoken);
     }
   };
