@@ -76,13 +76,15 @@ const foldsIn = (parts: readonly Part[]): boolean =>
       (part.part === "field" && part.field.fold !== undefined)
   );
 
-/** Parts, in a form that saves as a field is left or sent; those that fold, each in its row. */
+/** Parts, in a form that saves as a field is left or sent; those that fold, each in its row, the panel's `last` among them last. */
 export const PartsForm = ({
   parts,
   state,
+  last = false,
 }: {
   parts: readonly Part[];
   state: FormState;
+  last?: boolean;
 }) => {
   const {
     step,
@@ -113,7 +115,8 @@ export const PartsForm = ({
       }}
       {...stylex.props(folded ? panelStyles.rows : panelStyles.form)}
     >
-      {parts.map((part) => {
+      {parts.map((part, index) => {
+        const isLast = last && index === parts.length - 1;
         switch (part.part) {
           case "facts": {
             return <KeyValueList items={part.items} key={part.id} />;
@@ -134,6 +137,7 @@ export const PartsForm = ({
             return (
               <AnswerWays
                 key={part.id}
+                last={isLast}
                 locked={shared.locked}
                 onPartNoReply={onPartNoReply}
                 ways={after.ways}
@@ -162,7 +166,12 @@ export const PartsForm = ({
           }
           case "shape": {
             return (
-              <PanelRow key={part.id} label={part.label} summary={part.fold}>
+              <PanelRow
+                key={part.id}
+                label={part.label}
+                last={isLast}
+                summary={part.fold}
+              >
                 <Shape rows={part.rows} />
               </PanelRow>
             );
@@ -201,6 +210,7 @@ export const PartsForm = ({
                 flagged={invalid[field.key] !== undefined}
                 key={field.key}
                 label={field.label}
+                last={isLast}
                 opens={field.opens}
                 shows={isShown(field.key) ? 1 : 0}
                 summary={field.fold}

@@ -13,6 +13,7 @@ import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 import { canvasBar } from "../../frame/canvas-bar.stylex.ts";
+import { corners } from "../corners.stylex.ts";
 
 // How a workflow's canvas looks (workflow-canvas.tsx): one set of styles, as
 // its cards, lines and controls share most of them.
@@ -40,7 +41,7 @@ const WELL = `light-dark(color-mix(in oklab, ${colors.muted} 96%, ${colors.foreg
 const EDGE_HOVER = `color-mix(in oklab, ${colors.foreground} 30%, ${colors.border})`;
 
 /** The corner of what stands in a block, round the block's own middle: its radius less the gap round its cards (canvas-layout.ts `STAGE_PAD`). */
-const IN_BLOCK = `calc(${radius["2xl"]} - ${space["2"]})`;
+const IN_BLOCK = corners.card;
 /** What is open on the canvas: a ring of the deeper mint. */
 const CHOSEN = `color-mix(in oklab, ${colors.mintDeep} 70%, ${colors.card})`;
 
@@ -104,7 +105,7 @@ export const styles = stylex.create({
     borderWidth: { default: 0, [FORCED]: 1 },
     borderStyle: "solid",
     borderColor: { default: null, [FORCED]: "CanvasText" },
-    borderRadius: radius["2xl"],
+    borderRadius: corners.panel,
     cornerShape: radius.shape,
     backgroundColor: WELL,
   },
@@ -383,8 +384,15 @@ export const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   // A path of a choice, or a branch's Yes: a control on its step's card, set in from the line
-  // that joins it to its step's mark.
-  path: { paddingInlineStart: 18, paddingInlineEnd: 8 },
+  // that joins it to its step's mark. It stands 8px inside its card, so its
+  // corner is the card's less that room (`corners`).
+  path: {
+    // Where its words start, inside its 1px border (canvas-layout.ts
+    // `PATH_WORDS`): Otherwise's start there too.
+    paddingInlineStart: 18,
+    paddingInlineEnd: 8,
+    borderRadius: corners.field,
+  },
   pathGrip: { insetInlineStart: 6 },
   pathName: { fontSize: font.textXs, lineHeight: font.textXsLine },
   // A path no run takes.
@@ -427,20 +435,6 @@ export const styles = stylex.create({
   },
   treeTaken: { stroke: { default: FLOW, [FORCED]: "CanvasText" } },
   pathLead: { marginInlineStart: 0, minWidth: 0 },
-  // What it gives back, by what starts it: an action, no step on the way.
-  gives: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-start",
-    gap: space["1"],
-    borderColor: { default: "transparent", [FORCED]: "CanvasText" },
-    backgroundColor: { default: "transparent", ":hover": colors.card },
-    [iconVars.size]: "14px",
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    color: { default: colors.mutedForeground, ":hover": colors.foreground },
-    whiteSpace: "nowrap",
-  },
   // A way with steps: pressing it goes to them.
   wayLeads: {
     cursor: "pointer",

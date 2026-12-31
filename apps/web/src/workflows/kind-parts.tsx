@@ -147,7 +147,18 @@ export const shapeOf = (
 
 /** How often a failed try is made again, in words: `attempts` counts the first. */
 const retryWords = (count: number): string =>
-  plural(count, { one: "Once more", other: "Up to # more times" });
+  plural(count, {
+    one: "Try once more",
+    other: "Try again up to # more times",
+  });
+
+// A choice of a Try step's that sets nothing (no retry, any failure) has a
+// value of its own, not "": a select shows "" as its placeholder, muted,
+// and these are choices as whole as the others.
+/** No retry: the format counts the first try, so it never has 0 attempts. */
+const NO_RETRY = "0";
+/** Any failure: no code is "*". */
+const ANY_FAILURE = "*";
 
 /** Writes one part of a raise step's error. */
 const errorPart =
@@ -306,13 +317,17 @@ export const useKindParts = (): ((
   const rowWords = useRowWords();
   const badJson = t`This isn't valid JSON.`;
   const badTime = t`Write a whole number above 0, such as 3.`;
-  const timeout = duration(
-    "timeout",
-    t`Gives up after`,
-    "remove",
-    badTime,
-    t`Leave it empty for the usual limit.`
-  );
+  const timeout: FieldOf = {
+    ...duration(
+      "timeout",
+      t`Stop trying after`,
+      "remove",
+      badTime,
+      t`Leave empty to use the default time limit.`
+    ),
+    // What an empty time means, in its box.
+    example: t({ message: "Default", context: "a time limit left empty" }),
+  };
   /** What an Ask AI step answers in: its fields to edit, or the shape it gives where it isn't fields. */
   const outputs = (step: StepRecord): Part => {
     const answers = outputRowsOf(step.returns);
@@ -697,7 +712,7 @@ export const useKindParts = (): ((
           : [
               fieldPart({
                 key: "match",
-                label: t`Only the event whose`,
+                label: t`Match a specific event`,
                 look: "match",
                 ...jsonField("match", undefined, badJson),
               }),
@@ -716,7 +731,7 @@ export const useKindParts = (): ((
       look: "select",
       // The format counts the first try among them.
       options: [
-        { value: "", label: t`Don't try again` },
+        { value: NO_RETRY, label: t`Don't try again` },
         ...(retry?.attempts === 1
           ? [{ value: "1", label: t`Try only once` }]
           : []),
@@ -727,7 +742,7 @@ export const useKindParts = (): ((
       ],
       read: (each) => {
         const value = recordOf(recordOf(each.catch)?.retry)?.attempts;
-        return typeof value === "number" ? String(value) : "";
+        return typeof value === "number" ? String(value) : NO_RETRY;
       },
       write: (text, each) => {
         const was = recordOf(recordOf(each.catch)?.retry);
@@ -735,7 +750,7 @@ export const useKindParts = (): ((
           fields: {
             catch: merged(each.catch, {
               retry:
-                text === ""
+                text === NO_RETRY
                   ? undefined
                   : merged(was, {
                       attempts: Number(text),
@@ -797,17 +812,17 @@ export const useKindParts = (): ((
         ...(attempts === undefined ? [] : [fieldPart(attempts)]),
         fieldPart({
           key: "catch.code",
-          label: t`Then takes the other path`,
+          label: t`Take the other path when`,
           look: "select",
           options: [
-            { value: "", label: t`Whatever went wrong` },
+            { value: ANY_FAILURE, label: t`Anything goes wrong` },
             ...[...named].map(([value, label]) => ({ value, label })),
           ],
-          read: readIn("catch", "code"),
+          read: (each) => readIn("catch", "code")(each) || ANY_FAILURE,
           write: (text, each) => ({
             fields: {
               catch: merged(each.catch, {
-                code: text === "" ? undefined : text,
+                code: text === ANY_FAILURE ? undefined : text,
               }),
             },
           }),
@@ -821,8 +836,10 @@ export const useKindParts = (): ((
       fieldPart({
         key: "error.message",
         label: t`Why it stops`,
-        description: t`The run fails here and says this. Inside a Try step, its other path takes over.`,
+        description: t`The workflow stops here and shows this message. Inside a Try step, its other path takes over.`,
         look: "words",
+        // One line, as a reason mostly is: it grows as more is typed.
+        rows: 1,
         data: [],
         read: readIn("error", "message"),
         write: (text, each) =>
@@ -834,9 +851,10 @@ export const useKindParts = (): ((
     more: [
       fieldPart({
         key: "error.code",
-        label: t`Error label`,
-        description: t`For Apps and steps that react to this stop. Two or more dotted lower-case words, like invoice.rejected.`,
+        label: t`Name for other steps`,
+        description: t`Lets an App or another step recognise this stop. For example: invoice.rejected.`,
         look: "words",
+        rows: 1,
         data: [],
         read: readIn("error", "code"),
         write: (text, each) =>
@@ -867,7 +885,7 @@ export const useKindParts = (): ((
     essentials: [
       fieldPart({
         key: "result",
-        label: t`What it gives back`,
+        label: t`What it returns`,
         look: "ending",
         ...jsonField("result", undefined, badJson),
       }),

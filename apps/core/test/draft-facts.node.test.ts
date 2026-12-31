@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { addedIn, unfoundedIn } from "../src/teammates/draft-facts.ts";
+import {
+  addedIn,
+  unfoundedIn,
+  vouchedIn,
+} from "../src/teammates/draft-facts.ts";
 import type { Given } from "../src/teammates/draft-facts.ts";
 
 /** What a writer was given of three invented companies, and the mail it answers. */
@@ -1013,6 +1017,82 @@ describe("what in a draft stands in nothing its writer was given", () => {
       ).toStrictEqual(["315 euros", "115 euros"]);
     }
   );
+
+  const proposedSum = "It is 255 euros: 285 less 30 euros off. Is that right?";
+  const proposedDay = "He has 30 days, so until 13 January. Is that right?";
+
+  it.each([
+    "yes",
+    "Yes, that's right.",
+    "ja, klopt",
+    "Stimmt",
+    "Sí, correcto",
+    "oui",
+    "Yes please, that is correct!",
+    "ja, dat klopt, dank je wel",
+    "Ja, das ist richtig. Danke",
+    "sí, está bien, gracias",
+    "¡Sí, correcto!",
+    "Oui, c’est ça, merci",
+    "Oui, d’accord !",
+    "Oui, c’est exact\u202F!",
+  ])("takes what a question proposed for the reviewer's after %j", (answer) => {
+    const vouched = vouchedIn(
+      `${proposedSum}: ${answer}\n${proposedDay}: ${answer}`
+    );
+
+    expect(vouched).toBe(
+      `${proposedSum}: ${answer}\n${proposedDay}: ${answer}`
+    );
+    expect(afterRemark(vouched, "You pay 255 euros.")).toStrictEqual([]);
+  });
+
+  it.each([
+    "no",
+    "No, use 14 days",
+    "yes, but 14 days",
+    "yes, unless it was used",
+    "ja, maar niet voor haar",
+    "I don't know",
+    "nein",
+    "okapi",
+    // A yes with more to it, or a word that only begins like one.
+    "Correct the amount first",
+    "Yes, only if they pay today",
+    "yes if paid today",
+    "yes?",
+    "right after we checked it",
+    "thanks",
+    "ja als hij vandaag betaalt",
+    "Juist niet",
+    "ja, wenn er heute zahlt",
+    "richtig wäre weniger",
+    "si paga hoy",
+    "¡Sí, si pagan hoy!",
+    "vale solo para ella",
+    "Si le client accepte",
+    "oui, sous réserve",
+    "Oui ?",
+  ])("takes only the answer for the reviewer's after %j", (answer) => {
+    const vouched = vouchedIn(
+      `${proposedSum}: ${answer}\n${proposedDay}: ${answer}`
+    );
+
+    expect(vouched).toBe(`${answer}\n${answer}`);
+    // Neither the sum nor what it takes off.
+    expect(afterRemark(vouched, "You pay 255 euros.")).toStrictEqual([
+      "255 euros",
+    ]);
+    expect(afterRemark(vouched, "You have until 13 January.")).toStrictEqual([
+      "13 January",
+    ]);
+  });
+
+  it("takes a remark that answers no question as it stands", () => {
+    const remark = "Say this: 30 euros off.\nIs it dear? Then 20 euros off.";
+
+    expect(vouchedIn(remark)).toBe(remark);
+  });
 
   it.each([
     "Add 30 euros for delivery.",

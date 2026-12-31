@@ -1,5 +1,4 @@
 import { Button } from "@grasp-os/ui/components/button";
-import { ghostVars } from "@grasp-os/ui/components/button.stylex";
 import { Text } from "@grasp-os/ui/components/text";
 import { HashIcon, TextIcon } from "@grasp-os/ui/lib/icons";
 import {
@@ -15,7 +14,6 @@ import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { InfoTip } from "../frame/info-tip.tsx";
 import {
   choicesOf,
   comparable,
@@ -28,7 +26,13 @@ import {
   takesValue,
 } from "./conditions.ts";
 import type { Condition, Rule, RuleOp, RuleValue } from "./conditions.ts";
-import { AddButton, RemoveButton } from "./field-parts.tsx";
+import { corners } from "./corners.stylex.ts";
+import {
+  AddButton,
+  InfoMark,
+  RemoveButton,
+  useInfoNote,
+} from "./field-parts.tsx";
 import { useFocusLanding } from "./focus-landing.ts";
 import { HighlightedExpression } from "./highlighted-expression.tsx";
 import { DataPicker } from "./insert-data.tsx";
@@ -89,7 +93,7 @@ const styles = stylex.create({
     borderWidth: size.hairline,
     borderStyle: "solid",
     borderColor: colors.border,
-    borderRadius: `calc(min(${radius.xl}, ${size.controlXs} / 2) + ${space["1"]})`,
+    borderRadius: `calc(${corners.field} + ${space["1"]})`,
     cornerShape: radius.shape,
     backgroundColor: colors.card,
   },
@@ -115,14 +119,22 @@ const styles = stylex.create({
   },
   // First in its frame, as far in from its edge as any rule's first word.
   starts: { paddingInlineStart: space["2"] },
-  // What more there is to know of a custom rule, as quiet as what removes it.
-  about: { display: "inline-flex", [ghostVars.ink]: colors.mutedForeground },
+  // What more there is to know of a custom rule, on a touch screen: under
+  // its words, in line with them.
+  note: {
+    gridColumn: "1 / -1",
+    paddingInline: space["2"],
+    paddingBlockEnd: space["1"],
+  },
   // What is done with a rule, at the end of its first line: as tall as the
-  // words in the frame, which on a touch screen is 44px.
+  // words in the frame, which on a touch screen is 44px. The cross reaches
+  // past its place to stand flush with a field's edge: here it stays a
+  // space-1 inside the frame's.
   tools: {
     display: "inline-flex",
     alignItems: "center",
     gap: space["1"],
+    paddingInlineEnd: `calc((${size.controlXs} - ${size.iconSm}) / 2)`,
     minHeight: {
       default: size.controlXs,
       [media.pointerCoarse]: `calc(${size.tapTarget} - 2 * ${space["1"]})`,
@@ -372,6 +384,7 @@ const RuleRow = ({
     editsFormula && !locked
       ? t`Written as a formula. Edit it directly or ask Grasp in the chat.`
       : t`Written as a formula, as it says more than a simple rule can.`;
+  const { note, shown } = useInfoNote(said);
   const starts = joined === null;
   let says: ReactNode;
   if (custom) {
@@ -461,9 +474,9 @@ const RuleRow = ({
       {custom || onRemove !== undefined ? (
         <span {...stylex.props(styles.tools)}>
           {custom ? (
-            <span {...stylex.props(styles.about)}>
-              <InfoTip label={t`More about this rule`}>{said}</InfoTip>
-            </span>
+            <InfoMark about={note} label={t`More about this rule`}>
+              {said}
+            </InfoMark>
           ) : null}
           {editsFormula ? (
             <Button
@@ -485,6 +498,9 @@ const RuleRow = ({
             />
           )}
         </span>
+      ) : null}
+      {custom && shown !== null ? (
+        <div {...stylex.props(styles.note)}>{shown}</div>
       ) : null}
     </li>
   );

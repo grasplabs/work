@@ -85,6 +85,14 @@ export const useSoulLine = (): ((soul: string | undefined) => string) => {
   };
 };
 
+/** What an app's action does, as words, less the app's own name it starts with: "Mail send" of Mail is Send. */
+export const actionOf = (app: string, action: string): string => {
+  const own = `${app} `.toLowerCase();
+  return action.toLowerCase().startsWith(own)
+    ? humanized(action.slice(own.length))
+    : action;
+};
+
 /**
  * A step's quiet line, never a name only its definition reads: the app it
  * acts in (`app`, else as the workflow calls it) and what it does there,
@@ -101,7 +109,7 @@ export const useStepLine = (): ((
   const lineWith = (kind: string, detail: string) => t`${kind} · ${detail}`;
   return (task, app) => {
     if (isNamed(task)) {
-      return t`Takes the first path that fits`;
+      return t`Takes the first path that matches`;
     }
     const { line } = kindOf(task.kind);
     if (task.builtin === "teammate") {
@@ -114,12 +122,8 @@ export const useStepLine = (): ((
       case "call": {
         const [holder = "", ...rest] = task.detail.split(" · ");
         const name = app?.name ?? humanized(holder);
-        const action = humanized(rest.join(" "));
         // "mail.send" of Mail: Send.
-        const own = `${name} `.toLowerCase();
-        const said = action.toLowerCase().startsWith(own)
-          ? humanized(action.slice(own.length))
-          : action;
+        const said = actionOf(name, humanized(rest.join(" ")));
         return said === "" ? name : lineWith(name, said);
       }
       case "wait": {
