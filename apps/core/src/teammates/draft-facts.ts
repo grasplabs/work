@@ -587,7 +587,7 @@ const taxAt = (...labels: string[]) => {
       : "excluded";
   }
   if (
-    /(?<!\p{L})(?:not|nicht|niet|pas|no|non)\s+(?:in[ck]l\p{L}*|inbegrepen|enthalten|compris\p{L}*)|(?:VAT|btw|MwSt|USt|TVA|IVA)\s+(?:is\s+)?separate(?:ly)?(?!\p{L})/iu.test(
+    /(?<!\p{L})(?:not|nicht|niet|pas|no|non|\p{L}+n['’]t)\s+(?:(?:yet|already|currently|still|noch|mehr|meer|encore)\s+)?(?:in[ck]l\p{L}*|inbegrepen|enthalten|compris\p{L}*)|(?:VAT|btw|MwSt|USt|TVA|IVA)\s+(?:is\s+)?separate(?:ly)?(?!\p{L})/iu.test(
       named
     )
   ) {
@@ -707,7 +707,7 @@ const totalsIn = (
   const matches = ({ value, tax }: Amount) =>
     sum !== 0 &&
     [
-      ...(tax === "included" && taxes.length > 0 ? [] : [0]),
+      ...(!taxedSum && tax === "included" && taxes.length > 0 ? [] : [0]),
       ...usableShares.flatMap((share) => [share, 100 - share]),
       ...(!taxedSum && (tax === "added" || tax === "included")
         ? taxes.map((share) => -share)
