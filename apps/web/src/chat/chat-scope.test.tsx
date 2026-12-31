@@ -670,7 +670,7 @@ const filesHere = () => ({
 
 /** Whether Ada says hello. */
 const greets = (): boolean =>
-  document.body.textContent.includes("Hi, I’m Ada.");
+  document.body.textContent.includes("Hi, I’m Ada 👋");
 
 /** Whether the chat is Ada's to the eye: Ada says hello, and the box is to them. */
 const isAdas = (): boolean =>
@@ -1056,7 +1056,7 @@ describe("what Grasp's chat is about", () => {
       rights: ["playbook"],
       playbook:
         "Answer customers in one mail. Refunds are mine.\n## Use when an order is late\n## Use when something broke\n## Use when somebody is angry",
-      says: "Hi, I’m Ada. What I do: Answer customers in one mail.",
+      says: "What I do: Answer customers in one mail.",
       offers: [
         "Show me what you’d write when an order is late",
         "Show me what you’d write when something broke",
@@ -1067,7 +1067,7 @@ describe("what Grasp's chat is about", () => {
       rights: ["playbook"],
       playbook:
         "Ik beantwoord vragen van klanten.\n## Use when iemand iets wil terugsturen of ruilen\n## Use when klacht over de levering",
-      says: "Hi, I’m Ada. Ik beantwoord vragen van klanten.",
+      says: "Ik beantwoord vragen van klanten.",
       offers: [
         "Laat eens zien wat je schrijft als iemand iets wil terugsturen of ruilen",
         "Klacht over de levering",
@@ -1079,7 +1079,7 @@ describe("what Grasp's chat is about", () => {
       connected: [mailbox],
       playbook:
         "I answer customer questions.\n## Use when an order is late\n## Use when something broke",
-      says: "Hi, I’m Ada. I answer customer questions.",
+      says: "I answer customer questions.",
       offers: [
         "Show me what you’d write to my last three mails that are for you",
         "Show me what you’d write when an order is late",
@@ -1091,7 +1091,7 @@ describe("what Grasp's chat is about", () => {
       connected: [mailbox],
       playbook:
         "I answer customers.\n## Use when an order is late\n## First chat\nI write the answers to your customers.\n- Which orders are late?\n- Write that an order is late",
-      says: "Hi, I’m Ada. I write the answers to your customers.",
+      says: "I write the answers to your customers.",
       offers: ["Which orders are late?", "Write that an order is late"],
     },
     {
@@ -1099,7 +1099,7 @@ describe("what Grasp's chat is about", () => {
       rights: ["playbook"],
       playbook:
         "I answer customers.\n## Use when an order is late\n## First chat\nI write your answers.\n- Which orders are late?\n- Write to all who wait for an order since last week",
-      says: "Hi, I’m Ada. I answer customers.",
+      says: "I answer customers.",
       offers: ["Show me what you’d write when an order is late"],
     },
     {
@@ -1111,14 +1111,14 @@ describe("what Grasp's chat is about", () => {
         { ...mailbox, provider: "hubspot" },
       ],
       playbook: "I answer customer questions.\n## Use when an order is late",
-      says: "Hi, I’m Ada. I answer customer questions.",
+      says: "I answer customer questions.",
       offers: ["Show me what you’d write when an order is late"],
     },
     {
       who: "its job behind a word of ours where it isn't said of itself",
       rights: ["playbook"],
       playbook: "Je houdt de facturen bij.\n## Use when een factuur te laat is",
-      says: "Hi, I’m Ada. What I do: Je houdt de facturen bij.",
+      says: "What I do: Je houdt de facturen bij.",
       offers: ["Laat eens zien wat je schrijft als een factuur te laat is"],
     },
     {
@@ -1126,21 +1126,21 @@ describe("what Grasp's chat is about", () => {
       rights: [],
       playbook:
         "Never to be read.\n## Use when it is secret\n## First chat\nI write secrets.\n- Tell one\n- Tell two",
-      says: "Hi, I’m Ada. What I do: Customer questions.",
+      says: "What I do: Customer questions.",
       offers: ["What can you do for me?", "Do something for me every day"],
     },
     {
       who: "nothing more where its playbook names no requests",
       rights: ["playbook"],
       playbook: "Ask for what is missing.",
-      says: "Hi, I’m Ada. What can I help you with?",
+      says: "What can I help you with?",
       offers: ["What can you do for me?", "Do something for me every day"],
     },
     {
       who: "nothing more where core can't say, asked once",
       rights: ["playbook"],
       playbook: undefined,
-      says: "Hi, I’m Ada. What can I help you with?",
+      says: "What can I help you with?",
       offers: ["What can you do for me?", "Do something for me every day"],
     },
   ])(
@@ -1173,7 +1173,12 @@ describe("what Grasp's chat is about", () => {
       const offered = [...document.querySelectorAll<HTMLElement>("fieldset")]
         .filter((each) => wordsOf(each).startsWith("Start with"))
         .flatMap((each) => [...each.querySelectorAll("button")].map(wordsOf));
-      const said = document.body.textContent.includes(says);
+      // Hello first, and then what it does, each a message of its own.
+      const said = ["Hi, I’m Ada 👋", says].map((words) =>
+        [...document.querySelectorAll('[data-slot="bubble"]')].some(
+          ({ textContent }) => textContent === words
+        )
+      );
       const asks = read;
       const [first = ""] = offers;
       await press(first);
@@ -1185,7 +1190,7 @@ describe("what Grasp's chat is about", () => {
         read: asks,
         asked: door.sent.map(({ question }) => question?.text),
       }).toStrictEqual({
-        said: true,
+        said: [true, true],
         offered: offers,
         read: rights.length,
         asked: [first],
