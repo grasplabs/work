@@ -655,20 +655,24 @@ const useMaking = ({ you, owner }: { you: string; owner: Whom }) => {
   /** Up into its place over the chat, where its head is from then on. */
   const goUp = async (head: HTMLElement | null) => {
     const scene = film.current;
-    setPhase("up");
-    if (scene !== null && host.current && head && !reduced) {
-      try {
-        // Only its head goes up: that is all of it that stands there. In a
-        // tab nobody looks at there are no frames, and it is there without.
-        const home = await Promise.race([scene.home(), after(WAITS)]);
-        const last = home === true ? scene.places()?.soul : undefined;
-        if (last !== undefined) {
-          await flyUp(host.current, last, head, design.head.bare);
-        }
-      } catch {
-        // It is up there, whether or not anybody saw it go.
-      }
+    if (scene === null || !host.current || !head || reduced) {
+      setPhase("here");
+      ends();
+      return;
     }
+    setPhase("up");
+    try {
+      // Only its head goes up: that is all of it that stands there. In a
+      // tab nobody looks at there are no frames, and it is there without.
+      const home = await Promise.race([scene.home(), after(WAITS)]);
+      const last = home === true ? scene.places()?.soul : undefined;
+      if (last !== undefined) {
+        await flyUp(host.current, last, head, design.head.bare);
+      }
+    } catch {
+      // It is up there, whether or not anybody saw it go.
+    }
+    // The head takes over from the picture in the same frame.
     flushSync(() => {
       setPhase("here");
     });
@@ -1059,11 +1063,12 @@ const Offers = ({
 
 /** Hello, and up it goes; from there on the chat is its own. */
 const useLeaving = (
-  { told, made, phase, goUp }: ReturnType<typeof useMaking>,
+  { told, made, job, phase, reduced, goUp }: ReturnType<typeof useMaking>,
   you: string,
   text: string
 ) => {
   const goOn = useOwnChat(you);
+  const greeting = useGreeting();
   const head = useRef<HTMLSpanElement>(null);
   const up = useEffectEvent(async (left: () => boolean) => {
     // Nobody was born where it was ready made: there is nothing to look at.
@@ -1074,6 +1079,14 @@ const useLeaving = (
       await goUp(head.current);
     }
   });
+  /** So long until its own chat takes over: nobody waited yet for the hello of one that was ready made. */
+  const hello = useEffectEvent(
+    () =>
+      450 +
+      (told.ready === undefined || reduced
+        ? 0
+        : spokenIn(greeting(told.answers[0] ?? "", job)))
+  );
   const go = useEffectEvent(async () => {
     if (made !== undefined) {
       await goOn(made, text);
@@ -1086,7 +1099,7 @@ const useLeaving = (
     let gone = false;
     const left = () => gone;
     const leave = async () => {
-      await after(450);
+      await after(hello());
       // Asked only now, with what they wrote until now.
       if (!gone) {
         await go();
