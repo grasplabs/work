@@ -8,7 +8,6 @@ import {
   MessageScrollerViewport,
   useMessageScroller,
 } from "@grasp-os/ui/components/message-scroller";
-import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -58,8 +57,6 @@ const styles = stylex.create({
     insetBlockEnd: space["1"],
   },
   scroller: {
-    // Its rows run up to the message box, whose edge alone ends them.
-    [messageScrollerVars.fadeBottom]: "black, black",
     flexGrow: 1,
     minHeight: 0,
   },

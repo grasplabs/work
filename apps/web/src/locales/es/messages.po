@@ -213,6 +213,10 @@ msgstr "{app}, compartida: {whose}"
 msgid "{app}'s tools"
 msgstr "Las herramientas de {app}"
 
+#: src/workflows/canvas/action-picker.tsx
+msgid "{appCount, plural, one {# App} other {# Apps}}"
+msgstr "{appCount, plural, one {# App} other {# Apps}}"
+
 #: src/workflows/waiting-access.tsx
 msgid "{approvals, plural, one {It still needs # approval from an admin. Admins see it on Home.} other {It still needs # approvals from an admin. Admins see them on Home.}}"
 msgstr "{approvals, plural, one {Todavía necesita # aprobación de un administrador. Los administradores la ven en Inicio.} other {Todavía necesita # aprobaciones de un administrador. Los administradores las ven en Inicio.}}"
@@ -285,12 +289,16 @@ msgid "{browser} on {system}"
 msgstr "{browser} en {system}"
 
 #: src/drafts/draft-history.tsx
-msgid "{by} created it <0>{since}</0>"
-msgstr "{by} la creó <0>{since}</0>"
+msgid "{by} created it · <0>{since}</0>"
+msgstr "{by} la creó · <0>{since}</0>"
 
 #: src/drafts/draft-history.tsx
-msgid "{by} shared it <0>{since}</0>"
-msgstr "{by} lo compartió <0>{since}</0>"
+msgid "{by} published it · <0>{since}</0>"
+msgstr "{by} la publicó · <0>{since}</0>"
+
+#: src/drafts/draft-history.tsx
+msgid "{by} shared it · <0>{since}</0>"
+msgstr "{by} lo compartió · <0>{since}</0>"
 
 #: src/brain/brain.ts
 msgid "{candidates, plural, one {# piece of work} other {# pieces of work}}"
@@ -370,6 +378,10 @@ msgstr "{count, plural, one {«{name}» se ejecuta aunque no se apruebe.} other 
 #: src/workflows/kind-parts.tsx
 msgid "{count, plural, one {{first} and # more} other {{first} and # more}}"
 msgstr "{count, plural, one {{first} y # más} other {{first} y # más}}"
+
+#: src/teammates/draft-review.tsx
+msgid "{count, plural, one {{name} read your mail with {to} of {days} for this.} other {{name} read your mails with {to} of {days} for this.}}"
+msgstr "{count, plural, one {Para esto, {name} ha leído tu correo con {to} del {days}.} other {Para esto, {name} ha leído tus correos con {to} ({days}).}}"
 
 #: src/onboarding/plan-story.tsx
 #: src/onboarding/team-step.tsx
@@ -950,10 +962,6 @@ msgstr "{files, plural, =0 {Ningún archivo cambiado} one {# archivo cambiado} o
 #: src/workflows/ending-field.tsx
 msgid "{finishes, plural, one {Shared across # Finish step.} other {Shared across all # Finish steps.}}"
 msgstr "{finishes, plural, one {Compartido por # paso «Finalizar».} other {Compartido por los # pasos «Finalizar».}}"
-
-#: src/workflows/canvas/edge-cards.tsx
-msgid "{first} · Not active yet"
-msgstr "{first} · Aún no activo"
 
 #: src/activity/audit-log.tsx
 msgid "{firstShown}–{lastShown}"
@@ -6875,6 +6883,14 @@ msgstr "Los cambios piden permiso antes"
 msgid "Changes by others can’t be seen right now. Trying again."
 msgstr "Ahora no se ven los cambios de los demás. Grasp lo intenta de nuevo."
 
+#: src/workflows/canvas/action-picker.tsx
+msgid "Changes something in {area}."
+msgstr "Cambia algo en {area}."
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Changes something."
+msgstr "Cambia algo."
+
 #: src/apps/data-model-changes.tsx
 msgid "Changes who can see and change the records of {table}."
 msgstr "Cambia quién puede ver y cambiar los registros de {table}."
@@ -8994,6 +9010,10 @@ msgstr "Decidió sobre una acción retenida"
 msgid "Decided on sharing a skill"
 msgstr "Decidió sobre compartir una skill"
 
+#: src/workflows/canvas/action-picker.tsx
+msgid "Decides what happens if steps fail."
+msgstr "Decide qué pasa si fallan pasos."
+
 #: src/activity/type-labels.ts
 #: src/routes/decisions.$decision.tsx
 msgid "Decision"
@@ -10228,6 +10248,10 @@ msgstr "Redacta tres asuntos para nuestra próxima campaña, cada uno con un ton
 msgctxt "drafts a skill from an opportunity, named for it"
 msgid "Draft: “{title}”"
 msgstr "Redactar: «{title}»"
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Drafts an email someone checks first."
+msgstr "Redacta un correo que alguien revisa antes."
 
 #: src/chat/charts/chart.tsx
 msgid "Drawing chart…"
@@ -11839,10 +11863,6 @@ msgstr "Encuentra resúmenes, transcripciones y tareas de llamadas"
 msgid "Find candidates and run outreach sequences with plan credits"
 msgstr "Encuentra candidatos y gestiona secuencias de contacto con créditos del plan"
 
-#: src/workflows/canvas/action-picker.tsx
-msgid "Find company information for the next step."
-msgstr "Busca información de la empresa para el siguiente paso."
-
 #: src/connections/descriptions.ts
 msgid "Find courses, lectures, and learning paths"
 msgstr "Encuentra cursos, clases y rutas de aprendizaje"
@@ -11963,6 +11983,10 @@ msgstr "Encuentra, crea y actualiza diagramas"
 #: src/connections/descriptions.ts
 msgid "Find, edit, and publish content for websites and apps"
 msgstr "Encuentra, edita y publica contenido para webs y aplicaciones"
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Finds what your company already knows."
+msgstr "Encuentra lo que tu empresa ya sabe."
 
 #: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that ends it successfully"
@@ -12588,8 +12612,8 @@ msgid "Goals"
 msgstr "Objetivos"
 
 #: src/workflows/canvas/action-picker.tsx
-msgid "Goes on once it happens."
-msgstr "Continúa en cuanto ocurre."
+msgid "Goes on as soon as it arrives."
+msgstr "Sigue en cuanto llega."
 
 #: src/workflows/kind-parts.tsx
 msgid "Goes on only while"
@@ -15951,6 +15975,7 @@ msgctxt "a filter of workflows"
 msgid "Live"
 msgstr "Activo"
 
+#: src/drafts/draft-history.tsx
 #: src/workflows/workflow-status.tsx
 msgctxt "how a workflow stands"
 msgid "Live"
@@ -16330,6 +16355,14 @@ msgstr "Buscando una skill"
 #: src/home/home-greeting.tsx
 msgid "Looking for new items."
 msgstr "Buscando novedades."
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Looks something up in {area}."
+msgstr "Consulta algo en {area}."
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Looks something up."
+msgstr "Consulta algo."
 
 #: src/teammates/soul-page.tsx
 msgid "Looks things up in your company’s Brain, and only in what you may see yourself."
@@ -18475,6 +18508,10 @@ msgstr "Este tipo de imagen no se admite."
 msgid "Not a PNG, JPEG or WebP picture"
 msgstr "No es una imagen PNG, JPEG o WebP"
 
+#: src/workflows/canvas/edge-cards.tsx
+msgid "Not active yet · {first}"
+msgstr "Aún no activo · {first}"
+
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 msgid "Not added yet"
@@ -19513,6 +19550,10 @@ msgstr "Solo un administrador puede borrar un archivo subido compartido con un e
 #: src/apps/app-settings.tsx
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Solo un administrador restablece los datos de una App: todos los registros desaparecen para siempre y su versión actual vuelve a ejecutarse sin registros."
+
+#: src/teammates/fact-notes.ts
+msgid "Only an earlier mail says this: {items}. Does it still hold?"
+msgstr "Solo lo dice un correo anterior: {items}. ¿Sigue siendo así?"
 
 #: src/connections/suite-access.tsx
 msgid "Only chats and meetings the person was in."
@@ -21554,10 +21595,6 @@ msgstr "Se leyó un borrador"
 msgid "Read a file"
 msgstr "Leer un archivo"
 
-#: src/workflows/canvas/action-picker.tsx
-msgid "Read a PDF or text file, or save text."
-msgstr "Lee un PDF o archivo de texto, o guarda texto."
-
 #: src/chat/thread/tool-lines.ts
 msgid "Read a skill"
 msgstr "Se leyó una skill"
@@ -21841,6 +21878,10 @@ msgstr "Falló la lectura de lo que cambió en una conexión"
 msgctxt "a service's tools that only read"
 msgid "Reads"
 msgstr "Lecturas"
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Reads a PDF or text, or saves text."
+msgstr "Lee un PDF o texto, o guarda texto."
 
 #: src/connections/connector-information.tsx
 msgid "Reads only, and they run on their own"
@@ -23819,10 +23860,6 @@ msgstr "Di qué debe cambiar"
 msgid "Say why the run stops."
 msgstr "Indica por qué se detiene la ejecución."
 
-#: src/workflows/canvas/action-picker.tsx
-msgid "Says what happens when steps fail."
-msgstr "Indica qué ocurre cuando fallan los pasos."
-
 #: src/connections/descriptions.ts
 msgid "Scan sites and manage privacy and cookie policies"
 msgstr "Analiza sitios web y gestiona políticas de privacidad y cookies"
@@ -23886,6 +23923,10 @@ msgstr "Buscar en {label}"
 msgid "Search {many}"
 msgstr "Buscar {many}"
 
+#: src/workflows/canvas/action-picker.tsx
+msgid "Search {name}…"
+msgstr "Buscar en {name}…"
+
 #: src/brain/brain-overview.tsx
 msgid "Search all spaces"
 msgstr "Buscar en todos los espacios"
@@ -23926,6 +23967,10 @@ msgstr "Buscar apps"
 #: src/onboarding/sources-step.tsx
 msgid "Search apps, for example Dropbox"
 msgstr "Buscar apps, por ejemplo Dropbox"
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Search apps…"
+msgstr "Buscar apps…"
 
 #: src/onboarding/leads-step.tsx
 msgid "Search by name, email or team"
@@ -23981,6 +24026,10 @@ msgstr "Busca gastos e informes y resume el gasto"
 #: ../research/client/enroll.tsx
 msgid "Search fictional people"
 msgstr "Buscar un personaje ficticio"
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Search file steps…"
+msgstr "Buscar pasos de archivos…"
 
 #: src/brain/memories-page.tsx
 msgid "Search finds names and what memories you may read say. Try other words."
@@ -24071,6 +24120,10 @@ msgid "Search Souls or people"
 msgstr "Busca Souls o personas"
 
 #: src/workflows/canvas/action-picker.tsx
+msgid "Search Souls…"
+msgstr "Buscar Souls…"
+
+#: src/workflows/canvas/action-picker.tsx
 msgid "Search steps"
 msgstr "Buscar pasos"
 
@@ -24130,6 +24183,10 @@ msgstr "Buscar flujos de trabajo"
 #: src/workflows/canvas/action-picker.tsx
 msgid "Search your Apps again"
 msgstr "Volver a buscar en tus Apps"
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Search your Apps…"
+msgstr "Buscar en tus Apps…"
 
 #: src/routes/_shell.teammates.tsx
 msgid "Search your Souls"
@@ -28336,6 +28393,10 @@ msgstr "El servicio dijo: {said}"
 #: src/onboarding/company-step.tsx
 msgid "The sign-in didn’t connect"
 msgstr "El inicio de sesión no se conectó"
+
+#: src/workflows/soul-picker.tsx
+msgid "The Soul does this step in its own voice, with what it knows."
+msgstr "El Soul hace este paso con su propia voz y lo que sabe."
 
 #: src/errors/error-words.ts
 msgid "The spaces changed since you opened them. Reload them, then make your change again."
@@ -34091,10 +34152,6 @@ msgctxt "what a Soul does in a step"
 msgid "Writes a draft"
 msgstr "Escribe un borrador"
 
-#: src/workflows/canvas/action-picker.tsx
-msgid "Writes an email someone checks first."
-msgstr "Escribe un correo que alguien revisa antes."
-
 #: src/teammates/jobs.ts
 msgid "Writes quotes from your prices"
 msgstr "Escribe presupuestos con tus precios"
@@ -34263,7 +34320,6 @@ msgstr "Ayer {time}"
 
 #: src/connections/connector-details.tsx
 #: src/connections/connector-page.tsx
-#: src/drafts/draft-history.tsx
 #: src/teammates/creator.tsx
 #: src/teammates/soul-settings.tsx
 #: src/workflows/runs.tsx
@@ -34476,6 +34532,10 @@ msgstr "Ya copiaste esto antes."
 msgid "You copied this, {when}"
 msgstr "Copiaste esto, {when}"
 
+#: src/drafts/draft-history.tsx
+msgid "You created it · <0>{since}</0>"
+msgstr "La creaste · <0>{since}</0>"
+
 #: src/errors/error-words.ts
 msgid "You deleted a skill with this name before, so the name can't be used again. Choose another name."
 msgstr "Ya eliminaste una skill con este nombre, así que el nombre no se puede volver a usar. Elige otro nombre."
@@ -34564,6 +34624,10 @@ msgstr "Necesitas acceso a todas las fuentes de datos de este flujo de trabajo p
 msgid "You no longer have access to Grasp."
 msgstr "Ya no tienes acceso a Grasp."
 
+#: src/drafts/draft-history.tsx
+msgid "You published it · <0>{since}</0>"
+msgstr "La publicaste · <0>{since}</0>"
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "You requested this procedure in three private chats."
 msgstr "Has solicitado este procedimiento en tres chats privados."
@@ -34571,6 +34635,10 @@ msgstr "Has solicitado este procedimiento en tres chats privados."
 #: src/chat/cards/note-card.tsx
 msgid "You said: {quote}"
 msgstr "Dijiste: {quote}"
+
+#: src/drafts/draft-history.tsx
+msgid "You shared it · <0>{since}</0>"
+msgstr "Lo compartiste · <0>{since}</0>"
 
 #. {host} is the web address of the sign-in page, e.g. login.example.com.
 #: src/connections/connect-dialog.tsx
@@ -34745,6 +34813,10 @@ msgstr "Tu clave API está conectada."
 #: src/onboarding/setup-steps.tsx
 msgid "Your API key is working. The AI is ready."
 msgstr "Tu clave API funciona. La IA está lista."
+
+#: src/workflows/canvas/action-picker.tsx
+msgid "Your Apps"
+msgstr "Tus Apps"
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Your apps couldn't be loaded."
@@ -35101,10 +35173,6 @@ msgstr "Tu cuenta de Mi IA se quedó sin saldo. Añade saldo en tu proveedor. No
 #: ../research/client/enroll.tsx
 msgid "Your name"
 msgstr "Tu nombre"
-
-#: src/workflows/canvas/action-picker.tsx
-msgid "Your own App"
-msgstr "Tu propia App"
 
 #: src/settings/ai-provider-list.tsx
 msgid "Your own endpoint"

@@ -70,6 +70,7 @@ const cardTo = (to: string | null): Card => ({
   slots: [],
   notes: [],
   timesUntil: null,
+  mailsRead: [],
   actions: ["dismissDraft", "redraft", "copyDraft"],
   updatedAt: at,
   outside: true,

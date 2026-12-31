@@ -150,13 +150,12 @@ const styles = stylex.create({
   bare: { paddingInline: 0, paddingBlockStart: 0 },
   // Filled by one thing that scrolls itself (a Thread): no scroll of its own, and that one thing the
   // body's whole height, so its own scroll has a height to work in. The same room at its sides; above
-  // it only the room a chat's column keeps under its bar (chat-body.tsx `chatColumn`), as its rows
-  // bring their own and fade out at its edge.
+  // it none, so its rows go under the head's line: what room its first row has is its own.
   fill: {
     display: "grid",
     gridTemplateRows: "minmax(0, 1fr)",
     overflowY: "hidden",
-    paddingBlockStart: space["2"],
+    paddingBlockStart: 0,
   },
 });
 

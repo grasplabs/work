@@ -78,7 +78,7 @@ export const useStartWords = (): ((
   };
 };
 
-/** What starts it on one line: the first thing that does and how many more do, or that none of it can. */
+/** What starts it on one line: the first thing that does and how many more do, or that none of it can yet, before what it is. */
 export const useStartLine = (): ((
   first: string,
   more?: number,
@@ -86,8 +86,9 @@ export const useStartLine = (): ((
 ) => string) => {
   const { t } = useLingui();
   return (first, more = 0, blocked = false) => {
+    // What matters most first: a narrow card cuts the line's end off.
     if (blocked) {
-      return t`${first} · Not active yet`;
+      return t`Not active yet · ${first}`;
     }
     return more === 0
       ? first

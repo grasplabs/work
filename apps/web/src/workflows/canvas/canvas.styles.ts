@@ -31,6 +31,8 @@ const COARSE = "@media (pointer: coarse)";
 
 /** A step's panel or a tool's window is open on the canvas (canvas-dock.stylex.ts). */
 const DOCK_OPEN = ":has([data-canvas-dock]:not(:empty))";
+/** A picker of a step to add is open on the canvas (action-picker.tsx's `data-step-picker`). */
+const PICKING = ":has([data-step-picker][aria-expanded='true'])";
 
 // Opaque, each: where lines meet, they read as one.
 /** The flow, its lines, ports and what adds a step to it: Grasp's green, one line from the start to the End. */
@@ -527,9 +529,14 @@ export const styles = stylex.create({
     justifyContent: "center",
     pointerEvents: "none",
   },
-  // What is happening to the draft: gone while it says nothing.
+  // What is happening to the draft: gone while it says nothing, and while
+  // the picker of a step to add is open over it (action-picker.tsx).
   notice: {
-    display: { default: "flex", ":empty": "none" },
+    display: {
+      default: "flex",
+      ":empty": "none",
+      [stylex.when.ancestor(PICKING)]: "none",
+    },
     minWidth: 0,
     pointerEvents: "auto",
   },
