@@ -174,6 +174,8 @@ interface AnswerContext extends StepContext {
   waiting: string | undefined;
   /** The Soul waiting for the person's yes, by the message that proposed it. */
   soulWaiting: number | undefined;
+  /** The last name a Soul proposed for itself, by the result that holds it. */
+  renaming: number | undefined;
   /** The draft that what the person just asked may change (`askedOver`). */
   replyAsked: string | undefined;
   /** What Build it made of each plan, by the call that proposed it. */
@@ -206,8 +208,10 @@ const AnswerAfter = ({
     return note === undefined ? [] : [{ callId, note }];
   });
   const renames = reply.tools.flatMap(({ callId }) => {
-    const rename = context.results.get(callId)?.rename;
-    return rename === undefined ? [] : [{ callId, rename }];
+    const result = context.results.get(callId);
+    return result?.rename === undefined || result.id !== context.renaming
+      ? []
+      : [{ callId, rename: result.rename }];
   });
   const { appPlan } = reply;
   if (

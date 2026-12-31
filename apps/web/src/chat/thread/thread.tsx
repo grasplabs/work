@@ -28,6 +28,7 @@ import { formatDuration } from "../../format.ts";
 import type { ThreadAppPlan } from "../cards/app-plan-card.tsx";
 import type { ThreadBuild } from "../cards/build-progress.tsx";
 import { pendingCard } from "../cards/make-card.tsx";
+import { lastRename } from "../cards/name-card.tsx";
 import { pendingSoul } from "../cards/soul-card.tsx";
 import type { HeldStatus } from "../chat-states.ts";
 import { modelName } from "../composer/model-names.ts";
@@ -520,6 +521,7 @@ export const ChatThread = ({
   const waiting = pendingCard(messages, running)?.callId;
   const withSoul = isWithSoul(soulId, soul);
   const soulWaiting = pendingSoul(messages, running, readOnly);
+  const renaming = lastRename(messages);
   const replyAsked = askedOver(messages, running, pending, queued);
   // What every answer is drawn from, and all that one at rest is. It goes to
   // the rows as it is: spread in `ownOf`, the React Compiler would make it
@@ -541,6 +543,7 @@ export const ChatThread = ({
     built,
     waiting,
     soulWaiting,
+    renaming,
     replyAsked,
     thinkingOnly: false,
     workingLabel: "",

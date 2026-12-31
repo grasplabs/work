@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { ChatMessage } from "@grasp-os/shared/chat";
 import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { Input, NameProposal } from "@grasp-os/shared/teammates";
 import { i18n } from "@lingui/core";
@@ -15,9 +16,23 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { tellDesks } from "../../teammates/sync.ts";
+import { ChatThread } from "../thread/thread.tsx";
 import { NameCard } from "./name-card.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+Reflect.set(window, "matchMedia", (query: string) => ({
+  matches: query.includes("reduce"),
+  media: query,
+  onchange: null,
+  addEventListener: () => {
+    // No media changes in tests.
+  },
+  removeEventListener: () => {
+    // No media changes in tests.
+  },
+  dispatchEvent: () => false,
+}));
 
 let root: Root | undefined;
 const settled = async (): Promise<void> => {
@@ -54,10 +69,12 @@ const proposal = {
  * reads while `closed`, and refuses each change while `refused`.
  */
 const render = async ({
+  component = () => <NameCard proposal={proposal} />,
   closed = () => false,
   refused = () => false,
   now = "Bodien",
 }: {
+  component?: () => React.ReactNode;
   closed?: () => boolean;
   refused?: () => boolean;
   now?: string;
@@ -104,9 +121,7 @@ const render = async ({
     ): Promise<T> => await action({ teammates }),
   };
   const router = createRouter({
-    routeTree: createRootRoute({
-      component: () => <NameCard proposal={proposal} />,
-    }),
+    routeTree: createRootRoute({ component }),
     history: createMemoryHistory(),
     context: { core },
   });
@@ -227,4 +242,57 @@ describe(NameCard, () => {
       expect(document.querySelectorAll("button")).toHaveLength(0);
     }
   );
+
+  it("is under the answer that proposed it, and only for the last name proposed", async () => {
+    const at = new Date().toISOString();
+    const proposes = (id: number, called: string): ChatMessage[] => [
+      { id, role: "user", text: `Be ${called}.`, at },
+      {
+        id: id + 1,
+        role: "assistant",
+        text: `${called} it could be.`,
+        code: [],
+        tools: [
+          {
+            callId: `call-${id}`,
+            tool: "proposeName",
+            codeBefore: 0,
+            input: {},
+          },
+        ],
+        end: "done",
+        at,
+      },
+      {
+        id: id + 2,
+        role: "result",
+        callId: `call-${id}`,
+        text: "Shown on a card.",
+        failed: false,
+        at,
+        rename: { ...proposal, called },
+      },
+    ];
+    await render({
+      component: () => (
+        <ChatThread
+          chatId="chat-1"
+          held={new Map()}
+          loaded
+          messages={[...proposes(1, "Mila"), ...proposes(4, "Lily")]}
+          onRetry={() => {
+            // No retry in test.
+          }}
+          partial={null}
+          running={false}
+          sourceNames={new Map()}
+          tools={[]}
+        />
+      ),
+    });
+
+    expect(shown()).toContain("Mila it could be.");
+    expect(shown()).toContain("Rename Bodien to Lily?");
+    expect(shown()).not.toContain("Rename Bodien to Mila?");
+  });
 });

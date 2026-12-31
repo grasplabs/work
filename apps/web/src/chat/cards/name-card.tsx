@@ -1,3 +1,4 @@
+import type { ChatMessage } from "@grasp-os/shared/chat";
 import type { NameProposal, Profile } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
@@ -21,6 +22,14 @@ import { CardFoot, ChatCard } from "./chat-card.tsx";
 // whenever a Soul changed, a card whose two names are both of the past has
 // nothing to press, and a press goes for the Soul as the card showed it: core
 // refuses it once that is another by then.
+
+/** The result that holds the last name proposed: a card for another takes the place of the one before. */
+export const lastRename = (
+  messages: readonly ChatMessage[]
+): number | undefined =>
+  messages.findLast(
+    (message) => message.role === "result" && message.rename !== undefined
+  )?.id;
 
 /** Soul `teammateId` as it is now, or why that can't be told; `again` reads it once more. */
 const useSoulNow = (teammateId: NameProposal["teammateId"]) => {
