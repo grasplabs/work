@@ -29,13 +29,15 @@ import type { Leads } from "./quiet-rows.tsx";
 // there is to know now.
 
 const ONE = "@container agents (width < 44rem)";
+/** Between two of them. */
+const GAP = "0.625rem";
 
 const styles = stylex.create({
   row: {
     display: "flex",
     flexWrap: "wrap",
     justifyContent: "center",
-    columnGap: { default: space["2"], [media.maxSm]: 0 },
+    columnGap: { default: GAP, [media.maxSm]: 0 },
     rowGap: { default: "2.25rem", [media.maxSm]: "1.5rem" },
     width: "100%",
     margin: 0,
@@ -126,23 +128,34 @@ const styles = stylex.create({
     overflow: "hidden",
     WebkitBoxOrient: "vertical",
     WebkitLineClamp: 2,
-    fontSize: { default: font.textSm, [media.maxSm]: font.textXs },
-    lineHeight: { default: font.textSmLine, [media.maxSm]: font.textXsLine },
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
     textWrap: "balance",
-    // A long word never runs into the one beside it.
-    maxWidth: "100%",
+    // A long word may take the room between them, and never runs into the next.
+    maxWidth: { default: `calc(100% + ${GAP})`, [media.maxSm]: "100%" },
+    marginInline: { default: `calc(${GAP} / -2)`, [media.maxSm]: 0 },
     hyphens: "auto",
     hyphenateLimitChars: "18",
     overflowWrap: "break-word",
   },
   // A sentence is there to its end.
-  sentence: { display: "block" },
+  sentence: {
+    display: "block",
+    fontSize: { default: font.textSm, [media.maxSm]: font.textXs },
+    lineHeight: { default: font.textSmLine, [media.maxSm]: font.textXsLine },
+  },
   // What it is for is known by who has it: there is no room for that on a phone.
   spare: { display: { default: "-webkit-box", [media.maxSm]: "none" } },
   // On one line, also on a phone, where that takes a little of the room between them.
   news: {
-    maxWidth: { default: "100%", [media.maxSm]: "calc(100% + 1rem)" },
-    marginInline: { default: null, [media.maxSm]: "-0.5rem" },
+    maxWidth: {
+      default: `calc(100% + ${GAP})`,
+      [media.maxSm]: "calc(100% + 1rem)",
+    },
+    marginInline: {
+      default: `calc(${GAP} / -2)`,
+      [media.maxSm]: "-0.5rem",
+    },
   },
   good: { color: colors.pine, fontWeight: font.weightMedium },
   corner: {
