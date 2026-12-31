@@ -696,6 +696,7 @@ const useMaking = ({
   return {
     reduced,
     resumed,
+    joining,
     place,
     page,
     told,
@@ -1139,7 +1140,7 @@ const Talk = ({
 }) => {
   const { t } = useLingui();
   const making = useMaking({ you, owner, ready });
-  const { page, told, phase, place } = making;
+  const { page, told, phase, place, joining } = making;
   const ask = useQuestions(owner, you);
   /** What they were writing as they left. */
   const [unsaid, setUnsaid] = useKept<string>(unsaidAt(place));
@@ -1179,6 +1180,29 @@ const Talk = ({
     // Once they have added it, it is for the Soul, in the chat it gets.
     setUnsaid(told.asked === undefined && words !== "" ? words : undefined);
   };
+  /** `missed` goes back in the box, to send once more or say otherwise, unless they wrote on. */
+  const giveBack = (missed: string) => {
+    if (box.current === "") {
+      write(missed);
+    }
+  };
+  const onMissed = useEffectEvent(giveBack);
+  // What was being read as they came back was sent from a page that is gone.
+  useEffect(() => {
+    let gone = false;
+    const wait = async (flight: Flight) => {
+      const next = await flight.done;
+      if (!gone && next !== null && isMissed(next, flight.words)) {
+        onMissed(flight.words);
+      }
+    };
+    if (joining !== undefined) {
+      void wait(joining);
+    }
+    return () => {
+      gone = true;
+    };
+  }, [joining]);
   /** An answer, from the box: nothing of it is left there. */
   const tell = async (answer: string) => {
     write("");
@@ -1186,9 +1210,8 @@ const Talk = ({
     talk.current?.firstElementChild?.scrollTo?.({ top: 0 });
     if (answer !== "") {
       const missed = await making.tell(answer, spoken, line);
-      // Back in the box, to send once more or say otherwise, unless they wrote on.
-      if (missed && box.current === "") {
-        write(answer);
+      if (missed) {
+        giveBack(answer);
       }
     }
   };

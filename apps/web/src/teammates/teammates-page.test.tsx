@@ -4739,6 +4739,46 @@ describe("teammates", () => {
     });
   });
 
+  it.each([
+    { on: "cleared the box", typed: "", left: "Quotes" },
+    { on: "wrote something else", typed: "Invoices", left: "Invoices" },
+  ])(
+    "gives back an answer nobody could make out to whoever came back and $on",
+    async ({ typed, left }) => {
+      wantStillness();
+      const core = fakeCore();
+      const reading = Promise.withResolvers<null>();
+      core.teammates.suggest = async () => await reading.promise;
+      const { go } = await open(core, "?view=new");
+      await say(asksName, "Mila");
+      await say(asksWhat, "Quotes");
+      await typeFor("Tell Stephen", "Short and warm");
+      await go("");
+      await go("?view=new");
+      await act(async () => {
+        const into = boxFor("Tell Stephen");
+        if (into !== null) {
+          into.textContent = "";
+          typeInPrompt(into, typed);
+        }
+        await Promise.resolve();
+      });
+      await act(async () => {
+        reading.resolve(null);
+        await Promise.resolve();
+      });
+      await until(() => {
+        expect(pageText()).toContain("Sorry, I didn’t get that.");
+      });
+
+      expect(boxFor(asksWhat)?.textContent).toBe(left);
+      await go("");
+      act(() => {
+        throwsAway()[0]?.click();
+      });
+    }
+  );
+
   it("attributes a refused rename of a ready-made Soul to Stephen, then lets the Soul speak again", async () => {
     wantStillness();
     const core = fakeCore();
