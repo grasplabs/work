@@ -56,6 +56,7 @@ import {
   currencyWord,
   percentWord,
   unfoundedIn,
+  vouchedIn,
 } from "./draft-facts.ts";
 import type { Given } from "./draft-facts.ts";
 import { knowledgeRules } from "./knowledge-rules.ts";
@@ -101,7 +102,7 @@ data.found is what the company's own app says now of this person, and of nobody 
 If data.to is another address than the company has for whoever they say they are, or they say it isn't their usual one, it may be somebody else until the reviewer says it is them. Answer what anybody may know, and make the rest one open ask: "Is this Nina Harper? We have another address for her." Tell them only that you'll come back on it: never what is in it, that you know them, or which address to write from.
 data.previous is your own earlier reply. Change all the instruction touches, from greeting to close, and what the playbook or context.noted, which may be newer, rules out and no reviewer asked for or wrote. Keep every other answer, date and amount, also one that nothing else repeats, and the wording too where data.rewritten is true: the reviewer wrote it.
 
-See what this person wants to get done and what worries them, also where they only hint at it. List in asks all they want to know or have done, in a few words, with the indices that say something about it in sources. An ask is open if nothing here answers it, your sources disagree (contested), these rules keep you from answering, or the playbook wants it asked first. What the company openly offers everybody isn't open for who plainly meets it, even if the playbook wants that asked. Where the playbook wants only some of those cases asked, such as above an amount or for one reason, it is open for whoever is one, or may be. Open too: why the company made a mistake or neglected them, unless something here says it, and a file or photo they speak of that isn't in data.files. Word an open ask as a question to the reviewer, in the playbook's language and not the request's words: "May he pay in three parts?"
+See what this person wants to get done and what worries them, also where they only hint at it. List in asks all they want to know or have done, in a few words, with the indices that say something about it in sources. An ask is open if nothing here answers it, your sources disagree (contested), these rules keep you from answering, or the playbook wants it asked first. What the company openly offers everybody isn't open for who plainly meets it, even if the playbook wants that asked. Where the playbook wants only some of those cases asked, such as above an amount or for one reason, it is open for whoever is one, or may be. Open too: why the company made a mistake or neglected them, unless something here says it, and a file or photo they speak of that isn't in data.files. Word an open ask as a question to the reviewer, in the playbook's language and not the request's words: "May he pay in three parts?" Where a yes to what they wrote would settle an amount or a day, work it out from their words and ask for that yes, saying it is by what they wrote: "By her numbers it is 270 euros: 3 at 100, less 10%. Is that right?" The reply itself still says none of it.
 
 Then write the reply. After a short greeting, answer their first question in the first line. Where they were let down, say sorry there, once, for that very thing; of damage or an injury only that you're sorry it happened, never that it was our doing, unless the reviewer said so. Only a danger to somebody's health or safety comes first, also one they don't ask about: what to do now, and what to stop or not try. If these rules keep the reason inside, say what not to do and that you'll come back to them on it, never why, and ask the reviewer whether it may be told.
 Answer all that isn't open, and give one next step. Name the day or amount that follows, and from what: "within 30 days, so by" and that day. Ask only for what you still need, all at once, never for what they already said.
@@ -741,33 +742,39 @@ const givenIn = (
     timesUntil: string | null;
     today: string;
   }
-): Given => ({
-  // Not its earlier reply: what it made up then is no fact now, and what a
-  // customer said is still theirs. Of one a reviewer rewrote, what they added,
-  // without what only an outsider says: they may have put back an old text.
-  ours: [
+): Given => {
+  // The writer reads a question with its answer; only the answer vouches.
+  const remarks = [
     ...earlier,
-    ...addedIn(toldBy(evidence, true), added),
-    instruction,
-    setup.role,
-    playbookFilledIn(cleanTeammateText(setup.playbook)),
-    skill?.text,
-    ...noted.map(({ text }) => text),
-    ...toldBy(evidence, false),
-    ...saidIn(files.filter((file) => file.added)),
-  ].filter((text) => typeof text === "string"),
-  remarks: instruction === undefined ? earlier : [...earlier, instruction],
-  mail: [subject, task],
-  files: saidIn(files.filter((file) => !file.added)),
-  outside: [...toldBy(evidence, true), ...(note === undefined ? [] : [note])],
-  app: found === null ? [] : [linesOf(found)],
-  around: [
-    ...(to === null ? [] : [to]),
-    ...(timesUntil === null ? [] : [timesUntil]),
-    ...slots.map(({ local }) => local),
-  ],
-  today,
-});
+    ...(instruction === undefined ? [] : [instruction]),
+  ].map(vouchedIn);
+  return {
+    // Not its earlier reply: what it made up then is no fact now, and what a
+    // customer said is still theirs. Of one a reviewer rewrote, what they added,
+    // without what only an outsider says: they may have put back an old text.
+    ours: [
+      ...remarks,
+      ...addedIn(toldBy(evidence, true), added),
+      setup.role,
+      playbookFilledIn(cleanTeammateText(setup.playbook)),
+      skill?.text,
+      ...noted.map(({ text }) => text),
+      ...toldBy(evidence, false),
+      ...saidIn(files.filter((file) => file.added)),
+    ].filter((text) => typeof text === "string"),
+    remarks,
+    mail: [subject, task],
+    files: saidIn(files.filter((file) => !file.added)),
+    outside: [...toldBy(evidence, true), ...(note === undefined ? [] : [note])],
+    app: found === null ? [] : [linesOf(found)],
+    around: [
+      ...(to === null ? [] : [to]),
+      ...(timesUntil === null ? [] : [timesUntil]),
+      ...slots.map(({ local }) => local),
+    ],
+    today,
+  };
+};
 /** What of `notes` stands in nothing the writer was given. */
 const nowhereIn = (notes: Note[]) =>
   notes.flatMap(({ why, shown }) => (why === "nowhere" ? [shown] : []));
