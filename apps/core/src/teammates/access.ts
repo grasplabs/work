@@ -266,6 +266,13 @@ export const permitted = (id: string, edges: Edge[], active = true) =>
     }),
     sql` and `
   );
+// One JSON binding keeps the permission check independent of the number of senders.
+const sendersStand = (id: string, addresses: readonly string[] = []) =>
+  addresses.length > 0
+    ? sql`not exists (select 1 from json_each(${JSON.stringify(addresses)}) as sender
+        where exists(select 1 from teammate_erasures where teammate_id=${id} and kind='address' and lookup=sender.value and phase!='touched')
+           or exists(select 1 from person_erasures where email_hash=sender.value))`
+    : sql`1`;
 /** Whom a draft is between: erasing one of them hides it. */
 export interface Parties {
   author: string | null;
@@ -323,19 +330,15 @@ export const requireTeammate = async (
     state === "any" && need !== "owner" && need !== "review"
       ? mayActSql(user, true)
       : sql`0`;
-  const edges = [
-    ...(parties === undefined ? [] : edgesOf(parties)),
-    ...[...new Set(addresses)].map((lookup) => ({
-      kind: "address" as const,
-      lookup,
-    })),
-  ];
+  const edges = parties === undefined ? [] : edgesOf(parties);
+  const partiesStand =
+    edges.length === 0 ? sql`1` : permitted(key.teammateId, edges, acting);
   const row = await drizzle(env.DB).get<
     LiveRow & { stands: number; gone: string }
   >(
     sql`select *,${profileColumns},${mayActSql(user, true)} as admin,
       (select id from blueprints where teammate_id=teammates.id) blueprintId,
-      ${edges.length === 0 ? sql`1` : permitted(key.teammateId, edges, acting)} as stands,
+      (${partiesStand} and ${sendersStand(key.teammateId, addresses)}) as stands,
       (select json_group_array(user_id) from person_erasures where user_id in (select value from json_each(${JSON.stringify(wrote)}))) as gone
       from teammates where id=${key.teammateId} and state!='erased' and ${mayActSql(user)} and (owner_id is null or ${mayActSql(sql`teammates.owner_id`)} or ${managed})`
   );
