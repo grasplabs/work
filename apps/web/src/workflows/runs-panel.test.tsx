@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { decisionErrors } from "@grasp-os/shared/decisions";
-import type { DecisionView } from "@grasp-os/shared/decisions";
+import type { DecisionPage, DecisionView } from "@grasp-os/shared/decisions";
 import {
   runIdSchema,
   workflowIdSchema,
@@ -33,9 +33,13 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { onceMoreIfDropped } from "../core/core-connection.ts";
+import type { Repeat } from "../core/core-connection.ts";
+import { CoreDroppedError } from "../core/core-dropped-error.ts";
 import type { Loaded } from "../core/load-from-core.tsx";
 import { PageWithPanel } from "../frame/page-panel.tsx";
 import { WorkflowRunsPanel } from "./runs-panel.tsx";
+import { pageOf } from "./test-waiting.ts";
 import { WorkflowMenu } from "./workflow-menu.tsx";
 
 // A workflow's runs beside its canvas, as the frame seats them, with the
@@ -96,8 +100,11 @@ const wait: DecisionView = {
 /** What the page reads of core: the waits on the reader, as core lists them now, or how that read failed. */
 let waiting: DecisionView[] = [];
 let waitingUnread:
-  | Exclude<Loaded<DecisionView[]>, { state: "ready" }>
+  | Exclude<Loaded<DecisionPage>, { state: "ready" }>
   | undefined;
+
+/** Why core can't be reached, while it can't. */
+let outOfReach: Error | undefined;
 
 /** Whether the reader builds the workflow, who has All runs. */
 let builds = false;
@@ -117,7 +124,7 @@ const WorkflowPage = ({
   decisions,
 }: {
   view: string | undefined;
-  decisions: Loaded<DecisionView[]>;
+  decisions: Loaded<DecisionPage>;
 }) => {
   if (view === "runs") {
     return <p>Runs and tests</p>;
@@ -132,7 +139,7 @@ const WorkflowPage = ({
         builder={builds}
         paused={false}
         blocked={null}
-        waiting={decisions.state === "ready" ? decisions.data.length : 0}
+        waiting={decisions.state === "ready" ? decisions.data.total : 0}
       />
       <p>The canvas</p>
       <WorkflowRunsPanel
@@ -209,8 +216,19 @@ const opened = async (
   cardOf(width);
   const core = {
     withSession: async <T,>(
-      action: (session: { decisions: typeof decisions }) => Promise<T>
-    ): Promise<T> => await action({ decisions }),
+      action: (session: { decisions: typeof decisions }) => Promise<T>,
+      _signal?: AbortSignal,
+      repeat: Repeat = {}
+    ): Promise<T> => {
+      if (outOfReach !== undefined) {
+        throw outOfReach;
+      }
+      // A call that drops is made again as the connection makes it.
+      return await onceMoreIfDropped(
+        async () => await action({ decisions }),
+        repeat
+      );
+    },
   };
   const top = createRootRoute({ component: Outlet });
   // The app's shell, as the workflow's route is seated in it.
@@ -231,9 +249,9 @@ const opened = async (
     }),
     loader: async () => {
       await reading;
-      const read: Loaded<DecisionView[]> = waitingUnread ?? {
+      const read: Loaded<DecisionPage> = waitingUnread ?? {
         state: "ready",
-        data: waiting,
+        data: pageOf(waiting),
       };
       return { decisions: read };
     },
@@ -410,6 +428,40 @@ const waitingCards = (): string[] =>
     (heading) => heading.textContent
   );
 
+/** `count` waits on the reader, each its own. */
+const waitsOf = (count: number): DecisionView[] =>
+  Array.from({ length: count }, (_, index) => ({
+    ...wait,
+    id: `decision-${index + 1}`,
+    description: `Pay supplier ${index + 1}?`,
+  }));
+
+/** Core's decisions past the first page, as it lists them when asked. */
+const paging = {
+  waiting: async (_workflow: string, _run?: string, cursor?: string) =>
+    await Promise.resolve(pageOf(waiting, cursor)),
+};
+
+/** The page read again, as when core tells it something changed. */
+const refreshed = async (): Promise<void> => {
+  await act(async () => {
+    await opening?.invalidate({ sync: true });
+  });
+  await settled();
+};
+
+/** What the panel shows of what waits: its headings, how many cards, what went wrong, and the way to more. */
+const waitingShown = () => ({
+  sections: [...document.querySelectorAll('aside[aria-label="Runs"] h3')]
+    .map((heading) => heading.textContent)
+    .filter((words) => words === "Waiting for you").length,
+  cards: waitingCards().length,
+  alerts: alerts(),
+  ways: [...document.querySelectorAll('aside[aria-label="Runs"] button')]
+    .map((each) => each.textContent.trim())
+    .filter((words) => words === "Show more" || words === "Try again"),
+});
+
 /** What the menu, opened on a phone, names and leads to. */
 const menuItems = async () => {
   await opened(390);
@@ -433,6 +485,7 @@ describe("a workflow's runs beside its canvas", () => {
     vi.stubGlobal("ResizeObserver", Watching);
     waiting = [];
     waitingUnread = undefined;
+    outOfReach = undefined;
     builds = false;
     listed = [ran];
     reading = undefined;
@@ -890,6 +943,128 @@ describe("a workflow's runs beside its canvas", () => {
       section: ["Waiting for you", "This page didn't load", "Recent runs"],
       alert: ["Grasp can't be reached."],
       counted: "Workflow menu",
+    });
+  });
+
+  it("never call what waits all of it when another came and the rest couldn't be read again, and read every one on Try again", async () => {
+    waiting = waitsOf(51);
+    await opened(1200, paging);
+    await press("Show more");
+    const all = waitingShown();
+    waiting = waitsOf(52);
+    outOfReach = new Error("Grasp can't be reached");
+    await refreshed();
+    const behind = waitingShown();
+    outOfReach = undefined;
+    await press("Try again");
+    expect({ all, behind, again: waitingShown() }).toStrictEqual({
+      all: { sections: 1, cards: 51, alerts: [], ways: [] },
+      behind: {
+        sections: 1,
+        cards: 51,
+        alerts: ["Grasp can't be reached"],
+        ways: ["Try again"],
+      },
+      again: { sections: 1, cards: 52, alerts: [], ways: [] },
+    });
+  });
+
+  it("drop the pages after the first once one page holds all that waits, or it couldn't be read, without asking core", async () => {
+    waiting = waitsOf(51);
+    await opened(1200, paging);
+    await press("Show more");
+    // Core is out of reach of every read but the page's own.
+    outOfReach = new Error("Grasp can't be reached");
+    waiting = waitsOf(2);
+    await refreshed();
+    const fewer = waitingShown();
+    outOfReach = undefined;
+    waiting = waitsOf(51);
+    await refreshed();
+    await press("Show more");
+    const more = waitingShown();
+    outOfReach = new Error("Grasp can't be reached");
+    waitingUnread = { state: "refused", message: "What waits wasn't read" };
+    await refreshed();
+    expect({ fewer, more, unread: waitingShown() }).toStrictEqual({
+      fewer: { sections: 1, cards: 2, alerts: [], ways: [] },
+      more: { sections: 1, cards: 51, alerts: [], ways: [] },
+      unread: {
+        sections: 1,
+        cards: 0,
+        alerts: ["What waits wasn't read"],
+        ways: [],
+      },
+    });
+  });
+
+  it("show the page asked for as the last read of it found it, whatever earlier reads of it say after that", async () => {
+    waiting = waitsOf(51);
+    const reads: PromiseWithResolvers<DecisionPage>[] = [];
+    await opened(1200, {
+      waiting: async () => {
+        const read = Promise.withResolvers<DecisionPage>();
+        reads.push(read);
+        return await read.promise;
+      },
+    });
+    await press("Show more");
+    waiting = waitsOf(52);
+    await refreshed();
+    waiting = waitsOf(53);
+    await refreshed();
+    const [asked, once, twice] = reads;
+    // The last is on its way still, whatever an earlier one says meanwhile.
+    asked?.reject(new Error("Too late"));
+    await settled();
+    const before = {
+      ...waitingShown(),
+      busy: button("Show more").getAttribute("aria-disabled"),
+    };
+    twice?.resolve(pageOf(waiting, "50"));
+    await settled();
+    const read = waitingShown();
+    once?.resolve(pageOf(waitsOf(52), "50"));
+    await settled();
+    const last = { sections: 1, cards: 53, alerts: [], ways: [] };
+    expect({
+      reads: reads.length,
+      before,
+      read,
+      after: waitingShown(),
+    }).toStrictEqual({
+      reads: 3,
+      before: {
+        sections: 1,
+        cards: 50,
+        alerts: [],
+        ways: ["Show more"],
+        busy: "true",
+      },
+      read: last,
+      after: last,
+    });
+  });
+
+  it("read the next page once more when the connection drops under it, saying nothing of it", async () => {
+    waiting = waitsOf(51);
+    let drops = 1;
+    await opened(1200, {
+      waiting: async (_workflow: string, _run?: string, cursor?: string) => {
+        if (drops > 0) {
+          drops -= 1;
+          throw new CoreDroppedError(new Error("Socket closed"));
+        }
+        return await Promise.resolve(pageOf(waiting, cursor));
+      },
+    });
+    await press("Show more");
+    expect({ drops, ...waitingShown() }).toStrictEqual({
+      drops: 0,
+      sections: 1,
+      cards: 51,
+      alerts: [],
+      ways: [],
     });
   });
 

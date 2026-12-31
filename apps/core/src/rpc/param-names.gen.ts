@@ -257,7 +257,7 @@ export const rpcParamNames: ParamNames = {
     "confirm": ["decision","revision","answer"],
     "get": ["decision"],
     "review": ["decision","answer"],
-    "waiting": ["workflow","run"],
+    "waiting": ["workflow","run","cursor"],
   },
   "DependenciesRpc": {
     "decide": ["request","decision"],
@@ -550,6 +550,7 @@ export const rpcParamNames: ParamNames = {
     "restore": ["subject","version","revision"],
   },
   "WaitingRpc": {
+    "decisions": ["cursor"],
     "dismiss": ["input"],
     "list": ["language"],
     "reopen": ["input"],
