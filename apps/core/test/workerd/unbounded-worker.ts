@@ -1,9 +1,9 @@
-import { buildPages } from "../../src/builds.ts";
+import { buildPages } from "../../src/apps/versions/builds.ts";
 import { loadSealedIsolate } from "../../src/workflows/sealed-isolate.ts";
 
 // An independent JSON workflow's run and the App compiler on plain
 // workerd with no sandbox and no `SANDBOX_IN_PROCESS=unbounded`
-// (scripts/workerd-unbounded-loaders.test.ts): core loads neither, as no
+// (scripts/workerd/workerd-unbounded-loaders.test.ts): core loads neither, as no
 // sandbox bounds them here. Each is asked for with `SANDBOX_HOST`
 // unbound, as by a deployment that forgot it.
 

@@ -1,14 +1,14 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildPages } from "../../src/builds.ts";
-import { builderOwner } from "../../src/platform-sandbox.ts";
-import { runInSession } from "../../src/sandbox-session.ts";
-import { SandboxUnavailableError } from "../../src/sandboxed.ts";
+import { buildPages } from "../../src/apps/versions/builds.ts";
+import { SandboxUnavailableError } from "../../src/sandbox/host-client.ts";
+import { builderOwner } from "../../src/sandbox/platform-sandbox.ts";
+import { runInSession } from "../../src/sandbox/session.ts";
 import { onPrem, page } from "./builds-harness.ts";
 
 // The App compiler on-prem: it runs on the sandbox host this project
-// starts (src/platform-sandbox.ts), never in core's own process, whose
+// starts (src/sandbox/platform-sandbox.ts), never in core's own process, whose
 // Loader here throws if a build reaches for it. A type built to recurse
 // holds TypeScript's checker for good: the supervisor ends it at its
 // deadline, and core answers meanwhile. Gone with App workflows: a save

@@ -1,27 +1,14 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
 import { fetchClientGrid } from "../src/admin/deployer-reads.ts";
 import worker from "../src/server.ts";
+import { asStaff } from "./pages.ts";
 
 mockAccess();
 
 const adminHost = "admin.grasp.test";
-
-/**
- * A request to the admin at `url`, as Access passes on a staff member's:
- * signed in to its MCP's application at `/mcp`, to its pages' elsewhere.
- */
-const asStaff = async (url: string, init: RequestInit = {}) => {
-  const headers = new Headers(init.headers);
-  const application = new URL(url).pathname === "/mcp" ? "mcp" : "pages";
-  headers.set(
-    "cf-access-jwt-assertion",
-    await accessJwt("staff@grasp.test", { application })
-  );
-  return new Request(url, { ...init, headers });
-};
 
 /** How the admin answers `request`, on its own hostname. */
 const answer = async (request: Request) =>

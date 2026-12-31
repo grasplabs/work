@@ -6,14 +6,14 @@ import { DownloadIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { failureText } from "../error-words.ts";
-import { downloadText } from "../export/export-file.tsx";
-import { useCore } from "../use-core.ts";
+import { useCore } from "../core/use-core.ts";
+import { downloadText } from "../download.ts";
+import { failureText } from "../errors/error-words.ts";
 import { buildsApp } from "./app-role.ts";
 
 // Exporting an App's definition from its page: its App's current sealed
 // release and the workflow versions it binds, as the portable package core
-// builds (`apps.exportPackage`, definition-export.ts), saved as JSON for
+// builds (`apps.exportPackage`, apps/definition-export.ts), saved as JSON for
 // another deployment or `vp run package:definition` to take. Core builds
 // it without secrets, audits each export and refuses it to anyone but the
 // App's builders; a page offers it to them alone, and only once a version

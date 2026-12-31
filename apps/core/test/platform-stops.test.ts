@@ -1,20 +1,23 @@
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { isolateBase } from "@grasp-os/shared/runtime";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { buildPages } from "../src/builds.ts";
+import { buildPages } from "../src/apps/versions/builds.ts";
 import {
   ExtractorUnavailableError,
   localExtractor,
 } from "../src/files/extract.ts";
-import { SandboxUnavailableError } from "../src/sandboxed.ts";
+import {
+  SandboxUnavailableError,
+  storedOnHost,
+} from "../src/sandbox/host-client.ts";
 import { sandboxStopping } from "./sandbox-stopping.ts";
 import { unique } from "./sign-in.ts";
 
 // How the release's platform code (the App compiler; the package
-// builder's in packages.test.ts) is judged when the sandbox stops it (src/platform-sandbox.ts),
-// from its threat model:
+// builder's in packages.test.ts) is judged when the sandbox stops it
+// (src/sandbox/platform-sandbox.ts), from its threat model:
 // - A stop the load caused (the shared machine's processes killed, waits
 //   pushing it past its deadline) is kept as the input's own verdict: a
 //   page pinned as "the compiler was stopped" until the next release, or
@@ -192,8 +195,8 @@ describe("a page the sandbox stops the compiler on", () => {
         verdict,
         ended: [stoppedOnce, stoppedOnce],
         // Each build's stop on the process kept for the compiler tried
-        // once more on a fresh one (platform-sandbox.ts `onHost`), as on
-        // Cloudflare in a fresh isolate: two sessions a build.
+        // once more on a fresh one (sandbox/platform-sandbox.ts `onHost`), as
+        // on Cloudflare in a fresh isolate: two sessions a build.
         sessions: 4,
         kept: 0,
       });
@@ -221,8 +224,8 @@ describe("a page the sandbox stops the compiler on", () => {
         verdict,
         ended: [stoppedOnce, stoppedOnce],
         // Each build's stop on the process kept for the compiler tried
-        // once more on a fresh one (platform-sandbox.ts `onHost`), as on
-        // Cloudflare in a fresh isolate: two sessions a build.
+        // once more on a fresh one (sandbox/platform-sandbox.ts `onHost`), as
+        // on Cloudflare in a fresh isolate: two sessions a build.
         sessions: 4,
         kept: 0,
       });
@@ -334,6 +337,40 @@ describe("an upload the sandbox stops the extractor on", () => {
         unavailable: true,
         busy: false,
       });
+    }
+  });
+});
+
+describe("package files for the sandbox", () => {
+  it("are given up on when the sandbox host takes the request and never answers", async () => {
+    // Only the wait's own length is cut short.
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(AbortSignal.abort());
+    const host: Fetcher = {
+      fetch: async (_input, init) => {
+        // Never answers one that waits without end.
+        if (init?.signal?.aborted !== true) {
+          await Promise.withResolvers<never>().promise;
+        }
+        throw new Error("Aborted");
+      },
+      connect: () => {
+        throw new Error("Not a socket host");
+      },
+    };
+    try {
+      await expect(
+        storedOnHost(host, {
+          files: [{ name: "a.js", sha256: "0".repeat(64), bytes: 1 }],
+          read: async () => await Promise.resolve(new Uint8Array(1)),
+        })
+      ).rejects.toMatchObject({
+        name: "SandboxUnavailableError",
+        started: false,
+      });
+    } finally {
+      timeout.mockRestore();
     }
   });
 });

@@ -48,10 +48,10 @@ export const platformLimits = {
   /**
    * One compiler task's CPU time: a ceiling that only stops a failure,
    * never what a build is sized to (a first build of an App at its limits
-   * takes a few seconds: core's builds.ts). The risk it takes: App code built to
-   * hold the type checker (a type that recurses without end) now burns up
-   * to this much CPU per call before it is stopped. Still bounded, and
-   * billed per CPU millisecond.
+   * takes a few seconds: core's apps/versions/builds.ts). The risk it takes:
+   * App code built to hold the type checker (a type that recurses without end)
+   * now burns up to this much CPU per call before it is stopped. Still bounded,
+   * and billed per CPU millisecond.
    */
   compilerTaskCpuMs: 60 * second,
   /** One workflow attempt's CPU time. */
@@ -106,10 +106,13 @@ export const platformLimits = {
 
   /**
    * Independent workflows one person creates, deleted ones included: their
-   * names are never released (core's workflow-resources.ts).
+   * names are never released (core's workflows/resources.ts).
    */
   workflowResourcesPerPerson: 200,
-  /** Live independent triggers one person has (core's trigger-resources.ts). */
+  /**
+   * Live independent triggers one person has (core's
+   * workflows/trigger-resources.ts).
+   */
   triggerResourcesPerPerson: 100,
 
   // Calls a run lineage makes.
@@ -224,5 +227,3 @@ export const platformLimits = {
   /** App JS and CSS loaded in all before a preview's modules are reset. */
   previewResetBytes: 32 * mib,
 } as const;
-
-export type PlatformLimit = keyof typeof platformLimits;

@@ -4,14 +4,14 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatWorkKept } from "../src/chat-work.ts";
-import { chatSession } from "../src/durable-objects.ts";
+import { chatWorkKept } from "../src/chat/work.ts";
+import { chatSession } from "../src/platform/durable-objects.ts";
 import { chatOf, testRunOpening } from "./agent-chat.ts";
 import { followedChat, workedOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
-// What a chat worked on, kept in the chat's own object (chat-work.ts): as
+// What a chat worked on, kept in the chat's own object (chat/work.ts): as
 // a write of its agent's takes its turn and code step there
 // (`ChatSession.codeRunOf`), and as Build it makes something
 // (`partMade`). How its readers use it: agent-builds.test.ts (the turn's
@@ -250,7 +250,7 @@ describe("what a chat worked on, in its own object", () => {
     };
     const before = await chat.worked();
 
-    await chat.person.api.chats.remove(chat.made.chat.id);
+    await chat.person.api.chats.delete(chat.made.chat.id);
 
     expect({
       refused,

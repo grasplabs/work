@@ -2,28 +2,29 @@ import { maxAttemptTimeoutMs } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
-import { pendingBindingsOf } from "../src/binding-requests.ts";
-import { setConnectionAudience } from "../src/connection-audiences.ts";
-import { personOf } from "../src/connections.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
+import { pendingBindingsOf } from "../src/bindings/requests.ts";
+import { setConnectionAudience } from "../src/connections/audiences.ts";
+import { resolveUnknownOutcome } from "../src/connections/held-actions/unknown-outcomes.ts";
+import { personOf } from "../src/connections/person.ts";
 import {
   listPermissions,
   grantPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { resolveUnknownOutcome } from "../src/unknown-outcomes.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
+} from "../src/permissions/permissions.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
-} from "../src/workflow-members.ts";
-import { workflowDefinition } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+} from "../src/workflows/members.ts";
 import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
+import { workflowDefinition } from "../src/workflows/versions.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { aroundEngine, sleeping, woken } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome as resultOf, unique } from "./sign-in.ts";
 import { goneFromConnect } from "./test-env.ts";
 import {
@@ -36,7 +37,6 @@ import {
   greetStep,
   hold,
   mailingWorkflow,
-  person,
   providerAnswering,
   published,
   receiptsOf,
@@ -177,7 +177,7 @@ describe("connector calls", () => {
     });
   });
 
-  it("refuses a legacy run that froze a connector approval from another version", async () => {
+  it("refuses a call whose connector approval is of another version than its run's", async () => {
     const admin = await person("admin");
     const {
       workflow: { id },
@@ -189,8 +189,8 @@ describe("connector calls", () => {
     });
     const runId = await started(admin, id, serving);
     await sleeping(runId, "hold:task");
-    // Before version binding a receipt could reference an active approval
-    // of another version. Only the execution check can stop this call.
+    // Nothing writes such an approval, and no run starts on one: only the
+    // call's own check is left to stop it.
     await env.DB.prepare(
       "UPDATE binding_approvals SET reviewed_version = 2 WHERE id = ?"
     )

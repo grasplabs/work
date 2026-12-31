@@ -29,9 +29,8 @@ import { outcome } from "./sign-in.ts";
 // taken away reading on; an event the engine can't read back breaking
 // the trace, or changing how the rest is told. Who reads which run, the
 // path through branches, loop items, failures' codes and retention are
-// workflow-run-traces.test.ts's. A task's retries and their backoffs, a
-// decision's wait, and paging a long trace are not tried here: the trace
-// doesn't tell them yet, and GRA-1460's tests cover them as it does.
+// workflow-run-traces.test.ts's, as are a task's retries, a decision's wait
+// and a long trace; its backoffs are retry-rounds.test.ts's.
 
 const idp = mockIdp();
 const { signedIn } = jsonWorkflowAppsOf(idp);

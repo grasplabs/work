@@ -4,12 +4,16 @@ import type {
   ObservedRoutineStep,
   ObservedVariant,
 } from "./contract.ts";
-import { eventHourMs } from "./events.ts";
+import { eventHourMs, routinesSeen } from "./events.ts";
 
 // The only reader of events. A common pair on either side of a step says
 // nothing about who completed both. Keep actual starts through each split.
-// Neither people, items, times nor counts leave this read. Recompute from
-// scratch so erasure and expiry take effect on the next read.
+// Neither people, items, times nor counts leave this read.
+//
+// It walks 90 days of a company's activity, and the store answers no one
+// else meanwhile. So an answer stands for an hour, what an event's time is
+// kept to: new activity shows by then, and a deleted event at once
+// (`routinesSeen`).
 
 const defaultMinPeople = 5;
 const taskGapHours = 4;
@@ -407,11 +411,17 @@ const routinesOf = (team: Team, minPeople: number): ObservedRoutine[] => {
 
 export const observedRoutines = (
   sql: SqlStorage,
-  { minPeople = defaultMinPeople }: ObservedRoutinesRequest = {}
+  { minPeople = defaultMinPeople }: ObservedRoutinesRequest,
+  now: number
 ): ObservedRoutine[] => {
+  const last = routinesSeen.get(sql);
+  if (last?.minPeople === minPeople && now - last.at < eventHourMs) {
+    return last.routines;
+  }
   const routines: ObservedRoutine[] = [];
   for (const team of teamsOf(sql)) {
     routines.push(...routinesOf(team, minPeople));
   }
+  routinesSeen.set(sql, { minPeople, at: now, routines });
   return routines;
 };

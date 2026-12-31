@@ -45,14 +45,14 @@ import { useRouter } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 
 import { useCoreRead, useHeldCoreRead } from "../apps/use-core-read.ts";
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import type { Session } from "../core.ts";
+import { changeThenRefresh } from "../core/change-then-refresh.ts";
+import type { Session } from "../core/core.ts";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { useCoreAction } from "../core/use-core-action.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { roleLabel } from "../labels.ts";
-import type { Loaded } from "../load-from-core.tsx";
 import { usePeopleApart } from "../people/people-apart.ts";
 import type { PeopleApart } from "../people/people-apart.ts";
-import { useCoreAction } from "../use-core-action.ts";
 import { ShareAccess } from "./share-access.tsx";
 import type { ShareCandidate } from "./share-access.tsx";
 

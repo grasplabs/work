@@ -43,7 +43,7 @@ export const startupRefusal = (error: unknown): DeployError | undefined =>
  * A failure as the deployer records it: a code, never a message. A step's own
  * failure has its `DeployError` code; no client domain is
  * `client_domain_unset`; the API's is `cloudflare_<status>` and its error
- * codes; anything else as any failure (src/failure-code.ts).
+ * codes; anything else as any failure (`@grasp-os/shared/deployer/failure-code`).
  */
 export const errorCode = (error: unknown): string => {
   if (error instanceof DeployError) {

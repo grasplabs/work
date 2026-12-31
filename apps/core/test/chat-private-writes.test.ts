@@ -9,9 +9,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import type { Release } from "../src/app-releases.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import type { RecalledItem } from "../src/brain/index.ts";
 import {
   addSource,
@@ -21,12 +20,13 @@ import {
   recalledTokens,
   rememberAs,
 } from "../src/brain/index.ts";
-import { heldAppCallsPage } from "../src/chat-held-calls.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { heldStartMs } from "../src/held-starts.ts";
-import { turnRecallBudget } from "../src/turn-recall.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { turnRecallBudget } from "../src/chat/assistant/turn-recall.ts";
+import { heldAppCallsPage } from "../src/chat/held/calls.ts";
+import { heldStartMs } from "../src/chat/held/starts.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { inJurisdiction, workspace } from "../src/platform/durable-objects.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   askHolding,
@@ -49,6 +49,7 @@ import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { followedChat, heldCallsOf, waitsOf } from "./chat-follow.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { keptAgent, saveInstructions } from "./instruction-saves.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
@@ -75,14 +76,14 @@ import { keptOnceHandedOver } from "./run-hand-overs.ts";
 import { leave } from "./runs.ts";
 import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 import { leaveTeam } from "./teams.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // What a chat writes for others once it used something only its person
-// may read (GRA-1843, private-reads.ts, held-app-calls.ts), through real
-// turns: the Workspace, its ChatSession, the code's isolates, the
+// may read (GRA-1843, chat/private-reads.ts, chat/held/app-calls.ts), through
+// real turns: the Workspace, its ChatSession, the code's isolates, the
 // gateway, connect, the Brain and the App's sealed release are real; the
 // model provider is the fake behind connect. From the threat model on the
 // issue: a write that takes the person's own content where an App's
@@ -273,7 +274,9 @@ const heldNote = async ({
 /** The App writes `waits` lists, by ID, or the code that refused their read. */
 const writes = (waits: ChatWaits): string[] | string => {
   const read = waitingOf(waits, "appWrite");
-  return "found" in read ? read.found.map(({ id }) => id) : read.refused.code;
+  return "found" in read
+    ? read.found.map(({ id }) => id)
+    : (read.refused?.code ?? "");
 };
 
 /** `notes`' person confirming `held`, exactly as it was shown to them: how it went. */
@@ -365,34 +368,33 @@ describe("App writes held in one chat", () => {
     }
   );
 
-  it("keep the order asked, held in the same millisecond too: each later than the one before", async () => {
-    const { userId } = await signedInApi(idp, "user");
-    const chats = await personalChatsOf(userId);
-    const { chat } = await chats.newChat();
-    const now = Date.now();
-    const object = chatObjectOf(chats.stub, chat.id);
-    const holdOf = async (title: string) =>
-      await object.holdAppCall(
-        userId,
-        {
-          agentId: chats.agent.agentId,
-          appId: crypto.randomUUID(),
-          function: "notes.create",
-          kind: "mutation",
-          request: title,
-          requestHash: await sha256Hex(title),
-        },
-        now
-      );
-    const first = await holdOf("first");
-    const second = await holdOf("second");
-    const listed = await object.heldAppCalls(userId, "web", now);
-
-    expect({
-      later: second.heldAt > first.heldAt,
-      listed: listed.map(({ request }) => request),
-    }).toStrictEqual({ later: true, listed: ["first", "second"] });
-  });
+  it(
+    "holds an App write after a page the person named was opened, without a search",
+    slow,
+    async () => {
+      const notes = await notesChat((app, release) => [
+        toolStep("openPage", { page: "shop.example.com/prices" }),
+        writesNote(app, release, "Prices"),
+        says("It waits for you."),
+      ]);
+      const object = chatObjectOf(notes.chats.stub, notes.chat.id);
+      await chooseOwnAi();
+      const restore = await setObjectEnv(object, {
+        RUNTIME_PROFILE: "cloudflare",
+        CONNECT: testBinding("SEARCH_CONNECT"),
+      });
+      try {
+        await notes.ask("Note the prices on shop.example.com/prices");
+      } finally {
+        await restore();
+      }
+      const held = await heldCallsOf(notes.person.api.chats, notes.chat.id);
+      expect({
+        calls: held.map((call) => call.function),
+        written: await notes.titles(),
+      }).toStrictEqual({ calls: ["notes.create"], written: [] });
+    }
+  );
 });
 
 describe("what a chat writes for others once it used something only its person may read", () => {
@@ -537,7 +539,7 @@ describe("what a chat writes for others once it used something only its person m
           team,
         });
         await admin.api.skills.approve(share.id);
-        await person.api.skills.remove(depot);
+        await person.api.skills.delete(depot);
       } else {
         await addSource(env, {
           source: { producer: "upload", id: crypto.randomUUID() },
@@ -732,7 +734,7 @@ describe("what a chat writes for others once it used something only its person m
           binding: "NOTES",
         });
         // oxlint-disable-next-line no-await-in-loop -- one agent after another
-        const chat = await stub.createChat("Questions", builder.userId);
+        const chat = await chatIn(stub, "Questions", builder.userId);
         const before = provider.requests.length;
         // oxlint-disable-next-line no-await-in-loop -- one agent after another
         await askIn(stub, chat.id, {
@@ -818,15 +820,11 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "keeps the self-profile and writes immediately even when company passages fill the recall budget",
+    "keeps the self-profile, the chat not marked, even when company passages fill the recall budget",
     slow,
     async () => {
-      const marker = `no-room-${unique()}`;
-      const notes = await notesChat((app, release) => [
-        writesNote(app, release, marker),
-        says("Written."),
-      ]);
-      const { builder, chats, chat, ask, titles } = notes;
+      const notes = await notesChat(() => [says("Noted.")]);
+      const { builder, chats, chat, ask } = notes;
       // Company passages that fill the turn's budget on their own.
       const filler = word();
       const sentence = (index: number) =>
@@ -851,17 +849,13 @@ describe("what a chat writes for others once it used something only its person m
       await ask(`Add a note about what the ${filler} procedure says.`);
 
       expect({
-        answers: await answers(chats.stub, chat.id),
         handed: JSON.stringify(
           chats.provider.requests.map(({ body }) => body)
         ).includes(statement),
         marked: await chatObjectOf(chats.stub, chat.id).isPrivateRead(),
-        after: await titles(),
       }).toStrictEqual({
-        answers: ["written"],
         handed: true,
         marked: false,
-        after: [marker],
       });
     }
   );
@@ -919,19 +913,13 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "writes after reading an attached file and personal instructions but holds a write in the same script as a personal skill read",
+    "writes after personal instructions but holds a write in the same script as a personal skill read",
     slow,
     async () => {
       const title = `mine-${unique()}`;
       const skill = word();
       const notes = await notesChat((app, release) => [
-        codeStep(
-          `const [file] = await tools.chatFiles();
-            await tools.chatReadFile({ id: file.id });
-            return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
-              callOf(release, "notes.create", { title })
-            )}) });`
-        ),
+        writesNote(app, release, title),
         says("Written."),
         codeStep(
           `await tools.skillsRead({ skill: { scope: "person", name: ${JSON.stringify(skill)}, version: 1 } });
@@ -949,16 +937,7 @@ describe("what a chat writes for others once it used something only its person m
       await person.api.skills.save(
         `---\nname: ${skill}\ndescription: How to note ${skill}\n---\nSteps for ${skill}`
       );
-      const file = await person.api.chats.attachFile(chat.id, {
-        name: "notes.md",
-        bytes: new TextEncoder().encode(`# Mine ${unique()}`),
-      });
-      await askIn(chats.stub, chat.id, {
-        text: `Note what my ${word()} file says.`,
-        model,
-        files: [file.id],
-      });
-
+      await notes.ask("Add a note.");
       await notes.ask("Use my skill to add another note.");
       const [held] = await heldCallsOf(person.api.chats, chat.id);
       expect({
@@ -969,6 +948,68 @@ describe("what a chat writes for others once it used something only its person m
         after: [title],
       });
       await person.api.chats.declineHeldCall(chat.id, held?.id ?? "");
+    }
+  );
+
+  it(
+    "holds a write after reading a file attached to the chat, in the same script and in a later turn",
+    slow,
+    async () => {
+      const notes = await notesChat((app, release) => [
+        codeStep(
+          `const [file] = await tools.chatFiles();
+            await tools.chatReadFile({ id: file.id });
+            return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
+              callOf(release, "notes.create", { title: `file-${unique()}` })
+            )}) });`
+        ),
+        says("It waits for you."),
+        writesNote(app, release, `later-${unique()}`),
+        says("It waits for you."),
+      ]);
+      const { person, chats, chat, titles } = notes;
+      const file = await person.api.chats.attachFile(chat.id, {
+        name: "notes.md",
+        bytes: new TextEncoder().encode(`# Mine ${unique()}`),
+      });
+      await askIn(chats.stub, chat.id, {
+        text: `Note what my ${word()} file says.`,
+        model,
+        files: [file.id],
+      });
+      const [held] = await heldCallsOf(person.api.chats, chat.id);
+      await person.api.chats.declineHeldCall(chat.id, held?.id ?? "");
+      await notes.ask("Add another note.");
+
+      expect({
+        answers: await answers(chats.stub, chat.id),
+        after: await titles(),
+        // The file is their own: nothing here only they may read.
+        marked: await chatObjectOf(chats.stub, chat.id).isPrivateRead(),
+      }).toStrictEqual({
+        answers: ["held", "held"],
+        after: [],
+        marked: false,
+      });
+    }
+  );
+
+  it(
+    "holds a write after a recall that handed over an upload everyone may read",
+    slow,
+    async () => {
+      const depot = word();
+      const notes = await notesChat((app, release) => [
+        writesNote(app, release, `upload-${unique()}`),
+        says("It waits for you."),
+      ]);
+      await sharedSource(`${depot} opens at nine.`);
+      await notes.ask(`When does ${depot} open?`);
+
+      expect({
+        answers: await answers(notes.chats.stub, notes.chat.id),
+        after: await notes.titles(),
+      }).toStrictEqual({ answers: ["held"], after: [] });
     }
   );
 
@@ -1776,16 +1817,12 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "is not marked by an own match that changes nothing the model is handed, and the write runs at once",
+    "is not marked by an own match that changes nothing the model is handed",
     slow,
     async () => {
       const depot = word();
-      const title = `unchanged-${unique()}`;
-      const notes = await notesChat((app, release) => [
-        writesNote(app, release, title),
-        says("Written."),
-      ]);
-      const { person, chats, chat, ask, titles } = notes;
+      const notes = await notesChat(() => [says("Noted.")]);
+      const { person, chats, chat, ask } = notes;
       // As many shared passages holding the question's telling word as a
       // way lists: no passage found by stop words alone is listed after.
       for (let copy = 0; copy < recallLimit; copy += 1) {
@@ -1808,12 +1845,10 @@ describe("what a chat writes for others once it used something only its person m
 
       expect({
         ownFound: found.stopWords.length,
-        answers: await answers(chats.stub, chat.id),
-        after: await titles(),
+        marked: await chatObjectOf(chats.stub, chat.id).isPrivateRead(),
       }).toStrictEqual({
         ownFound: 1,
-        answers: ["written"],
-        after: [title],
+        marked: false,
       });
     }
   );

@@ -1,9 +1,8 @@
-import { isExpectedError } from "@grasp-os/shared/errors";
+import { errorCodeOf, isExpectedError } from "@grasp-os/shared/errors";
 
-import { changeFailureText } from "../core-dropped-error.ts";
-import type { Session } from "../core.ts";
-import { codeOf } from "../error-words.ts";
-import type { useCore } from "../use-core.ts";
+import { changeFailureText } from "../core/core-dropped-error.ts";
+import type { Session } from "../core/core.ts";
+import type { useCore } from "../core/use-core.ts";
 
 /** What core answered once through, else why it wasn't. */
 export type Given<T> =
@@ -14,7 +13,7 @@ export type Given<T> =
  * Gives `work` to core: what it answered once through, else why it
  * wasn't. Outside components, as the React Compiler can't compile `try`.
  */
-export const give = async <T>(
+export const giveToCore = async <T>(
   core: ReturnType<typeof useCore>,
   work: (session: Session) => Promise<T>
 ): Promise<Given<T>> => {
@@ -24,7 +23,7 @@ export const give = async <T>(
     return {
       went: false,
       reason: changeFailureText(error),
-      code: codeOf(error),
+      code: errorCodeOf(error),
       closed: isExpectedError(error) && error.code === "brain.gap_closed",
     };
   }

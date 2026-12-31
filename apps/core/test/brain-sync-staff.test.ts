@@ -7,9 +7,9 @@ import type {
   BrainReport,
   BrainSyncConnection,
 } from "@grasp-os/shared/brain-report";
-import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
+import { env } from "cloudflare:workers";
 import {
   afterEach,
   beforeEach,
@@ -19,6 +19,8 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { syncForStaff } from "../src/brain/sync/staff-view.ts";
+import { signerFor } from "./admin-signing.ts";
 import {
   pickedLibrary,
   settle,
@@ -32,18 +34,18 @@ import {
   ownSourcesOnly,
 } from "./brain-sync-world.ts";
 import { mockIdpWith } from "./idp.ts";
+import { planOf, recordedQueries } from "./query-plans.ts";
 import { auditedDuring, routed, signedInApi } from "./sign-in.ts";
-import { adminCallSecret } from "./test-env.ts";
 
 mockIdpWith(idp);
 
 // Each synced connection as Grasp's staff see it in a client's Brain
-// report (src/brain/report-routes.ts, src/brain/sync.ts `syncForStaff`,
-// GRA-1817): when it last synced, whether it is behind, and its latest
-// error by code and time, read through the admin's signed request and in
-// the company's audit log; each connection by a hash of its ID, never
-// whose it is, its account or anything it holds. The shared world, fakes
-// and clock are in test/brain-sync-world.ts.
+// report (src/brain/report-routes.ts, src/brain/sync/staff-view.ts
+// `syncForStaff`, GRA-1817): when it last synced, whether it is behind, and its
+// latest error by code and time, read through the admin's signed request and in
+// the company's audit log; each connection by a hash of its ID, never whose it
+// is, its account or anything it holds. The shared world, fakes and clock are
+// in test/brain-sync-world.ts.
 
 const staffEmail = "grace.hopper@grasp.test";
 
@@ -57,14 +59,7 @@ const readReport = async (): Promise<{
     sentAt: new Date().toISOString(),
     staff: { email: staffEmail },
   });
-  const key = await hkdfHmacKey(adminCallSecret(), brainReportPurpose, [
-    "sign",
-  ]);
-  const signature = toHex(
-    new Uint8Array(
-      await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))
-    )
-  );
+  const signature = await signerFor(brainReportPurpose)(body);
   const response = await routed(brainReportPath, {
     method: "POST",
     headers: {
@@ -165,6 +160,17 @@ describe("sync as Grasp's staff see it", () => {
       });
     }
   );
+
+  it("counts each sync's items from an index alone, never reading the items", async () => {
+    const asked = await recordedQueries(async () => await syncForStaff(env));
+    const counted = asked.find(({ query }) =>
+      query.includes('from "brain_sync_items"')
+    );
+
+    expect(counted && (await planOf(counted))).toStrictEqual([
+      "SCAN brain_sync_items USING COVERING INDEX brain_sync_items_store_idx",
+    ]);
+  });
 
   it("shows nothing to a signed-in admin of the company without the admin's signature, and records nothing", async () => {
     const person = await signedInApi(idp, "admin");

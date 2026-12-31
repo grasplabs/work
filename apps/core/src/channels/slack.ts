@@ -28,11 +28,13 @@
  */
 import { SlackAdapter } from "@chat-adapter/slack";
 import { platformNameSchema } from "@grasp-os/shared/channel-accounts";
-import { channelCredentialPlaceholder } from "@grasp-os/shared/connect";
+import { channelCredentialPlaceholder } from "@grasp-os/shared/channel-requests";
+import { fromHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import type { Logger } from "chat";
 import { z } from "zod";
 
+import { SlackWords } from "./slack-words.ts";
 import { connectSend, throughConnect } from "./through-connect.ts";
 
 /** How far a request's timestamp may be from core's clock. */
@@ -40,10 +42,6 @@ const toleranceSeconds = 5 * 60;
 
 const signaturePattern = /^v0=(?<mac>[0-9a-f]{64})$/u;
 const timestampPattern = /^\d{1,12}$/u;
-
-/** Bytes from lowercase hex. */
-const hexBytes = (hex: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(hex.match(/../gu) ?? [], (pair) => Number.parseInt(pair, 16));
 
 /** Why a Slack request was refused, as the log says it. */
 type Refusal = "unconfigured" | "signature" | "timestamp" | "mac";
@@ -59,9 +57,10 @@ const refusalOf = async (
   if (secret === undefined || secret === "") {
     return "unconfigured";
   }
-  const mac = signaturePattern.exec(
+  const sent = signaturePattern.exec(
     request.headers.get("x-slack-signature") ?? ""
   )?.groups?.mac;
+  const mac = sent === undefined ? undefined : fromHex(sent);
   if (mac === undefined) {
     return "signature";
   }
@@ -82,7 +81,7 @@ const refusalOf = async (
   const signed = await crypto.subtle.verify(
     "HMAC",
     key,
-    hexBytes(mac),
+    mac,
     new TextEncoder().encode(`v0:${timestamp}:${body}`)
   );
   return signed ? undefined : "mac";
@@ -182,6 +181,10 @@ const adapterSendOf = (env: Env): Send => {
   return adapterSend;
 };
 
+class ReadingSlackAdapter extends SlackAdapter {
+  protected override readonly formatConverter = new SlackWords();
+}
+
 /**
  * Slack's adapter for this client's app, every request it is handed checked
  * by {@link verifiedSlackRequest}. Slack's Web API client sends through
@@ -194,7 +197,7 @@ const adapterSendOf = (env: Env): Send => {
  */
 export const slackAdapter = (env: Env): SlackAdapter => {
   const send = adapterSendOf(env);
-  return new SlackAdapter({
+  return new ReadingSlackAdapter({
     webhookVerifier: async (request, body) =>
       await verifiedSlackRequest(env, request, body),
     botToken: channelCredentialPlaceholder,
@@ -274,9 +277,19 @@ const nameOf = (
       user.profile?.display_name,
       user.name,
     ]
-      .map((each) => (each ?? "").replaceAll(/\p{Cc}+/gu, " ").trim())
+      .map((each) =>
+        (each ?? "")
+          .replaceAll(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ")
+          // What turns the text around it, or hides in it (`oneLineText`).
+          .replaceAll(/[\p{Bidi_C}\p{Cs}\u{E0000}-\u{E007F}]/gu, "")
+          .trim()
+          .slice(0, nameMaxLength)
+          // The half left of a character cut in two.
+          .replaceAll(/\p{Cs}/gu, "")
+          .trim()
+      )
       .find((each) => each !== "") ?? userId;
-  return platformNameSchema.parse(name.slice(0, nameMaxLength));
+  return platformNameSchema.parse(name);
 };
 
 /** Who Slack says `userId` is, read with `users.info` through connect, as the bot. */

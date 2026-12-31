@@ -1,15 +1,15 @@
 import type { Json } from "@grasp-os/shared/json";
 import { frameSocketCloseCodes } from "@grasp-os/shared/page-limits";
 import { appFunctionPath } from "@grasp-os/shared/pages";
-import { guestRole } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { loadRelease } from "../src/app-releases.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
 import { testApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
+import { signedInGuest } from "./guests.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { eventsFed, triggerFed } from "./outside-fed.ts";
@@ -24,6 +24,7 @@ import {
   reported,
 } from "./page-frames.ts";
 import type { AppFrame } from "./page-frames.ts";
+import { person } from "./sealed-apps.ts";
 import {
   auditedDuring,
   firstVersion,
@@ -32,17 +33,15 @@ import {
   outcome,
   refusalCode,
   signedInApi,
-  signedInWithRole,
   unique,
 } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { connectDb } from "./test-env.ts";
-import { person } from "./workflow-calls.ts";
 
 // A guest (GRA-2235) shared an App and using it, from the threat model
 // on the issue: what a guest's session reaches (an App shared with them,
-// as its user, and nothing else of the platform, guest-access.ts); who
-// may share an App with a guest, and in which role; an App that holds a
+// as its user, and nothing else of the platform, organization/guest-access.ts);
+// who may share an App with a guest, and in which role; an App that holds a
 // source reaching no guest, whoever shares it, at sharing and on every
 // request, a call, a live query or a stream already running included;
 // what a guest is inside the App (who they are, never
@@ -52,26 +51,11 @@ import { person } from "./workflow-calls.ts";
 
 const idp = mockIdp();
 
-type Person = Awaited<ReturnType<typeof signedInApi>>;
+type Person = Omit<Awaited<ReturnType<typeof signedInApi>>, "person">;
 
-/**
- * Makes the member `userId` a guest, as nothing in this pull request does
- * yet: nameless, as guest-members.ts makes one.
- */
-const makeGuest = async (userId: string): Promise<void> => {
-  await env.DB.batch([
-    env.DB.prepare("UPDATE members SET role = ? WHERE user_id = ?").bind(
-      guestRole,
-      userId
-    ),
-    env.DB.prepare("UPDATE users SET name = '' WHERE id = ?").bind(userId),
-  ]);
-};
-
-/** Someone signed in as a member, made a guest, on a connection of their own. */
-const signedInGuest = async (): Promise<Person> => {
-  const guest = await signedInWithRole(idp, "user");
-  await makeGuest(guest.userId);
+/** A guest signed in, on a connection of their own. */
+const connectedGuest = async () => {
+  const guest = await signedInGuest(idp);
   const { core, closed } = await openRpc(guest.session);
   return { ...guest, core, closed, api: core.authenticate() };
 };
@@ -436,7 +420,7 @@ const listed = async (who: Person): Promise<string[]> => {
 
 /**
  * An App or a workflow marked as having read the Brain by default, as
- * core's default read marks it (resource-brain.ts).
+ * core's default read marks it (bindings/resource-brain.ts).
  */
 const readByDefault = (subject: "app" | "workflow", id: string) =>
   env.DB.prepare(
@@ -468,7 +452,10 @@ const grantedRow = (
 /** A workflow's ID no other test has. */
 const workflowId = (): string => `workflow_${unique().replaceAll("-", "")}`;
 
-/** Marks App `app` as having read the Brain by default (resource-brain.ts). */
+/**
+ * Marks App `app` as having read the Brain by default
+ * (bindings/resource-brain.ts).
+ */
 const readsTheBrain = async (app: string): Promise<void> => {
   await env.DB.prepare(
     "INSERT INTO brain_default_reads (subject_type, subject_id, first_read_at) VALUES ('app', ?, ?)"
@@ -481,7 +468,7 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
   it("opens and calls it as its user, and reaches no other App and nothing else of the platform", async () => {
     const { builder, ...shared } = await desk();
     const other = await desk(builder);
-    const guest = await signedInGuest();
+    const guest = await connectedGuest();
     await share(builder, shared.app, guest);
     const frame = await openedFrame(guest, shared.app);
     const elsewhere = { ...frame, address: await addressOf(other.app) };
@@ -544,7 +531,7 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
   it("is shared it only as its user, named by their address to whoever shares it, and marked as a guest", async () => {
     const { builder, app } = await desk();
     const member = await signedInApi(idp, "user");
-    const guest = await signedInGuest();
+    const guest = await connectedGuest();
     await share(builder, app, member);
 
     const offered = await builder.api.apps.members.candidates(app);
@@ -570,10 +557,10 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
       // Someone who only uses it isn't told the guest's address.
       toMember: await guestIn(member),
     }).toStrictEqual({
-      offered: { id: guest.userId, name: guest.person.email, guest: true },
+      offered: { id: guest.userId, name: guest.address, guest: true },
       asBuilder: "app.member_invalid",
       asUser: "ok",
-      toBuilder: { name: guest.person.email, role: "user", guest: true },
+      toBuilder: { name: guest.address, role: "user", guest: true },
       toMember: { name: "", role: "user", guest: true },
     });
   });
@@ -582,7 +569,7 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     const shared = await desk();
     const { builder, app } = shared;
     const admin = await signedInApi(idp, "admin");
-    const guest = await signedInGuest();
+    const guest = await connectedGuest();
     await readsTheBrain(app);
 
     const events = await auditedDuring(async () => {
@@ -616,7 +603,7 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
 
   it("is never shared one fed by what anyone outside the company writes, recorded with why, and is shared one fed only by an App's page", async () => {
     const builder = await signedInApi(idp, "builder");
-    const guest = await signedInGuest();
+    const guest = await connectedGuest();
     const admin = await person("admin");
     // Each a workflow that calls the App's functions, as an admin set it
     // up: started by mail to an email trigger's address or by a webhook,
@@ -664,7 +651,7 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
   it("loses it for good on their next request once it gains a source of any kind", async () => {
     const builder = await signedInApi(idp, "builder");
     const admin = await signedInApi(idp, "admin");
-    const guest = await signedInGuest();
+    const guest = await connectedGuest();
     const now = Date.now();
     // Each kind of source, as a grant, connect's record of a connection
     // or core's mark of a default read leaves it.
@@ -785,7 +772,7 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     const shared = await desk();
     const { builder, app } = shared;
     const member = await signedInApi(idp, "user");
-    const guest = await signedInGuest();
+    const guest = await connectedGuest();
     await share(builder, app, member);
     await share(builder, app, guest);
     await call(shared, member, "desk.shared");
@@ -815,7 +802,7 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     const shared = await desk();
     const { builder, app, release } = shared;
     const member = await signedInApi(idp, "user");
-    const guest = await signedInGuest();
+    const guest = await connectedGuest();
     await share(builder, app, member);
     await share(builder, app, guest);
     const pushes: string[] = [];
@@ -863,7 +850,7 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
   it("is sent no more of a stream's progress once the App gains a source while it runs", async () => {
     const shared = await desk();
     const { builder, app, release } = shared;
-    const guest = await signedInGuest();
+    const guest = await connectedGuest();
     await share(builder, app, guest);
     const response = await fromOwnFrame(
       await openedFrame(guest, app),
@@ -944,7 +931,7 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     const shared = await desk();
     const { builder, app } = shared;
     const member = await signedInApi(idp, "user");
-    const guest = await signedInGuest();
+    const guest = await connectedGuest();
     await share(builder, app, member);
     await share(builder, app, guest);
     const written = [];
@@ -999,7 +986,7 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
       user: {
         id: guest.userId,
         name: "",
-        email: guest.person.email,
+        email: guest.address,
         roles: ["user"],
       },
       look: "permission.denied",
@@ -1023,7 +1010,7 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     const shared = await desk();
     const { builder, app, release } = shared;
     const admin = await signedInApi(idp, "admin");
-    const guest = await signedInGuest();
+    const guest = await connectedGuest();
     await share(builder, app, guest);
     // Their frame's connection as core holds it, whose last reading of
     // their session is from before they were removed: within the
@@ -1055,8 +1042,8 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     const shared = await desk();
     const { builder, app } = shared;
     const admin = await signedInApi(idp, "admin");
-    const guest = await signedInGuest();
-    const removed = await signedInGuest();
+    const guest = await connectedGuest();
+    const removed = await connectedGuest();
     await share(builder, app, guest);
     await share(builder, app, removed);
     const followed = await followedVersion(

@@ -10,7 +10,7 @@ import { msg } from "@lingui/core/macro";
 // catalog's source, then the connector's id, as the catalog names it. A
 // connector made from a URL has an id no release takes, and so none. One
 // of the release may have none either: lists word it by its category, and
-// its page by a general sentence (integration-facts.ts).
+// its page by a general sentence (connector-facts.ts).
 
 /** A tagline of Grasp's own: shown in the page's language, matched in English too. */
 interface OwnDescription {
@@ -44,6 +44,10 @@ export const ownDescriptions: Readonly<
     bouwmakers: tagline(
       msg`Look up construction projects, invoices, and orders`,
       "Look up construction projects, invoices, and orders"
+    ),
+    "e-boekhouden": tagline(
+      msg`Look up ledger balances, journal entries, and contacts`,
+      "Look up ledger balances, journal entries, and contacts"
     ),
   },
   connector: {

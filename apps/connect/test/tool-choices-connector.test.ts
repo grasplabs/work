@@ -1,7 +1,5 @@
-import type {
-  ConnectionPerson,
-  ConnectorTools,
-} from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import type { ConnectorTools } from "@grasp-os/shared/connector-tools";
 import { isRecord } from "@grasp-os/shared/json";
 import {
   createExecutionContext,
@@ -34,7 +32,7 @@ import { racingDb, racingRead } from "./racing-db.ts";
 // What each tool of a connection to a connector may do when the chat's
 // agent calls it (GRA-2383), as its admin or owner chose, under the
 // admin's block on the connector, which is their last word. The threat
-// model is in src/tool-choices.ts; a suite's are in
+// model is in src/calls/tool-choices.ts; a suite's are in
 // tool-choices-suite.test.ts.
 
 mcpInternet();
@@ -733,7 +731,7 @@ describe("a connector's tool chosen as Write", () => {
       input: {},
       // A key of the agent's own, freed for the same call again: the one
       // connect makes for a chat keeps why its send was refused instead,
-      // for the chat to read (pending.ts `keyMadeFor`).
+      // for the chat to read (calls/pending.ts `keyMadeFor`).
       idempotencyKey: crypto.randomUUID(),
     };
     const held = await callAsIs(agent, call);

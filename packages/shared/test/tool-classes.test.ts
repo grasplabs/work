@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { toolClassOf } from "../src/connect.ts";
+import { toolClassOf } from "../src/tool-classes.ts";
 
 describe("a tool's class", () => {
   it("reads or changes what the person or the company has, by its flag", () => {

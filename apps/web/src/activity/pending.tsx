@@ -13,10 +13,10 @@ import { msg, ph, plural, select } from "@lingui/core/macro";
 
 import {
   connectionName,
-  integrationNames,
+  connectorNames,
 } from "../connections/connection-name.ts";
 import { eventNameOf } from "../connections/event-names.ts";
-import type { Session } from "../core.ts";
+import type { Session } from "../core/core.ts";
 import {
   appName,
   appsById,
@@ -45,7 +45,7 @@ export interface PendingRequests {
   directory: Directory;
 }
 
-/** The catalog's entries, to name integrations by. */
+/** The catalog's entries, to name connectors by. */
 const catalogEntries = async (session: Session) => {
   const { entries } = await session.connections.catalog();
   return entries;
@@ -56,7 +56,7 @@ const catalogEntries = async (session: Session) => {
  * them), with the names to show. The Apps are read in full, not only for
  * names: they say which version an admin reviews, so the tab fails
  * without them rather than offer the wrong decisions. The catalog is read
- * for names only: without it, a connection's integration is named by its
+ * for names only: without it, a connection's connector is named by its
  * provider's ID.
  */
 export const readRequestNames = async (
@@ -75,7 +75,7 @@ export const readRequestNames = async (
       people,
       teams,
       apps: appsById(apps),
-      integrations: integrationNames(entries),
+      connectors: connectorNames(entries),
     },
   };
 };
@@ -117,7 +117,7 @@ export const holderName = (
 
 /**
  * Where connection `id` is, as core labelled it for the reader in
- * `labels`: by its integration, as the catalog names it (its provider's
+ * `labels`: by its connector, as the catalog names it (its provider's
  * ID where the catalog doesn't list it), and its account
  * (`connectionName`); as another person's own, by that person where
  * core named them (the one who asked) and the directory knows them; as
@@ -135,11 +135,11 @@ const placeOf = (
   }
   switch (label.kind) {
     case "named": {
-      const integration =
-        directory.integrations?.get(label.provider) ?? label.provider;
+      const connector =
+        directory.connectors?.get(label.provider) ?? label.provider;
       return {
         where: "named",
-        account: connectionName(integration, label.account),
+        account: connectionName(connector, label.account),
       };
     }
     case "personal": {
@@ -212,7 +212,7 @@ export const objectOf = (
   }
   if (object.type === "app") {
     // An agent's permission on an App's functions, by action as core
-    // checks it (agent-apps.ts): `read` calls its queries, `write` its
+    // checks it (chat/assistant/apps.ts): `read` calls its queries, `write` its
     // mutations and actions, and neither allows the other's.
     const app = appName(directory, object.appId);
     const reads = actions.includes("read");

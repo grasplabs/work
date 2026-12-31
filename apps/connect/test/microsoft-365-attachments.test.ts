@@ -1,7 +1,8 @@
-import type { ConnectionPerson, PendingAction } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
 import { toBase64 } from "@grasp-os/shared/encoding";
+import type { PendingAction } from "@grasp-os/shared/held-actions";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";

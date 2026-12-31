@@ -29,8 +29,8 @@ import type { ReactNode } from "react";
 import { TopError } from "../frame/top-error.tsx";
 import { chooseLocale } from "../i18n.ts";
 import { LanguageCards } from "../onboarding/language-cards.tsx";
-import { smoothly } from "../onboarding/smoothly.ts";
-import { Actions, Page, Quiet, Words } from "./calm.tsx";
+import { smoothly } from "../onboarding/screen-transition.ts";
+import { Actions, Page, Quiet, Words } from "./calm-screen.tsx";
 import { DitherOver } from "./frame.tsx";
 import { budgetMinutes } from "./progress.ts";
 import { useResearch } from "./research.tsx";
@@ -278,7 +278,6 @@ const Answers = ({
   );
 };
 
-/** The start: one decision, centred. */
 /**
  * The very first screen: the language they want to talk in, on the setup's
  * own language cards (onboarding/language-cards.tsx). A press chooses it and goes on to the
@@ -334,6 +333,7 @@ export const PickLanguage = ({
   );
 };
 
+/** The start: one decision, centred. */
 export const Consent = ({
   name,
   company: named,

@@ -3,14 +3,17 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { withheldResponse, withheldResult } from "../src/agent.ts";
 import { addSource } from "../src/brain/index.ts";
-import { withheldSummary } from "../src/chat-agent.ts";
+import {
+  withheldResponse,
+  withheldResult,
+} from "../src/chat/assistant/agent.ts";
+import { withheldSummary } from "../src/chat/assistant/chat-agent.ts";
 import {
   appRead,
   brainVersionRead,
   encodeBrainPin,
-} from "../src/history-access.ts";
+} from "../src/chat/assistant/history-access.ts";
 import {
   activeTurnIn,
   askIn,
@@ -33,9 +36,9 @@ import type { FakeProvider } from "./model-provider.ts";
 import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 
 // What a chat's model is sent once a result the chat holds may no longer
-// be read (chat-agent.ts `withhold`), through the chat's own object, its
-// turns and the model gateway: the requests the provider gets, and what
-// the chat's follower is shown. Starts from the ways it can fail: the
+// be read (chat/assistant/chat-agent.ts `withhold`), through the chat's own
+// object, its turns and the model gateway: the requests the provider gets, and
+// what the chat's follower is shown. Starts from the ways it can fail: the
 // result, or what the model wrote after it, in a later request; a summary
 // pi made of it sent after it was withheld; a restart of the object that
 // sends it again; one of two results withheld at once still sent; one
@@ -60,8 +63,8 @@ const reads = (suffix: string) =>
 /**
  * The oldest `count` code runs of the chat (all when none is given), never
  * the recall before a question, now rest on `source`: by default one no
- * check confirms (a Knowledge collection, history-access.ts), so each is
- * withheld from the chat's next request on.
+ * check confirms (a Knowledge collection, chat/assistant/history-access.ts), so
+ * each is withheld from the chat's next request on.
  */
 const unreadable = async (
   stub: WorkspaceStub,
@@ -199,7 +202,8 @@ describe("a result a chat can no longer read", setUpTime, () => {
         JSON.stringify(after.messages.slice(0, 2)) ===
         JSON.stringify(before.messages.slice(0, 2)),
       // Its person sees what they saw, the result included (only an
-      // erasure replaces it there, agent-conversation.ts `withholdErased`).
+      // erasure replaces it there, chat/assistant/conversation.ts
+      // `withholdErased`).
       shown: shownAfter.slice(0, shownBefore.length),
     }).toStrictEqual({
       canary: false,
@@ -425,7 +429,8 @@ describe("a result a chat can no longer read", setUpTime, () => {
     const mailed = await mail.did();
     expect({
       // It read the note of the decline, under the read: its guard stopped
-      // it before it sent anything (chat-agent.ts `requestRefusal`).
+      // it before it sent anything (chat/assistant/chat-agent.ts
+      // `requestRefusal`).
       stopped,
       canary: sent.some((body) => body.includes(canary)),
       asked: sent.at(-1)?.includes("And now?"),

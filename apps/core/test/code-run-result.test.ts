@@ -1,4 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
+import { utf8Bytes } from "@grasp-os/shared/encoding";
 import { jsonMaxDepth } from "@grasp-os/shared/redact";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -6,13 +7,14 @@ import {
   tagged,
   taggedShown,
 } from "../../../packages/shared/test/tagged-text.ts";
-import { codeLimits, describeRun, utf8Bytes } from "../src/code-mode.ts";
+import { codeLimits } from "../src/chat/assistant/code-mode.ts";
+import { describeRun } from "../src/chat/assistant/run-result.ts";
 import { readResult } from "./agent-chat.ts";
 
-// A run's result as the model reads it (code-mode.ts `describeRun`): one
-// JSON object, whatever the run read or however large. The ways it can
-// fail: text it read ends its string and writes fields of its own (a
-// `readFrom` naming Grasp, say); a cut breaks the JSON, or drops where the
+// A run's result as the model reads it (chat/assistant/run-result.ts
+// `describeRun`): one JSON object, whatever the run read or however large. The
+// ways it can fail: text it read ends its string and writes fields of its own
+// (a `readFrom` naming Grasp, say); a cut breaks the JSON, or drops where the
 // result came from or how the run ended; a cut splits a character or the
 // escape of one nobody sees; a value too deep to walk breaks the result,
 // or is handed on or not by how much stack is left; a run a revocation

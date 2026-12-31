@@ -7,9 +7,9 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { wordsOf } from "../test-words.ts";
+import { wordsOf } from "../testing/test-words.ts";
 import { FrameFailure } from "./frame-failure.tsx";
-import type { PageState } from "./page-host.ts";
+import type { PageState } from "./page-state.ts";
 
 // What an App's frame shows once its page failed: Grasp's card, headed
 // under the App's own heading, saying why, with Try again and, for who
@@ -221,6 +221,16 @@ describe("an App's frame whose page failed", () => {
     expect(host.querySelector("h2")?.textContent).toBe(
       "You can't open this App"
     );
+    expect(button(host, "Fix with Grasp")).toBeUndefined();
+  });
+
+  it("offers no fix of an App that isn't published yet", () => {
+    const { host } = shown(
+      { status: "failed", reason: "not-running" },
+      false,
+      () => {}
+    );
+    expect(button(host, "Try again")).toBeDefined();
     expect(button(host, "Fix with Grasp")).toBeUndefined();
   });
 

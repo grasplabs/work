@@ -7,7 +7,7 @@
  * frontend, and the compiler, SDK, kit and extractor files a seal, a build
  * and a workflow run read. On-prem, the workerd config binds `ASSETS` to
  * this Worker, and this Worker's `FILES` to a workerd disk service over the
- * same folder (scripts/workerd-assets.ts writes that config). The disk
+ * same folder (scripts/workerd/workerd-assets.ts writes that config). The disk
  * service answers a file's bytes alone, typed `application/octet-stream`,
  * and a folder as a JSON listing of it; this Worker answers as Workers'
  * assets do where core relies on it:
@@ -16,9 +16,9 @@
  *   it runs what it read (packages/compiler/src/index.ts,
  *   src/files/extract.ts);
  * - a path that names no file with the frontend's `index.html`
- *   (`not_found_handling: "single-page-application"`), which src/frontend.ts
- *   relies on for the frontend's own routes, and which core's readers take
- *   for a missing file by its type;
+ *   (`not_found_handling: "single-page-application"`), which
+ *   src/http/frontend.ts relies on for the frontend's own routes, and which
+ *   core's readers take for a missing file by its type;
  * - a folder never as its listing: `/dir/` is its `index.html`, as
  *   Workers' `html_handling` reads it, and a folder is no file otherwise;
  * - the caching headers Workers' assets send: an `ETag` and

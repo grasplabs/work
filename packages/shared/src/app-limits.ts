@@ -18,8 +18,8 @@ export const appLimits = {
   pathDepth: platformLimits.authoringPathDepth,
   nameLength: 100,
   descriptionLength: 1000,
-  /** Integrations a builder adds to an App by hand. */
-  addedIntegrations: 50,
+  /** Connectors a builder adds to an App by hand. */
+  addedConnectors: 50,
 } as const;
 
 /**

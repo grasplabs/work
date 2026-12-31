@@ -14,23 +14,27 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { useCore } from "../core/use-core.ts";
 import { useOrganizationName } from "../frame/organization-name.tsx";
-import { useCore } from "../use-core.ts";
 import { OrgCard } from "./org-card.tsx";
 
-// Settings › Workspace's card, its name against core's organization as the page
+// Settings › Company's card, its name against core's organization as the page
 // reaches it over RPC, faked: it keeps a new name, or refuses it, and the
 // page's next read answers with what it keeps. Beside the field, the
 // sidebar's line as frame/organization-name.tsx shows it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-/** Core's organization, named `first`; refusing every rename when `refuses`. */
-const fakeOrganization = (first: string, refuses = false) => {
+/** Core's organization, named `first`, its data kept in `dataRegion`; refusing every rename when `refuses`. */
+const fakeOrganization = (
+  first: string,
+  refuses = false,
+  dataRegion: Organization["dataRegion"] = "eu"
+) => {
   let current: Organization = {
     name: first,
     timeZone: "UTC",
-    dataRegion: "eu",
+    dataRegion,
     signInDomains: [],
     inbox: null,
     logo: null,
@@ -83,6 +87,17 @@ const Page = () => {
         : "";
     },
   });
+  const inEu = useRouterState({
+    select: (state) => {
+      const data: unknown = state.matches[0]?.loaderData;
+      return (
+        typeof data === "object" &&
+        data !== null &&
+        "dataRegion" in data &&
+        data.dataRegion === "eu"
+      );
+    },
+  });
   return (
     <>
       <Sidebar />
@@ -91,7 +106,7 @@ const Page = () => {
         organization={{
           name,
           timeZone: "UTC",
-          dataRegion: "eu",
+          dataRegion: inEu ? "eu" : null,
           signInDomains: [],
           inbox: null,
           logo: null,
@@ -172,7 +187,7 @@ const rename = async (name: string): Promise<void> => {
 const sidebar = (): string =>
   document.querySelector('[data-testid="sidebar"]')?.textContent ?? "";
 
-describe("Settings › Workspace › Name", () => {
+describe("Settings › Company › Name", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -208,4 +223,16 @@ describe("Settings › Workspace › Name", () => {
       ),
     }).toStrictEqual({ sidebar: "Noordkade Finance", said: true });
   });
+
+  it.each([
+    { dataRegion: "eu" as const, named: true },
+    { dataRegion: null, named: false },
+  ])(
+    "names the European Union only where the data is kept there: $dataRegion",
+    async ({ dataRegion, named }) => {
+      const { organization } = fakeOrganization("Noordkade", false, dataRegion);
+      await shown(organization);
+      expect(document.body.textContent.includes("European Union")).toBe(named);
+    }
+  );
 });

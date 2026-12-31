@@ -6,9 +6,9 @@ import {
   isBrowserBinding,
   isBinding,
   isWorkflowBinding,
-} from "./binding-checks.ts";
-import { bindingAliases, peopleDeclaration } from "./binding-types.ts";
-import type { AppBinding } from "./binding-types.ts";
+} from "./bindings/binding-checks.ts";
+import { bindingAliases, peopleDeclaration } from "./bindings/binding-types.ts";
+import type { AppBinding } from "./bindings/binding-types.ts";
 
 const refuse: (message: string) => never = refuser(AppDefinitionError);
 

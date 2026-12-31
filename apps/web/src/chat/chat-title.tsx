@@ -13,7 +13,7 @@ import { openedTitleOf, openedTitleShown } from "./chat-starts.ts";
 // (chat-page.tsx), as T3 Code and Vercel's chat template name a thread:
 // the page names the chat after the start of its first question (its
 // seed), and core asks a small model for a better one in the background
-// (core's chat-titles.ts), which the person's list brings a moment later.
+// (core's chat/titles.ts), which the person's list brings a moment later.
 // Rather than show the seed and then swap it, the head says the title is
 // being thought of, in Damsko's Shimmer, until the chat's name is no
 // longer its seed; then the name is drawn in, wiped on from its start as

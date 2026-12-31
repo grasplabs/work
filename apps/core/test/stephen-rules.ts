@@ -73,8 +73,8 @@ const doneAlready =
 
 /**
  * What only the harness writes to the model, never words for the person:
- * a result's field names (code-mode.ts `describeRun`) and the recall's
- * tag (chat-agent.ts `questionContent`).
+ * a result's field names (chat/assistant/run-result.ts `describeRun`) and the
+ * recall's tag (chat/assistant/chat-agent.ts `questionContent`).
  */
 const internalFraming = /readFrom|"(?:returned|logs|cut)"\s*:|<\/?recall\b/u;
 

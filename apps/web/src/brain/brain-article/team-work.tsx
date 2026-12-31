@@ -23,7 +23,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { AppLogo } from "../../connections/app-logo.tsx";
+import { ConnectorLogo } from "../../connections/connector-logo.tsx";
 import { formatList } from "../../format.ts";
 import { teamOfWork } from "../brain-atlas.ts";
 import { brainLinks } from "../brain-links.ts";
@@ -221,7 +221,7 @@ export const TeamWork = ({
                     to="/brain/$noteId"
                     {...stylex.props(styles.system, focusRing)}
                   >
-                    <AppLogo logo={note.logoSrc} name={note.title} />
+                    <ConnectorLogo logo={note.logoSrc} name={note.title} />
                   </Link>
                 </TooltipTrigger>
                 <TooltipContent>{note.title}</TooltipContent>

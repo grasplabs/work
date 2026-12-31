@@ -6,10 +6,11 @@ import { identifierSchema } from "./ids.ts";
 
 // The AI providers an organization can reach its models through, one list
 // for core and connect. Core's model gateway decides, meters and audits
-// every call (apps/core/src/models.ts); connect holds the credentials and
-// makes the provider's HTTP call (apps/connect/src/ai-providers.ts). Keys
-// belong to a person or organization (sealed in connect), or to Grasp
-// for platform features (connect Worker secrets, named here).
+// every call (apps/core/src/models/models.ts); connect holds the credentials
+// (apps/connect/src/credentials/ai-provider-keys.ts) and makes the provider's
+// HTTP call (apps/connect/src/ai/model-transport.ts). Keys belong to a person
+// or organization (sealed in connect), or to Grasp for platform features
+// (connect Worker secrets, named here).
 //
 // A model is named `<provider>/<model>`, by the provider's catalog in pi
 // (`anthropic/claude-sonnet-5-5`, `openai/gpt-5.4`,
@@ -66,9 +67,10 @@ export const aiEndpointLabelSchema = z
 
 /**
  * Every provider: an organization's, and ElevenLabs, which only Grasp's
- * own speech feature reaches, on Grasp's key (core's src/platform-ai.ts):
- * the admin's onboarding is said with it, an interview with Mistral,
- * which holds the onboarding interview too, on Grasp's key.
+ * own speech feature reaches, on Grasp's key (core's
+ * src/models/platform-ai.ts): the admin's onboarding is said with it, an
+ * interview with Mistral, which holds the onboarding interview too, on Grasp's
+ * key.
  */
 export const aiProviderIds = [
   ...organizationProviderIds,
@@ -160,8 +162,8 @@ export interface AiProviderSpec {
    * Its small model: the cheapest text model of its newest generation, by
    * `<provider>/<model>` in pi's catalog. An explicit re-check asks
    * it, and a small call of core's own (a chat's title, core's
-   * chat-titles.ts) goes to it for an organization whose default model is
-   * of the same maker and dearer (core's model-catalog.ts,
+   * chat/titles.ts) goes to it for an organization whose default model is
+   * of the same maker and dearer (core's models/catalog.ts,
    * `smallModelFor`). Never an older generation because it is cheaper, nor
    * a model the provider deprecated: pi's catalog prices each model but
    * says neither, so it is named here and moves with the provider's
@@ -217,7 +219,7 @@ export const aiProviders: Readonly<Record<AiProviderId, AiProviderSpec>> = {
       "openai-completions": "https://api.openai.com/v1",
     },
     // Its audio endpoints too, for Grasp's own speech and transcription
-    // (core's src/platform-ai.ts): models, never files or an account's.
+    // (core's src/models/platform-ai.ts): models, never files or an account's.
     paths: [
       "/v1/responses",
       "/v1/chat/completions",
@@ -508,14 +510,6 @@ export const aiRefusals = [
   "stored",
 ] as const;
 export type AiRefusal = (typeof aiRefusals)[number];
-
-/** Whose key a request uses. */
-export const aiCredentialSourceSchema = z.enum([
-  "organization",
-  "personal",
-  "platform",
-]);
-export type AiCredentialSource = z.infer<typeof aiCredentialSourceSchema>;
 
 /** The most characters a key may have. */
 export const aiKeyMaxLength = 512;
@@ -892,7 +886,8 @@ export const graspAiModelSchema = z.string().min(3).max(256);
  * - `spent`: what is spent leaves less than that until the next month;
  * - `held`: other requests' reservations do, until those end.
  */
-export type GraspChatsBlocked = "limit" | "spent" | "held";
+export const graspChatsBlockedWhys = ["limit", "spent", "held"] as const;
+export type GraspChatsBlocked = (typeof graspChatsBlockedWhys)[number];
 
 /** Grasp's AI, as an organization's admins see it. */
 export interface GraspAiListed {
@@ -1006,10 +1001,6 @@ export interface AiProvidersApi {
   setSource: (source: AiSource) => Promise<void>;
 }
 
-/** A key core hands connect to keep, for an organization or a person. */
-export const aiProviderKeySaveSchema = aiProviderAddSchema;
-export type AiProviderKeySave = AiProviderAdd;
-
 /** Why connect refused to keep a key. */
 export const aiKeyErrors = defineErrorFamily({
   "ai_key.invalid": "This isn't a valid key for this AI provider.",
@@ -1049,20 +1040,20 @@ export interface AiProviderConnectApi {
    */
   checkAiProviderKey: (
     scope: AiProviderScope,
-    request: AiProviderKeySave
+    request: AiProviderAdd
   ) => Promise<AiProviderKeyCheck>;
   /**
    * Seals and keeps a key for `scope`, replacing the matching provider (or
    * matching custom endpoint `id`), and records it for the audit log in the
-   * same write, in `by`'s name. With `replaces` (`AiProviderKeyCheck`), only
-   * over that revision, or over none: a key saved or removed since stays as
-   * it is (`ai_key.changed`).
+   * same write, in `by`'s name. Only over the revision `replaces` names
+   * (`AiProviderKeyCheck`), or over none: a key saved or removed since stays
+   * as it is (`ai_key.changed`).
    */
   saveAiProviderKey: (
     scope: AiProviderScope,
-    request: AiProviderKeySave,
+    request: AiProviderAdd,
     by: AuditActor,
-    replaces?: string | null
+    replaces: string | null
   ) => Promise<AiProviderKey>;
   /**
    * Updates an OpenAI-compatible endpoint's label or output limit without
@@ -1099,7 +1090,7 @@ export interface AiProviderConnectApi {
    * The provider's response as it streams, or connect's own refusal
    * (`aiRefusedHeader`). Stops the request, before its answer began, when
    * a byte arrives on `stop` or it breaks; `stop` closing says the
-   * answer began (core's model-transport-connect.ts). Without one, only
+   * answer began (core's models/transport-connect.ts). Without one, only
    * the call's deadline stops it.
    */
   modelFetch: (

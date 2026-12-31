@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { dropOwnAgentsOf } from "../src/agent-builder.ts";
-import { dropAgentWakesFor } from "../src/agent-wakes.ts";
-import { firstAgentId } from "../src/agents.ts";
+import { firstAgentId } from "../src/agents/agents.ts";
+import { dropOwnAgentsOf } from "../src/agents/builder.ts";
+import { dropAgentWakesFor } from "../src/agents/wakes.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { keptAgent } from "./instruction-saves.ts";
@@ -68,43 +68,46 @@ describe("previous agent documents", () => {
       list: await outcome(mine.agents()),
       record: await outcome(admin.agent(personal)),
       listByAdmin: await outcome(admin.agentDocuments(personal)),
-      deleteByAdmin: await outcome(admin.removeAgentDocument(personal, own.id)),
+      deleteByAdmin: await outcome(admin.deleteAgentDocument(personal, own.id)),
       listByOther: await outcome(other.agentDocuments(personal)),
-      deleteByOther: await outcome(other.removeAgentDocument(personal, own.id)),
+      deleteByOther: await outcome(other.deleteAgentDocument(personal, own.id)),
       listByMember: await outcome(mine.agentDocuments(company)),
       deleteByMember: await outcome(
-        mine.removeAgentDocument(company, shared.id)
+        mine.deleteAgentDocument(company, shared.id)
       ),
       guessedPersonal: await outcome(
-        admin.removeAgentDocument(company, own.id)
+        admin.deleteAgentDocument(company, own.id)
       ),
       guessedCompany: await outcome(
-        mine.removeAgentDocument(personal, shared.id)
+        mine.deleteAgentDocument(personal, shared.id)
       ),
     }).toStrictEqual({
       list: "role.forbidden",
-      record: "agent.unknown",
-      listByAdmin: "agent.unknown",
-      deleteByAdmin: "agent.unknown",
+      record: "agent.not_found",
+      listByAdmin: "agent.not_found",
+      deleteByAdmin: "agent.not_found",
       listByOther: "role.forbidden",
       deleteByOther: "role.forbidden",
       listByMember: "role.forbidden",
       deleteByMember: "role.forbidden",
-      guessedPersonal: "agent.document_unknown",
-      guessedCompany: "agent.document_unknown",
+      guessedPersonal: "agent.document_not_found",
+      guessedCompany: "agent.document_not_found",
     });
     expect({
       own: await mine.agentDocuments(personal),
       company: await admin.agentDocuments(company),
       first: await admin.agentDocuments(firstAgentId),
     }).toStrictEqual({ own: [own], company: [shared], first: [first] });
-    await mine.removeAgentDocument(personal, own.id);
-    await admin.removeAgentDocument(company, shared.id);
+    await mine.deleteAgentDocument(personal, own.id);
+    await admin.deleteAgentDocument(company, shared.id);
     const removals = await Promise.all([
-      outcome(admin.removeAgentDocument(firstAgentId, first.id)),
-      outcome(admin.removeAgentDocument(firstAgentId, first.id)),
+      outcome(admin.deleteAgentDocument(firstAgentId, first.id)),
+      outcome(admin.deleteAgentDocument(firstAgentId, first.id)),
     ]);
-    expect(removals.toSorted()).toStrictEqual(["agent.document_unknown", "ok"]);
+    expect(removals.toSorted()).toStrictEqual([
+      "agent.document_not_found",
+      "ok",
+    ]);
     await expect(
       Promise.all([personal, company, firstAgentId].map(keptFor))
     ).resolves.toStrictEqual([0, 0, 0]);

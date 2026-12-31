@@ -1,8 +1,8 @@
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { z } from "zod";
 
-import { CoreTimeoutError, deadline, timeoutMs } from "../core.ts";
-import { onItsWay } from "../newer-build.ts";
+import { CoreTimeoutError, deadline, timeoutMs } from "../core/core.ts";
+import { onItsWay } from "../core/newer-build.ts";
 
 // A person's own export of what only they may read (GRA-1839), over core's
 // route (core's brain/export-routes.ts): `GET` where it is, `POST` to start
@@ -66,7 +66,7 @@ const sent = async (
   signal: AbortSignal
 ): Promise<Response> => {
   // On its way until it is answered: no navigation loads the page anew
-  // meanwhile (newer-build.ts).
+  // meanwhile (core/newer-build.ts).
   const arrived = onItsWay();
   try {
     return await fetch(ownExportPath, { ...init, signal });
@@ -79,7 +79,7 @@ const sent = async (
 
 /**
  * The export the person's own store shows them: null when there is none.
- * Within `signal` (the read's, load-from-core.tsx: its deadline, or the
+ * Within `signal` (the read's, core/load-from-core.tsx: its deadline, or the
  * page left). An answer that isn't core's throws as core out of reach.
  */
 export const readOwnExport = async (
@@ -101,7 +101,7 @@ export const readOwnExport = async (
 
 /**
  * Starts the person's own export, or meets the one being written, within
- * a few seconds (core.ts `deadline`).
+ * a few seconds (core/core.ts `deadline`).
  */
 export const startOwnExport = async (): Promise<void> => {
   const response = await sent({ method: "POST" }, deadline());

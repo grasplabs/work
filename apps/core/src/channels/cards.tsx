@@ -1,5 +1,5 @@
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
-import { shownVisibly } from "@grasp-os/shared/chat";
+import { shownVisibly } from "@grasp-os/shared/visible-text";
 import {
   convertEmojiPlaceholders,
   Actions,
@@ -15,7 +15,7 @@ import {
 import type { CardElement, PostableCard } from "chat";
 import { z } from "zod";
 
-import { inertOn } from "./inert.ts";
+import { inertOn } from "./inert-text.ts";
 import { say } from "./words.ts";
 import type { ChannelLocale, LineName } from "./words.ts";
 
@@ -197,7 +197,7 @@ const RateButtons = ({
 
 /**
  * What a piece of an answer is on `platform`, as its card carries it: made
- * inert (inert.ts), which can make it longer (Slack's `&` is `&amp;`), and
+ * inert (inert-text.ts), which can make it longer (Slack's `&` is `&amp;`), and
  * that again as the adapter names its emoji in it. A piece is cut from the
  * answer as the model wrote it and measured as these, never cut from the
  * inert text, where a cut could part an escape such as `&lt;`.
@@ -383,8 +383,8 @@ export const piecesOf = (
  * (Teams), whole and inert on `platform`: as many cards as it takes, each
  * within what the platform takes in one message, its text cut as the model
  * wrote it, only where a paragraph or a sentence ends (`piecesOf`), each
- * piece made inert after the cut (inert.ts), in order, and the thumbs under
- * the last.
+ * piece made inert after the cut (inert-text.ts), in order, and the thumbs
+ * under the last.
  */
 export const answerCards = ({
   locale,
@@ -440,6 +440,15 @@ export const lineCard = (line: string): PostableCard => ({
 });
 
 /**
+ * A line of Stephen's that names what someone else wrote, as `platform` is
+ * posted it: on Slack on a card, where no mention in it resolves.
+ */
+export const postableLine = (
+  platform: string,
+  line: string
+): string | PostableCard => (platform === "slack" ? lineCard(line) : line);
+
+/**
  * Where a held write is: waiting for the press, or as the press ran it;
  * `skipped`, declined unrun as an earlier write on the card failed;
  * `notRun`, not run: it says so itself, but for on a card whose foot
@@ -461,7 +470,7 @@ export interface HeldWriteView {
   /** The hash of its exact input, which a press confirms. */
   inputHash: string;
   /**
-   * For a write to an App (held-app-calls.ts): the chat it is held in,
+   * For a write to an App (chat/held/app-calls.ts): the chat it is held in,
    * which a press decides it in. It is held because the chat used
    * something only its person can read, which its card says. None for
    * connect's.
@@ -484,12 +493,6 @@ export interface HeldWriteView {
   values: readonly { label: string; value: string }[];
   state: WriteState;
 }
-
-/**
- * What the turn read that other people wrote, which the card warns about:
- * mail, or a company record named by where it is.
- */
-export type ReadCheck = { read: "mail" } | { read: "record"; where: string };
 
 /**
  * A press refused at a write before anything of it was taken, as a
@@ -532,10 +535,10 @@ export interface HeldWritesCard {
   platform: string;
   /** In the order they run. */
   writes: readonly HeldWriteView[];
-  check?: ReadCheck;
+  check?: Press["check"];
   /**
    * Set once the press has ended; the card is edited in place. None on a
-   * card whose writes ended in more than one way (press.ts `goneAs`): each
+   * card whose writes ended in more than one way (card-press.ts `goneAs`): each
    * then says how it ended.
    */
   outcome?: PressOutcome;
@@ -556,9 +559,9 @@ export const cancelAction = "held-writes.cancel";
  * What a press on the card's buttons carries: exactly the writes it
  * showed, a write to an App with the chat it is held in, and what it warned
  * of (`check`: mail, the only warning a read gives until GRA-719), for a
- * card posted again for some of them (press.ts). It comes from the card itself, and runs only the presser's own
- * writes, so a press that drops or changes either changes only what they
- * are told.
+ * card posted again for some of them (card-press.ts). It comes from the card
+ * itself, and runs only the presser's own writes, so a press that drops or
+ * changes either changes only what they are told.
  */
 const pressSchema = z.strictObject({
   writes: z
@@ -612,14 +615,6 @@ const fieldWhole = (platform: string, label: string, value: string) =>
   convertEmojiPlaceholders(label, "slack").length +
     convertEmojiPlaceholders(value, "slack").length <=
     slackFieldChars;
-
-/** The card's warning about what the turn read, in the person's language. */
-const checkLine = (check: ReadCheck, locale: ChannelLocale, room: Room) =>
-  check.read === "mail"
-    ? say("checkMail", locale)
-    : say("checkRecord", locale, {
-        where: fit(check.where, maxTitleChars, room).text,
-      });
 
 /**
  * What a press on a card of `writes` carries (`Press`): each write's id
@@ -717,14 +712,11 @@ const laidOut = ({
 }: Pick<HeldWritesCard, "locale" | "platform" | "writes" | "check">) => {
   const room: Room = { left: outsideBytes };
   const shown = writes.slice(0, maxWritesOnCard);
-  const press = pressOfWrites(
-    shown,
-    check?.read === "mail" ? check : undefined
-  );
+  const press = pressOfWrites(shown, check);
   // A press that names more than a button carries can't be on the card.
   const pressFits = press.length <= buttonValueChars;
   room.left -= sizeOf(press);
-  const warning = check === undefined ? null : checkLine(check, locale, room);
+  const warning = check === undefined ? null : say("checkMail", locale);
   let whole = shown.length === writes.length && pressFits;
   const steps = shown.map((write, index) => {
     const title = fit(write.title, maxTitleChars, room);
@@ -750,7 +742,7 @@ const laidOut = ({
  * because a turn had no warning, and a press measures it the same,
  * whatever its card warned of.
  */
-const measuredCheck: ReadCheck = { read: "mail" };
+const measuredCheck: Press["check"] = { read: "mail" };
 
 /**
  * Whether `writes` lay out whole on one card to confirm on `platform`:
@@ -1039,6 +1031,7 @@ export const startAction = "workflow.start";
 
 /** A workflow Stephen offers to start, as the person sees it first. */
 export interface StartOfferCard {
+  platform: string;
   locale: ChannelLocale;
   /** Its id in `chat_workflow_offers`, which the press names. */
   offerId: string;
@@ -1057,6 +1050,7 @@ export interface StartOfferCard {
  * from it.
  */
 export const startOfferCard = ({
+  platform,
   locale,
   offerId,
   workflow,
@@ -1068,7 +1062,10 @@ export const startOfferCard = ({
   const shown = values.map((each) => {
     const label = fit(each.label, maxLabelChars, room);
     const value = fit(each.value, Number.POSITIVE_INFINITY, room);
-    whole &&= label.whole && value.whole;
+    whole &&=
+      label.whole &&
+      value.whole &&
+      fieldWhole(platform, label.text, value.text);
     return { label: label.text, value: value.text };
   });
   const card = (
@@ -1131,9 +1128,9 @@ const rememberedKind = {
 
 /**
  * A memory the agent saved of what the person said in their direct
- * message (remembered.ts), as the notice in Grasp's own chat shows it:
+ * message (undo.ts), as the notice in Grasp's own chat shows it:
  * what the Brain kept, whole, in as many sections as it takes, cut as
- * written and each piece made inert after the cut (`piecesOf`, inert.ts),
+ * written and each piece made inert after the cut (`piecesOf`, inert-text.ts),
  * as the model wrote some of it; whether it says how he should act for
  * them; and Undo, whose press names only the memory. Undo is always on
  * the card: it only ever retires the presser's own memory.

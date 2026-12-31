@@ -8,24 +8,24 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { eraseOwedDrafts } from "../src/apps/drafts/erasures.ts";
+import { writeToObject } from "../src/apps/drafts/object-drafts.ts";
 import {
   connectorDrafted,
   createClientConnector,
   deleteClientConnector,
-} from "../src/client-connectors.ts";
-import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { connectorDraft } from "../src/durable-objects.ts";
-import { writeToObject } from "../src/object-drafts.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/connections/client-connectors.ts";
+import { connectorDraft } from "../src/platform/durable-objects.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 
-// A client connector's draft, kept in its own object (connector-draft.ts)
-// and read and written through `drafts` as an App's is, from its threat
-// model: only the company's admins and builders read or write it; it
-// grows only within its limits; an App's or a workflow's draft is never
-// reached as a connector's, nor a connector's as theirs; a deleted
+// A client connector's draft, kept in its own object
+// (connections/connector-draft.ts) and read and written through `drafts` as an
+// App's is, from its threat model: only the company's admins and builders read
+// or write it; it grows only within its limits; an App's or a workflow's draft
+// is never reached as a connector's, nor a connector's as theirs; a deleted
 // connector's draft is erased, by the clock when that fails as it is
 // deleted, and a write read before its deletion lands nothing. Each test
 // makes its own people and connectors.
@@ -170,8 +170,11 @@ describe("a client connector's draft", () => {
       files: await drafts.files(subject),
       draft: await drafts.get(subject),
       events: await eventsOn(subject),
+      titled: JSON.stringify(await allEvents(subject)).includes("Warehouse"),
     }).toMatchObject({
       id: true,
+      // Its title is what someone typed: never in the log.
+      titled: false,
       empty: {},
       written: { base: null, changed: ["src/connector.ts"] },
       second: { revision: 2, changed: ["README.txt", "src/connector.ts"] },

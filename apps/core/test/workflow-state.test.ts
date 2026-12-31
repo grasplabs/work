@@ -1,4 +1,3 @@
-import type { Role } from "@grasp-os/shared/roles";
 import { workflowStateMaxBytes } from "@grasp-os/shared/workflow-resources";
 import { stepIdempotencyKey } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
@@ -11,24 +10,23 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../src/db/core/schema.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import {
-  createWorkflowResource,
-  deleteWorkflowResource,
-} from "../src/workflow-resources.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   readWorkflowState,
   resetWorkflowState,
   writeWorkflowState,
-} from "../src/workflow-state.ts";
+} from "../src/workflows/state.ts";
 import { racingDb } from "./apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
+import { person } from "./sealed-apps.ts";
 import { auditedDuring, outcome, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { leaveTeam, newTeam } from "./teams.ts";
 
-// What a workflow keeps between its runs (src/workflow-state.ts), from
+// What a workflow keeps between its runs (src/workflows/state.ts), from
 // its threat model: one workflow reading or writing another's state; a
 // value too large, alone or with what other runs kept; a step that wrote
 // writing again when it is replayed or tried again; a write by a run that
@@ -36,20 +34,6 @@ import { leaveTeam, newTeam } from "./teams.ts";
 // resetting it; values reaching the audit log; and state outliving its
 // workflow. Runs are set up as core keeps them, as their own tests make
 // them; the run host's calls are the functions it calls.
-
-/** A member of the organization in `role`, as their session has them. */
-const person = async (role: Role): Promise<Acting> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return { userId, role, teams: [], staff: false };
-};
 
 /** A workflow Ada builds, which Uma uses. */
 const counting = async () => {

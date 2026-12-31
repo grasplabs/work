@@ -5,12 +5,15 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
-import { admitCall } from "../src/call-admission.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { admitCall } from "../src/apps/functions/call-admission.ts";
+import {
+  callAppFunction,
+  callPageFunction,
+} from "../src/apps/functions/functions.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { boundIn, withFiles } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { makeLive } from "./live-version.ts";
@@ -31,7 +34,7 @@ import {
   startedRuns,
 } from "./sealed-workflow-starts-harness.ts";
 import { unique } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { alteredVersion, publishDefinition } from "./workflow-publishing.ts";
 
 // Starting workflows from a sealed App's functions, as they run in their
 // sandbox (spec 7.4, 9.5): the action's start and the mutation's staged
@@ -368,33 +371,17 @@ describe("a workflow reference's run history", { timeout: 180_000 }, () => {
 
     // Version 1's sealed build no longer verifying is the platform's
     // fault: the run's history tells nothing rather than failing the page.
-    const versionRow = (text: string) =>
-      env.DB.prepare(
-        "UPDATE workflow_resource_versions SET manifest = ? WHERE workflow_resource_id = ? AND version = 1"
-      ).bind(text, workflow.id);
+    const setManifest = async (text: string) => {
+      await alteredVersion(workflow.id, "manifest = ?", [text]);
+    };
     const manifest = await env.DB.prepare(
       "SELECT manifest FROM workflow_resource_versions WHERE workflow_resource_id = ? AND version = 1"
     )
       .bind(workflow.id)
       .first<{ manifest: string }>();
-    const immutable =
-      // As migration 0346 left it: only a version's label changes.
-      "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END";
-    await env.DB.batch([
-      env.DB.prepare(
-        "DROP TRIGGER workflow_resource_versions_immutable_update"
-      ),
-      versionRow(`${manifest?.manifest ?? ""} `),
-      env.DB.prepare(immutable),
-    ]);
+    await setManifest(`${manifest?.manifest ?? ""} `);
     const unverified = await ask(bob, { runId: bobs, pagination: {} });
-    await env.DB.batch([
-      env.DB.prepare(
-        "DROP TRIGGER workflow_resource_versions_immutable_update"
-      ),
-      versionRow(manifest?.manifest ?? ""),
-      env.DB.prepare(immutable),
-    ]);
+    await setManifest(manifest?.manifest ?? "");
 
     expect(pageOf(unverified)).toStrictEqual({
       items: [],

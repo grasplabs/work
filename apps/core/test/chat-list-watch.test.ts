@@ -19,12 +19,13 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { ChatsRpc, personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { ChatsRpc, personalWorkspaceId } from "../src/chat/rpc.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import { sessionEndedCloseCode } from "../src/rpc.ts";
-import { sessionRecheckMs } from "../src/session-check.ts";
-import { reopenJitter } from "../src/upstream.ts";
+import { sessionRecheckMs } from "../src/rpc/session-check.ts";
+import { reopenJitter } from "../src/rpc/upstream.ts";
 import { model, pausedReply, says, steeredObjects } from "./agent-chat.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { callAuth, openRpc, signedInApi } from "./sign-in.ts";
@@ -181,7 +182,7 @@ const until = async (check: () => void | Promise<void>) => {
 };
 
 describe("a person's list of chats", () => {
-  // Every pause before the list's socket opens again (upstream.ts), its
+  // Every pause before the list's socket opens again (rpc/upstream.ts), its
   // jitter's draw fixed at none: no test waits on a draw, nor on how long
   // a pause runs.
   const { draw } = reopenJitter;
@@ -242,7 +243,7 @@ describe("a person's list of chats", () => {
       ]);
       expect(follower.archived()).toBe(1);
     });
-    await ann.api.chats.remove(travel.id);
+    await ann.api.chats.delete(travel.id);
     await until(() => {
       expect(follower.rows()).toStrictEqual([]);
     });
@@ -263,7 +264,7 @@ describe("a person's list of chats", () => {
         Array.from(
           { length: 50 },
           async (_, at) =>
-            await object.createChat(`Old ${batch * 50 + at}`, ann.userId)
+            await chatIn(object, `Old ${batch * 50 + at}`, ann.userId)
         )
       );
       made.push(...chats.map(({ id }) => id));
@@ -290,7 +291,7 @@ describe("a person's list of chats", () => {
     // in, which moves it to the top, out of the pages still to come.
     const deleted = made[100] ?? "";
     const askedIn = made[50] ?? "";
-    await ann.api.chats.remove(deleted);
+    await ann.api.chats.delete(deleted);
     await ann.api.chats.send(askedIn, { text: "Still there?", model });
     await until(() => {
       expect(follower.rows()[0]?.title).toBe("Old 50");
@@ -774,7 +775,7 @@ describe("a person's list of chats", () => {
       warned.mockRestore();
     });
 
-    await ann.api.chats.remove(chat.id);
+    await ann.api.chats.delete(chat.id);
 
     await until(() => {
       expect(released.now).toBeTruthy();

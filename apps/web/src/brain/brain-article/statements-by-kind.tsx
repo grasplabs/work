@@ -45,13 +45,20 @@ export const StatementsByKind = ({
   const box = useRef<HTMLDivElement>(null);
   const kindOf = (id: string | undefined) =>
     rows.find((row) => row.statement.id === id)?.statement.kind;
-  const [tab, setTab] = useState(kindOf(activeId) ?? kern.counts[0]?.kind);
+  const [chosen, setChosen] = useState(
+    kindOf(activeId) ?? kern.counts[0]?.kind
+  );
+  // A kind whose last statement went gives way to the first, for good.
+  const [first] = kern.counts;
+  if (first !== undefined && !kern.counts.some(({ kind }) => kind === chosen)) {
+    setChosen(first.kind);
+  }
   const [opened, setOpened] = useState(activeId);
   if (activeId !== opened) {
     setOpened(activeId);
     const kind = kindOf(activeId);
     if (kind !== undefined) {
-      setTab(kind);
+      setChosen(kind);
     }
   }
   useEffect(() => {
@@ -69,10 +76,10 @@ export const StatementsByKind = ({
       title={t`What they told us`}
     >
       <div ref={box}>
-        {tab === undefined ? null : (
+        {first === undefined || chosen === undefined ? null : (
           <PillTabs
             label={t`Kinds of statements`}
-            onChange={setTab}
+            onChange={setChosen}
             style={styles.kinds}
             tabs={kern.counts.map(({ kind, count }) => ({
               value: kind,
@@ -80,11 +87,11 @@ export const StatementsByKind = ({
               leading: <Icon icon={kindIcon[kind]} />,
               count,
             }))}
-            value={tab}
+            value={chosen}
           >
             <ul {...stylex.props(styles.list)}>
               {rows
-                .filter((row) => row.statement.kind === tab)
+                .filter((row) => row.statement.kind === chosen)
                 .map((row) => (
                   <StatementLine
                     key={row.statement.id}

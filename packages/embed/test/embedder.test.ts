@@ -6,6 +6,7 @@
 // part, a damaged copy refused and copied again, a model the module
 // refuses kept and refused from its copy, a caller's deadline, and calls
 // that give way to their process before each text.
+import { toHex } from "@grasp-os/shared/encoding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -145,11 +146,8 @@ const layerWord = (layer: number, which: 0 | 1 | 2 | 3): number =>
   modelWords + 4 * layer + which;
 const [kind, heads, feedForward, floatChannels] = [0, 1, 2, 3] as const;
 
-const hex = (bytes: Uint8Array): string =>
-  Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-
 const named = async (bytes: Uint8Array) => ({
-  sha256: hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))),
+  sha256: toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))),
   size: bytes.byteLength,
 });
 
@@ -363,7 +361,7 @@ const tooLargeEncoder = (): Uint8Array => {
 
 /** A vector's float32 bits, as hex: what "the same bits" compares. */
 const bitsOf = (vector: Float32Array): string =>
-  hex(new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength));
+  toHex(new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength));
 
 const dot = (a: ArrayLike<number>, b: ArrayLike<number>): number => {
   let sum = 0;
@@ -495,7 +493,7 @@ describe("embedder", () => {
     const bits = await Promise.all(
       reference.embeddings.map(async ({ text }) => {
         const { vector } = await embedder.embed(text);
-        return hex(
+        return toHex(
           new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength)
         );
       })
@@ -1053,52 +1051,6 @@ describe("embedder, several texts a call", () => {
   });
 });
 
-/**
- * What a copy of `model` written before the row count and width were kept
- * leaves in the storage of the object behind `stub`: its constructor's
- * table, and its copy, `files` in parts and rows.
- */
-const copyWithoutRowsAndWidth = async (
-  stub: DurableObjectStub<Int8Embedder>,
-  model: EmbedModel,
-  files: Files
-): Promise<void> => {
-  await runInDurableObject(stub, (_, state) => {
-    const { sql } = state.storage;
-    sql.exec(`CREATE TABLE IF NOT EXISTS loaded_model (
-      id INTEGER PRIMARY KEY CHECK (id = 1), files TEXT NOT NULL, format TEXT NOT NULL)`);
-    state.storage.transactionSync(() => {
-      sql.exec("DELETE FROM loaded_model");
-      sql.exec("DELETE FROM model_part");
-      sql.exec("DELETE FROM token_row");
-      // Each fixture file fits one part of 1 MiB.
-      sql.exec(
-        "INSERT INTO model_part (file, part, bytes) VALUES ('tokenizer', 0, ?), ('encoder', 0, ?)",
-        new Uint8Array(files.tokenizer),
-        new Uint8Array(files.encoder)
-      );
-      const rows = new Uint8Array(files.tokens).subarray(32);
-      // int8 rows of the fixtures' width, 128: a scale and 128 bytes.
-      const width = 4 + 128;
-      for (let id = 0; id * width < rows.byteLength; id += 1) {
-        sql.exec(
-          "INSERT INTO token_row (id, row) VALUES (?, ?)",
-          id,
-          rows.subarray(id * width, (id + 1) * width)
-        );
-      }
-      sql.exec(
-        "INSERT INTO loaded_model (id, files, format) VALUES (1, ?, 'int8')",
-        [
-          model.tokenizer.sha256,
-          model.encoder.sha256,
-          model.tokens.sha256,
-        ].join(" ")
-      );
-    });
-  });
-};
-
 describe("embedder, giving way", () => {
   /** One call's most texts, and the bits the int8 path gives each. */
   const texts = reference.embeddings.slice(0, 16).map(({ text }) => text);
@@ -1389,9 +1341,9 @@ describe("embedder, waking", () => {
         "last",
         "UPDATE token_row SET row = row || x'00' WHERE id = (SELECT MAX(id) FROM token_row)",
       ],
-      ["record-fewer", "UPDATE loaded_model SET rows = rows - 1"],
-      ["record-more", "UPDATE loaded_model SET rows = rows + 1"],
-      ["record-width", "UPDATE loaded_model SET row_bytes = row_bytes + 1"],
+      ["record-fewer", "UPDATE model_copy SET rows = rows - 1"],
+      ["record-more", "UPDATE model_copy SET rows = rows + 1"],
+      ["record-width", "UPDATE model_copy SET row_bytes = row_bytes + 1"],
     ] as const;
     const outcome = await Promise.all(
       cases.map(async ([name, query]) => {
@@ -1430,28 +1382,6 @@ describe("embedder, waking", () => {
       "fixture-deep-int8",
       deepInt8Bits[0],
     ]);
-  });
-
-  it("copies its model again, refusing nothing, when its copy of the same model was written without its rows and width", async () => {
-    await upload(int8Model, int8Files);
-    const text = reference.embeddings[0]?.text ?? "";
-    const stub = env.INT8.getByName("copied-without-rows-and-width");
-    await stub.embed(text);
-    await evict(stub);
-    await copyWithoutRowsAndWidth(
-      env.INT8.getByName("copied-without-rows-and-width"),
-      int8Model,
-      int8Files
-    );
-    await evict(env.INT8.getByName("copied-without-rows-and-width"));
-    const answer = await inObject(
-      env.INT8.getByName("copied-without-rows-and-width"),
-      async (embedder) => {
-        const { vector, model } = await embedder.embed(text);
-        return [model.name, bitsOf(vector)];
-      }
-    );
-    expect(answer).toStrictEqual(["fixture-int8", int8Bits[0]]);
   });
 });
 

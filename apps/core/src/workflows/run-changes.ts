@@ -8,11 +8,11 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { appHost } from "../durable-objects.ts";
+import { appObject } from "../platform/durable-objects.ts";
 
 // Run status, live, on an App's pages: each time a run an App started
 // starts, waits for a decision, has it answered or closed, or ends, core
-// tells the App's host, whose live queries of that workflow read again
+// tells the App's object, whose live queries of that workflow read again
 // (`tellQueryFollowers`). A push says only that something changed: the
 // page's query reads it again, as its person, with what they may see of
 // it. Reading again, rather than taking a status from the push, also means
@@ -24,10 +24,10 @@ import { appHost } from "../durable-objects.ts";
  * an App did, that its person's runs of the App's workflow references
  * changed: admitted, a new status, ended. Each connection of that person
  * that follows a workflow query of the App (`workflows.<alias>.queries.*`,
- * workflow-reference-queries.ts) reads it again, through the gate, the
+ * reference-queries.ts) reads it again, through the gate, the
  * coalescing and the live-read budget a write to a table it read goes
- * through (query-subscriptions.ts). The signal names no run and carries
- * nothing: what a read answers is what the person may see now. Best
+ * through (apps/pages/query-subscriptions.ts). The signal names no run and
+ * carries nothing: what a read answers is what the person may see now. Best
  * effort, after the change is written: it never fails what changed the
  * run, and a page not told keeps what it shows until it follows again.
  */
@@ -60,10 +60,10 @@ export const tellQueryFollowers = async (
     if (run?.invokerType !== "app") {
       return;
     }
-    const host = appHost(env, appIdSchema.parse(run.invokerId));
-    await host.workflowRunsChanged(run.principal);
+    const object = appObject(env, appIdSchema.parse(run.invokerId));
+    await object.workflowRunsChanged(run.principal);
     if (run.asking === 1) {
-      await host.workflowDecisionsChanged();
+      await object.workflowDecisionsChanged();
     }
   } catch (error) {
     log.warn("workflow.query_followers_not_told", {
@@ -99,7 +99,7 @@ export const tellDecisionFollowers = async (
     if (receipt?.invokerType !== "app") {
       return;
     }
-    await appHost(
+    await appObject(
       env,
       appIdSchema.parse(receipt.invokerId)
     ).workflowDecisionsChanged();

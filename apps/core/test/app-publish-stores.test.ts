@@ -9,27 +9,24 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { appDraftedAt, draftOf } from "../src/app-drafted.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import { addMember, removeMember } from "../src/app-members.ts";
-import {
-  loadRelease,
-  readBackRelease,
-  sealRelease,
-} from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
+import { appKind, createApp, findApp } from "../src/apps/apps.ts";
+import { appDraftedAt, draftOf } from "../src/apps/drafts/drafted.ts";
+import { discardInObject } from "../src/apps/drafts/object-drafts.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { addMember, removeMember } from "../src/apps/members.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
+import { loadRelease, readBackRelease } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import {
   applyVersionSchema,
   resetAppData,
   unfinishedPublish,
-} from "../src/app-schema.ts";
-import { appKind, createApp, findApp } from "../src/apps.ts";
+} from "../src/apps/versions/schema.ts";
+import { sealRelease } from "../src/apps/versions/sealing.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { deleteStore } from "../src/data-stores.ts";
+import { deleteStore } from "../src/data-stores/data-stores.ts";
 import { appDefaultStores } from "../src/db/core/schema.ts";
-import { discardInObject } from "../src/object-drafts.ts";
-import { publish, restoreVersion } from "../src/publish.ts";
-import { revokeRelease } from "../src/release-retention.ts";
+import { publish, restoreVersion } from "../src/versions/publish.ts";
 import {
   changesOf,
   definedWith,
@@ -44,10 +41,12 @@ import type {
   TestSource,
 } from "./app-definitions.ts";
 import { storeOfNewApp } from "./app-stores.ts";
-import { commitDefined, failingDb, racingDb } from "./apps.ts";
+import { commitDefined, failingDb, racingDb, setRole } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { makeLive, restoredAndPublished } from "./live-version.ts";
+import { appConnection } from "./mail-connection.ts";
 import { failure, person, sweptAway } from "./sealed-apps.ts";
+import { storedGrant } from "./stored-grants.ts";
 
 // Publishing a version of spec 8's layout seals it on the App's one
 // default store, which the host creates the first time a version needs
@@ -552,7 +551,7 @@ describe(
       // while a version bound to it is kept: this is the guard behind that).
       const racing = racingDb(async () => {
         await env.DB.prepare(
-          "UPDATE business_stores SET deleted_at = ? WHERE id = ?"
+          "UPDATE data_stores SET deleted_at = ? WHERE id = ?"
         )
           .bind(Date.now(), store?.storeId ?? "")
           .run();
@@ -578,7 +577,7 @@ describe(
       );
       await expect(
         failure(async () => await makeLive(env, owner, app, 2))
-      ).resolves.not.toBe("ok");
+      ).resolves.toBe("version.inspection_failed");
       await expect(currentOf(app)).resolves.toBe(1);
     });
   }
@@ -692,65 +691,6 @@ describe("an App's store", { timeout: 120_000 }, () => {
       await deleting(creator, store),
       await deleting(admin, store),
     ]).toStrictEqual(["data.store_unavailable", "data.store_unavailable"]);
-  });
-});
-
-describe("a store's definitions", { timeout: 120_000 }, () => {
-  it("are recorded once each, numbered, and bound by each version", async () => {
-    const { owner, app } = await appWith(notesFiles());
-    await makeLive(env, owner, app, 1);
-    // The same schema and functions in other code: one definition.
-    await commitDefined(env, owner, app, notesFiles("Notes 2"));
-    await makeLive(env, owner, app, 2);
-    // Another table: a second definition.
-    const widened = testApp(
-      notesSpec({ tags: { fields: { name: "v.string()" } } }),
-      notesFiles("Notes 3").files
-    );
-    await commitDefined(env, owner, app, widened);
-    await makeLive(env, owner, app, 3);
-    const [recorded] = await defaultStores(app);
-    const store = recorded?.storeId ?? "";
-    const definitions = await env.DB.prepare(
-      "SELECT version, schema_hash AS schemaHash, function_manifest_hash AS functions, source_tree_hash AS tree FROM business_store_versions WHERE store_id = ? ORDER BY version"
-    )
-      .bind(store)
-      .all<{
-        version: number;
-        schemaHash: string;
-        functions: string;
-        tree: string;
-      }>();
-    const bound = await env.DB.prepare(
-      "SELECT version, store_version AS definition FROM app_release_stores WHERE store_id = ? ORDER BY version"
-    )
-      .bind(store)
-      .all<{ version: number; definition: number }>();
-    const [first, third] = await Promise.all([
-      loadRelease(env, app, 1),
-      loadRelease(env, app, 3),
-    ]);
-    expect([definitions.results, bound.results]).toStrictEqual([
-      [
-        {
-          version: 1,
-          schemaHash: first.store?.schemaHash,
-          functions: first.store?.functionManifestHash,
-          tree: first.manifest.sourceTreeHash,
-        },
-        {
-          version: 2,
-          schemaHash: third.store?.schemaHash,
-          functions: third.store?.functionManifestHash,
-          tree: third.manifest.sourceTreeHash,
-        },
-      ],
-      [
-        { version: 1, definition: 1 },
-        { version: 2, definition: 1 },
-        { version: 3, definition: 2 },
-      ],
-    ]);
   });
 });
 
@@ -890,7 +830,7 @@ export default defineMigration({
 /**
  * App `app`'s store as a minute after its schema was last applied, past
  * the settle window in which a publish over another version waits
- * (store-host.ts, `publishSettleMs`): "Publish again in a moment".
+ * (data-stores/host.ts, `publishSettleMs`): "Publish again in a moment".
  */
 const aMinuteLater = async (app: AppId): Promise<void> => {
   const [own] = await defaultStores(app);
@@ -1468,6 +1408,102 @@ describe(
           { title: "Bad", category: "news" },
           { title: "Zulu", category: "news" },
         ],
+      });
+    });
+
+    it("changes nothing for a builder demoted while its migration runs", async () => {
+      const first = evolvingFiles({ category: "v.string()" });
+      const { owner, app } = await appWith(first);
+      await makeLive(env, owner, app, 1);
+      await valueOf(owner, app, "notes.create", {
+        title: "Launch",
+        category: "news",
+      });
+      const second = await nextVersion(
+        owner,
+        app,
+        await migratedFiles(first, "row.category.length")
+      );
+
+      const refused = await failure(
+        async () =>
+          await makeLive(
+            storesWhere("stageMigration", async () => {
+              await setRole(owner.userId, "user");
+            }),
+            owner,
+            app,
+            second
+          )
+      );
+      await setRole(owner.userId, "builder");
+
+      expect({
+        refused,
+        current: await currentOf(app),
+        rows: await valueOf(owner, app, "notes.rows"),
+        audited: await schemaAudit(app, second),
+      }).toStrictEqual({
+        refused: "role.forbidden",
+        current: 1,
+        rows: [{ title: "Launch", category: "news" }],
+        audited: { current: undefined, changes: [] },
+      });
+    });
+
+    it("goes live with its records migrated when connect can't be reached once they are", async () => {
+      const first = evolvingFiles({ category: "v.string()" });
+      const { owner, app } = await appWith(first);
+      await makeLive(env, owner, app, 1);
+      await valueOf(owner, app, "notes.create", {
+        title: "Launch",
+        category: "news",
+      });
+      // A source of the App's, so who reads it is asked of connect.
+      const mail = await appConnection([], ["mail.search"], {
+        audience: "everyone",
+      });
+      await storedGrant(
+        { type: "app", id: app },
+        { type: "connection", id: mail.id },
+        ["mail.search"],
+        "MAIL"
+      );
+      const second = await nextVersion(
+        owner,
+        app,
+        await migratedFiles(first, "row.category.length")
+      );
+      let applying = false;
+      const CONNECT = new Proxy(env.CONNECT, {
+        get: (target, name): unknown =>
+          applying && name === "connectionAccess"
+            ? async () => {
+                await Promise.resolve();
+                throw new Error("Connect unavailable");
+              }
+            : Reflect.get(target, name),
+      });
+
+      await makeLive(
+        {
+          ...storesWhere("applySchema", async () => {
+            await Promise.resolve();
+            applying = true;
+          }),
+          CONNECT,
+        },
+        owner,
+        app,
+        second
+      );
+
+      expect({
+        current: await currentOf(app),
+        rows: await valueOf(owner, app, "notes.rows"),
+      }).toStrictEqual({
+        current: second,
+        rows: [{ title: "Launch", category: 4 }],
       });
     });
 

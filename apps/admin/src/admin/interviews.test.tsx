@@ -134,9 +134,6 @@ describe("an organization's interviews", () => {
       leaked: pages.flatMap((each) =>
         [said, fact, linkCode].filter((text) => each.html.includes(text))
       ),
-      toCome: pages.some((each) =>
-        each.html.includes("This section isn’t in the admin yet.")
-      ),
       // Everyone still without their one reminder, marked at once by one button.
       remindAll: people.buttons.filter((name) =>
         /^Mark \d+ people reminded$/u.test(name)
@@ -149,7 +146,6 @@ describe("an organization's interviews", () => {
         setup: [],
       },
       leaked: [],
-      toCome: false,
       remindAll: 1,
     });
   });

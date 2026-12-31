@@ -19,9 +19,9 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
 
-import { appendAuditEvent, auditedIdOf } from "../audit-outbox.ts";
+import { appendAuditEvent, auditedIdOf } from "../audit/outbox.ts";
 import { permissions } from "../db/core/schema.ts";
-import { authorize } from "../permissions.ts";
+import { authorize } from "../permissions/permissions.ts";
 import { inHostBrainWords, inHostWords } from "./audited.ts";
 import { storedTeamsOf } from "./grant-teams.ts";
 import {
@@ -44,15 +44,15 @@ import type {
 } from "./index.ts";
 import { readSkillFor, selectSkillsFor } from "./skill-selection.ts";
 import type { HeldNow, SkillsReach } from "./skill-selection.ts";
-import { uploadersOf } from "./uploads.ts";
+import { readUploaders } from "./uploads.ts";
 
 export type { CodeEntitiesOperation, SourceVersionRef } from "./index.ts";
 
-// The Brain's recall for code: an App's action (resource-brain.ts), a
+// The Brain's recall for code: an App's action (bindings/resource-brain.ts), a
 // workflow's step (workflows/brain-calls.ts) and a chat's code
-// (agent-brain.ts) all come here, with the same request and the same pack
-// (`BrainRecall`, `BrainPack` in @grasp-os/runtime). The threat model is
-// on GRA-1731. In order:
+// (chat/assistant/brain-api.ts) all come here, with the same request and the
+// same pack (`BrainRecall`, `BrainPack` in @grasp-os/runtime). The threat model
+// is on GRA-1731. In order:
 //
 // - The request is untrusted: checked first, strictly, with the Brain's
 //   own limits (`codeRecallOf`), so it can't name a reader, groups or a
@@ -69,20 +69,20 @@ export type { CodeEntitiesOperation, SourceVersionRef } from "./index.ts";
 //   reads, of those, the teams the person it acts for is in now, never
 //   wider than the grant nor than them. What the App keeps of that is
 //   held to the same teams for everyone it is shared with: each team any
-//   of its grants names is one of its sources (app-provenance.ts), so it
+//   of its grants names is one of its sources (apps/provenance.ts), so it
 //   is shared with, and answers, only someone in all of them. What a run
 //   is handed may end up anywhere a member reads (a run's state, a
 //   decision, an App a run writes to), so a workflow's grant names no
-//   team (permissions.ts), and its recall holds nothing any member
+//   team (permissions/permissions.ts), and its recall holds nothing any member
 //   couldn't read at the source, whoever called. A chat's code (and its
 //   `searchBrain` tool) reads as the person the chat is for, their teams
 //   alone (`personal: false`), only in their own chat, in Grasp or their
 //   direct message on a chat app, in a turn they started
 //   (`RecallCaller.reach`); anywhere else (a turn a schedule or an event
 //   woke) as the company alone, as the
-//   recall before the question reads there (GRA-1820, turn-recall.ts).
-//   The person is always the one the call acts for
-//   (`onBehalfOf`, set by core from the session or the run, never by the
+//   recall before the question reads there (GRA-1820,
+//   chat/assistant/turn-recall.ts). The person is always the one the call acts
+//   for (`onBehalfOf`, set by core from the session or the run, never by the
 //   code), and must still be a member; the Brain filters inside its own
 //   search, so a pack never holds more than that reader may read, and
 //   never what only a person may read (GRA-1762).
@@ -107,16 +107,16 @@ export interface RecallCaller {
   readonly permissionId: PermissionId | null;
   /**
    * An App's or a workflow run's read with no grant, as core makes it for
-   * one that declares no permission to read the Brain (resource-brain.ts
-   * `brainByDefault`, GRA-2218; workflows/brain-calls.ts, GRA-2228): set
-   * by core alone, with a null `permissionId`, and read as the company
-   * alone.
+   * one that declares no permission to read the Brain
+   * (bindings/resource-brain.ts `brainByDefault`, GRA-2218;
+   * workflows/brain-calls.ts, GRA-2228): set by core alone, with a null
+   * `permissionId`, and read as the company alone.
    */
   readonly byDefault?: true;
   /**
    * For a chat's code and its `searchBrain` alone: `teams` reads its
    * person's teams and the company, only in their own chat, in Grasp or
-   * their direct message, in a turn they started (agent-brain.ts);
+   * their direct message, in a turn they started (chat/assistant/brain-api.ts);
    * absent, it reads the company
    * alone, wherever else it is called. Set by core from where the call is
    * made, never by the code. An App's and a workflow's reach is their
@@ -302,15 +302,15 @@ export const recallFor = async (
 // it finds for the asker, each with the one passage of theirs that recall
 // found first, its text as recall packs it, pinned with it. For a chat's
 // code alone
-// (agent-brain.ts `whoKnows`), never an App's or a workflow's, whose data
-// can reach people the asker isn't. How it can fail, and how it fails
-// closed:
+// (chat/assistant/brain-api.ts `whoKnows`), never an App's or a workflow's,
+// whose data can reach people the asker isn't. How it can fail, and how it
+// fails closed:
 //
 // - A person is named on the strength of a document the asker may not
 //   read. The passages are the Brain's, found as recall finds them for
 //   the chat's code (`recallFor`'s reach), filtered by the reader inside
 //   the Brain's own statements; each upload is checked again in the one
-//   statement that reads its uploader (`uploadersOf`), as the same
+//   statement that reads its uploader (`readUploaders`), as the same
 //   reader. A document they may not read answers as one nobody holds.
 // - What only one person may read becomes evidence for anyone else: no
 //   person's own store is read (`personal: false`; the shared store holds
@@ -362,7 +362,7 @@ export interface PersonWhoKnows {
 
 /**
  * Who knows about a topic, as code reads it: the people, by name; the
- * parts of the question nothing the asker may read holds; and whether the
+ * parts of the question no passage it read holds; and whether the
  * budget left a passage out, as recall's pack says: someone whose only
  * passage didn't fit is not named.
  */
@@ -438,8 +438,8 @@ export const whoKnowsFor = async (
           : []
     );
     // A team's upload as the person reads it now, in the same statement
-    // as its uploader (`uploadersOf`); none as the company alone.
-    const found = await uploadersOf(
+    // as its uploader (`readUploaders`); none as the company alone.
+    const found = await readUploaders(
       env,
       [...new Set(uploads.map(({ source }) => source.id))],
       { person: reachesTeams ? caller.authority.onBehalfOf : null }
@@ -626,9 +626,9 @@ export const skillsCallFor = async (
 };
 
 // The Brain's entities for code (GRA-1837 and GRA-1894, threat models on
-// the issues): an App's action (resource-brain.ts), a workflow's step
-// (workflows/brain-calls.ts) and a chat's code (agent-brain.ts) read an
-// entity's card and find entities. In order, as a recall's:
+// the issues): an App's action (bindings/resource-brain.ts), a workflow's step
+// (workflows/brain-calls.ts) and a chat's code (chat/assistant/brain-api.ts)
+// read an entity's card and find entities. In order, as a recall's:
 //
 // - The request first, strictly (`isCodeEntitiesRequest`): it can't name
 //   a reader.
@@ -663,7 +663,7 @@ export interface EntitiesCaller extends Omit<RecallCaller, "keep"> {
    */
   readonly keep?: (restsOn: CodeRestsOn) => Promise<void> | void;
   /**
-   * For an App's code alone (resource-brain.ts): the App whose own
+   * For an App's code alone (bindings/resource-brain.ts): the App whose own
    * memories it reads too, decided as it reads (brain/app-write-gate.ts
    * `appUsersReadBy`); none reads the company's alone.
    */

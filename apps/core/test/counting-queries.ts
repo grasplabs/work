@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 
-import { isDrainQuery } from "../src/audit-outbox.ts";
+import { isDrainQuery } from "../src/audit/outbox.ts";
 import { countingQueries as counting } from "../src/db/d1.ts";
 
 /**

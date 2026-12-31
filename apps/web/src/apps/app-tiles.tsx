@@ -58,7 +58,7 @@ import type { AppsView } from "./kept-apps.ts";
 
 // The Apps on the Apps page (apps-overview.tsx), as a grid of tiles or a
 // list of one-line rows. A tile is a soft rounded ground with the App's
-// picture on it (the one core keeps of its current version, app-pictures.ts)
+// picture on it (the one core keeps of its current version, apps/pictures.ts)
 // or, with none or one that won't load, the silhouette of an App page
 // (app-silhouette.tsx), or its process's mark; its name, one line, under
 // it. A row is the same App small: its mark, its name and where

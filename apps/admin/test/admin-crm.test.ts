@@ -5,12 +5,10 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { adminDatabase } from "../../deployer/src/db/act.ts";
 import { clients } from "../../deployer/src/db/schema.ts";
 import { mockAccess } from "../../deployer/test/access.ts";
-import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import {
   setStoreSecret,
   useStoreSecrets,
 } from "../../deployer/test/secrets-store.ts";
-import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import type { ClientAdmin } from "../src/clients/admin.ts";
 import { fetchClientAdmin } from "../src/clients/org-functions.ts";
 import { attioLimits } from "../src/crm/attio.ts";
@@ -20,6 +18,7 @@ import { adminDatabase as adminOwnDatabase } from "../src/db/act.ts";
 import { auditEvents, orgLinks } from "../src/db/schema.ts";
 import { attioValue, fakeAttio } from "./attio-fake.ts";
 import { mockCloudflare } from "./cloudflare.ts";
+import { liveClient } from "./live-client.ts";
 import { callServerFn } from "./pages.ts";
 
 const token = "test-deployer-token-admin-crm-7d2e41";
@@ -49,20 +48,6 @@ const eachTest = ({ withKey }: { withKey: boolean }): void => {
       await setStoreSecret(env.ATTIO_READ_KEY, "ATTIO_READ_KEY", attioKey);
     }
   });
-};
-
-/** An active client running a new release, whose core answers an empty snapshot. */
-const liveClient = async () => {
-  const release = await placedRelease("feat(core): crm");
-  const clientId = `client-${crypto.randomUUID().slice(0, 8)}`;
-  const name = `Noordkade ${clientId}`;
-  const { core } = await livePlacedClient(cloudflare, release, {
-    id: clientId,
-    name,
-    signIn: null,
-  });
-  core.admin = emptyAdminSnapshot("Noordkade");
-  return clientId;
 };
 
 /** Links `clientId` to Attio company `recordId` (null unlinks), as staff do under its Details. */
@@ -145,7 +130,7 @@ describe("an organization's company in Attio, with Attio's key", () => {
   eachTest({ withKey: true });
 
   it("reads a linked company, its people and its deals, writing nothing, and nothing of anyone else or of the key", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const { companyId } = noordkade();
 
     const linked = await link(clientId, companyId);
@@ -197,7 +182,7 @@ describe("an organization's company in Attio, with Attio's key", () => {
   });
 
   it("lists the calls with the company from its meetings, the newest first, naming only the company's people in them", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const { companyId } = noordkade();
     attio.meetings.push(
       {
@@ -251,8 +236,31 @@ describe("an organization's company in Attio, with Attio's key", () => {
     });
   });
 
+  it("lists the newest calls of a company with more than it reads, past those planned", async () => {
+    const { clientId } = await liveClient(cloudflare);
+    const { companyId } = noordkade();
+    // One a day, from 50 days ago to 30 days from now.
+    attio.meetings.push(
+      ...Array.from({ length: 81 }, (_, at) => ({
+        title: `Call ${at}`,
+        start: daysAgo(at - 30),
+        participants: [],
+        companyIds: [companyId],
+      }))
+    );
+
+    await link(clientId, companyId);
+    const crm = await crmOf(clientId);
+
+    expect(
+      crm?.state === "read"
+        ? crm.records.calls?.calls.map(({ title }) => title)
+        : crm
+    ).toStrictEqual(Array.from({ length: 20 }, (_, at) => `Call ${at + 30}`));
+  });
+
   it("lists its notes as the calls when the workspace has no meetings", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const { companyId } = noordkade();
     attio.hasMeetings = false;
     attio.notes.push(
@@ -272,7 +280,7 @@ describe("an organization's company in Attio, with Attio's key", () => {
   });
 
   it("reads no more than a page's worth of a company's people", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const companyId = crypto.randomUUID();
     const many = Array.from({ length: attioLimits.people + 5 }, () =>
       crypto.randomUUID()
@@ -294,7 +302,7 @@ describe("an organization's company in Attio, with Attio's key", () => {
   });
 
   it("reads a company Attio doesn't have as such, keeping the link", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const recordId = crypto.randomUUID();
     await link(clientId, recordId);
     await expect(crmOf(clientId)).resolves.toStrictEqual({
@@ -305,7 +313,7 @@ describe("an organization's company in Attio, with Attio's key", () => {
   });
 
   it("refuses a company Attio answers for another id", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const { companyId } = noordkade();
     attio.swapped.set(companyId, crypto.randomUUID());
     await link(clientId, companyId);
@@ -320,7 +328,7 @@ describe("an organization's company in Attio, with Attio's key", () => {
   });
 
   it("links only by a company's record id, audits each change, and unlinks", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const recordId = crypto.randomUUID();
 
     const byName = await link(clientId, "Noordkade Finance");
@@ -371,7 +379,7 @@ describe("an organization's company in Attio, without Attio's key", () => {
   eachTest({ withKey: false });
 
   it("reads Attio as not connected, keeps the company it is linked to, and asks Attio nothing", async () => {
-    const clientId = await liveClient();
+    const { clientId } = await liveClient(cloudflare);
     const { companyId } = noordkade();
     await link(clientId, companyId);
     expect({

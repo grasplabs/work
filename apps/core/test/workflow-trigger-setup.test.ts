@@ -1,12 +1,20 @@
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { maxFailedStarts } from "@grasp-os/shared/workflows";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createEventSource } from "../src/event-sources.ts";
-import { grantPermission, listPermissions } from "../src/permissions.ts";
+import {
+  grantPermission,
+  listPermissions,
+} from "../src/permissions/permissions.ts";
+import { listenersOf } from "../src/workflows/connector-events.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
+import { createEventSource } from "../src/workflows/event-sources.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
+import { sendTestEvent } from "../src/workflows/source-events.ts";
 import {
   createTriggerResource,
   listConnectionEvents,
@@ -14,48 +22,22 @@ import {
   setTriggerEnabled,
   updateTriggerResource,
   workflowTrigger,
-} from "../src/trigger-resources.ts";
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { listenersOf } from "../src/workflows/connector-events.ts";
-import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
-import { sendTestEvent } from "../src/workflows/source-events.ts";
+} from "../src/workflows/trigger-resources.ts";
 import { shareTestConnection } from "./brain-audiences.ts";
 import { addressFor, deliver, invoiceMail, runsOf } from "./email-triggers.ts";
+import { person } from "./sealed-apps.ts";
 import { auditedDuring, outcome, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Setting up a workflow's triggers before it is published, and changing
-// one (trigger-resources.ts), from its threat model: a trigger of a
+// one (workflows/trigger-resources.ts), from its threat model: a trigger of a
 // workflow never published starting something, granted or not, or an
 // occurrence from before the first publish starting after it; a change
 // carrying a grant over to another connection, event or source, or giving
 // the trigger another address; anyone but its owner, still a builder,
 // changing it; an unpublished draft deciding what a live trigger fills in;
 // and a publish or another change landing in the middle of one.
-
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 /** A workflow taking a string for each of `fields`. */
 const taking = (...fields: string[]): string =>
@@ -521,11 +503,20 @@ describe("changing a trigger", () => {
       }),
       beforePublish: await change(onEarly, withSender),
     };
+    // One made now is held to the same.
+    const madeUnfit = await outcome(
+      createTriggerResource(env, admin, {
+        kind: "email",
+        workflowId: live,
+        config: { input: withSender },
+      })
+    );
     const { config } = await workflowTrigger(env, admin, onLive);
     await publishDefinition(env, admin, live, taking("subject", "sender"));
 
     expect({
       kept,
+      madeUnfit,
       config,
       oncePublished: await change(onLive, withSender),
     }).toStrictEqual({
@@ -535,6 +526,7 @@ describe("changing a trigger", () => {
         wrongDefault: "workflow.resource_invalid",
         beforePublish: "ok",
       },
+      madeUnfit: "workflow.resource_invalid",
       config: { input: mail },
       oncePublished: "ok",
     });

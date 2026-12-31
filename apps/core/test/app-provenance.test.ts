@@ -1,4 +1,4 @@
-import { connectionOwnersMax } from "@grasp-os/shared/connect";
+import { connectionOwnersMax } from "@grasp-os/shared/connections";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
@@ -10,17 +10,17 @@ import {
   runsWithReadableSources,
   sourceWalkDepth,
   sourcesOfApps,
-} from "../src/app-provenance.ts";
+} from "../src/apps/provenance.ts";
 import { newTeam } from "./admin-teams.ts";
 import { outlook, published, requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import { triggerFed } from "./outside-fed.ts";
+import { person as directPerson } from "./sealed-apps.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 import { storedGrant, storedTrigger } from "./stored-grants.ts";
 import { connectDb } from "./test-env.ts";
-import { person as directPerson } from "./workflow-calls.ts";
 
 // Provenance on sharing: an App keeps what it reads, so sharing it must
 // reach nobody who couldn't read that where it comes from. The ways this
@@ -501,7 +501,10 @@ describe("sharing an App", () => {
   });
 });
 
-/** A permission row's subject and object types, as permissions.ts names them. */
+/**
+ * A permission row's subject and object types, as permissions/permissions.ts
+ * names them.
+ */
 type SubjectType = "app" | "workflow";
 type ObjectType = "connection" | "workflow";
 

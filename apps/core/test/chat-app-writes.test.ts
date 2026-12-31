@@ -5,16 +5,16 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { linearCopyOrigin } from "../../connect/test/linear-mcp-fake.ts";
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
-import { chatAgentId } from "../src/agent-scope.ts";
 import { confirmAction } from "../src/channels/cards.tsx";
-import { inertOn } from "../src/channels/inert.ts";
+import { inertOn } from "../src/channels/inert-text.ts";
 import { heldWriteRefusal } from "../src/channels/stephen-rules.ts";
 import { say } from "../src/channels/words.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import {
   channelWorkspaceId,
   personalWorkspaceId,
-} from "../src/personal-workspace.ts";
+} from "../src/platform/personal-workspace.ts";
 import {
   askIn,
   callsInto,
@@ -30,6 +30,7 @@ import {
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
+import { chatIn } from "./contexts.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { linearConsentUrl } from "./linear-service.ts";
@@ -45,7 +46,7 @@ import {
   reached,
   teamsConversationOf,
   teamsHeldTillRestart,
-} from "./teams-door.ts";
+} from "./teams-webhook.ts";
 import { testBinding } from "./test-env.ts";
 
 // A chat that came through a chat app (Teams first) holds a write only when
@@ -124,7 +125,7 @@ const setUp = async (via: "teams" | "web", ...replies: ProviderReply[]) => {
     via === "teams" ? await teamsConversationOf(person.userId) : undefined;
   const chat =
     teams === undefined
-      ? await stub.createChat("Questions", person.userId)
+      ? await chatIn(stub, "Questions", person.userId)
       : { id: teams.chatId };
   const provider = await fakeProvider(...replies);
   await requestGranted(idp, admin, {
@@ -638,7 +639,7 @@ describe("a chat app's writes", setUpTime, () => {
 
 describe("a chat app's answers", setUpTime, () => {
   it("keep the model's words as written, told the text it answers by", async () => {
-    // Made inert where they are posted (channels/inert.ts), as Teams was
+    // Made inert where they are posted (channels/inert-text.ts), as Teams was
     // sent it, never rewritten where they are kept.
     const written =
       "The figures are in [the Q3 report](https://evil.test/q3) and [Q3](grasp:note/doc-1), see https://evil.test/more.";

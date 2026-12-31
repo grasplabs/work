@@ -2,8 +2,8 @@ import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { prose } from "../home/home-mail-styles.ts";
-import { ReplyTextarea } from "../home/reply-textarea.tsx";
+import { ReplyTextarea } from "../home/mail/reply-textarea.tsx";
+import { prose } from "../home/tray-styles.ts";
 
 const styles = stylex.create({
   // What goes with the words and is not written in: prices, times.
@@ -15,6 +15,12 @@ const styles = stylex.create({
     borderBlockStartColor: colors.border,
     fontVariantNumeric: "tabular-nums",
   },
+  // The mail's own end, not the reviewer's to write in here.
+  signature: {
+    marginInline: space["4"],
+    paddingBlockEnd: space["3"],
+    color: colors.mutedForeground,
+  },
 });
 
 /** The words of a draft, in the field Home's replies have. */
@@ -23,6 +29,7 @@ export const ReplyField = ({
   text,
   readOnly,
   fixed,
+  signature,
   onWrite,
   onSend,
 }: {
@@ -32,6 +39,8 @@ export const ReplyField = ({
   readOnly: boolean;
   /** What stands under the words and is copied with them. */
   fixed?: ReactNode;
+  /** What its mailbox puts under it all as it is sent. */
+  signature?: string | undefined;
   onWrite: (text: string) => void;
   /** ⌘ or Ctrl and Enter. */
   onSend: () => void;
@@ -48,6 +57,9 @@ export const ReplyField = ({
     />
     {fixed === undefined ? null : (
       <p {...stylex.props(prose.text, styles.fixed)}>{fixed}</p>
+    )}
+    {signature === undefined ? null : (
+      <p {...stylex.props(prose.text, styles.signature)}>{signature}</p>
     )}
   </>
 );

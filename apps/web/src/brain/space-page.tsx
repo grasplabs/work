@@ -23,7 +23,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { AppLogo } from "../connections/app-logo.tsx";
+import { ConnectorLogo } from "../connections/connector-logo.tsx";
 import { formatDay } from "../format.ts";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { TEAM_FOLDER } from "./brain-atlas.ts";
@@ -306,14 +306,12 @@ export const SpacePage = ({
   if (region.does !== "") {
     subtitleParts.push(region.does);
   }
-  if (teamNotes.length > 0) {
-    subtitleParts.push(
-      plural(teamNotes.length, { one: "# team", other: "# teams" })
-    );
+  const teamCount = teamNotes.length;
+  if (teamCount > 0) {
+    subtitleParts.push(plural(teamCount, { one: "# team", other: "# teams" }));
   }
-  subtitleParts.push(
-    plural(visibleNotes.length, { one: "# page", other: "# pages" })
-  );
+  const count = visibleNotes.length;
+  subtitleParts.push(plural(count, { one: "# page", other: "# pages" }));
 
   const showOrganize = canOrganize && region.group !== undefined;
 
@@ -374,7 +372,7 @@ export const SpacePage = ({
           </h2>
           <div {...stylex.props(styles.chipRow)}>
             {teamNotes.map((team) => {
-              const count = pageCountByTeam.get(team.id) ?? 0;
+              const teamPages = pageCountByTeam.get(team.id) ?? 0;
               return (
                 <Link
                   key={team.id}
@@ -386,9 +384,12 @@ export const SpacePage = ({
                     <Icon icon={UsersIcon} />
                   </span>
                   <span>{team.title}</span>
-                  {count > 0 ? (
+                  {teamPages > 0 ? (
                     <span {...stylex.props(styles.chipCount)}>
-                      {plural(count, { one: "# page", other: "# pages" })}
+                      {plural(teamPages, {
+                        one: "# page",
+                        other: "# pages",
+                      })}
                     </span>
                   ) : null}
                 </Link>
@@ -458,7 +459,7 @@ export const SpacePage = ({
                 to="/brain/$noteId"
                 {...stylex.props(styles.toolPill, focusRing)}
               >
-                <AppLogo name={tool.name} size="xs" />
+                <ConnectorLogo name={tool.name} size="xs" />
                 <span>{tool.name}</span>
               </Link>
             ))}

@@ -296,7 +296,7 @@ const noAnswerReplies: Record<
 };
 
 /**
- * The handler of the builder that runs its builds at `place`, one at a
+ * The handler of the builder that runs its builds as `options` say, one at a
  * time: on-prem, where it runs for good, no build's disk or memory is
  * another's, so a build too large for the machine is too large alone
  * (`WORK_DIR` on a volume of its own). Each build's folder is deleted
@@ -544,7 +544,7 @@ const endingSignals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
  * it, which then ends it as it would have. A build's process is never
  * left running without its server. The sandbox supervisor, which has a
  * way of its own for its pool, adds the builder to it instead
- * (scripts/workerd-sandbox.ts).
+ * (packages/sandbox).
  */
 export const killOnExit = (kill: () => void): void => {
   process.on("exit", kill);

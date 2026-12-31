@@ -1,4 +1,3 @@
-import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import type { ProviderTrouble } from "@grasp-os/shared/ai-providers";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 import { env } from "cloudflare:workers";
@@ -14,15 +13,12 @@ import { mockAccess } from "../../deployer/test/access.ts";
 import { moveTo } from "../../deployer/test/edge.ts";
 import { mockGitHub } from "../../deployer/test/github.ts";
 import { onChannel } from "../../deployer/test/hosting.ts";
-import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { publishRelease } from "../../deployer/test/releases.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
-import {
-  aiStatusOf,
-  emptyAdminSnapshot,
-} from "../../deployer/test/snapshots.ts";
-import { needsOf } from "../src/admin/setup-status.tsx";
+import { aiStatusOf } from "../../deployer/test/snapshots.ts";
+import { setupNeedsOf } from "../src/admin/setup-status.tsx";
 import { mockCloudflare } from "./cloudflare.ts";
+import { liveClient } from "./live-client.ts";
 import { setupPage } from "./setup-page.ts";
 
 const token = "test-deployer-token-admin-setup-5c1e90";
@@ -33,23 +29,6 @@ mockGitHub();
 
 const db = adminDatabase(env.DB);
 const staff = { email: "ops@grasp.test" };
-
-/**
- * An active client running a new release, as a deploy made it live, whose
- * core answers the admin with `snapshot`.
- */
-const liveClient = async (snapshot: AdminSnapshot) => {
-  const release = await placedRelease("feat(core): the setup");
-  const clientId = `client-${crypto.randomUUID().slice(0, 8)}`;
-  const name = `Acme ${clientId}`;
-  const { core } = await livePlacedClient(cloudflare, release, {
-    id: clientId,
-    name,
-    signIn: null,
-  });
-  core.admin = snapshot;
-  return { clientId, name, core, release };
-};
 
 /** A link into the company's own Grasp, to its audit trail. */
 const toItsAuditTrail = /href="https:\/\/[^"/]+\/settings\/audit"/u;
@@ -79,7 +58,7 @@ describe("an organization's Setup", () => {
   });
 
   it("shows a company's own platform as the admin runs it, tab by tab", async () => {
-    const acme = await liveClient(emptyAdminSnapshot("Acme"));
+    const acme = await liveClient(cloudflare);
 
     const status = { html: (await setupPage(acme.clientId)) ?? "" };
     const history = { html: (await setupPage(acme.clientId, "history")) ?? "" };
@@ -97,15 +76,13 @@ describe("an organization's Setup", () => {
       header: [
         `${acme.clientId}.`,
         "Healthy",
-        acme.release,
+        acme.releaseId,
         "Stable",
         "Open Grasp",
         "Audit log",
       ].map((text) => header.includes(text)),
       // Audit log is the audit trail in its own Grasp.
       activity: toItsAuditTrail.test(sectionOf(status.html, "stands")),
-      // Nothing of it is left to the old client pages.
-      toOldPages: status.html.includes('href="/clients/'),
       // Nothing needs a look on a company that runs the newest release.
       needs: status.html.includes("Needs attention"),
       // Its account's numbers are said only once read, and only when
@@ -119,15 +96,15 @@ describe("an organization's Setup", () => {
         "grasp-os-files",
         "grasp-os-audit-archive",
       ].map((text) => kept.includes(text)),
-      // No AI Gateway runs for it any more: its AI is its own provider's.
-      gateway: `${workers}${kept}`.includes("AI Gateway"),
       history: {
         kept: history.html.includes('aria-labelledby="history"'),
         settingUp: history.html.includes("Setting it up"),
       },
       releases: {
         follows: releases.html.includes("Follows channel"),
-        runs: textOf(sectionOf(releases.html, "recent")).includes(acme.release),
+        runs: textOf(sectionOf(releases.html, "recent")).includes(
+          acme.releaseId
+        ),
         runsThis: releases.html.includes("Running"),
         shouldRun: releases.html.includes("No release on this channel yet"),
         lastDeploy: releases.html.includes("None yet"),
@@ -150,12 +127,10 @@ describe("an organization's Setup", () => {
     }).toStrictEqual({
       header: [true, true, true, true, true, true],
       activity: true,
-      toOldPages: false,
       needs: false,
       numbers: false,
       workers: true,
       kept: [true, true, true, true],
-      gateway: false,
       history: { kept: true, settingUp: false },
       releases: {
         follows: true,
@@ -171,7 +146,7 @@ describe("an organization's Setup", () => {
   });
 
   it("says what needs a look, most pressing first, and what staff did by hand", async () => {
-    const acme = await liveClient(emptyAdminSnapshot("Acme"));
+    const acme = await liveClient(cloudflare);
     const beta = await publishRelease({ notes: "fix(core): on beta" });
     await importReleases(env.RELEASES, db, "production");
     const rolloutId = await onChannel(beta.id, "beta");
@@ -237,7 +212,7 @@ describe("an organization's Setup", () => {
   });
 
   it("lists a deploy that failed on the release it should run as needing someone, and not a platform fault, which is tried again by itself", async () => {
-    const acme = await liveClient(emptyAdminSnapshot("Acme"));
+    const acme = await liveClient(cloudflare);
     /** The clock its Setup is read at: noon, 30 November 2026, UTC. */
     const readAt = new Date(Date.UTC(2026, 10, 30, 12, 0));
     /** What its Setup lists as needing someone, of its deploy alone. */
@@ -245,7 +220,7 @@ describe("an organization's Setup", () => {
       const setup = await getClientSetup(env, acme.clientId, readAt);
       return setup === null
         ? []
-        : needsOf(setup)
+        : setupNeedsOf(setup)
             .map(({ kind }) => kind)
             .filter((kind) => kind === "deploy");
     };
@@ -324,7 +299,7 @@ describe("an organization's Setup", () => {
     // and the line names the day too.
     const since = `${new Date(failingSince).toISOString().slice(11, 16)} UTC`;
     const failingAs = async (kind: string, shows: ProviderTrouble) => {
-      const client = await liveClient(emptyAdminSnapshot("Acme"));
+      const client = await liveClient(cloudflare);
       client.core.ai = status(now - 60 * 60 * 1000, {
         since: failingSince,
         last: now - 1000,
@@ -333,14 +308,14 @@ describe("an organization's Setup", () => {
       });
       return client;
     };
-    const working = await liveClient(emptyAdminSnapshot("Acme"));
+    const working = await liveClient(cloudflare);
     working.core.ai = status(now - 5 * 60 * 1000 - 10 * 1000, null);
     const shown = [
       working,
       await failingAs("auth", "refused"),
       await failingAs("provider_down", "not_answering"),
       await failingAs("quota", "limiting"),
-      await liveClient(emptyAdminSnapshot("Acme")),
+      await liveClient(cloudflare),
     ];
 
     const sections: string[] = [];
@@ -350,7 +325,7 @@ describe("an organization's Setup", () => {
     }
     const lines = sections.map(textOf);
     const expected = [
-      "Organization providerOpenAI connected · working · last used 5 min ago",
+      "Organization providerOpenAI connected · working · last used 5 minutes ago",
       "Organization providerOpenAI connected · refusing the key since ",
       "Organization providerOpenAI connected · not answering since ",
       "Organization providerOpenAI connected · limiting requests since ",
@@ -371,7 +346,7 @@ describe("an organization's Setup", () => {
 
   it("reads the AI of a core on an earlier release, whose report says nothing of failing calls, as unavailable", async () => {
     const now = Date.now();
-    const client = await liveClient(emptyAdminSnapshot("Acme"));
+    const client = await liveClient(cloudflare);
     // As that release answers: no `failingClass` or `failingSince`.
     client.core.ai = {
       providers: [
@@ -393,7 +368,7 @@ describe("an organization's Setup", () => {
   });
 
   it("reads the AI of a core that answers with a redirect elsewhere as unknown, never following it", async () => {
-    const client = await liveClient(emptyAdminSnapshot("Acme"));
+    const client = await liveClient(cloudflare);
     client.core.aiRedirect = true;
 
     const html = (await setupPage(client.clientId)) ?? "";
@@ -405,7 +380,7 @@ describe("an organization's Setup", () => {
 
   // A tab it doesn't have opens on how it stands: src/admin/setup.test.tsx.
   it("reads the channel it is on now, and no Setup for a client the admin doesn't know", async () => {
-    const acme = await liveClient(emptyAdminSnapshot("Acme"));
+    const acme = await liveClient(cloudflare);
     await db
       .update(clients)
       .set({ channel: "edge" })

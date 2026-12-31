@@ -6,7 +6,7 @@ import type { Public } from "./teammates.ts";
 import { isTimeZone, nextScheduledRun } from "./workflows.ts";
 
 // A routine is a question a person asks one of their Souls at set times, in
-// a chat of their own (core's routines.ts). It names days and one local
+// a chat of their own (core's chat/routines.ts). It names days and one local
 // time, so it can ask at most once a day.
 
 const daysSchema = z.enum([
@@ -65,7 +65,8 @@ export const routineInputs = {
   list: routineSchema.pick({ teammateId: true }),
   save: routineSchema,
   switch: z.strictObject({ id: idSchema, on: z.boolean() }),
-  remove: z.strictObject({ id: idSchema }),
+  run: z.strictObject({ id: idSchema }),
+  delete: z.strictObject({ id: idSchema }),
 };
 
 /** What a person's yes can be asked for, in a chat of theirs. */
@@ -81,12 +82,14 @@ export const routineActs = [
 const keptSchema = routineSchema.strip();
 
 /**
- * What a person's yes is asked for (core's chat-routines.ts): the
+ * What a person's yes is asked for (core's chat/routine-proposals.ts): the
  * routine as it is once they say yes, or, for one to delete, as it was.
  */
 export const routineAskSchema = z.strictObject({
   id: idSchema,
   act: z.enum(routineActs),
+  /** Whether its card may fold none of the brief away (`goalOf`). */
+  whole: z.literal(true).optional(),
   /** The Soul's name, asked for anywhere but in the chat with it. */
   soul: z.string().optional(),
   /** As it is now, of one to change: its card shows what differs. */
@@ -103,6 +106,9 @@ export const routineAnswerSchema = routineAskSchema.extend({
   yes: z.boolean(),
 });
 export type RoutineAnswer = z.infer<typeof routineAnswerSchema>;
+
+/** What a brief opens with, which is all its card shows of a new one until a press. */
+export const goalOf = (task: string): string => task.split("\n\n", 1)[0] ?? "";
 
 /** Whether two say the same: what to ask, by which name, and when. */
 export const saysTheSame = (
@@ -154,5 +160,10 @@ export interface RoutinesApi {
   /** Makes it, or changes the one with its ID; one that is off stays off. */
   save: (input: RoutineInput) => Promise<void>;
   switch: (input: z.infer<typeof routineInputs.switch>) => Promise<void>;
-  remove: (input: z.infer<typeof routineInputs.remove>) => Promise<void>;
+  /**
+   * Asks now, as it is kept and also while off; its next time stays. The
+   * chat it asked in, or null where it couldn't yet: it is tried again.
+   */
+  run: (input: z.infer<typeof routineInputs.run>) => Promise<ChatId | null>;
+  delete: (input: z.infer<typeof routineInputs.delete>) => Promise<void>;
 }

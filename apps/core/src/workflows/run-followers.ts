@@ -6,12 +6,12 @@ import {
   personWatcherSchema,
   sendFrame,
   watchersOf,
-} from "../socket-watchers.ts";
+} from "../rpc/socket-watchers.ts";
 
 // The pages that follow one run as it goes (its page, a test of the
 // draft), held by the run's own object (run-object.ts). Each is a socket
-// core's Worker opened to it (upstream.ts, workflow-resources-rpc.ts),
-// which hibernates with the object (socket-watchers.ts): a run that
+// core's Worker opened to it (rpc/upstream.ts, resources-rpc.ts),
+// which hibernates with the object (rpc/socket-watchers.ts): a run that
 // waits, with pages open on it, costs nothing. After each change of the
 // run, whatever made it (a step, a wait, its end, core's record of it
 // caught up), each page is told that it changed, and reads it again as
@@ -21,7 +21,7 @@ import {
 // - Telling leaks the run: a telling is an empty frame. What the run did
 //   reaches a page only through its reads, each checked as the person is
 //   then; core checks the person may read the run before it follows, and
-//   again before each telling reaches the page (workflow-resources-rpc.ts).
+//   again before each telling reaches the page (resources-rpc.ts).
 // - A telling missed while a socket was down (a reset, a deploy): every
 //   socket is told once as it is accepted, a socket opened again too, so
 //   the page reads what it missed; nothing durable is kept here.

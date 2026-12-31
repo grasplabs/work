@@ -1,5 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { boundedText, jsonOf } from "@grasp-os/shared/request-body";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -7,13 +8,12 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
-import { keepAuditEvent } from "../audit-outbox.ts";
+import { keepAuditEvent } from "../audit/outbox.ts";
 import { users, verifications } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
 import { value } from "../db/insert-where.ts";
-import { mailFlowOf, sendMail } from "../mail.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
-import { boundedText, jsonOf } from "../request-body.ts";
+import { mailFlowOf, sendMail } from "../platform/mail.ts";
 import { guestNow } from "./membership-sql.ts";
 
 // A guest (roles.ts `guestRole`) signs in with a code mailed to them,
@@ -128,8 +128,9 @@ const sendsOf = (userId: SQL | SQLiteColumn): SQL =>
  * The plugin's own row of the code outstanding for `address` (SQL holding
  * a lower-case address), in `verifications`: the plugin keys it
  * `sign-in-otp-<address>` (its `toOTPIdentifier`). A guest's removal and
- * erasure delete it (members.ts, person-erasure.ts), so no row names the
- * address afterwards.
+ * erasure delete it (organization/members.ts,
+ * organization/erasure/person-erasure.ts), so no row names the address
+ * afterwards.
  */
 export const signInCodeOf = (address: SQL): SQL =>
   sql`${verifications.identifier} = 'sign-in-otp-' || ${address}`;

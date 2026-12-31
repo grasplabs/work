@@ -1,22 +1,22 @@
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   workflowStartForm,
   workflowStartPeople,
-} from "../src/workflow-start-form.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+} from "../src/workflows/start-form.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { person } from "./sealed-apps.ts";
 import { auditedDuring, outcome, unique } from "./sign-in.ts";
 import { publishDefinition, republish } from "./workflow-publishing.ts";
 
 // Starting an independent workflow by hand from its page (GRA-1305): what
-// the page reads to start one (src/workflow-start-form.ts), and that the
+// the page reads to start one (src/workflows/start-form.ts), and that the
 // start it then makes goes through for those, and only those, who may
 // start the workflow. From the ways it can fail: someone with no role
 // learning of the workflow or starting it; a form for a version other
@@ -24,28 +24,6 @@ import { publishDefinition, republish } from "./workflow-publishing.ts";
 // refuses, or one that lets through input the workflow doesn't take; and
 // the organization's names read where the live input asks for nobody, by
 // someone with no role, with more than a name, or without a record.
-
-/** A member of the organization in `role`, as their session has them. */
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff: false,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 /**
  * A workflow/1 definition whose input is an object of `fields`, its

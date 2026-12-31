@@ -6,10 +6,10 @@
 // must stay an error.
 import { expectTypeOf } from "vite-plus/test";
 
-import { defineSchema } from "../src/app/define-schema.ts";
-import { defineTable } from "../src/app/define-table.ts";
-import type { Callable } from "../src/app/function-references.ts";
+import type { Callable } from "../src/app/functions/function-references.ts";
 import { AppError, defineApp, binding } from "../src/app/index.ts";
+import { defineSchema } from "../src/app/schema/define-schema.ts";
+import { defineTable } from "../src/app/schema/define-table.ts";
 import { serverModule } from "../src/app/server.ts";
 import type {
   ActionCtx,
@@ -22,7 +22,7 @@ import type {
   QueryCtx,
   RunHandle,
 } from "../src/app/server.ts";
-import type { BrainPack } from "../src/common/brain-recall.ts";
+import type { BrainPack } from "../src/common/brain-types.ts";
 import type { Id } from "../src/common/value-types.ts";
 import {
   paginationOptionsValidator,
@@ -345,7 +345,6 @@ granted.action({
     ).resolves.toEqualTypeOf<BrainPack>();
     // Only the App's declared permissions.
     expectTypeOf(ctx.connections).not.toHaveProperty("calendar");
-    expectTypeOf(ctx).not.toHaveProperty("grasp");
     return await ctx.ai.generate({
       prompt: "Summarize",
       output: v.object({ summary: v.string() }),

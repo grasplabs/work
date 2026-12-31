@@ -10,15 +10,15 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatStoredBytesMax } from "../src/agent-conversation.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import { chatStoredBytesMax } from "../src/chat/assistant/conversation.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { chatSession, workspace } from "../src/platform/durable-objects.ts";
 import { model, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { openRpc, outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
-import { teamsConversationOf } from "./teams-door.ts";
+import { teamsConversationOf } from "./teams-webhook.ts";
 
 // A chat the page names itself, which the question that starts it makes
 // (`ChatQuestion.start`), as T3 Code and the AI SDK's chat template name
@@ -193,7 +193,7 @@ describe("a chat a page starts", () => {
     const own = await startedChat(ann, "Own");
     const deleted = await startedChat(ann, "Deleted");
     const deletedStart = startOf("Deleted again");
-    await ann.api.chats.remove(deleted.id);
+    await ann.api.chats.delete(deleted.id);
     expect({
       outcomes: outcomes.toSorted(),
       // Their own chat, named as new: neither asked in nor renamed.
@@ -272,7 +272,7 @@ describe("a chat a page starts", () => {
       expect(said(benFollows.messages()).at(-1)?.text).toBe("Ben's answer.");
     });
     const deleted = await startedChat(ben, "Ben's deleted");
-    await ben.api.chats.remove(deleted.id);
+    await ben.api.chats.delete(deleted.id);
     // A chat core named itself (a chat app's conversation, a wake-up's).
     const corenamed = await teamsConversationOf(ben.userId);
     // Ann reads none of them: each as an ID nobody has, or no ID at all.
@@ -429,11 +429,11 @@ describe("a chat a page starts", () => {
   });
 });
 
-// Past the person's storage's most (agent-conversation.ts
+// Past the person's storage's most (chat/assistant/conversation.ts
 // `chatStoredBytesMax`), their search index takes no more, and new chats
 // start as ever: what is said meanwhile waits, marked per chat, and is read
 // from each chat again, a page at a time, once deleting chats made room
-// (workspace.ts `#catchUpSearch`). The ways it can fail: a new chat
+// (chat/workspace.ts `#catchUpSearch`). The ways it can fail: a new chat
 // refused; what was said lost from search for good, as a chat told it
 // while its index caught up; the person never told search misses it; a
 // chat that can't be read waking their object for ever, or holding up the
@@ -526,7 +526,10 @@ const unindexedAfter = async (someone: Person, chatId: string) =>
         .one().after
   );
 
-/** An answer a tenth of what a page of what was said holds (chat-transcript.ts `saidPageChars`), led by `word`. */
+/**
+ * An answer a tenth of what a page of what was said holds (chat/transcript.ts
+ * `saidPageChars`), led by `word`.
+ */
 const long = (word: string) =>
   `${word} ${"and the figures for the quarter look steady ".repeat(2300)}`.slice(
     0,
@@ -565,7 +568,7 @@ describe("a person's search past their storage's most", () => {
     // Room again, as deleting chats makes it: what was said meanwhile is
     // read from the chats again as the deletion finishes.
     await roomAgain(ann);
-    await ann.api.chats.remove(old.id);
+    await ann.api.chats.delete(old.id);
     await runDurableObjectAlarm(objectOf(ann));
     const indexed = await runInDurableObject(
       objectOf(ann),

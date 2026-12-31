@@ -4,6 +4,7 @@ import type {
   Request as OwnRequest,
 } from "@grasp-os/shared/teammates";
 import type { TeammateDraftItem } from "@grasp-os/shared/waiting";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 
 import { formatSince } from "../format.ts";
@@ -19,12 +20,13 @@ export type Thread = Awaited<
 /** One as it waits on whoever checks it. */
 export type WaitingDraft = TeammateDraftItem["draft"];
 
-export type Stands = Pick<DraftCard, "delivery" | "failure" | "state">;
+export type Stands = Pick<DraftCard, "delivery" | "failure" | "state"> &
+  Pick<Thread, "asks">;
 
 /** The badge a piece of work wears. */
 export const useStands = () => {
   const { t } = useLingui();
-  return ({ state, failure, delivery }: Stands) => {
+  return ({ state, failure, delivery, asks = 0 }: Stands) => {
     if (delivery?.state === "sent") {
       return { words: t`Sent`, variant: "success" } as const;
     }
@@ -55,9 +57,19 @@ export const useStands = () => {
     if (failure === "prices") {
       return { words: t`Price missing`, variant: "warning" } as const;
     }
-    return failure === null
-      ? ({ words: t`To check`, variant: "warning" } as const)
-      : ({ words: t`Not written`, variant: "destructive" } as const);
+    if (failure !== null) {
+      return { words: t`Not written`, variant: "destructive" } as const;
+    }
+    return {
+      words:
+        asks > 0
+          ? plural(asks, {
+              one: "Needs # thing",
+              other: "Needs # things",
+            })
+          : t`To check`,
+      variant: "warning",
+    } as const;
   };
 };
 

@@ -5,8 +5,8 @@ import { readNow } from "../frame/frame-read.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { HomePage } from "../home/home-page.tsx";
 import { HomePending } from "../home/home-pending.tsx";
-import { readWaiting } from "../inbox/read-waiting.ts";
-import { waitingFor } from "../inbox/sidebar-inbox.tsx";
+import { readWaiting } from "../home/read-waiting.ts";
+import { waitingFor } from "../home/waiting-feed.tsx";
 
 // Home at its address, the same for every person: what waits on them,
 // each with its card to act on in place (home/home-page.tsx). The
@@ -25,8 +25,8 @@ const Home = () => {
 };
 
 export const Route = createFileRoute("/_shell/inbox")({
-  // Its loader reads with what waits (inbox/read-waiting.ts), which only this page's
-  // own file holds: they come in that file together (vite.config.ts).
+  // Its loader reads with what waits (home/read-waiting.ts), which only this
+  // page's own file holds: they come in that file together (vite.config.ts).
   codeSplitGroupings: [["loader", "component"]],
   // The card picked. A value it doesn't know (an edited address) is left
   // out, as every other page's address does, rather than an error page.

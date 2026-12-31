@@ -124,7 +124,8 @@ const teamOf = ({ members }: Briefed): string[] => {
 /**
  * What is known of one piece of the team's work, as background: the map's
  * word for it, the work they said is theirs instead, and a few lines of
- * what colleagues told of it (only once two others did, told-work.ts).
+ * what colleagues told of it (only once two others did,
+ * onboarding/known-work.ts).
  */
 const backgroundOf = ({ kind, work, instead, told }: Briefed): string[] => {
   if (kind === "lead") {

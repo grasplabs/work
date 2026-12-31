@@ -1,6 +1,6 @@
+import type { ListedConnection } from "@grasp-os/shared/connections";
 // @vitest-environment happy-dom
-import { connectionErrors } from "@grasp-os/shared/connect";
-import type { ListedConnection } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connections-api";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { i18n } from "@lingui/core";
@@ -25,7 +25,7 @@ import {
   choosesAudience,
   ConnectionsAccess,
 } from "./connection-list.tsx";
-import type { Integration } from "./integrations.ts";
+import type { Connector } from "./connectors.ts";
 import { usePageChoices } from "./tool-choice-reads.ts";
 
 // What an app's page says of each connection besides its account row:
@@ -38,13 +38,13 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 /** The access cards, with the audiences read once as the app's page reads them. */
 const Access = ({
   identity,
-  integration,
+  connector,
 }: {
   identity: Identity;
-  integration: Integration;
+  connector: Connector;
 }) => {
   const audiences = useConnectionAudiences(
-    integration.connections.some((each) => choosesAudience(each, identity))
+    connector.connections.some((each) => choosesAudience(each, identity))
   );
   const pageChoices = usePageChoices("page");
   return (
@@ -52,7 +52,7 @@ const Access = ({
       audiences={audiences}
       held={undefined}
       identity={identity}
-      integration={integration}
+      connector={connector}
       pageChoices={pageChoices}
     />
   );
@@ -83,7 +83,7 @@ const connection = (change: Partial<ListedConnection>): ListedConnection => ({
   ...change,
 });
 
-const integrationOf = (connections: ListedConnection[]): Integration => ({
+const connectorOf = (connections: ListedConnection[]): Connector => ({
   key: "connector:notes",
   source: "connector",
   id: "notes",
@@ -100,10 +100,10 @@ const integrationOf = (connections: ListedConnection[]): Integration => ({
 
 let root: Root | undefined;
 
-/** The page showing the one connection `shown`, of `integration`, to `identity`. */
+/** The page showing the one connection `shown`, of `connector`, to `identity`. */
 const showing = async (
   shown: ListedConnection,
-  integration: Integration = integrationOf([shown]),
+  connector: Connector = connectorOf([shown]),
   identity: Identity = person
 ): Promise<void> => {
   const core = {
@@ -116,9 +116,9 @@ const showing = async (
         <AccountActions
           connection={shown}
           identity={identity}
-          integration={integration}
+          connector={connector}
         />
-        <Access identity={identity} integration={integration} />
+        <Access identity={identity} connector={connector} />
       </>
     ),
   });
@@ -145,7 +145,7 @@ const disconnectDialog = async (
   shown: ListedConnection,
   identity?: Identity
 ): Promise<string> => {
-  await showing(shown, integrationOf([shown]), identity);
+  await showing(shown, connectorOf([shown]), identity);
   const trigger = [...document.querySelectorAll("button")].find(
     (button) => button.textContent === "Disconnect"
   );
@@ -213,10 +213,10 @@ const saidOf = async (provider: string, suite: boolean): Promise<string> => {
     status: "needs_reauth",
     ...(suite && { suite: true }),
   });
-  // As the page makes an integration of a connection the catalog doesn't
+  // As the page makes a connector of a connection the catalog doesn't
   // list to this person: an entry an admin hid is listed to admins alone.
   await showing(expired, {
-    ...integrationOf([expired]),
+    ...connectorOf([expired]),
     key: `native:${provider}`,
     source: "native",
     id: provider,
@@ -261,7 +261,7 @@ describe("a connection whose access ran out", () => {
       accountName: "books-1",
     });
     await showing(expired, {
-      ...integrationOf([expired]),
+      ...connectorOf([expired]),
       key: "native:books",
       source: "native",
       id: "books",
@@ -285,7 +285,7 @@ describe("a connection whose access ran out", () => {
       ownerUserId: null,
     });
     await showing(expired, {
-      ...integrationOf([expired]),
+      ...connectorOf([expired]),
       key: "native:books",
       source: "native",
       id: "books",
@@ -345,7 +345,7 @@ const asAdmin = async (
     refusing,
     reads = { audiences: 0, teams: 0 },
   }: {
-    /** More shared connections of the same integration, each with no audience. */
+    /** More shared connections of the same connector, each with no audience. */
     others?: ListedConnection[];
     refusing?: Refusing;
     /** Counted as the page reads. */
@@ -446,10 +446,7 @@ const asAdmin = async (
   };
   const rootRoute = createRootRoute({
     component: () => (
-      <Access
-        identity={admin}
-        integration={integrationOf([shown, ...others])}
-      />
+      <Access identity={admin} connector={connectorOf([shown, ...others])} />
     ),
   });
   const router = createRouter({
@@ -524,8 +521,11 @@ const press = async (text: string): Promise<void> => {
   const button = [...document.querySelectorAll("button")].findLast((each) =>
     each.textContent.startsWith(text)
   );
+  if (button === undefined) {
+    throw new Error(`No button "${text}"`);
+  }
   await act(async () => {
-    button?.click();
+    button.click();
     await Promise.resolve();
   });
 };

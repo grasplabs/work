@@ -2,7 +2,7 @@
  * A client's own secrets that can't be derived (src/deploy/secrets.ts
  * derives the rest): its Teams bot's client secret, minted in the
  * client's own Entra, which connect sends as the bot with (connect's
- * src/channels.ts, `TEAMS_BOT_SECRET`); and its Slack app's bot token,
+ * src/network/channels.ts, `TEAMS_BOT_SECRET`); and its Slack app's bot token,
  * which connect sends with too (`SLACK_BOT_TOKEN`), and signing secret,
  * which core checks Slack's requests with (core's src/channels/slack.ts,
  * `SLACK_SIGNING_SECRET`). Staff set each, and set it again to replace it

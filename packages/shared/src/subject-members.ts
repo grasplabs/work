@@ -3,7 +3,7 @@ import { z } from "zod";
 import { identifierSchema } from "./ids.ts";
 
 // Whom an App or a workflow (a subject, @grasp-os/shared/subject) is
-// shared with (core's app-members.ts and workflow-resources.ts), alike for
+// shared with (core's apps/members.ts and workflows/resources.ts), alike for
 // both kinds: `apps.members` and `workflowResources.members`. Not the
 // organization's members (@grasp-os/shared/members). Each is private: open to its owner
 // (always a builder, and not listed), to the organization's admins, who

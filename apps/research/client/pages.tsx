@@ -2,11 +2,11 @@ import { Button } from "@grasp-os/ui/components/button";
 import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { ErrorText } from "@grasp-os/web/error-text";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { ErrorText } from "../../web/src/error-text.tsx";
 import { Info } from "./info.tsx";
 import { Interviews } from "./interview.tsx";
 import { useLoaded } from "./loaded.ts";

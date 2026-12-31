@@ -40,7 +40,7 @@
  *   hour; a key id not among them refreshes them at most once a minute.
  */
 import type { ChannelSigningKey } from "@grasp-os/shared/channel-keys";
-import { channelCredentialPlaceholder } from "@grasp-os/shared/connect";
+import { channelCredentialPlaceholder } from "@grasp-os/shared/channel-requests";
 import { log } from "@grasp-os/shared/log";
 import type { Logger } from "chat";
 import { importJWK, jwtVerify } from "jose";

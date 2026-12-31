@@ -7,14 +7,15 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appFor } from "../src/apps.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
+import {
+  grantPermission,
+  requestPermission,
+} from "../src/permissions/permissions.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import {
@@ -30,6 +31,7 @@ import { person } from "./sealed-apps.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { routed, signedInApi, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
+import { rolesOf } from "./workflow-calls.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // workflow/1 proved end to end (GRA-1132, spec 13.10): each step
@@ -195,18 +197,6 @@ const sleepOf = async (
     },
     { timeout: 90_000, interval: 100 }
   );
-
-/** What `by` may hand a permission request: their App and resource roles. */
-const rolesOf = (by: Identity) => ({
-  app: async (named: string, role: "user" | "builder") =>
-    await appFor(env, by, named, role),
-  resource: async (
-    ref: Parameters<typeof requireResourceRole>[2],
-    needed: Parameters<typeof requireResourceRole>[3]
-  ) => {
-    await requireResourceRole(env, by, ref, needed);
-  },
-});
 
 /** The model the organization chose, the one a binding may name. */
 const allowedModel = "mistral/mistral-large-latest";

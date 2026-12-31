@@ -5,9 +5,9 @@
 // does, a model's answer from that lead's own interview (team-map.ts,
 // `mappedDoes`), never who is in a team, their names, addresses or titles,
 // nor who leads it. The store keeps them as confirmed (onboarding/store.ts
-// `#rosterConfirmed`); the Brain page reads them there (brain/rpc.ts), and
-// the new Brain holds this text of them as a source readable by everyone
-// (onboarding/brain-bridge.ts `rosterOf`).
+// `#rosterConfirmed`); the Brain page reads them there
+// (brain/workspace.ts), and the Brain holds this text of them as a
+// source readable by everyone (onboarding/brain-bridge.ts `rosterOf`).
 
 /** A team as every member reads it. */
 export interface CompanyTeam {
@@ -21,7 +21,7 @@ export interface CompanyTeam {
 }
 
 /**
- * `teams` as the new Brain's source text, for recall: written for a model
+ * `teams` as the Brain's source text, for recall: written for a model
  * to read, in English like the rest of Grasp's own words to it. With no
  * team taking part (the admin switched every one off), one fixed
  * sentence says so, so the Brain never keeps listing them.

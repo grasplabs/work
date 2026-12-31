@@ -4,13 +4,13 @@ import { workflowErrors } from "@grasp-os/shared/workflows";
 import type { WorkflowDuration } from "@grasp-os/workerflow/contracts";
 import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { revokeBinding } from "../src/binding-approvals.ts";
+import { revokeBinding } from "../src/bindings/approvals.ts";
+import { countedStep } from "../src/workflows/host.ts";
 import {
-  countedStep,
   keyMarkerOf,
   waitKeyOf,
   waitStep,
-} from "../src/workflows/host.ts";
+} from "../src/workflows/step-waits.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { connectModels } from "./model-provider.ts";
 import { admittedFreely } from "./runs.ts";

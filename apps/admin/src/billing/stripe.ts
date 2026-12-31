@@ -141,6 +141,8 @@ export interface StripeRecords {
   subscriptions: StripeSubscription[];
   /** Its latest invoices, the newest first. */
   invoices: StripeInvoice[];
+  /** Every open invoice of it, however old. */
+  open: StripeInvoice[];
 }
 
 /** Why a read stopped, carried up to the one place that answers it. */
@@ -227,9 +229,49 @@ export interface StripeReadOptions {
   signal: AbortSignal;
 }
 
+/** Every open invoice `of` narrows to (all of them, or one customer's), a page at a time. */
+const openInvoices = async (
+  key: string,
+  signal: AbortSignal,
+  of: { customer?: string }
+): Promise<StripeInvoice[]> => {
+  const open: StripeInvoice[] = [];
+  const cursors = new Set<string>();
+  let after: string | undefined;
+  for (let page = 0; page < pagesRead; page += 1) {
+    const answer: z.output<typeof invoicePage> = parsed(
+      invoicePage,
+      // oxlint-disable-next-line no-await-in-loop -- each page's cursor is the one before's last invoice
+      await get(
+        key,
+        "/invoices",
+        {
+          status: "open",
+          limit: String(pageSize),
+          ...of,
+          ...(after === undefined ? {} : { starting_after: after }),
+        },
+        signal
+      )
+    );
+    open.push(...answer.data.filter(({ status }) => status === "open"));
+    const last: string | undefined = answer.data.at(-1)?.id;
+    if (!answer.has_more) {
+      return open;
+    }
+    // More follow, but from no new invoice: never counted in part.
+    if (last === undefined || cursors.has(last)) {
+      throw new StripeError("invalid_answer");
+    }
+    cursors.add(last);
+    after = last;
+  }
+  throw new StripeError("too_many");
+};
+
 /**
- * Customer `customerId`'s records in Stripe, with its subscriptions, and
- * its latest invoices, or why they weren't read. Throws only when
+ * Customer `customerId`'s records in Stripe, with its subscriptions, its
+ * latest invoices and every open one, or why they weren't read. Throws only when
  * `signal` aborts.
  */
 export const readStripeCustomer = async ({
@@ -240,22 +282,24 @@ export const readStripeCustomer = async ({
   { records: StripeRecords } | { error: StripeReadError }
 > => {
   const read = await settled(signal, async (): Promise<StripeRecords> => {
-    // Both asked at once; the customer's answer is decided first, as Stripe
+    // All asked at once; the customer's answer is decided first, as Stripe
     // refuses the invoices of a customer it doesn't have (400).
-    const [customerAnswer, invoicesAnswer] = await Promise.allSettled([
-      get(
-        key,
-        `/customers/${encodeURIComponent(customerId)}`,
-        { "expand[]": "subscriptions" },
-        signal
-      ),
-      get(
-        key,
-        "/invoices",
-        { customer: customerId, limit: String(invoicesRead) },
-        signal
-      ),
-    ]);
+    const [customerAnswer, invoicesAnswer, openAnswer] =
+      await Promise.allSettled([
+        get(
+          key,
+          `/customers/${encodeURIComponent(customerId)}`,
+          { "expand[]": "subscriptions" },
+          signal
+        ),
+        get(
+          key,
+          "/invoices",
+          { customer: customerId, limit: String(invoicesRead) },
+          signal
+        ),
+        openInvoices(key, signal, { customer: customerId }),
+      ]);
     if (customerAnswer.status === "rejected") {
       throw customerAnswer.reason;
     }
@@ -270,6 +314,9 @@ export const readStripeCustomer = async ({
     if (invoicesAnswer.status === "rejected") {
       throw invoicesAnswer.reason;
     }
+    if (openAnswer.status === "rejected") {
+      throw openAnswer.reason;
+    }
     // Only what is the customer's own, whatever Stripe answered.
     const own = (each: { customer: z.output<typeof customerRef> }): boolean =>
       idOf(each.customer) === customerId;
@@ -281,6 +328,7 @@ export const readStripeCustomer = async ({
       invoices: parsed(invoicePage, invoicesAnswer.value)
         .data.filter(own)
         .toSorted((a, b) => b.created - a.created),
+      open: openAnswer.value.filter(own),
     };
   });
   return "read" in read ? { records: read.read } : read;
@@ -296,38 +344,9 @@ export const readOpenInvoices = async ({
 }: Omit<StripeReadOptions, "customerId">): Promise<
   { invoices: StripeInvoice[] } | { error: StripeReadError }
 > => {
-  const read = await settled(signal, async (): Promise<StripeInvoice[]> => {
-    const open: StripeInvoice[] = [];
-    const cursors = new Set<string>();
-    let after: string | undefined;
-    for (let page = 0; page < pagesRead; page += 1) {
-      const answer: z.output<typeof invoicePage> = parsed(
-        invoicePage,
-        // oxlint-disable-next-line no-await-in-loop -- each page's cursor is the one before's last invoice
-        await get(
-          key,
-          "/invoices",
-          {
-            status: "open",
-            limit: String(pageSize),
-            ...(after === undefined ? {} : { starting_after: after }),
-          },
-          signal
-        )
-      );
-      open.push(...answer.data.filter(({ status }) => status === "open"));
-      const last: string | undefined = answer.data.at(-1)?.id;
-      if (!answer.has_more) {
-        return open;
-      }
-      // More follow, but from no new invoice: never counted in part.
-      if (last === undefined || cursors.has(last)) {
-        throw new StripeError("invalid_answer");
-      }
-      cursors.add(last);
-      after = last;
-    }
-    throw new StripeError("too_many");
-  });
+  const read = await settled(
+    signal,
+    async () => await openInvoices(key, signal, {})
+  );
   return "read" in read ? { invoices: read.read } : read;
 };

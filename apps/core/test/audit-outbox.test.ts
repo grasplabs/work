@@ -6,16 +6,17 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { auditLog } from "../src/audit-log.ts";
+import { auditLog } from "../src/audit/log.ts";
 import {
   databaseOutbox,
   drainLogged,
   drainMaxBatches,
   drainObjectOutbox,
   keepAuditEvent,
-} from "../src/audit-outbox.ts";
+} from "../src/audit/outbox.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { loggedEvents } from "./audit-events.ts";
+import { consoleLines } from "./console-lines.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { outcome } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
@@ -698,7 +699,7 @@ describe("draining core's outbox", () => {
     await storeUnreadable([unreadable]);
     const original = taken ?? newEvent();
     // Other bytes under the same IDs, as a store's hand-over may bring
-    // once the first rows left (file-host.ts).
+    // once the first rows left (data-stores/file-host.ts).
     const forged = { ...original, action: "permission.revoked" };
     const reused = { ...newEvent(), id: unreadable };
     const overtaken = beforeAppending(original.id, async () => {
@@ -738,7 +739,7 @@ describe("draining core's outbox", () => {
     };
     await keep(1);
     // The same bytes again, as a store's hand-over may bring once the
-    // first row left (file-host.ts), kept at another time.
+    // first row left (data-stores/file-host.ts), kept at another time.
     const overtaken = beforeAppending(original.id, async () => {
       await runMinuteTasks();
       await keep(2);
@@ -858,14 +859,14 @@ describe("keeping an event outside a batch", () => {
       detail: { [sentinel]: sentinel },
     });
 
-    const logs = await errorLogsDuring(async () => {
-      await keepAuditEvent(env, drizzle(env.DB), entry);
-    });
+    const lines = consoleLines();
+    await keepAuditEvent(env, drizzle(env.DB), entry);
 
+    const text = JSON.stringify(lines);
     expect({
-      events: logs.map(({ event }) => event),
-      quoted: JSON.stringify(logs).includes("7f3a"),
-    }).toStrictEqual({ events: ["audit.lost"], quoted: false });
+      lost: text.includes('"event":"audit.lost"'),
+      quoted: text.includes("7f3a"),
+    }).toStrictEqual({ lost: true, quoted: false });
   });
 });
 

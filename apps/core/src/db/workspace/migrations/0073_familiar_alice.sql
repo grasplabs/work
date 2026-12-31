@@ -1,0 +1,1 @@
+ALTER TABLE `routines` ADD `before_chat_id` text;

@@ -1,4 +1,7 @@
-import type { BillingSettings } from "@grasp-os/shared/org-settings";
+import type {
+  BillingChange,
+  BillingSettings,
+} from "@grasp-os/shared/org-settings";
 import { Alert } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -34,9 +37,10 @@ import type { IdentityCardFact } from "./identity-card.tsx";
 // library's Identity card: who is billed in the serif, and the address, the
 // VAT number and the billing email as small tags, each only when there is
 // one; with nothing on file, one quiet line. Its one button opens the
-// details as a form in a Dialog, saved whole through core
+// details as a form in a Dialog, saved through core
 // (`orgSettings.updateBilling`) with Save, as the library's Forms pattern
-// has it, in the page's one queue of billing saves (queued-save.ts). No cover: on this card it would only decorate.
+// has it: only the details changed in it, so what another admin changed
+// meanwhile stays. No cover: on this card it would only decorate.
 
 const styles = stylex.create({
   fields: { display: "grid", gap: space["4"] },
@@ -51,16 +55,19 @@ const keptAs = (text: string): string | null => {
 /** The longest each detail may be, as core takes them (`billingSettingsSchema`). */
 const longest = { email: 254, company: 120, address: 500, vatNumber: 14 };
 
-/** Saves a change to the billing details in the page's queue; whether core took it. */
+/** What the person typed, by detail. */
+type TypedDetails = Partial<Record<keyof typeof longest, string>>;
+
+/** Saves the billing details `change` names; whether core took it. */
 export type SaveBilling = (
-  change: Partial<BillingSettings>,
+  change: BillingChange,
   report?: (reason: string) => void
 ) => Promise<boolean>;
 
-/** The billing details as a form in a Dialog, saved whole with Save. */
+/** The billing details as a form in a Dialog, saved with Save. */
 const EditBilling = ({
   billing,
-  save: queued,
+  save: saveChange,
 }: {
   billing: BillingSettings;
   save: SaveBilling;
@@ -68,28 +75,41 @@ const EditBilling = ({
   const { t } = useLingui();
   const [failure, setFailure] = useState<string>();
   const dialog = useHeldDialog();
-  const [email, setEmail] = useState(billing.email ?? "");
-  const [company, setCompany] = useState(billing.company ?? "");
-  const [address, setAddress] = useState(billing.address ?? "");
-  const [vatNumber, setVatNumber] = useState(billing.vatNumber ?? "");
-  // Each opening starts from what core keeps.
-  const reset = (): void => {
-    setEmail(billing.email ?? "");
-    setCompany(billing.company ?? "");
-    setAddress(billing.address ?? "");
-    setVatNumber(billing.vatNumber ?? "");
+  // Only what the person typed in this opening, over the details as they
+  // are now: what another admin changed meanwhile stays.
+  const [typed, setTyped] = useState<TypedDetails>({});
+  const fieldOf = (detail: keyof TypedDetails) => ({
+    maxLength: longest[detail],
+    onValueChange: (value: string): void => {
+      setTyped((all) => ({ ...all, [detail]: value }));
+    },
+    value: typed[detail] ?? billing[detail] ?? "",
+  });
+  /** A detail as typed, none where it is as it was. */
+  const changed = (
+    detail: keyof TypedDetails
+  ): Partial<Record<keyof TypedDetails, string | null>> => {
+    const value = typed[detail];
+    return value === undefined || keptAs(value) === billing[detail]
+      ? {}
+      : { [detail]: keptAs(value) };
   };
   const save = async (): Promise<void> => {
     setFailure(undefined);
-    const done = await queued(
-      {
-        email: keptAs(email),
-        company: keptAs(company),
-        address: keptAs(address),
-        vatNumber: keptAs(vatNumber),
-      },
-      setFailure
+    const change = {
+      ...changed("email"),
+      ...changed("company"),
+      ...changed("address"),
+      ...changed("vatNumber"),
+    };
+    // A detail put back as it was is none of their changes, in a later save
+    // over what another admin made of it either.
+    setTyped(
+      Object.fromEntries(
+        Object.entries(typed).filter(([detail]) => detail in change)
+      )
     );
+    const done = await saveChange(change, setFailure);
     if (!done) {
       // Core's reason shows in the dialog, which stays open with what was typed.
       throw new Error("The billing details were not saved.");
@@ -99,7 +119,8 @@ const EditBilling = ({
     <Dialog
       onOpenChange={(open, details) => {
         if (open) {
-          reset();
+          setTyped({});
+          setFailure(undefined);
         }
         dialog.handleOpenChange(open, details);
       }}
@@ -122,38 +143,19 @@ const EditBilling = ({
             )}
             <Field name="company">
               <FieldLabel>{t`Company`}</FieldLabel>
-              <Input
-                maxLength={longest.company}
-                onValueChange={setCompany}
-                value={company}
-              />
+              <Input {...fieldOf("company")} />
             </Field>
             <Field name="address">
               <FieldLabel>{t`Address`}</FieldLabel>
-              <Textarea
-                autoResize
-                maxLength={longest.address}
-                onValueChange={setAddress}
-                rows={3}
-                value={address}
-              />
+              <Textarea autoResize {...fieldOf("address")} rows={3} />
             </Field>
             <Field name="vatNumber">
               <FieldLabel>{t`VAT number`}</FieldLabel>
-              <Input
-                maxLength={longest.vatNumber}
-                onValueChange={setVatNumber}
-                value={vatNumber}
-              />
+              <Input {...fieldOf("vatNumber")} />
             </Field>
             <Field name="email">
               <FieldLabel>{t`Billing email`}</FieldLabel>
-              <Input
-                maxLength={longest.email}
-                onValueChange={setEmail}
-                type="email"
-                value={email}
-              />
+              <Input {...fieldOf("email")} type="email" />
             </Field>
           </div>
         </DialogBody>
@@ -180,7 +182,6 @@ export const BillingCard = ({
   save,
 }: {
   billing: BillingSettings;
-  /** The page's queue of billing saves (`useQueuedSave`). */
   save: SaveBilling;
 }) => {
   const { t } = useLingui();

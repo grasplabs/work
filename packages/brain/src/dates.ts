@@ -3,7 +3,7 @@ import { Temporal } from "temporal-polyfill";
 
 // The calendar days a text mentions, however it writes them (GRA-1798):
 // read where a chunk is indexed (words.ts `indexWords` writes them to
-// `chunk_days`) and where a question is asked (exact.ts), by this one
+// `chunk_days`) and where a question is asked (exact-match.ts), by this one
 // reader, so the two never drift apart. Recall then matches a question's
 // date by its day, not by its words: "14 maart 2026" finds "14/03/2026",
 // "March 14th, 2026" and "2026-03-14T09:00:00Z".
@@ -40,7 +40,7 @@ import { Temporal } from "temporal-polyfill";
 // one is dropped ("4 March" of "4 March 2026"); readings of the same
 // words in two orders are both kept. A date never starts or ends inside a
 // word or an ID: "INV-2026-03-14-7" and "PO-14.03.2026" are IDs, read by
-// exact.ts, never days.
+// exact-match.ts, never days.
 
 /** A calendar day a text mentions; `year` 0 when it writes none. */
 export interface Day {
@@ -94,7 +94,7 @@ const yearPart = String.raw`(?<year>\d{4})`;
 /**
  * An ISO 8601 calendar date in its extended form, and the time RFC 3339
  * writes after it, if any: read as the date's part, so a timestamp is one
- * date, never the IDs its colons would part (exact.ts).
+ * date, never the IDs its colons would part (exact-match.ts).
  */
 const isoDate = new RegExp(
   `${before}${yearPart}-(?<month>\\d{2})-(?<day>\\d{2})(?:[Tt]\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:[Zz]|[+\\-]\\d{2}:\\d{2})?)?${after}`,

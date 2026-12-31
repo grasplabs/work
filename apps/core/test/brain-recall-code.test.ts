@@ -13,7 +13,6 @@ import {
 } from "@grasp-os/shared/ids";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
-import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   WorkflowCandidateRun,
   WorkflowResourceRun,
@@ -23,19 +22,18 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { appsReadableBy } from "../src/app-access.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import { addMember, listMembers, removeMember } from "../src/app-members.ts";
-import { sourcesOf, unreadableTeamsBy } from "../src/app-provenance.ts";
-import type { Release } from "../src/app-releases.ts";
-import { removeApp } from "../src/app-removal.ts";
-import { resetAppData } from "../src/app-schema.ts";
-import { updateApp } from "../src/app-settings.ts";
-import { setArchived } from "../src/app-status.ts";
-import { appFor } from "../src/apps.ts";
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
+import { appsReadableBy } from "../src/apps/access.ts";
+import { appFor } from "../src/apps/apps.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { addMember, listMembers, removeMember } from "../src/apps/members.ts";
+import { sourcesOf, unreadableTeamsBy } from "../src/apps/provenance.ts";
+import { removeApp } from "../src/apps/removal.ts";
+import { updateApp } from "../src/apps/settings.ts";
+import { setArchived } from "../src/apps/status.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
+import { resetAppData } from "../src/apps/versions/schema.ts";
 import { teamsOf } from "../src/auth/identity.ts";
-import { approveBinding } from "../src/binding-approvals.ts";
+import { approveBinding } from "../src/bindings/approvals.ts";
 import {
   entitiesCallFor,
   recallFor,
@@ -54,25 +52,24 @@ import {
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { uploadToBrain } from "../src/brain/uploads.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
-import { requireResourceRole } from "../src/permission-resources.ts";
-import { permissionsOpenTo } from "../src/permissions-open.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
+import { permissionsOpenTo } from "../src/permissions/open.ts";
 import {
-  grantPermission,
   requestPermission,
   revokePermission,
-} from "../src/permissions.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+} from "../src/permissions/permissions.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   candidateRunFor,
   startCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import {
   chatOf,
   codeResults,
@@ -91,6 +88,8 @@ import { appWith, person, seal } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
+import { newTeam } from "./teams.ts";
+import { granted, rolesOf } from "./workflow-calls.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // The one recall code reaches (GRA-1731, and GRA-1842 for an App's grant
@@ -125,29 +124,6 @@ import { publishDefinition } from "./workflow-publishing.ts";
 const setUpTime = { timeout: 90_000 };
 
 type Member = Awaited<ReturnType<typeof person>>;
-
-const rolesOf = (by: Identity) => ({
-  app: async (named: string, role: "user" | "builder") =>
-    await appFor(env, by, named, role),
-  resource: async (
-    ref: Parameters<typeof requireResourceRole>[2],
-    needed: Parameters<typeof requireResourceRole>[3]
-  ) => {
-    await requireResourceRole(env, by, ref, needed);
-  },
-});
-
-/** A permission `by` asks for and `admin` grants, for App `version` if any. */
-const granted = async (
-  by: Identity,
-  admin: Identity,
-  request: PermissionRequest,
-  version: number | null = null
-): Promise<string> => {
-  const asked = await requestPermission(env, by, request, rolesOf(by));
-  await grantPermission(env, admin, asked.id, { version });
-  return asked.id;
-};
 
 /**
  * The Brain's grant for `subject`, as an admin gives it, reaching `teams`
@@ -290,22 +266,6 @@ const handOver = async (): Promise<void> => {
   await workBrain(env, new Date(Date.now() + 60_000), producersOf(env));
 };
 
-/** A team of `members`, as core keeps one. */
-const teamOf = async (...members: Member[]): Promise<string> => {
-  const team = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO teams (id, name, organization_id, created_at) VALUES (?, 'Payroll', 'organization', ?)"
-    ).bind(team, Date.now()),
-    ...members.map((member) =>
-      env.DB.prepare(
-        "INSERT INTO team_members (id, team_id, user_id, created_at) VALUES (?, ?, ?, ?)"
-      ).bind(crypto.randomUUID(), team, member.userId, Date.now())
-    ),
-  ]);
-  return team;
-};
-
 /**
  * Ada and Uma, each with a note of their own and one of a team of theirs,
  * a team's note neither is in, and a note for everyone: each holding
@@ -326,9 +286,9 @@ const company = async () => {
   const ada = await person("builder");
   const uma = await person("user");
   const [payroll, adas, umas] = await Promise.all([
-    teamOf(admin),
-    teamOf(ada),
-    teamOf(uma),
+    newTeam(admin.userId),
+    newTeam(ada.userId),
+    newTeam(uma.userId),
   ]);
   await added(`Ada's own note: ask your lead about ${word}.`, {
     kind: "owner",
@@ -797,7 +757,7 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
       person("admin"),
       person("builder"),
     ]);
-    const team = await teamOf(ada);
+    const team = await newTeam(ada.userId);
     const word = `upload${unique().replaceAll(/\W/gu, "")}`;
     const [everyoneUpload, teamUpload, herUpload] = [
       crypto.randomUUID(),
@@ -1051,7 +1011,7 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
 
   it("refuses what leaves a run once the company may no longer read what it recalled, and lets it through when nothing changed", async () => {
     const { admin, ada } = await company();
-    const elsewhere = await teamOf(admin);
+    const elsewhere = await newTeam(admin.userId);
     const words = [1, 2, 3].map(
       (at) => `plan${at}${unique().replaceAll(/\W/gu, "")}`
     );
@@ -1117,7 +1077,7 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
 
   it("withholds a finished run's result once the company may no longer read what it recalled, its status and times still shown", async () => {
     const { admin, ada } = await company();
-    const elsewhere = await teamOf(admin);
+    const elsewhere = await newTeam(admin.userId);
     const words = [1, 2, 3].map(
       (at) => `band${at}${unique().replaceAll(/\W/gu, "")}`
     );
@@ -1184,7 +1144,7 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
 
   it("hands a run that recalled over to its person's Brain as how it ended alone, so no copy of what it recalled outlives a narrowing or an erasure", async () => {
     const { admin, ada } = await company();
-    const elsewhere = await teamOf(admin);
+    const elsewhere = await newTeam(admin.userId);
     const [narrowedWord = "", erasedWord = ""] = [1, 2].map(
       (at) => `hand${at}${unique().replaceAll(/\W/gu, "")}`
     );
@@ -1242,7 +1202,7 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
 
   it("withholds what a chat's code recalled from its later requests once its person's teams may no longer read it", async () => {
     const { ada } = await company();
-    const team = await teamOf(ada);
+    const team = await newTeam(ada.userId);
     /**
      * Whether a chat whose code recalled a plan of the team's still sends
      * it in its next turn, once `change` changed the plan's source. One
@@ -1283,7 +1243,7 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
           source,
           change: crypto.randomUUID(),
           text: `Route plan: ${word} departs at one.`,
-          readers: { kind: "team", teamId: await teamOf() },
+          readers: { kind: "team", teamId: await newTeam() },
         });
       }),
     }).toStrictEqual({ unchanged: true, erased: false, narrowed: false });

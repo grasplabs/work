@@ -24,7 +24,7 @@ const readEveryMs = 250;
 
 /**
  * Whether the embedder whose database is `file` has loaded its model, by
- * its own record (`loaded_model`, @grasp-os/embed's embedder.ts). A file
+ * its own record (`model_copy`, @grasp-os/embed's embedder.ts). A file
  * without the table (Miniflare's `metadata.sqlite`) hasn't.
  */
 const modelLoadedIn = (file: string): boolean => {
@@ -33,12 +33,12 @@ const modelLoadedIn = (file: string): boolean => {
     const hasTable =
       database
         .prepare(
-          "select 1 from sqlite_master where type = 'table' and name = 'loaded_model'"
+          "select 1 from sqlite_master where type = 'table' and name = 'model_copy'"
         )
         .get() !== undefined;
     return (
       hasTable &&
-      database.prepare("select 1 from loaded_model").get() !== undefined
+      database.prepare("select 1 from model_copy").get() !== undefined
     );
   } finally {
     database.close();
@@ -58,7 +58,7 @@ const stackHasModel = async (): Promise<boolean> => {
 /**
  * Resolves once core has warmed the question embedder up, which its
  * clock does at its first alarm, a second after the stack's first request
- * arms it (apps/core/src/clock.ts). With the model's files there, that
+ * arms it (apps/core/src/clock/clock.ts). With the model's files there, that
  * first load copies the model into the embedder's storage and holds the
  * stack's one workerd thread for seconds: core answers nothing meanwhile.
  * A sign-in's callback caught in it had its fetch of the IdP's keys time

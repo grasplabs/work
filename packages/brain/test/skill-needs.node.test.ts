@@ -1,4 +1,4 @@
-import { meets, skillNeedsFrom } from "@grasp-os/brain/skill-needs";
+import { meetsSkillNeeds, skillNeedsFrom } from "@grasp-os/brain/skill-needs";
 import { describe, expect, it } from "vite-plus/test";
 
 describe("skill requirements", () => {
@@ -14,8 +14,8 @@ describe("skill requirements", () => {
       { provider: "erp-sap", tools: new Set(["inventory.reserve"]) },
       { provider: "erp:sap", tools: new Set(["inventory:reserve"]) },
     ];
-    expect(meets(held, needs)).toBeTruthy();
-    expect(meets(held.slice(1), needs)).toBeFalsy();
+    expect(meetsSkillNeeds(held, needs)).toBeTruthy();
+    expect(meetsSkillNeeds(held.slice(1), needs)).toBeFalsy();
   });
 
   it.each(["", "a b", "a\n", "a*", "a".repeat(257)])(

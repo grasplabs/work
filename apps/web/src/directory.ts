@@ -1,8 +1,7 @@
 import type { App } from "@grasp-os/shared/apps";
 
-import { timeoutMs, withTimeout } from "./core.ts";
-import type { Session } from "./core.ts";
-import { formatDateTime } from "./format.ts";
+import { timeoutMs, withTimeout } from "./core/core.ts";
+import type { Session } from "./core/core.ts";
 
 // Who and what a page names by ID: people, teams and Apps, read beside
 // the page's own data, only for their names. Either list may be refused or
@@ -21,10 +20,10 @@ export interface Directory {
   /** Only explicit, verified erasures in the audit trail. */
   deletedTeammates?: ReadonlySet<string>;
   /**
-   * Integrations' names by provider ID, where the page read the catalog
-   * (the Inbox's requests, `integrationNames`).
+   * Connectors' names by provider ID, where the page read the catalog
+   * (the Inbox's requests, `connectorNames`).
    */
-  integrations?: ReadonlyMap<string, string>;
+  connectors?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -87,6 +86,3 @@ export const teamName = (directory: Directory, teamId: string): string =>
 /** An App's name, or its ID when it isn't known. */
 export const appName = (directory: Directory, appId: string): string =>
   directory.apps.get(appId)?.name ?? appId;
-
-/** A time (ISO 8601) as the viewer's locale writes it. */
-export const formatTime = (iso: string): string => formatDateTime(iso);

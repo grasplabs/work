@@ -9,7 +9,7 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { organizationId } from "../src/auth/auth.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   eraseSource,
@@ -18,8 +18,9 @@ import {
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { soleReadersOf } from "./brain-sole-readers.ts";
+import { consoleLines } from "./console-lines.ts";
 import { mockIdp } from "./idp.ts";
 import { eventsOf } from "./model-rules.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
@@ -34,7 +35,7 @@ type Api = Awaited<ReturnType<typeof signedInApi>>["api"];
 // through what they may read only, what they may not taking no place in a
 // page or in whether more follow; and searches with recall itself, the
 // pack exactly what `recallAs` answers them. The permission harness
-// (brain-surfaces.ts) probes the listings with markers.
+// (brain-surfaces/) probes the listings with markers.
 
 const idp = mockIdp();
 
@@ -360,7 +361,7 @@ describe("the Brain's sources, as a person reads them", () => {
     ).toStrictEqual([
       { found: true, notFound: [], truncated: true },
       { found: true, notFound: [missing], truncated: true },
-      { found: false, notFound: [missing, missing], truncated: false },
+      { found: false, notFound: [missing], truncated: false },
     ]);
   });
 
@@ -561,9 +562,7 @@ describe("the Brain's methods over RPC, given arguments of the wrong kind", () =
     const { api, userId } = await signedInApi(idp, "user");
     const marker = `Marker${word()}`;
     const long = `${marker}${"a".repeat(1024 * 1024)}`;
-    const logged = (["log", "info", "warn", "error", "debug"] as const).map(
-      (method) => vi.spyOn(console, method)
-    );
+    const lines = consoleLines();
     const answers = {
       forgetNumber: await outcome(api.brainMemories.forget(anything(42))),
       forgetLong: await outcome(api.brainMemories.forget(long)),
@@ -582,14 +581,6 @@ describe("the Brain's methods over RPC, given arguments of the wrong kind", () =
       ),
       searchLong: await outcome(api.brainSources.search(long)),
     };
-    const lines = logged.flatMap((spy) =>
-      spy.mock.calls
-        .flat()
-        .map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg)))
-    );
-    for (const spy of logged) {
-      spy.mockRestore();
-    }
     // The refusals come through core's outbox, after their attempts.
     const events = await vi.waitFor(
       async () => {
@@ -608,10 +599,8 @@ describe("the Brain's methods over RPC, given arguments of the wrong kind", () =
             Number(a.detail?.outcome === "refused") -
             Number(b.detail?.outcome === "refused")
         ),
-      failuresLogged: lines.filter((line) => line.includes("rpc.failed")),
-      markerAnywhere: [JSON.stringify(events), ...lines].some((text) =>
-        text.includes(marker)
-      ),
+      failureLogged: JSON.stringify(lines).includes("rpc.failed"),
+      markerAnywhere: JSON.stringify([events, lines]).includes(marker),
     }).toStrictEqual({
       answers: {
         forgetNumber: "brain.request_invalid",
@@ -635,7 +624,7 @@ describe("the Brain's methods over RPC, given arguments of the wrong kind", () =
           },
         })),
       ],
-      failuresLogged: [],
+      failureLogged: false,
       markerAnywhere: false,
     });
   });

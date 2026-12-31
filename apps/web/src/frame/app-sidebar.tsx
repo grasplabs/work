@@ -24,15 +24,15 @@ import { useEffect } from "react";
 
 import { useBrainSection } from "../brain/brain-section.tsx";
 import { leaveExpandedChat } from "../chat/chat-layout.ts";
-import { useChatsSearch } from "../chat/chat-switcher.tsx";
 import { offeredModels } from "../chat/global-chat.tsx";
-import { usePinnedSouls } from "../chat/pinned-souls.tsx";
-import { useRecentChats } from "../chat/sidebar-chats.tsx";
-import { useIntegrationsSection } from "../connections/integrations-sidebar.tsx";
-import type { CoreConnection } from "../core-connection.ts";
+import { useChatsSearch } from "../chat/list/chat-switcher.tsx";
+import { usePinnedSouls } from "../chat/list/pinned-souls.tsx";
+import { useRecentChats } from "../chat/list/sidebar-chats.tsx";
+import { useConnectorsSection } from "../connections/connectors-sidebar.tsx";
+import type { CoreConnection } from "../core/core-connection.ts";
 import { useOpenedAt } from "../current-page.ts";
 import { countOpenHomeItems, openWaitingItems } from "../home/home-items.ts";
-import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
+import { useWaitingFeed } from "../home/waiting-feed.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
 import { SoulIcon } from "../souls/soul-icon.ts";
 import { workflowsWaitingIn } from "../workflows/nav-item.tsx";
@@ -49,7 +49,7 @@ import type { Outside } from "./way-out.tsx";
 // grasp/frame/grasp-sidebar.tsx): Home and Chat first, then the
 // Workspace sections, the Souls the person pinned and their recent chats;
 // while a page of an area with a navigation of its own is open (Settings,
-// the Brain, Integrations), that area's level in their place; the
+// the Brain, Connectors), that area's level in their place; the
 // person at the foot. An App keeps the main list: its workspace's views
 // stand in its own bar (apps/studio-views.tsx).
 
@@ -149,7 +149,7 @@ const useGroups = ({
             }),
       },
       {
-        id: "integrations",
+        id: "connectors",
         label: t`Connectors`,
         icon: CableIcon,
         render: <Link to="/connectors" />,
@@ -267,8 +267,8 @@ export const AppSidebar = ({
   // Each area says whether one of its pages is open; at most one is.
   const settingsSection = useSettingsSection(core, identity, outside);
   const brainSection = useBrainSection(identity, outside);
-  const integrationsSection = useIntegrationsSection(outside);
-  const section = settingsSection ?? brainSection ?? integrationsSection;
+  const connectorsSection = useConnectorsSection(outside);
+  const section = settingsSection ?? brainSection ?? connectorsSection;
   // On a phone the sidebar is a sheet over the page, and a full-screen chat
   // covers the page too: going anywhere from it closes both so the destination
   // page is in view.
@@ -285,7 +285,7 @@ export const AppSidebar = ({
       <AppShellSidebar
         mark={<HomeMark />}
         // The chats window: the search and its keys open it, and the keys
-        // close it again (chat/chat-switcher.tsx).
+        // close it again (chat/list/chat-switcher.tsx).
         {...chatsSearch}
       >
         <FrameLevels section={section}>

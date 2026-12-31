@@ -102,17 +102,19 @@ const tokensOf = async (id: string) =>
 const beforeGroups = "openid profile email User.Read User.Read.All";
 
 /**
- * `admin` connecting SharePoint and OneDrive from Settings, consenting as
- * the Entra account `subject`: where the browser came back to.
+ * `admin` connecting Microsoft 365 for the company from Settings,
+ * consenting as the Entra account `subject`: where the browser came back
+ * to.
  */
-const consentDocuments = async (
+const consentSuite = async (
   admin: Awaited<ReturnType<typeof signedInApi>>,
   subject: string
 ): Promise<URL> => {
-  const { url } = await admin.api.onboarding.connectDocumentPlaces(
-    "microsoft",
-    settings
-  );
+  const { url } = await admin.api.connections.start({
+    provider: "microsoft",
+    scope: "shared",
+    returnTo: settings,
+  });
   const authorization = new URL(url);
   const response = await routed(
     `/api/connections/callback?${new URLSearchParams({
@@ -192,7 +194,8 @@ describe("connecting the directory again from Settings", () => {
     await directoryHolds([user(), user()]);
     await readAt(nextDay());
     const { id } = await connectionOf(subject);
-    // As connect marks a connection whose grant ran out (tokens.ts `markDead`).
+    // As connect marks a connection whose grant ran out (credentials/tokens.ts
+    // `markDead`).
     await connectDb().batch([
       connectDb()
         .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
@@ -261,7 +264,7 @@ describe("connecting the directory again from Settings", () => {
     await directoryHolds([user()]);
     await readAt(nextDay());
     const { id } = await connectionOf(subject);
-    // As Integrations disconnects it; the clock's next quarter hour, a
+    // As Connectors disconnects it; the clock's next quarter hour, a
     // day before the next read is due, says so.
     await admin.api.connections.disconnect(id);
     await readAt(new Date(Date.now() + 15 * 60 * 1000));
@@ -375,9 +378,9 @@ describe("connecting the directory again from Settings", () => {
 
   it("still refuses the same account again on a working connection that isn't the directory's", async () => {
     const admin = await signedInApi(idp, "admin");
-    const subject = `documents-${crypto.randomUUID()}`;
-    const first = await consentDocuments(admin, subject);
-    const again = await consentDocuments(admin, subject);
+    const subject = account();
+    const first = await consentSuite(admin, subject);
+    const again = await consentSuite(admin, subject);
 
     expect({
       first: first.searchParams.has("connection"),

@@ -1,5 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatChannel } from "@grasp-os/shared/chat";
+import type { ChatChannel } from "@grasp-os/shared/chat-platforms";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
@@ -8,23 +8,23 @@ import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { PostableCard } from "chat";
 import { z } from "zod";
 
-import { channelThreadOf } from "../channel-threads.ts";
-import { keepAudience } from "../chat-audiences.ts";
-import type { ToolCall } from "../chat-tool-events.ts";
-import { channelConversation } from "../durable-objects.ts";
+import type { ToolCall } from "../chat/assistant/tool-events.ts";
+import { keepAudience } from "../chat/audiences.ts";
+import { channelConversation } from "../platform/durable-objects.ts";
 import { heldWritesCards } from "./cards.tsx";
 import {
   offerConnectOwn,
   ownMicrosoftNeed,
   takeKeptAsk,
 } from "./connect-own.ts";
-import type { Conversation } from "./connect-own.ts";
-import type { ChannelMessage } from "./door.ts";
 import { inertView, turnHeldWrites } from "./held.ts";
+import { channelPoster, postLine } from "./poster.ts";
+import type { Conversation } from "./poster.ts";
+import { wordsWithQuotes } from "./quoted-reply.ts";
 import { sortRequest } from "./request-sorting.ts";
 import { countAnswered, countSignal } from "./signals.ts";
 import type { ChannelSignal } from "./signals.ts";
-import { slackAdapter } from "./slack.ts";
+import { slackRefusalCode, slackUninstalled } from "./slack-refusals.ts";
 import {
   answerDecides,
   heardRequest,
@@ -32,14 +32,15 @@ import {
   settleRequest,
 } from "./stephen-requests.ts";
 import type { Heard } from "./stephen-requests.ts";
-import { teamsAdapter } from "./teams.ts";
-import { channelLocales, languageOf, say } from "./words.ts";
+import { channelThreadOf } from "./threads.ts";
+import type { ChannelMessage } from "./webhook-steps.ts";
+import { channelLocaleOf, languageOf, say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
 import { postOffers } from "./workflow-offers.ts";
 
-// A member's message, handed by the door (door.ts) to their own
+// A member's message, handed by the door (webhook.ts) to their own
 // conversation with the organization's agent for that thread
-// (channel-conversation.ts), which answers it there: the door has already
+// (conversation.ts), which answers it there: the door has already
 // checked who wrote, where, and that they may, so the conversation takes
 // its word. Their direct message is one conversation; in a group chat or
 // channel it is their own one for that thread, whose agent reads only
@@ -95,7 +96,7 @@ const modelLines: Partial<Readonly<Record<ModelErrorCode, RefusedLine>>> = {
 
 /**
  * The line for a turn that failed with the gateway's code `failure`
- * (models.ts `modelFailureOf`), other than that something went wrong.
+ * (models/models.ts `modelFailureOf`), other than that something went wrong.
  */
 export const lineForFailure = (
   failure: ModelErrorCode
@@ -139,13 +140,8 @@ export const lineFor = (error: unknown): RefusedLine => {
 const rawSchema = z.object({ locale: z.string().max(64).optional() });
 
 /** The language the person's app is set to, if the platform said. */
-export const appLocale = (raw: unknown): ChannelLocale => {
-  const language = rawSchema
-    .safeParse(raw)
-    .data?.locale?.split("-")[0]
-    ?.toLowerCase();
-  return channelLocales.find((each) => each === language) ?? "en";
-};
+export const appLocale = (raw: unknown): ChannelLocale =>
+  channelLocaleOf(rawSchema.safeParse(raw).data?.locale);
 
 /** How a request whose turn was refused or failed ended (stephen-requests.ts). */
 export const endOfLine: Readonly<Record<RefusedLine, "stopped" | "failed">> = {
@@ -306,19 +302,12 @@ const refusedSchema = z.looseObject({
     .optional(),
 });
 
-/** What Slack's Web API refused a call with (`ok: false`), as its client throws it. */
-const slackRefusedSchema = z.looseObject({
-  code: z.literal("slack_webapi_platform_error"),
-  data: z.looseObject({ error: z.string() }),
-});
-
 /** Slack's refusals that mean nobody can read the conversation any more. */
 const slackGone: ReadonlySet<string> = new Set([
   "channel_not_found",
   "not_in_channel",
   "is_archived",
-  "account_inactive",
-  "token_revoked",
+  ...slackUninstalled,
 ]);
 
 /** Slack's refusals that may pass when tried again. */
@@ -364,7 +353,7 @@ const passingStatuses: ReadonlySet<number> = new Set([408, 412, 429]);
 export const refusalOf = (
   error: unknown
 ): "gone" | "refused" | { afterMs: number | undefined } => {
-  const slack = slackRefusedSchema.safeParse(error).data?.data.error;
+  const slack = slackRefusalCode(error);
   if (slack !== undefined) {
     return slackRefusalOf(slack);
   }
@@ -394,47 +383,6 @@ export const refusalOf = (
     return "refused";
   }
   return { afterMs: undefined };
-};
-
-/** The adapter that posts to `platform`'s conversations, if Grasp has one. */
-const adapterFor = async (env: Env, platform: string) => {
-  if (platform === "teams") {
-    return await teamsAdapter(env);
-  }
-  return platform === "slack" ? slackAdapter(env) : undefined;
-};
-
-/**
- * What posts in `platform`'s conversation `threadId` through its adapter:
- * a post it refused as forbidden is counted as the app uninstalled
- * (`uninstalled`: Teams answers 403 to a bot no longer in the chat, which
- * its adapter throws as a `PermissionError`). Throws what posting threw.
- */
-export const channelPoster = async (
-  env: Env,
-  platform: ChatChannel,
-  threadId: string
-): Promise<Conversation> => {
-  const adapter = await adapterFor(env, platform);
-  if (adapter === undefined) {
-    throw new Error(`No adapter posts to ${platform}`);
-  }
-  return {
-    id: threadId,
-    post: async (content) => {
-      try {
-        return await adapter.postMessage(threadId, content);
-      } catch (error) {
-        if (error instanceof Error && error.name === "PermissionError") {
-          await countSignal(env, platform, "uninstalled");
-        }
-        throw error;
-      }
-    },
-    startTyping: async () => {
-      await adapter.startTyping(threadId);
-    },
-  };
 };
 
 /** How often typing is shown again while a turn runs. */
@@ -604,7 +552,7 @@ export const afterAnswers = async (
 
 /**
  * Hands each member's message to their own conversation for its thread
- * (channel-conversation.ts `receive`), which has it once this returns:
+ * (conversation.ts `receive`), which has it once this returns:
  * the answer is that conversation's to post. What they asked before Grasp
  * knew them, if it was kept for them, goes first, so they needn't ask it
  * again. One the conversation refused gets Stephen's line for why, and
@@ -620,13 +568,13 @@ export const answerInChat =
       thread: { id: string; post: (line: string) => Promise<unknown> };
       message: Pick<
         ChannelMessage["message"],
-        "id" | "text" | "raw" | "attachments"
+        "id" | "formatted" | "raw" | "attachments"
       >;
     }
   ): Promise<void> => {
     const { message, thread, kept, platform, userId, place } = accepted;
     const fallback = appLocale(message.raw);
-    const text = message.text.trim();
+    const text = wordsWithQuotes(message.formatted).trim();
     const locale = languageOf(text, fallback);
     const withFile = message.attachments.length > 0;
     if (text === "" && kept === undefined) {
@@ -709,17 +657,18 @@ export const carryOnAfterConnecting = async (
     return;
   }
   const kept = await takeKeptAsk(env, userId);
-  if (kept?.platform !== "teams") {
+  if (kept === undefined) {
     return;
   }
+  const { platform, threadId } = kept;
   try {
-    const poster = await channelPoster(env, "teams", kept.threadId);
-    await poster.post(say("connectedOwn", kept.locale));
+    const poster = await channelPoster(env, platform, threadId);
+    await postLine(env, platform, poster, say("connectedOwn", kept.locale));
     // Only ever kept from their direct message (`offerConnectOwn`).
     const ref = await channelThreadOf(env, {
       userId,
-      platform: "teams",
-      threadId: kept.threadId,
+      platform,
+      threadId,
       direct: true,
     });
     await channelConversation(env, ref).receive({

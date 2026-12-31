@@ -1,10 +1,10 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type {
-  ChatAppPlanned,
   ChatMessage,
   ChatPlanStanding,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
+import type { ChatAppPlanned } from "@grasp-os/shared/chat-plans";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatSubject } from "@grasp-os/shared/subject";
@@ -12,16 +12,16 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { BuildApi } from "../src/agent-builds.ts";
-import { ConnectorBuildApi } from "../src/agent-connector-build.ts";
-import { admitEffect } from "../src/agent-scope.ts";
-import type { AgentScope } from "../src/agent-scope.ts";
-import { WorkflowBuildApi } from "../src/agent-workflow-build.ts";
-import { appDraftedAt } from "../src/app-drafted.ts";
-import { callAppFunction } from "../src/app-functions.ts";
-import { loadRelease } from "../src/app-releases.ts";
-import { writeToObject } from "../src/object-drafts.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { appDraftedAt } from "../src/apps/drafts/drafted.ts";
+import { writeToObject } from "../src/apps/drafts/object-drafts.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
+import { loadRelease } from "../src/apps/versions/releases.ts";
+import { BuildApi } from "../src/chat/assistant/builds.ts";
+import { ConnectorBuildApi } from "../src/chat/assistant/connector-build.ts";
+import { admitEffect } from "../src/chat/assistant/scope.ts";
+import type { AgentScope } from "../src/chat/assistant/scope.ts";
+import { WorkflowBuildApi } from "../src/chat/assistant/workflow-build.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import {
   chatObjectOf,
   codeResults,
@@ -41,6 +41,7 @@ import { testApp } from "./app-definitions.ts";
 import { commitApp, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { followedChat } from "./chat-follow.ts";
+import { chatIn } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -48,7 +49,7 @@ import type { ProviderReply } from "./model-provider.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 
 // A chat's mode, the plan its person approves and the build of it, kept
-// and checked in the chat's own object (chat-binding.ts). Threat model,
+// and checked in the chat's own object (chat/binding.ts). Threat model,
 // tested first:
 // - Plan mode ends without its person ending it: a reload, another tab, a
 //   restart, a question that says nothing of it; or it holds in another
@@ -396,7 +397,7 @@ describe("a chat's mode", slow, () => {
       .slice(asked)
       .map(({ body }) => JSON.stringify(body).includes('"writeFile"'));
     const stranger = await signedInApi(idp, "builder");
-    const general = await stub.createChat("Questions", userId);
+    const general = await chatIn(stub, "Questions", userId);
 
     expect({
       after,
@@ -1092,8 +1093,7 @@ describe("approving a chat's plan", slow, () => {
       id,
       call("raced"),
       "code_mode",
-      Date.now() + 30_000,
-      admitted
+      { deadline: Date.now() + 30_000, stillAllowed: admitted }
     );
     const { result: titles } = await callAppFunction(
       env,
@@ -1458,7 +1458,7 @@ describe("an App its person lost as the turn ran", slow, () => {
         if (at === 1) {
           if (gone === "the App") {
             await owner.api.apps.archive(id);
-            await owner.api.apps.remove(id);
+            await owner.api.apps.delete(id);
           } else {
             await owner.api.apps.members.remove(id, member);
           }

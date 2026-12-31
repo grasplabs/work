@@ -12,11 +12,11 @@ import {
 } from "../apps/workspace-search.ts";
 import type { AppSearch } from "../apps/workspace-search.ts";
 import { chatPresence } from "../chat/chat-presence.ts";
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { loadFromCore } from "../core/load-from-core.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
 import { hasChanges } from "../drafts/use-draft.ts";
 import { PageLoading, PageNotLoaded } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { openPreviewEarly } from "../pages/preview-opens.ts";
 
 // An App, at one address for everyone (apps/app-page.tsx): its workspace

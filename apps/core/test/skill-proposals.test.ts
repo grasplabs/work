@@ -10,7 +10,6 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import {
@@ -23,22 +22,23 @@ import {
 import { chatSource, chatTurnSource } from "../src/brain/origins.ts";
 import { skillsFor } from "../src/brain/skill-selection.ts";
 import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
+import { drainAuditOutboxes } from "../src/clock/audit-drains.ts";
 import { skillDeletions } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import {
   acceptProposal,
   dismissProposal,
   proposalRunsFor,
   skillProposalsFor,
-} from "../src/skill-proposals.ts";
-import { createTriggerResource } from "../src/trigger-resources.ts";
+} from "../src/skills/proposals.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,
-} from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
+} from "../src/workflows/members.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { createTriggerResource } from "../src/workflows/trigger-resources.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import { actingFor } from "./contexts.ts";
@@ -443,7 +443,7 @@ describe("skill proposals", setUpTime, () => {
     await add(first.id, 3);
     await handedOver(userId);
     expect(drafted()).toHaveLength(1);
-    await api.chats.remove(second.id);
+    await api.chats.delete(second.id);
     expect({
       here: await api.skills.suggestedSkill(first.id),
       library: await api.skills.suggestedSkill(),
@@ -521,7 +521,7 @@ describe("skill proposals", setUpTime, () => {
     await save("Check it again twice.");
     await handedOver(userId);
     const twoEdits = await api.skills.proposals();
-    await api.skills.remove(name);
+    await api.skills.delete(name);
     expect({
       oneEdit,
       twoEdits: twoEdits.length,
@@ -567,7 +567,7 @@ describe("skill proposals", setUpTime, () => {
         retried: "skills.not_found",
         version: event === "manual edit" ? 4 : 3,
       });
-      await api.skills.remove(name);
+      await api.skills.delete(name);
     }
   );
 

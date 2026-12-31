@@ -14,7 +14,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef } from "react";
 
 import type { AddConnectionGroup, AddConnectionProvider } from "./model.ts";
-import { ProviderMark, ProviderWords } from "./parts.tsx";
+import { ProviderMedia, ProviderWords } from "./parts.tsx";
 import type { AddConnectionWords } from "./words.ts";
 
 /** A tile: the one button in its box. */
@@ -219,7 +219,7 @@ const Tile = ({
         onChoose(provider);
       }}
     >
-      <ProviderMark provider={provider} />
+      <ProviderMedia provider={provider} />
       <ProviderWords
         provider={provider}
         said={provider.connected === true ? words.connected : undefined}
@@ -231,7 +231,7 @@ const Tile = ({
           )
         }
       />
-      {provider.connected !== true && (provider.opens ?? "key") === "key" && (
+      {provider.connected !== true && (
         <span {...stylex.props(styles.chevron)}>
           <Icon icon={ChevronRightIcon} />
         </span>

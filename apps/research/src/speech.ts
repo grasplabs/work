@@ -70,7 +70,7 @@ const failed = (reason: string, status?: number) => {
 /**
  * The line `body` asks for, if it is one of Stephen's lines for the guide
  * or the read-back: `body` is the page's JSON request, which the Worker
- * took no larger than `speechRequestMaxBytes`.
+ * took no larger than `maxSpeechRequestBytes`.
  */
 export const speechLineOf = (body: string) => {
   const line = speechRequestSchema.safeParse(jsonOf(body));
@@ -79,24 +79,22 @@ export const speechLineOf = (body: string) => {
     : undefined;
 };
 
+/** A line of Stephen's, checked. */
+type SpeechLine = NonNullable<ReturnType<typeof speechLineOf>>;
+
 /**
  * Says one of Stephen's lines (`speechLineOf`) as the interview's NDJSON
  * player takes it, cancelled with `signal`. The agent hears the live
  * conversation directly, never through here.
  */
 export const labSpeech = async (
-  body: string,
+  { text, language }: SpeechLine,
   key: string | undefined,
   signal: AbortSignal
 ): Promise<Response> => {
-  const line = speechLineOf(body);
-  if (!line) {
-    return failure(400);
-  }
   if (key === undefined || key.trim() === "") {
     return failure(503);
   }
-  const { text, language } = line;
   let response: Response;
   try {
     response = await fetch(stephenUrl, {
@@ -127,7 +125,7 @@ export const labSpeech = async (
     await response.body?.cancel();
     return failed("http", response.status);
   }
-  const answer = await boundedText(response, maxResponseBytes).catch(
+  const answer = await boundedText(response.body, maxResponseBytes).catch(
     () => null
   );
   if (answer === undefined) {

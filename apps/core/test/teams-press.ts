@@ -1,7 +1,7 @@
 import { expect, vi } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { confirmAction } from "../src/channels/cards.tsx";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { heldFor } from "./held-in-connect.ts";
@@ -9,10 +9,10 @@ import type { Idp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
 import type { MailAnswer } from "./mail-server.ts";
 import { signedInApi, unique } from "./sign-in.ts";
-import { member, messageFrom, post, reached } from "./teams-door.ts";
+import { member, messageFrom, post, reached } from "./teams-webhook.ts";
 
 // A Teams turn that held writes, its card, and presses on it, as Teams
-// sends them, for the press's tests (channels-press.test.ts).
+// sends them, for the press's tests (channels-card-press.test.ts).
 
 /**
  * What the model answers once a card's writes are decided: the turn goes
@@ -24,7 +24,7 @@ export const carriedOnWith = "Both mails are decided.";
  * The first message posted in `conversation` after the card `cardId`
  * that holds `text`, once there is one: what a turn that held writes
  * ends in once they are decided, which it posts when it goes on in the
- * chat's own object, with nothing waiting on it (answer.ts `postReply`).
+ * chat's own object, with nothing waiting on it (channels/conversation.ts).
  */
 export const carriedOn = async (
   conversation: string,

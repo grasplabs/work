@@ -72,7 +72,7 @@ export const archives = sqliteTable("archives", {
 
 /**
  * Who did something themselves in which week, for the admin's summary
- * (core's admin-summary.ts): one row for each person in each week in which
+ * (core's staff/summary.ts): one row for each person in each week in which
  * the log appended an event whose actor is them (`actor.type` `person`),
  * written with that event, in its transaction (`AuditLog.#append`). The
  * week is the Monday, in UTC, of the event's own `at`. Kept 9 weeks, the

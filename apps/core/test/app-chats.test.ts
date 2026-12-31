@@ -23,7 +23,7 @@ import { saveInstructions } from "./instruction-saves.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 
-// What a chat is about (`ChatQuestion.about`, chat-binding.ts), through
+// What a chat is about (`ChatQuestion.about`, chat/binding.ts), through
 // `/rpc` as its App's or workflow's page reaches it, and the person's
 // chats about one (`chats.listForSubject`). What could go wrong: a chat
 // asked on an App's page isn't found there until its agent wrote
@@ -510,16 +510,15 @@ describe("what a chat is about", { timeout: 120_000 }, () => {
     });
   });
 
-  it("is nothing for a chat with questions from before chats were about something, whatever it wrote", async () => {
+  it("is nothing for a chat with questions whose subject isn't kept, whatever it wrote", async () => {
     const { builder, id } = await anApp();
     const { stub } = await personalChatsOf(
       builder.userId,
-      codeStep(writes(id, "from before")),
+      codeStep(writes(id, "by hand")),
       says("Done."),
       says("Still here.")
     );
     const chat = await started(builder, { about: app(id) });
-    // As a chat a release before this one kept: no word of what it is about.
     await runInDurableObject(chatObjectOf(stub, chat), (_object, state) => {
       state.storage.sql.exec("DELETE FROM binding");
     });

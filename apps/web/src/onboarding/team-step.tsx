@@ -9,9 +9,9 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { useCoreAction } from "../core/use-core-action.ts";
 import { formatList } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { CalmStep } from "./calm-frame.tsx";
 import { MessageCompose } from "./message-compose.tsx";
 import { roundsOf } from "./plan.ts";
@@ -24,11 +24,11 @@ import {
   unchangedFrom,
 } from "./send-plan.ts";
 import type { SendChoice } from "./send-plan.ts";
+import { planDraft } from "./setup-drafts.ts";
 import { refreshWhileBusy, useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer } from "./step-voice.tsx";
 import { firstDayFixed } from "./unsaved.ts";
-import { planDraft } from "./visit.ts";
 
 // Tell the team, and plan the interviews: the message the admin sends
 // themselves, as a new email Stephen writes for them the first time
@@ -137,12 +137,12 @@ const useTeamWords = ({
   const { t } = useLingui();
   if (fixed) {
     // As the plan's story says it (plan-story.tsx).
-    const teams = unplanned;
-    const names = formatList(teams);
+    const count = unplanned.length;
+    const names = formatList(unplanned);
     const rest =
-      teams.length === 0
+      count === 0
         ? ""
-        : ` ${plural(teams.length, {
+        : ` ${plural(count, {
             one: `${names} follows later, on a day you plan with Grasp’s team.`,
             other: `${names} follow later, on a day you plan with Grasp’s team.`,
           })}`;
@@ -229,7 +229,7 @@ export const TeamStep = ({
   const refresh = useRefresh();
   const written = [
     t`Hi everyone,`,
-    t`As you may have heard, we’re working with Grasp to map out where we as an organization can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters.`,
+    t`As you may have heard, we’re working with Grasp to map out where we as a company can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters.`,
     t`To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes.`,
     t`That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link.`,
     t`With everything you share, we’ll make a clear overview of where AI can really help us, so we can then make the best improvements together.`,
@@ -264,11 +264,11 @@ export const TeamStep = ({
     setChoice(next);
   };
   // A day field holding typed text that is no day to plan: the plan waits for one.
-  const [wrong, setWrong] = useState({ first: false, later: false });
+  const [wrong, setWrong] = useState(false);
   // Sent, it stays busy until every step reads what core now has, so it can't be pressed twice.
   const [refreshing, setRefreshing] = useState(false);
   const next = useNextWords(choice, teams, view.roster, today);
-  const holds = !wrong.first && !wrong.later && choiceHolds(choice, teamIds);
+  const holds = !wrong && choiceHolds(choice, teamIds);
   const send = async () => {
     if (!holds || busy || refreshing) {
       return;
@@ -362,9 +362,7 @@ export const TeamStep = ({
               <SendPlanForm
                 choice={choice}
                 onChange={choose}
-                onWrong={(field, now) => {
-                  setWrong((before) => ({ ...before, [field]: now }));
-                }}
+                onWrong={setWrong}
                 summary={
                   <output aria-live="polite">
                     <Text as="span">{next}</Text>

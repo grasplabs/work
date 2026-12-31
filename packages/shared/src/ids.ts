@@ -1,11 +1,15 @@
 import { z } from "zod";
 
+import { sha256Pattern } from "./encoding.ts";
 import { identifierMaxLength } from "./identifier.ts";
 
 export { identifierMaxLength } from "./identifier.ts";
 
 /** An identifier: non-empty, and at most {@link identifierMaxLength}. */
 export const identifierSchema = z.string().min(1).max(identifierMaxLength);
+
+/** What names content by its SHA-256, in lowercase hex. */
+export const sha256Schema = z.string().regex(sha256Pattern);
 
 /**
  * Creates the schema for one kind of ID. The brand exists only in the type
@@ -28,7 +32,7 @@ export const memoryIdSchema = idSchema<"MemoryId">();
 export type MemoryId = z.infer<typeof memoryIdSchema>;
 
 /**
- * A business store: its logical tables and records, independent of any
+ * A data store: its logical tables and records, independent of any
  * App, workflow or run that uses it.
  */
 export const storeIdSchema = idSchema<"StoreId">();

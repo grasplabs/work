@@ -8,20 +8,20 @@ import { waitUntil } from "cloudflare:workers";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { revocationsOf, tellKept } from "../access-revocations.ts";
+import { preparePreview } from "../apps/drafts/drafts.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
   storedEvent,
-} from "../audit-outbox.ts";
+} from "../audit/outbox.ts";
 import {
   apps,
   dependencyRequests,
-  sdkReleaseManifests,
+  releaseManifests,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { preparePreview } from "../drafts.ts";
-import { packageNoticed } from "../notifications.ts";
+import { packageNoticed } from "../organization/notifications.ts";
+import { revocationsOf, tellKept } from "../permissions/access-revocations.ts";
 import {
   inForce,
   malwareEntries,
@@ -32,7 +32,7 @@ import { scanPackages } from "./malware.ts";
 import { buildersOf } from "./subjects.ts";
 
 // Approvals in force (`inForce`: current, or replaced but still what an
-// older release runs on) scanned again on core's clock (clock.ts): each
+// older release runs on) scanned again on core's clock (clock/clock.ts): each
 // at most every `rescanMs`, the longest unscanned first, a few a run.
 // A build asks neither source itself: it stands on the last clean scan
 // while that is at most `cleanScanMaxAgeMs` old (packages/build.ts).
@@ -67,7 +67,7 @@ export const rescanMs = cleanScanMaxAgeMs / 2;
  * Most approvals one run scans, {@link rescanConcurrency} at a time. Each
  * takes two calls of connect's and about three D1 queries, beside the
  * other quarter-hour tasks of the clock's one alarm, well inside its
- * 1,000 subrequests: 40 a run, every quarter hour, scan 480 approvals in
+ * subrequests: 40 a run, every quarter hour, scan 480 approvals in
  * force within `rescanMs`.
  */
 export const rescanBatch = 40;
@@ -87,9 +87,10 @@ const stillInForce = (row: Pick<Row, "id">) =>
 /**
  * Revokes every row in force of `row`'s graph for `malware`, by core: one
  * audit event and builders' notice each, every App sharing
- * the graph at once, in one batch. Each App's releases built on the graph
- * are out of force from then on (release-in-force.ts), whichever App's
- * approval kept the graph in force, and the open pages of every App
+ * the graph at once, in one batch, and again for an approval that lands
+ * meanwhile. Each App's releases built on the graph
+ * are out of force from then on (apps/versions/release-in-force.ts), whichever
+ * App's approval kept the graph in force, and the open pages of every App
  * approved with it or with a release recording it are told as for a
  * release an admin revoked: a revocation kept in the
  * same batch (`revocationsOf`) and told once it committed (`tellKept`), so
@@ -178,7 +179,7 @@ const revokeGraph = async (
     db,
     or(
       inList(apps.id, appIds),
-      sql`EXISTS (SELECT 1 FROM ${sdkReleaseManifests} AS recorded,
+      sql`EXISTS (SELECT 1 FROM ${releaseManifests} AS recorded,
         json_each(recorded.package_graphs) AS graph
         WHERE recorded.app_id = ${apps.id} AND graph.value = ${row.graphHash})`
     ),
@@ -193,12 +194,15 @@ const revokeGraph = async (
   const [kept] = await auditedBatch(env, db, [told, ...statements.flat()]);
   await tellKept(env, kept);
   // Each App's preview built with the graph is built anew at once
-  // (app-preview.ts `prepare`). Best effort: what hands a preview's build
-  // to a frame checks its graphs itself, so a lost one hands out nothing
+  // (apps/drafts/preview.ts `prepare`). Best effort: what hands a preview's
+  // build to a frame checks its graphs itself, so a lost one hands out nothing
   // that bundles the graph either.
   for (const app of appIds) {
     waitUntil(preparePreview(env, app, { packages: true }));
   }
+  // An approval of the graph that landed since `sharing` was read keeps it
+  // in force for every App: again, until none is left.
+  await revokeGraph(env, row, scanned, at);
 };
 
 /**

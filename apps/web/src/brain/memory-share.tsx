@@ -7,7 +7,7 @@ import type {
   BrainSharedListed,
   BrainStoreCursor,
 } from "@grasp-os/shared/brain-memories";
-import { shownVisibly } from "@grasp-os/shared/chat";
+import { shownVisibly } from "@grasp-os/shared/visible-text";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Collapsible,
@@ -45,11 +45,11 @@ import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
-import { ErrorText } from "../error-text.tsx";
+import type { Loaded } from "../core/load-from-core.tsx";
+import { ErrorText } from "../errors/error-text.tsx";
 import { formatDate } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import type { Loaded } from "../load-from-core.tsx";
 import { useAsk, usePaged } from "./memories-asks.ts";
 import { ShowMore } from "./memories-show-more.tsx";
 import { useAttributeLabel } from "./memory-words.tsx";

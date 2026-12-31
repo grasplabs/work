@@ -1,21 +1,17 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import type {
-  ChatMake,
-  ChatStart,
-  ChatsApi,
-  ChatSummary,
-} from "@grasp-os/shared/chat";
+import type { ChatStart, ChatsApi, ChatSummary } from "@grasp-os/shared/chat";
+import type { ChatMake } from "@grasp-os/shared/chat-plans";
 import { env } from "cloudflare:workers";
 
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 
 /**
  * A new chat of `someone`'s, named `title`, with nothing asked in it yet:
  * made by their own object as the question a page starts it with makes it
  * (`Workspace.startChat`, `ChatsApi.send` with a `start`), by them, under
  * an ID the page named; from "Make something" with `make`. Nothing here checks
- * what the page's start is checked for (chats-rpc.ts): a test of that
+ * what the page's start is checked for (chat/rpc.ts): a test of that
  * sends the start itself.
  */
 export const startedChat = async (

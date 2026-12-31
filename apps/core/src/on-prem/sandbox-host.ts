@@ -7,7 +7,7 @@
  * process, core's own timers included, until it ends. Nothing inside a
  * process can interrupt it. So on-prem, core doesn't load untrusted code
  * itself: it sends the isolate to this Worker, which a supervisor
- * (scripts/workerd-sandbox.ts) serves in a pool of workerd processes,
+ * (packages/sandbox) serves in a pool of workerd processes,
  * one call per process at a time (a process kept for one of core's own
  * programs, or for one App release, serving that program's or release's
  * calls alone), and kills the process whose call runs
@@ -16,10 +16,10 @@
  *
  * Core never sees this module. On Cloudflare, whose runtime enforces
  * `cpuMs`, core loads the isolate with its own Loader, as it always has
- * (apps/core/src/sandboxed.ts). An env-less isolate comes as one call,
- * modules in and JSON out (`/call`). One that reaches back into core comes
- * as a session (`/session`, sandbox-session.ts): a WebSocket per call that
- * carries the capabilities core passes it, as no workerd stub crosses a
+ * (apps/core/src/sandbox/host-client.ts). An env-less isolate comes as one
+ * call, modules in and JSON out (`/call`). One that reaches back into core
+ * comes as a session (`/session`, sandbox-session.ts): a WebSocket per call
+ * that carries the capabilities core passes it, as no workerd stub crosses a
  * process.
  *
  * Whatever it's sent, the isolate gets no env and no network: this Worker
@@ -147,7 +147,7 @@ const run = async (
     const value: unknown = await Reflect.apply(fn, stub, args);
     // Never undefined, which JSON drops: an answer always carries its value,
     // so whatever the App's code returns reads as its answer, never as an
-    // outage (apps/core/src/sandboxed.ts).
+    // outage (apps/core/src/sandbox/host-client.ts).
     return { ok: true, value: value ?? null };
   } catch (error) {
     return {

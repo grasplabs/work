@@ -9,12 +9,12 @@ import {
 import {
   companyToolClassSchema,
   companyToolClasses,
-  toolClasses,
-} from "./connect.ts";
-import type { CompanyToolClass, ToolClass } from "./connect.ts";
+} from "./company-tool-classes.ts";
+import type { CompanyToolClass } from "./company-tool-classes.ts";
 import { fromBase64Url, sha256Hex, toBase64Url } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
+  sha256Schema,
   connectionIdSchema,
   identifierSchema,
   permissionIdSchema,
@@ -25,6 +25,8 @@ import {
   workContextSchema,
 } from "./permissions.ts";
 import type { Authority } from "./permissions.ts";
+import { toolClasses } from "./tool-classes.ts";
+import type { ToolClass } from "./tool-classes.ts";
 
 // A capability is what lets connect act on a call from core without
 // trusting core's caller: core checks the permission, then signs exactly
@@ -61,8 +63,8 @@ const macContext = "grasp-os capability v1\n";
 /** An approved resource binding, as a held call pins it. */
 export const heldBindingSchema = z.strictObject({
   id: identifierSchema,
-  declarationHash: z.string().regex(/^[0-9a-f]{64}$/u),
-  fingerprint: z.string().regex(/^[0-9a-f]{64}$/u),
+  declarationHash: sha256Schema,
+  fingerprint: sha256Schema,
 });
 export type HeldBinding = z.infer<typeof heldBindingSchema>;
 
@@ -70,8 +72,8 @@ export type HeldBinding = z.infer<typeof heldBindingSchema>;
 const originSchema = z.strictObject({
   /**
    * The grant the call was allowed under; null for a call in its
-   * person's own chat that needs none (core's ungranted-reads.ts): always
-   * `readOnly` but the chat's agent's through a shared connection
+   * person's own chat that needs none (core's permissions/ungranted-reads.ts):
+   * always `readOnly` but the chat's agent's through a shared connection
    * (`verifyCapability`).
    */
   permissionId: permissionIdSchema.nullable(),
@@ -175,29 +177,30 @@ export const capabilityClaimsSchema = z
     /**
      * Required for an agent, and only for one: the shared mailboxes its company
      * pointed it at for the person it acts for, in lower case (core's
-     * shared-mailboxes.ts). Its calls of every native mail tool, Google's
-     * and Microsoft's, reach those and the connection's own mailbox, no
-     * other (connect's mailboxes.ts); `[]` is no shared mailbox pointed, its
-     * own mailbox only. An App's or independent workflow's capability
-     * carries none, refused otherwise: the permission it acts under names
-     * what it reaches, and connect takes every address in the list as known
-     * (its audit event names it in plain).
+     * connections/shared-mailboxes.ts). Its calls of every native mail tool,
+     * Google's and Microsoft's, reach those and the connection's own mailbox,
+     * no other (connect's calls/mailboxes.ts); `[]` is no shared mailbox
+     * pointed, its own mailbox only. An App's or independent workflow's
+     * capability carries none, refused otherwise: the permission it acts under
+     * names what it reaches, and connect takes every address in the list as
+     * known (its audit event names it in plain).
      */
     mailboxes: z.array(z.string().min(1).max(254)).max(50).optional(),
     /**
      * Only for a chat's agent on a company app: the class core let the call
-     * through as (core's tool-classes.ts). Connect classes a connector's
-     * tool again from its server's list as it is at the call, and refuses
-     * the call (`connect.class_changed`) when the two differ.
+     * through as (core's connections/tool-classes.ts). Connect classes a
+     * connector's tool again from its server's list as it is at the call, and
+     * refuses the call (`connect.class_changed`) when the two differ.
      */
     toolClass: z.enum(toolClasses).optional(),
     /**
-     * The classes on for anyone in the company (core's tool-classes.ts),
-     * whose rights a suite's consent asks for now, for every caller: connect
-     * marks a connection for reconnecting at a refusal only when its grant
-     * lacks a right of the call's class among these, which connecting again
-     * gives (tokens.ts `markIfGrantLacks`). Only core says it, so no caller
-     * can make a refusal disconnect someone.
+     * The classes on for anyone in the company (core's
+     * connections/tool-classes.ts), whose rights a suite's consent asks for
+     * now, for every caller: connect marks a connection for reconnecting at a
+     * refusal only when its grant lacks a right of the call's class among
+     * these, which connecting again gives (credentials/tokens.ts
+     * `markIfGrantLacks`). Only core says it, so no caller can make a refusal
+     * disconnect someone.
      */
     classesOn: z.array(companyToolClassSchema).max(companyToolClasses.length),
   })
@@ -276,10 +279,23 @@ const macKey = async (secret: string, usage: MacUsage): Promise<CryptoKey> => {
   );
 };
 
-const macInput = (
-  payload: string,
-  context: string = macContext
-): Uint8Array<ArrayBuffer> => new TextEncoder().encode(`${context}${payload}`);
+const macInput = (payload: string, context: string): Uint8Array<ArrayBuffer> =>
+  new TextEncoder().encode(`${context}${payload}`);
+
+/** The token that carries `claims`, its MAC made under `context` (`readPayload` reads it). */
+const signPayload = async (
+  secret: string,
+  claims: object,
+  context: string
+): Promise<string> => {
+  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    await macKey(secret, "sign"),
+    macInput(payload, context)
+  );
+  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+};
 
 /**
  * Makes the capability for one call, valid for {@link capabilityTtlMs}.
@@ -319,13 +335,7 @@ export const signCapability = async (
     classesOn: [...scope.classesOn],
   };
   capabilityClaimsSchema.parse(claims);
-  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    await macKey(secret, "sign"),
-    macInput(payload)
-  );
-  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+  return await signPayload(secret, claims, macContext);
 };
 
 const invalid = (reason: "malformed" | "mac" | "expired" | "scope") =>
@@ -477,12 +487,12 @@ export const verifyCapability = async (
     claims.idempotencyKey === (scope.idempotencyKey ?? null);
   // A call no grant allows may only read, but the chat's agent's in a chat
   // through a shared connection its person's audience holds (core's
-  // ungranted-reads.ts): every side effect of that agent waits for its
-  // person to confirm it (`interactive`), and the confirmation is signed
-  // again by core; through a personal connection, connect's call.ts
+  // permissions/ungranted-reads.ts): every side effect of that agent waits for
+  // its person to confirm it (`interactive`), and the confirmation is signed
+  // again by core; through a personal connection, connect's calls/call.ts
   // `connectionFor` refuses it. On their own Home it is what they pressed
   // there themself, through a connection of their own (core's
-  // home-calls.ts). Whatever else signed one, connect takes nothing but a
+  // home/calls.ts). Whatever else signed one, connect takes nothing but a
   // read from it.
   const grantless = claims.origin.permissionId === null;
   const heldForPerson =
@@ -496,10 +506,12 @@ export const verifyCapability = async (
   return claims;
 };
 
-// Only a search in the actor's personal workspace. The tenant is fixed by
-// the gateway binding and its signing key. Never sign raw query text.
+// Only a search, or one page opened, in the actor's personal workspace. The
+// tenant is fixed by the gateway binding and its signing key. Never sign raw
+// query text or an address.
 const webContext = "grasp-os connect.web v2\n";
-const webLifetimeMs = 10_000;
+// A page may have to run its own code before it has any text.
+const webLifetimeMs = { "web.search": 10_000, "web.open": 30_000 } as const;
 export const webQueryMaxLength = 500;
 export const webQueriesMax = 3;
 export const webFreshnessValues = ["day", "week", "month"] as const;
@@ -508,12 +520,16 @@ export type WebFreshness = z.infer<typeof webFreshnessSchema>;
 
 const webQuerySchema = z.string().min(1).max(webQueryMaxLength).regex(/\S/u);
 
-export const webSearchRequestSchema = z.strictObject({
+const webRequestSchema = z.strictObject({
   actor: identifierSchema,
   agentId: identifierSchema,
   workspace: identifierSchema,
   chat: identifierSchema,
   policyRevision: identifierSchema,
+  grant: z.string().min(1),
+});
+
+export const webSearchRequestSchema = webRequestSchema.extend({
   queries: z
     .array(webQuerySchema)
     .min(1)
@@ -525,56 +541,60 @@ export const webSearchRequestSchema = z.strictObject({
       "Duplicate queries"
     ),
   freshness: webFreshnessSchema.optional(),
-  grant: z.string().min(1),
 });
 export type WebSearchRequest = z.infer<typeof webSearchRequestSchema>;
-type WebSearchInput = Omit<WebSearchRequest, "grant">;
-const webScope = async ({
-  actor,
-  agentId,
-  workspace,
-  chat,
-  policyRevision,
-  queries,
-  freshness,
-}: WebSearchInput) => ({
-  aud: "connect.web",
-  operation: "web.search",
-  actor,
-  agentId,
-  workspace,
-  chat,
-  policyRevision,
-  digest: await sha256Hex(
-    JSON.stringify({
-      queries,
-      ...(freshness === undefined ? {} : { freshness }),
-    })
-  ),
+
+export const webUrlMaxLength = 2048;
+export const webOpenRequestSchema = webRequestSchema.extend({
+  url: z.string().min(1).max(webUrlMaxLength),
 });
+export type WebOpenRequest = z.infer<typeof webOpenRequestSchema>;
+
+type WebInput = Omit<WebSearchRequest, "grant"> | Omit<WebOpenRequest, "grant">;
+const webScope = async (input: WebInput) => {
+  const { actor, agentId, workspace, chat, policyRevision } = input;
+  const [operation, asked] =
+    "url" in input
+      ? (["web.open", { url: input.url }] as const)
+      : ([
+          "web.search",
+          {
+            queries: input.queries,
+            ...(input.freshness === undefined
+              ? {}
+              : { freshness: input.freshness }),
+          },
+        ] as const);
+  return {
+    aud: "connect.web",
+    operation,
+    actor,
+    agentId,
+    workspace,
+    chat,
+    policyRevision,
+    digest: await sha256Hex(JSON.stringify(asked)),
+  };
+};
 export const signWebGrant = async (
   secret: string,
-  input: WebSearchInput,
+  input: WebInput,
   now = Date.now()
 ): Promise<string> => {
+  const scope = await webScope(input);
+  const until = now + webLifetimeMs[scope.operation];
   const claims = {
-    ...(await webScope(input)),
+    ...scope,
     requestId: crypto.randomUUID(),
-    expiresAt: now + webLifetimeMs,
-    deadline: now + webLifetimeMs,
+    expiresAt: until,
+    deadline: until,
   };
-  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    await macKey(secret, "sign"),
-    macInput(payload, webContext)
-  );
-  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+  return await signPayload(secret, claims, webContext);
 };
 
 export const verifyWebGrant = async (
   keys: readonly string[],
-  input: WebSearchRequest
+  input: WebSearchRequest | WebOpenRequest
 ) => {
   const expected = await webScope(input);
   const parsed = z
@@ -609,7 +629,8 @@ export const verifyWebGrant = async (
   const now = Date.now();
   if (
     claims.expiresAt <= now ||
-    claims.expiresAt > now + webLifetimeMs + capabilityClockSkewMs ||
+    claims.expiresAt >
+      now + webLifetimeMs[expected.operation] + capabilityClockSkewMs ||
     claims.deadline > claims.expiresAt ||
     claims.deadline <= now
   ) {
@@ -635,13 +656,7 @@ export const signWebIcon = async (
   url: string
 ): Promise<string> => {
   const claims = webIconClaims.parse({ aud: "connect.web-icon", url });
-  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    await macKey(secret, "sign"),
-    macInput(payload, webIconContext)
-  );
-  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+  return await signPayload(secret, claims, webIconContext);
 };
 
 /** The icon's address, if core signed it; throws `capability.invalid` otherwise. */
@@ -660,8 +675,8 @@ export const verifyWebIcon = async (
 
 // The model grant: core's capability for one provider request of a model
 // call, which connect makes with a credential it holds (connect's
-// ai-providers.ts). Core signs it only once the model gateway decided the
-// call (core's models.ts), for exactly that request: the credential (the
+// ai/model-transport.ts). Core signs it only once the model gateway decided the
+// call (core's models/models.ts), for exactly that request: the credential (the
 // organization's, Grasp's or a person's exact revision), the provider, host,
 // request's ID and the hash of its body. Made with the same key and scheme as a capability, under a
 // context of its own, so one never passes for the other. A grant isn't
@@ -675,9 +690,9 @@ const modelGrantContext = "grasp-os model grant v1\n";
 
 /**
  * The longest a model request may stream, as its grant bounds it: a
- * listening's realtime socket (core's models.ts, `listen`), open for up to
- * an hour, is the longest. A text call's grant ends at its own deadline,
- * 15 minutes at most, well before.
+ * listening's realtime socket (core's models/voice/gateway.ts, `listen`), open
+ * for up to an hour, is the longest. A text call's grant ends at its own
+ * deadline, 15 minutes at most, well before.
  */
 export const modelGrantMaxStreamMs = 61 * 60_000;
 
@@ -703,7 +718,7 @@ const providerGrant = z.strictObject({
    * core signed for, so a grant taken elsewhere can't carry another
    * request to the provider within its few seconds.
    */
-  body: z.string().regex(/^[\da-f]{64}$/u),
+  body: sha256Schema,
   /**
    * The request's method where it isn't POST: the GET that asks for an
    * agent's conversation token, whose body is empty. Absent for every
@@ -764,13 +779,7 @@ export const signModelGrant = async (
     body: scope.body,
     ...(scope.method === undefined ? {} : { method: scope.method }),
   });
-  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    await macKey(secret, "sign"),
-    macInput(payload, modelGrantContext)
-  );
-  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+  return await signPayload(secret, claims, modelGrantContext);
 };
 
 /**

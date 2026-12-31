@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import {
   chatObjectOf,
   codeResults,
@@ -17,7 +17,7 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { signedInWithRole } from "./sign-in.ts";
-import { teamsConversationOf, conversationTurn } from "./teams-door.ts";
+import { teamsConversationOf, conversationTurn } from "./teams-webhook.ts";
 
 // A chat's agent, through the Workspace object: the loop, the code it runs
 // in isolates of their own, and the model gateway, all real (agent-chat.ts).

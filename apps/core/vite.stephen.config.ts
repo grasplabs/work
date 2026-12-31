@@ -7,7 +7,7 @@ import { coreProject } from "./vite.config.ts";
 // connect and the gateway, and beside a shard's other heavy core files it
 // would crowd them and they it. Projects run in groups, lowest first: this
 // one after all the others, and in CI on a shard of its own
-// (scripts/test-shards.ts).
+// (scripts/test-runs/test-shards.ts).
 // No meaning hit of the test model reaches Stephen's cases: his chats hold
 // no `brain` grant, so none recalls core's Brain. The replies of Souls
 // (test/stephen-eval-souls.test.ts) do rest on it: few enough facts that

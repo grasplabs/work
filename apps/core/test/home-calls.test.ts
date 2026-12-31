@@ -3,7 +3,6 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { workingDayAfter } from "../src/company-day.ts";
 import {
   latestOf,
   sendInThread,
@@ -11,14 +10,15 @@ import {
   isTaken,
   lookupInputOf,
   recipientsOf,
-} from "../src/home-calls.ts";
-import { carries } from "../src/home-drafts.ts";
+} from "../src/home/calls.ts";
+import { carriesFromTheirs } from "../src/home/drafts.ts";
+import { workingDayAfter } from "../src/organization/company-day.ts";
 import { ownGmail, reachingOthers } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi, outcome } from "./sign-in.ts";
 
-// What Home works out itself rather than ask a model (home-calls.ts,
-// home-drafts.ts): who a reply reaches, when the person is free, what a
+// What Home works out itself rather than ask a model (home/calls.ts,
+// home/drafts.ts): who a reply reaches, when the person is free, what a
 // lookup asks and whether a draft says what isn't its card's to say. The
 // ways it can fail: a reply reaches someone who wasn't on the message, or
 // leaves out the one it asks to answer; a taken time is offered, or one at
@@ -201,7 +201,7 @@ const schema = (properties: Record<string, unknown>, required: string[] = []) =>
   JSON.stringify({ type: "object", properties, required });
 
 describe("a lookup's input", () => {
-  it("holds the words, and beside them only what the tool's schema says itself", () => {
+  it("holds the words, and beside them only what the skill or the tool's schema says", () => {
     const text = { type: "string" };
     expect([
       lookupInputOf(schema({ query: text }, ["query"]), "Acme"),
@@ -215,12 +215,24 @@ describe("a lookup's input", () => {
       lookupInputOf(schema({ query: text, id: text }, ["id"]), "Acme"),
       lookupInputOf(schema({ record_id: text }), "Acme"),
       lookupInputOf("not a schema", "Acme"),
+      // As Attio's search takes it.
+      lookupInputOf(
+        schema({ query: text, object: text }, ["query", "object"]),
+        "Acme",
+        { object: "companies" }
+      ),
+      // What the skill gives never stands in for the words.
+      lookupInputOf(schema({ query: text }, ["query"]), "Acme", {
+        query: "Other",
+      }),
     ]).toStrictEqual([
       { query: "Acme" },
       { search_term: "Acme", object: "deals" },
       null,
       null,
       null,
+      { query: "Acme", object: "companies" },
+      { query: "Acme" },
     ]);
   });
 });
@@ -231,11 +243,15 @@ describe("what isn't a card's to say", () => {
     const theirs =
       "Our price is 48.250 euro. Mail lena@partner.test. We plan to close the Berlin site next spring.";
     expect([
-      carries("It is 48,250 euro.", its, theirs),
-      carries("Ask lena@partner.test.", its, theirs),
-      carries("They plan to close the Berlin site next spring.", its, theirs),
-      carries("12,000 euro is fine, thanks.", its, theirs),
-      carries("Happy to help with the office.", its, theirs),
+      carriesFromTheirs("It is 48,250 euro.", its, theirs),
+      carriesFromTheirs("Ask lena@partner.test.", its, theirs),
+      carriesFromTheirs(
+        "They plan to close the Berlin site next spring.",
+        its,
+        theirs
+      ),
+      carriesFromTheirs("12,000 euro is fine, thanks.", its, theirs),
+      carriesFromTheirs("Happy to help with the office.", its, theirs),
     ]).toStrictEqual([true, true, true, false, false]);
   });
 });

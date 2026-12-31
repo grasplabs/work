@@ -1,10 +1,11 @@
-import type { ChatToolEvent, ChatUpdate } from "@grasp-os/shared/chat";
+import type { ChatUpdate } from "@grasp-os/shared/chat";
+import type { ChatToolEvent } from "@grasp-os/shared/chat-tools";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
 import {
   chatObjectOf,
   codeStep,
@@ -76,7 +77,8 @@ const answered = async (follower: Follower) => {
 
 /**
  * Whether `callId` is a code step's, never the recall before a question
- * that every turn runs (turn-recall.ts names its calls `recall_…`).
+ * that every turn runs (chat/assistant/turn-recall.ts names its calls
+ * `recall_…`).
  */
 const ofCode = (callId: string): boolean => !callId.startsWith("recall_");
 
@@ -220,7 +222,7 @@ describe("a chat's tool lines", () => {
       { timeout: 10_000 }
     );
     restarted.subscription[Symbol.dispose]();
-    await ann.chats.remove(chat.id);
+    await ann.chats.delete(chat.id);
 
     expect({
       methods: streamed.map(({ method, callId }) => [method, callId]),

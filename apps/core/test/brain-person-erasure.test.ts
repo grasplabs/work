@@ -1,4 +1,4 @@
-// Erasing a member, through core's real erasure path, in the new Brain's
+// Erasing a member, through core's real erasure path, in the Brain's
 // shared store (GRA-1747, threat model on the issue): what the Brain
 // derived about them and what is in their own word goes; the documents
 // stay, also where their text names them.
@@ -9,7 +9,6 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { organizationId } from "../src/auth/auth.ts";
 import {
   addSource,
   brainExportFile,
@@ -20,39 +19,18 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import type { ShelfEntity } from "../src/brain/index.ts";
-import {
-  personErasureAreas,
-  teamMembers,
-  teams,
-} from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { personErasureAreas } from "../src/db/core/schema.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { finishedByTheClock } from "./brain-own-store.ts";
 import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
 import { mockIdp } from "./idp.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { noProducers } from "./no-producers.ts";
 import { signedInApi } from "./sign-in.ts";
+import { newTeam } from "./teams.ts";
 
 const idp = mockIdp();
 const shared = () => brainOf(inJurisdiction(env, env.BRAIN_STORE));
-
-/** A team of `members`, as an admin makes one. */
-const teamOf = async (...members: string[]): Promise<string> => {
-  const id = crypto.randomUUID();
-  const db = drizzle(env.DB);
-  await db
-    .insert(teams)
-    .values({ id, name: `Team ${id}`, organizationId, createdAt: new Date() });
-  await db.insert(teamMembers).values(
-    members.map((userId) => ({
-      id: crypto.randomUUID(),
-      teamId: id,
-      userId,
-      createdAt: new Date(),
-    }))
-  );
-  return id;
-};
 
 /** A word of letters only, as recall finds one. */
 const word = (): string =>
@@ -74,7 +52,7 @@ const annaAndBob = async () => {
   const cas = await signedInApi(idp, "user");
   const name = String(anna.person.name);
   const address = String(anna.person.email).toLowerCase();
-  const team = await teamOf(anna.userId, bob.userId);
+  const team = await newTeam(anna.userId, bob.userId);
   const marker = word();
   const bobsNote = { producer: "upload", id: crypto.randomUUID() } as const;
   await addSource(env, {

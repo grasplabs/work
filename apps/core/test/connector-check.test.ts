@@ -1,7 +1,7 @@
 import { startSpecReader } from "@grasp-os/compiler";
 import { specPart } from "@grasp-os/compiler/connector-check";
 import { toolContractOf } from "@grasp-os/runtime/connector";
-import { connectorCodeMaxLength } from "@grasp-os/shared/connect";
+import { connectorCodeMaxLength } from "@grasp-os/shared/connectors";
 import { isRecord } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -11,20 +11,20 @@ import {
   checkConnector,
   checkConnectorMirror,
   generateConnectorTools,
-} from "../src/connector-check.ts";
-import { PlatformBoundError } from "../src/platform-sandbox.ts";
-import { inOrderReader } from "../src/sandbox-session.ts";
+} from "../src/connections/connector-check.ts";
+import { PlatformBoundError } from "../src/sandbox/platform-sandbox.ts";
+import { inOrderReader } from "../src/sandbox/session.ts";
 import { recordedControlUrl } from "./connect-providers.ts";
 import { explodingTypes } from "./on-prem/builds-harness.ts";
 import { sandboxStopping } from "./sandbox-stopping.ts";
 import { testBinding } from "./test-env.ts";
 
 // A connector's source checked, and its tools generated from a spec, in the
-// sandbox (src/connector-check.ts), from its threat model: a spec is hostile
-// input read only there, and stops at the sandbox's bounds as the spec's own
-// verdict; source that imports past the SDK or holds the type checker says
-// so where it does; and what the sandbox stops for the load is no verdict.
-// Pipedrive's fixture is the connector of record, its spec beside it.
+// sandbox (src/connections/connector-check.ts), from its threat model: a spec
+// is hostile input read only there, and stops at the sandbox's bounds as the
+// spec's own verdict; source that imports past the SDK or holds the type
+// checker says so where it does; and what the sandbox stops for the load is no
+// verdict. Pipedrive's fixture is the connector of record, its spec beside it.
 
 const fixtureFolder = "../../connect/test/fixtures/pipedrive/";
 

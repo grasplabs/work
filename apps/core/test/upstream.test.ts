@@ -10,14 +10,17 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { DraftFollowers, draftToldSchema } from "../src/draft-followers.ts";
-import { draftWatch } from "../src/durable-objects.ts";
-import { isolateRpcHeld } from "../src/rpc-target.ts";
-import { watchEnds } from "../src/socket-watchers.ts";
-import { followObject, reopenJitter } from "../src/upstream.ts";
+import {
+  DraftFollowers,
+  draftToldSchema,
+} from "../src/apps/drafts/followers.ts";
+import { draftWatch } from "../src/platform/durable-objects.ts";
+import { watchEnds } from "../src/rpc/socket-watchers.ts";
+import { isolateRpcHeld } from "../src/rpc/target.ts";
+import { followObject, reopenJitter } from "../src/rpc/upstream.ts";
 
-// A page's watch of an object, as the Worker holds it (upstream.ts), on a
-// real object that hibernates with its watchers (draft-followers.ts, in
+// A page's watch of an object, as the Worker holds it (rpc/upstream.ts), on a
+// real object that hibernates with its watchers (apps/drafts/followers.ts, in
 // a workflow's draft object). Starts
 // from the ways it can fail: a frame the page couldn't take for a moment,
 // the object asleep or reset under it, a person's pages filling the
@@ -258,7 +261,7 @@ describe("a page's watch of an object", () => {
     }, carried);
   });
 
-  it("catches a slow page up from what it took once frames for it outgrow the watch's bound, each telling reaching it, the last one too", async () => {
+  it("catches a slow page up once frames for it outgrow the watch's bound: from what it took to the latest, skipping those between", async () => {
     const subject = newSubject();
     const taken: number[] = [];
     const slow = Promise.withResolvers<true>();
@@ -287,6 +290,8 @@ describe("a page's watch of an object", () => {
     await vi.waitFor(() => {
       expect(taken.at(-1)).toBe(40);
     }, carried);
+    // The bound held: what outgrew it was dropped, not kept in memory.
+    expect(taken.length).toBeLessThan(40);
     // In order, never one twice.
     expect(taken).toStrictEqual(taken.toSorted((a, b) => a - b));
     expect(new Set(taken).size).toBe(taken.length);

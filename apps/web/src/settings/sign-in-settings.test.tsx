@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { SignInRow } from "./sign-in-settings.tsx";
 
-// Settings › Workspace › Sign-in against core's organization settings as
+// Settings › Company › Sign-in against core's organization settings as
 // the page reaches them over RPC (the boundary from the web app), faked:
 // what Grasp set up for the deployment, read only, and how often it was
 // read, under the shell that knows who is signed in.
@@ -112,7 +112,7 @@ const shown = async (
 
 const text = (): string => document.body.textContent ?? "";
 
-describe("Settings › Workspace › Sign-in", () => {
+describe("Settings › Company › Sign-in", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -128,7 +128,7 @@ describe("Settings › Workspace › Sign-in", () => {
     expect({
       ways: document.querySelector("input")?.value,
       accounts: text().includes(
-        "Only your organization’s work accounts and work accounts at acme.test"
+        "Only your company’s work accounts and work accounts at acme.test"
       ),
       // The one whose secret isn't set says so; the other says nothing.
       notOffered: {
@@ -154,7 +154,7 @@ describe("Settings › Workspace › Sign-in", () => {
     await shown(session);
 
     expect(text()).toContain(
-      "Sign-in isn’t set up for this workspace yet, so nobody can sign in."
+      "Sign-in isn’t set up for this company yet, so nobody can sign in."
     );
   });
 

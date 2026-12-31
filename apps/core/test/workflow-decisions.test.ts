@@ -10,7 +10,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { memberOf, membersAmong } from "../src/auth/identity.ts";
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
 import { teamsAdapter } from "../src/channels/teams.ts";
 import {
   answerDecision,
@@ -21,40 +21,37 @@ import {
   waitingDecisions,
   withheldAskText,
 } from "../src/decisions/decisions.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { setWorkflowParams } from "../src/workflow-params.ts";
-import {
-  createWorkflowResource,
-  workflowVersions,
-} from "../src/workflow-resources.ts";
-import { startWorkflow } from "../src/workflow-starts.ts";
 import {
   candidateRunFor,
   startCandidateRun,
 } from "../src/workflows/candidate-runs.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
 import { runEngine, runRetentionDays } from "../src/workflows/engine.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
 import { listAllRuns } from "../src/workflows/overview.ts";
+import { setWorkflowParams } from "../src/workflows/params.ts";
 import { callingRunOf } from "../src/workflows/resource-authority.ts";
 import {
   askDeciders,
   prepareRunDecision,
 } from "../src/workflows/resource-decisions.ts";
-import {
-  resourceRunFor,
-  terminateResourceRun,
-} from "../src/workflows/resource-runs.ts";
+import { terminateResourceRun } from "../src/workflows/resource-run-stops.ts";
+import { resourceRunFor } from "../src/workflows/resource-runs.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import { removedText } from "../src/workflows/retention.ts";
 import { withRespond } from "../src/workflows/run-waits.ts";
+import { startWorkflow } from "../src/workflows/starts.ts";
+import { workflowVersions } from "../src/workflows/versions.ts";
 import { repairWakes } from "../src/workflows/wakes.ts";
 import { racingDb } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { countingRequests, losingAskReply } from "./database-requests.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { resumed, statusOnce, stopped, whileEngineRefuses } from "./runs.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
-import { reached } from "./teams-door.ts";
+import { reached } from "./teams-webhook.ts";
 import { joinTeam, leaveTeam, newTeam } from "./teams.ts";
 import { connectionOwnerOutage } from "./test-env.ts";
 import { granted } from "./workflow-calls.ts";
@@ -79,20 +76,6 @@ const identityOf = (userId: string, role: Role): Identity => ({
   staff: false,
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 });
-
-/** A member of the organization with `role`, as their session has them. */
-const person = async (role: Role): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return identityOf(userId, role);
-};
 
 const objectSchema = (fields: Record<string, unknown>) => ({
   kind: "object",
@@ -350,7 +333,7 @@ const endOf = (run: WorkflowResourceRun) => ({
 /** The decisions run `runId` opened, as their rows have them. */
 const decisionsOf = async (runId: string) => {
   const { results } = await env.DB.prepare(
-    "SELECT id, deciders, description, status, input, starter_excluded FROM workflow_decisions WHERE resource_run_id = ?"
+    "SELECT id, deciders, description, status, input FROM workflow_decisions WHERE resource_run_id = ?"
   )
     .bind(runId)
     .all<{
@@ -359,7 +342,6 @@ const decisionsOf = async (runId: string) => {
       description: string;
       status: string;
       input: string | null;
-      starter_excluded: number;
     }>();
   return results;
 };
@@ -444,7 +426,7 @@ const pinUnreadableChat = (runId: "NEW.id" | "?") =>
 /**
  * Pins, to each run of workflow `id` as it starts, a source the chat it
  * started from had read and its agent can no longer read, as a start
- * from a chat pins what the chat read (workflow-starts.ts).
+ * from a chat pins what the chat read (workflows/starts.ts).
  */
 const startedFromUnreadableChat = async (id: string): Promise<void> => {
   const trigger = `chat_pinned_${unique().replaceAll("-", "_")}`;
@@ -501,7 +483,7 @@ const seededDecisions = async (
     ).bind(runId, workflow, principal, now - ago),
     ...ids.map((id, index) =>
       env.DB.prepare(
-        "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, starter_excluded, description, status, opened_at, expires_at, input) VALUES (?, ?, ?, ?, 1, 'Approve it?', 'open', ?, ?, '{}')"
+        "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, description, status, opened_at, expires_at, input) VALUES (?, ?, ?, ?, 'Approve it?', 'open', ?, ?, '{}')"
       ).bind(
         id,
         runId,
@@ -517,7 +499,7 @@ const seededDecisions = async (
 
 /**
  * A private Teams chat `who` wrote to Stephen in, with their app set to
- * `locale`, kept as the door keeps it (channels/door.ts): its Teams
+ * `locale`, kept as the door keeps it (channels/webhook.ts): its Teams
  * conversation id.
  */
 const teamsChatOf = async (who: Identity, locale: string): Promise<string> => {
@@ -726,7 +708,6 @@ describe("an invoice approval's decision", () => {
       },
       row: {
         deciders: row?.deciders,
-        starterExcluded: row?.starter_excluded,
       },
       end: endOf(run),
       // Replay preserves one preparation and one receipt per phase.
@@ -740,7 +721,7 @@ describe("an invoice approval's decision", () => {
         description: "Approve this invoice?",
         workflowResource: workflow.id,
       },
-      row: { deciders: `person:${reviewer.userId}`, starterExcluded: 1 },
+      row: { deciders: `person:${reviewer.userId}` },
       end: { status: "completed", output: { status: "approved" } },
       decisions: 1,
       preparations: 1,
@@ -1809,7 +1790,7 @@ describe("durability of a JSON workflow's decision", () => {
     // attempt run again builds.
     const planted = crypto.randomUUID();
     await env.DB.prepare(
-      "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, starter_excluded, description, status, opened_at, expires_at, input) VALUES (?, ?, 'review:task', ?, 1, 'Approve this other invoice?', 'prepared', ?, ?, ?)"
+      "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, description, status, opened_at, expires_at, input) VALUES (?, ?, 'review:task', ?, 'Approve this other invoice?', 'prepared', ?, ?, ?)"
     )
       .bind(
         planted,

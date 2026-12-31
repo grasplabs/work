@@ -1,20 +1,20 @@
 import { heldPool } from "@grasp-os/shared/rpc-accounting";
 
-import { sessionMaxRuns } from "../../src/call-limits.ts";
-import { sandboxDeadlineHeader } from "../../src/sandbox-headers.ts";
-import type { NestedCall, NestedRun } from "../../src/sandbox-session.ts";
+import { sessionMaxRuns } from "../../src/sandbox/call-limits.ts";
+import { sandboxDeadlineHeader } from "../../src/sandbox/headers.ts";
+import {
+  refsOf,
+  SandboxUnavailableError,
+  storedOnHost,
+} from "../../src/sandbox/host-client.ts";
+import type { NestedCall, NestedRun } from "../../src/sandbox/session.ts";
 import {
   capability,
   functionCapability,
   passedCapability,
   runInSession,
   sandboxVerdictOf,
-} from "../../src/sandbox-session.ts";
-import {
-  refsOf,
-  SandboxUnavailableError,
-  storedOnHost,
-} from "../../src/sandboxed.ts";
+} from "../../src/sandbox/session.ts";
 import { AttemptHost } from "../../src/workflows/attempt-host.ts";
 import type { AttemptCalls } from "../../src/workflows/attempt-host.ts";
 import { isCpuLimitKill } from "../../src/workflows/host.ts";
@@ -28,7 +28,7 @@ import type {
   Settled,
 } from "../../src/workflows/sealed-isolate.ts";
 
-// Sessions on plain workerd (scripts/workerd-sandbox-session*.test.ts): the
+// Sessions on plain workerd (packages/sandbox/test/session*.test.ts): the
 // same `runInSession` core runs, with `SANDBOX_HOST` bound to the sandbox
 // supervisor as on-prem binds it. Each case passes a capability of this
 // Worker's own into an isolate and says how the call ended, and whether

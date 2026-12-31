@@ -30,9 +30,9 @@ import {
   useChatToggles,
   useShownPresence,
 } from "../chat/global-chat.tsx";
-import type { CoreConnection } from "../core-connection.ts";
+import type { CoreConnection } from "../core/core-connection.ts";
+import { useNarrow } from "../hooks/use-narrow.ts";
 import { frameSidebar } from "../outline/outline.tsx";
-import { useNarrow } from "../use-narrow.ts";
 import { AiKeyBanner } from "./ai-key-banner.tsx";
 import { AppSidebar } from "./app-sidebar.tsx";
 import {

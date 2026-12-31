@@ -17,7 +17,7 @@ import type { ReactNode } from "react";
 
 import { useSkeletonReveal } from "../frame/delayed-skeleton.ts";
 
-// Who the organization is, on a card at the head of Settings › Workspace:
+// Who the organization is, on a card at the head of Settings › Company:
 // a cover across the top with a faint dither of light, its mark (the logo
 // well) over the cover's lower edge, its name in the serif with one action
 // after it, and a few facts as small labels. The old library's Identity

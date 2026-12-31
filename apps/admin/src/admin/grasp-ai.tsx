@@ -13,6 +13,7 @@ import { adminCommandSchema } from "@grasp-os/shared/admin-command";
 import type { AdminCommand } from "@grasp-os/shared/admin-command";
 import type { AdminGraspAi } from "@grasp-os/shared/admin-snapshot";
 import { graspAi } from "@grasp-os/shared/ai-providers";
+import { jsonOf } from "@grasp-os/shared/request-body";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
@@ -281,13 +282,7 @@ const RequestMeter = ({
  */
 const ThisMonth = ({ ai }: { ai: AdminGraspAi }) => {
   const reached = ai.spentUsd >= ai.limitUsd;
-  const near = nearLimit({
-    clientId: "",
-    name: "",
-    thisMonth: 0,
-    lastMonth: 0,
-    graspAi: { spent: ai.spentUsd, limit: ai.limitUsd },
-  });
+  const near = nearLimit({ spent: ai.spentUsd, limit: ai.limitUsd });
   let variant: "default" | "warning" | "destructive" = "default";
   if (reached) {
     variant = "destructive";
@@ -442,15 +437,6 @@ const settleableSchema = z.object({
   providerUsage: z.unknown(),
   recoverableListNanos: z.int().nonnegative(),
 });
-
-/** `text` as JSON; undefined when it isn't any. */
-const jsonOf = (text: string): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-};
 
 /** What staff confirm before a reservation ends, and the command it sends. */
 interface Recovery {

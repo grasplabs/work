@@ -8,14 +8,17 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { actionInvocation, invocationName } from "../src/action-invocation.ts";
-import { readFunctionRequest } from "../src/app-functions.ts";
-import { versionManifest } from "../src/app-releases.ts";
-import { versionFiles } from "../src/apps.ts";
-import { buildPages } from "../src/builds.ts";
+import { versionFiles } from "../src/apps/apps.ts";
+import {
+  actionInvocation,
+  invocationName,
+} from "../src/apps/functions/action-invocation.ts";
+import { readFunctionRequest } from "../src/apps/functions/functions.ts";
+import { buildPages } from "../src/apps/versions/builds.ts";
+import { revokeRelease } from "../src/apps/versions/release-retention.ts";
+import { versionManifest } from "../src/apps/versions/releases.ts";
+import { StoreHost } from "../src/data-stores/host.ts";
 import { actionInvocations } from "../src/db/core/schema.ts";
-import { revokeRelease } from "../src/release-retention.ts";
-import { StoreHost } from "../src/store-host.ts";
 import { publishApp, testApp, withFiles, writeApp } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
@@ -132,7 +135,7 @@ describe("the session client", { timeout: 120_000 }, () => {
     // answer goes back. The socket drops there.
     const drop: { armed: boolean; socket?: WebSocket } = { armed: false };
     const { db } = countingRequests(undefined, async (statement) => {
-      if (drop.armed && statement.includes('"screen_policies"')) {
+      if (drop.armed && statement.includes('"release_manifests"')) {
         drop.armed = false;
         drop.socket?.close();
       }
@@ -244,7 +247,7 @@ describe("the session client", { timeout: 120_000 }, () => {
       async (_instance, state) => {
         // The store's sweep, as at 31 days from now: past the receipt's
         // retention, within its tombstone's.
-        await new StoreHost(state, env).sweepReceipts(
+        await new StoreHost(state, env).receipts.sweep(
           new Date(Date.now() + 31 * 24 * 3_600_000)
         );
       }

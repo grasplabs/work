@@ -18,8 +18,8 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { aiModelsKind, aiSourceKind } from "../src/ai-model-choice.ts";
 import { orgSettings } from "../src/db/core/schema.ts";
+import { aiModelsKind, aiSourceKind } from "../src/models/ai-model-choice.ts";
 import { adminCommands } from "./admin-command.ts";
 import { bridgeUrl, compatibleHost } from "./ai-providers-fake.ts";
 import type { BridgeCommand, BridgedRequest } from "./ai-providers-fake.ts";
@@ -257,17 +257,24 @@ export const connectModels = async (
     )
   );
   const resolved: string[] = [...models];
+  const organization = { scope: "organization" } as const;
   for (const provider of providers) {
     if (provider === "elevenlabs") {
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- one key at a time, as an admin adds them
+    const stored = await env.CONNECT.aiProviderKeys(organization);
+    const replaced = stored.find(
+      (each) => each.provider === provider && provider !== "openai-compatible"
+    );
+    // oxlint-disable-next-line no-await-in-loop -- as above
     const saved = await env.CONNECT.saveAiProviderKey(
-      { scope: "organization" },
+      organization,
       provider === "openai-compatible"
         ? { provider, label: "Acme LLM", key, baseUrl: compatibleBaseUrl }
         : { provider, key },
-      keyChanger
+      keyChanger,
+      replaced?.revision ?? null
     );
     if (provider === "openai-compatible") {
       for (let i = 0; i < resolved.length; i += 1) {
@@ -402,7 +409,7 @@ const titleOpening = "You name a chat.";
 const isTitle = (body: unknown): boolean =>
   (JSON.stringify(body) ?? "").includes(titleOpening);
 
-/** No title: the chat keeps its seed (src/chat-titles.ts). */
+/** No title: the chat keeps its seed (src/chat/titles.ts). */
 const noTitle: ProviderReply = { text: "", inputTokens: 10, outputTokens: 1 };
 
 /** A provider the tests answer for, and what reached it. */
@@ -415,15 +422,16 @@ export interface FakeProvider {
   requests: SentRequest[];
   /**
    * Its replies to the analysis alongside a chat's recall before its
-   * question (src/turn-recall.ts), in the order a test queues them, apart
-   * from its script. Without a scripted decision, search as written.
+   * question (src/chat/assistant/turn-recall.ts), in the order a test queues
+   * them, apart from its script. Without a scripted decision, search as
+   * written.
    */
   analysisReplies: ProviderReply[];
   /** Every request of a recall's analysis that reached it, oldest first. */
   analyses: SentRequest[];
   /**
    * Its replies to core asking for a new chat's title as its first turn
-   * begins (src/chat-titles.ts), in the order a test queues them, apart
+   * begins (src/chat/titles.ts), in the order a test queues them, apart
    * from its script; once none is left, no title, so the chat keeps its
    * seed.
    */

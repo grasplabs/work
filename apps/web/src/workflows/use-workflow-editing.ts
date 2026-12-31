@@ -1,7 +1,10 @@
 import type { WorkflowDraft } from "@grasp-os/shared/workflow-resources";
 import { useRef, useState } from "react";
 
-import { CoreDroppedError, changeFailureText } from "../core-dropped-error.ts";
+import {
+  CoreDroppedError,
+  changeFailureText,
+} from "../core/core-dropped-error.ts";
 import { isConflict } from "../drafts/publish-errors.ts";
 import type { Settled } from "../drafts/publish-errors.ts";
 
@@ -120,7 +123,7 @@ const exclusive = async <T>(
 const HISTORY = 50;
 
 /** Of `held` and `next`, the one at the later revision. */
-const later = (
+export const laterDraft = (
   held: WorkflowDraft | undefined,
   next: WorkflowDraft
 ): WorkflowDraft =>
@@ -182,7 +185,7 @@ export const useWorkflowEditing = (
     saved.diagram !== null &&
     draft.diagram === null
       ? saved
-      : later(saved, draft);
+      : laterDraft(saved, draft);
   // Someone else wrote it since the page's own last change: its history
   // would undo theirs.
   const own = steps.at === current.revision;
@@ -214,7 +217,7 @@ export const useWorkflowEditing = (
     );
     if (result.ok) {
       went(made);
-      setSaved((before) => later(before, result.value));
+      setSaved((before) => laterDraft(before, result.value));
       return result.value;
     }
     fail(
@@ -282,8 +285,8 @@ export const useWorkflowEditing = (
       }
       return undefined;
     }
-    setSaved((before) => later(before, result.value));
-    return later(current, result.value);
+    setSaved((before) => laterDraft(before, result.value));
+    return laterDraft(current, result.value);
   };
 
   /** Steps through the page's own changes: back (`undo`) or on (`redo`). */

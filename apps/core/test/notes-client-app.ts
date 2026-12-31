@@ -4,7 +4,7 @@ import type {
   ReferenceKind,
 } from "@grasp-os/runtime/app";
 
-import type { Release } from "../src/app-releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import { testApp, withoutDefinition } from "./app-definitions.ts";
 import type { AppSpec, TestApp } from "./app-definitions.ts";
 

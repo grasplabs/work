@@ -7,7 +7,6 @@ import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import {
   addSource,
   coversBrainReads,
@@ -21,25 +20,26 @@ import type { SourceRef } from "../src/brain/index.ts";
 import { recordSource, uploadSource } from "../src/brain/origins.ts";
 import { recordAccess } from "../src/brain/record-access.ts";
 import { forModel } from "../src/brain/search.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import {
-  checkCompanyEvidence,
-  readCompanyEvidence,
-} from "../src/company-evidence.ts";
-import { brainRecords, teamMembers } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   erasedSources,
   readableSources,
   brainVersionRead,
-} from "../src/history-access.ts";
+} from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { brainRecords, teamMembers } from "../src/db/core/schema.ts";
+import {
+  checkCompanyEvidence,
+  readCompanyEvidence,
+} from "../src/home/company-evidence.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { answering, withEnv } from "./chat-env-faults.ts";
 import { conversationSearch } from "./conversation-search.ts";
+import { steppedDb } from "./d1-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
 import { teamsMade } from "./members-teams.ts";
-import { steppedDb } from "./racing-db.ts";
 import { openRpc, signedInApi, unique } from "./sign-in.ts";
 
 // A source and its statements can name different audiences. No title,

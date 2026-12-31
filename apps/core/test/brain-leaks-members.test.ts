@@ -28,8 +28,9 @@ import {
   watched,
 } from "./brain-leaks-world.ts";
 import { mockIdpWith } from "./idp.ts";
+import { recallFrom } from "./recall-from.ts";
 import { signedInWithRole } from "./sign-in.ts";
-import { watched as teamsWatched } from "./teams-door.ts";
+import { watched as teamsWatched } from "./teams-webhook.ts";
 
 // The marker test (brain-leaks.test.ts), as a reader who is or was a
 // member: the outsider once they leave the team, the holder, a team-mate
@@ -85,7 +86,7 @@ const holdersOwnProduced = (world: HoldersProduced) => {
 };
 
 describe(
-  "the new Brain leaks nothing to a reader without access",
+  "the Brain leaks nothing to a reader without access",
   { timeout: 120_000 },
   () => {
     /** This file's world, planted by the first of its passes that asks. */
@@ -488,7 +489,7 @@ describe(
       /** What the shared store gives `person`, in `team`, for the marker. */
       const sharedGives = async (person: string) => {
         const reader = { person, groups: [team] };
-        const { items, memories } = await sharedStore().recall({
+        const { items, memories } = await recallFrom(sharedStore(), {
           question: marker,
           reader,
           budget: { tokens: recallBudgetMax },

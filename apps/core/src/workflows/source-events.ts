@@ -1,4 +1,4 @@
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { fromBase64, sha256Hex } from "@grasp-os/shared/encoding";
 import {
   eventSourceErrors,
   eventSourceHeaders,
@@ -21,15 +21,14 @@ import { drizzle } from "drizzle-orm/d1";
 
 import type { Acting } from "../auth/identity.ts";
 import { eventSources, triggerResources } from "../db/core/schema.ts";
-import { errorResponse } from "../errors.ts";
+import { errorResponse } from "../http/errors.ts";
+import { startOnce } from "./connector-triggers.ts";
+import type { Outcome, Taker } from "./connector-triggers.ts";
 import {
   liveSource,
   sourceSecretKeyOf,
-  sourceUnavailable,
-} from "../event-sources.ts";
-import { startsPublished, triggersOnSource } from "../trigger-resources.ts";
-import { startOnce } from "./connector-triggers.ts";
-import type { Outcome, Taker } from "./connector-triggers.ts";
+  sourceNotFound,
+} from "./event-sources.ts";
 import { handSourceEvent, keepSourceEvent } from "./event-waits.ts";
 import type { SourceEvent } from "./event-waits.ts";
 import {
@@ -37,6 +36,7 @@ import {
   recordDelivery,
   recordTest,
 } from "./source-deliveries.ts";
+import { startsPublished, triggersOnSource } from "./trigger-resources.ts";
 
 // Events from outside (GRA-1560): an event source (event-sources.ts) takes
 // POSTs at `/api/hooks/<token>`, each a delivery Standard Webhooks signs
@@ -51,9 +51,9 @@ import {
 // Threat model, written before the code, and how each is closed:
 //
 // - A forged or spoofed sender. The URL's token (128 random bits of the
-//   source's own, never its ID, shown to admins alone and left out of the
-//   request log, `withoutSourceToken`) is not the credential: every
-//   delivery must be signed as Standard Webhooks says, the
+//   source's own, never its ID, shown to admins alone, and left out of the
+//   request log though not of traces, `withoutSourceToken`) is not the
+//   credential: every delivery must be signed as Standard Webhooks says, the
 //   `webhook-signature` `v1,` and the base64 HMAC-SHA256 of
 //   `<id>.<timestamp>.<body>` with the source's secret, checked in
 //   constant time (`crypto.subtle.verify`) before the body is parsed. The
@@ -91,7 +91,7 @@ import {
 //   take it, each start needing `start` on its workflow, a grant of its
 //   own only an admin gives, which names the source and type it starts on;
 //   each start reads the trigger, its grant and its person live as it is
-//   admitted (workflow-starts.ts). A grant revoked meanwhile starts
+//   admitted (starts.ts). A grant revoked meanwhile starts
 //   nothing, audited.
 // - A payload too large, malformed or of the wrong shape. The body is read
 //   as it arrives and never past `eventSourceLimits.bodyBytes` (413); it
@@ -146,10 +146,6 @@ const deliveryIdPattern = /^[!-~]{1,256}$/u;
 /** The most signatures one `webhook-signature` header lists. */
 const maxSignatures = 8;
 
-/** Base64 `text` as bytes. */
-const bytesOfBase64 = (text: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(atob(text), (char) => char.codePointAt(0) ?? 0);
-
 /** A source as a delivery reads it: its secret's generation and state. */
 interface Source {
   id: string;
@@ -192,7 +188,7 @@ const signedWith = async (
     .slice(0, maxSignatures)
     .flatMap((each) => {
       const mac = signaturePattern.exec(each)?.groups?.mac;
-      return mac === undefined ? [] : [bytesOfBase64(mac)];
+      return mac === undefined ? [] : [fromBase64(mac)];
     });
   if (macs.length === 0) {
     return false;
@@ -271,7 +267,7 @@ const unsigned = (
   source?: string
 ): Response => {
   log.warn("workflow.webhook.unsigned", { reason });
-  return refusal(to, source, reason, 401, "webhook.signature_invalid");
+  return refusal(to, source, reason, 401, "event_source.signature_invalid");
 };
 
 /** The body as an event's type and data, if it is one. */
@@ -387,7 +383,13 @@ const answerOf = (
     return unsigned(to, "rotated", event.source);
   }
   if (outcomes.includes("retry")) {
-    const response = refusal(to, event.source, "busy", 503, "webhook.busy");
+    const response = refusal(
+      to,
+      event.source,
+      "busy",
+      503,
+      "event_source.busy"
+    );
     response.headers.set("retry-after", String(retryAfterSeconds));
     return response;
   }
@@ -450,7 +452,13 @@ export const sourceEventResponse = async (
       ? new Uint8Array()
       : await readAtMost(stream, eventSourceLimits.bodyBytes);
   if (body === undefined) {
-    return refusal(to, source.id, "too_large", 413, "webhook.body_invalid");
+    return refusal(
+      to,
+      source.id,
+      "too_large",
+      413,
+      "event_source.body_invalid"
+    );
   }
   const key = await sourceSecretKeyOf(env, source.id, source.generation);
   if (!(await signedWith(key, signed, body))) {
@@ -458,7 +466,7 @@ export const sourceEventResponse = async (
   }
   const event = eventOf(body);
   if (event === undefined) {
-    return refusal(to, source.id, "body", 400, "webhook.body_invalid");
+    return refusal(to, source.id, "body", 400, "event_source.body_invalid");
   }
   // The same `webhook-id`, however often sent and signed, is the same
   // event: a sender's retries start one run per trigger.
@@ -469,7 +477,13 @@ export const sourceEventResponse = async (
   // refused before any trigger starts.
   const keeping = await keepSourceEvent(env, taken, also);
   if (keeping === "conflict") {
-    return refusal(to, source.id, "conflict", 409, "webhook.delivery_conflict");
+    return refusal(
+      to,
+      source.id,
+      "conflict",
+      409,
+      "event_source.delivery_conflict"
+    );
   }
   if (keeping === "stale") {
     return answerOf(to, taken, ["stale"]);
@@ -503,16 +517,16 @@ export const sendTestEvent = async (
   requireAdmin(by);
   const source = await liveSource(env, id);
   if (source === undefined) {
-    throw sourceUnavailable();
+    throw sourceNotFound();
   }
   const event = eventSourceErrors.parse(
-    "webhook.test_invalid",
+    "event_source.test_invalid",
     eventSourceTestSchema,
     input
   );
   const body = new TextEncoder().encode(JSON.stringify(event));
   if (body.byteLength > eventSourceLimits.bodyBytes) {
-    throw eventSourceErrors.create("webhook.test_invalid");
+    throw eventSourceErrors.create("event_source.test_invalid");
   }
   const triggers = await triggersOnSource(env, source.id);
   const matched = triggers.filter(

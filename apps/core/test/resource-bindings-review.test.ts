@@ -1,10 +1,13 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
-import { pendingBindings, pendingBindingsOf } from "../src/binding-requests.ts";
-import { revokePermission } from "../src/permissions.ts";
-import { reviewAppBindings } from "../src/resource-bindings.ts";
+import { approveBinding, revokeBinding } from "../src/bindings/approvals.ts";
+import {
+  pendingBindings,
+  pendingBindingsOf,
+} from "../src/bindings/requests.ts";
+import { reviewAppBindings } from "../src/bindings/resource-bindings.ts";
+import { revokePermission } from "../src/permissions/permissions.ts";
 import {
   answer,
   bindDesk,
@@ -382,13 +385,26 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
     });
   });
 
-  it("skips a revoked App in pendingBindings so it never hides unrelated waiting Apps, and fails loudly on a mismatched target kind", async () => {
+  it("skips an App that is revoked, stopped for a malicious package or damaged in pendingBindings so it never hides unrelated waiting Apps, and fails loudly on a mismatched target kind", async () => {
     const revoked = await deskApp();
+    const malicious = await deskApp();
+    const damaged = await deskApp();
     const healthy = await deskApp();
     await env.DB.prepare(
-      "UPDATE sdk_release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 1"
+      "UPDATE release_manifests SET revoked_at = ? WHERE app_id = ? AND version = 1"
     )
       .bind(Date.now(), revoked.sealed.app)
+      .run();
+    // Built on a package graph no approval keeps in force any more.
+    await env.DB.prepare(
+      "UPDATE release_manifests SET package_graphs = ? WHERE app_id = ? AND version = 1"
+    )
+      .bind(JSON.stringify(["f".repeat(64)]), malicious.sealed.app)
+      .run();
+    await env.DB.prepare(
+      "UPDATE release_manifests SET manifest = '{}' WHERE app_id = ? AND version = 1"
+    )
+      .bind(damaged.sealed.app)
       .run();
 
     const listed = await pendingBindings(env, healthy.admin);
@@ -410,9 +426,13 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
     ).rejects.toThrow("does not match row kind");
     expect({
       hasRevoked: listedIds.has(revoked.sealed.app),
+      hasMalicious: listedIds.has(malicious.sealed.app),
+      hasDamaged: listedIds.has(damaged.sealed.app),
       hasHealthy: listedIds.has(healthy.sealed.app),
     }).toStrictEqual({
       hasRevoked: false,
+      hasMalicious: false,
+      hasDamaged: false,
       hasHealthy: true,
     });
   });

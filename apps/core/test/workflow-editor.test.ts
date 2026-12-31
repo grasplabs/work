@@ -1,6 +1,5 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalText } from "@grasp-os/shared/json";
-import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { DiagramScope } from "@grasp-os/shared/workflow-diagrams";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
@@ -9,32 +8,32 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { draftOfObject } from "../src/apps/drafts/object-drafts.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { draftWatch } from "../src/durable-objects.ts";
-import { draftOfObject } from "../src/object-drafts.ts";
-import { publish } from "../src/publish.ts";
-import { readWorkflowVersion } from "../src/versions.ts";
-import { compileWorkflow } from "../src/workflow-builds.ts";
-import { publishCatalogContract } from "../src/workflow-catalog.ts";
+import { draftWatch } from "../src/platform/durable-objects.ts";
+import { publish } from "../src/versions/publish.ts";
+import { readWorkflowVersion } from "../src/versions/versions.ts";
+import { compileWorkflow } from "../src/workflows/builds.ts";
+import { startCandidateRun } from "../src/workflows/candidate-runs.ts";
+import { publishCatalogContract } from "../src/workflows/catalog.ts";
+import { deleteWorkflowResource } from "../src/workflows/deletion.ts";
 import {
   editWorkflowDraft,
   editWorkflowStep,
   workflowDraft,
   workflowDrafted,
-} from "../src/workflow-editor.ts";
-import { shareWorkflowResource } from "../src/workflow-members.ts";
+} from "../src/workflows/editor.ts";
+import { shareWorkflowResource } from "../src/workflows/members.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   workflowKind,
-  createWorkflowResource,
   definitionProblems,
-  deleteWorkflowResource,
   starterDefinition,
   workflowVersions,
-} from "../src/workflow-resources.ts";
-import { startCandidateRun } from "../src/workflows/candidate-runs.ts";
+} from "../src/workflows/versions.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
-import { person as identityOf } from "./sealed-run-harness.ts";
+import { person } from "./sealed-apps.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import {
   alteredVersion,
@@ -45,35 +44,13 @@ import {
   storedBefore,
 } from "./workflow-publishing.ts";
 
-// A workflow's draft as its editor writes it (workflow-editor.ts, on
-// drafts.ts), from its threat model: two edits at once never both land,
-// text that doesn't pass is kept but never drawn or published, only
+// A workflow's draft as its editor writes it (workflows/editor.ts, on
+// apps/drafts/drafts.ts), from its threat model: two edits at once never both
+// land, text that doesn't pass is kept but never drawn or published, only
 // builders read it, and it goes with its workflow. Each test makes its own
 // people and workflows.
 
 const idp = mockIdp();
-
-/** A member of the organization in `role`, as their session has them. */
-const person = async (role: Role, staff = false): Promise<Identity> => {
-  const userId = crypto.randomUUID();
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)"
-    ).bind(userId, "Person", `${userId}@acme.test`, Date.now(), Date.now()),
-    env.DB.prepare(
-      "INSERT INTO members (id, organization_id, user_id, role, created_at) VALUES (?, 'organization', ?, ?, ?)"
-    ).bind(crypto.randomUUID(), userId, role, Date.now()),
-  ]);
-  return {
-    userId,
-    email: `${userId}@acme.test`,
-    name: "Person",
-    role,
-    teams: [],
-    staff,
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  };
-};
 
 const objectSchema = (fields: Record<string, unknown>) => ({
   kind: "object",
@@ -565,7 +542,7 @@ describe("a workflow's draft", () => {
     const ada = await person("builder");
     const workflow = await workflowOf(ada);
     const model = `summary-${unique()}`;
-    await publishCatalogContract(env, await identityOf("admin"), {
+    await publishCatalogContract(env, await person("admin"), {
       key: model,
       kind: "model",
     });
@@ -1236,7 +1213,7 @@ describe("a draft of another format", () => {
   });
 });
 
-// One step edited by a chat's agent (workflow-steps.ts,
+// One step edited by a chat's agent (workflows/steps.ts,
 // `editWorkflowStep`): saved as the draft's next revision and checked like
 // any edit, from the draft before any edit too; only a step, or a list of
 // steps, as the diagram names them, never anything else of the definition

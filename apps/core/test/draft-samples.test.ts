@@ -6,8 +6,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { callAppFunction } from "../src/app-functions.ts";
-import { callDraftOn } from "../src/draft-runs.ts";
+import { callDraftOn } from "../src/apps/drafts/runs.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
 import {
   askIn,
   codeResults,
@@ -28,10 +28,10 @@ import { startedChat } from "./started-chats.ts";
 
 type Builder = Awaited<ReturnType<typeof signedInApi>>;
 
-// What a draft App's connections answer (sample-resources.ts), called as its
-// page and its agent call it, checked by the contracts this release's
-// connectors serve. From the ways it can fail: an answer that isn't what was
-// asked for (a search that finds everything, a page that never ends, a
+// What a draft App's connections answer (apps/drafts/sample-resources.ts),
+// called as its page and its agent call it, checked by the contracts this
+// release's connectors serve. From the ways it can fail: an answer that isn't
+// what was asked for (a search that finds everything, a page that never ends, a
 // message nobody wrote), one the live App's contract refuses, a write that
 // seems to have happened, a real mailbox reached, or a sample taken for the
 // real thing by the live App, the audit log or the agent.
@@ -48,7 +48,7 @@ const connections = {
   calendar: ["google-workspace.calendar.calendars.events@1", ["list", "get"]],
   ownCalendar: [
     "google-workspace.calendar.calendars.primary.events@1",
-    ["list"],
+    ["list", "get"],
   ],
   drives: ["google-workspace.drive.drives@1", ["list"]],
   outlook: ["microsoft-365.users.messages@1", ["list", "get", "create"]],
@@ -256,6 +256,7 @@ describe("a draft App's connections", { timeout: 180_000 }, () => {
       ["calendar", "get", { calendarId: you, eventId: "sample-new-york" }],
       ["calendar", "get", { calendarId: you, eventId: "sample-fair" }],
       ["ownCalendar", "list", google],
+      ["ownCalendar", "get", { eventId: "sample-new-york" }],
       ["outlook", "list", { mailbox: you, top: 50 }],
       [
         "outlook",

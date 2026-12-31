@@ -9,11 +9,11 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   removeBuiltinBlueprint,
   unshippedBuiltins,
-} from "../src/app-blueprints.ts";
-import { teammateObject } from "../src/durable-objects.ts";
-import { createProfile } from "../src/teammate-access.ts";
+} from "../src/apps/blueprints.ts";
+import { teammateObject } from "../src/platform/durable-objects.ts";
+import { createProfile } from "../src/teammates/access.ts";
 import { says } from "./agent-chat.ts";
-import { landingAt } from "./d1-landing.ts";
+import { landingAt, racingDb } from "./d1-faults.ts";
 import {
   connectedDirectory,
   directoryHolds,
@@ -22,7 +22,6 @@ import {
 import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
 import { fakeProvider } from "./model-provider.ts";
-import { racingDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -366,7 +365,7 @@ describe("Company Soul blueprints", () => {
       )
     ).resolves.toBe("teammate.not_found");
     const last = await receiver.blueprints.mark({ ...current, ...shared });
-    await receiver.erase(current);
+    await receiver.delete(current);
     const other = await maker.blueprints.mark({
       ...(await source(maker)),
       ...shared,
@@ -523,6 +522,16 @@ describe("Company Soul blueprints", () => {
     await expect(
       api.blueprints.create({ blueprint: id, key: crypto.randomUUID() })
     ).resolves.toMatchObject({ shape: setup.shape, variant: null });
+  });
+
+  it("are told from a built-in one by the database, which takes no definition's hash without a teammate", async () => {
+    await expect(
+      env.DB.prepare(
+        "INSERT INTO blueprints(id,name,description,tree,definition,definition_hash,permissions,workflows,marked_at) VALUES (?,'Notes','','tree','{}',?,'[]','[]',1)"
+      )
+        .bind(crypto.randomUUID(), "hash")
+        .run()
+    ).rejects.toThrow("blueprints_kind");
   });
 
   it("rejects known credentials, unlisted fields and outdated definitions", async () => {

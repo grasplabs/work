@@ -13,10 +13,8 @@
  * these hosts' requests on here (`appProviderUrls`): requests to the apps'
  * other routes (their connectors' calls) go on to the internet.
  */
-import type {
-  ConnectionPerson,
-  ConnectionScope,
-} from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import type { ConnectionScope } from "@grasp-os/shared/connections";
 import { toBase64Url } from "@grasp-os/shared/encoding";
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
@@ -31,6 +29,7 @@ import {
   sampleOAuthAuthHost,
 } from "./fixtures/sample-oauth-connector.ts";
 import { appClients } from "./provider-config.ts";
+import { asFetchAnswers } from "./redirects.ts";
 
 export type AppName = "sample-oauth" | "sample-key";
 
@@ -175,16 +174,7 @@ export const fakeApps = () => {
     credential: string | null
   ): Promise<Response> => {
     if (options.lookup !== undefined) {
-      const answered = await options.lookup();
-      const location = answered.headers.get("location");
-      // As fetch does, unless asked not to: it follows a redirect, its
-      // headers (the token or key too) along.
-      return answered.status >= 300 &&
-        answered.status < 400 &&
-        location !== null &&
-        request.redirect !== "manual"
-        ? await globalThis.fetch(location, { headers: request.headers })
-        : answered;
+      return await asFetchAnswers(request, options.lookup);
     }
     const account = holders.get(credential ?? "");
     if (account === undefined) {

@@ -1,7 +1,7 @@
-import type { ChatHeldStep } from "@grasp-os/shared/chat";
+import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { codeStep, model, pausedReply, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { heldStepOf } from "./chat-follow.ts";

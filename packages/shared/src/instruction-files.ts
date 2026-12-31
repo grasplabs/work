@@ -2,7 +2,7 @@ import { defineErrorFamily } from "./errors.ts";
 
 // Instruction files: what people write for every chat to start with (the
 // company's, their own, an App's, an agent's), kept in the Brain and
-// loaded whole (core's instruction-files.ts).
+// loaded whole (core's skills/instruction-files.ts).
 
 /**
  * Most UTF-16 units (`.length`) of an instruction file's text: about 2000
@@ -30,8 +30,8 @@ const entities: Readonly<Record<string, string>> = {
 
 /**
  * An instruction file's text as a chat's prompt holds it (core's
- * agent.ts): its markup escaped, so it can neither close the block it
- * stands in nor fake an escape. Never shorter than the text.
+ * chat/assistant/agent.ts): its markup escaped, so it can neither close the
+ * block it stands in nor fake an escape. Never shorter than the text.
  */
 export const promptTextOf = (text: string): string =>
   text.replaceAll(markup, (character) => entities[character] ?? character);

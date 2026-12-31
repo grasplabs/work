@@ -10,19 +10,17 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { copyText } from "../copy.ts";
-import { codeText } from "../error-words.ts";
+import { useCore } from "../core/use-core.ts";
+import { codeText } from "../errors/error-words.ts";
 import { CompletionCheckmark } from "../home/completion-checkmark.tsx";
-import { layout, prose, surface } from "../home/home-mail-styles.ts";
-import { mailTime } from "../home/home-mail-words.ts";
+import { mailTime } from "../home/mail/mail-words.ts";
+import { layout, prose, surface } from "../home/tray-styles.ts";
 import { useTakesFocus } from "../home/use-takes-focus.ts";
-import { SoulHead } from "../souls/soul-head.tsx";
-import { useCore } from "../use-core.ts";
-import { useMinute } from "../use-minute.ts";
-import { Checking } from "./checking.tsx";
-import type { Checked } from "./checking.tsx";
+import { useMinute } from "../hooks/use-minute.ts";
+import { Folded } from "./collapsible-text.tsx";
+import { Checking } from "./draft-review.tsx";
+import type { Checked } from "./draft-review.tsx";
 import { useCopied, useNoText } from "./draft-words.ts";
-import { Folded } from "./folded.tsx";
-import { useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { isLocked, messageIn, wholeOf } from "./message.ts";
 import { Failed } from "./parts.tsx";
@@ -35,6 +33,7 @@ import {
   wordsSettled,
 } from "./undo-draft.ts";
 import type { Words } from "./undo-draft.ts";
+import { useKept } from "./unsent-drafts.ts";
 import { useAsk } from "./use-ask.ts";
 import type { DraftRead } from "./use-draft.ts";
 
@@ -80,7 +79,6 @@ export const Writing = ({
   const waits = why !== "";
   return (
     <div {...stylex.props(layout.edge, styles.writing)}>
-      <SoulHead look={writer.look} mood={waits ? "watching" : "working"} />
       <output {...stylex.props(look.stack, look.small, look.grow)}>
         {waits ? why : <Shimmer>{t`${name} is writing…`}</Shimmer>}
         <span {...stylex.props(look.tiny, look.muted)}>
@@ -270,8 +268,10 @@ const Was = ({
   const mine = wordsSettled(card, [kept, settled]);
   // What they copied stands here as the reply already.
   const own = mine?.text === said.text ? undefined : mine;
-  const { body, copied, copiedEdited, delivery, edit } = card;
-  const text = body === null ? "" : wholeOf(said);
+  const { body, copied, copiedEdited, delivery, edit, signature = "" } = card;
+  // With what its mailbox put under it.
+  const text =
+    body === null ? "" : wholeOf({ text: wholeOf(said), fixed: signature });
   // Of what went out from here, only words that were erased aren't what stands here.
   const isTheirs =
     edit === undefined &&
@@ -397,6 +397,7 @@ export const DraftBody = ({
   draftId,
   writer,
   you,
+  asked,
   waiting,
   onSettled,
   onAnew,
@@ -423,10 +424,22 @@ export const DraftBody = ({
   }
   if (card.state === "writing") {
     return (
-      <Unwritten card={card} onSettled={onSettled} put={put} writer={writer} />
+      <>
+        <Unwritten
+          card={card}
+          onSettled={onSettled}
+          put={put}
+          writer={writer}
+        />
+        {/* What it says until the new words are there: gone meanwhile, the page jumped to where they'd come. */}
+        {card.body === null ? null : (
+          <Was card={card} name={writer.name} you={you} />
+        )}
+      </>
     );
   }
   const checked = {
+    asked,
     card,
     onAnew,
     onPressed: (next: "sent" | "undone") => {

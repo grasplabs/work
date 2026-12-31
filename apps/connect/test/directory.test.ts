@@ -1,5 +1,6 @@
-import { anyTenant, connectionCallbackPath } from "@grasp-os/shared/connect";
-import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import { anyTenant } from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connection-person";
+import { connectionCallbackPath } from "@grasp-os/shared/connections";
 import { directoryErrors, directoryLimits } from "@grasp-os/shared/directory";
 import type { DirectoryProvider } from "@grasp-os/shared/directory";
 import { env, exports } from "cloudflare:workers";
@@ -213,7 +214,8 @@ const directoryAccount = (
 /**
  * Connects the directory of `provider` for `admin`, granted `granted`.
  * What connecting sent (the first read a new connection makes before it
- * replaces an earlier one, oauth.ts) is none of what a test reads after.
+ * replaces an earlier one, credentials/oauth.ts) is none of what a test reads
+ * after.
  */
 const connectDirectory = async (
   admin: ConnectionPerson,
@@ -1173,6 +1175,19 @@ describe("a directory read", () => {
       empty: await answered(() => new Response("")),
       notJson: await answered(() => new Response("<html>Sign in</html>")),
       serverError: await answered(answeredWith(500)),
+      unanswered: await answered(() => {
+        throw new TypeError("Network connection lost.");
+      }),
+      cutOff: await answered(
+        () =>
+          new Response(
+            new ReadableStream({
+              pull: (body) => {
+                body.error(new TypeError("Network connection lost."));
+              },
+            })
+          )
+      ),
       paused: await whilePaused(
         connectionId,
         async () => await codeOf(readDeleted(connectionId))
@@ -1188,6 +1203,8 @@ describe("a directory read", () => {
       empty: "directory.deleted_unsupported",
       notJson: "directory.deleted_unsupported",
       serverError: "directory.provider_failed",
+      unanswered: "directory.provider_failed",
+      cutOff: "directory.provider_failed",
       paused: "directory.throttled",
       throttled: "directory.throttled",
     });

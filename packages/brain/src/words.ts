@@ -144,7 +144,7 @@ const letterOrDigit = /[\p{L}\p{N}]/u;
 const oneWord = /^[\p{L}\p{N}\p{M}\p{Co}]+$/u;
 
 /** Most words of each kind (telling, stop) of a question that count. */
-const maxTerms = 16;
+export const maxTerms = 16;
 
 /**
  * Longest word the stemmers reduce: longer than any word of the five
@@ -281,31 +281,37 @@ const wordSegments = lazy(
 );
 
 /**
- * Count telling words, including repeats, only up to the threshold.
+ * Count telling words, including repeats, stopping once `limit` is reached.
  * Stop words depend on the folded word alone, so no stemming is needed.
  */
-export const hasTellingWords = (question: string, minimum: number): boolean => {
+export const tellingWordCount = (question: string, limit: number): number => {
   let count = 0;
-  if (minimum > 1 && unspaced.test(question)) {
+  if (limit > 1 && unspaced.test(question)) {
     for (const { segment, isWordLike } of wordSegments().segment(question)) {
       if (isWordLike === true && isTelling(foldForSearch(segment))) {
         count += 1;
-        if (count >= minimum) {
-          return true;
+        if (count >= limit) {
+          return count;
         }
       }
     }
-    return false;
+    return count;
   }
-  return writtenOf(question).some((written) =>
-    foldedOf(written).some((word) => {
+  for (const written of writtenOf(question)) {
+    for (const word of foldedOf(written)) {
       if (isTelling(word)) {
         count += 1;
+        if (count >= limit) {
+          return count;
+        }
       }
-      return count >= minimum;
-    })
-  );
+    }
+  }
+  return count;
 };
+
+export const hasTellingWords = (question: string, minimum: number): boolean =>
+  tellingWordCount(question, minimum) >= minimum;
 
 export const hasTellingWord = (question: string): boolean =>
   hasTellingWords(question, 1);
@@ -363,8 +369,8 @@ export interface Term extends Word {
  * Whatever words or meaning found would be unrelated, yet would take the
  * budget and mark the chat for what it read. A follow-up such as "and
  * him?" is searched in the words the chat's analysis gives it (core's
- * turn-recall.ts), and a phrase of common words is found when quoted, as
- * an exact part (exact.ts).
+ * chat/assistant/turn-recall.ts), and a phrase of common words is found when
+ * quoted, as an exact part (exact-match.ts).
  */
 export interface Terms {
   telling: Term[];
@@ -417,7 +423,7 @@ export const holdsTerm = (words: readonly Word[], term: Word): boolean =>
 /**
  * `text`'s words in order, folded, repeats kept: the words `wordsOf` holds,
  * cut the same way, without their stems. What an exact match compares, a
- * question's phrase against a chunk's text (exact.ts).
+ * question's phrase against a chunk's text (exact-match.ts).
  */
 export const sequenceOf = (text: string): string[] =>
   writtenOf(text).flatMap(foldedOf);

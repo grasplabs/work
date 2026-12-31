@@ -10,6 +10,7 @@ import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import { holdAlarm } from "./interview-link.ts";
 import { teamsMade } from "./members-teams.ts";
+import { interviewed } from "./onboarding-state.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
 // The onboarding's store (src/onboarding/store.ts), over `/rpc`: the
@@ -249,12 +250,7 @@ const storeWithLinksOut = async () => {
   await store.releaseDue(yesterday);
   for (const id of ["s1", "s2", "s3", "o1"]) {
     // oxlint-disable-next-line no-await-in-loop -- one at a time
-    await store.noteInterview({
-      person: id,
-      kind: "own",
-      startedAt: yesterday,
-      completedAt: yesterday,
-    });
+    await interviewed(store, id, yesterday);
   }
   return store;
 };
@@ -594,11 +590,8 @@ describe("someone taken off the list", () => {
       council: "none",
     });
     await store.releaseDue();
-    await store.noteInterview({
-      person: "oli",
-      kind: "own",
-      startedAt: new Date().toISOString(),
-      completedAt: null,
+    await interviewed(store, "oli", new Date().toISOString(), {
+      finished: false,
     });
     await api.onboarding.saveRoster(
       await teamsMade({

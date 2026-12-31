@@ -2,9 +2,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { callAppFunction } from "../src/app-functions.ts";
+import { callAppFunction } from "../src/apps/functions/functions.ts";
 import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
 import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -19,7 +19,16 @@ import {
   messageFrom as slackMessageFrom,
   post as postToSlack,
   slackSawIn,
-} from "./slack-door.ts";
+} from "./slack-webhook.ts";
+import {
+  carriedOn,
+  carriedOnWith,
+  editsOf,
+  heldTurn,
+  mailOf,
+  pressOn,
+  waitingOf,
+} from "./teams-press.ts";
 import {
   handOver,
   kept,
@@ -33,18 +42,9 @@ import {
   teamsConversationOf,
   throttles,
   watched,
-} from "./teams-door.ts";
-import {
-  carriedOn,
-  carriedOnWith,
-  editsOf,
-  heldTurn,
-  mailOf,
-  pressOn,
-  waitingOf,
-} from "./teams-press.ts";
+} from "./teams-webhook.ts";
 
-// Settings › Chat apps at the door (src/channels/door.ts): a member he
+// Settings › Chat apps at the door (src/channels/webhook.ts): a member he
 // doesn't reach, in Teams or at all, is told so in one line, and nothing
 // they wrote is read or answered; once he reaches them, they are. And a
 // place where he only answers: whatever asks for a change there, and

@@ -88,23 +88,30 @@ const accessOfPrincipals = (
     : undefined;
 };
 
+/** The principals `key` was written from ({@link keyOf}): undefined for text that isn't a key. */
+const principalsOfKey = (key: string) => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(key);
+  } catch {
+    parsed = undefined;
+  }
+  return keyPrincipalsSchema.safeParse(parsed).data;
+};
+
+/** The principals the set of readers keyed `key` holds, each as written there: none for text that isn't a key. */
+const principalsHeld = (key: string): ReadonlySet<string> =>
+  new Set(
+    (principalsOfKey(key) ?? []).map((principal) => JSON.stringify(principal))
+  );
+
 /**
  * Whether `access` names a principal the set of readers keyed `before`
  * doesn't: a change of readers that adds one. A key that isn't one adds
  * every principal.
  */
 export const addsReaders = (before: string, access: Access): boolean => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(before);
-  } catch {
-    return true;
-  }
-  const held = new Set(
-    (keyPrincipalsSchema.safeParse(parsed).data ?? []).map((principal) =>
-      JSON.stringify(principal)
-    )
-  );
+  const held = principalsHeld(before);
   return principalsOf(access).some(
     ({ kind, principal }) => !held.has(JSON.stringify([kind, principal]))
   );
@@ -117,17 +124,7 @@ export const addsReaders = (before: string, access: Access): boolean => {
  * `before` isn't a key: a key it can't read gives nobody anything.
  */
 export const narrowedAccess = (before: string, access: Access): Access => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(before);
-  } catch {
-    return { kind: "none" };
-  }
-  const held = new Set(
-    (keyPrincipalsSchema.safeParse(parsed).data ?? []).map((principal) =>
-      JSON.stringify(principal)
-    )
-  );
+  const held = principalsHeld(before);
   const kept = principalsOf(access).flatMap(({ kind, principal }) =>
     held.has(JSON.stringify([kind, principal]))
       ? [[kind, principal] as const]
@@ -143,17 +140,9 @@ export const narrowedAccess = (before: string, access: Access): Access => {
  * never read as someone's.
  */
 export const accessOfKey = (key: string): Access | undefined => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(key);
-  } catch {
-    return undefined;
-  }
-  const principals = keyPrincipalsSchema.safeParse(parsed);
-  if (!principals.success) {
-    return undefined;
-  }
-  const access = accessOfPrincipals(principals.data);
+  const principals = principalsOfKey(key);
+  const access =
+    principals === undefined ? undefined : accessOfPrincipals(principals);
   return access !== undefined && readerSetKeyOf(access) === key
     ? access
     : undefined;
@@ -203,6 +192,14 @@ export const withheldSourcesSql = (
  * Apply upstream exclusions once to the version pointers used as memory
  * evidence. Repeating the exclusion inside each nested visibility test
  * exceeds workerd's SQLite expression depth limit.
+ *
+ * `+?2`, not `?2`: SQLite may plan a statement for the values bound to a
+ * bare parameter that is a whole side of an `=` or `IS`, or a whole
+ * `LIMIT`, and then plans it again when they are bound anew, as they are
+ * for each run (test/plan-once.node.test.ts). For the largest built
+ * on this one that takes tens of milliseconds, more than the read itself,
+ * so those write their own parameters so too. The plus changes neither the
+ * value nor how it compares: a parameter has no affinity or collation.
  */
 export const readableSql = `withheld_sources AS MATERIALIZED (${withheldSourcesSql(3, "$.withheld")}),
 standing_versions AS NOT MATERIALIZED (
@@ -210,7 +207,7 @@ standing_versions AS NOT MATERIALIZED (
 ),
 readable AS (
   SELECT reader_set FROM reader_set_members
-  WHERE kind = 'person' AND principal = ?2
+  WHERE kind = 'person' AND principal = +?2
   UNION
 ${groupSetsSql(3)}
 )`;

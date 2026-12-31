@@ -14,7 +14,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { Ref } from "react";
 
-import { Why } from "../why-tooltip.tsx";
+import { Why } from "../components/why-tooltip.tsx";
 
 // The topics in one of Home's preference lists, as pills: a label's pill,
 // tinted for its list (what Grasp looks for in green, what it leaves out

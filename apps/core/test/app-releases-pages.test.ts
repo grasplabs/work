@@ -1,10 +1,10 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { draftOf } from "../src/app-drafted.ts";
-import { buildPages } from "../src/builds.ts";
-import { withReferencesText } from "../src/draft-references.ts";
-import { draftRelease, releaseReferences } from "../src/draft-runs.ts";
+import { draftOf } from "../src/apps/drafts/drafted.ts";
+import { withReferencesText } from "../src/apps/drafts/references.ts";
+import { draftRelease, releaseReferences } from "../src/apps/drafts/runs.ts";
+import { buildPages } from "../src/apps/versions/builds.ts";
 import { sourceParts, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import {
@@ -24,7 +24,7 @@ import { appWith } from "./sealed-apps.ts";
 
 /**
  * `files`, the notes App's server code with pages of a test's own, as a
- * draft's pages build has them (app-gate.ts): with the references the
+ * draft's pages build has them (apps/drafts/gate.ts): with the references the
  * release its draft seals to generates, the data model's types among
  * them. A seal reads no page, so the notes App's own draft seals to it.
  */
@@ -276,10 +276,10 @@ export const Route = createFileRoute("/")({ component: Notes });
       const lines = [
         `/// <reference path="${up}node_modules/@grasp-os/runtime/src/app/page.ts" />`,
         '/// <reference types="node" />',
-        `export type R = typeof import("${up}node_modules/@grasp-os/runtime/src/app/page-runtime.ts");`,
-        'import type * as C from "/node_modules/@grasp-os/runtime/src/app/client-core.ts";',
+        `export type R = typeof import("${up}node_modules/@grasp-os/runtime/src/app/page/page-runtime.ts");`,
+        'import type * as C from "/node_modules/@grasp-os/runtime/src/app/client/client-core.ts";',
         `import type { serverModule } from "${up}node_modules/@grasp-os/runtime/src/app/server.ts";`,
-        `import type { Doc } from "${up}node_modules/@grasp-os/runtime/src/app/query-types.ts";`,
+        `import type { Doc } from "${up}node_modules/@grasp-os/runtime/src/app/queries/query-types.ts";`,
         "export type Reached = typeof C | typeof serverModule | Doc<never>;",
       ].join("\n");
       const page =

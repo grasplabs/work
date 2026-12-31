@@ -10,7 +10,7 @@ import { env } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
 
 import { brainWorkOverview, workBrain } from "../src/brain/index.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/platform/durable-objects.ts";
 import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
 

@@ -2,12 +2,14 @@
 // people or teams: core names them as principals, a person by their user
 // ID and a team as a group (`teamGroup`). Core's other code adds, recalls
 // and reads history through the functions here, naming people and teams;
-// the Brain's reader is made only here, from core's own records read at
-// each recall, never from what a caller claims or hands in ready-made.
+// a reader is made only inside this folder, a member's from core's own
+// records read at each recall (readers.ts), never from what a caller claims
+// or hands in ready-made.
 //
 // A source is named by the producer that adds it (one of `producerKinds`)
 // and that producer's own id for it; the Brain's key for it is made only
-// here (`sourceKeyOf`), so one producer can never name another's sources.
+// in source-keys.ts (`sourceKeyOf`), so one producer can never name
+// another's sources.
 // `addSource` is a server-side function for producers: never reached by
 // people, Apps or the SDK directly. People read sources only through the
 // functions ending in `As` (the Brain's Sources page reaches
@@ -153,7 +155,6 @@ export type {
   AcrossStores,
   ChangedStoredEntity,
   ChangedStoredMemory,
-  MemoryStoreName,
   ShelfEntity,
   StorePlace,
   StoredContestedFact,
@@ -211,7 +212,11 @@ export type {
   InstructionFile,
   InstructionFileVersion,
 } from "./instructions.ts";
-export { shippedSkillsPrefix, skillVersionRefOf } from "./skill-keys.ts";
+export {
+  pickedSkillAtSchema,
+  shippedSkillsPrefix,
+  skillVersionRefOf,
+} from "./skill-keys.ts";
 export type {
   Skill,
   SkillAt,

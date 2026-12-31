@@ -5,15 +5,40 @@ import { z } from "zod";
 import { forgetFor } from "../brain/memory-actions.ts";
 import type { MemoryCaller } from "../brain/memory-actions.ts";
 import { appLocale } from "./answer.ts";
+import { pressedKey, pressedTtlMs, sayThere } from "./card-press.ts";
+import type { CardPress } from "./card-press.ts";
 import { lineCard } from "./cards.tsx";
-import { pressedKey, pressedTtlMs, sayThere } from "./press.ts";
-import type { CardPress } from "./press.ts";
 import { say } from "./words.ts";
 
-// Undo on the notice of a memory the agent saved in a person's direct
-// message (remembered.ts, which says what could go wrong and what stops
-// each): it retires the presser's own memory through the same
-// `forgetFor` as Grasp's own notice, once per card.
+// What the agent remembers in a person's direct message on a chat app
+// (GRA-1920, threat model on the issue): as in their own chat in Grasp
+// (chat/assistant/remember.ts), each memory a turn saved is shown to them where
+// the turn answered, as a notice with Undo (cards.tsx `rememberedCard`), and
+// Undo retires it through the same `forgetFor` as Grasp's own notice does.
+//
+// What could go wrong, and what stops each:
+// - A memory kept that the person never sees. Its notice is part of what
+//   the conversation posts (conversation.ts `partsOf`), kept until
+//   it is posted, through a restart too. One the platform refuses is
+//   retired at once, and so is one whose conversation was erased or
+//   forgotten first (chat/assistant/unseen-memories.ts). What is left, in use
+//   with no notice (it is still on their Memories page in Grasp): one saved as
+//   its conversation's object stopped, before the call's result was kept (pi
+//   ends that call as interrupted, and doesn't run it again); one whose
+//   retiring failed twice; and one of a person no longer a member, which
+//   can't be retired as them (`forgetAs` refuses), whose store their
+//   erasure clears.
+// - An Undo by someone else, or forged. A press comes through the door as
+//   a message does, signed by the platform, from a verified member
+//   (webhook.ts), who is the only one it acts for: `forgetFor` retires only
+//   the presser's own memory, and another's answers `nothing`, exactly as
+//   one that doesn't exist. Only a press in a direct message is taken.
+// - Undo pressed twice, or the platform sending it again. The door takes
+//   each activity once, and a card is pressed once (`pressedKey`, as a
+//   card of held writes is): a second press says so and does nothing. The
+//   memory is retired before the card is marked pressed, so an Undo that
+//   failed or was cut short leaves the card to be pressed again.
+// - What the model wrote on the card: made inert (cards.tsx).
 
 const memorySchema = z.uuid();
 

@@ -25,10 +25,10 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { CoreConnection } from "../core-connection.ts";
+import { CoreConnection } from "../core/core-connection.ts";
 import { keptKey } from "../onboarding/kept.ts";
 import { Route as rootRoute } from "../routes/__root.tsx";
-import { coreStandIn } from "../test-core.ts";
+import { coreStandIn } from "../testing/test-core.ts";
 import { releaseInterview } from "./kept.ts";
 import { stopLoop } from "./loop.ts";
 import { interviewsRoute } from "./route.tsx";

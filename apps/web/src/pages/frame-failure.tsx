@@ -23,11 +23,11 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 
-import { appUnreadable } from "../error-words.ts";
+import { appUnreadable } from "../errors/error-words.ts";
 import { shownFailure } from "../frame/page-states.tsx";
 import { FixButton } from "./fix-button.tsx";
 import type { OfferedFix } from "./fix-button.tsx";
-import type { FailureReason, PageState } from "./page-host.ts";
+import type { FailureReason, PageState } from "./page-state.ts";
 import { PreviewFailed } from "./preview-failed.tsx";
 
 // What an App's frame shows in place of its page once the page failed
@@ -119,6 +119,7 @@ const noFix: ReadonlySet<FailureReason> = new Set([
   "no-address",
   "unreviewed",
   "corrupt",
+  "not-running",
 ]);
 
 /** Whether Grasp can fix an App whose frame failed with `reason`. */

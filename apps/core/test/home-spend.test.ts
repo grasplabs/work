@@ -3,21 +3,21 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { companyDayOf } from "../src/company-day.ts";
-import { workspace } from "../src/durable-objects.ts";
-import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
-import { homeCardClaimMs } from "../src/home-brief-cache.ts";
-import { daysAround } from "../src/home-brief.ts";
-import { prepareCards } from "../src/home-drafts.ts";
+import { autoRefreshHomeBrief } from "../src/home/auto-refresh.ts";
+import { homeCardClaimMs } from "../src/home/brief-cache.ts";
+import { prepareCards } from "../src/home/drafts.ts";
 import {
   activeSmallModel,
   homeModelCall,
   homeSpendLimits,
   HomeSpentError,
   projectedSpendOf,
-} from "../src/home-spend.ts";
-import type { HomeCaller } from "../src/home-spend.ts";
-import { personalWorkspaceId } from "../src/personal-workspace.ts";
+  soulsShareOf,
+} from "../src/home/spend.ts";
+import type { HomeCaller } from "../src/home/spend.ts";
+import { companyDayOf, daysAround } from "../src/organization/company-day.ts";
+import { workspace } from "../src/platform/durable-objects.ts";
+import { personalWorkspaceId } from "../src/platform/personal-workspace.ts";
 import { allEvents } from "./audit-events.ts";
 import {
   cardsOf,
@@ -30,7 +30,7 @@ import { mockIdp } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
 import { storeHomeSkills } from "./stored-skills.ts";
 
-// What a person's Home spends on a working day (home-spend.ts), each call
+// What a person's Home spends on a working day (home/spend.ts), each call
 // costing what one of that size does at list price (home-mail-harness.ts).
 // The ways it can fail: a usual day of mail runs out of its share, so mails
 // wait with no reply ready; Home goes on by itself past its share; or a
@@ -405,6 +405,42 @@ describe("the share of each caller", slow, () => {
       ahead: false,
       afterAhead: spent,
       background: true,
+    });
+  });
+
+  it("counts what a person's Souls write apart from Home's own calls, and forgets both with the day", async () => {
+    const { person, day, own } = await atWork();
+    const next = "2027-03-11";
+    const reserve = async (
+      share: string,
+      amount: number,
+      caller: keyof typeof homeSpendLimits
+    ) =>
+      await own.reserveHomeSpend(
+        person.userId,
+        share,
+        amount,
+        homeSpendLimits[caller]
+      );
+    const kept = async () =>
+      await Promise.all(
+        [day, soulsShareOf(day), next, soulsShareOf(next)].map(
+          async (share) => await own.homeSpendOn(person.userId, share)
+        )
+      );
+
+    await reserve(soulsShareOf(day), homeSpendLimits.souls, "souls");
+    const more = await reserve(soulsShareOf(day), 1, "souls");
+    const home = await reserve(day, 1000, "ahead");
+    const spent = await kept();
+    await reserve(next, 10, "ahead");
+    await reserve(soulsShareOf(next), 20, "souls");
+
+    expect({ more, home, spent, after: await kept() }).toStrictEqual({
+      more: false,
+      home: true,
+      spent: [1000, homeSpendLimits.souls, 0, 0],
+      after: [0, 0, 10, 20],
     });
   });
 

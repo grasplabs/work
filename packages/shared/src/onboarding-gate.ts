@@ -20,7 +20,7 @@ export const knownWeights = {
   leads: 10,
   /** The interviews: the leads', then everyone else's, half each. */
   conversations: 30,
-  /** What needs the admin settled, and the work drawn. */
+  /** How much of the work is known. */
   review: 10,
 } as const;
 export type KnownSource = keyof typeof knownWeights;
@@ -109,9 +109,4 @@ export interface GateView {
    * taken back since may be given again without waiting to be ready.
    */
   openedAt: string | null;
-}
-
-/** The gate over `/rpc`: read by the company's admin and staff, moved by staff only. */
-export interface OnboardingGateApi {
-  view: () => Promise<GateView>;
 }

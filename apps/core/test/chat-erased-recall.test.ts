@@ -8,11 +8,8 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
-import { WorkflowsApi } from "../src/agent-workflows.ts";
-import { withheldResult } from "../src/agent.ts";
-import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
+import { organizationId } from "../src/auth/membership-sql.ts";
 import {
   addSource,
   eraseSource,
@@ -21,19 +18,22 @@ import {
   workBrain,
 } from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
-import { channelThreadsOf } from "../src/channel-threads.ts";
-import { ChatTranscript } from "../src/chat-transcript.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { channelThreadsOf } from "../src/channels/threads.ts";
+import { withheldResult } from "../src/chat/assistant/agent.ts";
+import { brainVersionRead } from "../src/chat/assistant/history-access.ts";
+import { chatAgentId } from "../src/chat/assistant/scope.ts";
+import { WorkflowsApi } from "../src/chat/assistant/workflows.ts";
+import { personalWorkspaceId } from "../src/chat/rpc.ts";
+import { ChatTranscript } from "../src/chat/transcript.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import {
   channelConversation,
   chatSession,
   inJurisdiction,
   workspace,
-} from "../src/durable-objects.ts";
-import { brainVersionRead } from "../src/history-access.ts";
-import { personOfWorkspace } from "../src/personal-workspace.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+} from "../src/platform/durable-objects.ts";
+import { personOfWorkspace } from "../src/platform/personal-workspace.ts";
+import { createWorkflowResource } from "../src/workflows/resources.ts";
 import {
   activeTurnIn,
   chatObjectOf,
@@ -90,7 +90,7 @@ import {
   writesNote,
 } from "./notes-app.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { conversationTurn } from "./teams-webhook.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // What a chat keeps showing of what it read from the Brain (GRA-1807),
@@ -221,7 +221,7 @@ const resultsOf = (messages: readonly ChatMessage[]): string[] =>
  * of what it read, what its scripts gave their calls, anything. But pi's
  * log (`pi_entries`) only `withLog`: its entries keep the original by
  * design, as the model's context and what the chat shows drop what an
- * erasure took (agent-conversation.ts `withholdErased`).
+ * erasure took (chat/assistant/conversation.ts `withholdErased`).
  */
 const objectHolds = async (
   stub:
@@ -2163,7 +2163,7 @@ describe("what a chat shows of what it read from the Brain", () => {
         shown = {
           card:
             "refused" in action
-              ? action.refused.code
+              ? action.refused?.code
               : action.found.map(({ input }) => input),
           step:
             "found" in step
@@ -2457,7 +2457,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const source = await added(`Depot ${depot} bills by invoice.`, readers);
       await brainWorkedNow();
       // The step recalls the source, then looks up a web address the
-      // person didn't type: the read waits for them (held-steps.ts).
+      // person didn't type: the read waits for them (chat/held/steps.ts).
       const chat = await chatOf(
         person.userId,
         codeStep(
@@ -3506,37 +3506,46 @@ describe("what a chat shows while it reads its transcript", () => {
     }
   );
 
-  it(
-    "opens a chat whose turn a restart cut short after its code read a source erased since, the turn going on and its history read",
+  it.each([
+    { how: "its asker waiting on the turn", asked: true },
+    { how: "a page's read the first call to reach it", asked: false },
+  ])(
+    "opens a chat whose turn a restart cut short after its code read a source erased since, the result shown withheld and the turn stopped, $how",
     slow,
-    async () => {
+    async ({ asked }) => {
       const depot = word();
       const marker = word();
       const cut = pausedReply(says("Still looking."), 2);
       const chats = await recallingChats(
         codeStep(recallCode(depot)),
-        cut.reply,
-        says("Done.")
+        cut.reply
       );
       onTestFinished(() => {
         cut.release();
       });
-      const readers = await theirsAlone(chats.person.userId);
+      const personId = chats.person.userId;
+      const readers = await theirsAlone(personId);
       const source = await added(`${depot} ${marker}`, readers);
       await brainWorkedNow();
       const object = () => chatObjectOf(chats.stub, chats.chat.id);
-      // A question of no word runs no recall before it: only the code reads.
-      const asking = chats.ask("?").catch(() => "cut");
+      // A question of no word finds nothing before it: only the code reads.
+      const asking = asked
+        ? chats.ask("?").catch(() => "cut")
+        : chats.stub.send(chats.chat.id, personId, { text: "?", model });
       // Its code ran, and the model answers it, cut short by the restart.
       await vi.waitFor(
         () => {
-          expect(chats.provider.requests.length).toBeGreaterThanOrEqual(2);
+          expect(chats.provider.requests).toHaveLength(2);
         },
         { timeout: 20_000, interval: 50 }
       );
       await eraseSource(env, { source, readers, reason: "deleted" });
       try {
-        await runInDurableObject(object(), (_instance, state) => {
+        await runInDurableObject(object(), async (_instance, state) => {
+          if (!asked) {
+            // No alarm wakes it first: the page's read is the first call.
+            await state.storage.deleteAlarm();
+          }
           state.abort("Restarted by the test");
         });
       } catch {
@@ -3545,75 +3554,23 @@ describe("what a chat shows while it reads its transcript", () => {
       await asking;
       // A hang fails the test by its own timeout.
       const { messages } = await object().history(
-        chats.person.userId,
+        personId,
         Number.MAX_SAFE_INTEGER
       );
-      await vi.waitFor(
-        async () => {
-          await expect(activeTurnIn(object())).resolves.toBeUndefined();
-        },
-        { timeout: 30_000, interval: 100 }
-      );
+      const ended = await turnRecordsOf(chats.chat.id, 1);
 
-      expect(JSON.stringify(messages).includes(marker)).toBeFalsy();
-    }
-  );
-
-  it(
-    "opens a chat whose turn a deploy cut short after its code read a source erased since, a page's read the first call to reach it",
-    slow,
-    async () => {
-      const depot = word();
-      const marker = word();
-      const cut = pausedReply(says("Still looking."), 2);
-      const chats = await recallingChats(
-        codeStep(recallCode(depot)),
-        cut.reply,
-        says("Done.")
-      );
-      onTestFinished(() => {
-        cut.release();
+      expect({
+        sent: JSON.stringify(messages).includes(marker),
+        result: resultsOf(messages).at(-1),
+        ended: ended.map(({ code }) => code),
+        // What it read isn't sent to the model again.
+        requests: chats.provider.requests.length,
+      }).toStrictEqual({
+        sent: false,
+        result: withheldResult,
+        ended: ["history_revoked"],
+        requests: 2,
       });
-      const readers = await theirsAlone(chats.person.userId);
-      const source = await added(`${depot} ${marker}`, readers);
-      await brainWorkedNow();
-      const object = () => chatObjectOf(chats.stub, chats.chat.id);
-      // Sent as a page sends it: nothing waits on the turn, so nothing
-      // reaches the object after the restart before the page's read.
-      await chats.stub.send(chats.chat.id, chats.person.userId, {
-        // No word: no recall before it, only the code reads.
-        text: "?",
-        model,
-      });
-      await vi.waitFor(
-        () => {
-          expect(chats.provider.requests.length).toBeGreaterThanOrEqual(2);
-        },
-        { timeout: 20_000, interval: 50 }
-      );
-      await eraseSource(env, { source, readers, reason: "deleted" });
-      try {
-        await runInDurableObject(object(), async (_instance, state) => {
-          // No alarm wakes it first: the page's read is the first call.
-          await state.storage.deleteAlarm();
-          state.abort("Restarted by the test");
-        });
-      } catch {
-        // Aborting fails the call that aborted: that is the restart.
-      }
-      // A hang fails the test by its own timeout.
-      const { messages } = await object().history(
-        chats.person.userId,
-        Number.MAX_SAFE_INTEGER
-      );
-      await vi.waitFor(
-        async () => {
-          await expect(activeTurnIn(object())).resolves.toBeUndefined();
-        },
-        { timeout: 30_000, interval: 100 }
-      );
-
-      expect(JSON.stringify(messages).includes(marker)).toBeFalsy();
     }
   );
 });

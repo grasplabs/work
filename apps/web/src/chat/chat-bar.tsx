@@ -1,6 +1,7 @@
 import { SidebarTrigger } from "@grasp-os/ui/components/sidebar";
 import {
   colors,
+  duration,
   font,
   media,
   radius,
@@ -83,6 +84,8 @@ const styles = stylex.create({
     borderWidth: { default: 0, [narrow]: EDGE },
     backgroundColor: { default: null, [narrow]: colors.card },
     boxShadow: { default: null, [narrow]: LIFT },
+    transitionProperty: "background-color, box-shadow",
+    transitionDuration: duration.ui,
     "--tap-room-inline": space["3"],
     "--tap-rest-inline": { default: null, [narrow]: TO_PILL },
     "--tap-rest-block": { default: null, [narrow]: TO_PILL },

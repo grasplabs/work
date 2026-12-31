@@ -7,9 +7,10 @@ import { env as testEnv } from "cloudflare:workers";
 
 import type { Acting } from "../src/auth/identity.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { publish, restoreVersion } from "../src/publish.ts";
-import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
-import { workflowKind, workflowVersion } from "../src/workflow-resources.ts";
+import { publish, restoreVersion } from "../src/versions/publish.ts";
+import { editWorkflowDraft, workflowDraft } from "../src/workflows/editor.ts";
+import { workflowKind, workflowVersion } from "../src/workflows/versions.ts";
+import { aroundTrigger } from "./around-trigger.ts";
 
 /**
  * A step that does nothing, a loop over no items: for a workflow that
@@ -26,7 +27,7 @@ export const idleStep = {
 /**
  * Publishes `definition` as workflow `id`'s next version for `by`, as a
  * person does in Grasp, in core: written into its draft over the
- * revision read, then the draft published (publish.ts). Answers the
+ * revision read, then the draft published (versions/publish.ts). Answers the
  * version made live.
  */
 export const publishDefinition = async (
@@ -113,21 +114,12 @@ export const alteredVersion = async (
   set: string,
   values: readonly unknown[]
 ): Promise<void> => {
-  const trigger = await testEnv.DB.prepare(
-    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'workflow_resource_versions_immutable_update'"
-  ).first<{ sql: string }>();
-  if (trigger === null) {
-    throw new Error("No trigger workflow_resource_versions_immutable_update");
-  }
-  await testEnv.DB.batch([
-    testEnv.DB.prepare(
-      "DROP TRIGGER workflow_resource_versions_immutable_update"
-    ),
+  await aroundTrigger(
+    "workflow_resource_versions_immutable_update",
     testEnv.DB.prepare(
       `UPDATE workflow_resource_versions SET ${set} WHERE workflow_resource_id = ? AND version = 1`
-    ).bind(...values, id),
-    testEnv.DB.prepare(trigger.sql),
-  ]);
+    ).bind(...values, id)
+  );
 };
 
 /**

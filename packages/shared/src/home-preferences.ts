@@ -13,13 +13,14 @@ import {
 } from "./home-skills.ts";
 import { connectionIdSchema } from "./ids.ts";
 import type { ConnectionId } from "./ids.ts";
-import { oneLineText } from "./members.ts";
+import { oneLineText } from "./one-line-text.ts";
 import { runFileLimits } from "./run-file-limits.ts";
 import { syncResponses } from "./sync-limits.ts";
+import type { Card, Public, Reason } from "./teammates.ts";
 
 // What a person chose for their Home: the topics to show them and to leave
 // out, and the connections Home may read for them. Their own, kept only in
-// their own Workspace object (core's workspace.ts) and never read for
+// their own Workspace object (core's home/store.ts) and never read for
 // anyone else. Until their first save every connection they can use is
 // on; after it, only what they kept. A connection they chose and can no
 // longer reach is left out whenever the choices are read: a choice never
@@ -44,13 +45,13 @@ export const homePreferencesErrors = defineErrorFamily({
   "home.connection_not_accessible":
     "An app is no longer yours. Turn it off and save.",
   "home.preferences_changed": "Changed in another window. Open them again.",
+  // A first save undone because whether the person was erased couldn't
+  // be read after it (core's home/rpc.ts): nothing of it was kept.
+  "home.preferences_not_kept": "Your choices weren't kept. Save them again.",
   // Kept choices that can't be read: refused, never read as every
   // connection (as before a first save) nor as any other choice, and
   // carrying the version kept (`details.version`), so the person's next
   // save replaces them.
-  // A first save undone because whether the person was erased couldn't
-  // be read after it (core's home-rpc.ts): nothing of it was kept.
-  "home.preferences_not_kept": "Your choices weren't kept. Save them again.",
   "home.preferences_unreadable":
     "Home couldn't read your saved choices. Choose again and save to replace them.",
   "home.brief_running":
@@ -138,7 +139,7 @@ export const homePreferencesSchema = z.strictObject({
    * The connections Home may read for them, by ID, each one they can
    * use. Once saved, only a connection named here is ever read, and empty
    * is none; before their first save, Home reads every connection they
-   * can use, and shows them so (core's home-rpc.ts).
+   * can use, and shows them so (core's home/rpc.ts).
    */
   enabledConnectionIds: z
     .array(connectionIdSchema)
@@ -156,7 +157,7 @@ export type HomePreferences = z.output<typeof homePreferencesSchema>;
 /**
  * A person's choices as kept before they saved any (version 0). Not what
  * Home reads then: that is every connection they can use (core's
- * home-rpc.ts).
+ * home/rpc.ts).
  */
 export const noHomePreferences: HomePreferences = {
   enabledConnectionIds: [],
@@ -181,13 +182,16 @@ export interface HomePreferencesView {
 // connections they chose (today's and tomorrow's meetings, read from their
 // calendars as synced, and mail that waits for their answer, which a model
 // picks and words), for them alone, kept only in their own Workspace object
-// (core's home-brief.ts). Plain text: shown as text, never as Markdown or
+// (core's home/brief.ts). Plain text: shown as text, never as Markdown or
 // HTML, and whatever it cites is one of the items core listed for it, by
 // core's own key.
 
 /** The bounds of a brief. */
 export const homeBriefLimits = {
-  /** Most entries: twelve for meetings, the rest for mail (core's home-brief.ts). */
+  /**
+   * Most entries: twelve for meetings, the rest for mail (core's
+   * home/brief.ts).
+   */
   maxEntries: 60,
   /** Longest entry, in characters: one line. */
   maxEntryLength: 160,
@@ -304,7 +308,7 @@ const httpsUrlSchema = z
 /** Another thread a card's one answer settles too. */
 const relatedThreadSchema = z.strictObject({
   key: z.string().min(1).max(homeBriefLimits.maxKeyLength),
-  /** Which state of that thread was weighed (core's home-brief.ts). */
+  /** Which state of that thread was weighed (core's home/brief.ts). */
   fingerprint: z.string().min(1).max(128),
   /** Its latest message, as it was weighed. */
   cite: citedSchema,
@@ -380,7 +384,10 @@ export const replyBriefEntrySchema = z.strictObject({
 });
 export type ReplyBriefEntry = z.output<typeof replyBriefEntrySchema>;
 
-/** The working days after which a mail nobody answered has waited too long: as many as core gives those the person wrote to (home-follow-ups.ts). */
+/**
+ * The working days after which a mail nobody answered has waited too long: as
+ * many as core gives those the person wrote to (home/follow-ups.ts).
+ */
 const replyAnsweredWithin = 3;
 
 /**
@@ -478,14 +485,14 @@ export const homeRecipientsSchema = z.strictObject({
 export type HomeRecipients = z.output<typeof homeRecipientsSchema>;
 
 /** Most people a reply goes to in one field, as the mail tools take. */
-export const replyRecipientsMax = 100;
+export const maxReplyRecipients = 100;
 
-const replyAddresses = z.array(recipientEmailSchema).max(replyRecipientsMax);
+const replyAddresses = z.array(recipientEmailSchema).max(maxReplyRecipients);
 
 /**
  * Who a reply goes to as the person left it: each a full address, once
  * over all three fields, whatever its case. Whether each may be written to
- * is core's to say (home-send.ts).
+ * is core's to say (home/send.ts).
  */
 export const replyRecipientsSchema = z
   .strictObject({
@@ -512,8 +519,15 @@ const homeOfferedActionSchema = homeFollowUpActionSchema.extend({
 });
 export type HomeOfferedAction = z.output<typeof homeOfferedActionSchema>;
 
+/** A Soul that writes replies on Home, with its face. */
+export type HomeSoul = Pick<Public, "teammateId" | "name" | "hue" | "shape">;
+
+/** The Soul that wrote a reply, and what its desk warns of beside one: words to look at first, and why. */
+export type HomeWriter = HomeSoul &
+  Pick<Card, "notes"> & { reasons: Extract<Reason, "conflict" | "lookup">[] };
+
 /**
- * What was prepared for a card (core's home-drafts.ts): what the person may
+ * What was prepared for a card (core's home/drafts.ts): what the person may
  * send with one press, and to whom. A model's words, so nothing of it is
  * sent or done before they press.
  */
@@ -555,6 +569,8 @@ export const homePreparedSchema = z.strictObject({
   sender: z.string().min(3).max(254).nullable(),
   /** What the company knows that it was written with, by title, or a fact's own words. */
   sources: z.array(z.string().min(1).max(homeBriefLimits.maxSourceTitle)),
+  /** The person's own Soul that wrote it; none for Home's own. What it learns, it learns on its page. */
+  writer: z.custom<HomeWriter>().optional(),
 });
 export type HomePrepared = z.output<typeof homePreparedSchema>;
 
@@ -567,8 +583,14 @@ export const needsAnswer = (prepared: HomePrepared): boolean =>
   (prepared.confidence === "low" || prepared.confidence === "conflict") &&
   !hasDraft(prepared);
 
-/** The ID of a brief item (waiting.ts `briefItemIdPattern`). */
-const briefItemId = z.string().regex(/^brief:[0-9a-f]{64}$/u);
+/**
+ * Format of a brief item's keyed ID: `brief:` followed by 64 lowercase hex
+ * digits, derived inside the person's own Workspace object via HMAC-SHA256
+ * keyed by a per-person secret (`home/store.ts`), so D1 `home_item_state`
+ * stores only the keyed digest.
+ */
+export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
+const briefItemId = z.string().regex(briefItemIdPattern);
 
 /**
  * Prepares cards of the person's own brief, each in a model call of its own.
@@ -708,12 +730,15 @@ export const muteSimilarSchema = z.strictObject({
   itemId: briefItemId,
 });
 
-/** What `muteSimilar` returns: the server-built rule, updated preferences, whether newly added, and dismissed state. */
+/** Takes one rule off the "Don't show me" list again, as `muteSimilar` said it. */
+export const removeMuteRuleSchema = z.strictObject({
+  rule: homePreferencesSchema.shape.muteRules.element,
+});
+
+/** What `muteSimilar` returns: the server-built rule, whether newly added, and dismissed state. */
 export interface HomeMutedSimilar {
   /** The visible rule built on core from the verified brief entry and added to `muteRules`. */
   rule: string;
-  preferences: HomePreferences;
-  version: number;
   /** False when a matching rule (case-insensitive) was already in `muteRules`. */
   added: boolean;
   /** The dismissed state recorded for the card. */
@@ -774,6 +799,13 @@ export interface HomeApi {
   muteSimilar: (
     input: z.input<typeof muteSimilarSchema>
   ) => Promise<HomeMutedSimilar>;
+  /**
+   * Takes one rule off the "Don't show me" list, whatever else was saved
+   * since it was added. A rule that is no longer there is no failure.
+   */
+  removeMuteRule: (
+    input: z.input<typeof removeMuteRuleSchema>
+  ) => Promise<void>;
   /**
    * Prepares mail cards of their brief: the reply, the options of a
    * decision, why it matters and who it would go to. One already prepared

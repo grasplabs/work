@@ -1,8 +1,8 @@
 /**
- * A business store's Durable Object SQLite (data-store.ts): the host's own
- * fixed layout, the same in every store, whatever the store's schema. A
- * store's logical tables are rows of `sdk_tables`, and its records rows of
- * `sdk_records`, each record's fields one JSON document: a field or a
+ * A data store's Durable Object SQLite (data-stores/data-store.ts): the
+ * host's own fixed layout, the same in every store, whatever the store's
+ * schema. A store's logical tables are rows of `sdk_tables`, and its records
+ * rows of `sdk_records`, each record's fields one JSON document: a field or a
  * table an author declares never becomes a SQL column or table. Changing
  * this layout is a platform upgrade, migrated on the first wake-up after a
  * release.
@@ -49,7 +49,7 @@ export const store = sqliteTable(
      */
     inventoriedAt: integer("inventoried_at"),
     /**
-     * The schema in force (store-host.ts, `applySchema`), as a canonical
+     * The schema in force (data-stores/host.ts, `applySchema`), as a canonical
      * schema manifest, and its hash: the one schema the store reads and
      * writes under. Both null until the store's first schema, and written
      * together with the catalog; host-only, never a caller's.
@@ -59,14 +59,14 @@ export const store = sqliteTable(
     /**
      * Every table and field the store holds values of, by stable ID, with
      * its name and type, those the schema in force left out included
-     * (schema-changes.ts, `Catalog`), as canonical JSON: what the next
-     * schema is diffed against.
+     * (data-stores/schema-changes.ts, `Catalog`), as canonical JSON: what the
+     * next schema is diffed against.
      */
     schemaCatalog: text("schema_catalog"),
     /**
      * The version of the App whose schema is in force, and when it was
      * applied: a publish applies its schema only over the version it was
-     * based on (store-host.ts, `applySchema`).
+     * based on (data-stores/host.ts, `applySchema`).
      */
     schemaVersion: integer("schema_version"),
     schemaAppliedAt: integer("schema_applied_at"),
@@ -150,8 +150,9 @@ export const records = sqliteTable(
     check("sdk_records_updated", sql`${table.updatedAt} >= ${table.createdAt}`),
     // A table's records in the default order, by creation time with the
     // record ID breaking ties, and the same per owner: what a query
-    // without an index reads through (store-indexes.ts). Two fixed indexes
-    // serve every table, so a store's tables cost no partial index each.
+    // without an index reads through (data-stores/indexes.ts). Two fixed
+    // indexes serve every table, so a store's tables cost no partial index
+    // each.
     index("sdk_records_created").on(
       table.tableId,
       table.createdAt,
@@ -168,7 +169,7 @@ export const records = sqliteTable(
 
 /**
  * The number each record has in the store's full-text search indexes
- * (store-search.ts): an FTS5 table keys its rows by an integer, and a
+ * (data-stores/search.ts): an FTS5 table keys its rows by an integer, and a
  * record's own rowid in `sdk_records` isn't stable (a VACUUM may renumber
  * a table without an integer primary key), so a record gets one here the
  * first time a search index takes it, kept until the record is deleted (a
@@ -190,9 +191,9 @@ export const searchDocs = sqliteTable(
 /**
  * The references the store's records make: one row per record and each
  * record ID one of its `v.id` fields holds, as the schema it was written
- * under declares them (store-references.ts). Kept in the transaction that
+ * under declares them (data-stores/references.ts). Kept in the transaction that
  * writes the record, so a deletion of a record still referred to is
- * refused in its own transaction (restrict, store-host.ts), or takes the
+ * refused in its own transaction (restrict, data-stores/host.ts), or takes the
  * records that refer to it with it where every field holding it says
  * `cascade`.
  */
@@ -216,8 +217,8 @@ export const recordRefs = sqliteTable(
       ],
     }),
     // The references to a record, with what a cascade reads of each, so
-    // the cascade's lookup (store-host.ts, `#cascade`) reads the index
-    // alone.
+    // the cascade's lookup (data-stores/cascades.ts, `cascade`) reads the
+    // index alone.
     index("sdk_record_refs_target_cascade").on(
       table.toTableId,
       table.toRecordId,
@@ -229,8 +230,8 @@ export const recordRefs = sqliteTable(
 );
 
 /**
- * A mutation's receipt (data-store.ts), under the hash of its scope and
- * key: the hash of its input and the outcome, written by its commit in
+ * A mutation's receipt (data-stores/data-store.ts), under the hash of its scope
+ * and key: the hash of its input and the outcome, written by its commit in
  * the same transaction as its records; nothing is written before. Kept
  * until `retain_until`, which its commit sets, and while the workflow run
  * it names is live; then its outcome goes and it stays a tombstone
@@ -309,8 +310,8 @@ export const outbox = sqliteTable(
 );
 
 /**
- * The store's files (spec 9.6, 10.7.5; file-host.ts): one row per upload,
- * its bytes in the deployment's private R2, in chunks under the store's
+ * The store's files (spec 9.6, 10.7.5; data-stores/file-host.ts): one row per
+ * upload, its bytes in the deployment's private R2, in chunks under the store's
  * own prefix. `uploading` until its bytes are checked (size, hash, type),
  * then `published`; `deleted` once cancelled, expired, deleted by its
  * uploader or cleaned up, its bytes removed after (`purgedAt`). A row is
@@ -447,8 +448,8 @@ export const fileWrites = sqliteTable(
 /**
  * Audit events of the store's files, written in the transaction that does
  * what they record (a publication, a deletion, a cleanup) and handed to
- * core's audit outbox after (file-host.ts, `flushEvents`), then removed:
- * each lands once, however often the hand-over is retried.
+ * core's audit outbox after (data-stores/file-host.ts, `flushEvents`), then
+ * removed: each lands once, however often the hand-over is retried.
  */
 export const fileEvents = sqliteTable("sdk_file_events", {
   id: text().primaryKey(),
@@ -460,7 +461,7 @@ export const fileEvents = sqliteTable("sdk_file_events", {
 /**
  * The files the store's records hold: one row per record and file one of
  * its `v.file()` fields holds, kept in the transaction that writes the
- * record (store-host.ts), as `sdk_record_refs` is.
+ * record (data-stores/host.ts), as `sdk_record_refs` is.
  */
 export const fileRefs = sqliteTable(
   "sdk_file_refs",
@@ -478,8 +479,8 @@ export const fileRefs = sqliteTable(
 );
 
 /**
- * A cascade past one commit's bound (store-host.ts, `#planCascadeJob`): the
- * records a commit's deletions reach by `onDelete: "cascade"`, planned in
+ * A cascade past one commit's bound (data-stores/cascades.ts):
+ * the records a commit's deletions reach by `onDelete: "cascade"`, planned in
  * that commit and deleted by the store's alarm in batches, leaves first.
  * Written in the commit that planned it, with its members; finished once
  * the last member is gone. Who deleted is the commit's principal, and the
@@ -520,8 +521,8 @@ export const cascadeJobs = sqliteTable(
     createdAt: integer("created_at").notNull(),
     /**
      * When the job ended: with its last member, or set aside for good
-     * (its commit's actor in a format no longer read, store-host.ts), its
-     * members left, still deleting.
+     * (its commit's actor in a format no longer read,
+     * data-stores/cascades.ts), its members left, still deleting.
      */
     finishedAt: integer("finished_at"),
     failedAt: integer("failed_at"),
@@ -542,7 +543,7 @@ export const cascadeJobs = sqliteTable(
  * and a write to it or a new reference to it is refused (`data.deleting`);
  * the batch that deletes it removes the row in the same transaction.
  * Only a commit is refused: a schema change applied at publish
- * (store-host.ts, `applySchema`) may still rewrite a deleting record,
+ * (data-stores/host.ts, `applySchema`) may still rewrite a deleting record,
  * which the job then deletes as it is.
  */
 export const cascadeMembers = sqliteTable(
@@ -561,7 +562,7 @@ export const cascadeMembers = sqliteTable(
 );
 
 /**
- * The store's change history (store-changes.ts): one row per record a
+ * The store's change history (data-stores/changes.ts): one row per record a
  * commit, a cascade or an import inserted, updated or deleted, written in
  * the transaction that changed it. Who (`actor`, an `AuditActor` as JSON),
  * when, which table and record, and which fields changed; the changed
@@ -570,7 +571,7 @@ export const cascadeMembers = sqliteTable(
  * `recordChangeLimits.retentionDays`, and at most
  * `recordChangeLimits.maxEntries` rows, pruned by the transactions that
  * add rows. Read by the App's builders and the organization's admins
- * (core's app-data.ts), never by App code.
+ * (core's apps/data.ts), never by App code.
  */
 export const recordChanges = sqliteTable(
   "sdk_record_changes",

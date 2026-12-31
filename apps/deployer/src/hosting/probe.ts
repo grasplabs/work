@@ -9,7 +9,7 @@
  * unpublished until it checks out.
  */
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import { deadline, whenAborted } from "@grasp-os/shared/deadline";
+import { withinTime } from "@grasp-os/shared/deadline";
 import { toHex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import {
@@ -66,9 +66,8 @@ const askSigned = async <T>(
   const signature = toHex(
     new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))
   );
-  const limit = deadline(timeoutMs);
   try {
-    const answer = async (): Promise<unknown> => {
+    const answered = await withinTime(async (signal): Promise<unknown> => {
       const response = await fetchCore(`${origin}${path}`, {
         method: "POST",
         headers: {
@@ -78,22 +77,18 @@ const askSigned = async <T>(
         },
         body,
         redirect: "manual",
-        signal: limit.signal,
+        signal,
       });
       if (!response.ok) {
         await response.body?.cancel();
         return undefined;
       }
       return await response.json();
-    };
-    const parsed = schema.safeParse(
-      await Promise.race([answer(), whenAborted(limit.signal)])
-    );
+    }, timeoutMs);
+    const parsed = schema.safeParse(answered);
     return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;
-  } finally {
-    limit.clear();
   }
 };
 
@@ -232,7 +227,7 @@ export const probeFault = (
     };
   }
   // Two versions answering a moment after a deploy made both: its upload's,
-  // then the one removing its stray secrets (src/hosting/operation.ts,
+  // then the one removing its stray secrets (src/hosting/operation/upload.ts,
   // `removeStrays`), or an isolate of the version before. Tried again.
   if (answer.version !== version) {
     return {
@@ -255,7 +250,8 @@ export const probeFault = (
   if (unanswered.length > 0) {
     const named = listed(unanswered.map(({ words }) => words));
     // In plain words, naming each, from the signed manifest alone: what
-    // its alert and Setup page say (src/hosting/operation.ts `detailOf`).
+    // its alert and Setup page say (`detailOf`,
+    // src/hosting/operation/failure.ts).
     return {
       code: "probe_binding_unanswered",
       message: `${named.charAt(0).toUpperCase()}${named.slice(1)} didn't answer the health check after the deploy.`,

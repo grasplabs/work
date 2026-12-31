@@ -8,26 +8,26 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { loadRelease, sealedPages } from "../src/app-releases.ts";
-import type { Release } from "../src/app-releases.ts";
+import {
+  sealedChunkPath,
+  sealedPagesPath,
+  preloadAddresses,
+} from "../src/apps/pages/frame/builds.ts";
+import type { FrameCode } from "../src/apps/pages/frame/builds.ts";
 import {
   inspectAppCode,
   buildAppTests,
   buildPages,
   pageArtifact,
-} from "../src/builds.ts";
+} from "../src/apps/versions/builds.ts";
+import { loadRelease, sealedPages } from "../src/apps/versions/releases.ts";
+import type { Release } from "../src/apps/versions/releases.ts";
 import {
   appReleaseStores,
   appVersions,
-  sdkReleaseManifests,
-  sdkResourceBindings,
+  releaseManifests,
+  resourceBindings,
 } from "../src/db/core/schema.ts";
-import {
-  sealedChunkPath,
-  sealedPagesPath,
-  preloadAddresses,
-} from "../src/page-frame.ts";
-import type { FrameCode } from "../src/page-frame.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { AppSpec, TestApp, TestSource } from "./app-definitions.ts";
 import { appWith, artifactKey, putArtifact, seal } from "./sealed-apps.ts";
@@ -292,13 +292,13 @@ export const rewrite = async (
   const text = change.text?.(manifest) ?? canonicalJson(manifest);
   const hash = await sha256Hex(text);
   await drizzle(env.DB)
-    .update(sdkReleaseManifests)
+    .update(releaseManifests)
     .set({ manifest: text, manifestHash: hash })
-    .where(eq(sdkReleaseManifests.appId, app));
+    .where(eq(releaseManifests.appId, app));
   await drizzle(env.DB)
-    .update(sdkResourceBindings)
+    .update(resourceBindings)
     .set({ manifestHash: hash })
-    .where(eq(sdkResourceBindings.resourceId, app));
+    .where(eq(resourceBindings.resourceId, app));
   await drizzle(env.DB)
     .update(appReleaseStores)
     .set({ manifestHash: hash })
@@ -322,9 +322,9 @@ const rewritePublished = async (
 ): Promise<void> => {
   await rewrite(app, release, change);
   const [stored] = await drizzle(env.DB)
-    .select({ hash: sdkReleaseManifests.manifestHash })
-    .from(sdkReleaseManifests)
-    .where(eq(sdkReleaseManifests.appId, app));
+    .select({ hash: releaseManifests.manifestHash })
+    .from(releaseManifests)
+    .where(eq(releaseManifests.appId, app));
   await drizzle(env.DB)
     .update(appVersions)
     .set({ publishedManifestHash: stored?.hash ?? null })
@@ -343,13 +343,10 @@ const rewritePagesArtifacts = async (
 ): Promise<void> => {
   const release = await loadRelease(env, app, 1);
   const [sealed] = await drizzle(env.DB)
-    .select({ seal: sdkReleaseManifests.sealId })
-    .from(sdkReleaseManifests)
+    .select({ seal: releaseManifests.sealId })
+    .from(releaseManifests)
     .where(
-      and(
-        eq(sdkReleaseManifests.appId, app),
-        eq(sdkReleaseManifests.version, 1)
-      )
+      and(eq(releaseManifests.appId, app), eq(releaseManifests.version, 1))
     );
   const written = await Promise.all(
     Object.entries(artifacts).map(async ([path, text]) => {

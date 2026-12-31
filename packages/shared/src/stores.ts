@@ -3,7 +3,7 @@ import { z } from "zod";
 import { fileLimits } from "./app-file-limits.ts";
 import { auditActorSchema } from "./audit.ts";
 import { defineErrorFamily } from "./errors.ts";
-import { identifierSchema, storeIdSchema } from "./ids.ts";
+import { sha256Schema, identifierSchema, storeIdSchema } from "./ids.ts";
 import type { Json } from "./json.ts";
 import { platformLimits } from "./platform-limits.ts";
 import {
@@ -17,13 +17,13 @@ import {
 } from "./store-limits.ts";
 import { valueDepth } from "./value-depth.ts";
 
-// Business stores: a deployment's structured records, each store one
-// Durable Object with its own SQLite database (apps/core/src/data-store.ts),
-// independent of the Apps and workflows that use it. A store holds logical
-// tables; a table holds records, each one JSON document of the fields its
-// schema declares plus the managed fields only the host sets. These are
-// the shapes core hands a store: never App code, which reaches records
-// only through the functions of its pinned schema.
+// Data stores: a deployment's structured records, each store one
+// Durable Object with its own SQLite database
+// (apps/core/src/data-stores/data-store.ts), independent of the Apps and
+// workflows that use it. A store holds logical tables; a table holds records,
+// each one JSON document of the fields its schema declares plus the managed
+// fields only the host sets. These are the shapes core hands a store: never App
+// code, which reaches records only through the functions of its pinned schema.
 
 /** A logical table's name, as the schema's map key gives it. */
 export const tableNameSchema = z
@@ -92,7 +92,8 @@ export const commitMaxWrites = 100;
  * The most records one commit's deletions delete by cascade (records whose
  * `v.id` field says `onDelete: "cascade"`), across every level, in the
  * commit itself. More, up to `cascadeJobMaxRecords`, the store deletes in
- * batches of this many after the commit, as a cascade job (store-host.ts).
+ * batches of this many after the commit, as a cascade job
+ * (data-stores/host.ts).
  */
 export const commitMaxCascade = 100;
 
@@ -101,9 +102,6 @@ export const patchMaxUnset = 64;
 
 /** A record's ID: minted by the store, opaque to everyone else. */
 export const recordIdSchema = identifierSchema;
-
-/** The SHA-256 of the schema a commit was checked against, in hex. */
-const schemaHashSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
  * Whether `value` is JSON a store keeps, at most `documentMaxDepth` deep
@@ -211,9 +209,6 @@ const storeWriteSchema = z.discriminatedUnion("op", [
   }),
 ]);
 
-/** A SHA-256, in hex. */
-const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
-
 /**
  * What a mutation's receipt is scoped to, besides its store and key: the
  * person it is for, the resource and binding it came through, the pinned
@@ -229,11 +224,10 @@ export const receiptScopeSchema = z.strictObject({
   contractVersion: z.number().int().min(1),
   functionKind: z.literal("mutation"),
 });
-export type ReceiptScope = z.infer<typeof receiptScopeSchema>;
 
 /**
- * A receipt's key, as core makes it from the caller's idempotency key
- * (`submissionKey`): its parts, such as a workflow step's key and the
+ * A receipt's key, as core makes it from the caller's idempotency
+ * key: its parts, such as a workflow step's key and the
  * caller's key under it.
  */
 const receiptKeySchema = z.array(identifierSchema).min(1).max(4);
@@ -325,10 +319,11 @@ export const writerRolesSchema = z.strictObject({
   appBuilder: z.boolean(),
   teams: callerTeamsSchema,
   /**
-   * Set only for a test's own transaction (`t.run`, app-tests.ts): the
-   * App's access modes and row rules don't hold it back. Core sets it on
-   * no other call, and the store takes it only on a store core recorded
-   * as a test's fixture and no inventory lists (data-store.ts).
+   * Set only for a test's own transaction (`t.run`,
+   * apps/versions/test-host.ts): the App's access modes and row rules don't
+   * hold it back. Core sets it on no other call, and the store takes it only
+   * on a store core recorded as a test's fixture and no inventory lists
+   * (data-stores/data-store.ts).
    */
   unrestricted: z.literal(true).optional(),
 });
@@ -379,7 +374,7 @@ export const commitSchema = z
      */
     actor: auditActorSchema,
     roles: writerRolesSchema,
-    schemaHash: schemaHashSchema,
+    schemaHash: sha256Schema,
     receipt: heldSchema,
     stagedAt: z.number().int().min(0),
     readSet: readSetSchema.default({}),
@@ -393,7 +388,8 @@ export const commitSchema = z
     /**
      * The App's files resources that declare `attach`, as its sealed
      * release says: a record may newly hold only a file uploaded through
-     * one of them (core's file-host.ts). None, and it may newly hold none.
+     * one of them (core's data-stores/file-host.ts). None, and it may newly
+     * hold none.
      */
     attachable: z
       .array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u))
@@ -423,8 +419,8 @@ export const committedSchema = z.strictObject({
   /**
    * The generation each table the commit changed moved to, by name: a
    * live query read at or past it includes the commit, which is when core
-   * answers a page's mutation (query-subscriptions.ts `settled`). Empty
-   * when it changed nothing.
+   * answers a page's mutation (apps/pages/query-subscriptions.ts `settled`).
+   * Empty when it changed nothing.
    */
   generations: z.record(z.string(), z.int().nonnegative()),
   /**
@@ -469,8 +465,6 @@ export const dataErrors = defineErrorFamily({
   "data.invalid": "That change isn't valid for this store.",
   "data.invalid_schema": "That schema isn't one a store can hold.",
   "data.unknown_table": "This store has no such table.",
-  "data.table_conflict":
-    "Two tables can't have names that differ only in case.",
   "data.too_many_tables": `A store holds at most ${storeMaxTables} tables.`,
   "data.too_many_indexes": `A store holds at most ${storeMaxIndexes} indexes, those kept for older versions included.`,
   "data.conflict":

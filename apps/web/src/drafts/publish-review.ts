@@ -7,9 +7,9 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { publishFixQuestion } from "../apps/fix-with-grasp.ts";
 import { useGlobalChat } from "../chat/global-chat.tsx";
-import type { Session } from "../core.ts";
-import { useCore } from "../use-core.ts";
-import { publishFailureText, settled } from "./publish-errors.ts";
+import type { Session } from "../core/core.ts";
+import { useCore } from "../core/use-core.ts";
+import { askCore, publishFailureText } from "./publish-errors.ts";
 import type { Unsaved } from "./unsaved-note.tsx";
 import { hasChanges } from "./use-draft.ts";
 
@@ -130,7 +130,7 @@ const useReview = (
     const asked = asks.current;
     const load = async (): Promise<void> => {
       // Not within a page read's few seconds: an App's check builds it.
-      const found = await settled(
+      const found = await askCore(
         core,
         async (session) => await readReview(session, { kind, id })
       );
@@ -169,8 +169,8 @@ const useReview = (
 /**
  * Whether the check stopped before it could say: it didn't pass, yet it
  * names no problem. Core answers so for an App whose builds couldn't run
- * or didn't finish (`unchecked`, app-gate.ts), keeps no such answer, and
- * builds again at the next check. So there is nothing to fix, only to
+ * or didn't finish (`unchecked`, apps/drafts/gate.ts), keeps no such answer,
+ * and builds again at the next check. So there is nothing to fix, only to
  * check again.
  */
 const checkUnfinished = ({ passed, problems }: Review): boolean =>
@@ -216,8 +216,8 @@ const endedShort = (found: Review | undefined, has: number): boolean =>
  * its preview, so it is never run for nobody: not as the workspace opens,
  * nor at each write while Publish is closed. Publishing waits for it
  * all the same (`ready`), and core checks and builds the draft again as
- * it publishes it (publish.ts). Where the page works on the draft apart
- * (`worked`), what is published is what shows there: it waits for what
+ * it publishes it (versions/publish.ts). Where the page works on the draft
+ * apart (`worked`), what is published is what shows there: it waits for what
  * isn't saved yet, and until both are at the revision reviewed.
  */
 export const usePublishable = (
