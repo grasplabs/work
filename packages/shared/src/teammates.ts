@@ -626,10 +626,9 @@ export type Card = Decision & {
   )[];
   updatedAt: string;
 };
-/** What a person who makes a Soul is asked next, and what they might answer. */
+/** What a person who makes a Soul is asked next. */
 export interface Suggested {
   question: string;
-  suggestions: string[];
 }
 export interface List<T> {
   items: T[];
@@ -686,9 +685,8 @@ export interface TeammatesApi {
   get: (input: Input<"get">) => Promise<Profile>;
   create: (input: Input<"create">) => Promise<Profile>;
   /**
-   * The next question about a Soul that is being made, and at most three
-   * short answers to it, from its name and what the person said it does
-   * (`what`): how it does that or, once they said so (`way`), when it asks
+   * The next question about a Soul that is being made, from its name
+   * and what the person said it does (`what`): how it does that or, once they said so (`way`), when it asks
    * them first. Null where nothing fits, or none came in time.
    */
   suggest: (input: Input<"suggest">) => Promise<Suggested | null>;

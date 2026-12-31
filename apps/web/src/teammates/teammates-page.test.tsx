@@ -3953,7 +3953,7 @@ describe("teammates", () => {
     });
   });
 
-  it("asks on about what was said, with answers to pick from, once it is clear what the Soul is for", async () => {
+  it("asks on about what was said, in words and with nothing to press, once it is clear what the Soul is for", async () => {
     wantStillness();
     const core = fakeCore();
     const asked: Input<"suggest">[] = [];
@@ -3963,8 +3963,8 @@ describe("teammates", () => {
       asked.push(input);
       return await Promise.resolve(
         input.way === undefined
-          ? { question: whatFirst, suggestions: ["As short as we can"] }
-          : { question: whoDecides, suggestions: ["Above ten desks"] }
+          ? { question: whatFirst }
+          : { question: whoDecides }
       );
     };
     const made: Input<"create">[] = [];
@@ -3980,19 +3980,13 @@ describe("teammates", () => {
     expect(asked).toHaveLength(0);
     await say(asksWhat, "Quotes for desks");
     await until(() => {
-      expect(buttonsNamed("As short as we can")).toHaveLength(1);
+      expect(boxFor(whatFirst)).toBeDefined();
     });
-    // A press fills the box, and sends nothing: they go on where it ends.
-    await press("As short as we can");
-    expect(boxFor(whatFirst)?.textContent).toBe("As short as we can");
-    expect(document.activeElement).toBe(boxFor(whatFirst));
-    await say(whatFirst, ", with a drawing");
+    await say(whatFirst, "As short as we can, with a drawing");
     await until(() => {
-      expect(buttonsNamed("Above ten desks")).toHaveLength(1);
+      expect(boxFor(whoDecides)).toBeDefined();
     });
-    expect(buttonsNamed("As short as we can")).toHaveLength(0);
-    await press("Above ten desks");
-    await say(whoDecides, "");
+    await say(whoDecides, "Above ten desks");
     await addSoul();
     await until(() => {
       expect(made).toHaveLength(1);
@@ -4265,7 +4259,6 @@ describe("teammates", () => {
     core.teammates.suggest = async () =>
       await Promise.resolve({
         question: asksMore,
-        suggestions: ["When it is about money"],
       });
     const made: Input<"create">[] = [];
     core.teammates.create = async (input) => {
@@ -4290,17 +4283,10 @@ describe("teammates", () => {
       expect(boxFor(asksMore)?.textContent).toBe("Short and");
     });
     await say(asksMore, "\u0000 warm");
-    // Begun in their own words, which stay as a suggestion is added.
     await until(() => {
       expect(boxFor(asksMore)?.textContent).toBe("");
     });
-    await typeFor(asksMore, "Always for a discount");
-    await until(() => {
-      expect(buttonsNamed("When it is about money")).toHaveLength(1);
-    });
-    await press("When it is about money");
-    expect(buttonsNamed("When it is about money")[0]?.disabled).toBeTruthy();
-    await say(asksMore, "");
+    await say(asksMore, "Always for a discount");
     await addSoul();
     await until(() => {
       expect(buttonsNamed("Start over")).toHaveLength(1);
@@ -4309,7 +4295,7 @@ describe("teammates", () => {
       {
         name: "Mila van Dijk",
         role: `${"a".repeat(119)}😀`,
-        playbook: `${"a".repeat(119)}😀😀\n${asksMore} Short and warm\n${asksMore} Always for a discount\nWhen it is about money`,
+        playbook: `${"a".repeat(119)}😀😀\n${asksMore} Short and warm\n${asksMore} Always for a discount`,
       },
     ]);
     expect(document.activeElement?.getAttribute("role")).toBe("textbox");

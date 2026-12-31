@@ -9806,10 +9806,6 @@ msgctxt "a workflow step that acts in an app"
 msgid "Do"
 msgstr "Doen"
 
-#: src/chat/chat-body.tsx
-msgid "Do something for me every day"
-msgstr "Doe elke dag iets voor me"
-
 #: src/chat/approvals/approval-calls.ts
 msgid "Do something outside Grasp"
 msgstr "Iets buiten Grasp doen"
@@ -13622,10 +13618,6 @@ msgstr "Help Grasp om Stephen te verbeteren"
 msgid "Help me adjust my reply."
 msgstr "Help me mijn antwoord aan te passen."
 
-#: src/chat/chat-body.tsx
-msgid "Help me answer a customer"
-msgstr "Help me een klant antwoord te geven"
-
 #: src/home/mail/mail-body.tsx
 msgid "Help me answer this mail."
 msgstr "Help me deze mail te beantwoorden."
@@ -13637,14 +13629,6 @@ msgstr "Help me een e-mail op te stellen. Vraag me voor wie hij is en wat erin m
 #: src/brain/opportunity-drafts.ts
 msgid "Help me explore “{title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything."
 msgstr "Help me om ‘{title}’ te verkennen. Vraag me of deze acties samenhangen voordat je verbeteringen voorstelt. Maak of wijzig niets."
-
-#: src/chat/chat-body.tsx
-msgid "Help me plan a demo"
-msgstr "Help me een demo te plannen"
-
-#: src/chat/chat-body.tsx
-msgid "Help me write a quote"
-msgstr "Help me met een offerte"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -25030,10 +25014,6 @@ msgstr "Minder tonen"
 msgid "Show me"
 msgstr "Tonen"
 
-#: src/chat/chat-body.tsx
-msgid "Show me what you’d write to my last three mails that are for you"
-msgstr "Laat eens zien wat je zou schrijven op mijn laatste drie mails die voor jou zijn"
-
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
 #: src/brain/shared-uploads.tsx
@@ -25993,10 +25973,6 @@ msgstr "Opnieuw beginnen"
 #: src/workflows/start-run.tsx
 msgid "Start the run"
 msgstr "Run starten"
-
-#: src/chat/chat-body.tsx
-msgid "Start with"
-msgstr "Begin met"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "starts building an opportunity in chat, named for it"
@@ -32489,10 +32465,6 @@ msgstr "Wat eruit kwam, kan niet worden getoond: het is niet meer bewaard, of je
 #: src/chat/soul-start.ts
 msgid "What can I help you with?"
 msgstr "Waar kan ik je mee helpen?"
-
-#: src/chat/chat-body.tsx
-msgid "What can you do for me?"
-msgstr "Wat kun je voor me doen?"
 
 #: src/connections/connector-prompts.ts
 msgid "What changed most in our numbers this week, and why might that be?"

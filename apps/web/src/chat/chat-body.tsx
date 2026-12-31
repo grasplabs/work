@@ -45,7 +45,6 @@ import { notLoadedText } from "../core/load-from-core.tsx";
 import { failureText } from "../errors/error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { useMediaQuery } from "../hooks/use-media-query.ts";
-import { isOwnJob, useJobs } from "../teammates/jobs.ts";
 import { setActiveChat, showPageChat } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import { useWaitingForYou } from "./approvals/waiting-for-you.tsx";
@@ -55,7 +54,6 @@ import { openPlan, usePlanOpen } from "./cards/app-plan.ts";
 import { pendingCard } from "./cards/make-card.tsx";
 import type { ChatScope } from "./chat-scope.ts";
 import { useChatScope } from "./chat-scope.ts";
-import { canBeAsked } from "./chat-soul.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { useFollowedChat, useOlder } from "./chat-watch.ts";
@@ -76,14 +74,9 @@ import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
-import {
-  reading,
-  readingStyles,
-  speaking,
-  threadTop,
-} from "./reading.stylex.ts";
+import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
 import { SoulReady } from "./soul-ready.tsx";
-import { askAbout, useGreeting, useSoulStart } from "./soul-start.ts";
+import { useGreeting, useSoulStart } from "./soul-start.ts";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
 import type { SoulAsking } from "./thread/soul-asks.tsx";
 import { lookOf } from "./thread/soul-line.tsx";
@@ -130,18 +123,6 @@ const styles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
-  },
-  // Level with what the Soul says.
-  openers: {
-    display: "flex",
-    flexWrap: "wrap",
-    gap: space["2"],
-    minWidth: 0,
-    margin: 0,
-    marginBlockStart: space["3"],
-    padding: 0,
-    paddingInlineStart: speaking.room,
-    borderWidth: 0,
   },
   centre: {
     display: "flex",
@@ -226,9 +207,6 @@ const styles = stylex.create({
   // on a chat's page, its column's width, never the box's own most.
   box: { maxWidth: "none" },
 });
-
-/** What somebody can begin with, under a first hello: their row, and one of them. */
-export const openers = { row: styles.openers, one: styles.idea };
 
 // The log fills the canvas. Only its content and the foot below it
 // share a reading width.
@@ -760,85 +738,10 @@ const useSoulAsking = (
       };
 };
 
-/** What somebody can begin with who doesn't know what to say to `soul` yet: a press says it. */
-const Openers = ({
-  soul,
-  asks,
-  requests,
-  mail,
-  chat: { ask, composer },
-}: {
-  soul: Soul;
-  /** What its playbook offers itself, as it stands there. */
-  asks: readonly string[] | undefined;
-  /** What it knows best, from its own playbook; none where that names nothing. */
-  requests: readonly string[];
-  /** Whether it can show its work on the person's own mail. */
-  mail: boolean | undefined;
-  chat: GlobalChat;
-}) => {
-  const { t, i18n } = useLingui();
-  const own = isOwnJob(soul, useJobs());
-  const work = {
-    answers: t`Help me answer a customer`,
-    quotes: t`Help me write a quote`,
-    demos: t`Help me plan a demo`,
-  }[soul.starter];
-  const usual = [
-    ...(own ? [] : [work]),
-    t`What can you do for me?`,
-    t`Do something for me every day`,
-  ];
-  const offers =
-    asks ??
-    (requests.length === 0
-      ? usual
-      : [
-          ...(mail === true
-            ? [
-                t`Show me what you’d write to my last three mails that are for you`,
-              ]
-            : []),
-          ...requests.map((each) => askAbout(each, i18n.locale)),
-        ].slice(0, 2));
-  const off = composer.busy || lacksModel(composer.model);
-  return (
-    <fieldset {...stylex.props(styles.openers)}>
-      <legend {...stylex.props(visuallyHidden)}>{t`Start with`}</legend>
-      {offers.map((words) => (
-        <button
-          disabled={off}
-          key={words}
-          onClick={() => {
-            void ask(words);
-          }}
-          type="button"
-          {...stylex.props(styles.idea, focusRing)}
-        >
-          {words}
-        </button>
-      ))}
-    </fieldset>
-  );
-};
-
 /** How `soul` starts, all at once: nothing until what it is for is known. */
-const SoulOpening = ({ soul, chat }: { soul: Soul; chat: GlobalChat }) => {
+const SoulOpening = ({ soul }: { soul: Soul }) => {
   const start = useSoulStart(soul);
-  return start === undefined ? null : (
-    <>
-      <Hello job={start.job} soul={soul} />
-      {canBeAsked(soul) ? (
-        <Openers
-          asks={start.asks}
-          chat={chat}
-          mail={start.mail}
-          requests={start.requests}
-          soul={soul}
-        />
-      ) : null}
-    </>
-  );
+  return start === undefined ? null : <Hello job={start.job} soul={soul} />;
 };
 
 /** A chat nothing is asked in yet. */
@@ -852,7 +755,7 @@ const NothingAsked = ({
   const { soul } = chat;
   return (
     <Standing compact={compact}>
-      {soul === undefined ? null : <SoulOpening chat={chat} soul={soul} />}
+      {soul === undefined ? null : <SoulOpening soul={soul} />}
     </Standing>
   );
 };

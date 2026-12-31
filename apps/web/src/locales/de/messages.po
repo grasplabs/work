@@ -9806,10 +9806,6 @@ msgctxt "a workflow step that acts in an app"
 msgid "Do"
 msgstr "Ausführen"
 
-#: src/chat/chat-body.tsx
-msgid "Do something for me every day"
-msgstr "Mach jeden Tag etwas für mich"
-
 #: src/chat/approvals/approval-calls.ts
 msgid "Do something outside Grasp"
 msgstr "Etwas außerhalb von Grasp tun"
@@ -13622,10 +13618,6 @@ msgstr "Hilf Grasp, Stephen zu verbessern"
 msgid "Help me adjust my reply."
 msgstr "Hilf mir, meine Antwort anzupassen."
 
-#: src/chat/chat-body.tsx
-msgid "Help me answer a customer"
-msgstr "Hilf mir, einem Kunden zu antworten"
-
 #: src/home/mail/mail-body.tsx
 msgid "Help me answer this mail."
 msgstr "Hilf mir, diese Mail zu beantworten."
@@ -13637,14 +13629,6 @@ msgstr "Helfen Sie mir, eine E-Mail zu schreiben. Fragen Sie mich, an wen sie ge
 #: src/brain/opportunity-drafts.ts
 msgid "Help me explore “{title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything."
 msgstr "Hilf mir, „{title}“ zu erkunden. Frag mich, ob diese Aktionen zusammenhängen, bevor du Verbesserungen vorschlägst. Erstelle oder ändere nichts."
-
-#: src/chat/chat-body.tsx
-msgid "Help me plan a demo"
-msgstr "Hilf mir, eine Demo zu planen"
-
-#: src/chat/chat-body.tsx
-msgid "Help me write a quote"
-msgstr "Hilf mir, ein Angebot zu schreiben"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -25030,10 +25014,6 @@ msgstr "Weniger anzeigen"
 msgid "Show me"
 msgstr "Anzeigen"
 
-#: src/chat/chat-body.tsx
-msgid "Show me what you’d write to my last three mails that are for you"
-msgstr "Zeig mir, was du auf meine letzten drei Mails schreiben würdest, die für dich sind"
-
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
 #: src/brain/shared-uploads.tsx
@@ -25993,10 +25973,6 @@ msgstr "Neu beginnen"
 #: src/workflows/start-run.tsx
 msgid "Start the run"
 msgstr "Ausführung starten"
-
-#: src/chat/chat-body.tsx
-msgid "Start with"
-msgstr "Beginnen mit"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "starts building an opportunity in chat, named for it"
@@ -32489,10 +32465,6 @@ msgstr "Das Ergebnis kann nicht angezeigt werden: Es ist nicht mehr gespeichert,
 #: src/chat/soul-start.ts
 msgid "What can I help you with?"
 msgstr "Wobei kann ich Ihnen helfen?"
-
-#: src/chat/chat-body.tsx
-msgid "What can you do for me?"
-msgstr "Was kannst du für mich tun?"
 
 #: src/connections/connector-prompts.ts
 msgid "What changed most in our numbers this week, and why might that be?"

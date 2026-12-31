@@ -1,16 +1,12 @@
-import { canBuild } from "@grasp-os/shared/roles";
 import { stephen } from "@grasp-os/souls/design";
-import { focusRing } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouteContext } from "@tanstack/react-router";
 
-import { chatColumn, Foot, Hello, openers, Standing } from "./chat-body.tsx";
+import { chatColumn, Foot, Hello, Standing } from "./chat-body.tsx";
 import { tintOf } from "./chat-soul.ts";
 import { Composer } from "./composer/composer.tsx";
 import { unavailableText } from "./composer/models-unavailable.tsx";
 import { useBoxDraft } from "./composer/use-ask.ts";
-import { returningStarters } from "./home-starters.ts";
 import { readingStyles } from "./reading.stylex.ts";
 import { StephenBar } from "./stephen-bar.tsx";
 import { useNewChat } from "./use-new-chat.ts";
@@ -36,10 +32,9 @@ const styles = stylex.create({
 });
 
 export const StephenStart = () => {
-  const { t, i18n } = useLingui();
-  const { composer, modelsUnavailable, retry, start } = useNewChat("stephen");
+  const { t } = useLingui();
+  const { composer, modelsUnavailable, retry } = useNewChat("stephen");
   const draft = useBoxDraft(composer);
-  const { identity } = useRouteContext({ from: "/_shell" });
   const unavailable = unavailableText(modelsUnavailable);
   return (
     <div
@@ -53,23 +48,6 @@ export const StephenStart = () => {
       >
         <Standing>
           <Hello soul={stephenThere} />
-          <div {...stylex.props(openers.row)}>
-            {returningStarters(canBuild(identity.role)).map((starter) =>
-              starter.kind === "prompt" ? (
-                <button
-                  disabled={start.send === undefined}
-                  key={starter.key}
-                  onClick={() => {
-                    start.send?.(i18n._(starter.prompt), starter.make);
-                  }}
-                  type="button"
-                  {...stylex.props(openers.one, focusRing)}
-                >
-                  {i18n._(starter.title)}
-                </button>
-              ) : null
-            )}
-          </div>
         </Standing>
         <Foot>
           <Composer
