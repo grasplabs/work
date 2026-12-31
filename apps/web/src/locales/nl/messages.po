@@ -2157,6 +2157,10 @@ msgstr "{shown} (AI van je bedrijf)"
 msgid "{shown} entries or more"
 msgstr "{shown} regels of meer"
 
+#: src/teammates/fact-notes.ts
+msgid "{shown} is counted from {from}, a day only their mail gives. Is that day right?"
+msgstr "{shown} is geteld vanaf {from}, een dag die alleen in hun mail staat. Klopt die dag?"
+
 #: src/onboarding/company-step.tsx
 msgid "{signIn} didn't connect"
 msgstr "{signIn} is niet gekoppeld"
@@ -2402,6 +2406,10 @@ msgstr "{total, plural, one {Tot nu toe # interview afgerond.} other {Tot nu toe
 #: src/home/mail/mail-words.ts
 msgid "{total, plural, one {# reply sent} other {All # replies sent}}"
 msgstr "{total, plural, one {# antwoord verstuurd} other {Alle # antwoorden verstuurd}}"
+
+#: src/workflows/workflow-rows.tsx
+msgid "{total, plural, one {# workflow} other {# workflows}}"
+msgstr "{total, plural, one {# workflow} other {# workflows}}"
 
 #: src/frame/ui-words.tsx
 msgid "{total, plural, one {Ran # test} other {Ran # tests}}"
