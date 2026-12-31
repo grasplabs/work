@@ -4086,7 +4086,8 @@ describe("teammates", () => {
         answer: null,
       },
       "toch liever Noor": {
-        question: "May Noor answer that, or do you?",
+        // A remark beside a correction: nothing of it is kept.
+        question: "Noor it is, that suits her well.",
         changes: { name: "Noor" },
         answer: null,
       },
@@ -4131,7 +4132,7 @@ describe("teammates", () => {
       "Short and warm",
       "One last thing. When should Lily ask you first?"
     );
-    const noor = "May Noor answer that, or do you?";
+    const noor = "One last thing. When should Noor ask you first?";
     await goesOn(
       "One last thing. When should Lily ask you first?",
       "toch liever Noor",
@@ -4157,7 +4158,7 @@ describe("teammates", () => {
       {
         name: "Mila",
         playbook:
-          "Answer my mail\nHow we do it: Short and warm\nMay Mila answer that, or do you? I do",
+          "Answer my mail\nHow we do it: Short and warm\nAsk me first: I do",
       },
     ]);
   });

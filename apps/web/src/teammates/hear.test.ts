@@ -104,6 +104,33 @@ describe(understood, () => {
     });
   });
 
+  it("asks the open question again after a correction alone, and keeps no remark for it", () => {
+    const before = told({
+      answers: ["Bodien", "Orders"],
+      fitting: { 2: { question: "What does Bodien always say?" } },
+    });
+    const remark = "Nora it is, that suits her well.";
+
+    expect(
+      understood(
+        before,
+        "call her Nora",
+        heard({ changes: { name: "Nora" }, question: remark })
+      )
+    ).toMatchObject({
+      answers: ["Nora", "Orders"],
+      fitting: { 2: { question: "What does Nora always say?" } },
+      heard: "renamed",
+    });
+    expect(
+      understood(
+        before,
+        "no, invoices",
+        heard({ changes: { what: "Invoices" }, question: remark })
+      ).fitting
+    ).toBeUndefined();
+  });
+
   it("keeps the step and question intact on a refused rename, even with a remainder or question", () => {
     const before = told({
       answers: ["Noor", "Quotes"],

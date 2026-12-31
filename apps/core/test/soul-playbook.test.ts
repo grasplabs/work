@@ -593,7 +593,7 @@ describe("what is asked while a Soul is being made", () => {
       await hears("alleen grote facturen"),
     ]).toStrictEqual([
       {
-        question: null,
+        question,
         changes: { name: "Lily", what: "Facturen" },
         answer: "altijd kort",
       },
@@ -667,6 +667,22 @@ describe("what is asked while a Soul is being made", () => {
       answer: null,
     });
     expect(provider.requests).toHaveLength(4);
+  });
+
+  it("takes a job given as a change of one they never told for their answer, and only in their own words", async () => {
+    const { api } = await signedInApi(idp, "user");
+    await listens(
+      { changes: { what: "offertes maken" }, next: "Hoe maak je die?" },
+      { changes: { what: "facturen" }, next: "😄" }
+    );
+
+    expect([
+      await api.teammates.suggest({ ...typed, said: "Offertes maken" }),
+      await api.teammates.suggest({ ...typed, said: "haha" }),
+    ]).toStrictEqual([
+      { changes: {}, question: "Hoe maak je die?", answer: "Offertes maken" },
+      { changes: {}, question: "😄", answer: null },
+    ]);
   });
 
   it("asks the small model, and only for somebody who may make one", async () => {

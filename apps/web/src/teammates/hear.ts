@@ -171,5 +171,8 @@ export const understood = (
   } else if (answer !== null) {
     next = { ...answeredBy(next, answer), heard: next.heard };
   }
-  return withQuestion(next, question);
+  // Beside a correction alone it is only a remark: what was asked is still open, and that is what the answer goes with.
+  return next.answers.length > told.answers.length
+    ? withQuestion(next, question)
+    : next;
 };

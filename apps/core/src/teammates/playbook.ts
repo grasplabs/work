@@ -439,6 +439,40 @@ const calledIn = (
     : undefined;
 };
 
+/** What was `understood`, with what it gives for something they hadn't told yet as their answer: that changes nothing. */
+const answerApart = (
+  understood: z.infer<typeof understoodSchema>,
+  {
+    what,
+    way,
+    when,
+    said,
+  }: Record<Exclude<keyof Suggested["changes"], "name">, string | null> & {
+    said: string;
+  }
+): z.infer<typeof understoodSchema> => {
+  const { changes } = understood;
+  const taken = {
+    name: changes.name,
+    what: what === null ? null : changes.what,
+    way: way === null ? null : changes.way,
+    when: when === null ? null : changes.when,
+  };
+  const told = [
+    what === null ? changes.what : null,
+    way === null ? changes.way : null,
+    when === null ? changes.when : null,
+  ].find((one) => one !== null);
+  if (understood.answer !== null || told === undefined) {
+    return { ...understood, changes: taken };
+  }
+  return {
+    ...understood,
+    changes: taken,
+    answer: partOf(said, told) ? told : null,
+  };
+};
+
 /** Drop questions about a rejected change or a name that no longer applies. */
 const fittedQuestion = (
   output: z.infer<typeof understoodSchema>,
@@ -487,10 +521,11 @@ export const suggestedFor = async (
     page: locale ? NAMED[locale] : null,
     done: done === true ? "yes" : null,
   };
-  const output = await quickly(env, by, input);
-  if (output === null) {
+  const written = await quickly(env, by, input);
+  if (written === null) {
     return null;
   }
+  const output = answerApart(written, input);
   const told = [name, what, way, when, said].join("\n");
   /** `text` as they may have said it: nothing where it is empty, or holds a figure they never gave. */
   const theirs = (text: string | null, most: number): string | undefined => {
