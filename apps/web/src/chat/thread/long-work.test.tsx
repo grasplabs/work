@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import type { ChatMessage } from "@grasp-os/shared/chat";
-import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
+import type {
+  ChatDocumentWritten,
+  ChatWorkWritten,
+} from "@grasp-os/shared/chat-task";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -55,6 +58,7 @@ const result = (
     done?: number;
     waits?: number;
     empty?: boolean;
+    wrote?: ChatWorkWritten;
   } = {}
 ): ChatMessage => ({
   id,
@@ -64,6 +68,7 @@ const result = (
   failed: more.failed ?? false,
   at,
   ...(more.empty === true ? { steps: [] } : {}),
+  ...(more.wrote === undefined ? {} : { wrote: more.wrote }),
   ...(more.done === undefined
     ? {}
     : {
@@ -122,6 +127,10 @@ const press = async (target: HTMLElement | undefined) => {
     await Promise.resolve();
   });
 };
+
+/** What the open document says. */
+const reading = () =>
+  document.querySelector('[role="dialog"]')?.textContent ?? "";
 
 const openers = () => [
   ...document.querySelectorAll<HTMLElement>(
@@ -189,8 +198,15 @@ describe("work that takes a while, in its chat", () => {
     await press(openers()[0]);
     const dialog = document.querySelector('[role="dialog"]');
     await press(
-      [...(dialog?.querySelectorAll("button") ?? [])].find(({ textContent }) =>
-        textContent.includes("Markdown")
+      dialog?.querySelector<HTMLElement>('button[aria-label="Other files"]') ??
+        undefined
+    );
+    await vi.waitFor(() => {
+      expect(document.querySelector('[role="menuitem"]')).not.toBeNull();
+    });
+    await press(
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        ({ textContent }) => textContent.includes("Markdown")
       )
     );
     await vi.waitFor(() => {
@@ -213,6 +229,44 @@ describe("work that takes a while, in its chat", () => {
       // A picture is a link there too: the file loads nothing by itself.
       saved: [["Suppliers-compared.md", `${latest}\n\n${picture}`]],
     });
+  });
+
+  it("opens any version of a document, and says what changed in it", async () => {
+    const more = { id: 4, role: "user", text: "C is dearer.", at } as const;
+    await thread([
+      asked,
+      replies(2, "", [comparison("call-1", "Take C.\n\nIt costs 10.")]),
+      result(3, "call-1", { wrote: { version: 1 } }),
+      more,
+      replies(5, ""),
+      result(6, "call-2", {
+        wrote: {
+          version: 2,
+          work: {
+            title: "Suppliers compared",
+            markdown: "Take C.\n\nIt costs 12.",
+            changed: "The price of C",
+          },
+        },
+      }),
+      replies(7, "Done."),
+    ]);
+    const [first, second] = openers();
+    expect(second?.textContent).toContain("The price of C");
+    await press(second);
+    expect(reading()).toContain("It costs 12.");
+    await press(
+      [
+        ...document.querySelectorAll<HTMLElement>('[role="dialog"] button'),
+      ].find(({ textContent }) => textContent === "What changed")
+    );
+    expect(reading()).toContain("Removed: 10Added: 12");
+    await press(first);
+    expect(reading()).not.toContain("It costs 12.");
+    expect(
+      document.querySelector<HTMLSelectElement>('select[aria-label="Version"]')
+        ?.value
+    ).toBe("0");
   });
 
   it("shows nothing once the steps list is cleared", async () => {

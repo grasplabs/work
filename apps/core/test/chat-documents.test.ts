@@ -1,0 +1,345 @@
+import type { ChatMessage } from "@grasp-os/shared/chat";
+import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
+import { env } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/d1";
+import { describe, expect, it } from "vite-plus/test";
+
+import { organizationId } from "../src/auth/membership-sql.ts";
+import { addSource, eraseSource } from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
+import { teamMembers, teams } from "../src/db/core/schema.ts";
+import { codeStep, says, toolStep } from "./agent-chat.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
+import {
+  answered,
+  ask,
+  member,
+  openTab,
+  openTabElsewhere,
+  restartChat,
+  settled,
+  startChat,
+} from "./chat-scenarios.ts";
+import type { Person } from "./chat-scenarios.ts";
+import { mockIdp } from "./idp.ts";
+import { fakeProvider } from "./model-provider.ts";
+import type { ProviderReply } from "./model-provider.ts";
+import { guardNetwork } from "./network-guard.ts";
+import { word } from "./notes-app.ts";
+
+// What the agent writes for its person, from the page's question to what it
+// reads back. The ways it can fail: a change alters what nobody asked it to,
+// or claims to have changed what it didn't; a restart loses the version it
+// changes; another chat's document answers to the same title; a change
+// brings back what the chat may no longer read; the model says a total its
+// sheet doesn't have; a text someone else wrote becomes a formula.
+
+const idp = mockIdp();
+guardNetwork();
+
+const slow = { timeout: 60_000 };
+
+const offer = {
+  title: "Offer for Acme",
+  markdown: "# Offer for Acme\n\nThe price is 100.\n\nIt holds until May.",
+  format: "word",
+};
+
+/** What the page shows of what a chat wrote: each version with all of it. */
+const versionsOf = (messages: readonly ChatMessage[]) => {
+  const calls = new Map<string, ChatDocumentWritten>();
+  return messages.flatMap((message) => {
+    if (message.role === "assistant") {
+      for (const document of message.documents ?? []) {
+        calls.set(document.callId, document);
+      }
+      return [];
+    }
+    if (message.role !== "result" || message.wrote === undefined) {
+      return [];
+    }
+    const { version, work } = message.wrote;
+    const written = work ?? calls.get(message.callId);
+    return [
+      {
+        version,
+        changed: written?.changed,
+        holds:
+          written !== undefined && "tabs" in written
+            ? written.tabs
+            : written?.markdown,
+      },
+    ];
+  });
+};
+
+/** What each call's result told the model, and whether it failed; never what was recalled for the question. */
+const toldOf = (messages: readonly ChatMessage[]) =>
+  messages.flatMap((message) =>
+    message.role === "result" && !message.callId.startsWith("recall_")
+      ? [{ failed: message.failed, text: message.text }]
+      : []
+  );
+
+const chatWith = async (
+  person: Person,
+  question: string,
+  ...replies: ProviderReply[]
+) => {
+  await fakeProvider(...replies);
+  const chatId = await startChat(person.api.chats, question);
+  const tab = await openTab(person.api.chats, chatId);
+  await settled(tab);
+  return { chatId, tab };
+};
+
+describe("a document written in a chat", slow, () => {
+  it("is changed where asked and nowhere else, also after a restart, and read back as it stands", async () => {
+    const ann = await member(idp);
+    const { chatId } = await chatWith(
+      ann,
+      "Write the offer.",
+      toolStep("writeDocument", offer),
+      says("Here is the offer."),
+      toolStep("changeDocument", {
+        title: "offer for acme",
+        changed: "The price",
+        edits: [{ find: "is 100", replace: "is 90" }],
+      }),
+      toolStep("readDocument", { title: offer.title }),
+      says("The price is 90 now."),
+      toolStep("writeDocument", { ...offer, changed: "Shorter" }),
+      says("Shorter now.")
+    );
+    await restartChat(ann, chatId);
+    const back = await openTabElsewhere(ann, chatId);
+    await ask(ann.api.chats, chatId, "Make it 90.");
+    await answered(back, "Make it 90.");
+    await ask(ann.api.chats, chatId, "Start over.");
+    await answered(back, "Start over.");
+
+    const changed = offer.markdown.replace("100", "90");
+    expect(versionsOf(back.messages())).toStrictEqual([
+      { version: 1, changed: undefined, holds: offer.markdown },
+      { version: 2, changed: "The price", holds: changed },
+      { version: 3, changed: "Shorter", holds: offer.markdown },
+    ]);
+    expect(JSON.parse(toldOf(back.messages())[2]?.text ?? "")).toStrictEqual({
+      title: offer.title,
+      version: 2,
+      text: changed,
+    });
+  });
+
+  it("stays as it was where a change doesn't fit, and the model is told why", async () => {
+    const ann = await member(idp);
+    const change = (find: string) =>
+      toolStep("changeDocument", {
+        title: offer.title,
+        changed: "The price",
+        edits: [
+          { find: "is 100", replace: "is 90" },
+          { find, replace: "x" },
+        ],
+      });
+    const { tab } = await chatWith(
+      ann,
+      "Write the offer.",
+      toolStep("writeDocument", offer),
+      change("nowhere in it"),
+      change("i"),
+      toolStep("changeDocument", {
+        title: "Another offer",
+        changed: "The price",
+        edits: [{ find: "is 100", replace: "is 90" }],
+      }),
+      says("I couldn't.")
+    );
+    expect(versionsOf(tab.messages())).toStrictEqual([
+      { version: 1, changed: undefined, holds: offer.markdown },
+    ]);
+    const [, ...refused] = toldOf(tab.messages());
+    expect(refused.map(({ failed }) => failed)).toStrictEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(refused.map(({ text }) => text).join("\n")).toMatch(
+      /Edit 2: its `find` stands nowhere[^]*Edit 2: its `find` stands more than once[^]*You wrote nothing titled "Another offer"/u
+    );
+  });
+
+  it("is no document of another chat, whoever's it is", async () => {
+    const ann = await member(idp);
+    await chatWith(
+      ann,
+      "Write the offer.",
+      toolStep("writeDocument", offer),
+      says("Here is the offer.")
+    );
+    const { tab } = await chatWith(
+      ann,
+      "Read me the offer.",
+      toolStep("readDocument", { title: offer.title }),
+      toolStep("writeDocument", offer),
+      says("There was none here.")
+    );
+    const [first] = toldOf(tab.messages());
+    expect(first?.failed).toBeTruthy();
+    expect(first?.text).toContain("You wrote nothing titled");
+    expect(
+      versionsOf(tab.messages()).map(({ version }) => version)
+    ).toStrictEqual([1]);
+  });
+
+  it("can't be read or changed once the chat may no longer read what it was written from", async () => {
+    const ann = await member(idp);
+    const topic = word();
+    const secret = word();
+    // A team of theirs alone: no other test reads it.
+    const teamId = crypto.randomUUID();
+    const db = drizzle(env.DB);
+    await db.insert(teams).values({
+      id: teamId,
+      name: `Team ${teamId}`,
+      organizationId,
+      createdAt: new Date(),
+    });
+    await db.insert(teamMembers).values({
+      id: crypto.randomUUID(),
+      teamId,
+      userId: ann.userId,
+      createdAt: new Date(),
+    });
+    const readers: SourceReaders = { kind: "team", teamId };
+    const source: SourceRef = { producer: "upload", id: crypto.randomUUID() };
+    await addSource(env, {
+      source,
+      change: crypto.randomUUID(),
+      text: `${topic} ${secret}`,
+      readers,
+    });
+    await brainWorkedNow();
+    const asked = { question: topic, budget: { tokens: 800 } };
+    const written = {
+      ...offer,
+      markdown: `The code is ${secret}. Price: 100.`,
+    };
+    const { chatId, tab } = await chatWith(
+      ann,
+      // A question of no word runs no recall before it: only the code reads.
+      "?",
+      codeStep(
+        `const pack = await tools.brainRecall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | ");`
+      ),
+      toolStep("writeDocument", written),
+      says("Written.")
+    );
+    expect(versionsOf(tab.messages())).toHaveLength(1);
+    expect(toldOf(tab.messages())[0]?.text).toContain(secret);
+
+    await eraseSource(env, { source, readers, reason: "deleted" });
+    const provider = await fakeProvider(
+      toolStep("readDocument", { title: offer.title }),
+      toolStep("changeDocument", {
+        title: offer.title,
+        changed: "The price",
+        edits: [{ find: "Price: 100", replace: "Price: 90" }],
+      }),
+      toolStep("writeDocument", { ...offer, changed: "Written anew" }),
+      says("Written anew.")
+    );
+    await ask(ann.api.chats, chatId, "??");
+    await answered(tab, "??");
+
+    expect(JSON.stringify(provider.requests)).not.toContain(secret);
+    expect(
+      toldOf(tab.messages())
+        .slice(-3)
+        .map(({ failed }) => failed)
+    ).toStrictEqual([true, true, false]);
+    // Its number goes on: the person has the first one still.
+    expect(versionsOf(tab.messages()).at(-1)).toStrictEqual({
+      version: 2,
+      changed: "Written anew",
+      holds: offer.markdown,
+    });
+  });
+});
+
+describe("a spreadsheet written in a chat", slow, () => {
+  const budget = {
+    title: "Budget",
+    tabs: [
+      {
+        name: "2027",
+        columns: [{ name: "What" }, { name: "Cost", type: "money" }],
+        rows: [
+          ["Rent", 1200],
+          ['=HYPERLINK("https://example.com")', 300],
+          ["Total", { formula: "SUM(B2:B3)" }],
+          ["Share", { formula: "B2/B6" }],
+        ],
+      },
+    ],
+  };
+
+  it("tells the model what its formulas come to and what is off, and takes a change of cells", async () => {
+    const ann = await member(idp);
+    const { tab } = await chatWith(
+      ann,
+      "Make the budget.",
+      toolStep("writeSheet", budget),
+      toolStep("changeDocument", {
+        title: "Budget",
+        changed: "Mended the share",
+        cells: [{ cell: "B5", value: { formula: "B2/B4" } }],
+      }),
+      says("It comes to 1500.")
+    );
+    const [first, second] = toldOf(tab.messages());
+    expect(first?.text).toContain(
+      "Its formulas come to: 2027!B4 = 1500; 2027!B5 = #DIV/0!."
+    );
+    expect(first?.text).toMatch(/2027!A3 is text that begins with "="/u);
+    expect(second?.text).toContain("2027!B4 = 1500; 2027!B5 = 0.8");
+    const [tabThen] = budget.tabs;
+    expect(versionsOf(tab.messages()).at(-1)).toStrictEqual({
+      version: 2,
+      changed: "Mended the share",
+      holds: [
+        {
+          ...tabThen,
+          rows: [
+            ...(tabThen?.rows.slice(0, 3) ?? []),
+            ["Share", { formula: "B2/B4" }],
+          ],
+        },
+      ],
+    });
+  });
+
+  it("refuses one that would hold the chat up", async () => {
+    const ann = await member(idp);
+    const { tab } = await chatWith(
+      ann,
+      "Make the budget.",
+      toolStep("writeSheet", {
+        title: "Heavy",
+        tabs: [
+          {
+            name: "All",
+            columns: [{ name: "N" }],
+            rows: Array.from({ length: 1900 }, () => [
+              { formula: "SUM(B1:C5000)" },
+            ]),
+          },
+        ],
+      }),
+      says("Too much.")
+    );
+    const [first] = toldOf(tab.messages());
+    expect(first?.failed).toBeTruthy();
+    expect(first?.text).toContain("read too many cells");
+  });
+});

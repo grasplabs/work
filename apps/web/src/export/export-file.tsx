@@ -71,6 +71,11 @@ export interface ExportFile {
   title: string;
   /** The Markdown, made when the person asks for it. */
   markdown: () => string;
+  /**
+   * The person's own document, theirs to send on: its page has no Grasp
+   * mark at its head, and its title only where `heading` says so.
+   */
+  own?: { heading: boolean };
 }
 
 /** Characters a file name can't hold on some system, and runs of space. */
@@ -118,21 +123,25 @@ export const withoutTitleLine = (body: string, title: string): string => {
 /**
  * The page an export prints, on A4: the Grasp mark and name at its head,
  * as the prototype's report opens, then its title and its Markdown. The name is the product's, never translated.
+ * The person's own document (`own`) has neither mark nor name on it.
  */
 const PrintPage = ({
   title,
+  own,
   children,
-}: {
+}: Pick<ExportFile, "own"> & {
   title: string;
   /** Its Markdown, drawn. */
   children: ReactNode;
 }) => (
   <main {...stylex.props(styles.page)}>
-    <header {...stylex.props(styles.head)}>
-      <Icon icon={GraspMark} />
-      Grasp
-    </header>
-    <Heading level={1}>{title}</Heading>
+    {own === undefined ? (
+      <header {...stylex.props(styles.head)}>
+        <Icon icon={GraspMark} />
+        Grasp
+      </header>
+    ) : null}
+    {own?.heading === false ? null : <Heading level={1}>{title}</Heading>}
     {children}
   </main>
 );
@@ -238,7 +247,10 @@ export const printAsPdf = async (
       // In the page's language: the words Damsko's parts say themselves too.
       <I18nProvider i18n={i18n}>
         <UiWords>
-          <PrintPage title={file.title}>
+          <PrintPage
+            title={file.title}
+            {...(file.own === undefined ? {} : { own: file.own })}
+          >
             <PlainMarkdown
               text={withoutTitleLine(
                 withoutFrontmatter(file.markdown()).trimStart(),

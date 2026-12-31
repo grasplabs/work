@@ -3,21 +3,17 @@ import type { JsonRepresentation } from "@earendil-works/chord/json";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { Cursor, EntryRecord, HookApi } from "@earendil-works/pi-durable";
 import { unsafe } from "@earendil-works/pi-schema";
-import {
-  chatDocumentSchema,
-  chatStepsSchema,
-} from "@grasp-os/shared/chat-task";
-import type { ChatDocument, ChatSteps } from "@grasp-os/shared/chat-task";
+import { chatStepsSchema } from "@grasp-os/shared/chat-task";
+import type { ChatSteps } from "@grasp-os/shared/chat-task";
 import { lazy } from "@grasp-os/shared/lazy";
 import { z } from "zod";
 
 import { resultLimits } from "./code-mode.ts";
-import { showStepsName, writeDocumentName } from "./messages.ts";
+import { showStepsName } from "./messages.ts";
 
 // Work that takes a while, in the chat it was asked in: the steps the agent
-// shows as it does them, and the document it ends in. Neither is kept
-// anywhere but in the chat, as the calls themselves: what withholds or
-// erases an answer takes them with it.
+// shows as it does them, kept nowhere but in the chat, as the calls
+// themselves. What it ends in is in documents.ts.
 
 /** `schema` as a tool's parameters: what the model is told is what core checks. */
 export const jsonSchemaOf = (schema: z.ZodType) => {
@@ -27,9 +23,6 @@ export const jsonSchemaOf = (schema: z.ZodType) => {
 
 const stepsParameters = lazy(() =>
   unsafe<{ steps: ChatSteps }>(jsonSchemaOf(chatStepsSchema))
-);
-const documentParameters = lazy(() =>
-  unsafe<ChatDocument>(jsonSchemaOf(chatDocumentSchema))
 );
 
 /** What `args` hold by `schema`, or why not, told to the model. */
@@ -64,27 +57,6 @@ export const showSteps = defineTool({
       details,
     });
   },
-});
-
-/** The document work ends in, for its person to keep or pass on: the call itself is the document. */
-export const writeDocument = defineTool({
-  name: writeDocumentName,
-  callers: ["model"],
-  outputLimits: resultLimits,
-  description:
-    "Writes a document the person keeps or passes on (a summary, a comparison, a shortlist with reasons), shown as a card they open and save as a file. It stands on its own: nothing in it is said to them. To change it, call this again with all of it and the same title. Then say in a sentence or two what it comes to and what you couldn't find. For anything short, just answer.",
-  parameters: documentParameters(),
-  prepareArguments: (args) =>
-    taken(writeDocumentName, chatDocumentSchema, args),
-  execute: async () =>
-    await Promise.resolve({
-      output: [
-        {
-          type: "text" as const,
-          text: "Written. The person sees it as a card.",
-        },
-      ],
-    }),
 });
 
 /**

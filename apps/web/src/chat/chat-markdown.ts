@@ -3,14 +3,19 @@ import type {
   ChatPartial,
   ChatProvenance,
 } from "@grasp-os/shared/chat";
-import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
+import { isChatSheet } from "@grasp-os/shared/chat-task";
+import type { SheetValue } from "@grasp-os/shared/sheet-formulas";
+import { calculateSheet } from "@grasp-os/shared/sheets";
+import type { SheetTab } from "@grasp-os/shared/sheets";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
 import { withoutTitleLine } from "../export/export-file.tsx";
 import { escapeMarkdown } from "../markdown-text.ts";
-import { documentsIn } from "./cards/document-card.tsx";
 import { bubbleText } from "./chat-files.tsx";
+import { cellText } from "./documents/sheet-text.ts";
+import { documentsIn, isSameVersion, versionsIn } from "./documents/written.ts";
+import type { Version } from "./documents/written.ts";
 import { answerFailureMessage } from "./thread/failure.ts";
 import type { SourceName } from "./thread/sources.tsx";
 import { webPagesOf, withAddresses } from "./thread/web-citations.ts";
@@ -53,14 +58,44 @@ const endNote = (
   }
 };
 
+/** One row of a Markdown table, its cells as plain text. */
+const line = (cells: readonly string[]): string =>
+  `| ${cells.map((cell) => escapeMarkdown(cell).replaceAll(/\s+/gu, " ")).join(" | ")} |`;
+
+/** A tab of a spreadsheet as a Markdown table, with what its formulas come to. */
+const tableOf = (
+  { name, columns }: SheetTab,
+  rows: readonly (readonly SheetValue[])[],
+  locale: string
+): string =>
+  [
+    `### ${plainText(name)}`,
+    [
+      line(columns.map((column) => column.name)),
+      `| ${columns.map(() => "---").join(" | ")} |`,
+      ...rows.map((row) =>
+        line(
+          columns.map((column, at) => cellText(row[at] ?? null, column, locale))
+        )
+      ),
+    ].join("\n"),
+  ].join("\n\n");
+
 /** One document an answer wrote, titled under the chat's own heading. */
-const documentOf = (
-  { title, markdown }: ChatDocumentWritten,
-  ids: FoundPages["ids"]
-): string => {
-  const body = withAddresses(withoutTitleLine(markdown.trim(), title), ids, {
-    inlineReferences: true,
-  }).trim();
+const documentOf = ({ document, found }: Version, locale: string): string => {
+  const { title } = document;
+  if (isChatSheet(document)) {
+    const { values } = calculateSheet(document.tabs);
+    return [
+      `## ${plainText(title)}`,
+      ...document.tabs.map((tab, at) => tableOf(tab, values[at] ?? [], locale)),
+    ].join("\n\n");
+  }
+  const body = withAddresses(
+    withoutTitleLine(document.markdown.trim(), title),
+    found.ids,
+    { inlineReferences: true }
+  ).trim();
   return [`## ${plainText(title)}`, body].filter(Boolean).join("\n\n");
 };
 
@@ -69,7 +104,7 @@ const turnOf = (
   message: ChatMessage,
   i18n: I18n,
   ids: FoundPages["ids"],
-  documents: readonly ChatDocumentWritten[]
+  documents: readonly Version[]
 ): string | undefined => {
   // A question a stop withdrew was never asked: no turn of the chat's.
   if (message.role === "result" || message.role === "unanswered") {
@@ -86,7 +121,7 @@ const turnOf = (
   const body = withAddresses(message.text.trim(), ids, {
     inlineReferences: true,
   }).trim();
-  const docs = documents.map((document) => documentOf(document, ids));
+  const docs = documents.map((document) => documentOf(document, i18n.locale));
   const parts = [body, endNote(message, i18n), ...docs].filter(
     (part): part is string => part !== undefined && part !== ""
   );
@@ -107,11 +142,12 @@ const extrasByMessage = (
   messages: readonly ChatMessage[]
 ): {
   ids: ReadonlyMap<number, FoundPages["ids"]>;
-  documents: ReadonlyMap<number, readonly ChatDocumentWritten[]>;
+  documents: ReadonlyMap<number, readonly Version[]>;
 } => {
   const empty: FoundPages["ids"] = new Map();
   const resolvedIds = new Map<number, FoundPages["ids"]>();
-  const resolvedDocs = new Map<number, readonly ChatDocumentWritten[]>();
+  const resolvedDocs = new Map<number, readonly Version[]>();
+  const versions = versionsIn(messages).flat();
   let replies: Extract<ChatMessage, { role: "assistant" }>[] = [];
   let results: Extract<ChatMessage, { role: "result" }>[] = [];
   const flush = () => {
@@ -123,7 +159,10 @@ const extrasByMessage = (
     for (const reply of replies) {
       resolvedIds.set(reply.id, ids);
     }
-    const docs = documentsIn(replies, results);
+    const docs = documentsIn(replies, results).flatMap(
+      (document) =>
+        versions.find((each) => isSameVersion(each.document, document)) ?? []
+    );
     if (docs.length > 0) {
       const host =
         replies.findLast(

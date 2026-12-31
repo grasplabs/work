@@ -1,185 +1,84 @@
-import type { ChatMessage } from "@grasp-os/shared/chat";
+import { isChatSheet } from "@grasp-os/shared/chat-task";
 import type { ChatDocumentWritten } from "@grasp-os/shared/chat-task";
-import { Button } from "@grasp-os/ui/components/button";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@grasp-os/ui/components/dialog";
-import { Markdown } from "@grasp-os/ui/components/markdown";
-import { toast } from "@grasp-os/ui/components/toast";
-import {
-  FileDocIcon,
-  FileIcon,
-  FilePdfIcon,
-  Icon,
-} from "@grasp-os/ui/lib/icons";
-import { media, size } from "@grasp-os/ui/lib/tokens.stylex";
-import { Trans, useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { slidesOf } from "@grasp-os/shared/slides";
+import { FileDocIcon, FileIcon, TableIcon } from "@grasp-os/ui/lib/icons";
+import { useLingui } from "@lingui/react/macro";
 
-import {
-  exportAs,
-  fileNameOf,
-  withoutTitleLine,
-} from "../../export/export-file.tsx";
-import type { ExportFormat } from "../../export/export-file.tsx";
-import { AnswerLinks } from "../thread/answer-words.tsx";
-import {
-  citedAnswer,
-  linesOf,
-  withAddresses,
-} from "../thread/web-citations.ts";
+import { useDocuments } from "../documents/reader.tsx";
+import { SaveButtons } from "../documents/save-buttons.tsx";
+import { isSlides, openingOf } from "../documents/work-files.ts";
+import type { Version } from "../documents/written.ts";
+import { citedAnswer, linesOf } from "../thread/web-citations.ts";
 import type { FoundPages } from "../thread/web-citations.ts";
-import { Citations } from "../thread/web-sources.tsx";
 import { OpeningPreview, planButton } from "./app-plan-card.tsx";
-import { ChatCard } from "./chat-card.tsx";
+import { CardFoot, ChatCard } from "./chat-card.tsx";
 
-// The document work ends in (`writeDocument`), as a card in its answer: its
-// title and the start of it. It opens to be read whole, by the rules an
-// answer's words are drawn by (its links ask first), and is saved as a file.
+// What the agent wrote for the person to keep, as a card in its answer:
+// what it is, its title and its start, or, of a later version, what changed
+// in it. It opens beside the chat (documents/reader.tsx), and is saved as a
+// file from here too.
 
-const styles = stylex.create({
-  // A page's width, as a skill opens (brain/skill-doc-dialog.tsx).
-  page: {
-    width: {
-      default: `min(40rem, 100% - 2 * ${size.dialogGutter})`,
-      [media.maxSm]: "100%",
-    },
-  },
-});
-
-type Reply = Extract<ChatMessage, { role: "assistant" }>;
-type Result = Extract<ChatMessage, { role: "result" }>;
-
-/**
- * The documents an answer wrote, by its `replies` and the `results` of
- * their calls: one of each title, as it was written last. A call that has
- * no result of its own response, or a failed one, wrote nothing: a stop
- * may have cut it off halfway, and another response may have used the
- * same call ID.
- */
-export const documentsIn = (
-  replies: readonly Pick<Reply, "id" | "documents" | "tools" | "code">[],
-  results: readonly Pick<Result, "id" | "callId" | "failed">[]
-): ChatDocumentWritten[] => {
-  const latest = new Map<string, ChatDocumentWritten>();
-  for (const [at, { id, documents = [], tools, code }] of replies.entries()) {
-    if (documents.length === 0) {
-      continue;
-    }
-    const next = replies[at + 1]?.id ?? Number.POSITIVE_INFINITY;
-    const own = results.filter((result) => result.id > id && result.id < next);
-    const called = [...tools, ...code, ...documents].map(
-      ({ callId }) => callId
-    );
-    for (const document of documents) {
-      const [result, ...others] = own.filter(
-        ({ callId }) => callId === document.callId
-      );
-      if (
-        result?.failed === false &&
-        others.length === 0 &&
-        called.filter((each) => each === document.callId).length === 1
-      ) {
-        latest.set(document.title, document);
-      }
-    }
+/** The start of what `version` holds, as plain lines. */
+const startOf = ({ document, found }: Version): string => {
+  if (isChatSheet(document)) {
+    const [first] = document.tabs;
+    return first?.columns.map(({ name }) => name).join(", ") ?? "";
   }
-  return [...latest.values()];
+  const { title, markdown } = document;
+  return isSlides(document)
+    ? slidesOf(markdown)
+        .flatMap((slide) => (slide.title === "" ? [] : [slide.title]))
+        .join("\n")
+    : linesOf(citedAnswer(openingOf(title, markdown).body, found, false).words);
 };
 
 /** The document, as a card. `found`: the pages its answer's web searches found, which it may cite. */
 export const DocumentCard = ({
-  document: { title, markdown },
+  document,
   found,
 }: {
   document: ChatDocumentWritten;
   found: FoundPages;
 }) => {
-  const { t, i18n } = useLingui();
-  const [open, setOpen] = useState(false);
-  const { text, words, citations } = citedAnswer(
-    withoutTitleLine(markdown, title),
-    found,
-    false
-  );
-  const save = async (format: ExportFormat): Promise<void> => {
-    try {
-      await exportAs(
-        {
-          name: fileNameOf(title, "grasp-document"),
-          title,
-          markdown: () => withAddresses(markdown, found.ids),
-        },
-        format,
-        i18n.locale
-      );
-    } catch {
-      toast.error(t`This couldn't be exported. Try again.`);
-    }
-  };
+  const { t } = useLingui();
+  const documents = useDocuments();
+  const version = documents?.versionOf(document) ?? { document, found };
+  const { title, changed, version: number = 1 } = document;
+  let icon = FileIcon;
+  let label = t({
+    message: "Document",
+    context: "what Grasp wrote for the person to keep",
+  });
+  if (isChatSheet(document)) {
+    icon = TableIcon;
+    label = t`Spreadsheet`;
+  } else if (isSlides(document)) {
+    icon = FileDocIcon;
+    label = t`Slides`;
+  }
   return (
     <ChatCard label={t`Document: ${title}`} region>
       <button
         aria-label={t`Open the document: ${title}`}
         onClick={() => {
-          setOpen(true);
+          documents?.open(document);
         }}
         type="button"
         {...planButton}
       >
         <OpeningPreview
-          icon={FileIcon}
-          label={t({
-            message: "Document",
-            context: "what Grasp wrote for the person to keep",
-          })}
-          preview={linesOf(words)}
+          compact
+          icon={icon}
+          label={number > 1 ? t`${label}, version ${number}` : label}
+          preview={
+            number > 1 && changed !== undefined ? changed : startOf(version)
+          }
           title={title}
         />
       </button>
-      <Dialog onOpenChange={setOpen} open={open}>
-        <DialogContent style={styles.page}>
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-          </DialogHeader>
-          <DialogBody>
-            <Citations value={citations}>
-              <AnswerLinks>
-                <Markdown headingLevel={3} live="off">
-                  {text}
-                </Markdown>
-              </AnswerLinks>
-            </Citations>
-          </DialogBody>
-          <DialogFooter>
-            <Button
-              onClick={async () => {
-                await save("md");
-              }}
-              size="sm"
-              variant="outline"
-            >
-              <Icon icon={FileDocIcon} />
-              <Trans>Download as Markdown</Trans>
-            </Button>
-            <Button
-              onClick={async () => {
-                await save("pdf");
-              }}
-              size="sm"
-            >
-              <Icon icon={FilePdfIcon} />
-              <Trans>Download as PDF</Trans>
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <CardFoot>
+        <SaveButtons version={version} />
+      </CardFoot>
     </ChatCard>
   );
 };
