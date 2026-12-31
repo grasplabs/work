@@ -1,30 +1,28 @@
 import type { DiagramTask } from "@grasp-os/shared/workflow-diagrams";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogTrigger,
-} from "@grasp-os/ui/components/dialog";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@grasp-os/ui/components/popover";
-import { Spinner } from "@grasp-os/ui/components/spinner";
+import { Dialog, DialogContent } from "@grasp-os/ui/components/dialog";
 import { ArrowLeftIcon, Icon, PlayIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { formatSince } from "../format.ts";
-import { useUnderFlow } from "./canvas/panel-place.ts";
+import { useCanvasDock } from "./canvas/panel-place.ts";
 import { useFocusLanding } from "./focus-landing.ts";
 import { ItemTestRuns } from "./item-test.tsx";
 import { useWorkflowPeople } from "./people-names.ts";
 import type { WorkflowPeople } from "./people-names.ts";
 import { PeopleUnread } from "./person-field.tsx";
+import type { TestLink, TestStanding } from "./run-control.tsx";
 import { RunReadFailed } from "./run-detail.tsx";
 import { endedLabel, endsUnseen, runStatusLabels } from "./run-status.ts";
 import { asksPerson } from "./sample-values.ts";
@@ -41,15 +39,15 @@ import {
 } from "./test-samples.ts";
 import type { ApprovalAnswer, TypedParts } from "./test-samples.ts";
 import { PathChoice, Setup, useOtherWayWords } from "./test-start.tsx";
-import { Rows, useTall, watchRoom } from "./test-window.tsx";
+import { CloseContext, DockedWindow, Rows } from "./test-window.tsx";
 import { useTest } from "./use-test.ts";
 import type { Test, TestProps } from "./use-test.ts";
 
 // Testing a draft from its canvas (`workflowResources.startCandidateRun`,
-// `startItemTest`): a window under the flow on the canvas, on which the
-// steps a test reaches light up as it goes, or at its Test button where the
-// two have no room together; on a phone, a sheet along the bottom, as
-// starting a run is (start-run.tsx). It opens on an
+// `startItemTest`): a window docked beside the canvas's frame, in the open
+// step's place, whose panel it closes (canvas/panel-place.ts `useCanvasDock`),
+// so the steps a test reaches light up beside it as it goes; on a phone, a
+// sheet along the bottom, as starting a run is (start-run.tsx). It opens on an
 // example that runs at a press, its one button that runs: first the value
 // that decides the way it goes, to change where it stands, and under it,
 // each in one line that opens to change it, what the run starts with and
@@ -65,18 +63,14 @@ import type { Test, TestProps } from "./use-test.ts";
 // says so.
 
 const styles = stylex.create({
-  // Wider than a popover of a few fields, and as tall as the window lets it.
-  window: {
-    width: `min(26rem, 100vw - 2 * ${space.popupGutter})`,
-    maxHeight: "var(--available-height, 90dvh)",
-  },
-  // As tall as the window less its padding: only what scrolls gives way.
+  // As tall as its place less its padding: only what scrolls gives way.
   form: {
     display: "flex",
     flexDirection: "column",
+    flexGrow: 1,
     rowGap: space["4"],
     minWidth: 0,
-    maxHeight: `calc(min(var(--test-most, 90dvh), var(--test-room, 90dvh)) - 2 * ${space.popoverPadding})`,
+    minHeight: 0,
     outline: "none",
   },
   // On a phone, as tall as the sheet lets it: only what scrolls gives way,
@@ -89,8 +83,6 @@ const styles = stylex.create({
     overflowY: "auto",
     outline: "none",
   },
-  /** Under the flow: no taller than leaves the canvas's foot free. */
-  most: (height: number) => ({ "--test-most": `${String(height)}px` }),
   start: { marginInlineEnd: "auto" },
 });
 
@@ -133,7 +125,7 @@ const useTestButtonWords = () => {
   const { t } = useLingui();
   return ({ on }: Test): string => {
     if (on.kind === "example") {
-      return t`Run example`;
+      return t`Run test`;
     }
     if (on.kind === "email") {
       return t`Test this email`;
@@ -487,30 +479,105 @@ const lastApproval = (
 };
 
 /**
- * Test, for a draft's builders: its button on the canvas's tools, and the
- * window it opens. `onTrace` takes the steps a test took, for the canvas;
- * none as another starts. Nothing starts while the draft is `locked`.
+ * What opens and closes the window from the bar's button (`TestLink`), and
+ * tells it how the test stands. Asked for from another view (`away`), it
+ * waits for the canvas to show: only then is there a frame to dock by, and
+ * a window to take focus.
+ */
+const useLink = (
+  { onStanding, toggle }: TestLink,
+  away: boolean,
+  { opened, going, status }: TestStanding,
+  onToggle: (open: boolean) => void
+): void => {
+  const asked = useRef(false);
+  useImperativeHandle(toggle, () => () => {
+    if (away) {
+      asked.current = true;
+    } else {
+      onToggle(!opened);
+    }
+  });
+  const show = useEffectEvent(() => {
+    if (asked.current) {
+      asked.current = false;
+      onToggle(true);
+    }
+  });
+  useLayoutEffect(() => {
+    if (!away) {
+      show();
+    }
+  }, [away]);
+  useLayoutEffect(() => {
+    onStanding({ opened, going, status });
+  }, [onStanding, opened, going, status]);
+  useLayoutEffect(
+    () => () => {
+      onStanding(null);
+    },
+    [onStanding]
+  );
+};
+
+/** How the test shown went, in a word for its button: none before one, or for an earlier draft. */
+const useTestStatus = (test: Test): string | undefined => {
+  const { i18n } = useLingui();
+  const approvalWords = useApprovalWords();
+  const { shown } = test.followed;
+  if (shown === undefined || test.stale) {
+    return undefined;
+  }
+  const { run, stop } = shown;
+  // Done says little where someone said no, or nobody answered.
+  const decided = lastApproval(shown, test.tested?.given);
+  if (
+    run.status === "completed" &&
+    decided !== undefined &&
+    decided !== "approved"
+  ) {
+    return approvalWords[decided];
+  }
+  return i18n._(
+    endsUnseen(run)
+      ? endedLabel
+      : runStatusLabels[stop === undefined ? run.status : "cancelled"]
+  );
+};
+
+/**
+ * Test's window, for a draft's builders, opened by its button in the page's
+ * bar (`link`, run-control.tsx): docked by the canvas's frame in the open
+ * step's place (`useCanvasDock`), it closes that step's panel as it opens,
+ * and closes as a step opens. `onTrace` takes the steps a test took, for the
+ * canvas; none as another starts. Nothing starts while the draft is `locked`.
  */
 export const TestDraft = ({
   locked: changing,
+  link,
+  away = false,
   onOpen,
   ...of
-}: TestProps & { locked: boolean }) => {
-  const { t, i18n } = useLingui();
+}: TestProps & {
+  locked: boolean;
+  /** The bar's button, and what it is told. */
+  link: TestLink;
+  /** Another view of the page shows in the canvas's place. */
+  away?: boolean;
+}) => {
+  const { button } = link;
   const { tasks } = of;
   const test = useTest(of);
+  const canvas = useCanvasDock();
   // Core refuses a draft with problems: said beside the button instead.
   const locked =
     changing || of.unsaved !== undefined || test.unfinished !== undefined;
   const { fault } = test;
-  const { shown } = test.followed;
   const body = useRef<HTMLFormElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
   const handleOpened = (next: boolean): void => {
     if (next) {
       // Keep focus off `document.body` (e.g. Safari button clicks) so closing
-      // an open step panel doesn't pull focus back onto its step card and
-      // dismiss this popover.
+      // an open step panel doesn't pull focus back onto its step card.
       if (document.activeElement === document.body) {
         button.current?.focus();
       }
@@ -518,12 +585,38 @@ export const TestDraft = ({
     }
     test.handleOpened(next);
   };
-  const [form, setForm] = useState<HTMLFormElement | null>(null);
-  const under = useUnderFlow(
-    button,
-    test.opened && !test.sheet,
-    useTall(form, test.view)
-  );
+  const docked = !test.sheet && test.opened;
+  // A step opened gives its panel the window's place.
+  const stepOpen = canvas?.stepOpen ?? false;
+  const [stepWas, setStepWas] = useState(stepOpen);
+  if (stepOpen !== stepWas) {
+    setStepWas(stepOpen);
+    if (stepOpen && docked) {
+      test.handleOpened(false);
+    }
+  }
+  // Docked, focus goes into it, which it reads first, and the canvas reserves
+  // the overlay's right edge so the view stays put and tested paths pan clear.
+  const hold = canvas?.hold;
+  useLayoutEffect(() => {
+    if (!docked) {
+      return () => {
+        // Nothing docked.
+      };
+    }
+    hold?.(true);
+    body.current?.focus({ preventScroll: true });
+    return () => {
+      hold?.(false);
+    };
+  }, [docked, hold]);
+  // Closed from inside, its button takes focus back, as from the sheet.
+  const close = (): void => {
+    if (body.current?.contains(document.activeElement) === true) {
+      button.current?.focus({ preventScroll: true });
+    }
+    test.handleOpened(false);
+  };
   // Its button went with what it stood on: focus stays in the window.
   useFocusLanding(test.at, () => body.current);
   // The field that can't be sent takes focus, once its part has opened.
@@ -536,31 +629,20 @@ export const TestDraft = ({
         ?.focus();
     }
   }, [fault]);
-  const approvalWords = useApprovalWords();
-  let status: string | undefined;
-  if (shown !== undefined && !test.stale) {
-    const { run, stop } = shown;
-    status = i18n._(
-      endsUnseen(run)
-        ? endedLabel
-        : runStatusLabels[stop === undefined ? run.status : "cancelled"]
-    );
-    // Done says little where someone said no, or nobody answered.
-    const decided = lastApproval(shown, test.tested?.given);
-    if (
-      run.status === "completed" &&
-      decided !== undefined &&
-      decided !== "approved"
-    ) {
-      status = approvalWords[decided];
+  const status = useTestStatus(test);
+  useLink(
+    link,
+    away,
+    { opened: test.opened, going: test.going, status },
+    (open) => {
+      if (!open) {
+        close();
+        return;
+      }
+      handleOpened(true);
+      // Open since before another view showed: focus goes into it again.
+      body.current?.focus({ preventScroll: true });
     }
-  }
-  // The same in either.
-  const trigger = (
-    <Button ref={button} size="sm" variant="ghost">
-      {test.going ? <Spinner /> : <Icon icon={PlayIcon} />}
-      {status === undefined ? t`Test` : t`Test · ${status}`}
-    </Button>
   );
   const window = (
     <form
@@ -569,16 +651,9 @@ export const TestDraft = ({
         event.preventDefault();
         void test.start();
       }}
-      ref={(element) => {
-        body.current = element;
-        setForm(element);
-        return element === null ? undefined : watchRoom(element);
-      }}
+      ref={body}
       tabIndex={-1}
-      {...stylex.props(
-        test.sheet ? styles.sheet : styles.form,
-        !test.sheet && under !== undefined && styles.most(under.most)
-      )}
+      {...stylex.props(test.sheet ? styles.sheet : styles.form)}
     >
       <View
         draft={of.draft.source}
@@ -593,27 +668,26 @@ export const TestDraft = ({
   // Focus starts on the window, not on Close: what a test does is read as it
   // opens. It goes back to its button, though a browser gave it no focus as
   // it was pressed.
-  return test.sheet ? (
-    <Dialog onOpenChange={handleOpened} open={test.opened}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent finalFocus={() => button.current} initialFocus="content">
+  if (test.sheet) {
+    return (
+      <CloseContext value={close}>
+        <Dialog onOpenChange={handleOpened} open={test.opened}>
+          <DialogContent
+            finalFocus={() => button.current}
+            initialFocus="content"
+          >
+            {window}
+          </DialogContent>
+        </Dialog>
+      </CloseContext>
+    );
+  }
+  const place = canvas?.dock ?? null;
+  return docked && place !== null ? (
+    <CloseContext value={close}>
+      <DockedWindow onClose={close} place={place}>
         {window}
-      </DialogContent>
-    </Dialog>
-  ) : (
-    <Popover onOpenChange={handleOpened} open={test.opened}>
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent
-        align="start"
-        // Under the flow where there is room, else at its button.
-        anchor={under ?? null}
-        finalFocus={() => button.current}
-        initialFocus="content"
-        side="bottom"
-        style={styles.window}
-      >
-        {window}
-      </PopoverContent>
-    </Popover>
-  );
+      </DockedWindow>
+    </CloseContext>
+  ) : null;
 };

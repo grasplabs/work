@@ -33,11 +33,11 @@ const on = (page: Page) => {
   };
 };
 
-/** A teammate of `owner`’s own, asked to answer each of `customers`: where its work is. */
+/** A teammate of `owner`’s own, asked to answer each of `customers`: its ID and where its work is. */
 const teammateFor = async (
   owner: Person,
   customers: readonly { to: string; subject: string }[]
-): Promise<string> => {
+): Promise<{ id: string; work: string }> => {
   const { core, api } = apiOf(owner);
   try {
     const { teammateId, generation } = await api.teammates.create({
@@ -63,7 +63,7 @@ const teammateFor = async (
         key: randomUUID(),
       });
     }
-    return `/teammates?view=work&item=${teammateId}`;
+    return { id: teammateId, work: `/teammates?view=work&item=${teammateId}` };
   } finally {
     core[Symbol.dispose]();
   }
@@ -179,7 +179,7 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   });
   const ada = `/teammates?view=work&item=${item}`;
   // Everyone sees everyone's, and another may be called Ada: a try before this one's.
-  const hers = page.locator(`a[href*="${item}"]`);
+  const hers = line.locator(`a[href*="${item}"]`);
   await page.goto(ada);
   await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
   // It names itself in the address, for a bookmark to find it again.
@@ -189,10 +189,7 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   // in it there is what is copied.
   await page.goto("/teammates");
   await expect(
-    line.getByRole("link", { name: "Ada, 1 ready for you" })
-  ).toBeVisible();
-  await expect(
-    main.getByRole("link", { name: "Subscription transfer", exact: true })
+    line.getByRole("link", { name: "Ada, 1 ready for you" }).and(hers)
   ).toBeVisible();
   await page.goto("/inbox");
   await main.getByRole("link", { name: "Subscription transfer" }).click();
@@ -247,21 +244,18 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
   await press("Dismiss");
   await expect(main.getByText("Dismissed", { exact: true })).toBeVisible();
   await page.goto("/teammates");
-  await expect(line.getByRole("link", { name: /^Ada/u })).toBeVisible();
+  await expect(hers).toBeVisible();
   // Where the window is too low for the whole page, it scrolls.
   await page.setViewportSize({ width: 390, height: 400 });
-  const name = main
-    .getByRole("heading", { name: "Ada", exact: true })
-    .filter({ has: hers });
-  await name.scrollIntoViewIfNeeded();
-  await expect(name).toBeInViewport({ ratio: 1 });
+  await hers.scrollIntoViewIfNeeded();
+  await expect(hers).toBeInViewport({ ratio: 1 });
 });
 
 test("an owner sends a reply from their own mailbox and takes it back, and a link to a customer who is gone shows no one else's", async ({
   pageOf,
 }) => {
   const { sender } = peopleIn("teammateMade");
-  const bea = await teammateFor(sender, [
+  const { id: beaId, work: bea } = await teammateFor(sender, [
     { to: "buyer@example.com", subject: "Subscription transfer" },
     { to: "other@example.com", subject: "Another customer" },
   ]);
@@ -269,16 +263,29 @@ test("an owner sends a reply from their own mailbox and takes it back, and a lin
   const { main, press, field } = on(page);
 
   // Both replies are ready to check. The links to the first: its teammate's, and Home's.
+  const line = main.getByRole("list", { name: "My Souls" });
   await page.goto("/teammates");
-  const first = main.getByRole("link", {
+  await expect(
+    line
+      .getByRole("link", { name: "Bea, 2 ready for you" })
+      .and(line.locator(`a[href*="${beaId}"]`))
+  ).toBeVisible({ timeout: 30_000 });
+  await page.goto(bea);
+  await expect(page).toHaveURL(/draft=tmdraft_/u);
+  const transfer = main.getByRole("button", {
+    name: /Subscription transfer/u,
+  });
+  const heading = main.getByRole("heading", {
     name: "Subscription transfer",
     exact: true,
   });
-  await expect(first).toBeVisible({ timeout: 30_000 });
-  await expect(
-    main.getByRole("link", { name: "Another customer", exact: true })
-  ).toBeVisible({ timeout: 30_000 });
-  const theirs = await first.evaluate((link: HTMLAnchorElement) => link.href);
+  await expect(transfer.or(heading)).toBeVisible();
+  if (await transfer.isVisible()) {
+    await transfer.click();
+  }
+  await expect(heading).toBeVisible();
+  await expect(page).toHaveURL(/draft=tmdraft_/u);
+  const theirs = page.url();
   await page.goto("/inbox");
   await main.getByRole("link", { name: "Subscription transfer" }).click();
   await expect(page).toHaveURL(/inbox\?item=/u);

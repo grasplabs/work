@@ -1,4 +1,5 @@
 import type { WorkflowStartForm } from "@grasp-os/shared/workflow-resources";
+import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -9,17 +10,15 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@grasp-os/ui/components/dialog";
-import { Separator } from "@grasp-os/ui/components/separator";
+import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon, PlayIcon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
-import type { ComponentProps, ReactElement } from "react";
+import type { ComponentProps } from "react";
 
 import { changeFailureText } from "../core/core-dropped-error.ts";
 import { useCore } from "../core/use-core.ts";
@@ -49,6 +48,10 @@ import { isUnapprovedStart, ToApprovals } from "./unapproved-start.tsx";
 // dialog. A start carries a key made for the input it sends, sent again
 // with the same input, so pressing again after a lost answer starts
 // nothing twice; input changed since is another start, under a new key.
+// The input is out of use while its start is under way, so what is said of
+// the start is said beside what was sent.
+// Once one started, the form starts nothing more until its input changes.
+// While the workflow is paused, core starts none: the dialog says so.
 
 /** What a start started, as the dialog says it. */
 interface Started {
@@ -56,13 +59,6 @@ interface Started {
   /** The run it started, where the page can open it. */
   runId?: string;
 }
-
-/**
- * How Run shows: its icon alone, named in its tooltip, after a separator
- * drawn with it (the canvas's toolbar), or its icon and its word (where
- * nothing is drawn yet).
- */
-export type RunFace = "icon" | "words";
 
 const styles = stylex.create({
   form: { display: "grid", rowGap: space["4"], outline: "none" },
@@ -107,13 +103,19 @@ const StartFields = ({
 };
 
 /**
- * The Run button, and the dialog it opens on `workflow`: a field for each
- * part of `args`, those that take a person after them; `start` starts the
- * run with the input and the dialog's key, and says what it started.
+ * The dialog that starts a run of `workflow`: a field for each part of
+ * `args`, those that take a person after them, once they are read
+ * (`ready`); `start` starts the run with the input and the dialog's key, and
+ * says what it started.
  */
 const StartDialog = ({
+  open,
+  onOpenChange,
+  returnTo,
   name,
   description,
+  ready,
+  paused,
   args,
   workflow,
   start,
@@ -122,9 +124,15 @@ const StartDialog = ({
   regained,
   onFiles,
   onOpenRun,
-  face = "words",
 }: {
-  /** Why the form couldn't be read again, for the version live now. */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  returnTo: () => HTMLElement | null;
+  /** Whether how it starts was read: nothing starts before. */
+  ready: boolean;
+  /** Whether it is paused: nothing starts meanwhile. */
+  paused: boolean;
+  /** Why the form couldn't be read, or read again for the version live now. */
   unread: string | undefined;
   onReadAgain: () => void;
   /** Changes once Try again read it: focus, whose button went, needs a place. */
@@ -140,16 +148,9 @@ const StartDialog = ({
   start: (input: unknown, key: string) => Promise<Started>;
   /** Shows the workflow's What it may use, where a refused binding is approved. */
   onFiles?: (() => void) | undefined;
-  /** How its button shows. @default "words" */
-  face?: RunFace;
 }) => {
   const { t } = useLingui();
   const ids = useId();
-  const runWord = t({
-    message: "Run",
-    context: "start a workflow's run by hand",
-  });
-  const [open, setOpen] = useState(false);
   const [input, setInput] = useState(() => emptyInput(args));
   const [fault, setFault] = useState<SampleFault>();
   const [failure, setFailure] = useState<string>();
@@ -170,14 +171,50 @@ const StartDialog = ({
     setFault(undefined);
     setKey(undefined);
   }
-  /** Takes the input as changed: another input is another start. */
+  // Opened again, it says nothing of the start before; what was typed stays.
+  const [shown, setShown] = useState(open);
+  if (open !== shown) {
+    setShown(open);
+    setStarted(undefined);
+    setFailure(undefined);
+    setUnapproved(false);
+    setFault(undefined);
+  }
+  /**
+   * Takes the input as changed: another input is another start. Not while
+   * one is under way, as from a list or a calendar still open then.
+   */
   const change = (next: FixedInput): void => {
+    if (busy) {
+      return;
+    }
     setInput(next);
+    setStarted(undefined);
     setFault(undefined);
     setKey(undefined);
   };
 
+  const form = useRef<HTMLFormElement>(null);
+  useFocusLanding(regained, () => form.current);
+  // What had focus as a start was asked for, out of use until it is
+  // answered: focus goes back there then, or to the form where it can't.
+  const askedFrom = useRef<Element>(null);
+  const [answered, setAnswered] = useState<number>();
+  useFocusLanding(answered, () => {
+    const from = askedFrom.current;
+    return from instanceof HTMLElement &&
+      from.isConnected &&
+      !from.matches(":disabled")
+      ? from
+      : form.current;
+  });
+
+  // Enter in a field asks as the button does, whatever the button now is.
+  const off = busy || !ready || paused || started !== undefined;
   const submit = async (): Promise<void> => {
+    if (off) {
+      return;
+    }
     setFault(undefined);
     setFailure(undefined);
     setUnapproved(false);
@@ -186,6 +223,7 @@ const StartDialog = ({
       setFault(taken.fault);
       return;
     }
+    askedFrom.current = document.activeElement;
     setBusy(true);
     const sent = key ?? crypto.randomUUID();
     setKey(sent);
@@ -198,45 +236,14 @@ const StartDialog = ({
       setUnapproved(isUnapprovedStart(error));
     }
     setBusy(false);
+    setAnswered((before) => (before ?? 0) + 1);
   };
-
-  const trigger = useRef<HTMLButtonElement>(null);
-  const form = useRef<HTMLFormElement>(null);
-  useFocusLanding(regained, () => (open ? form.current : trigger.current));
 
   const formId = `${ids}-form`;
   const runId = started?.runId;
   return (
-    <Dialog
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) {
-          setStarted(undefined);
-          setFailure(undefined);
-          setUnapproved(false);
-          setFault(undefined);
-        }
-      }}
-      open={open}
-    >
-      <DialogTrigger asChild>
-        {face === "icon" ? (
-          <Button
-            ref={trigger}
-            aria-label={runWord}
-            size="icon-sm"
-            variant="outline"
-          >
-            <Icon icon={PlayIcon} />
-          </Button>
-        ) : (
-          <Button ref={trigger} size="sm" variant="outline">
-            <Icon icon={PlayIcon} />
-            {runWord}
-          </Button>
-        )}
-      </DialogTrigger>
-      <DialogContent>
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent finalFocus={returnTo}>
         <DialogHeader>
           <DialogTitle>{t`Start a run`}</DialogTitle>
           <DialogDescription>
@@ -261,18 +268,31 @@ const StartDialog = ({
             {...stylex.props(styles.form)}
           >
             <RunReadFailed failure={unread} retry={onReadAgain} />
-            <StartFields
-              args={args}
-              fault={fault}
-              onChange={change}
-              value={input}
-              workflow={workflow}
-            />
-            <ErrorText>{failure}</ErrorText>
+            {ready ? (
+              <StartFields
+                args={args}
+                disabled={busy}
+                fault={fault}
+                onChange={change}
+                value={input}
+                workflow={workflow}
+              />
+            ) : null}
+            {ready || unread !== undefined ? null : (
+              <Spinner aria-label={t`Loading what it starts with`} />
+            )}
+            {paused && started === undefined ? (
+              <Alert appearance="subtle">
+                <AlertDescription>
+                  {t`This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it.`}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            <ErrorText>{paused ? undefined : failure}</ErrorText>
             {unapproved && onFiles !== undefined ? (
               <ToApprovals
                 onFiles={() => {
-                  setOpen(false);
+                  onOpenChange(false);
                   onFiles();
                 }}
               />
@@ -293,14 +313,14 @@ const StartDialog = ({
           {runId !== undefined && onOpenRun !== undefined ? (
             <Button
               onClick={() => {
-                setOpen(false);
+                onOpenChange(false);
                 onOpenRun(runId);
               }}
             >
               {t`Open the run`}
             </Button>
           ) : (
-            <Button disabled={busy} form={formId} type="submit">
+            <Button disabled={off} form={formId} type="submit">
               {busy ? t`Starting…` : t`Start the run`}
             </Button>
           )}
@@ -311,32 +331,39 @@ const StartDialog = ({
 };
 
 /**
- * Start for independent workflow `workflow`, once core says how it starts;
- * why it can't when core couldn't say: in its tooltip, on the icon alone,
- * so it never stands as words in a toolbar. `onFiles` shows its Files and
- * apps.
+ * Starts the live version of independent workflow `workflow` by hand, in a
+ * dialog its page opens (run-control.tsx): what it starts with is read
+ * before it opens, and again for each version that goes live; why it can't
+ * be, the dialog says, with Try again. `onFiles` shows what it may use.
  */
 export const StartIndependentRun = ({
+  open,
+  onOpenChange,
+  returnTo,
   workflow,
   name,
   live,
+  paused,
   onFiles,
   onOpenRun,
   onStarted,
-  face = "words",
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** What takes focus as the dialog closes: what opened it. */
+  returnTo: () => HTMLElement | null;
   workflow: string;
   /** What people call it. */
   name: string;
-  /** The version live now: what Run starts is read again for each, in place, so a Run dialog already open stays open. None live, there is nothing to start. */
-  live: number | null;
+  /** The version live now: what a run starts with is read again for each, in place, so an open dialog stays open. */
+  live: number;
+  /** Whether it is paused: it starts no runs until someone who builds it resumes it. */
+  paused: boolean;
   onFiles?: () => void;
   /** Opens a run beside the workflow's runs. */
   onOpenRun?: (id: string) => void;
   /** Takes the run a start started, by its ID, before its runs are read again. */
   onStarted?: (id: string) => void;
-  /** How its button shows. @default "words" */
-  face?: RunFace;
 }) => {
   const core = useCore();
   const router = useRouter();
@@ -348,9 +375,6 @@ export const StartIndependentRun = ({
   useEffect(() => {
     let stopped = false;
     const read = async (): Promise<void> => {
-      if (live === null) {
-        return;
-      }
       try {
         const given = await core.withSession(
           async (session) =>
@@ -383,53 +407,27 @@ export const StartIndependentRun = ({
     readAgain();
   };
 
-  // In a toolbar, after a separator that stands only while it does.
-  const placed = (button: ReactElement): ReactElement =>
-    face === "icon" ? (
-      <>
-        <Separator decorative orientation="vertical" />
-        {button}
-      </>
-    ) : (
-      button
-    );
-  if (live === null) {
-    return null;
-  }
   // Read once, a later read that failed leaves it, and a dialog open on it.
-  if (form === undefined && unread !== undefined) {
-    const why = t`Run isn't available: ${unread}`;
-    return face === "icon" ? (
-      placed(
-        // Its tooltip says why Run isn't in its place.
-        <Button
-          aria-label={t`Try again`}
-          onClick={tryAgain}
-          size="icon-sm"
-          tooltip={why}
-          variant="outline"
-        >
-          <Icon icon={RefreshCwIcon} />
-        </Button>
-      )
-    ) : (
-      <RunReadFailed failure={why} retry={tryAgain} />
-    );
-  }
-  const version = form?.version ?? null;
-  if (version === null) {
-    return null;
-  }
-  return placed(
+  const ready = typeof form?.version === "number";
+  const version = form?.version ?? live;
+  return (
     <StartDialog
+      onOpenChange={onOpenChange}
+      open={open}
+      returnTo={returnTo}
       name={name}
       description={t`Runs version ${version} for real, as you, with what you fill in here.`}
+      ready={ready}
+      paused={paused}
       args={form?.args ?? null}
       workflow={workflow}
-      face={face}
       onFiles={onFiles}
       onOpenRun={onOpenRun}
-      unread={unread}
+      unread={
+        form !== undefined && !ready
+          ? t`There is no live version to run.`
+          : unread
+      }
       onReadAgain={tryAgain}
       regained={unread === undefined ? retried : undefined}
       start={async (input, key) => {

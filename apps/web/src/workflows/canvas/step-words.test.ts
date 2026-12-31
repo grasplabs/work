@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { humanized } from "./step-words.ts";
+import { humanized } from "../../humanized.ts";
 
 // A name a workflow's ID gives, as its panels and cards say it.
 

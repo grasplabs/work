@@ -5,7 +5,8 @@ import { usePages } from "../teammates/pages.tsx";
 
 // The answers a workflow's runs wait for from the reader, a page at a
 // time: the first as the page read it or heard it since (live-runs.ts),
-// the rest as the reader asks for them, in the runs beside the canvas
+// the rest as the reader asks for them. Both places that list them read
+// them so: Runs (traces.tsx) and the runs beside the canvas
 // (runs-panel.tsx).
 
 /** What stands in for a first page that wasn't read. */

@@ -844,8 +844,8 @@ const VersionItem = ({
   version: SubjectVersion;
   live: boolean;
   release: AppRelease | undefined;
-  /** Who published it, as the list names them. */
-  by: string;
+  /** Who published it, as the list names them; null when it is the reader. */
+  by: string | null;
   /** What its kind says of it besides (`DraftHistory`'s `details`). */
   details: ReactNode;
   menu: ReactNode;
@@ -861,21 +861,56 @@ const VersionItem = ({
         {details}
         <Text as="span" color="subtle" size="xs">
           {/* A version never live (the first of an App made from a
-            blueprint) was made, not published. */}
-          {version.label === null ? (
+            blueprint) was made, not published. An App's version is shared
+            with its team; a workflow's is published, and runs. When, set off
+            by a dot, reads the same whether it is a time ("11:25 AM") or how
+            long ago. */}
+          {version.label === null && by === null ? (
             <Trans>
-              {by} created it <time dateTime={version.createdAt}>{since}</time>
+              You created it · <time dateTime={version.createdAt}>{since}</time>
             </Trans>
-          ) : (
+          ) : null}
+          {version.label === null && by !== null ? (
             <Trans>
-              {by} shared it <time dateTime={version.createdAt}>{since}</time>
+              {by} created it ·{" "}
+              <time dateTime={version.createdAt}>{since}</time>
             </Trans>
-          )}
+          ) : null}
+          {version.label !== null && version.kind === "app" && by === null ? (
+            <Trans>
+              You shared it · <time dateTime={version.createdAt}>{since}</time>
+            </Trans>
+          ) : null}
+          {version.label !== null && version.kind === "app" && by !== null ? (
+            <Trans>
+              {by} shared it · <time dateTime={version.createdAt}>{since}</time>
+            </Trans>
+          ) : null}
+          {version.label !== null &&
+          version.kind === "workflow" &&
+          by === null ? (
+            <Trans>
+              You published it ·{" "}
+              <time dateTime={version.createdAt}>{since}</time>
+            </Trans>
+          ) : null}
+          {version.label !== null &&
+          version.kind === "workflow" &&
+          by !== null ? (
+            <Trans>
+              {by} published it ·{" "}
+              <time dateTime={version.createdAt}>{since}</time>
+            </Trans>
+          ) : null}
         </Text>
       </ItemContent>
       <ItemActions>
         {live ? (
-          <Badge variant="success">{t`Your team has this one`}</Badge>
+          <Badge variant="success">
+            {version.kind === "app"
+              ? t`Your team has this one`
+              : t({ message: "Live", context: "how a workflow stands" })}
+          </Badge>
         ) : null}
         {release === undefined ? null : <ReleaseBadges release={release} />}
         {menu}
@@ -978,7 +1013,7 @@ const VersionsView = ({
             key={String(each.version)}
             by={
               each.author === identity.userId
-                ? t`You`
+                ? null
                 : (people.get(each.author) ?? each.author)
             }
             details={renderDetails?.(each)}

@@ -10,6 +10,7 @@ import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 
 import { formatList } from "../../format.ts";
+import { humanized } from "../../humanized.ts";
 import { conditionIn, covers } from "../conditions.ts";
 import type { Condition, Rule, RuleOp, RuleValue } from "../conditions.ts";
 import {
@@ -25,7 +26,7 @@ import type { StepData } from "../step-data.ts";
 import type { Called } from "../test-calls.ts";
 import { numberText } from "../typed-number.ts";
 import { choiceOf, isOutcome } from "./canvas-layout.ts";
-import { humanized, recordName, spanWords, stepTitle } from "./step-words.ts";
+import { recordName, spanWords, stepTitle } from "./step-words.ts";
 
 // What each step says of itself, in its own words, for its card on the
 // canvas: what an AI or a person is asked, why it stops, what it waits for,

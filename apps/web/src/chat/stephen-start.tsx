@@ -7,6 +7,7 @@ import { tintOf } from "./chat-soul.ts";
 import { Composer } from "./composer/composer.tsx";
 import { unavailableText } from "./composer/models-unavailable.tsx";
 import { useBoxDraft } from "./composer/use-ask.ts";
+import { OverLog } from "./over-log.tsx";
 import { readingStyles } from "./reading.stylex.ts";
 import { StephenBar } from "./stephen-bar.tsx";
 import { useNewChat } from "./use-new-chat.ts";
@@ -46,19 +47,24 @@ export const StephenStart = () => {
         aria-label="Stephen"
         {...stylex.props(chatColumn.canvas, readingStyles.underPill)}
       >
-        <Standing>
-          <Hello soul={stephenThere} />
-        </Standing>
-        <Foot>
-          <Composer
-            onRetry={retry}
-            personalUnavailable={modelsUnavailable?.why === "personal"}
-            placeholder={t`Message Stephen…`}
-            style={styles.box}
-            {...(unavailable === undefined ? {} : { unavailable })}
-            {...draft}
-          />
-        </Foot>
+        <OverLog
+          foot={
+            <Foot>
+              <Composer
+                onRetry={retry}
+                personalUnavailable={modelsUnavailable?.why === "personal"}
+                placeholder={t`Message Stephen…`}
+                style={styles.box}
+                {...(unavailable === undefined ? {} : { unavailable })}
+                {...draft}
+              />
+            </Foot>
+          }
+        >
+          <Standing>
+            <Hello soul={stephenThere} />
+          </Standing>
+        </OverLog>
       </section>
     </div>
   );

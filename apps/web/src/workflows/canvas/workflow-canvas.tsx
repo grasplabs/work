@@ -23,12 +23,21 @@ import { createHover } from "./canvas-hover.ts";
 import { END_ID, START_ID, layoutOf, ruleKey } from "./canvas-layout.ts";
 import type {
   Box,
+  PlacedCard,
   CanvasLayout,
   InsertAt,
   LayoutOptions,
   PlacedBranch,
 } from "./canvas-layout.ts";
-import { Beyond, Foot, Pane, Top, World, ROOM_ABOVE } from "./canvas-tools.tsx";
+import {
+  BeyondEdges,
+  Dots,
+  Foot,
+  Pane,
+  Top,
+  World,
+  ROOM_ABOVE,
+} from "./canvas-tools.tsx";
 import { styles } from "./canvas.styles.ts";
 import { thenOf } from "./drawn.ts";
 import type { Adding, CanvasEditing, Drawn } from "./drawn.ts";
@@ -41,12 +50,13 @@ import {
 import type { FoundStep } from "./find-step.tsx";
 import { useStepLine, useWayWords } from "./kind-words.ts";
 import {
-  CanvasContext,
+  DRAWER_OVER,
+  DockContext,
   boxOf,
   panelIn,
-  panelLook,
   rectsOf,
-  usePanelPlace,
+  useDocked,
+  useMakeRoom,
 } from "./panel-place.ts";
 import { ruleName } from "./path-control.tsx";
 import { Adders } from "./step-adders.tsx";
@@ -56,6 +66,7 @@ import { StepList } from "./step-list.tsx";
 import { Mark, kindIconOf } from "./step-mark.tsx";
 import { everyTask, isNamed, stepName } from "./step-words.ts";
 import { testPathOf } from "./test-path.ts";
+import type { TestPath } from "./test-path.ts";
 
 // A workflow's canvas, read left to right in blocks (canvas-layout.ts):
 // what starts it on a block of its own; then its steps, a few to a block,
@@ -71,12 +82,16 @@ import { testPathOf } from "./test-path.ts";
 //
 // It opens at full size, or a little under, on the dotted ground: where the drawing runs past
 // the frame, an arrow on that edge goes on, and pressing a way or a line
-// goes where it leads. The canvas's tools stand over its top left corner
-// (undo and redo, for its builders), Find a step and its zoom in the middle
-// of its foot and Run at the end.
-// A step pressed opens its panel under its block where that hides nothing,
-// else beside its card, no taller than what it
-// holds, and under it where the frame is narrow. The page's way back and its
+// goes where it leads. The canvas's tools stand on one bar in the middle of
+// its foot: Undo and Redo, for its builders, then Find a step and its zoom.
+// Its top holds nothing but what is happening to the draft, and its corners
+// nothing: what tries the workflow, Test and Run, is in the page's own bar
+// (run-control.tsx).
+// A step pressed opens its panel floating over the frame's right edge, the
+// canvas's whole height, the frame as wide as it was and the step's card
+// brought into view clear of it; a narrow canvas has it as a sheet over its
+// foot, whose tools go meanwhile, its card over it. A tool's window (Test) docks in
+// the same place, and the two never stand there together. The page's way back and its
 // actions float over its top (frame/canvas-bar.tsx): what it lays there
 // itself stands clear of them. It pans and zooms on the UI SDK
 // (canvas-behaviour.ts).
@@ -93,9 +108,6 @@ import { testPathOf } from "./test-path.ts";
 // reads, a step's ways as lists inside it, each named (a choice's paths as
 // one list, in the order they are checked), and each step's card a button that says what it is and where it goes next. The blocks,
 // the lines, the ports and the ways' rows are drawn for the eye alone.
-
-/** `ROOM_ABOVE` with two rows of it: the page's way back over Undo and Redo. */
-const ROOM_ABOVE_TWO = 120;
 
 /** The padding round the drawing's box, in canvas units. */
 const ROOM = 28;
@@ -259,17 +271,40 @@ const useFoundSteps = (
   };
 };
 
-/** Brings the block a test's run last came to into view where it stopped short: once, and again if that is known only later. */
-const useStoppedView = (
+/** The card furthest along the way a finished test's run took: where that way ends. */
+const furthestOn = (
+  cards: readonly PlacedCard[],
+  path: TestPath | undefined
+): PlacedCard | undefined => {
+  let far: PlacedCard | undefined;
+  for (const card of cards) {
+    const on = path?.steps.has(card.task.id) === true;
+    if (on && (far === undefined || card.x + card.width > far.x + far.width)) {
+      far = card;
+    }
+  }
+  return far;
+};
+
+/**
+ * Brings the block a test's run last came to into view, clear of the window
+ * docked over the frame: where it stopped short, or where the way it took
+ * ends once it finished. Once, and again if that is known only later.
+ */
+const useTestedView = (
   { api }: PrimitiveHandle<typeof canvasBehaviour>,
   { cards, stages }: CanvasLayout,
-  trace: WorkflowCandidateTrace | undefined
+  trace: WorkflowCandidateTrace | undefined,
+  path: TestPath | undefined
 ): void => {
   const last = trace?.steps.at(-1)?.task;
-  const on = cards.find(({ task }) => task.id === last)?.stage;
+  const ended = trace?.status === "completed";
+  const on = (
+    ended ? furthestOn(cards, path) : cards.find(({ task }) => task.id === last)
+  )?.stage;
   const block = stages.find(({ id }) => id === on);
   const end =
-    trace?.status === "failed" || trace?.status === "cancelled"
+    ended || trace?.status === "failed" || trace?.status === "cancelled"
       ? `${trace.runId} ${on ?? ""}`
       : null;
   const shown = useRef<string | null>(null);
@@ -411,7 +446,8 @@ const useInsertWords = (
 
 /**
  * `diagram` on the canvas, named `label`. `onStep` opens a step and
- * `chosen` is the one open, whose `panel` stands beside its card.
+ * `chosen` is the one open, whose `panel` docks over the frame, at
+ * its right edge where the canvas is `DOCK_LEAST` wide, else over its foot.
  * `trigger` is what starts it, its first trigger's kind (null: by hand),
  * unset where the reader isn't told. `catalog` names the apps steps act in
  * and has their logos (none while it isn't read). `ending` says what the
@@ -437,11 +473,12 @@ export const WorkflowCanvas = ({
   deciders,
   unsaved,
   panel,
-  run,
   editing,
   tools,
+  toolWindow,
   notice,
-  backOver = false,
+  barOver = false,
+  away = false,
 }: {
   diagram: WorkflowDiagram;
   label: string;
@@ -464,8 +501,6 @@ export const WorkflowCanvas = ({
   unsaved?: readonly string[];
   /** The open step's panel, and how it closes: Escape in it or on its step, or its own close. */
   panel?: { content: ReactNode; onClose: () => void };
-  /** Run, which starts the live workflow by hand, on its own at the end of its foot. */
-  run?: ReactNode;
   /** Opens what starts it. */
   onTrigger?: () => void;
   /** Opens what it gives back, at its End. */
@@ -474,12 +509,16 @@ export const WorkflowCanvas = ({
   ending?: string;
   /** For its builders: what adding, duplicating and deleting a step do. */
   editing?: CanvasEditing;
-  /** More of its builders' tools, over its top left corner: Undo and Redo. */
+  /** Its builders' tools, first on the bar at its foot: Undo and Redo. */
   tools?: ReactNode;
+  /** A tool's window, docked in the open step's place (`useCanvasDock`): Test's. */
+  toolWindow?: ReactNode;
   /** A word over its top, in the middle: what is happening to the draft. */
   notice?: ReactNode;
-  /** Whether the page's way back floats over its top left corner, its tools then under it. */
-  backOver?: boolean;
+  /** Whether the page's own bar floats over its top: an open step's panel then stands under it. */
+  barOver?: boolean;
+  /** Whether another view of the page shows in its place. */
+  away?: boolean;
 }) => {
   const { t } = useLingui();
   const help = useId();
@@ -502,8 +541,6 @@ export const WorkflowCanvas = ({
   // Before the next hook: across one, the compiler keeps neither, and every
   // render would lay the drawing out anew.
   const tall = tallOf(tasks, { summaries, covered });
-  const roomAbove =
-    backOver && tools !== undefined ? ROOM_ABOVE_TWO : ROOM_ABOVE;
   const { layout, box: canvasBox } = useCanvasLayout(diagram, {
     adding: editing !== undefined,
     pathing: editing?.onAddPath !== undefined,
@@ -523,7 +560,8 @@ export const WorkflowCanvas = ({
       right: layout.bounds.right + ROOM,
       bottom: layout.bounds.bottom + ROOM,
     },
-    roomAbove,
+    roomAbove: ROOM_ABOVE,
+    dockWidth: DRAWER_OVER,
     chosen,
     unsaved,
     onOpen: (id: string) => {
@@ -634,7 +672,7 @@ export const WorkflowCanvas = ({
       handle.api.roving.focus(START_ID);
     }
   }, [diagram, hover, handle, startable, refocus]);
-  useStoppedView(handle, layout, editing?.trace);
+  useTestedView(handle, layout, editing?.trace, path);
   const foundIn = useFoundSteps(tasks, drawn);
   /** What `id` names, as a line does: a block, a loop's end, or the End. */
   const blockOf = (id: string): Box =>
@@ -644,10 +682,14 @@ export const WorkflowCanvas = ({
     layout.end ??
     layout.start;
   const show = (box: Box) => handle.api.show(boxOf(box));
-  // The open step's panel is beside it, not modal: Escape closes it only when
+  // The open step's panel docks by it, not modal: Escape closes it only when
   // pressed in the panel or on the open step's row, and only once nothing
   // in there has taken the key. Anywhere else, Escape stays the page's.
   const panelBox = useRef<HTMLDivElement>(null);
+  // Where the open step's panel, or a tool's window, docks.
+  const [dock, setDock] = useState<HTMLDivElement | null>(null);
+  const stepOpen = panel !== undefined;
+  const docked = useDocked(canvasBox, away);
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const { target } = event;
     if (
@@ -672,10 +714,9 @@ export const WorkflowCanvas = ({
   // pulled from elsewhere, as Fit, which closed it, or the chat beside it
   // while the person types.
   const opened = useRef<string | null>(null);
-  const panelPlace = usePanelPlace(
+  useMakeRoom(
     handle,
     panel === undefined ? null : chosen,
-    layout,
     rects,
     canvasBox,
     panelBox
@@ -706,76 +747,81 @@ export const WorkflowCanvas = ({
       ...(diagram.tasks.length === 0 ? { tabIndex: 0 } : {}),
       ...stylex.props(styles.frame),
       children: (
-        <Pane>
-          <World>
-            <Stages stages={layout.stages} tasks={tasks} />
-            <Ways
-              chosen={chosen}
-              editing={editing !== undefined}
-              layout={layout}
-              path={path}
-              onOpen={(task) => {
-                onStep(task, task.id);
-              }}
-              onShow={(box) => {
-                show(box);
-              }}
-              tasks={tasks}
-            />
-            <Loops loops={layout.loops} />
-            <Lines
-              hover={editing === undefined ? undefined : hover}
-              layout={layout}
-              onGo={({ from, to }) => {
-                // Where it leads, or back where it comes from.
-                if (!show(blockOf(to))) {
-                  show(blockOf(from));
-                }
-              }}
-              path={path}
-            />
-            <EdgeCard
-              box={layout.start}
-              chosen={chosen === START_ID}
-              id={START_ID}
-              label={t`What starts it: ${startTitle}`}
-              // Its panel says more; nothing where this reader isn't told how.
-              line={trigger === undefined ? undefined : startTitle}
-              mark={<Mark hint={starts.hint} icon={starts.icon} tone="start" />}
-              pressable={startable}
-              title={t({
-                message: "Start",
-                context: "where a workflow's run starts",
-              })}
-              unsaved={unsaved}
-            />
-            <EndCard
-              chosen={chosen === END_ID}
-              ending={ending}
-              layout={layout}
-              path={path}
-              pressable={onEnd !== undefined}
-              unsaved={unsaved}
-            />
-            <StepList
-              drawn={drawn}
-              label={t({
-                message: "Steps",
-                context: "a workflow's steps, drawn as a flow",
-              })}
-              tasks={diagram.tasks}
-            />
-            {adding === undefined ? null : (
-              <Adders
-                adding={adding}
-                blank={diagram.tasks.length === 0}
-                hover={hover}
+        <>
+          <Dots />
+          <Pane>
+            <World>
+              <Stages stages={layout.stages} tasks={tasks} />
+              <Ways
+                chosen={chosen}
+                editing={editing !== undefined}
                 layout={layout}
-                wordsOf={insertWords}
+                path={path}
+                onOpen={(task) => {
+                  onStep(task, task.id);
+                }}
+                onShow={(box) => {
+                  show(box);
+                }}
+                tasks={tasks}
               />
-            )}
-          </World>
-        </Pane>
+              <Loops loops={layout.loops} />
+              <Lines
+                hover={editing === undefined ? undefined : hover}
+                layout={layout}
+                onGo={({ from, to }) => {
+                  // Where it leads, or back where it comes from.
+                  if (!show(blockOf(to))) {
+                    show(blockOf(from));
+                  }
+                }}
+                path={path}
+              />
+              <EdgeCard
+                box={layout.start}
+                chosen={chosen === START_ID}
+                id={START_ID}
+                label={t`What starts it: ${startTitle}`}
+                // Its panel says more; nothing where this reader isn't told how.
+                line={trigger === undefined ? undefined : startTitle}
+                mark={
+                  <Mark hint={starts.hint} icon={starts.icon} tone="start" />
+                }
+                pressable={startable}
+                title={t({
+                  message: "Start",
+                  context: "where a workflow's run starts",
+                })}
+                unsaved={unsaved}
+              />
+              <EndCard
+                chosen={chosen === END_ID}
+                ending={ending}
+                layout={layout}
+                path={path}
+                pressable={onEnd !== undefined}
+                unsaved={unsaved}
+              />
+              <StepList
+                drawn={drawn}
+                label={t({
+                  message: "Steps",
+                  context: "a workflow's steps, drawn as a flow",
+                })}
+                tasks={diagram.tasks}
+              />
+              {adding === undefined ? null : (
+                <Adders
+                  adding={adding}
+                  blank={diagram.tasks.length === 0}
+                  hover={hover}
+                  layout={layout}
+                  wordsOf={insertWords}
+                />
+              )}
+            </World>
+          </Pane>
+        </>
       ),
     },
     "div"
@@ -794,30 +840,33 @@ export const WorkflowCanvas = ({
         }
       }}
       ref={canvasBox}
-      {...stylex.props(styles.canvas)}
+      {...stylex.props(styles.canvas, stylex.defaultMarker())}
     >
       <p id={help} {...stylex.props(visuallyHidden)}>
         {t`Each step is a button: the arrow keys go to the nearest step that way, and Enter opens it. Plus and minus zoom, 0 goes back to full size. Drag the ground or scroll to move around.`}
       </p>
       {frame}
       {/* Right after the steps, so Tab reaches it before the bar at its foot. */}
-      {panel === undefined ? null : (
-        <div ref={panelBox} {...stylex.props(panelLook(panelPlace))}>
-          {panel.content}
-        </div>
-      )}
-      {/* A panel has the frame's room while a step is open. */}
-      {panel === undefined
-        ? (["left", "right", "top", "bottom"] as const).map((edge) => (
-            <Beyond canvas={handle} edge={edge} key={edge} />
-          ))
-        : null}
-      <CanvasContext value={{ api: handle.api, box: canvasBox, layout }}>
-        <Top backOver={backOver} notice={notice} tools={tools} />
-      </CanvasContext>
+      <div
+        data-canvas-dock=""
+        ref={setDock}
+        {...stylex.props(styles.dock, barOver && styles.dockUnder)}
+      >
+        {panel === undefined ? null : (
+          <div ref={panelBox} {...stylex.props(styles.stepPanel)}>
+            {panel.content}
+          </div>
+        )}
+      </div>
+      <BeyondEdges canvas={handle} docked={docked} stepOpen={stepOpen} />
+      <DockContext value={{ dock, docked, stepOpen, hold: handle.api.hold }}>
+        {toolWindow}
+      </DockContext>
+      <Top notice={notice} />
       {/* The whole drawing, nothing over it: the open step closes, as by its own Close. */}
       <Foot
         canvas={handle}
+        docked={docked}
         find={{
           steps: foundIn(layout),
           onStep,
@@ -828,7 +877,8 @@ export const WorkflowCanvas = ({
               : cardIn(canvasBox.current, found),
         }}
         onFit={panel?.onClose}
-        run={run}
+        stepOpen={stepOpen}
+        tools={tools}
       />
     </section>
   );

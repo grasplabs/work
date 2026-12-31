@@ -101,6 +101,8 @@ export interface CanvasBehaviourOptions {
   bounds?: SpatialRect;
   /** Room above the drawing, clear of what floats over the frame's top, in screen pixels. */
   roomAbove?: number;
+  /** Room taken at the frame's right by a docked overlay (a step's panel or a tool's window), in screen pixels. */
+  dockWidth?: number;
   /** Opens a step. */
   onOpen?: (id: string) => void;
   /** What a screen reader hears after a zoom key, in the page's language. */
@@ -135,8 +137,6 @@ const allSaved: readonly string[] = [];
 const noFocus: string | null = null;
 
 const noRect: SpatialRect = { left: 0, top: 0, right: 0, bottom: 0 };
-/** No panel stands beside what comes into view. */
-const noRoom = { width: 0, height: 0 };
 
 /** An edge of the frame the drawing may run past. */
 export type Edge = "left" | "right" | "top" | "bottom";
@@ -184,6 +184,12 @@ const leastShift = (
 
 /** The ground's dots, a step apart at full size, in screen pixels. */
 const GRID = 20;
+/** How far the dots layer bleeds past the frame on every edge (must exceed max `gridAt(zoom)` = 30px). */
+const DOTS_BLEED = 40;
+
+/** Modulo offset in `[0, step)` so translating the bled dots layer stays aligned with `at` without repainting. */
+const dotShift = (at: number, step: number): number =>
+  (((at + DOTS_BLEED) % step) + step) % step;
 /** How far apart they stand at `zoom`: every other one goes before they crowd. */
 const gridAt = (zoom: number): number => {
   let step = GRID * zoom;
@@ -204,6 +210,7 @@ export const canvasBehaviour = definePrimitive({
     rects: "value",
     bounds: "value",
     roomAbove: "value",
+    dockWidth: "value",
     onOpen: "callback",
     zoomWords: "value",
     chosen: "value",
@@ -214,23 +221,37 @@ export const canvasBehaviour = definePrimitive({
     focused: noFocus,
     chosen: options.chosen ?? null,
     unsaved: options.unsaved ?? allSaved,
-    // The frame's size and the drawing's box, for what stands past its edges.
+    // The frame's size, the drawing's box, and the right overlay's width,
+    // for what stands past its edges.
     size: { width: 0, height: 0 },
     drawing: options.bounds ?? noRect,
+    side: 0,
   }),
-  // A pan or a zoom changes the world's transform alone: nothing renders.
-  live: ["viewport", "size", "drawing"],
+  // A pan, a zoom or an overlay opening changes live state alone: nothing renders.
+  live: ["viewport", "size", "drawing", "side"],
   api: (context) => {
     // Whether the person has moved the view yet: until then, it opens
     // afresh whenever the frame's size or the drawing changes (the page
-    // settling round it, a panel docking beside it, Grasp writing it);
-    // after, it stays where they left it. Either way a step open stays in
-    // view (`settle`).
+    // settling round it, Grasp writing it); after, it stays where they
+    // left it. Either way a step open stays in view (`settle`).
     let moved = false;
     // Whether the view has stood on the drawing yet (`showAt`): a step
     // open as the canvas opens (a link to it) is made room for from where
     // the drawing stands across the frame, never from its corner.
     let placed = false;
+    // What the open step's panel takes of the frame (`makeRoom`): its right
+    // edge as a floating overlay on a wide canvas, or its foot as a sheet
+    // over a narrow one. Kept apart from a docked tool window's right edge
+    // (`toolSide`) so switching straight between the two never clears it.
+    let stepRoom = { below: 0, side: 0 };
+    let toolSide = 0;
+    const side = (): number => Math.max(stepRoom.side, toolSide);
+    const syncSide = (): void => {
+      const next = side();
+      if (context.store.get().side !== next) {
+        context.store.set({ side: next });
+      }
+    };
     const viewport = createViewport(context, {
       key: "viewport",
       surface: () => context.element("root"),
@@ -289,19 +310,22 @@ export const canvasBehaviour = definePrimitive({
         return next;
       }
       const now = viewport.get();
+      const rightEdge = side() > 0 ? side() + ROOM_ROUND : ROOM_SIDES;
       return {
         zoom: next.zoom,
         x: heldTo(
           next.x,
           now.x,
           ROOM_SIDES - bounds.left * next.zoom,
-          size.width - ROOM_SIDES - bounds.right * next.zoom
+          size.width - rightEdge - bounds.right * next.zoom
         ),
         y: heldTo(
           next.y,
           now.y,
           roomAbove - bounds.top * next.zoom,
-          size.height - ROOM_BELOW - bounds.bottom * next.zoom
+          size.height -
+            Math.max(ROOM_BELOW, stepRoom.below) -
+            bounds.bottom * next.zoom
         ),
       };
     };
@@ -319,7 +343,7 @@ export const canvasBehaviour = definePrimitive({
         (bounds.bottom - bounds.top) * zoom;
       placed = true;
       viewport.setViewport({
-        x: acrossAt(zoom, bounds, size.width),
+        x: acrossAt(zoom, bounds, Math.max(0, size.width - toolSide)),
         y: roomAbove + Math.max(0, spare) * OVER - bounds.top * zoom,
         zoom,
       });
@@ -333,7 +357,8 @@ export const canvasBehaviour = definePrimitive({
         return;
       }
       const wide =
-        (size.width - ROOM_SIDES * 2) / Math.max(1, bounds.right - bounds.left);
+        (Math.max(1, size.width - toolSide) - ROOM_SIDES * 2) /
+        Math.max(1, bounds.right - bounds.left);
       const tall =
         (size.height - roomAbove - ROOM_BELOW) /
         Math.max(1, bounds.bottom - bounds.top);
@@ -369,13 +394,13 @@ export const canvasBehaviour = definePrimitive({
     };
     /**
      * Brings `rect` into view the least way there is, clear of what floats
-     * over the frame, with `room` for a panel under it or beside it: at its
-     * end, clear of the steps that lead to it, where the frame has room to
-     * spare; else at its end or its start, whichever is nearer.
+     * over the frame: the docked overlay at its right (`rightRoom`) or the
+     * open step's sheet over its foot (`belowRoom`).
      */
     const bring = (
       rect: SpatialRect,
-      room = noRoom,
+      belowRoom = stepRoom.below,
+      rightRoom = side(),
       reason: "imperative" | "focus-in" = "imperative"
     ): void => {
       const size = frame();
@@ -386,21 +411,21 @@ export const canvasBehaviour = definePrimitive({
       const { x, y, zoom } = shown();
       const left = rect.left * zoom + x;
       const right = rect.right * zoom + x;
-      const side = Math.max(ROOM_ROUND, room.width);
-      const toStart = leastShift(left, right, ROOM_ROUND, size.width - side);
-      const toEnd = leastShift(left, right, side, size.width - ROOM_ROUND);
+      const dx = leastShift(
+        left,
+        right,
+        ROOM_ROUND,
+        size.width - rightRoom - ROOM_ROUND
+      );
       const top = rect.top * zoom + y;
       const bottom = rect.bottom * zoom + y;
-      const foot = size.height - Math.max(ROOM_BELOW, room.height);
+      const foot = size.height - Math.max(ROOM_BELOW, belowRoom);
       // Its block's header over it too, where the frame is tall enough.
       const head = Math.min(
         roomAbove + STAGE_HEAD * zoom,
         foot - (bottom - top)
       );
       const dy = leastShift(top, bottom, Math.max(roomAbove, head), foot);
-      const spare = size.width - side - (right - left);
-      const nearer = Math.abs(toEnd) < Math.abs(toStart) ? toEnd : toStart;
-      const dx = spare >= (right - left) / 2 ? toStart : nearer;
       if (dx !== 0 || dy !== 0) {
         viewport.panBy(dx, dy, { reason });
       }
@@ -431,6 +456,10 @@ export const canvasBehaviour = definePrimitive({
       const chosen = options.chosen ?? null;
       if (context.store.get().chosen !== chosen) {
         context.store.set({ chosen });
+      }
+      if (chosen === null) {
+        stepRoom = { below: 0, side: 0 };
+        syncSide();
       }
       const unsaved = options.unsaved ?? allSaved;
       if (context.store.get().unsaved !== unsaved) {
@@ -481,13 +510,16 @@ export const canvasBehaviour = definePrimitive({
         context.store.set({ size });
         settle();
       },
-      /** Goes on past `edge`, most of a frame at a time. */
+      /** Goes on past `edge`, most of the unobstructed frame at a time. */
       goOn: (edge: Edge) => {
         const { width = 0, height = 0 } = frame() ?? {};
+        const usableWidth = Math.max(0, width - side());
         moved = true;
         glide(() => {
           viewport.panBy(
-            { left: 1, right: -1, top: 0, bottom: 0 }[edge] * width * PAGE,
+            { left: 1, right: -1, top: 0, bottom: 0 }[edge] *
+              usableWidth *
+              PAGE,
             { top: 1, bottom: -1, left: 0, right: 0 }[edge] * height * PAGE
           );
         });
@@ -514,11 +546,15 @@ export const canvasBehaviour = definePrimitive({
         }
       },
       /**
-       * Makes room for a panel beside step `id`'s card, `width` wide with
-       * its margins, or `height` tall under it: nothing moves where the
-       * card stands whole with room on either side.
+       * Makes room for step `id`'s panel — `side` of the frame's right where
+       * it floats over a wide canvas, or `below` of its foot where it is a
+       * sheet over a narrow one — and brings its card clear of it: nothing
+       * moves where it stands clear already. The room is kept while a step
+       * is open.
        */
-      makeRoom: (id: string, room: { width: number; height: number }) => {
+      makeRoom: (id: string, room: { below: number; side: number }) => {
+        stepRoom = room;
+        syncSide();
         const rect = context.options().rects?.get(id);
         if (rect === undefined) {
           return;
@@ -537,50 +573,22 @@ export const canvasBehaviour = definePrimitive({
           });
         }
         glide(() => {
-          bring(rect, room);
+          bring(rect, room.below, side());
         });
       },
       /**
-       * Makes room under the whole drawing for a window of `least` to `most`
-       * tall, `clear` of the frame's foot: its size stays, and it moves up or
-       * down alone. How far down the frame the drawing then reaches; nothing
-       * moves where there isn't the room.
+       * Reserves or releases the right overlay's width for a docked tool
+       * window (test-draft.tsx): while open, the view stays where it stood
+       * and anything brought into view comes clear of it.
        */
-      makeRoomUnder: ({
-        least,
-        most,
-        clear,
-      }: {
-        least: number;
-        most: number;
-        clear: number;
-      }): number | undefined => {
-        const size = frame();
-        // Not before it has opened on the size it has: it would open anew.
-        if (
-          bounds === undefined ||
-          size === undefined ||
-          context.store.get().size.width === 0
-        ) {
-          return undefined;
+      hold: (open = true) => {
+        if (open) {
+          moved = true;
+          toolSide = context.options().dockWidth ?? 0;
+        } else {
+          toolSide = 0;
         }
-        const { y, zoom } = shown();
-        const top = bounds.top * zoom + y;
-        const bottom = bounds.bottom * zoom + y;
-        const foot = size.height - clear;
-        const above = roomAbove ?? 0;
-        if (foot - above - (bottom - top) < least) {
-          return undefined;
-        }
-        // Someone works on it: the view stays theirs from here.
-        moved = true;
-        const dy = leastShift(top, bottom, above, foot - most);
-        if (dy !== 0) {
-          glide(() => {
-            viewport.panBy(0, dy);
-          });
-        }
-        return bottom + dy;
+        syncSide();
       },
       /** Where step `id`'s card stands in the frame. */
       placeOf: (id: string): CardPlace | undefined => {
@@ -623,7 +631,7 @@ export const canvasBehaviour = definePrimitive({
       reveal: (id: string) => {
         const rect = context.options().rects?.get(id);
         if (rect !== undefined) {
-          bring(rect, undefined, "focus-in");
+          bring(rect, undefined, undefined, "focus-in");
         }
       },
       step: (id: string) => {
@@ -676,41 +684,53 @@ export const canvasBehaviour = definePrimitive({
           sized.disconnect();
         };
       },
-      // The dots move and grow with the drawing they lie under.
-      live: live(({ viewport: { x, y, zoom } }) => ({
-        style: css({
-          "background-position": `${String(x)}px ${String(y)}px`,
-          "background-size": `${String(gridAt(zoom))}px ${String(gridAt(zoom))}px`,
-        }),
-      })),
     }),
-    // The way on past an edge of the frame, there while the drawing runs
-    // past it. A frame with no size yet shows none.
-    beyond: slot<{ value: Edge }>({
-      props: { value: "string" },
-      live: live(({ viewport: { x, y, zoom }, size, drawing }, { props }) => {
-        const past = {
-          left: -(drawing.left * zoom + x),
-          top: -(drawing.top * zoom + y),
-          right: drawing.right * zoom + x - size.width,
-          bottom: drawing.bottom * zoom + y - size.height,
-        }[props.value];
+    // The ground's dots: translated on the compositor instead of repainting
+    // `background-position` on a full-screen radial-gradient every wheel tick.
+    dots: slot({
+      live: live(({ viewport: { x, y, zoom } }) => {
+        const step = gridAt(zoom);
         return {
-          hidden: size.width === 0 || past < PAST_EDGE ? "" : undefined,
+          style: css({
+            transform: `translate3d(${String(dotShift(x, step))}px, ${String(dotShift(y, step))}px, 0)`,
+            "background-size": `${String(step)}px ${String(step)}px`,
+          }),
         };
       }),
+    }),
+    // The way on past an edge of the frame, there while the drawing runs
+    // past it (or behind a docked right overlay). A frame with no size yet shows none.
+    beyond: slot<{ value: Edge }>({
+      props: { value: "string" },
+      live: live(
+        (
+          { viewport: { x, y, zoom }, size, drawing, side: right },
+          { props }
+        ) => {
+          const past = {
+            left: -(drawing.left * zoom + x),
+            top: -(drawing.top * zoom + y),
+            right: drawing.right * zoom + x - (size.width - right),
+            bottom: drawing.bottom * zoom + y - size.height,
+          }[props.value];
+          return {
+            hidden: size.width === 0 || past < PAST_EDGE ? "" : undefined,
+          };
+        }
+      ),
       press: ({ api, props }) => {
         api.goOn(props.value);
       },
     }),
     // What a drawing gets only where the frame can't show it whole at a size
-    // that reads, wherever the view stands: it comes and goes with the frame
-    // or the drawing, never with a pan or a zoom.
+    // that reads, wherever the view stands: it comes and goes with the frame,
+    // the overlay docked over its right or the drawing, never with a pan or
+    // a zoom.
     cropped: slot({
-      live: live(({ size, drawing }) => ({
+      live: live(({ size, drawing, side }) => ({
         hidden:
           size.width === 0 ||
-          ((drawing.right - drawing.left) * LEAST_OPEN <= size.width &&
+          ((drawing.right - drawing.left) * LEAST_OPEN <= size.width - side &&
             (drawing.bottom - drawing.top) * LEAST_OPEN <=
               size.height - ROOM_BELOW)
             ? ""

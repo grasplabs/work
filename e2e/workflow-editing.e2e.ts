@@ -47,7 +47,8 @@ const runOn = async (
   order: string,
   amount: number
 ): Promise<void> => {
-  await page.getByRole("button", { name: "Run", exact: true }).click(pageRead);
+  await page.getByRole("button", { name: "More run options" }).click(pageRead);
+  await page.getByRole("menuitem", { name: /^Run live version/u }).click();
   const start = page.getByRole("dialog", { name: "Start a run" });
   await start.getByLabel("order").fill(order);
   await start.getByLabel("amount").fill(String(amount));
@@ -166,7 +167,10 @@ test("a builder makes a workflow in chat, changes it on the canvas and in chat a
     .click();
   await expect(
     page
-      .getByRole("region", { name: "What the run of version 1 did" })
+      // Its version by the label it went live with, as everywhere.
+      .getByRole("region", {
+        name: /^What the run of version \d+\.\d+\.1 did$/u,
+      })
       .getByRole("listitem", { name: "Wait one more second", exact: true })
       .getByText("Done", { exact: true })
   ).toBeVisible(pageRead);

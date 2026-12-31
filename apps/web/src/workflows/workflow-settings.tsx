@@ -32,6 +32,7 @@ import type { ReactNode } from "react";
 import type { Loaded } from "../core/load-from-core.tsx";
 import { useCoreAction } from "../core/use-core-action.ts";
 import { DraftHistory } from "../drafts/draft-history.tsx";
+import { LinkBar } from "../drafts/share-dialog.tsx";
 import { Sharing } from "../drafts/sharing.tsx";
 import { formatList } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -84,15 +85,18 @@ const styles = stylex.create({
     gridTemplateColumns: "minmax(0,1fr)",
     gap: space[6],
   },
-  // A row's value: status and Pause side by side, or one under the other
-  // where they don't fit.
+  // A row's value: status and Pause side by side, a long status wrapping
+  // before Pause.
   inline: {
     display: "flex",
-    flexWrap: "wrap",
     alignItems: "center",
-    gap: space[2],
+    columnGap: space[3],
     minWidth: 0,
   },
+  // A long status in even lines, never a last word alone.
+  status: { maxWidth: "17rem", minWidth: 0, textWrap: "balance" },
+  // A dot on the middle of the words after it.
+  asks: { display: "inline-flex" },
   // A row's opener as wide as its words, up to a little over half the row
   // (the field's own width): a long value gives way before the row's name.
   // On a phone one too long to stand beside the name goes under it.
@@ -100,8 +104,12 @@ const styles = stylex.create({
     minWidth: 0,
     maxWidth: { default: "min(20rem, 55cqi)", [media.maxSm]: "100%" },
   },
-  // On the row's end edge, under its name too, as on a phone.
-  end: { marginInlineStart: "auto" },
+  // On the row's end edge, under its name too, as on a phone: its words and
+  // chevron end where the other rows' values end, its fill past them.
+  end: {
+    marginInlineStart: "auto",
+    marginInlineEnd: `calc(-1 * ${space["3"]})`,
+  },
   // With no actions under it, a dialog's body keeps clear of its edge.
   dialog: { marginBlockEnd: space[6] },
   // A dialog's parts, a step apart.
@@ -142,8 +150,8 @@ const VersionDetails = ({ version }: { version: WorkflowResourceVersion }) => {
       <span>
         <Badge size="sm" variant="warning">
           {version.refused.code === "version.outdated"
-            ? t`Made by an earlier platform release: publish it again`
-            : t`Damaged: contact Grasp support`}
+            ? t`Needs publishing again after an update`
+            : t`Can't be read: contact Grasp support`}
         </Badge>
       </span>
     );
@@ -151,7 +159,7 @@ const VersionDetails = ({ version }: { version: WorkflowResourceVersion }) => {
   return version.modelSteeredWrites.length === 0 ? null : (
     <span {...stylex.props(styles.wrap)}>
       <Text as="span" color="muted" size="sm">
-        {t`Writes a model may steer:`}
+        {t`Changes AI can make:`}
       </Text>
       <SteeredWrites writes={version.modelSteeredWrites} />
     </span>
@@ -190,6 +198,8 @@ export interface WorkflowRead {
   admin: boolean;
   /** How many of the things it uses wait for an admin's approval; undefined while that isn't known. */
   waitingAccess: number | undefined;
+  /** Told once something it uses was approved or revoked here, which changes how many wait. */
+  onAccessChanged: () => void;
   /** Where it stands, in words (workflow-status.tsx). */
   status: ReactNode;
   /** Pause, or Resume while paused, for its builders; none for anyone else. */
@@ -233,7 +243,19 @@ const NameRow = ({ resource }: { resource: WorkflowResource }) => {
   );
 };
 
-/** A row that opens one of the dialogs, what it holds said at its end. */
+/** What an OpenRow says it holds: words, and whether there is anything yet to open. */
+interface Summary {
+  words: string;
+  /** Whether someone has to look at it. */
+  asks?: true;
+  /** Nothing to open yet, before a version is published: its words alone, no press. */
+  closed?: true;
+}
+
+/**
+ * A row that opens one of the dialogs, what it holds said at its end; one
+ * with nothing to open yet says why, and is no press.
+ */
 const OpenRow = ({
   section,
   summary,
@@ -241,12 +263,21 @@ const OpenRow = ({
 }: {
   section: WorkflowSettingsSection;
   /** What it holds, in a few words; where it isn't known, the row only says it opens. */
-  summary: string | undefined;
+  summary: Summary | undefined;
   onOpen: (section: WorkflowSettingsSection) => void;
 }) => {
   const { t, i18n } = useLingui();
   const label = i18n._(sectionLabels[section]);
-  const words = summary ?? t`Details`;
+  const words = summary?.words ?? t`Details`;
+  if (summary?.closed === true) {
+    return (
+      <FactRow label={label}>
+        <Text as="span" color="muted" size="sm">
+          {words}
+        </Text>
+      </FactRow>
+    );
+  }
   return (
     <SettingRow label={label}>
       <Button
@@ -259,6 +290,11 @@ const OpenRow = ({
         truncate
         variant="ghost"
       >
+        {summary?.asks === true ? (
+          <span aria-hidden {...stylex.props(styles.asks)}>
+            <Badge dot variant="warning" />
+          </span>
+        ) : null}
         {words}
         <Icon icon={ChevronRightIcon} />
       </Button>
@@ -270,36 +306,44 @@ const OpenRow = ({
 const useTriggersSummary = (
   triggers: Loaded<WorkflowTrigger[]> | undefined,
   startsWith: StartsWith
-): string | undefined => {
+): Summary | undefined => {
   const { t } = useLingui();
   if (triggers?.state !== "ready") {
     return undefined;
   }
   const blocked = workflowBlock(triggers.data, startsWith);
   if (blocked !== null) {
-    return blocked.why === "waiting"
-      ? t`Waiting for approval`
-      : t`Needs attention`;
+    return {
+      words:
+        blocked.why === "waiting"
+          ? t`Waiting for approval`
+          : t`Needs attention`,
+      asks: true,
+    };
   }
   const on = triggers.data.filter(({ enabled }) => enabled).length;
-  return on === 0
-    ? t`Started by hand`
-    : t`${plural(on, { one: "# trigger on", other: "# triggers on" })}`;
+  return {
+    words:
+      on === 0
+        ? t`Started by hand`
+        : t`${plural(on, { one: "# trigger on", other: "# triggers on" })}`,
+  };
 };
 
 /**
  * What a run of its live version is given as it starts, and apart from
- * that how many parameters its builders set for every run, from what the
- * page read; none where neither is known. Both are its live version's.
+ * that how many settings (its parameters) its builders set for every run,
+ * from what the page read; none where neither is known. Both are its live
+ * version's: nothing to open before one is published.
  */
 const useAsksSummary = ({
   resource,
   startsWith: { args },
   params,
-}: WorkflowRead): string | undefined => {
+}: WorkflowRead): Summary | undefined => {
   const { t } = useLingui();
   if (resource.currentVersion === null) {
-    return t`Shown once published`;
+    return { words: t`Shown once published`, closed: true };
   }
   const said: string[] = [];
   // Null where core couldn't read them, which isn't asking for nothing.
@@ -313,50 +357,58 @@ const useAsksSummary = ({
   const count = params.state === "ready" ? params.data.params.length : 0;
   if (count > 0) {
     said.push(
-      t`${plural(count, { one: "# parameter", other: "# parameters" })}`
+      t({
+        message: plural(count, { one: "# setting", other: "# settings" }),
+        context: "a workflow's parameters, set for every run",
+      })
     );
   }
-  return said.length === 0 ? undefined : formatList(said);
+  return said.length === 0 ? undefined : { words: formatList(said) };
 };
 
 /**
  * What its live version may use: that some of it waits for approval, else
- * how many permissions its dialog lists; none where the page has neither.
+ * how many permissions its dialog lists; none where the page has neither,
+ * and nothing to open before a version is published.
  */
 const useAccessSummary = ({
   resource: { currentVersion },
   versions,
   waitingAccess = 0,
-}: WorkflowRead): string | undefined => {
+}: WorkflowRead): Summary | undefined => {
   const { t } = useLingui();
   if (currentVersion === null) {
-    return t`Shown once published`;
+    return { words: t`Shown once published`, closed: true };
   }
   if (waitingAccess > 0) {
-    return t`Waiting for approval`;
+    return { words: t`Waiting for approval`, asks: true };
   }
   const permissions = listedVersion(versions, currentVersion)?.bindings.length;
   return permissions === undefined
     ? undefined
-    : t`${plural(permissions, { 0: "No approval needed", one: "# permission", other: "# permissions" })}`;
+    : {
+        words: t`${plural(permissions, { 0: "No permissions", one: "# permission", other: "# permissions" })}`,
+      };
 };
 
-/** Its live version by label, or that none is. */
-const useHistorySummary = (resource: WorkflowResource): string => {
+/** Its live version by label; before one is, what its history holds: the draft's checkpoints. */
+const useHistorySummary = (resource: WorkflowResource): Summary => {
   const { t } = useLingui();
   const { liveLabel } = resource;
-  return liveLabel === null ? t`Not published yet` : t`${liveLabel} is live`;
+  return {
+    words: liveLabel === null ? t`Draft checkpoints` : t`${liveLabel} is live`,
+  };
 };
 
 /** Whom it is shared with, in a few words, for its builders. */
 const useSharingSummary = (
   who: readonly string[] | undefined
-): string | undefined => {
+): Summary | undefined => {
   const { t } = useLingui();
   if (who === undefined) {
     return undefined;
   }
-  return who.length === 0 ? t`Only its builders` : formatList(who);
+  return { words: who.length === 0 ? t`Only its builders` : formatList(who) };
 };
 
 /** History's dialog: its checkpoints and versions, each version's source in its menu. */
@@ -393,8 +445,8 @@ const History = ({ read }: { read: WorkflowRead }) => {
   );
 };
 
-/** What a dialog holds. */
-const DialogPart = ({
+/** What a section holds: in its dialog, or in Publish's own panel. */
+export const WorkflowSection = ({
   section,
   read,
 }: {
@@ -404,13 +456,18 @@ const DialogPart = ({
   const { resource, names, admin, versions } = read;
   const builder = resource.role === "builder";
   if (section === "sharing") {
+    // Its link too, as Share has it: a phone's bar has no Share, only this.
     return (
-      <Sharing
-        mode={builder ? "edit" : "view"}
-        identity={{ userId: names.me }}
-        owner={resource.owner}
-        subject={{ kind: "workflow", id: resource.id }}
-      />
+      <div {...stylex.props(styles.body)}>
+        <LinkBar path={`/workflows/${resource.id}`} />
+        <Sharing
+          bare
+          mode={builder ? "edit" : "view"}
+          identity={{ userId: names.me }}
+          owner={resource.owner}
+          subject={{ kind: "workflow", id: resource.id }}
+        />
+      </div>
     );
   }
   if (section === "triggers") {
@@ -433,6 +490,9 @@ const DialogPart = ({
         builds={builder}
         currentVersion={resource.currentVersion}
         names={names}
+        onChanged={() => {
+          read.onAccessChanged();
+        }}
         versions={versions}
         workflow={resource.id}
       />
@@ -467,11 +527,8 @@ const DialogPart = ({
   return <History read={read} />;
 };
 
-/** The sections whose dialog holds a page's worth: what it may use and its versions. */
-const wideSections: ReadonlySet<WorkflowSettingsSection> = new Set([
-  "files",
-  "history",
-]);
+/** The sections whose dialog holds a page's worth: what it may use. History's list reads best at a dialog's own width. */
+const wideSections: ReadonlySet<WorkflowSettingsSection> = new Set(["files"]);
 
 /** Shows a section's dialog over the view the page is on, or closes it. */
 const useShowSection = (workflow: string, view: WorkflowView | undefined) => {
@@ -549,7 +606,7 @@ export const WorkflowSectionDialog = ({
         </DialogHeader>
         <DialogBody style={styles.dialog}>
           {open === undefined ? null : (
-            <DialogPart read={read} section={open} />
+            <WorkflowSection read={read} section={open} />
           )}
         </DialogBody>
       </DialogContent>
@@ -592,7 +649,7 @@ export const WorkflowSettings = ({ read }: { read: WorkflowRead }) => {
               })}
             >
               <span {...stylex.props(styles.inline)}>
-                {status}
+                <span {...stylex.props(styles.status)}>{status}</span>
                 {pause}
               </span>
             </FactRow>

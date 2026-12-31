@@ -15,8 +15,16 @@ export type Feeling =
 /** How it aims to stand: each part of it by name (film/poses.js). */
 export type Pose = Record<string, number>;
 
+/** Who does it, this time. */
+export interface Doer {
+  /** Which way, thrown anew each time. */
+  side: -1 | 1;
+  /** Has `run` happen once, so many seconds in. */
+  at: (seconds: number, run: () => void) => void;
+  blink: () => void;
+}
 /** Something it does: `run` changes the pose it aims for, `t` seconds in. */
-export type Run = (t: number, pose: Pose, me: unknown) => void;
+export type Run = (t: number, pose: Pose, me: Doer) => void;
 
 /** Where a camera looks, and how near it is. */
 export interface Shot {
@@ -38,8 +46,8 @@ export interface Take {
 export interface Stance {
   /** 1 on a dark page, 0 on a light one. */
   night?: number;
-  face: { gazeX: number; L: { open: number } };
-  head: { yaw: number };
+  face: { gazeX: number; gazeY: number; L: { open: number } };
+  head: { yaw: number; pitch: number };
   /** `skin`: how far its last change of colour has come. */
   turning: { skin: number };
 }
