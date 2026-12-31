@@ -378,6 +378,10 @@ msgstr "{count, plural, one {« {name} » s’exécute même sans approbation.} 
 msgid "{count, plural, one {{first} and # more} other {{first} and # more}}"
 msgstr "{count, plural, one {{first} et # de plus} other {{first} et # de plus}}"
 
+#: src/teammates/draft-review.tsx
+msgid "{count, plural, one {{name} read your mail with {to} of {days} for this.} other {{name} read your mails with {to} of {days} for this.}}"
+msgstr "{count, plural, one {Pour cela, {name} a lu votre e-mail avec {to} du {days}.} other {Pour cela, {name} a lu vos e-mails avec {to} ({days}).}}"
+
 #: src/onboarding/plan-story.tsx
 #: src/onboarding/team-step.tsx
 msgid "{count, plural, one {{names} follows later, on a day you plan with Grasp’s team.} other {{names} follow later, on a day you plan with Grasp’s team.}}"
@@ -19550,6 +19554,10 @@ msgstr "Seul un administrateur peut effacer un fichier importé partagé avec un
 #: src/apps/app-settings.tsx
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Seul un administrateur réinitialise les données d'une App : tous les enregistrements disparaissent définitivement et sa version actuelle repart sans enregistrements."
+
+#: src/teammates/fact-notes.ts
+msgid "Only an earlier mail says this: {items}. Does it still hold?"
+msgstr "Seul un e-mail précédent le dit : {items}. Est-ce toujours valable ?"
 
 #: src/connections/suite-access.tsx
 msgid "Only chats and meetings the person was in."
