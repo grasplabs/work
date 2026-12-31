@@ -51,7 +51,7 @@ const STARTER_LIT = ":is(:hover, :focus-visible):not([aria-disabled=true])";
 const STARTER_LEAVE = "70ms";
 // Where the box's + stands in its row: the capsule's own inset, then half
 // of what its button has round its icon (Damsko's compact PromptInput).
-const PLUS_ROOM = `(${size.controlSm} - ${size.iconSm}) / 2`;
+const PLUS_ROOM = `(${size.controlXs} - ${size.iconSm}) / 2`;
 // The box's own text size: 16px on a phone or a touch screen.
 const TYPING = media.maxSmOrCoarse;
 

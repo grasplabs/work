@@ -368,9 +368,9 @@ const Microphone = ({
 
 /**
  * The capsule's tools: at the start the + menu; at the end what answers
- * (only once something is typed or its model failed, so the box is calm at
- * rest and its placeholder keeps its room), the microphone, then Send (or Stop) and
- * what the page adds.
+ * (only once something is typed or the model or thinking level needs changing,
+ * so the box is calm at rest and its placeholder keeps its room), the
+ * microphone, then Send (or Stop) and what the page adds.
  */
 const BoxTools = ({
   before,
@@ -379,7 +379,7 @@ const BoxTools = ({
   plan,
   modeDisabled,
   typed,
-  modelFailed = false,
+  showModel = false,
   answerer,
   speech,
   unavailable,
@@ -396,7 +396,7 @@ const BoxTools = ({
   plan: BoxPlan | undefined;
   modeDisabled: boolean;
   typed: boolean;
-  modelFailed: boolean | undefined;
+  showModel: boolean | undefined;
   answerer: ReactNode;
   speech: PromptInputSpeechButtonProps | undefined;
   /** Why the box can't dictate now. */
@@ -420,7 +420,7 @@ const BoxTools = ({
     </PromptInputTools>
     <PromptInputTools align="end">
       {before}
-      {typed || modelFailed ? answerer : null}
+      {typed || showModel ? answerer : null}
       <Microphone speech={speech} unavailable={unavailable} />
       <span {...stylex.props(styles.send)}>
         <PromptInputSubmit
@@ -988,7 +988,7 @@ export const Composer = ({
   model,
   credential,
   onModel,
-  modelFailed,
+  showModel,
   efforts = noEfforts,
   effort,
   onEffort,
@@ -1042,8 +1042,8 @@ export const Composer = ({
   model?: string;
   credential?: ChatQuestionCredential;
   onModel?: (model: string, credential?: ChatQuestionCredential) => void;
-  /** The last question's model could not answer: another can be picked before anything is typed. */
-  modelFailed?: boolean;
+  /** Show the model selector while nothing is typed: after a model failure, or a cut-off answer whose thinking level can be lowered. */
+  showModel?: boolean;
   /**
    * The efforts each of `models` takes (`chats.offered()`), the one the
    * question names, and what picks a model at an effort; none for a model
@@ -1264,7 +1264,7 @@ export const Composer = ({
             before={before}
             answerer={answerer}
             typed={typed}
-            modelFailed={modelFailed}
+            showModel={showModel}
             onMention={mentionFrom(mentioning, controller, menu, words)}
             plan={plan}
             modeDisabled={!dictates || busy}

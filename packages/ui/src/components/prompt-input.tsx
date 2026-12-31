@@ -4877,14 +4877,15 @@ const Dictation = ({
       </span>
       <Level level={level} sample={sample} mode={barMode(settling, muted)} />
       {toolButton({
-        "aria-label": words.mute,
-        pressed: muted,
+        // Muted is the microphone struck through, as every call shows it, not a held fill:
+        // its name says what pressing it does.
+        "aria-label": muted ? words.unmute : words.mute,
         off: settling,
         slot: "prompt-input-dictation-mute",
         onClick: () => {
           onMutedChange(!muted);
         },
-        children: <ToolMark icon={MicIcon} />,
+        children: <ToolMark icon={muted ? MicOffIcon : MicIcon} />,
       })}
       {toolButton({
         "aria-label": words.done,

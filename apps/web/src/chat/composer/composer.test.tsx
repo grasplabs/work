@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
 
 import type { ChatQuestionCredential } from "@grasp-os/shared/models";
+import {
+  PromptInput,
+  PromptInputBody,
+  PromptInputFooter,
+  PromptInputSpeechButton,
+  PromptInputTextarea,
+} from "@grasp-os/ui/components/prompt-input";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -156,5 +163,78 @@ describe("the box's controls", () => {
       await Promise.resolve();
     });
     expect(picked).toStrictEqual([[shared, "organization"]]);
+  });
+
+  it("shows the crossed-out microphone and switches to Unmute while dictation is muted", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    onTestFinished(() => {
+      act(() => {
+        root.unmount();
+      });
+      host.remove();
+    });
+    await act(async () => {
+      root.render(
+        <PromptInput compact>
+          <PromptInputBody>
+            <PromptInputTextarea aria-label="Your question" />
+          </PromptInputBody>
+          <PromptInputFooter>
+            <PromptInputSpeechButton listening />
+          </PromptInputFooter>
+        </PromptInput>
+      );
+      await Promise.resolve();
+    });
+    const mute = () =>
+      host.querySelector<HTMLButtonElement>(
+        '[data-slot="prompt-input-dictation-mute"]'
+      );
+    const iconOf = () => mute()?.querySelector("svg")?.innerHTML ?? "";
+    const before = {
+      label: mute()?.getAttribute("aria-label"),
+      pressed: mute()?.getAttribute("aria-pressed"),
+      icon: iconOf(),
+    };
+    await act(async () => {
+      mute()?.click();
+      await Promise.resolve();
+    });
+    const muted = {
+      label: mute()?.getAttribute("aria-label"),
+      pressed: mute()?.getAttribute("aria-pressed"),
+      icon: iconOf(),
+    };
+    await act(async () => {
+      mute()?.click();
+      await Promise.resolve();
+    });
+    const after = {
+      label: mute()?.getAttribute("aria-label"),
+      pressed: mute()?.getAttribute("aria-pressed"),
+      icon: iconOf(),
+    };
+
+    expect({
+      beforeLabel: before.label,
+      beforePressed: before.pressed,
+      mutedLabel: muted.label,
+      mutedPressed: muted.pressed,
+      changedIcon: before.icon !== "" && muted.icon !== before.icon,
+      restoredLabel: after.label,
+      restoredPressed: after.pressed,
+      restoredIcon: after.icon === before.icon,
+    }).toStrictEqual({
+      beforeLabel: "Mute",
+      beforePressed: null,
+      mutedLabel: "Unmute",
+      mutedPressed: null,
+      changedIcon: true,
+      restoredLabel: "Mute",
+      restoredPressed: null,
+      restoredIcon: true,
+    });
   });
 });

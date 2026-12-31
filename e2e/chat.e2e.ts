@@ -88,6 +88,13 @@ const allowWrite = async (
 /** A chat on its own page, where a question asked on Chat's start goes. */
 const chatPageOf = (page: Page) => page.getByRole("main");
 
+// Top fades, bottom clear (`data-scrollable="start"`): at the end of a long chat.
+const topFade =
+  /^linear-gradient\((?:to bottom, )?rgba\(0, 0, 0, 0\).*, rgb\(0, 0, 0\)\)$/u;
+// Top clear, bottom fades (`data-scrollable="end"`): at the top with more below.
+const bottomFade =
+  /^linear-gradient\((?:to bottom, )?rgb\(0, 0, 0\).*, rgba\(0, 0, 0, 0\)(?: [^,]+)?\)$/u;
+
 /**
  * `person`'s own Microsoft 365 connection to mailbox `account`, as connect
  * keeps one. Its connector's tools describe their writes, so one held on
@@ -741,14 +748,14 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await expect(rail).toBeVisible();
   await expect(log).toHaveCSS("overscroll-behavior-y", "none");
   await expect(page.locator("html")).toHaveCSS("overscroll-behavior-y", "none");
-  // Rows fade out under the bar, and only where some are past it. They run
-  // right up to the box, and the last rests clear of it.
-  const faded = /rgba\(0, 0, 0, 0\).*rgb\(0, 0, 0\)\)$/u;
+  // Rows fade out under the bar while some are past it, and before the box
+  // while some remain below. They run right up to the box, and the last rests
+  // clear of it.
   const card = page.locator('[data-slot="chat-footer"] fieldset').first();
   const overBox = async (row: Locator) =>
     (await card.evaluate((el) => el.getBoundingClientRect().top)) -
     (await row.evaluate((el) => el.getBoundingClientRect().bottom));
-  await expect(log).toHaveCSS("mask-image", faded);
+  await expect(log).toHaveCSS("mask-image", topFade);
   await expect.poll(async () => await overBox(log)).toBe(0);
   await expect
     .poll(
@@ -782,11 +789,12 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await page.mouse.move(view.x + 8, view.y + 200);
   await page.mouse.wheel(0, -10_000);
   await expect.poll(top).toBe(0);
-  await expect(log).not.toHaveCSS("mask-image", /rgba\(0, 0, 0, 0/u);
+  await expect(log).toHaveCSS("mask-image", bottomFade);
   expect(await controls()).toStrictEqual(start);
   await page.mouse.move(view.x + view.width - 8, view.y + 200);
   await page.mouse.wheel(0, 10_000);
   await expect.poll(bottom).toBeLessThan(1);
+  await expect(log).toHaveCSS("mask-image", topFade);
   expect(await controls()).toStrictEqual(start);
   await rail.hover();
   await page.mouse.wheel(0, -200);
@@ -985,8 +993,8 @@ test("the chat on every other page carries on the open chat, and Chat starts afr
   // The page stayed where it was.
   expect(new URL(page.url()).pathname).toBe("/apps");
 
-  // Here too the thread ends right at the box, and with more of it below
-  // nothing fades there.
+  // Here too the thread ends right at the box, fading before it while more
+  // remains below and staying clear at its top.
   const full = page.viewportSize();
   await page.setViewportSize({ width: 1440, height: 320 });
   await messages.hover();
@@ -999,7 +1007,9 @@ test("the chat on every other page carries on the open chat, and Chat starts afr
         )
     )
     .toBeGreaterThan(0);
-  await expect(messages).not.toHaveCSS("mask-image", /rgba\(0, 0, 0, 0\)/u);
+  await expect(messages).toHaveCSS("mask-image", bottomFade);
+  await page.mouse.wheel(0, 10_000);
+  await expect(messages).toHaveCSS("mask-image", topFade);
   const edge = chat.locator('[data-slot="chat-footer"] fieldset').first();
   expect(await edge.evaluate((el) => el.getBoundingClientRect().top)).toBe(
     await messages.evaluate((el) => el.getBoundingClientRect().bottom)

@@ -30,7 +30,7 @@ import { chatPage, reading } from "./reading.stylex.ts";
 // the way back to its page stands at the start.
 
 // Narrower than this, the column runs under the parts at the bar's ends.
-const narrow = "@container chat-page (width < 54rem)";
+const narrow = "@container chat-page (width < 58rem)";
 
 const PILL = "2.5rem";
 // How far a small button reaches to fill its pill.

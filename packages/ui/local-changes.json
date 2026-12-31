@@ -326,7 +326,7 @@
   },
   {
     "path": "src/components/prompt-input.tsx",
-    "reason": "The box is one calm surface: its tools are muted marks on quiet round grounds (the secondary Button), so the one filled button is what sends, and its placeholder is a step lighter than muted text.",
+    "reason": "The box is one calm surface: its tools are muted marks on quiet round grounds (the secondary Button), so the one filled button is what sends, its dictation mute shows the microphone struck through and is named Unmute while off (as voice's mute does, with no held fill), and its placeholder is a step lighter than muted text.",
     "since": "2026-12-31"
   },
   {

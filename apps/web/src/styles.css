@@ -231,9 +231,9 @@
  * middle down to the chat's foot in the same time as the fade, on the ease
  * of what arrives, rather than fade out in one place and in at another.
  * The box alone is named, not what stands around it; and it shows its new
- * self alone as it goes, growing to the thread's width on the way, so it is
- * round at both ends at each moment, no words of one box ever slide or fade
- * through the other's, and nothing is stretched or cut. And the sidebar
+ * self alone as it goes, so it is round at both ends at each moment, no words
+ * of one box ever slide or fade through the other's, and nothing is stretched
+ * or cut. And the sidebar
  * shows its new self at once: the chat the question made comes into its
  * list, which a cross-fade would draw over the old list, each row's words
  * through the next one's. The greeting and the ways to begin fade in place
@@ -247,23 +247,6 @@
   :is([data-slot="chat-start-ask"], [data-slot="chat-footer"][data-in-column])
   fieldset:has([contenteditable]) {
   view-transition-name: chat-box;
-}
-
-/* As wide as Chat's start draws it (`homeAsk`, chat/chat-start.tsx), or as the screen where that is less. */
-@keyframes chat-box-widens {
-  from {
-    max-inline-size: 38rem;
-  }
-  to {
-    max-inline-size: 100%;
-  }
-}
-
-:root:active-view-transition-type(chat-ask)
-  [data-slot="chat-footer"][data-in-column]
-  fieldset:has([contenteditable]) {
-  margin-inline: auto;
-  animation: chat-box-widens var(--damsko-duration-ui) var(--damsko-ease);
 }
 
 /* The working light stands behind the box, so it comes once the box is there. */
@@ -370,7 +353,7 @@
 
 ::view-transition-group(chat-panel-box) {
   overflow: clip;
-  border-radius: calc(var(--damsko-space-2) + var(--damsko-space-4));
+  border-radius: calc(var(--damsko-space-2) + var(--damsko-control-xs) / 2);
 }
 
 ::view-transition-old(chat-panel),
@@ -417,9 +400,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root:active-view-transition-type(chat-ask)
-    [data-slot="chat-footer"][data-in-column]
-    fieldset:has([contenteditable]),
   ::view-transition-old(root),
   ::view-transition-new(root),
   ::view-transition-group(chat-question),

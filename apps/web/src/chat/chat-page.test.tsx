@@ -26,6 +26,7 @@ import {
   requestErrors,
 } from "@grasp-os/shared/errors";
 import { modelErrors } from "@grasp-os/shared/models";
+import type { ModelEfforts } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { Public as Soul } from "@grasp-os/shared/teammates";
@@ -281,6 +282,7 @@ const opened = async (
   /** Overrides for the models offered and reading the Soul the chat is with. */
   more?: {
     models?: readonly string[];
+    efforts?: Record<string, ModelEfforts>;
     soul?: () => Promise<Soul>;
   }
 ) => {
@@ -303,7 +305,7 @@ const opened = async (
     offered: async () =>
       await Promise.resolve({
         models: more?.models ?? ["openai/gpt-5", "openai/gpt-5-mini"],
-        efforts: {},
+        efforts: more?.efforts ?? {},
       }),
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       pushList = onUpdate;
@@ -360,7 +362,9 @@ const opened = async (
       chatId: string,
       model: Pick<ChatQuestion, "model" | "effort">
     ) => {
-      asked.push(`continueTurn ${chatId} ${model.model}`);
+      asked.push(
+        `continueTurn ${chatId} ${model.model}${model.effort === undefined ? "" : ` ${model.effort}`}`
+      );
       await Promise.resolve();
     },
     setMode: async (chatId: string, mode: string) => {
@@ -598,6 +602,12 @@ const sent = async (): Promise<void> => {
 const buttonNamed = (name: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find(
     (each) => wordsOf(each) === name
+  );
+
+/** The box's model selector button, while it is shown. */
+const modelButton = (): HTMLButtonElement | undefined =>
+  [...(box()?.closest("form")?.querySelectorAll("button") ?? [])].find((each) =>
+    (each.getAttribute("aria-label") ?? "").startsWith("Model: ")
   );
 
 /**
@@ -3736,6 +3746,144 @@ describe("a chat's own page", () => {
     expect({ shown, asked }).toStrictEqual({
       shown: { said: ["The answer was cut off."], ways: ["Continue"] },
       asked: ["continueTurn chat-a openai/gpt-5"],
+    });
+  });
+
+  it("keeps the model picker in an empty box after a failed model or a cut-off answer that thought, and hides it otherwise", async () => {
+    const efforts: Record<string, ModelEfforts> = {
+      "openai/gpt-5": { levels: ["low", "medium", "high"], default: "high" },
+    };
+    const unmount = async () => {
+      act(() => {
+        root?.unmount();
+      });
+      await settled();
+      document.body.replaceChildren();
+      localStorage.clear();
+    };
+
+    // Normal finished answer: the empty box stays calm without the picker.
+    await opened(
+      "chat-done",
+      undefined,
+      endedAs({ text: "Paris.", end: "done" }, false),
+      undefined,
+      [],
+      undefined,
+      { efforts }
+    );
+    await endingShown();
+    const afterDone = modelButton()?.getAttribute("aria-label") ?? null;
+    await unmount();
+
+    // Failed answer: the empty box keeps the picker so another model can be picked.
+    const failedRun = await opened(
+      "chat-failed",
+      undefined,
+      endedAs({ end: "failed", failure: "model.failed" }, true),
+      undefined,
+      [],
+      undefined,
+      { efforts }
+    );
+    await endingShown();
+    const afterFailed = modelButton()?.getAttribute("aria-label") ?? null;
+    await act(async () => {
+      modelButton()?.click();
+      await Promise.resolve();
+    });
+    const mini = [...document.querySelectorAll('[role="menuitemradio"]')].find(
+      (each) => each.textContent?.startsWith("GPT-5-mini")
+    );
+    await act(async () => {
+      if (mini instanceof HTMLElement) {
+        mini.click();
+      }
+      await Promise.resolve();
+    });
+    act(() => {
+      buttonNamed("Continue")?.click();
+    });
+    await settled();
+    await unmount();
+
+    // Cut-off answer without thinking: no thinking level to lower, box stays calm.
+    await opened(
+      "chat-plain-cutoff",
+      undefined,
+      endedAs({ text: "Half", end: "cut_off" }, true),
+      undefined,
+      [],
+      undefined,
+      { efforts }
+    );
+    await endingShown();
+    const afterPlainCutOff = modelButton()?.getAttribute("aria-label") ?? null;
+    await unmount();
+
+    // Cut-off answer that thought: the empty box keeps the picker so thinking
+    // can be lowered before Continue.
+    const cutOffRun = await opened(
+      "chat-thought-cutoff",
+      undefined,
+      endedAs(
+        {
+          text: "Half",
+          end: "cut_off",
+          reasoning: { text: "Thought hard.", ms: 6000 },
+        },
+        true
+      ),
+      undefined,
+      [],
+      undefined,
+      { efforts }
+    );
+    await endingShown();
+    const afterThoughtCutOff =
+      modelButton()?.getAttribute("aria-label") ?? null;
+    await act(async () => {
+      modelButton()?.click();
+      await Promise.resolve();
+    });
+    const gpt5 = [
+      ...document.querySelectorAll('[data-slot="dropdown-menu-sub-trigger"]'),
+    ].find((each) => each.textContent?.startsWith("GPT-5"));
+    await act(async () => {
+      if (gpt5 instanceof HTMLElement) {
+        gpt5.click();
+      }
+      await Promise.resolve();
+    });
+    const low = [...document.querySelectorAll('[role="menuitemradio"]')].find(
+      (each) => each.textContent?.startsWith("Low")
+    );
+    await act(async () => {
+      if (low instanceof HTMLElement) {
+        low.click();
+      }
+      await Promise.resolve();
+    });
+    act(() => {
+      buttonNamed("Continue")?.click();
+    });
+    await settled();
+
+    expect({
+      afterDone,
+      afterFailed,
+      failedAsked: failedRun.asked,
+      afterPlainCutOff,
+      afterThoughtCutOff,
+      cutOffAsked: cutOffRun.asked,
+    }).toStrictEqual({
+      afterDone: null,
+      afterFailed: "Model: GPT-5, thinking high. Change model or thinking",
+      failedAsked: ["continueTurn chat-failed openai/gpt-5-mini"],
+      afterPlainCutOff: null,
+      afterThoughtCutOff:
+        "Model: GPT-5, thinking high. Change model or thinking",
+      cutOffAsked: ["continueTurn chat-thought-cutoff openai/gpt-5 low"],
     });
   });
 

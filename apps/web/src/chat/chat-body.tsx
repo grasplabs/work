@@ -1112,15 +1112,27 @@ const modelFailed = ({ view }: GlobalChat): boolean => {
   return last?.end === "failed" && last.failure !== undefined;
 };
 
+/** Whether the last answer reached its length limit after thinking, so the person can lower thinking before going on. */
+const thinkingCutOff = (chat: GlobalChat): boolean => {
+  if (!thinkingShownIn(chat)) {
+    return false;
+  }
+  const last = chat.view.messages.findLast(
+    (message) => message.role === "assistant"
+  );
+  return last?.end === "cut_off" && last.reasoning !== undefined;
+};
+
 /** Which model a Soul thinks with is nothing to choose at each message, unless the one it has can't be called. */
 const modelsIn = (
   chat: GlobalChat,
   unavailable: boolean
-): { modelFailed: boolean; onModel?: undefined } => {
+): { showModel: boolean; onModel?: undefined } => {
   const failed = unavailable || modelFailed(chat);
-  return chat.soulId === undefined || failed
-    ? { modelFailed: failed }
-    : { modelFailed: failed, onModel: undefined };
+  if (chat.soulId !== undefined && !failed) {
+    return { showModel: false, onModel: undefined };
+  }
+  return { showModel: failed || thinkingCutOff(chat) };
 };
 
 const ActiveFooter = ({
