@@ -6,8 +6,9 @@ import type {
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
-import { PageHeader } from "@grasp-os/ui/components/page-header";
-import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
+import { Icon, PlusIcon, SearchIcon } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing } from "@grasp-os/ui/lib/utils";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -42,6 +43,7 @@ import { page as pageStyles } from "../teammates/page-styles.ts";
 import { listed, usePages } from "../teammates/pages.tsx";
 import type { Listed } from "../teammates/pages.tsx";
 import { Profile } from "../teammates/profile.tsx";
+import { ReadyPage } from "../teammates/ready-line.tsx";
 import { readySouls } from "../teammates/ready-souls.ts";
 import type { ReadySoulId } from "../teammates/ready-souls.ts";
 import { SearchField } from "../teammates/search-field.tsx";
@@ -56,7 +58,7 @@ import type { Person } from "../teammates/whom.ts";
 
 interface Search {
   /** With `item`, `work` is that one's work. */
-  view?: "company" | "new" | "work" | undefined;
+  view?: "company" | "new" | "ready" | "work" | undefined;
   /** The team whose people's Souls the company's page lists. */
   team?: string | undefined;
   for?: string | undefined;
@@ -68,7 +70,7 @@ interface Search {
 }
 const idOf = (prefix: string) =>
   z.string().regex(new RegExp(`^${prefix}_[a-f0-9-]{36}$`, "u"));
-const views = z.enum(["company", "new", "work"]);
+const views = z.enum(["company", "new", "ready", "work"]);
 const named = z.string().min(1);
 /**
  * What the address asks for, where a Soul it names comes first. A value it
@@ -96,7 +98,7 @@ const validateSearch = (search: Record<string, unknown>): Search => {
   };
 };
 
-/** With more Souls of their own than this a person looks for one, on a phone too. */
+/** With more Souls than this a person looks for one among their own, and among the company's on a phone too. */
 const MANY = 5;
 
 /** Which page of Teammates is read, and for whom. */
@@ -257,6 +259,12 @@ const readView = async (
       admin && owner !== undefined ? await personNamed(api, owner) : undefined;
     return { view, owner: person } as const;
   }
+  if (view === "ready") {
+    return {
+      view,
+      mine: await listed(api.list({ view: "mine", limit: 100 })),
+    } as const;
+  }
   const [mine, requests] = await Promise.all([
     listed(api.list({ view: "mine", limit: 100 })),
     listed(api.requests({ limit: 20 })),
@@ -335,7 +343,9 @@ const useWaiting = () => {
     (item) => item.kind === "teammateDraft"
   );
   const drafts = items.map(({ draft }) => draft);
-  return { feed, failed, items, drafts, moodOf: moodFrom(drafts) };
+  const unread =
+    failed || feed?.unread.some(({ part }) => part === "teammates") === true;
+  return { items, unread, drafts, moodOf: moodFrom(drafts) };
 };
 
 /** The work of one whose work isn't the person's to see: what they asked of it. */
@@ -596,7 +606,7 @@ const First = ({
     async (api, cursor) => await api.list({ view: "mine", cursor, limit: 100 })
   );
   const requests = useRequests(open.requests);
-  const { feed, failed, items, moodOf } = useWaiting();
+  const { items, unread, moodOf } = useWaiting();
   const own = new Set(mine.items.map(({ teammateId }) => teammateId));
   return (
     <Overview
@@ -607,20 +617,31 @@ const First = ({
       moreRequests={requests.button}
       requests={requests.items.filter(({ teammateId }) => !own.has(teammateId))}
       sought={sought}
-      waiting={{
-        items,
-        failed:
-          failed ||
-          feed?.unread.some(({ part }) => part === "teammates") === true,
-        more: feed?.teammateDrafts?.whole === false,
-      }}
+      unread={unread}
+      waiting={items}
       whole={mine.whole}
       you={you}
     />
   );
 };
 
-/** The first pages of Souls, each a pill under the one title. */
+const styles = stylex.create({
+  // The page as high as its card, so that the box on it stands in the middle.
+  high: { display: "grid", flexGrow: 1 },
+  controls: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: space["3"],
+    minHeight: size.controlDefault,
+    marginInlineStart: "auto",
+  },
+  // The field has a line to itself on a phone.
+  seeks: { width: { default: null, [media.maxSm]: "100%" } },
+});
+
+/** The first pages of Souls, each a pill in the one line over them. */
 const Views = ({
   open,
   canCreate,
@@ -634,62 +655,82 @@ const Views = ({
   // What is looked for in the one is nothing to the other.
   const [search, setSearch] = useState({ view: open.view, words: "" });
   const sought = search.view === open.view ? search.words : "";
+  /** The person asked for the field to look among their own. */
+  const [seeking, setSeeking] = useState(false);
   const phone = useNarrow();
   const company = open.view === "company";
-  const field = (
-    <SearchField
-      label={company ? t`Search Souls or people` : t`Search your Souls`}
-      onSeek={(words) => {
-        setSearch({ view: open.view, words });
-      }}
-      placeholder={t`Search`}
-      sought={sought}
-    />
-  );
   const { length } = (company ? open.directory : open.mine).items;
+  const many = length > MANY || sought !== "";
   // While something is looked for the field stays, also as the window gets narrow.
-  const seeks = phone ? length > MANY || sought !== "" : length > 0;
+  const seeks = company
+    ? many || (length > 0 && !phone)
+    : many && (seeking || sought !== "");
   return (
     <CalmPage>
-      <PageHeader
-        // No empty row where there are none: the tabs would stand lower.
-        actions={
-          canCreate || (seeks && !phone) ? (
-            <>
-              {seeks && !phone ? (
-                <span {...stylex.props(pageStyles.search)}>{field}</span>
-              ) : null}
-              {canCreate ? (
-                <Button asChild>
-                  <Link search={{ view: "new" }} to="/teammates">
-                    <Icon icon={PlusIcon} />
-                    {t`New Soul`}
-                  </Link>
-                </Button>
-              ) : null}
-            </>
-          ) : undefined
-        }
-        style={calmPageStyles.heading}
-        title={t`Souls`}
-      />
+      <h1 {...stylex.props(visuallyHidden)}>{t`Souls`}</h1>
       <PillTabs
         label={t`Souls`}
         onChange={(view) => {
+          setSeeking(false);
           void navigate({
             to: "/teammates",
             search: view === "overview" ? {} : { view },
           });
         }}
+        panelStyle={styles.high}
+        style={calmPageStyles.heading}
         tabs={[
           { value: "overview", label: t`My Souls` },
           { value: "company", label: t`Company` },
         ]}
+        trailing={
+          <div {...stylex.props(styles.controls, seeks && styles.seeks)}>
+            {seeks ? (
+              <span
+                onBlur={() => {
+                  setSeeking(false);
+                }}
+                {...stylex.props(pageStyles.search)}
+              >
+                <SearchField
+                  autoFocus={seeking}
+                  label={
+                    company ? t`Search Souls or people` : t`Search your Souls`
+                  }
+                  onSeek={(words) => {
+                    setSearch({ view: open.view, words });
+                  }}
+                  placeholder={t`Search`}
+                  sought={sought}
+                />
+              </span>
+            ) : null}
+            {!company && many && !seeks ? (
+              <Button
+                aria-label={t`Search your Souls`}
+                onClick={() => {
+                  setSeeking(true);
+                }}
+                size="icon"
+                variant="ghost"
+              >
+                <Icon icon={SearchIcon} />
+              </Button>
+            ) : null}
+            {company && canCreate ? (
+              <Button asChild>
+                <Link search={{ view: "new" }} to="/teammates">
+                  <Icon icon={PlusIcon} />
+                  {t`New Soul`}
+                </Link>
+              </Button>
+            ) : null}
+          </div>
+        }
         value={open.view}
+        wrap
       >
         <div {...stylex.props(pageStyles.view)}>
-          {/* On a phone there is no room beside the title, and few are found at a glance. */}
-          {phone && seeks ? field : null}
           {open.view === "company" ? (
             <Everyone
               canCreate={canCreate}
@@ -766,6 +807,9 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
         />
       </Whole>
     );
+  }
+  if (open.view === "ready") {
+    return canCreate ? <ReadyPage mine={open.mine.items} /> : <Nowhere />;
   }
   return <Views canCreate={canCreate} open={open} you={you} />;
 };

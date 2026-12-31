@@ -12,7 +12,7 @@ import { nameOf, partsOf } from "#engine/mix.js";
 
 import { createArrival } from "../src/arrival.ts";
 import { designOf } from "../src/design.ts";
-import { lenders, mountFigure } from "../src/figure.ts";
+import { mountFigure } from "../src/figure.ts";
 import type { Figure } from "../src/figure.ts";
 import { closePage, comeIntoView, openPage, pass, SIDE } from "./page.ts";
 
@@ -20,12 +20,11 @@ import { closePage, comeIntoView, openPage, pass, SIDE } from "./page.ts";
 
 const mint = designOf({ shape: "orb", hue: "mint" });
 let figure: Figure | undefined;
-let canvas: HTMLCanvasElement;
 
 const mount = (how: Parameters<typeof mountFigure>[2]): Figure => {
   const host = document.createElement("span");
   host.style.width = `${SIDE}px`;
-  canvas = document.createElement("canvas");
+  const canvas = document.createElement("canvas");
   host.append(canvas);
   document.body.append(host);
   figure = mountFigure(canvas, mint, how);
@@ -38,8 +37,6 @@ const nothing = () => {
 const step = () => {
   figure?.step(1 / 60);
 };
-/** Who stands there now. */
-const who = () => lenders.get(canvas)?.stands().soul;
 
 describe("a figure", () => {
   beforeEach(openPage);
@@ -74,55 +71,18 @@ describe("a figure", () => {
       })
     );
     // Whoever is to come in is there, and waits for frames that are quick enough.
-    await pass(200, { step, until: () => who()?.playing !== null });
-    const comer = who();
+    await pass(200, { step, until: () => one.soul?.playing !== null });
+    const comer = one.soul;
     expect(comer?.playing).not.toBeNull();
 
     one.enter();
     await pass(5, { step });
     expect(start).not.toHaveBeenCalled();
-    expect(who()).not.toBe(comer);
-    expect([who()?.playing, who()?.feeling]).toStrictEqual([null, "calm"]);
-  });
-
-  it("stands there as before once a scene that is broken off gives it back, though nobody steps it", async () => {
-    const one = mount({});
-    comeIntoView();
-    await pass(200, { step, until: () => one.drawn });
-    const lender = lenders.get(canvas);
-    const lent = lender?.stands();
-    lender?.lend();
-    lent?.soul.play({
-      long: 9,
-      named: 0,
-      feelings: [],
-      blinks: [],
-      run: (_, pose) => {
-        pose.yaw = 1;
-      },
-    });
-    lent?.soul.step(0.5, lent.camera, [SIDE, SIDE]);
-    expect(lent?.soul.stance.head.yaw).toBeGreaterThan(0.5);
-    lent?.soul.stop();
-    const drawn = vi.fn<() => void>();
-    lender?.back(drawn);
-    await pass(2);
-    expect(drawn).toHaveBeenCalledOnce();
-    expect(who()?.stance.head.yaw).toBeCloseTo(0, 1);
-  });
-
-  it("does not build a new soul when a lent figure is returned after stop", async () => {
-    const one = mount({});
-    comeIntoView();
-    await pass(200, { step, until: () => one.drawn });
-    const lender = lenders.get(canvas);
-    lender?.lend();
-    one.stop();
-    const drawn = vi.fn<() => void>();
-    lender?.back(drawn);
-    await pass(2);
-    expect(drawn).toHaveBeenCalledOnce();
-    expect(lender?.ready).toBeFalsy();
+    expect(one.soul).not.toBe(comer);
+    expect([one.soul?.playing, one.soul?.feeling]).toStrictEqual([
+      null,
+      "calm",
+    ]);
   });
 
   it("ends as the one it was asked to be last, though another was still being made ready", async () => {
@@ -133,7 +93,7 @@ describe("a figure", () => {
     one.become(designOf({ shape: "oval", hue: "amber" }), true);
     one.become(last, true);
     const name = nameOf(partsOf({ soul: last.soul, palette: last.colours }));
-    await pass(200, { until: () => who()?.name === name });
-    expect(who()?.name).toBe(name);
+    await pass(200, { until: () => one.soul?.name === name });
+    expect(one.soul?.name).toBe(name);
   });
 });

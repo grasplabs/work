@@ -576,9 +576,9 @@ msgstr "{count, plural, one {# Frage} other {# Fragen}}"
 msgid "{count, plural, one {# ready for you} other {# ready for you}}"
 msgstr "{count, plural, one {# bereit für Sie} other {# bereit für Sie}}"
 
-#: src/teammates/overview.tsx
-msgid "{count, plural, one {# ready} other {# ready}}"
-msgstr "{count, plural, one {# bereit} other {# bereit}}"
+#: src/teammates/ready-line.tsx
+msgid "{count, plural, one {# ready-made Soul} other {# ready-made Souls}}"
+msgstr "{count, plural, one {# fertiger Soul} other {# fertige Souls}}"
 
 #: src/brain/brain.ts
 msgid "{count, plural, one {# remark on tools} other {# remarks on tools}}"
@@ -1359,10 +1359,6 @@ msgstr "{more, plural, one {# weitere Ausführung zeigen} other {# weitere Ausf�
 #: src/frame/ui-words.tsx
 msgid "{name} · {share}"
 msgstr "{name} · {share}"
-
-#: src/teammates/overview.tsx
-msgid "{name} · {when}"
-msgstr "{name} · {when}"
 
 #: src/brain/brain-article/team-work.tsx
 msgctxt "the same pain: these teams told it too"
@@ -5769,6 +5765,7 @@ msgstr "Zurück zu Verweis {number}-{mark}"
 
 #: src/chat/stephen-bar.tsx
 #: src/teammates/creator.tsx
+#: src/teammates/ready-line.tsx
 #: src/teammates/soul-page.tsx
 msgid "Back to Souls"
 msgstr "Zurück zu Souls"
@@ -12021,10 +12018,6 @@ msgstr "Bestellungen, Bestände und Versand über alle Kanäle verfolgen"
 msgid "Footnote {number}"
 msgstr "Fußnote {number}"
 
-#: src/teammates/overview.tsx
-msgid "For {contact}"
-msgstr "Für {contact}"
-
 #: src/chat/approvals/brain-questions.tsx
 msgid "For {owner}"
 msgstr "Für {owner}"
@@ -16141,19 +16134,10 @@ msgstr "Logos von Logo.dev"
 msgid "London"
 msgstr "London"
 
-#: src/teammates/overview.tsx
-msgctxt "open a finished piece of work"
-msgid "Look"
-msgstr "Ansehen"
-
 #: src/home/home-toolbar.tsx
 msgctxt "Grasp checks the connected apps again"
 msgid "Look again"
 msgstr "Erneut prüfen"
-
-#: src/teammates/overview.tsx
-msgid "Look at {subject}"
-msgstr "{subject} ansehen"
 
 #: src/connections/connector-prompts.ts
 msgid "Look at my calendar for tomorrow and plan a realistic day, with focus blocks and the meetings to prepare first"
@@ -17531,6 +17515,7 @@ msgstr "Neuer Skill"
 
 #: src/routes/_shell.teammates.tsx
 #: src/teammates/creator.tsx
+#: src/teammates/round-souls.tsx
 msgid "New Soul"
 msgstr "Neuer Soul"
 
@@ -18655,7 +18640,6 @@ msgid "Not offered in your company. Ask an admin to enable it."
 msgstr "In Ihrem Unternehmen nicht angeboten. Bitten Sie einen Admin, es zu aktivieren."
 
 #: src/teammates/creator.tsx
-#: src/teammates/unfinished.tsx
 msgid "Not one of your Souls yet"
 msgstr "Gehört noch nicht zu Ihren Souls"
 
@@ -20053,6 +20037,10 @@ msgstr "oder"
 #: src/chat/cards/soul-card.tsx
 msgid "Or say in the chat what should be different."
 msgstr "Oder sagen Sie im Chat, was anders sein soll."
+
+#: src/teammates/ask-stephen.tsx
+msgid "Or take one that is ready to start"
+msgstr "Oder nehmen Sie einen, der schon bereitsteht"
 
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
@@ -21864,7 +21852,6 @@ msgstr "Liest, schreibt oder entscheidet für Sie."
 msgid "Ready"
 msgstr "Bereit"
 
-#: src/teammates/overview.tsx
 #: src/teammates/soul-page.tsx
 msgid "Ready for you"
 msgstr "Bereit für Sie"
@@ -21877,7 +21864,7 @@ msgstr "Sofort einsatzbereit, keine Einrichtung nötig."
 msgid "Ready to check: {subject}"
 msgstr "Bereit zur Prüfung: {subject}"
 
-#: src/teammates/soul-cards.tsx
+#: src/teammates/ready-line.tsx
 msgid "Ready-made Souls"
 msgstr "Fertige Souls"
 
@@ -25490,10 +25477,6 @@ msgstr "Ein Teil davon konnte nicht geladen werden."
 msgid "Some people are chosen only as it runs. Runs stop if they aren't among those who answer, so include everyone it may choose."
 msgstr "Einige Personen werden erst während der Ausführung ausgewählt. Ausführungen stoppen, wenn diese Personen nicht antworten dürfen. Nehmen Sie daher alle auf, die ausgewählt werden könnten."
 
-#: src/teammates/overview.tsx
-msgid "Some replies couldn’t be loaded."
-msgstr "Einige Antworten konnten nicht geladen werden."
-
 #: src/connections/connection-tools.tsx
 msgid "Some tools aren't available yet: your company hasn't turned on the permission they need."
 msgstr "Manche Tools sind noch nicht verfügbar: Ihr Unternehmen hat das Recht, das sie brauchen, nicht eingeschaltet."
@@ -25762,6 +25745,7 @@ msgstr "soul teammitglied kollege"
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.settings.workspace.tsx
 #: src/routes/_shell.teammates.tsx
+#: src/teammates/ready-line.tsx
 #: src/teammates/soul-page.tsx
 msgid "Souls"
 msgstr "Souls"
@@ -26186,6 +26170,10 @@ msgstr "Stephen, der KI-Interviewer von Grasp, fragt, wie deine Arbeit läuft, u
 #: ../research/client/info.tsx
 msgid "Stephen, Grasp’s AI interviewer, holds a spoken conversation about someone’s work and notes the facts he learns. You see those facts as you go and can correct them."
 msgstr "Stephen, der KI-Interviewer von Grasp, führt ein mündliches Gespräch über die Arbeit einer Person und notiert die Fakten, die er erfährt. Du siehst diese Fakten laufend und kannst sie korrigieren."
+
+#: src/teammates/ask-stephen.tsx
+msgid "Stephen, your Chief of Staff"
+msgstr "Stephen, Ihr Chief of Staff"
 
 #: src/chat/thread/task-steps.tsx
 #: src/onboarding/calm-frame.tsx
@@ -30393,10 +30381,6 @@ msgid "Through what you asked about"
 msgstr "Über das, wonach Sie gefragt haben"
 
 #: src/teammates/unfinished.tsx
-msgid "Throw away"
-msgstr "Verwerfen"
-
-#: src/teammates/unfinished.tsx
 msgid "Throw away {name}"
 msgstr "{name} verwerfen"
 
@@ -32485,6 +32469,10 @@ msgstr "Was hereinkam"
 #: src/workflows/test-outcome.tsx
 msgid "What came of it can't be shown: it's no longer kept, or you don't have access to everything this workflow used."
 msgstr "Das Ergebnis kann nicht angezeigt werden: Es ist nicht mehr gespeichert, oder Sie haben nicht auf alles Zugriff, was dieser Workflow verwendet hat."
+
+#: src/teammates/ask-stephen.tsx
+msgid "What can I do for you?"
+msgstr "Was kann ich für Sie tun?"
 
 #: src/chat/soul-start.ts
 msgid "What can I help you with?"
@@ -34697,10 +34685,6 @@ msgstr "Ihre Änderungen wurden nur teilweise veröffentlicht. Veröffentlichen 
 #: src/settings/personal-ai.tsx
 msgid "Your chats use your company’s AI. The Brain, apps, workflows, and background tasks always use it."
 msgstr "Ihre Chats nutzen die KI Ihres Unternehmens. Das Gehirn, Apps, Workflows und Hintergrundaufgaben nutzen sie immer."
-
-#: src/teammates/overview.tsx
-msgid "Your Chief of Staff"
-msgstr "Ihr Chief of Staff"
 
 #: src/home/home-card.tsx
 msgctxt "a mail that needs a decision"

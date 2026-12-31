@@ -3,165 +3,53 @@ import type {
   Request as OwnRequest,
 } from "@grasp-os/shared/teammates";
 import type { TeammateDraftItem } from "@grasp-os/shared/waiting";
-import { designOf, stephen } from "@grasp-os/souls/design";
-import { Button } from "@grasp-os/ui/components/button";
+import { designOf } from "@grasp-os/souls/design";
 import { Text } from "@grasp-os/ui/components/text";
-import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { useOpensChat } from "../chat/chat-soul.ts";
-import { useMinute } from "../hooks/use-minute.ts";
 import { folded } from "../plain-letters.ts";
-import { ranWhen } from "../workflows/runs-view.ts";
-import { useCopied, useRequestStands, useStands } from "./draft-words.ts";
+import { AskStephen } from "./ask-stephen.tsx";
+import { useRequestStands } from "./draft-words.ts";
 import { useJobs } from "./jobs.ts";
-import { LineUp } from "./line-up.tsx";
-import type { Standing } from "./line-up.tsx";
 import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
 import { isGoing, isReady } from "./message.ts";
-import { Unread } from "./pages.tsx";
-import { QuietRow, QuietRows, QuietSection, SeeAll } from "./quiet-rows.tsx";
-import type { Leads } from "./quiet-rows.tsx";
-import { ReadyCards } from "./soul-cards.tsx";
+import { QuietRow, QuietRows, QuietSection } from "./quiet-rows.tsx";
+import { ReadyLine } from "./ready-line.tsx";
+import { useReady } from "./ready.ts";
+import { RoundNew, RoundSoul, RoundSouls } from "./round-souls.tsx";
 import { Unfinished } from "./unfinished.tsx";
 
-// My Souls: the person's own in one line round Stephen, then what of their
-// work is ready to be checked, then each with what it does, and what the
-// person asked of others. Between them the ready-made ones they can take. A press on one of them opens the chat with it.
-
-/** So many of what waits are shown here; the rest is a press away. */
-const SOME = 4;
+// My Souls: Stephen over the box to ask him in, and under it the person's own,
+// each a round portrait: those with something ready first, then what was begun
+// and the way to one more. At the foot a quiet line leads to the ready-made ones,
+// and under that is what the person asked of others. A press on a Soul opens the
+// chat with it, which says what of its work is ready to be checked.
 
 const styles = stylex.create({
-  parts: {
-    gap: { default: space["12"], [media.maxSm]: space["8"] },
-    paddingBlockStart: { default: space["5"], [media.maxSm]: space["2"] },
-  },
+  own: { gap: space["6"] },
   first: {
+    marginBlock: 0,
     marginInline: "auto",
     maxWidth: "27rem",
-    // Between Stephen and those to choose from, near to both.
-    marginBlock: `calc(-1 * ${space["5"]})`,
     textAlign: "center",
     textWrap: "balance",
   },
+  // At the foot of the screen, where there is room to spare.
+  foot: { marginBlockStart: "auto", paddingBlockStart: space["8"] },
 });
-
-/** What waits to be checked, as the frame last read it. */
-export interface Waits {
-  items: readonly TeammateDraftItem[];
-  /** Core couldn't say it just now: none in the list doesn't mean none. */
-  failed: boolean;
-  /** More wait than are listed. */
-  more: boolean;
-}
-
-const toDraft = ({ teammateId, draftId }: TeammateDraftItem["draft"]) =>
-  ({
-    to: "/teammates",
-    search: { item: teammateId, draft: draftId },
-  }) as const satisfies Leads;
-
-/** What a row can be asked for at its end, once more in words: the whole row leads there too. */
-const RowButton = ({
-  label,
-  to,
-  children,
-}: {
-  label: string;
-  to: Leads;
-  children: ReactNode;
-}) => (
-  <Button asChild size="sm" variant="secondary">
-    <Link {...to} aria-label={label}>
-      {children}
-    </Link>
-  </Button>
-);
-
-const Ready = ({
-  waiting: { items, failed, more },
-  you,
-}: {
-  waiting: Waits;
-  you: string;
-}) => {
-  const { t, i18n } = useLingui();
-  const now = useMinute();
-  const stands = useStands();
-  const copied = useCopied();
-  if (items.length === 0 && !failed) {
-    return null;
-  }
-  return (
-    <QuietSection
-      count={failed || more ? undefined : items.length}
-      end={
-        items.length > SOME || more ? <SeeAll to={{ to: "/inbox" }} /> : null
-      }
-      name={t`Ready for you`}
-    >
-      <QuietRows>
-        {items.slice(0, SOME).map(({ id, at, draft }) => {
-          const { name, subject, contact, failure, delivery, asks } = draft;
-          // How it stands comes before who copied it once it was to be sent, and
-          // what it still needs before whom it is for.
-          const stood =
-            failure === null && delivery === undefined && (asks ?? 0) === 0
-              ? undefined
-              : stands(draft).words;
-          const forWhom = contact === null ? "" : t`For ${contact}`;
-          const when = at === null ? "" : ranWhen(at, now, i18n.locale);
-          return (
-            <QuietRow
-              action={
-                <RowButton label={t`Look at ${subject}`} to={toDraft(draft)}>
-                  {t({
-                    message: "Look",
-                    context: "open a finished piece of work",
-                  })}
-                </RowButton>
-              }
-              key={id}
-              meta={when === "" ? name : t`${name} · ${when}`}
-              mood="watching"
-              name={subject}
-              soul={draft}
-              to={toDraft(draft)}
-              words={
-                (delivery === undefined
-                  ? copied(draft, you, now)
-                  : undefined) ??
-                stood ??
-                forWhom
-              }
-            />
-          );
-        })}
-      </QuietRows>
-      {failed ? (
-        <Unread>
-          {items.length === 0 ? (
-            <Trans>What waits couldn’t be read just now.</Trans>
-          ) : (
-            <Trans>Some replies couldn’t be loaded.</Trans>
-          )}
-        </Unread>
-      ) : null}
-    </QuietSection>
-  );
-};
 
 export const Overview = ({
   mine,
   whole,
   moreMine,
   waiting,
+  unread,
   requests,
   moreRequests,
   you,
@@ -174,7 +62,10 @@ export const Overview = ({
   whole: boolean;
   /** The way to the rest of them; none where these are all. */
   moreMine: ReactNode;
-  waiting: Waits;
+  /** What waits to be checked, as the frame last read it. */
+  waiting: readonly TeammateDraftItem[];
+  /** Not all of that could be read. */
+  unread: boolean;
   requests: readonly OwnRequest[];
   moreRequests: ReactNode;
   you: string;
@@ -187,8 +78,10 @@ export const Overview = ({
   const { t } = useLingui();
   const opens = useOpensChat();
   const jobs = useJobs();
+  const taken = useReady(mine);
+  const toTake = canCreate ? taken : [];
   const stands = useRequestStands();
-  const ready = waiting.items.filter(({ draft }) => isReady(draft));
+  const ready = waiting.filter(({ draft }) => isReady(draft));
   const of = (teammate: Teammate) =>
     ready.filter(({ draft }) => draft.teammateId === teammate.teammateId);
   // What its job is, in more words; a role someone wrote says it itself.
@@ -209,7 +102,7 @@ export const Overview = ({
       });
     }
     if (
-      waiting.items.some(
+      waiting.some(
         ({ draft }) =>
           draft.teammateId === teammate.teammateId && isGoing(draft)
       )
@@ -270,80 +163,77 @@ export const Overview = ({
     );
   }
 
-  const standing = own.map((teammate): Standing => {
-    const { teammateId: item, name, role, state } = teammate;
-    const count = of(teammate).length;
-    return {
-      id: item,
-      name,
-      line: doing(teammate) ?? role,
-      short:
-        count === 0 ? "" : plural(count, { one: "# ready", other: "# ready" }),
-      design: designOf(teammate),
-      asleep: state === "paused",
-      to: { to: "/teammates", search: { item } },
-      onOpen: opens(teammate),
-    };
-  });
   return (
     <>
-      <LineUp
-        label={t`My Souls`}
-        souls={standing}
-        you={you}
-        stephen={{
-          id: "stephen",
-          name: "Stephen",
-          line: t`Your Chief of Staff`,
-          short: "",
-          design: stephen,
-          asleep: false,
-          to: { to: "/", search: { with: "stephen" } },
-        }}
-      />
-      <div {...stylex.props(look.stack, styles.parts)}>
-        {own.length === 0 && whole ? (
-          <p {...stylex.props(look.muted, styles.first)}>
-            <Trans>
-              A Soul is a teammate with one job, such as answering customers’
-              questions. It writes the replies, and nothing goes out before you
-              have checked it.
-            </Trans>
-          </p>
+      <AskStephen ready={toTake}>
+        <div {...stylex.props(look.stack, styles.own)}>
+          <RoundSouls label={t`My Souls`}>
+            {own.map((teammate) => {
+              const { teammateId: item, name, role, state } = teammate;
+              const stood = state === "paused" ? "asleep" : "awake";
+              const does = doing(teammate);
+              return (
+                <RoundSoul
+                  design={designOf(teammate)}
+                  key={item}
+                  line={does ?? role}
+                  name={name}
+                  news={does !== undefined}
+                  onOpen={opens(teammate)}
+                  state={of(teammate).length > 0 ? "ready" : stood}
+                  to={{ to: "/teammates", search: { item } }}
+                />
+              );
+            })}
+            {canCreate ? (
+              <>
+                <Unfinished you={you} />
+                <RoundNew />
+              </>
+            ) : null}
+          </RoundSouls>
+          {own.length === 0 && whole ? (
+            <p {...stylex.props(look.muted, styles.first)}>
+              <Trans>
+                A Soul is a teammate with one job, such as answering customers’
+                questions. It writes the replies, and nothing goes out before
+                you have checked it.
+              </Trans>
+            </p>
+          ) : null}
+          {unread ? (
+            <p {...stylex.props(look.small, look.muted, styles.first)}>
+              <Trans>What waits couldn’t be read just now.</Trans>
+            </p>
+          ) : null}
+          {moreMine}
+        </div>
+        {canCreate ? (
+          <div {...stylex.props(styles.foot)}>
+            <ReadyLine ready={toTake} />
+          </div>
         ) : null}
-        <Ready waiting={{ ...waiting, items: ready }} you={you} />
-        {canCreate ? <Unfinished you={you} /> : null}
-        {canCreate ? <ReadyCards mine={mine} /> : null}
-        {own.length === 0 && moreMine === null ? null : (
-          <QuietSection
-            count={whole ? own.length : undefined}
-            name={t`My Souls`}
-          >
-            {rows(own)}
-            {moreMine}
-          </QuietSection>
-        )}
-        {requests.length === 0 && moreRequests === null ? null : (
-          <QuietSection name={t`Your requests`}>
-            <QuietRows>
-              {requests.map((request) => {
-                const { id, name, subject, state, to } = request;
-                return (
-                  <QuietRow
-                    key={id}
-                    meta={stands(request)}
-                    mood={state === "writing" ? "working" : "watching"}
-                    name={subject}
-                    soul={request}
-                    words={to === null ? name : t`${name}, to ${to}`}
-                  />
-                );
-              })}
-            </QuietRows>
-            {moreRequests}
-          </QuietSection>
-        )}
-      </div>
+      </AskStephen>
+      {requests.length === 0 && moreRequests === null ? null : (
+        <QuietSection name={t`Your requests`}>
+          <QuietRows>
+            {requests.map((request) => {
+              const { id, name, subject, state, to } = request;
+              return (
+                <QuietRow
+                  key={id}
+                  meta={stands(request)}
+                  mood={state === "writing" ? "working" : "watching"}
+                  name={subject}
+                  soul={request}
+                  words={to === null ? name : t`${name}, to ${to}`}
+                />
+              );
+            })}
+          </QuietRows>
+          {moreRequests}
+        </QuietSection>
+      )}
     </>
   );
 };

@@ -54,7 +54,6 @@ export const page = stylex.create({
     display: "flex",
     flexDirection: "column",
     gap: space["6"],
-    marginBlockStart: { default: space["6"], [media.maxSm]: 0 },
   },
   /** The search beside the first page's title. */
   search: { width: { default: "16rem", [media.maxSm]: "100%" } },

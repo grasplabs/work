@@ -861,19 +861,30 @@ const addSoul = async () => {
   });
   await press("Add to my Souls");
 };
-/** Goes to the ready-made Soul `name` by its card. */
-const meet = async (name: string) => {
-  const card = () =>
-    [...document.querySelectorAll<HTMLElement>('a[href*="ready="]')].find(
-      ({ textContent }) => textContent === name
+/** The box to ask Stephen in. */
+const box = () =>
+  document.querySelector<HTMLElement>('[contenteditable="true"]');
+/** What throws away a Soul that wasn't finished. */
+const throwsAway = () =>
+  document.querySelectorAll<HTMLElement>('button[aria-label^="Throw away"]');
+/** Presses the link whose name begins with `name`, once it is there. */
+const follow = async (name: string) => {
+  const link = () =>
+    [...document.querySelectorAll<HTMLElement>("a")].find((each) =>
+      (each.getAttribute("aria-label") ?? each.textContent).startsWith(name)
     );
   await until(() => {
-    expect(card()).toBeDefined();
+    expect(link()).toBeDefined();
   });
   await act(async () => {
-    card()?.click();
+    link()?.click();
     await Promise.resolve();
   });
+};
+/** Goes to the ready-made Soul `name` from the first page, by the page of all of them. */
+const meet = async (name: string) => {
+  await follow("16 ready-made Souls");
+  await follow(name);
 };
 /** The person wants nothing to move: what they say is there at once. */
 const wantStillness = () => {
@@ -1669,13 +1680,14 @@ describe("teammates", () => {
   });
 
   it.each([
-    { state: "sending", says: "Sending…", waits: false },
-    { state: "unknown", says: "Check if sent", waits: true },
+    { state: "sending", says: "Sending…" },
+    // Whether it went is for them to find out.
+    { state: "unknown", says: "1 ready for you" },
   ] as const)(
-    "says $says on the first page of a reply that is $state",
-    async ({ state, says, waits }) => {
+    "says $says under a Soul on the first page while its reply is $state",
+    async ({ state, says }) => {
       const feed = waitingOn(1, "Jess");
-      const { address } = await open(fakeCore(), "", {
+      await open(fakeCore(), "", {
         ...feed,
         items: feed.items.map((item) =>
           item.kind === "teammateDraft"
@@ -1684,31 +1696,7 @@ describe("teammates", () => {
         ),
       });
       await until(() => {
-        expect(pageText()).toContain(says);
-      });
-      expect(address()).toBe("/teammates");
-      // On its way out it waits on no one.
-      expect(pageText().includes("1 ready for you")).toBe(waits);
-    }
-  );
-
-  it.each([
-    { asks: 1, says: "Needs 1 thing" },
-    { asks: 2, says: "Needs 2 things" },
-  ])(
-    "says how much a reply still needs on the first page: $says",
-    async ({ asks, says }) => {
-      const feed = waitingOn(1, "Jess");
-      await open(fakeCore(), "", {
-        ...feed,
-        items: feed.items.map((item) =>
-          item.kind === "teammateDraft"
-            ? { ...item, draft: { ...item.draft, asks } }
-            : item
-        ),
-      });
-      await until(() => {
-        expect(pageText()).toContain(says);
+        expect(pageText()).toContain(`Ada${says}`);
       });
     }
   );
@@ -3199,17 +3187,35 @@ describe("teammates", () => {
     });
   });
 
-  it("leads from a reply that is ready straight to it", async () => {
-    const { go } = await open(fakeCore(), "", waitingOn(2, "Liv"));
-    const theirs = 'a[aria-label^="Look at"]';
+  it("has Stephen on the first page, and says which Soul has something ready", async () => {
+    await open(fakeCore(), "", waitingOn(2, "Liv"));
     await until(() => {
-      expect(document.querySelector(theirs)).not.toBeNull();
+      expect(pageText()).toContain("Ada1 ready for you");
     });
-    const href = document.querySelector(theirs)?.getAttribute("href") ?? "";
-    await go(href.replace("/teammates", ""));
+    expect(
+      document
+        .querySelector('a[aria-label="Stephen, your Chief of Staff"]')
+        ?.getAttribute("href")
+    ).toBe("/?with=stephen");
+  });
+
+  it("offers a few ready-made Souls to who is in the box to ask Stephen in", async () => {
+    await open(fakeCore(), "");
     await until(() => {
-      expect(field()?.value).toBe("Hello Liv");
+      expect(box()).not.toBeNull();
     });
+    const offer = "Or take one that is ready to start";
+    expect(pageText()).not.toContain(offer);
+    act(() => {
+      box()?.focus();
+    });
+    expect(pageText()).toContain(offer);
+    expect(document.querySelectorAll('a[href*="ready="]')).toHaveLength(4);
+    act(() => {
+      box()?.blur();
+    });
+    expect(pageText()).not.toContain(offer);
+    expect(pageText()).toContain("AdaCustomer questions");
   });
 
   it("lists the Souls of one team's people alone, and keeps that in the address", async () => {
@@ -3357,7 +3363,7 @@ describe("teammates", () => {
     expect(address()).toMatch(/^\/chats\//u);
   });
 
-  it("says once what a Soul does: in the role someone wrote, or in its job's words", async () => {
+  it("says what a Soul does: in the role someone wrote, or in its job's words", async () => {
     const core = fakeCore();
     const mira = { ...ada, teammateId: another(4, "Mira").teammateId };
     core.teammates.list = async ({ view }) =>
@@ -3371,9 +3377,7 @@ describe("teammates", () => {
     await open(core, "");
     await until(() => {
       expect(pageText()).toContain("AdaCustomer questions");
-      expect(pageText()).toContain(
-        "MiraAnswer WriterAnswers customer questions"
-      );
+      expect(pageText()).toContain("MiraAnswer Writer");
     });
   });
 
@@ -4024,13 +4028,8 @@ describe("teammates", () => {
     await say(asksName, "Mila");
     await go("");
     // Whoever hears the page is told what it does before they go there.
-    const does = document
-      .querySelector('a[href*="ready=quotes"]')
-      ?.getAttribute("aria-describedby");
-    expect(document.querySelector(`#${does}`)?.textContent).toBe(
-      "I turn requests into priced draft quotes."
-    );
-    await meet("Bram");
+    await follow("16 ready-made Souls");
+    await follow("Bram, I turn requests into priced draft quotes.");
     await until(() => {
       expect(pageText()).toContain(
         "I turn requests into priced draft quotes. Nothing goes out before you’ve checked it."
@@ -4043,7 +4042,7 @@ describe("teammates", () => {
     await go("");
     expect(made).toHaveLength(0);
     // The one they gave a name is still there.
-    expect(buttonsNamed("Throw away")).toHaveLength(1);
+    expect(throwsAway()).toHaveLength(1);
   });
 
   it("makes a ready-made Soul with what they still want different, once it is added", async () => {
@@ -4099,17 +4098,14 @@ describe("teammates", () => {
     await until(() => {
       expect(pageText()).toContain("Not finished yet");
     });
-    await act(async () => {
-      document
-        .querySelector<HTMLElement>('[data-soul-row] a[href*="ready=quotes"]')
-        ?.click();
-      await Promise.resolve();
-    });
+    await follow("Bram, Not finished yet");
     await until(() => {
       expect(pageText()).toContain("Always with a drawing");
     });
     await go("");
-    await press("Throw away");
+    act(() => {
+      throwsAway()[0]?.click();
+    });
     expect(pageText()).not.toContain("Not finished yet");
     await meet("Bram");
     await until(() => {

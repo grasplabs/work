@@ -22,11 +22,9 @@ import { SoulFigure } from "../souls/soul-figure.tsx";
 import { GetSoul } from "./get-soul.tsx";
 import { look } from "./look-styles.ts";
 import { pressed, QuietSection } from "./quiet-rows.tsx";
-import { useReady } from "./ready.ts";
 
 // Rows of Souls, each a card in its own colours, the same in light and dark:
-// the company's to meet, with whose each is and "Get" at its foot, and those
-// that are ready made, with what each does.
+// the company's to meet, with whose each is and "Get" at its foot.
 
 /** No fewer than this make a row, and no more than this stand in it. */
 export const FEW = 4;
@@ -78,8 +76,6 @@ const styles = stylex.create({
     insetBlockStart: "2%",
     aspectRatio: "1",
   },
-  // Clear of the lines that say what it does.
-  high: { insetInline: "10%", insetBlockStart: "3%" },
   // Not placed: the name's link reaches over the nearest box that is, the card.
   foot: {
     display: "flex",
@@ -90,14 +86,6 @@ const styles = stylex.create({
     paddingInlineEnd: 12,
     paddingBlockEnd: 12,
   },
-  // Dark under all of its words, on however many lines, and over who stands there.
-  shaded: (dark: string) => ({
-    paddingBlockStart: 76,
-    backgroundImage: {
-      default: `linear-gradient(transparent, 48px, ${dark} 76px)`,
-      [media.forcedColors]: "none",
-    },
-  }),
   name: {
     margin: 0,
     fontSize: 18,
@@ -172,13 +160,10 @@ const styles = stylex.create({
 /** The card itself: whoever it is of, over what stands at its foot. */
 const Card = ({
   soul,
-  high = false,
   lying = false,
   children,
 }: {
   soul: Look;
-  /** More than a line stands at its foot. */
-  high?: boolean;
   /** Wider than high, its words beside it: the only one there, so it lives. */
   lying?: boolean;
   children: ReactNode;
@@ -197,22 +182,10 @@ const Card = ({
         lying && styles.lying(light, middle, dark)
       )}
     >
-      <span
-        {...stylex.props(
-          styles.figure,
-          high && styles.high,
-          lying && styles.start
-        )}
-      >
+      <span {...stylex.props(styles.figure, lying && styles.start)}>
         <SoulFigure design={design} ground="plate" size="fill" still={!lying} />
       </span>
-      <div
-        {...stylex.props(
-          styles.foot,
-          high && styles.shaded(dark),
-          lying && styles.lyingFoot
-        )}
-      >
+      <div {...stylex.props(styles.foot, lying && styles.lyingFoot)}>
         {children}
       </div>
     </div>
@@ -330,44 +303,6 @@ export const SoulTold = ({
         <Icon icon={ArrowRightIcon} />
       </span>
     </Card>
-  );
-};
-
-/** Those that are ready made: a press on one opens its chat, where it can be added. */
-export const ReadyCards = ({ mine }: { mine: readonly Teammate[] }) => {
-  const { t } = useLingui();
-  const ready = useReady(mine);
-  return ready.length === 0 ? null : (
-    <Row name={t`Ready-made Souls`}>
-      {ready.map((soul) => {
-        const { name } = soul;
-        const does = `ready-${soul.id}`;
-        return (
-          <Place key={soul.id}>
-            <Card high soul={soul.look}>
-              <div {...stylex.props(look.stack)}>
-                <h3 {...stylex.props(look.medium, styles.name)}>
-                  <Link
-                    aria-describedby={does}
-                    search={{ view: "new", ready: soul.id }}
-                    to="/teammates"
-                    {...stylex.props(styles.link)}
-                  >
-                    {name}
-                  </Link>
-                </h3>
-                <p id={does} {...stylex.props(styles.does)}>
-                  {soul.about}
-                </p>
-              </div>
-              <span aria-hidden="true" {...stylex.props(styles.plus)}>
-                <Icon icon={ArrowRightIcon} />
-              </span>
-            </Card>
-          </Place>
-        );
-      })}
-    </Row>
   );
 };
 
