@@ -1,4 +1,4 @@
-import { bustOf, silver } from "@grasp-os/souls/design";
+import { portraitOf, silver } from "@grasp-os/souls/design";
 import type { HeadDesign, LookName } from "@grasp-os/souls/design";
 import { duration, media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -8,22 +8,17 @@ import { PlainHead } from "./plain-head.tsx";
 import { SoulFigure } from "./soul-figure.tsx";
 import { useSeed } from "./soul-head.tsx";
 
-// A Soul in a round portrait in its own colours, which its head comes out of.
-// It is as wide as the box it is put in, and lives there as one of many
-// (life.ts). It breathes all the time, each at its own pace, and leans out a
-// little to who points at it: both move the picture there is, and draw none.
+// A Soul by its head alone, in a circle in its own colours, which what grows
+// on it comes out of. It is as wide as the box it is put in, and lives there as
+// one of many (life.ts). It breathes all the time, each at its own pace, and
+// leans out a little to who points at it: both move the picture there is, and
+// draw none.
 
-/** So much of the circle's width there is over it for a head, whatever grows on it, also while it leans out. */
-const ROOM = 0.5;
-/** Over the middle of the circle nothing is cut from here up: so far down its sides are nearly upright. */
-const OPEN = 0.245;
-/** From the top of that room, as a share of both together. */
-const share = (of: number): string =>
-  `${(((ROOM + of) / (1 + ROOM)) * 100).toFixed(2)}%`;
+const share = (of: number): string => `${(of * 100).toFixed(2)}%`;
 
 const breathe = stylex.keyframes({
   from: { transform: "scale(1)" },
-  to: { transform: "scale(1.008, 1.024)" },
+  to: { transform: "scale(1.012, 1.027)" },
 });
 
 const styles = stylex.create({
@@ -34,29 +29,18 @@ const styles = stylex.create({
     aspectRatio: "1",
     borderRadius: "50%",
     backgroundImage: `linear-gradient(172deg, ${light}, ${middle})`,
-  }),
-  // All that is in the circle, and what comes out at its top but not at its sides.
-  cut: {
-    position: "absolute",
-    insetInline: 0,
-    insetBlockStart: `${-ROOM * 100}%`,
-    insetBlockEnd: 0,
     pointerEvents: "none",
-    overflow: "hidden",
-    maskImage: `radial-gradient(circle closest-side at 50% ${share(0.5)}, #000 calc(100% - 1px), transparent), linear-gradient(90deg, transparent 7%, #000 15%, #000 85%, transparent 93%)`,
-    maskSize: `100% 100%, 100% ${share(OPEN)}`,
-    maskRepeat: "no-repeat",
-  },
-  figure: (side: number, over: number) => ({
-    position: "absolute",
-    width: `${side * 100}%`,
-    aspectRatio: "1",
-    insetInlineStart: `${(1 - side) * 50}%`,
-    insetBlockStart: share(-over),
   }),
-  // From where it stands, out of sight under its circle.
+  head: (side: string, left: string, top: string) => ({
+    position: "absolute",
+    width: side,
+    aspectRatio: "1",
+    insetInlineStart: left,
+    insetBlockStart: top,
+  }),
+  // From its chin.
   alive: {
-    transformOrigin: "50% 90%",
+    transformOrigin: "50% 100%",
     translate: {
       default: null,
       [stylex.when.ancestor(":hover")]: {
@@ -92,13 +76,10 @@ const styles = stylex.create({
     animationDuration: `${long}s`,
     animationDelay: `-${over}s`,
   }),
-  plain: {
-    position: "absolute",
-    insetInline: "14%",
-    insetBlockStart: share(-0.12),
-    aspectRatio: "1",
-  },
 });
+
+/** The plain head stands in for each (plain-head.tsx). */
+const plainly = { side: 0.62, low: 0 };
 
 export const SoulPortrait = ({
   design,
@@ -108,26 +89,33 @@ export const SoulPortrait = ({
   /** It is paused, or not there yet: without its colours, its eyes shut. */
   asleep?: boolean;
 }) => {
-  const { side, over } = bustOf(design);
-  const [light, middle] = asleep ? silver : design.colours;
   const seed = useSeed();
+  const plain = usePlain();
+  const { side, low } = plain ? plainly : portraitOf(design);
+  const [light, middle] = asleep ? silver : design.colours;
   return (
     <span aria-hidden="true" {...stylex.props(styles.circle(light, middle))}>
-      <span {...stylex.props(styles.cut)}>
-        {usePlain() ? (
-          <span {...stylex.props(styles.plain)}>
-            <PlainHead asleep={asleep} colours={design.colours} />
-          </span>
+      <span
+        {...stylex.props(
+          styles.head(
+            share(side),
+            share((1 - side) / 2),
+            share((1 - side) / 2 - low)
+          ),
+          !asleep && styles.alive,
+          !asleep && styles.pace(1.9 + (seed % 7) * 0.12, seed % 5)
+        )}
+      >
+        {plain ? (
+          <PlainHead asleep={asleep} colours={design.colours} />
         ) : (
-          <span
-            {...stylex.props(
-              styles.figure(side, over),
-              !asleep && styles.alive,
-              !asleep && styles.pace(1.9 + (seed % 7) * 0.12, seed % 5)
-            )}
-          >
-            <SoulFigure asleep={asleep} calm design={design} size="fill" />
-          </span>
+          <SoulFigure
+            asleep={asleep}
+            calm
+            design={design}
+            ground="none"
+            size="fill"
+          />
         )}
       </span>
     </span>

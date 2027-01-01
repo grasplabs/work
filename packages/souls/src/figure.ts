@@ -4,7 +4,7 @@
 import { acts, span } from "#engine/film/acts.js";
 import { createSoul } from "#engine/film/soul.js";
 import type { Run, Shot, Soul } from "#engine/film/soul.js";
-import { USUAL, lens } from "#engine/frame.js";
+import { USUAL } from "#engine/frame.js";
 import type { Lens } from "#engine/frame.js";
 import { nameOf, partsOf } from "#engine/mix.js";
 import { fine, takePlace, warm } from "#engine/theatre.js";
@@ -16,7 +16,14 @@ import { silver } from "./design.ts";
 import type { SoulDesign } from "./design.ts";
 import { createBearing, rounds } from "./doing.ts";
 import type { ActName, Doing } from "./doing.ts";
-import { framingOf, grounds, nightAt, within } from "./ground.ts";
+import {
+  framingOf,
+  grounds,
+  headFraming,
+  lensOn,
+  nightAt,
+  within,
+} from "./ground.ts";
 import type { Ground } from "./ground.ts";
 
 const { abs, exp, max, min, round, trunc } = Math;
@@ -125,7 +132,7 @@ export const mountFigure = (
   const names = [name];
   const ground = grounds[under];
   const seen = framingOf(name, under);
-  let camera = lens(seen.view, ground.foot, seen.mid);
+  let camera = lensOn(name, under);
   let kept = within(name, seen.view, ground);
   let random = (seed * 48_271) % 2_147_483_647;
   const chance = () => {
@@ -171,6 +178,24 @@ export const mountFigure = (
   });
   /** Goes over to how the other one is seen, as it turns into that. */
   const reframe = (seconds: number) => {
+    if (under === "none") {
+      // Follow the morphing rig's head directly so the camera stays in step
+      // with the shape instead of racing ahead before the rig starts moving.
+      const to =
+        soul === undefined ? framingOf(name, under) : headFraming(soul);
+      if (
+        to.view === seen.view &&
+        to.mid === seen.mid &&
+        to.deep === seen.deep
+      ) {
+        return;
+      }
+      seen.view = to.view;
+      seen.mid = to.mid;
+      seen.deep = to.deep;
+      camera = lensOn(name, under, seen);
+      return;
+    }
     const to = framingOf(name, under);
     const far = to.view - seen.view;
     if (far === 0) {
@@ -179,7 +204,8 @@ export const mountFigure = (
     const step = abs(far) < 0.001 ? 1 : 1 - exp(-seconds * 3.4);
     seen.view += far * step;
     seen.mid += (to.mid - seen.mid) * step;
-    camera = lens(seen.view, ground.foot, seen.mid);
+    seen.deep += (to.deep - seen.deep) * step;
+    camera = lensOn(name, under, seen);
   };
   const paint = (brush: Brush) => {
     if (soul === undefined) {
@@ -205,6 +231,7 @@ export const mountFigure = (
       height,
       unit: (side / seen.view) * (shot.zoom ?? 1),
       night,
+      floor: under !== "none",
       reach: ground.reach,
       sides: ground.sides,
     });
@@ -231,9 +258,16 @@ export const mountFigure = (
   };
   const lead: Parameters<Soul["lead"]>[0] = (_, p) => {
     bearing.lead(p, night);
+    if (under === "none") {
+      // Its body can't be seen to shift its weight, which would carry its head out of the middle.
+      Object.assign(p, { leanX: 0, tilt: 0, x: 0 });
+    }
   };
   const make = () => {
     soul = createSoul(name, { seed });
+    if (under === "none") {
+      soul.put({ only: 1 });
+    }
     soul.lead(lead);
     bearing.begin(doing);
     // It slept already: nobody sees it close its eyes.
