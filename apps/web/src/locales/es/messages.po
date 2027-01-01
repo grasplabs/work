@@ -1963,6 +1963,10 @@ msgstr "{ownerName} añade los horarios"
 msgid "{ownerName} will check it."
 msgstr "{ownerName} lo revisará."
 
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+msgid "{pageCount, plural, one {# page} other {# pages}}"
+msgstr "{pageCount, plural, one {# página} other {# páginas}}"
+
 #: src/frame/ui-words.tsx
 msgid "{passed} passed"
 msgstr "{passed} superadas"
@@ -3140,7 +3144,7 @@ msgstr "Unos {ending} a final de mes"
 msgid "About {label}"
 msgstr "Acerca de {label}"
 
-#: src/chat/soul-bar.tsx
+#: src/chat/pill-panel.tsx
 #: src/teammates/soul-night.tsx
 msgid "About {name}"
 msgstr "Acerca de {name}"
@@ -3349,6 +3353,10 @@ msgstr "Actúa en nombre de {who}"
 msgctxt "whose access a run has"
 msgid "Acts for you"
 msgstr "Actúa en tu nombre"
+
+#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
+msgid "Actual size"
+msgstr "Tamaño real"
 
 #: src/interview/start.tsx
 msgid "Actually, let’s start now"
@@ -5371,6 +5379,14 @@ msgstr "Preguntar a más personas"
 msgid "Ask people to decide"
 msgstr "Pedir a personas que decidan"
 
+#: src/chat/stephen-bar.tsx
+msgid "Ask Stephen anything. He looks it up and helps you write."
+msgstr "Pregúntale a Stephen lo que quieras. Lo busca y te ayuda a escribir."
+
+#: src/chat/stephen-bar.tsx
+msgid "Ask Stephen anything. He looks it up, helps you write, and builds Apps and workflows with you."
+msgstr "Pregúntale a Stephen lo que quieras. Lo busca, te ayuda a escribir y crea Apps y workflows contigo."
+
 #: src/brain/brain.ts
 #: src/settings/stephen-card.tsx
 msgid "Ask the {role}"
@@ -5831,6 +5847,10 @@ msgstr "Volver a Souls"
 msgid "Back to sources"
 msgstr "Volver a las fuentes"
 
+#: src/chat/documents/reader.tsx
+msgid "Back to the chat"
+msgstr "Volver al chat"
+
 #: ../research/client/screens.tsx
 #: src/interview/role.tsx
 msgid "Back to the interview"
@@ -6007,6 +6027,7 @@ msgstr "Vinculado a"
 #: src/brain/brain-crumb.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/space-page.tsx
+#: src/chat/stephen-bar.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.brain.tsx
 #: src/workflows/step-inspector.tsx
@@ -8204,6 +8225,7 @@ msgid "Connector"
 msgstr "Conector"
 
 #: src/chat/composer/mentions.tsx
+#: src/chat/stephen-bar.tsx
 #: src/connections/connectors-sidebar.tsx
 #: src/connections/connectors-skeleton.tsx
 #: src/frame/app-sidebar.tsx
@@ -9931,6 +9953,10 @@ msgstr "Documento: {title}"
 #: src/brain/brain.ts
 msgid "Documents"
 msgstr "Documentos"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Documents in this chat"
+msgstr "Documentos de este chat"
 
 #: src/settings/erasures.tsx
 msgid "Documents they or others shared with a team or the company stay, and their text can still name them."
@@ -17653,6 +17679,7 @@ msgstr "Nueva rutina"
 msgid "New skill"
 msgstr "Nueva skill"
 
+#: src/chat/stephen-bar.tsx
 #: src/routes/_shell.souls.tsx
 #: src/teammates/creator.tsx
 #: src/teammates/round-souls.tsx
@@ -20458,6 +20485,10 @@ msgstr "Las páginas aparecen aquí a medida que Grasp aprende sobre la empresa:
 #: src/frame/ui-words.tsx
 msgid "Pages of {label}"
 msgstr "Páginas de {label}"
+
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+msgid "Pages of {title}"
+msgstr "Páginas de {title}"
 
 #: src/activity/audit-log.tsx
 msgid "Pages of events"
@@ -26088,7 +26119,7 @@ msgstr "Encuentra, revisa y sigue a candidatos"
 
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
-#: src/chat/soul-bar.tsx
+#: src/chat/pill-panel.tsx
 #: src/chat/thread/sources.tsx
 #: src/chat/thread/web-sources.tsx
 #: src/routes/_shell.brain.$noteId.tsx
@@ -33404,6 +33435,10 @@ msgstr "Lo que cambiarías"
 msgid "What you’re responsible for"
 msgstr "De qué eres responsable"
 
+#: src/chat/stephen-bar.tsx
+msgid "What your company knows"
+msgstr "Lo que sabe tu empresa"
+
 #: src/brain/producer-label.ts
 msgctxt "a source of the Brain"
 msgid "What your team said"
@@ -33542,6 +33577,10 @@ msgstr "En qué se gastó este mes"
 #: src/settings/chat-apps-settings.tsx
 msgid "Where people can reach Stephen"
 msgstr "Dónde encontrar a Stephen"
+
+#: src/chat/stephen-bar.tsx
+msgid "Where Stephen looks"
+msgstr "Dónde busca Stephen"
 
 #: src/apps/app-connectors.tsx
 msgid "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
@@ -34028,6 +34067,10 @@ msgstr "Despertó una ejecución en espera cuyo aviso no había llegado"
 #: src/interview/words.ts
 msgid "Word"
 msgstr "Palabra"
+
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+msgid "Word file controls"
+msgstr "Controles del archivo de Word"
 
 #: src/apps/field-kinds.tsx
 msgid "Words and sentences"
@@ -35081,6 +35124,10 @@ msgstr "Tus cambios solo se publicaron en parte. Vuelve a publicar para terminar
 msgid "Your chats use your company’s AI. The Brain, apps, workflows, and background tasks always use it."
 msgstr "Tus chats usan la IA de tu empresa. El Cerebro, las apps, los flujos de trabajo y las tareas en segundo plano siempre la usan."
 
+#: src/chat/stephen-bar.tsx
+msgid "Your Chief of Staff"
+msgstr "Tu jefe de gabinete"
+
 #: src/home/home-card.tsx
 msgctxt "a mail that needs a decision"
 msgid "Your choice"
@@ -35349,6 +35396,10 @@ msgstr "Tu última conversación todavía se está cerrando. Vuelve a intentarlo
 msgid "Your link expires and the lab deletes your interview on {date}."
 msgstr "Tu enlace caduca y el laboratorio elimina tu entrevista el {date}."
 
+#: src/chat/stephen-bar.tsx
+msgid "Your mail and other apps"
+msgstr "Tu correo y otras apps"
+
 #: src/teammates/send-reply.tsx
 msgid "Your mailbox couldn’t be read just now."
 msgstr "No se ha podido leer tu buzón ahora mismo."
@@ -35607,15 +35658,22 @@ msgstr "Zoom"
 msgid "Zoom {percent}%"
 msgstr "Zoom {percent} %"
 
+#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/canvas/canvas-tools.tsx
 msgid "Zoom in"
 msgstr "Acercar"
 
+#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/canvas/canvas-tools.tsx
 msgid "Zoom out"
 msgstr "Alejar"
+
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Zoom to fit"
+msgstr "Ajustar a la ventana"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx

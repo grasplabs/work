@@ -58,6 +58,7 @@ import { useAdmin } from "../../hooks/use-admin.ts";
 import { loadVoiceHill } from "../../voice/voice-hill-load.ts";
 import { askedWords, fileMediaType, TrayFiles } from "../chat-files.tsx";
 import type { CardFile } from "../chat-files.tsx";
+import { ownSide } from "../chat-soul.stylex.ts";
 import { promptStatusOf } from "../chat-states.ts";
 import type { AnswerUnderWay, PromptStatus } from "../chat-states.ts";
 import { ConnectAiProvider } from "../connect-ai-provider.tsx";
@@ -122,12 +123,30 @@ const styles = stylex.create({
   },
   modeLabel: { fontSize: font.textXs },
   chevron: { width: space["3"], height: space["3"] },
-  // Send with nothing to send, in the green of the person's own bubble: the
-  // names Damsko draws its pale blue with, for Send alone.
+  // The box's filled button, Send or a dictation's Done: green, and in a chat
+  // with a Soul the colour of the person's own bubbles there. Set on the row
+  // they stand in alone: the dialogs the box opens keep the page's own.
+  foot: {
+    display: "contents",
+    "--damsko-primary": ownSide.fill,
+    "--damsko-primary-hover": ownSide.hover,
+    "--damsko-primary-active": ownSide.press,
+    "--damsko-primary-foreground": ownSide.ink,
+    "--damsko-primary-disabled": ownSide.off,
+    "--damsko-primary-foreground-disabled": ownSide.offInk,
+    "--damsko-primary-light": ownSide.light,
+    "--damsko-primary-light-hover": ownSide.lightHover,
+    "--damsko-primary-light-press": ownSide.lightPress,
+    "--damsko-bevel-ink": ownSide.edge,
+    "--damsko-bevel-ink-hover": ownSide.edgeHover,
+    "--damsko-bevel-ink-press": ownSide.edgePress,
+  },
+  // Send with nothing to send, pale in that colour: the names Damsko draws
+  // its pale blue with, for Send alone.
   send: {
     display: "contents",
     "--damsko-info-subtle": colors.bubbleTinted,
-    "--damsko-info": colors.mintDeep,
+    "--damsko-info": ownSide.quietInk,
   },
   // Over an open document: a card from the start, its words on a line of
   // their own, in the same round as what it stands in, its lines as close as
@@ -1019,9 +1038,11 @@ const BoxFoot = ({
   card: boolean | undefined;
   children: ReactNode;
 }) => (
-  <PromptInputFooter style={card === true && styles.cardFoot}>
-    {children}
-  </PromptInputFooter>
+  <div {...stylex.props(styles.foot)}>
+    <PromptInputFooter style={card === true && styles.cardFoot}>
+      {children}
+    </PromptInputFooter>
+  </div>
 );
 
 /** The box to ask in. Controlled: the page keeps the text and the model. */

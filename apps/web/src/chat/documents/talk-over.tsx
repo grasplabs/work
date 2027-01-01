@@ -1,3 +1,4 @@
+import { stephen } from "@grasp-os/souls/design";
 import { Icon, ChevronDownIcon } from "@grasp-os/ui/lib/icons";
 import { focusRingInset, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
@@ -20,6 +21,7 @@ import type { ReactNode, RefObject } from "react";
 import { GraspMark } from "../../frame/grasp-mark.ts";
 import { panelFoot } from "../../frame/panels/open-margin.stylex.ts";
 import { SoulHead } from "../../souls/soul-head.tsx";
+import { soulTint, tintOf } from "../chat-soul.ts";
 import { useLogUnder } from "../over-log.tsx";
 import { lookOf } from "../thread/soul-line.tsx";
 import type { ThreadSoul } from "../thread/soul-line.tsx";
@@ -338,6 +340,12 @@ const Head = ({
   );
 };
 
+/** The card stands outside the chat's own page: whom it is with colours it here too. */
+const tintFor = (soul: ThreadSoul) => {
+  const look = lookOf(soul);
+  return look === "stephen" ? tintOf(stephen) : soulTint(look);
+};
+
 /** How many answers came that the person hasn't seen: none as the document opens, nor once the thread showed them. */
 const useUnseen = ({ ids }: TalkNow["said"], expanded: boolean): number => {
   const newest = ids.at(-1) ?? 0;
@@ -390,7 +398,12 @@ export const TalkOver = ({
     <section
       aria-label={t`Chat about this document`}
       data-slot="talk-over"
-      {...stylex.props(styles.card, expanded && styles.cardOpen, folds)}
+      {...stylex.props(
+        styles.card,
+        expanded && styles.cardOpen,
+        folds,
+        soul !== undefined && tintFor(soul)
+      )}
     >
       <Head
         answered={answered}

@@ -1,12 +1,10 @@
-import type { Look } from "@grasp-os/souls/design";
-import { stephen } from "@grasp-os/souls/design";
 import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { soulTint, tintOf } from "./chat-soul.ts";
+import { soulSays, youSay } from "./chat-soul.ts";
 
 // What was said while a Soul was made (teammates/creator.tsx): Stephen asks,
 // the person answers, and in the end the Soul speaks for itself, in a chat of its own.
@@ -50,7 +48,6 @@ const styles = stylex.create({
 export const MadeBubble = ({
   by,
   name,
-  soul,
   fresh = false,
   waits = 0,
   children,
@@ -58,8 +55,6 @@ export const MadeBubble = ({
   by: Said["by"];
   /** Whoever says it, before the first of what they say in a row: for who hears the page. */
   name?: string | undefined;
-  /** How the one who was made looks. */
-  soul: Look;
   /** It has just been said. */
   fresh?: boolean;
   /** So long after the one before it, in ms: that is said to the end first. */
@@ -74,7 +69,7 @@ export const MadeBubble = ({
         styles.one,
         (own || name !== undefined) && styles.turn,
         fresh && styles.comes(`${waits}ms`),
-        by === "soul" ? soulTint(soul) : tintOf(stephen)
+        own ? youSay : soulSays
       )}
     >
       {name === undefined ? null : (

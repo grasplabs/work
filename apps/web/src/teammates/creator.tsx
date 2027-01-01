@@ -29,6 +29,7 @@ import { flushSync } from "react-dom";
 import { ChatBar, chatPill } from "../chat/chat-bar.tsx";
 import { boxOf, chatColumn, Foot, Standing } from "../chat/chat-body.tsx";
 import { chatLink } from "../chat/chat-link.ts";
+import { soulTint } from "../chat/chat-soul.ts";
 import { starting } from "../chat/chat-starts.ts";
 import { Composer } from "../chat/composer/composer.tsx";
 import { keepDraft } from "../chat/composer/drafts.ts";
@@ -1100,7 +1101,6 @@ const Rows = ({
               // Its hello is new, whatever stood in its place.
               key={`${phase === "lives" ? "hello" : by} ${nth}`}
               name={speakerOf(shown, nth, name)}
-              soul={lookOf(told)}
               waits={stands ? 0 : waits}
             >
               {plain ? (
@@ -1221,7 +1221,10 @@ const Talk = ({
   // whoever goes by the name answers while nothing can be sent yet.
   const boxName = asks ? line : placeholder;
   return (
-    <div ref={page} {...stylex.props(styles.page, pageStyles.foot)}>
+    <div
+      ref={page}
+      {...stylex.props(styles.page, pageStyles.foot, soulTint(lookOf(told)))}
+    >
       <Title told={told} />
       <Bar making={making} />
       <section
