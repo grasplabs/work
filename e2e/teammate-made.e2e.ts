@@ -155,13 +155,15 @@ test("an owner makes a teammate, gives it a message and checks, copies, finishes
       name: "Show me what you’d write when somebody wants to change their subscription",
     })
   ).toBeVisible();
-  // Behind its name: what it does, how it works, and the way to its own page.
+  // Behind its name: what it does, and the way to its own page.
   await press("About Ada");
-  await expect(page.getByText("When a date is asked for").last()).toBeVisible();
   await page.getByRole("link", { name: "Open Ada’s page" }).click();
   await expect(page).toHaveURL(/teammates\?item=tm_/u);
   // Its playbook is a whole one, written from those answers.
+  await main.getByRole("button", { name: /^How it works/u }).click();
   await expect(main.getByText("Meanwhile answer the rest")).toBeVisible();
+  await main.getByRole("button", { name: /^What it can do/u }).click();
+  await expect(main.getByText("When a date is asked for")).toBeVisible();
   // It is given work in its chat, by a press on it anywhere.
   await main.getByRole("button", { name: "Chat with Ada" }).click();
   await expect(page).toHaveURL(/chats\//u);
@@ -320,7 +322,7 @@ test("an owner sends a reply from their own mailbox and takes it back, and a lin
   await expect(field("The reply")).toHaveValue(own);
 
   // The customer's data goes: a link to their reply says so, and shows no one else's.
-  await press("Details");
+  await page.goto(`${bea.replace("view=work&", "")}&open=delete`);
   await field("The customer’s email address").fill("buyer@example.com");
   await page.getByRole("button", { name: "Remove this customer" }).click();
   await page

@@ -3,7 +3,6 @@ import type { Profile } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Field, FieldGroup, FieldLabel } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
-import { SidePanelSection } from "@grasp-os/ui/components/side-panel";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -12,6 +11,7 @@ import { useState } from "react";
 
 import { Why } from "../components/why-tooltip.tsx";
 import { useCoreAction } from "../core/use-core-action.ts";
+import { section } from "./details/section-styles.ts";
 import { look } from "./look-styles.ts";
 import { Failed } from "./parts.tsx";
 import { useChange } from "./use-change.ts";
@@ -21,7 +21,6 @@ import { useChange } from "./use-change.ts";
 // as it was then, and gives nothing of the Soul's work.
 
 const styles = stylex.create({
-  box: { gap: space["3"], padding: space["4"] },
   form: { gap: space["3"] },
 });
 
@@ -109,25 +108,22 @@ const Goes = ({
   );
 };
 
-export const Share = ({
-  teammate,
-  owns,
-}: {
-  teammate: Profile;
-  /** The person is its owner, who alone shares it. */
-  owns: boolean;
-}) => {
-  const { t } = useLingui();
+/** Whether the person can share `teammate`, or take it back: its owner alone shares it. */
+export const canShare = (
+  { management, state }: Profile,
+  owns: boolean
+): boolean =>
+  management !== null &&
+  (management.blueprintId !== null || (owns && state === "active"));
+
+export const Share = ({ teammate }: { teammate: Profile }) => {
   const reading = useCoreAction();
   const { change, clear, ...changing } = useChange();
   const busy = reading.busy || changing.busy;
   const [going, setGoing] = useState<Going>();
-  const { teammateId, generation, name, role, state, management } = teammate;
+  const { teammateId, generation, name, role, management } = teammate;
   const key = { teammateId, generation };
   const blueprint = management?.blueprintId ?? null;
-  if (blueprint === null && !(owns && state === "active")) {
-    return null;
-  }
   const read = async () => {
     const book = await reading.run(
       async ({ teammates }) => await teammates.playbook({ ...key, limit: 1 }),
@@ -152,61 +148,59 @@ export const Share = ({
     }
   };
   return (
-    <SidePanelSection title={t`Company`}>
-      <div {...stylex.props(look.stack, styles.box)}>
-        {blueprint === null ? null : (
-          <>
-            <span {...stylex.props(look.small)}>
-              <Trans>Colleagues can get their own {name}.</Trans>
-            </span>
-            <span>
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  void change(async ({ teammates }) => {
-                    await teammates.blueprints.unmark({ blueprint });
-                  });
-                }}
-                size="sm"
-                status={busy ? "loading" : "idle"}
-                variant="outline"
-              >
-                <Trans>Stop sharing</Trans>
-              </Button>
-            </span>
-          </>
-        )}
-        {blueprint === null && going === undefined ? (
+    <div {...stylex.props(look.stack, section.box)}>
+      {blueprint === null ? null : (
+        <>
+          <span {...stylex.props(look.small)}>
+            <Trans>Colleagues can get their own {name}.</Trans>
+          </span>
           <span>
             <Button
               disabled={busy}
               onClick={() => {
-                void read();
+                void change(async ({ teammates }) => {
+                  await teammates.blueprints.unmark({ blueprint });
+                });
               }}
               size="sm"
               status={busy ? "loading" : "idle"}
               variant="outline"
             >
-              <Trans>Share {name}</Trans>
+              <Trans>Stop sharing</Trans>
             </Button>
           </span>
-        ) : null}
-        {blueprint === null && going !== undefined ? (
-          <Goes
-            busy={busy}
-            going={going}
-            onCancel={() => {
-              clear();
-              setGoing(undefined);
+        </>
+      )}
+      {blueprint === null && going === undefined ? (
+        <span>
+          <Button
+            disabled={busy}
+            onClick={() => {
+              void read();
             }}
-            onChange={setGoing}
-            onShare={() => {
-              void share(going);
-            }}
-          />
-        ) : null}
-        <Failed why={reading.failure ?? changing.failure} />
-      </div>
-    </SidePanelSection>
+            size="sm"
+            status={busy ? "loading" : "idle"}
+            variant="outline"
+          >
+            <Trans>Share {name}</Trans>
+          </Button>
+        </span>
+      ) : null}
+      {blueprint === null && going !== undefined ? (
+        <Goes
+          busy={busy}
+          going={going}
+          onCancel={() => {
+            clear();
+            setGoing(undefined);
+          }}
+          onChange={setGoing}
+          onShare={() => {
+            void share(going);
+          }}
+        />
+      ) : null}
+      <Failed why={reading.failure ?? changing.failure} />
+    </div>
   );
 };

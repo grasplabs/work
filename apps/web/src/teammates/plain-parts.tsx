@@ -1,98 +1,117 @@
-import { focusRingText, visuallyHidden } from "@grasp-os/ui/lib/styles";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@grasp-os/ui/components/collapsible";
+import { ChevronDownIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { focusRing, focusRingText } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
   font,
+  media,
   radius,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { useFold } from "../chat/use-fold.ts";
 import { look } from "./look-styles.ts";
-import { PlaybookWords } from "./playbook-words.tsx";
 
-// What a Soul's own page is made of: a row of facts, then parts that are all
-// alike, each its title at the start and a plain list beside it, or under it
-// where there is no room. Hairlines alone, no boxes, and two inks.
+// What a Soul's own page is made of: rows, each of which says in one line how
+// it stands, and opens in its place for all there is to it. Hairlines alone,
+// no boxes, and two inks.
 
 const NARROW = "@container agents (width < 48rem)";
-const PHONE = "@container agents (width < 40rem)";
+
+/** What a row is called, beside how it stands. */
+const COLUMNS = {
+  default: "minmax(0, 1fr) minmax(0, 2fr)",
+  [NARROW]: "minmax(0, 1fr)",
+};
 
 const styles = stylex.create({
-  // A hairline that begins with a short dark stroke.
-  ruled: {
-    position: "relative",
-    borderBlockStartWidth: size.hairline,
+  row: {
+    borderBlockStartWidth: { default: size.hairline, ":first-child": 0 },
     borderBlockStartStyle: "solid",
     borderBlockStartColor: colors.border,
-    "::before": {
-      content: '""',
-      position: "absolute",
-      insetInlineStart: 0,
-      insetBlockStart: `calc(-1 * ${size.hairline})`,
-      width: 12,
-      height: size.hairline,
-      backgroundColor: colors.foreground,
-    },
   },
-  facts: {
-    display: "grid",
-    gridTemplateColumns: {
-      default: "repeat(auto-fit, minmax(120px, 1fr))",
-      [PHONE]: "repeat(2, minmax(0, 1fr))",
-    },
-    columnGap: space["6"],
-    rowGap: space["6"],
-    margin: 0,
-    paddingBlockStart: space["5"],
-  },
-  fact: { gap: "0.375rem" },
-  value: {
+  // Its hover reaches a little past the words, which stay on the page's line.
+  top: {
+    [iconVars.size]: size.iconSm,
     display: "flex",
     alignItems: "center",
-    gap: space["2"],
-    minHeight: "1.5rem",
-    margin: 0,
+    gap: space["4"],
+    width: `calc(100% + 2 * ${space["3"]})`,
+    minHeight: "3.5rem",
+    marginInline: `calc(-1 * ${space["3"]})`,
+    paddingInline: space["3"],
+    paddingBlock: space["3"],
+    borderRadius: radius.xl,
     fontSize: "1rem",
     lineHeight: "1.5rem",
-    overflowWrap: "anywhere",
   },
-  part: {
-    display: "grid",
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr) minmax(0, 2fr)",
-      [NARROW]: "minmax(0, 1fr)",
+  press: {
+    backgroundColor: {
+      default: "transparent",
+      ":hover": { default: null, [media.hover]: colors.accent },
     },
-    columnGap: space["6"],
-    rowGap: space["5"],
-    paddingBlockStart: space["6"],
+    transitionProperty: "background-color",
+    transitionDuration: motionVars.hover,
   },
-  title: {
-    margin: 0,
-    fontFamily: font.sans,
-    fontSize: "1.375rem",
-    lineHeight: "1.75rem",
+  title: { margin: 0 },
+  // As far in as a chevron lets the rows around it be.
+  only: {
+    paddingInlineEnd: `calc(${space["3"]} + ${space["4"]} + ${size.iconSm})`,
     fontWeight: font.weightNormal,
-    letterSpacing: "-0.01em",
-    color: colors.foreground,
-    textWrap: "balance",
   },
-  body: { gap: space["4"] },
+  columns: {
+    display: "grid",
+    gridTemplateColumns: COLUMNS,
+    columnGap: space["6"],
+    flexGrow: 1,
+    minWidth: 0,
+    alignItems: "center",
+  },
+  says: { display: "flex", alignItems: "center", minWidth: 0 },
+  chevron: {
+    display: "inline-flex",
+    flexShrink: 0,
+    color: colors.mutedForeground,
+    transitionProperty: "transform",
+    transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
+  },
+  turned: { transform: "rotate(0.5turn)" },
+  // Under how it stands, as wide as reads well.
+  body: {
+    display: "grid",
+    gridTemplateColumns: COLUMNS,
+    columnGap: space["6"],
+    paddingBlockStart: space["2"],
+    paddingBlockEnd: space["8"],
+    // As far in as the chevron above lets the columns be.
+    paddingInlineEnd: {
+      default: `calc(${space["4"]} + ${size.iconSm})`,
+      [NARROW]: 0,
+    },
+  },
+  inside: {
+    gridColumnStart: { default: 2, [NARROW]: 1 },
+    gap: space["4"],
+    maxWidth: "40rem",
+  },
   line: {
     display: "flex",
     columnGap: space["4"],
     alignItems: "flex-start",
-    paddingBlockStart: { default: space["4"], ":first-child": 0 },
-    paddingBlockEnd: { default: space["4"], ":last-child": 0 },
-    borderBlockStartWidth: { default: size.hairline, ":first-child": 0 },
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
+    paddingBlock: space["3"],
+    ":first-child": { paddingBlockStart: 0 },
+    ":last-child": { paddingBlockEnd: 0 },
   },
   // One that leads somewhere answers the pointer as a whole: its name's link lies over it.
   leads: { position: "relative" },
@@ -132,13 +151,6 @@ const styles = stylex.create({
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
   },
-  // Long words of somebody's own: their beginning, and all of them where they are opened.
-  own: { whiteSpace: "normal" },
-  short: {
-    maxHeight: "9rem",
-    overflow: "hidden",
-    maskImage: "linear-gradient(black 60%, transparent)",
-  },
   mark: { flexShrink: 0, paddingBlockStart: space["1"] },
   end: { display: "flex", alignItems: "center", flexShrink: 0 },
 });
@@ -157,24 +169,104 @@ const words = stylex.create({
 /** Plain words that do something, among plain words. */
 export const wordsButton = [look.press, words.press, focusRingText];
 
-export const Facts = ({ children }: { children: ReactNode }) => (
-  <dl {...stylex.props(styles.ruled, styles.facts)}>{children}</dl>
+/** Rows that belong together. */
+export const Rows = ({ children }: { children: ReactNode }) => (
+  <div>{children}</div>
 );
 
-export const Fact = ({
-  name,
+/** What a row is called, and in one line how it stands. */
+const Top = ({ title, says }: { title: string; says: ReactNode }) => (
+  <span {...stylex.props(styles.columns)}>
+    <span {...stylex.props(look.medium)}>{title}</span>{" "}
+    <span {...stylex.props(look.muted, styles.says)}>
+      {typeof says === "string" ? (
+        <span {...stylex.props(look.line)}>{says}</span>
+      ) : (
+        says
+      )}
+    </span>
+  </span>
+);
+
+/** One that only says something. */
+export const Said = ({ title, says }: { title: string; says: ReactNode }) => (
+  <section {...stylex.props(styles.row)}>
+    <h2 {...stylex.props(styles.title, styles.top, styles.only)}>
+      <Top says={says} title={title} />
+    </h2>
+  </section>
+);
+
+export const Row = ({
+  id,
+  title,
+  says,
+  keeps = false,
+  open,
+  led,
+  onOpen,
   children,
 }: {
-  name: string;
+  /** Of its button, which focus is given to where another part of the page leads here. */
+  id: string;
+  title: string;
+  /** How it stands, for as long as what it opens doesn't say so itself. */
+  says?: ReactNode;
+  /** What it opens doesn't say it: it stands there open too. */
+  keeps?: boolean;
+  open: boolean;
+  /** The address leads here. */
+  led: boolean;
+  onOpen: (open: boolean) => void;
   children: ReactNode;
-}) => (
-  <div {...stylex.props(look.stack, styles.fact)}>
-    <dt {...stylex.props(look.small, look.muted)}>{name}</dt>
-    <dd {...stylex.props(styles.value)}>{children}</dd>
-  </div>
-);
+}) => {
+  // Drawn from its first opening on, so what was begun in it stays as it closes.
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) {
+    setOpened(true);
+  }
+  const top = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (led) {
+      top.current?.focus();
+    }
+  }, [led]);
+  return (
+    <Collapsible asChild onOpenChange={onOpen} open={open}>
+      <section aria-labelledby={id} {...stylex.props(styles.row)}>
+        <h2 {...stylex.props(styles.title)}>
+          <CollapsibleTrigger asChild>
+            <button
+              id={id}
+              ref={top}
+              type="button"
+              {...stylex.props(look.press, styles.top, styles.press, focusRing)}
+            >
+              <Top says={open && !keeps ? undefined : says} title={title} />
+              <span
+                aria-hidden="true"
+                {...stylex.props(styles.chevron, open && styles.turned)}
+              >
+                <Icon icon={ChevronDownIcon} />
+              </span>
+            </button>
+          </CollapsibleTrigger>
+        </h2>
+        <CollapsibleContent asChild>
+          <div>
+            <div {...stylex.props(styles.body)}>
+              <div {...stylex.props(look.stack, styles.inside)}>
+                {opened ? children : null}
+              </div>
+            </div>
+          </div>
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
+  );
+};
 
-/** One thing in a part: what it is called, what there is to say of it, and what can be done with it. */
+/** One thing in a row: what it is called, what there is to say of it, and what can be done with it. */
 export interface Line {
   id: string;
   name: string;
@@ -190,131 +282,79 @@ export interface Line {
   foot?: ReactNode;
 }
 
-/** So many of a part are there at once. */
+/** So many of them are there at once. */
 const SHOWN = 4;
 
-export const Part = ({
-  title,
+export const Lines = ({
   lines,
   whole = true,
-  children,
 }: {
-  title: string;
   lines: readonly Line[];
   /** Whether `lines` is the whole list; when false, another control leads to the rest. */
   whole?: boolean;
-  /** Under its list. */
-  children?: ReactNode;
 }) => {
-  const id = useId();
   const [all, setAll] = useState(false);
   const { length } = lines;
   // One more is no reason to hide any, unless more waits on another page.
   const cut = (!whole && length > SHOWN) || (!all && length > SHOWN + 1);
-  return (
-    <section aria-labelledby={id} {...stylex.props(styles.ruled, styles.part)}>
-      <h2 id={id} {...stylex.props(styles.title)}>
-        {title}
-      </h2>
-      <div {...stylex.props(look.stack, styles.body)}>
-        {length === 0 ? null : (
-          <ul
-            // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
-            role="list"
-            {...stylex.props(look.list)}
-          >
-            {(cut ? lines.slice(0, SHOWN) : lines).map((line) => (
-              <li
-                key={line.id}
-                {...stylex.props(
-                  styles.line,
-                  line.leads !== undefined && styles.leads,
-                  stylex.defaultMarker()
-                )}
-              >
-                {line.leads === undefined ? null : (
-                  <span aria-hidden="true" {...stylex.props(styles.ground)} />
-                )}
-                {line.mark === undefined ? null : (
-                  <span {...stylex.props(styles.mark, styles.through)}>
-                    {line.mark}
-                  </span>
-                )}
-                <div {...stylex.props(look.stack, styles.words)}>
-                  <h3 {...stylex.props(look.medium, styles.name)}>
-                    {line.leads === undefined ? (
-                      line.name
-                    ) : (
-                      <Link
-                        params={{ connector: line.leads }}
-                        to="/connectors/$connector"
-                        {...stylex.props(styles.link, focusRingText)}
-                      >
-                        {line.name}
-                      </Link>
-                    )}
-                  </h3>
-                  {line.about === undefined ? null : (
-                    <div
-                      {...stylex.props(
-                        look.muted,
-                        styles.about,
-                        line.leads !== undefined && styles.through
-                      )}
-                    >
-                      {line.about}
-                    </div>
-                  )}
-                  {line.foot}
-                </div>
-                {line.end === undefined ? null : (
-                  <span {...stylex.props(styles.end, styles.over)}>
-                    {line.end}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {cut && whole ? (
-          <button
-            onClick={() => {
-              setAll(true);
-            }}
-            type="button"
-            {...stylex.props(wordsButton)}
-          >
-            <Trans>Show all {length}</Trans>
-            <span {...stylex.props(visuallyHidden)}>: {title}</span>
-          </button>
-        ) : null}
-        {children}
-      </div>
-    </section>
-  );
-};
-
-/** Somebody's own words, which may run long: their beginning first. */
-export const OwnWords = ({
-  small = false,
-  children,
-}: {
-  small?: boolean;
-  children: string;
-}) => {
-  const { all, setAll, onScroll } = useFold();
-  const long = children.length > 480 || children.split("\n").length > 6;
-  return (
+  return length === 0 ? null : (
     <>
-      <div
-        onScroll={onScroll}
-        {...stylex.props(styles.own, long && !all && styles.short)}
+      <ul
+        // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+        role="list"
+        {...stylex.props(look.list)}
       >
-        <PlaybookWords size={small ? "sm" : "message"}>
-          {children}
-        </PlaybookWords>
-      </div>
-      {long && !all ? (
+        {(cut ? lines.slice(0, SHOWN) : lines).map((line) => (
+          <li
+            key={line.id}
+            {...stylex.props(
+              styles.line,
+              line.leads !== undefined && styles.leads,
+              stylex.defaultMarker()
+            )}
+          >
+            {line.leads === undefined ? null : (
+              <span aria-hidden="true" {...stylex.props(styles.ground)} />
+            )}
+            {line.mark === undefined ? null : (
+              <span {...stylex.props(styles.mark, styles.through)}>
+                {line.mark}
+              </span>
+            )}
+            <div {...stylex.props(look.stack, styles.words)}>
+              <h3 {...stylex.props(look.medium, styles.name)}>
+                {line.leads === undefined ? (
+                  line.name
+                ) : (
+                  <Link
+                    params={{ connector: line.leads }}
+                    to="/connectors/$connector"
+                    {...stylex.props(styles.link, focusRingText)}
+                  >
+                    {line.name}
+                  </Link>
+                )}
+              </h3>
+              {line.about === undefined ? null : (
+                <div
+                  {...stylex.props(
+                    look.muted,
+                    styles.about,
+                    line.leads !== undefined && styles.through
+                  )}
+                >
+                  {line.about}
+                </div>
+              )}
+              {line.foot}
+            </div>
+            {line.end === undefined ? null : (
+              <span {...stylex.props(styles.end, styles.over)}>{line.end}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {cut && whole ? (
         <button
           onClick={() => {
             setAll(true);
@@ -322,7 +362,7 @@ export const OwnWords = ({
           type="button"
           {...stylex.props(wordsButton)}
         >
-          <Trans>Read on</Trans>
+          <Trans>Show all {length}</Trans>
         </button>
       ) : null}
     </>

@@ -21,8 +21,8 @@ import { useArrival } from "./use-arrival.tsx";
 
 // The top of a Soul's own page, from edge to edge: the Soul whole in a night
 // of its own colours, the same in light and dark, with its name beside it.
-// The first time it is opened in a window it arrives there in its own way;
-// after that it comes up from behind the stage's own edge.
+// Each time it is opened it arrives there in its own way; where it can't, it
+// comes up from behind the stage's own edge.
 
 const PHONE = "@container agents (width < 40rem)";
 /** The frame's sidebar is open beside the page, so the back row needs no clearance above it. */
@@ -187,11 +187,10 @@ export const SoulStage = ({
       seen.disconnect();
     };
   }, []);
-  const { teammateId, name, state } = soul;
+  const { name, state } = soul;
   const design = designOf(soul);
   const asleep = state === "paused";
   const { phase, round, entrance, onDrawn } = useArrival({
-    id: teammateId,
     design,
     asleep,
   });

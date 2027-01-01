@@ -1,5 +1,5 @@
 import type { Profile } from "@grasp-os/shared/teammates";
-import { SidePanelSection } from "@grasp-os/ui/components/side-panel";
+import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -26,13 +26,13 @@ export const Owner = ({
   const [whom, setWhom] = useState("");
   const { name, ownerId } = teammate;
   return (
-    <SidePanelSection
-      title={ownerId === null ? t`Choose an owner` : t`Change owner`}
-    >
-      <div {...stylex.props(look.stack, section.box)}>
+    <div {...stylex.props(look.stack, section.box)}>
+      <Field>
+        <FieldLabel>
+          <Trans>New owner</Trans>
+        </FieldLabel>
         <PersonSelect
           chosen={next}
-          label={t`New owner`}
           none={t`Choose someone`}
           onChoose={(person, told) => {
             setNext(person);
@@ -41,23 +41,23 @@ export const Owner = ({
           people={people}
           without={[ownerId]}
         />
-        {next === null ? null : (
-          <Asks
-            about={t`${whom} will see everything ${name} was asked and wrote. ${name} is paused until ${whom} wakes it up, and has no backup any more.`}
-            ask={<Trans>Give to {whom}</Trans>}
-            onYes={async (session) => {
-              await session.teammates.update({
-                ...keyOf(teammate),
-                ownerId: next.userId,
-              });
-              setNext(null);
-              await tellDesks();
-            }}
-            title={t`Give ${name} to ${whom}?`}
-            yes={ownerId === null ? t`Make owner` : t`Change owner`}
-          />
-        )}
-      </div>
-    </SidePanelSection>
+      </Field>
+      {next === null ? null : (
+        <Asks
+          about={t`${whom} will see everything ${name} was asked and wrote. ${name} is paused until ${whom} wakes it up, and has no backup any more.`}
+          ask={<Trans>Give to {whom}</Trans>}
+          onYes={async (session) => {
+            await session.teammates.update({
+              ...keyOf(teammate),
+              ownerId: next.userId,
+            });
+            setNext(null);
+            await tellDesks();
+          }}
+          title={t`Give ${name} to ${whom}?`}
+          yes={ownerId === null ? t`Make owner` : t`Change owner`}
+        />
+      )}
+    </div>
   );
 };

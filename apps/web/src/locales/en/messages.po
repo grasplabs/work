@@ -262,11 +262,11 @@ msgstr "{at} of {whole}"
 msgid "{attempts, plural, one {# attempt} other {# attempts}}"
 msgstr "{attempts, plural, one {# attempt} other {# attempts}}"
 
-#: src/teammates/details/checks.tsx
+#: src/teammates/details/backup.tsx
 msgid "{backup} reads everything {name} is asked and writes, the older work too."
 msgstr "{backup} reads everything {name} is asked and writes, the older work too."
 
-#: src/teammates/details/checks.tsx
+#: src/teammates/details/backup.tsx
 msgid "{backup} will read everything {name} was asked and wrote, the older work too, and can copy and finish it."
 msgstr "{backup} will read everything {name} was asked and wrote, the older work too, and can copy and finish it."
 
@@ -374,6 +374,7 @@ msgstr "{count, plural, one {“{name}” runs after both Yes and No.} other {# 
 msgid "{count, plural, one {“{name}” runs even if it isn't approved.} other {# later steps run even if it isn't approved.}}"
 msgstr "{count, plural, one {“{name}” runs even if it isn't approved.} other {# later steps run even if it isn't approved.}}"
 
+#: src/teammates/soul-page.tsx
 #: src/workflows/kind-parts.tsx
 msgid "{count, plural, one {{first} and # more} other {{first} and # more}}"
 msgstr "{count, plural, one {{first} and # more} other {{first} and # more}}"
@@ -1803,6 +1804,10 @@ msgstr "{name}, in {app}"
 msgid "{name}, lines"
 msgstr "{name}, lines"
 
+#: src/teammates/soul-settings.tsx
+msgid "{name}, or one customer’s data"
+msgstr "{name}, or one customer’s data"
+
 #: src/workflows/workflow-flow.tsx
 msgid "{name}, path {position} of {total}"
 msgstr "{name}, path {position} of {total}"
@@ -1949,6 +1954,10 @@ msgstr "{own} never runs after {earlier}"
 msgctxt "a group of questions, under who can answer them"
 msgid "{owner} can answer"
 msgstr "{owner} can answer"
+
+#: src/teammates/soul-settings.tsx
+msgid "{owner}, with {backup} as backup"
+msgstr "{owner}, with {backup} as backup"
 
 #: src/teammates/composer.tsx
 msgid "{ownerName} adds the times"
@@ -2635,7 +2644,7 @@ msgstr "2 Inventory"
 msgid "5 minutes left"
 msgstr "5 minutes left"
 
-#: src/teammates/details/checks.tsx
+#: src/teammates/details/backup.tsx
 msgid "A backup checks for you when you’re away."
 msgstr "A backup checks for you when you’re away."
 
@@ -4758,7 +4767,6 @@ msgid "Any value as JSON text"
 msgstr "Any value as JSON text"
 
 #: src/activity/audit-log.tsx
-#: src/teammates/soul-page.tsx
 msgid "Anyone"
 msgstr "Anyone"
 
@@ -5080,10 +5088,6 @@ msgstr "Apps"
 msgctxt "a filter of workflow steps"
 msgid "Apps"
 msgstr "Apps"
-
-#: src/teammates/soul-page.tsx
-msgid "Apps {name} can use"
-msgstr "Apps {name} can use"
 
 #: src/connections/connection-list.tsx
 msgid "Apps and agents with a permission"
@@ -5831,7 +5835,7 @@ msgstr "Back to your version"
 msgid "Background"
 msgstr "Background"
 
-#: src/teammates/details/checks.tsx
+#: src/teammates/details/backup.tsx
 msgid "Backup"
 msgstr "Backup"
 
@@ -6270,7 +6274,7 @@ msgctxt "words an action is searched by, apart by spaces"
 msgid "calendar event meeting appointment"
 msgstr "calendar event meeting appointment"
 
-#: src/teammates/details/calendars.tsx
+#: src/teammates/soul-settings.tsx
 msgid "Calendars"
 msgstr "Calendars"
 
@@ -6371,7 +6375,7 @@ msgstr "Can’t run until an admin approves what it uses"
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
 #: src/teammates/asks.tsx
-#: src/teammates/details/checks.tsx
+#: src/teammates/details/backup.tsx
 #: src/teammates/details/looks.tsx
 #: src/teammates/details/playbook.tsx
 #: src/teammates/draft-review.tsx
@@ -7305,7 +7309,6 @@ msgid "Choose an image of at most 512 KB."
 msgstr "Choose an image of at most 512 KB."
 
 #: src/home/home-handover-body.tsx
-#: src/teammates/details/owner.tsx
 #: src/teammates/soul-page.tsx
 #: src/teammates/work-foot.tsx
 msgid "Choose an owner"
@@ -7623,10 +7626,6 @@ msgstr "Colleague questions"
 msgid "Colleagues can get their own {name}."
 msgstr "Colleagues can get their own {name}."
 
-#: src/teammates/soul-page.tsx
-msgid "Colleagues only"
-msgstr "Colleagues only"
-
 #: src/brain/interviews-loading.tsx
 msgid "Colleagues talked"
 msgstr "Colleagues talked"
@@ -7675,7 +7674,6 @@ msgstr "Commerce"
 #: src/settings/billing-card.tsx
 #: src/settings/org-card.tsx
 #: src/settings/sections.ts
-#: src/teammates/share.tsx
 msgid "Company"
 msgstr "Company"
 
@@ -9171,6 +9169,7 @@ msgstr "delay pause"
 #: src/settings/teams.tsx
 #: src/teammates/details/deletion.tsx
 #: src/teammates/routines.tsx
+#: src/teammates/soul-settings.tsx
 #: src/workflows/canvas/step-menus.tsx
 #: src/workflows/step-inspector.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -9513,9 +9512,6 @@ msgstr "Detail to match, such as invoice"
 #: src/home/home-yes-no.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 #: src/settings/identity-card.tsx
-#: src/teammates/details.tsx
-#: src/teammates/soul-page.tsx
-#: src/teammates/work-top.tsx
 #: src/workflows/workflow-settings.tsx
 msgid "Details"
 msgstr "Details"
@@ -9550,7 +9546,6 @@ msgid "Details for support: release {release}"
 msgstr "Details for support: release {release}"
 
 #: src/settings/event-sources.tsx
-#: src/teammates/details.tsx
 #: src/workflows/output-fields.tsx
 msgid "Details of {name}"
 msgstr "Details of {name}"
@@ -12022,7 +12017,7 @@ msgstr "Finishes the run"
 msgid "First attachment"
 msgstr "First attachment"
 
-#: src/teammates/soul-page.tsx
+#: src/teammates/details/playbook.tsx
 msgid "First chat"
 msgstr "First chat"
 
@@ -12684,7 +12679,7 @@ msgstr "Good morning"
 msgid "Good morning, {name}"
 msgstr "Good morning, {name}"
 
-#: src/teammates/soul-page.tsx
+#: src/teammates/details/playbook.tsx
 msgid "Good to know"
 msgstr "Good to know"
 
@@ -13887,8 +13882,8 @@ msgid "How it waits"
 msgstr "How it waits"
 
 #: ../research/client/interview.tsx
-#: src/teammates/details/playbook.tsx
 #: src/teammates/share.tsx
+#: src/teammates/soul-page.tsx
 msgid "How it works"
 msgstr "How it works"
 
@@ -13975,10 +13970,6 @@ msgstr "How this App is built and what to keep in mind when changing it."
 #: src/interview/role.tsx
 msgid "How to answer"
 msgstr "How to answer"
-
-#: src/teammates/soul-page.tsx
-msgid "How to work"
-msgstr "How to work"
 
 #: src/interview/rating.tsx
 msgid "How was talking to {who}?"
@@ -15254,10 +15245,6 @@ msgstr "Job title"
 msgid "Job title (optional)"
 msgstr "Job title (optional)"
 
-#: src/teammates/soul-page.tsx
-msgid "Jobs that run on their own"
-msgstr "Jobs that run on their own"
-
 #: src/home/home-meeting-body.tsx
 msgctxt "joins a video meeting"
 msgid "Join"
@@ -15699,7 +15686,7 @@ msgstr "Let {name} look in {label}"
 msgid "Let {name}’s old address in again?"
 msgstr "Let {name}’s old address in again?"
 
-#: src/teammates/details/checks.tsx
+#: src/teammates/details/backup.tsx
 msgid "Let {whom} check"
 msgstr "Let {whom} check"
 
@@ -16721,10 +16708,6 @@ msgctxt "thinking effort"
 msgid "Max"
 msgstr "Max"
 
-#: src/teammates/soul-page.tsx
-msgid "May write to"
-msgstr "May write to"
-
 #: src/home/home-meeting-body.tsx
 msgctxt "an invitation's answer"
 msgid "Maybe"
@@ -17328,7 +17311,7 @@ msgstr "Name (optional)"
 msgid "Name a model this endpoint serves first to check it."
 msgstr "Name a model this endpoint serves first to check it."
 
-#: src/teammates/details/looks.tsx
+#: src/teammates/soul-settings.tsx
 msgid "Name and look"
 msgstr "Name and look"
 
@@ -18048,9 +18031,8 @@ msgid "No opportunities match “{trimmed}”"
 msgstr "No opportunities match “{trimmed}”"
 
 #: src/teammates/company.tsx
-#: src/teammates/details/checks.tsx
 #: src/teammates/soul-cards.tsx
-#: src/teammates/soul-page.tsx
+#: src/teammates/soul-settings.tsx
 msgid "No owner"
 msgstr "No owner"
 
@@ -18338,7 +18320,7 @@ msgstr "No: it was changed, or doesn't link to the event before it."
 #: src/apps/access-view.tsx
 #: src/connections/connection-audience.tsx
 #: src/settings/stephen-audience.tsx
-#: src/teammates/details/checks.tsx
+#: src/teammates/details/backup.tsx
 msgid "Nobody"
 msgstr "Nobody"
 
@@ -18463,6 +18445,14 @@ msgctxt "no background"
 msgid "None"
 msgstr "None"
 
+#: src/teammates/soul-settings.tsx
+msgid "None chosen yet"
+msgstr "None chosen yet"
+
+#: src/teammates/soul-page.tsx
+msgid "None connected yet"
+msgstr "None connected yet"
+
 #: src/activity/pending.tsx
 msgid "None live"
 msgstr "None live"
@@ -18490,6 +18480,7 @@ msgstr "None of your recent runs of this workflow can be tested again: their det
 #: src/brain/brain.ts
 #: src/routes/_shell.settings.billing.tsx
 #: src/settings/ai-providers.tsx
+#: src/teammates/soul-page.tsx
 msgid "None yet"
 msgstr "None yet"
 
@@ -18804,6 +18795,7 @@ msgid "Not set up"
 msgstr "Not set up"
 
 #: src/drafts/share-dialog.tsx
+#: src/teammates/soul-settings.tsx
 msgid "Not shared"
 msgstr "Not shared"
 
@@ -19067,6 +19059,10 @@ msgstr "Nothing new: it needs no admin."
 #: src/brain/sources-page.tsx
 msgid "Nothing only you may read yet"
 msgstr "Nothing only you may read yet"
+
+#: src/teammates/soul-page.tsx
+msgid "Nothing open right now"
+msgstr "Nothing open right now"
 
 #: src/brain/opportunities-page.tsx
 msgid "Nothing proposed yet"
@@ -20271,7 +20267,6 @@ msgstr "Overview"
 msgid "Own list or tool"
 msgstr "Own list or tool"
 
-#: src/teammates/details/checks.tsx
 #: src/workflows/workflow-settings.tsx
 msgid "Owner"
 msgstr "Owner"
@@ -20538,6 +20533,7 @@ msgstr "Pause to stop the conversation and recording together. Your saved audio 
 #: src/interview/start.tsx
 #: src/teammates/company.tsx
 #: src/teammates/overview.tsx
+#: src/teammates/soul-settings.tsx
 msgid "Paused"
 msgstr "Paused"
 
@@ -21693,10 +21689,6 @@ msgstr "Read ledgers, bank transactions, and tax returns"
 msgid "Read meeting summaries, highlights, and analytics"
 msgstr "Read meeting summaries, highlights, and analytics"
 
-#: src/teammates/plain-parts.tsx
-msgid "Read on"
-msgstr "Read on"
-
 #: src/frame/ui-words.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Read only"
@@ -22247,7 +22239,7 @@ msgstr "Remove"
 msgid "Remove {address}"
 msgstr "Remove {address}"
 
-#: src/teammates/details/checks.tsx
+#: src/teammates/details/backup.tsx
 msgid "Remove {backupName}"
 msgstr "Remove {backupName}"
 
@@ -22319,10 +22311,6 @@ msgstr "Remove {whom}?"
 #: src/frame/ui-words.tsx
 msgid "Remove {words}"
 msgstr "Remove {words}"
-
-#: src/teammates/details/customers.tsx
-msgid "Remove a customer’s data"
-msgstr "Remove a customer’s data"
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Remove a topic to add one."
@@ -24368,10 +24356,6 @@ msgstr "See all: {of}"
 msgid "See an example"
 msgstr "See an example"
 
-#: src/teammates/soul-page.tsx
-msgid "See earlier work"
-msgstr "See earlier work"
-
 #: src/brain/conflict-detail.tsx
 msgid "See everything it holds"
 msgstr "See everything it holds"
@@ -25024,6 +25008,10 @@ msgstr "Shared with everyone."
 msgid "Shared with team {team}."
 msgstr "Shared with team {team}."
 
+#: src/teammates/soul-settings.tsx
+msgid "Shared with your company"
+msgstr "Shared with your company"
+
 #: src/brain/memory-share.tsx
 msgid "Shared. It shows under the same name for those you shared it with."
 msgstr "Shared. It shows under the same name for those you shared it with."
@@ -25035,6 +25023,10 @@ msgstr "Shared. The owner still has to say yes."
 #: src/brain/skill-doc-dialog.tsx
 msgid "Shares"
 msgstr "Shares"
+
+#: src/teammates/soul-settings.tsx
+msgid "Sharing"
+msgstr "Sharing"
 
 #: src/apps/settings-sections.ts
 msgctxt "an app's settings section"
@@ -25612,10 +25604,6 @@ msgstr "Some events there didn't fit what the connection's connector expects, so
 #: src/home/home-greeting.tsx
 msgid "Some items may be missing."
 msgstr "Some items may be missing."
-
-#: src/teammates/soul-page.tsx
-msgid "Some lines are still empty. <0>Fill in what you know.</0>"
-msgstr "Some lines are still empty. <0>Fill in what you know.</0>"
 
 #: src/errors/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
@@ -26366,6 +26354,10 @@ msgstr "Steps get the same sample answers, whatever you change here."
 #: src/interview/role.tsx
 msgid "Stick to your role. If your notes don’t cover something, say you don’t know or aren’t sure."
 msgstr "Stick to your role. If your notes don’t cover something, say you don’t know or aren’t sure."
+
+#: src/teammates/details/playbook.tsx
+msgid "Still empty: {what}. <0>Fill in what you know.</0>"
+msgstr "Still empty: {what}. <0>Fill in what you know.</0>"
 
 #: src/workflows/ending-field.tsx
 #: src/workflows/field-parts.tsx
@@ -32592,14 +32584,6 @@ msgstr "What {alias} reaches"
 msgid "What {asker} asked"
 msgstr "What {asker} asked"
 
-#: src/teammates/soul-page.tsx
-msgid "What {name} already knows"
-msgstr "What {name} already knows"
-
-#: src/teammates/soul-page.tsx
-msgid "What {name} can do"
-msgstr "What {name} can do"
-
 #: src/chat/cards/note-card.tsx
 msgid "What {name} keeps about {address}"
 msgstr "What {name} keeps about {address}"
@@ -32779,6 +32763,10 @@ msgctxt "a workflow's settings row: its inputs and parameters"
 msgid "What it asks for"
 msgstr "What it asks for"
 
+#: src/teammates/soul-page.tsx
+msgid "What it can do"
+msgstr "What it can do"
+
 #: src/workflows/canvas/action-picker.tsx
 msgid "What it can do couldn't be loaded."
 msgstr "What it can do couldn't be loaded."
@@ -32832,7 +32820,7 @@ msgstr "What it keeps"
 msgid "What it leaves to you"
 msgstr "What it leaves to you"
 
-#: src/teammates/details/runs.tsx
+#: src/teammates/soul-settings.tsx
 msgid "What it may do"
 msgstr "What it may do"
 
@@ -33579,7 +33567,7 @@ msgctxt "a workflow's settings row: its sharing"
 msgid "Who can use it"
 msgstr "Who can use it"
 
-#: src/teammates/details/checks.tsx
+#: src/teammates/soul-settings.tsx
 msgid "Who checks"
 msgstr "Who checks"
 
@@ -34053,10 +34041,6 @@ msgstr "Working on it"
 msgid "Working with others"
 msgstr "Working with others"
 
-#: src/teammates/soul-page.tsx
-msgid "Works for"
-msgstr "Works for"
-
 #: src/brain/brain-article/team-work.tsx
 msgid "Works in"
 msgstr "Works in"
@@ -34136,6 +34120,14 @@ msgstr "Write quotes"
 #: src/connections/connector-prompts.ts
 msgid "Write short release notes from this week's work"
 msgstr "Write short release notes from this week's work"
+
+#: src/teammates/soul-settings.tsx
+msgid "Write to anyone"
+msgstr "Write to anyone"
+
+#: src/teammates/soul-settings.tsx
+msgid "Write to colleagues only"
+msgstr "Write to colleagues only"
 
 #: src/teammates/details/runs.tsx
 msgid "Write to people outside the company"
@@ -34330,6 +34322,7 @@ msgstr "Yesterday {time}"
 #: src/connections/connector-details.tsx
 #: src/connections/connector-page.tsx
 #: src/teammates/creator.tsx
+#: src/teammates/soul-settings.tsx
 #: src/workflows/runs.tsx
 msgid "You"
 msgstr "You"
@@ -34352,11 +34345,6 @@ msgstr "You"
 
 #: src/frame/ui-words.tsx
 msgctxt "who wrote a message"
-msgid "You"
-msgstr "You"
-
-#: src/teammates/soul-page.tsx
-msgctxt "whom a Soul works for"
 msgid "You"
 msgstr "You"
 

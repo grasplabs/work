@@ -1,7 +1,6 @@
 import type { Profile } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
-import { SidePanelSection } from "@grasp-os/ui/components/side-panel";
 import { Text } from "@grasp-os/ui/components/text";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -43,7 +42,7 @@ const BackupMeans = ({
 };
 
 /** The owner's choice of who checks when they are away, with what that person then sees said before it is made. */
-const Backup = ({
+export const Backup = ({
   teammate,
   people,
 }: {
@@ -64,7 +63,7 @@ const Backup = ({
     next !== undefined && (next.person?.userId ?? null) !== backupId;
   const whom = next?.told ?? "";
   return (
-    <>
+    <div {...stylex.props(look.stack, section.box)}>
       <Field>
         <FieldLabel>
           <Trans>Backup</Trans>
@@ -128,43 +127,6 @@ const Backup = ({
         </div>
       ) : null}
       <Failed why={failure} />
-    </>
-  );
-};
-
-/** Who checks what it writes: whose it is, and who does when they are away. */
-export const Checks = ({
-  teammate,
-  people,
-  owns,
-}: {
-  teammate: Profile;
-  people: Listed<Person>;
-  /** The person is its owner, who alone chooses the backup. */
-  owns: boolean;
-}) => {
-  const { t } = useLingui();
-  const { ownerName, management } = teammate;
-  const backupName = management?.backupName ?? null;
-  return (
-    <SidePanelSection title={t`Who checks`}>
-      <div {...stylex.props(look.stack, section.box)}>
-        <div {...stylex.props(look.row, look.small, section.line)}>
-          <span {...stylex.props(look.muted)}>
-            <Trans>Owner</Trans>
-          </span>
-          <span>{ownerName ?? t`No owner`}</span>
-        </div>
-        {owns ? <Backup people={people} teammate={teammate} /> : null}
-        {!owns && backupName !== null ? (
-          <div {...stylex.props(look.row, look.small, section.line)}>
-            <span {...stylex.props(look.muted)}>
-              <Trans>Backup</Trans>
-            </span>
-            <span>{backupName}</span>
-          </div>
-        ) : null}
-      </div>
-    </SidePanelSection>
+    </div>
   );
 };

@@ -1,8 +1,5 @@
 import type { BlueprintId } from "@grasp-os/shared/ids";
-import {
-  playbookFilledIn,
-  playbookRead,
-} from "@grasp-os/shared/playbook-parts";
+import { playbookRead } from "@grasp-os/shared/playbook-parts";
 import { nextRoutineTime } from "@grasp-os/shared/routines";
 import type { ChatSkill } from "@grasp-os/shared/skills";
 import { skillTitleOf } from "@grasp-os/shared/skills";
@@ -11,20 +8,8 @@ import type {
   Request as OwnRequest,
 } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@grasp-os/ui/components/tooltip";
-import { focusRing, focusRingText } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  duration,
-  media,
-  radius,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { focusRingText } from "@grasp-os/ui/lib/styles";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -43,8 +28,8 @@ import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { BackRow } from "../frame/calm-page.tsx";
 import { readUnlessFresh, useKept } from "../frame/frame-read.ts";
 import type { FrameRead } from "../frame/frame-read.ts";
-import { usePagePanelShown } from "../frame/page-panel.tsx";
 import { useMinute } from "../hooks/use-minute.ts";
+import { Playbook } from "./details/playbook.tsx";
 import { useRequestStands, useStands } from "./draft-words.ts";
 import type { Thread } from "./draft-words.ts";
 import { GetSoul, WhiteButton } from "./get-soul.tsx";
@@ -54,18 +39,23 @@ import { Unread } from "./pages.tsx";
 import type { Listed } from "./pages.tsx";
 import { Failed } from "./parts.tsx";
 import { Running } from "./pause-toggle.tsx";
-import { Fact, Facts, OwnWords, Part, wordsButton } from "./plain-parts.tsx";
+import { Lines, Row, Rows, wordsButton } from "./plain-parts.tsx";
 import type { Line } from "./plain-parts.tsx";
+import { PlaybookWords } from "./playbook-words.tsx";
 import { nextText, whenText } from "./routine-when.ts";
 import { RoutineSwitch, useRoutines } from "./routines.tsx";
 import { either, useApps } from "./soul-apps.tsx";
 import type { AppLine } from "./soul-apps.tsx";
-import { useDoes, useJobOf } from "./soul-does.ts";
+import { openingOf, useDoes, useJobOf } from "./soul-does.ts";
 import { SoulStage } from "./soul-night.tsx";
+import { useRows } from "./soul-rows.ts";
+import type { RowId, SoulRows } from "./soul-rows.ts";
+import { SoulSettings } from "./soul-settings.tsx";
 
-// A Soul's own page: an overview of who it is, what it knows and can do, its
-// jobs at set times and the apps it can use. Its work is a page of its own
-// (desk.tsx), and what is said to it is in a chat.
+// A Soul's own page: who it is, and under that a row for each thing there is
+// to know or to change of it, which says how that stands and opens in its
+// place. Each stands only for whoever may use it, as core says in `rights`.
+// Its work is a page of its own (desk.tsx), and what is said to it is in a chat.
 
 const PHONE = "@container agents (width < 40rem)";
 
@@ -87,7 +77,7 @@ const styles = stylex.create({
   column: {
     display: "flex",
     flexDirection: "column",
-    gap: "4rem",
+    gap: space["10"],
   },
   lead: {
     margin: 0,
@@ -126,16 +116,6 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
-  app: {
-    display: "inline-flex",
-    borderRadius: radius.base,
-    transitionProperty: "transform",
-    transitionDuration: duration.ui,
-    transform: {
-      default: "none",
-      ":hover": { default: "translateY(-2px)", [media.reducedMotion]: "none" },
-    },
-  },
 });
 
 /** What the person's chats can follow: a Soul's too. */
@@ -145,98 +125,9 @@ const skillsInChat: FrameRead<Loaded<ChatSkill[]>> = {
     await loadFromCore(core, async (session) => await session.skills.forChat()),
 };
 
-/** Asks for what nobody told it yet: each reply is written without the lines left empty. */
-const StillEmpty = () => {
-  const { show } = usePagePanelShown();
-  return (
-    <span {...stylex.props(look.small, look.muted)}>
-      <Trans>
-        Some lines are still empty.{" "}
-        <button
-          onClick={() => {
-            show(true);
-          }}
-          type="button"
-          {...stylex.props(wordsButton)}
-        >
-          Fill in what you know.
-        </button>
-      </Trans>
-    </span>
-  );
-};
-
-const useKnows = (
-  teammate: OpenTeammate,
-  playbook: string | undefined,
-  playbookUnread: boolean
-) => {
+const useAbilities = (teammate: OpenTeammate, playbook: string | undefined) => {
   const { t } = useLingui();
-  const { starter, rights } = teammate;
-  const lines: Line[] = [];
-  if (playbookUnread) {
-    lines.push({
-      id: "how",
-      name: t`How to work`,
-      about: <Unread />,
-    });
-  } else if (playbook !== undefined) {
-    // Its notes still empty are only for who can fill them in: it works without them.
-    const filledIn = playbookFilledIn(playbook);
-    const canFill = rights.includes("savePlaybook");
-    const { rules, notes, start } = playbookRead(canFill ? playbook : filledIn);
-    if (rules !== "") {
-      lines.push({
-        id: "how",
-        name: t`How to work`,
-        about: <OwnWords>{rules}</OwnWords>,
-      });
-    }
-    if (notes !== "") {
-      lines.push({
-        id: "notes",
-        name: t`Good to know`,
-        about: <OwnWords>{notes}</OwnWords>,
-        foot:
-          playbookRead(filledIn).notes === notes ? undefined : <StillEmpty />,
-      });
-    }
-    if (start !== "") {
-      lines.push({
-        id: "start",
-        name: t`First chat`,
-        about: <OwnWords>{start}</OwnWords>,
-      });
-    }
-  }
-  lines.push({
-    id: "company",
-    name: t({ message: "Your company", context: "on a Soul's page" }),
-    about: t`Looks things up in your company’s Brain, and only in what you may see yourself.`,
-  });
-  if (starter === "quotes") {
-    lines.push({
-      id: "prices",
-      name: t`Your prices`,
-      about: t`Reads the price list you give along, and says so when a price isn’t in it.`,
-    });
-  }
-  lines.push({
-    id: "limits",
-    name: t`What it leaves to you`,
-    about: t`Sending. When something is missing or unclear, it asks instead of guessing.`,
-  });
-  return lines;
-};
-
-const useAbilities = (
-  teammate: OpenTeammate,
-  earlier: boolean,
-  playbook: string | undefined
-) => {
-  const { t } = useLingui();
-  const { teammateId } = teammate;
-  const { role } = teammate;
+  const { role, starter } = teammate;
   const kind = useJobOf(teammate);
   const core = useCore();
   const skills = useKept(core, skillsInChat);
@@ -261,21 +152,8 @@ const useAbilities = (
       about: t`Give it a task. It does the work and leaves the result for you to check.`,
     },
   }[kind];
-  const jobFoot = earlier ? (
-    <Link
-      search={{ item: teammateId, view: "work" }}
-      to="/teammates"
-      {...stylex.props(look.small, styles.plainLink, focusRingText)}
-    >
-      <Trans>See earlier work</Trans>
-    </Link>
-  ) : undefined;
   const lines: Line[] = [
-    {
-      id: "job",
-      ...job,
-      foot: jobFoot,
-    },
+    { id: "job", ...job },
     {
       id: "chat",
       name: t`Think along in a chat`,
@@ -291,7 +169,9 @@ const useAbilities = (
         comment:
           "A skill of a Soul's own, by the request it is for, in its owner's words: When an order is late.",
       }),
-      ...(how === "" ? {} : { about: <OwnWords>{how}</OwnWords> }),
+      ...(how === ""
+        ? {}
+        : { about: <PlaybookWords size="message">{how}</PlaybookWords> }),
     }))
   );
   const ready = skills?.state === "ready" ? skills.data : [];
@@ -302,6 +182,23 @@ const useAbilities = (
       lines.push({ id, name: skillTitleOf(skill), about: description });
     }
   }
+  lines.push({
+    id: "company",
+    name: t({ message: "Your company", context: "on a Soul's page" }),
+    about: t`Looks things up in your company’s Brain, and only in what you may see yourself.`,
+  });
+  if (starter === "quotes") {
+    lines.push({
+      id: "prices",
+      name: t`Your prices`,
+      about: t`Reads the price list you give along, and says so when a price isn’t in it.`,
+    });
+  }
+  lines.push({
+    id: "limits",
+    name: t`What it leaves to you`,
+    about: t`Sending. When something is missing or unclear, it asks instead of guessing.`,
+  });
   return lines;
 };
 
@@ -318,7 +215,7 @@ const NoneYet = ({ name }: { name: string }) => (
 const Jobs = ({
   teammate,
   canAdd,
-  routines: { list, known, failed, action, add, look: open, dialog },
+  routines: { list, known, action, add, look: open },
 }: {
   teammate: OpenTeammate;
   /** Whether a new routine can be added for this Soul right now. */
@@ -327,41 +224,40 @@ const Jobs = ({
 }) => {
   const { t, i18n } = useLingui();
   const now = useMinute();
-  if (failed === undefined && (canAdd ? !known : list.length === 0)) {
-    return null;
-  }
   return (
-    <Part
-      lines={list.map((routine) => {
-        const { name } = routine;
-        const next = routine.on ? nextRoutineTime(routine, now) : undefined;
-        return {
-          id: routine.id,
-          name,
-          about: routine.task,
-          end: <RoutineSwitch action={action} routine={routine} />,
-          foot: (
-            <span {...stylex.props(look.row, look.small, look.muted)}>
-              <span>
-                {whenText(routine, i18n)}
-                {next === undefined ? null : ` · ${nextText(next, now, i18n)}`}
+    <>
+      <Lines
+        lines={list.map((routine) => {
+          const { name } = routine;
+          const next = routine.on ? nextRoutineTime(routine, now) : undefined;
+          return {
+            id: routine.id,
+            name,
+            about: routine.task,
+            end: <RoutineSwitch action={action} routine={routine} />,
+            foot: (
+              <span {...stylex.props(look.row, look.small, look.muted)}>
+                <span>
+                  {whenText(routine, i18n)}
+                  {next === undefined
+                    ? null
+                    : ` · ${nextText(next, now, i18n)}`}
+                </span>
+                <button
+                  aria-label={t`Open ${name}`}
+                  onClick={() => {
+                    open(routine);
+                  }}
+                  type="button"
+                  {...stylex.props(wordsButton)}
+                >
+                  <Trans>Open</Trans>
+                </button>
               </span>
-              <button
-                aria-label={t`Open ${name}`}
-                onClick={() => {
-                  open(routine);
-                }}
-                type="button"
-                {...stylex.props(wordsButton)}
-              >
-                <Trans>Open</Trans>
-              </button>
-            </span>
-          ),
-        };
-      })}
-      title={t`Jobs that run on their own`}
-    >
+            ),
+          };
+        })}
+      />
       {canAdd && known && list.length === 0 ? (
         <NoneYet name={teammate.name} />
       ) : null}
@@ -370,31 +266,21 @@ const Jobs = ({
           <Trans>New routine</Trans>
         </Button>
       ) : null}
-      <Failed why={failed} />
-      {dialog}
-    </Part>
+    </>
   );
 };
 
 /** What it works on, or what the person asked of it, each leading to where that is dealt with. */
-const Working = ({
-  teammate: { teammateId, rights },
-  threads,
-  requests,
-  moreRequests,
-}: {
-  teammate: OpenTeammate;
-  threads: Listed<Thread> | null;
-  requests: readonly OwnRequest[];
-  moreRequests: ReactNode;
-}) => {
+const useWork = (
+  { teammateId, rights }: OpenTeammate,
+  threads: Listed<Thread> | null,
+  requests: readonly OwnRequest[]
+): Line[] => {
   const { t } = useLingui();
   const stands = useStands();
   const requestStands = useRequestStands();
-  const seesWork = rights.includes("threads");
-  const lines: Line[] = [
-    ...(threads?.items ?? []).map(
-      ({ draftId, subject, contact, ...thread }) => {
+  return rights.includes("threads")
+    ? (threads?.items ?? []).map(({ draftId, subject, contact, ...thread }) => {
         const { words } = stands(thread);
         return {
           id: draftId,
@@ -412,72 +298,28 @@ const Working = ({
             </Button>
           ),
         };
-      }
-    ),
-    ...requests.map((request) => ({
-      id: request.id,
-      name: request.subject,
-      about:
-        request.to === null
-          ? requestStands(request)
-          : `${request.to} · ${requestStands(request)}`,
-    })),
-  ];
-  const moreThreads = seesWork && threads !== null && threads.next !== null;
-  let more: ReactNode = moreRequests;
-  if (seesWork) {
-    if (threads?.unread === true) {
-      more = <Unread />;
-    } else if (moreThreads) {
-      more = (
-        <Button asChild size="sm" style={styles.start} variant="outline">
-          <Link search={{ item: teammateId, view: "work" }} to="/teammates">
-            <Trans>See all work</Trans>
-          </Link>
-        </Button>
-      );
-    } else {
-      more = null;
-    }
-  }
-  return lines.length === 0 && more === null ? null : (
-    <Part
-      lines={lines}
-      title={seesWork ? t`Working on` : t`Your requests`}
-      whole={!moreThreads}
-    >
-      {more}
-    </Part>
-  );
+      })
+    : requests.map((request) => ({
+        id: request.id,
+        name: request.subject,
+        about:
+          request.to === null
+            ? requestStands(request)
+            : `${request.to} · ${requestStands(request)}`,
+      }));
 };
 
-/** Its apps at a glance: each says its name under the pointer, and leads to its page. */
+/** Its apps at a glance; what each is stands behind its row. */
 const Marks = ({ apps }: { apps: readonly AppLine[] }) => {
   // One left over is shown itself: a "+1" takes as much room and says less.
   const marked = apps.length === 6 ? 6 : 5;
   return (
     <span {...stylex.props(styles.marks)}>
-      {apps.slice(0, marked).map(({ id, name, leads, app }) => (
-        <Tooltip key={id}>
-          <TooltipTrigger asChild>
-            <Link
-              aria-label={name}
-              {...(leads === undefined
-                ? { to: "/connectors" }
-                : {
-                    to: "/connectors/$connector",
-                    params: { connector: leads },
-                  })}
-              {...stylex.props(styles.app, focusRing)}
-            >
-              <ProviderMark {...app} size="sm" />
-            </Link>
-          </TooltipTrigger>
-          <TooltipContent>{name}</TooltipContent>
-        </Tooltip>
+      {apps.slice(0, marked).map(({ id, app }) => (
+        <ProviderMark key={id} {...app} size="sm" />
       ))}
       {apps.length > marked ? (
-        <span {...stylex.props(look.small, look.muted)}>
+        <span {...stylex.props(look.small)}>
           +{formatNumber(apps.length - marked)}
         </span>
       ) : null}
@@ -489,15 +331,28 @@ const Marks = ({ apps }: { apps: readonly AppLine[] }) => {
 const sentence = (words: string): string =>
   /[.!?…。！？؟]["'”’»)\]]*$/u.test(words) ? words : `${words}.`;
 
+/** A few names in one line: the first, and how many more there are. */
+const firstOf = ([first, ...rest]: readonly string[]): string | undefined => {
+  const { length: count } = rest;
+  return first === undefined || count === 0
+    ? first
+    : plural(count, {
+        one: `${first} and # more`,
+        other: `${first} and # more`,
+      });
+};
+
 /** What to know of it right now, under its buttons. */
 const Now = ({
   teammate,
   threads,
+  onOwner,
 }: {
   teammate: OpenTeammate;
   threads: Listed<Thread> | null;
+  /** Opens where its owner is chosen. */
+  onOwner: () => void;
 }) => {
-  const { show } = usePagePanelShown();
   const { teammateId, name, state, ownerId, rights } = teammate;
   const manages = rights.includes("update");
   if (ownerId === null) {
@@ -507,13 +362,7 @@ const Now = ({
           <Trans>{name} has no owner. Nothing runs.</Trans>
         </span>
         {manages ? (
-          <Button
-            onClick={() => {
-              show(true);
-            }}
-            size="sm"
-            variant="outline"
-          >
+          <Button onClick={onOwner} size="sm" variant="outline">
             <Trans>Choose an owner</Trans>
           </Button>
         ) : null}
@@ -556,9 +405,117 @@ const Now = ({
   );
 };
 
+interface OnPage {
+  teammate: OpenTeammate;
+  rows: SoulRows;
+}
+
+const WorkRow = ({
+  teammate,
+  rows,
+  threads,
+  earlier,
+  requests,
+  moreRequests,
+}: OnPage & {
+  threads: Listed<Thread> | null;
+  earlier: boolean;
+  requests: readonly OwnRequest[];
+  moreRequests: ReactNode;
+}) => {
+  const { t } = useLingui();
+  const { teammateId, rights } = teammate;
+  const work = useWork(teammate, threads, requests);
+  const seesWork = rights.includes("threads");
+  const cut = threads !== null && threads.next !== null;
+  const unread = threads?.unread === true;
+  // With more to read, or a read that failed, there may be some after all.
+  const known = seesWork ? !unread && !cut : moreRequests === null;
+  let more: ReactNode = moreRequests;
+  if (seesWork) {
+    more = unread ? <Unread /> : null;
+    if (cut || earlier) {
+      more = (
+        <>
+          {more}
+          <Button asChild size="sm" style={styles.start} variant="outline">
+            <Link search={{ item: teammateId, view: "work" }} to="/teammates">
+              <Trans>See all work</Trans>
+            </Link>
+          </Button>
+        </>
+      );
+    }
+  }
+  return work.length === 0 && more === null ? null : (
+    <Row
+      {...rows.row("work")}
+      says={
+        firstOf(work.map(({ name }) => name)) ??
+        (known ? t`Nothing open right now` : undefined)
+      }
+      title={seesWork ? t`Working on` : t`Your requests`}
+    >
+      <Lines lines={work} whole={!cut} />
+      {more}
+    </Row>
+  );
+};
+
+const RoutinesRow = ({
+  teammate,
+  rows,
+  talks,
+}: OnPage & { talks: boolean }) => {
+  const { t } = useLingui();
+  const routines = useRoutines(teammate);
+  const { list, known, failed, dialog } = routines;
+  if (failed === undefined && (talks ? !known : list.length === 0)) {
+    return null;
+  }
+  return (
+    <>
+      <Row
+        {...rows.row("routines")}
+        says={
+          firstOf(list.map(({ name }) => name)) ??
+          (known ? t`None yet` : undefined)
+        }
+        title={t`Routines`}
+      >
+        <Jobs canAdd={talks} routines={routines} teammate={teammate} />
+        <Failed why={failed} />
+      </Row>
+      {dialog}
+    </>
+  );
+};
+
+const AppsRow = ({ teammate, rows }: OnPage) => {
+  const { t } = useLingui();
+  const apps = useApps(teammate, () => {
+    rows.leadTo("calendars");
+  });
+  // What is still to be connected or chosen isn't used yet.
+  const used = apps.filter(
+    ({ end, app }) => end === undefined && app.id !== either
+  );
+  return apps.length === 0 ? null : (
+    <Row
+      {...rows.row("apps")}
+      says={used.length === 0 ? t`None connected yet` : <Marks apps={used} />}
+      title={t`Apps`}
+    >
+      <Lines lines={apps} />
+    </Row>
+  );
+};
+
 export const SoulPage = ({
   teammate,
   you,
+  admin,
+  first,
   playbook,
   playbookUnread,
   threads,
@@ -566,11 +523,13 @@ export const SoulPage = ({
   requests,
   moreRequests,
   blueprint,
-  details,
   others,
 }: {
   teammate: OpenTeammate;
   you: string;
+  admin: boolean;
+  /** The row the address opens. */
+  first: RowId | undefined;
   /** How it works, for who may read that. */
   playbook: string | undefined;
   /** Whether reading its playbook failed. */
@@ -584,30 +543,21 @@ export const SoulPage = ({
   moreRequests: ReactNode;
   /** What the person can get their own of, where it is shared with them. */
   blueprint: BlueprintId | undefined;
-  /** What is behind it, for this person; null where there is nothing. */
-  details: ReactNode;
   /** Others to look at. */
   others: ReactNode;
 }) => {
   const { t } = useLingui();
   const { busy, chatWith } = useChatWith();
-  const { shown, show } = usePagePanelShown();
-  const { name, role, rights, ownerId, ownerName, shared, management } =
-    teammate;
-  const does = useDoes(teammate);
-  const knows = useKnows(teammate, playbook, playbookUnread);
-  const abilities = useAbilities(teammate, earlier, playbook);
-  const routines = useRoutines(teammate);
-  const apps = useApps(teammate, () => {
-    show(true);
-  });
-  // What is still to be connected or chosen isn't used yet.
-  const used = apps.filter(
-    ({ end, app }) => end === undefined && app.id !== either
+  const { name, role, rights, ownerId, shared } = teammate;
+  const rows = useRows(
+    first,
+    // Without an owner nothing else of it works: that comes first.
+    admin && ownerId === null ? "checks" : undefined
   );
+  const how = rows.row("how");
+  const does = useDoes(teammate);
+  const abilities = useAbilities(teammate, playbook);
   const talks = canBeAsked(teammate);
-  const seesWork = rights.includes("threads");
-  const about = shared?.description ?? role;
   return (
     <div {...stylex.props(styles.whole)}>
       <SoulStage
@@ -619,7 +569,7 @@ export const SoulPage = ({
                 <Link
                   aria-label={t`Back to Souls`}
                   // Whoever sees its work has it among their own.
-                  search={seesWork ? {} : { view: "company" }}
+                  search={rights.includes("threads") ? {} : { view: "company" }}
                   to="/teammates"
                 >
                   {words}
@@ -632,9 +582,10 @@ export const SoulPage = ({
         soul={teammate}
       >
         <p {...stylex.props(styles.lead)}>
-          {sentence(about)} <span {...stylex.props(styles.back)}>{does}</span>
+          {sentence(shared?.description ?? role)}{" "}
+          <span {...stylex.props(styles.back)}>{does}</span>
         </p>
-        {talks || blueprint !== undefined || details !== null ? (
+        {talks || blueprint !== undefined ? (
           <div {...stylex.props(styles.actions)}>
             {blueprint === undefined ? null : (
               <GetSoul blueprint={blueprint} name={name} place="page" />
@@ -650,63 +601,59 @@ export const SoulPage = ({
                 {t`Chat with ${name}`}
               </WhiteButton>
             ) : null}
-            {details === null ? null : (
-              <WhiteButton
-                expanded={shown}
-                onPress={() => {
-                  show(!shown);
-                }}
-                quiet
-              >
-                <Trans>Details</Trans>
-              </WhiteButton>
-            )}
           </div>
         ) : null}
-        <Now teammate={teammate} threads={threads} />
+        <Now
+          onOwner={() => {
+            rows.leadTo("checks");
+          }}
+          teammate={teammate}
+          threads={threads}
+        />
       </SoulStage>
       <div {...stylex.props(styles.page)}>
         <div {...stylex.props(styles.column)}>
-          <Facts>
-            <Fact name={t`Works for`}>
-              {ownerId === you
-                ? t({ message: "You", context: "whom a Soul works for" })
-                : (ownerName ?? t`No owner`)}
-            </Fact>
-            {management === null ? null : (
-              <Fact name={t`May write to`}>
-                {management.outsideMail === "review"
-                  ? t`Anyone`
-                  : t`Colleagues only`}
-              </Fact>
+          <Rows>
+            <WorkRow
+              earlier={earlier}
+              moreRequests={moreRequests}
+              requests={requests}
+              rows={rows}
+              teammate={teammate}
+              threads={threads}
+            />
+            {playbook === undefined && !playbookUnread ? null : (
+              <Row
+                {...how}
+                says={playbook === undefined ? undefined : openingOf(playbook)}
+                title={t`How it works`}
+              >
+                <Playbook
+                  open={how.open}
+                  playbook={playbook}
+                  teammate={teammate}
+                />
+              </Row>
             )}
-            {routines.list.length === 0 ? null : (
-              <Fact name={t`Routines`}>
-                {formatNumber(routines.list.length)}
-              </Fact>
-            )}
-            {used.length === 0 ? null : (
-              <Fact name={t`Apps`}>
-                <Marks apps={used} />
-              </Fact>
-            )}
-          </Facts>
-          <Part lines={knows} title={t`What ${name} already knows`} />
-          <Part lines={abilities} title={t`What ${name} can do`} />
-          <Jobs canAdd={talks} routines={routines} teammate={teammate} />
-          {apps.length === 0 ? null : (
-            <Part lines={apps} title={t`Apps ${name} can use`} />
-          )}
-          <Working
-            moreRequests={moreRequests}
-            requests={requests}
+            <Row
+              {...rows.row("can")}
+              says={firstOf(abilities.map((each) => each.name))}
+              title={t`What it can do`}
+            >
+              <Lines lines={abilities} />
+            </Row>
+            <RoutinesRow rows={rows} talks={talks} teammate={teammate} />
+            <AppsRow rows={rows} teammate={teammate} />
+          </Rows>
+          <SoulSettings
+            admin={admin}
+            owns={ownerId === you}
+            rows={rows}
             teammate={teammate}
-            threads={threads}
           />
           {others}
         </div>
       </div>
-      {details}
     </div>
   );
 };

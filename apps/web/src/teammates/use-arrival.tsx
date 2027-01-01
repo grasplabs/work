@@ -6,12 +6,10 @@ import type { ReactNode } from "react";
 import { usePlain } from "../souls/drawing.ts";
 import type { SoulArrival } from "./soul-arrival.tsx";
 
-// How a Soul comes in on its page: the first time it is opened in this window
-// it arrives in its own way (soul-arrival.tsx, loaded once it is drawn). After
-// that, or where that isn't there in time, it rises as it always does.
+// How a Soul comes in on its page: each time that is opened it arrives in its
+// own way (soul-arrival.tsx, loaded once it is drawn). Where that isn't there
+// in time, it just rises.
 
-/** Those that have arrived in this window. */
-const met = new Set<string>();
 /** How long a page may stand without its Soul, waiting for how that arrives. */
 const WAIT_MS = 4000;
 
@@ -20,6 +18,12 @@ const WAIT_MS = 4000;
  * it comes up at once.
  */
 type Phase = "comes" | "rises" | "stands" | "waits";
+
+/** On to `next`, where it still is at `now`. */
+const from =
+  (now: Phase, next: Phase) =>
+  (phase: Phase): Phase =>
+    phase === now ? next : phase;
 
 const load = async () => {
   try {
@@ -32,11 +36,9 @@ const load = async () => {
 };
 
 export const useArrival = ({
-  id,
   design: { soul, colours },
   asleep,
 }: {
-  id: string;
   design: SoulDesign & { soul: LookName };
   asleep: boolean;
 }): {
@@ -50,16 +52,17 @@ export const useArrival = ({
 } => {
   const plain = usePlain();
   const reduced = useReducedMotion();
-  const [phase, setPhase] = useState<Phase>(() =>
-    met.has(id) ? "rises" : "waits"
-  );
+  const [phase, setPhase] = useState<Phase>("waits");
   const [round, setRound] = useState<{ Arrival: typeof SoulArrival }>();
   const [entrance, setEntrance] = useState<Entrance>();
   /** The shape it comes in: each does so in a way of its own. */
   const [shape, setShape] = useState(soul);
   const arriving = phase === "waits" || phase === "comes";
   // Then it is over for good: it doesn't start anew once that has passed.
-  if (arriving && (asleep || plain || reduced)) {
+  if (reduced && phase !== "stands") {
+    // Nor does it rise, should they want motion again.
+    setPhase("stands");
+  } else if (arriving && (asleep || plain)) {
     setPhase(phase === "waits" ? "rises" : "stands");
   }
   if (shape !== soul) {
@@ -75,7 +78,7 @@ export const useArrival = ({
     // In a tab nobody has turned to yet nothing is drawn: it waits from the first frame there.
     const first = requestAnimationFrame(() => {
       if (waits) {
-        late = setTimeout(setPhase, WAIT_MS, "rises");
+        late = setTimeout(setPhase, WAIT_MS, from("waits", "rises"));
       }
     });
     return () => {
@@ -104,8 +107,8 @@ export const useArrival = ({
           }}
           onReady={setEntrance}
           onStart={() => {
-            met.add(id);
-            setPhase("comes");
+            // Not once it rose, having taken too long.
+            setPhase(from("waits", "comes"));
           }}
           seen={phase === "comes"}
           soul={soul}

@@ -60,7 +60,6 @@ export const Profile = ({
   requests,
   more,
   linked,
-  details,
 }: {
   teammate: OpenTeammate;
   /** What the person asked of it, as core has it. */
@@ -69,7 +68,6 @@ export const Profile = ({
   more: ReactNode;
   /** The address names a piece of its work, which isn't theirs to see. */
   linked: boolean;
-  details: ReactNode;
 }) => {
   const { t } = useLingui();
   const { teammateId, name, ownerName } = teammate;
@@ -80,7 +78,7 @@ export const Profile = ({
     !linked && under.length === 0 && requests.length === 0 && more === null;
   return (
     <>
-      <WorkTop detailed={details !== null} teammate={teammate} />
+      <WorkTop teammate={teammate} />
       <MessageScrollerProvider autoScroll key={teammateId}>
         <div {...stylex.props(pageStyles.scroll)}>
           {empty ? <NothingYet teammate={teammate} /> : null}
@@ -125,7 +123,6 @@ export const Profile = ({
         </div>
         <Foot teammate={teammate} />
       </MessageScrollerProvider>
-      {details}
     </>
   );
 };

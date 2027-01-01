@@ -1,7 +1,6 @@
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { Profile, TeammatesApi } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
-import { SidePanelSection } from "@grasp-os/ui/components/side-panel";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { Text } from "@grasp-os/ui/components/text";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -109,61 +108,59 @@ export const Calendars = ({
     });
   };
   return (
-    <SidePanelSection title={t`Calendars`}>
-      <div {...stylex.props(look.stack, section.box)}>
-        {options?.length === 0 ? (
-          <>
-            <Text as="p" color="muted" size="sm">
-              <Trans>
-                {name} looks in your calendar for free times. It isn’t connected
-                yet.
-              </Trans>
-            </Text>
-            <span>
-              <Button asChild size="sm" variant="outline">
-                <Link to="/connectors">
-                  <Trans>Connect your calendar</Trans>
-                </Link>
-              </Button>
-            </span>
-          </>
-        ) : null}
-        {options?.map((each) => {
-          const { connectionId, label, status } = each;
-          const asked = status === "requested";
-          return (
-            <div
-              key={connectionId}
-              {...stylex.props(look.row, look.small, section.line)}
-            >
-              <span {...stylex.props(look.stack, styles.grows)}>
-                <span>{label}</span>
-                {asked ? (
-                  <span {...stylex.props(look.tiny, look.muted)}>
-                    {owns
-                      ? t`Wants to share it with ${name}`
-                      : t`Shared. The owner still has to say yes.`}
-                  </span>
-                ) : null}
-              </span>
-              <Switch
-                aria-label={t`Let ${name} look in ${label}`}
-                checked={status === "active" || (asked && !owns)}
-                disabled={busy}
-                onCheckedChange={(on) => {
-                  void turn(each, on);
-                }}
-              />
-            </div>
-          );
-        })}
-        {options !== undefined && options.length > 0 ? (
+    <div {...stylex.props(look.stack, section.box)}>
+      {options?.length === 0 ? (
+        <>
           <Text as="p" color="muted" size="sm">
-            <Trans>{name} only sees when you are free or busy.</Trans>
+            <Trans>
+              {name} looks in your calendar for free times. It isn’t connected
+              yet.
+            </Trans>
           </Text>
-        ) : null}
-        <Failed why={failure ?? unread} />
-      </div>
-    </SidePanelSection>
+          <span>
+            <Button asChild size="sm" variant="outline">
+              <Link to="/connectors">
+                <Trans>Connect your calendar</Trans>
+              </Link>
+            </Button>
+          </span>
+        </>
+      ) : null}
+      {options?.map((each) => {
+        const { connectionId, label, status } = each;
+        const asked = status === "requested";
+        return (
+          <div
+            key={connectionId}
+            {...stylex.props(look.row, look.small, section.line)}
+          >
+            <span {...stylex.props(look.stack, styles.grows)}>
+              <span>{label}</span>
+              {asked ? (
+                <span {...stylex.props(look.tiny, look.muted)}>
+                  {owns
+                    ? t`Wants to share it with ${name}`
+                    : t`Shared. The owner still has to say yes.`}
+                </span>
+              ) : null}
+            </span>
+            <Switch
+              aria-label={t`Let ${name} look in ${label}`}
+              checked={status === "active" || (asked && !owns)}
+              disabled={busy}
+              onCheckedChange={(on) => {
+                void turn(each, on);
+              }}
+            />
+          </div>
+        );
+      })}
+      {options !== undefined && options.length > 0 ? (
+        <Text as="p" color="muted" size="sm">
+          <Trans>{name} only sees when you are free or busy.</Trans>
+        </Text>
+      ) : null}
+      <Failed why={failure ?? unread} />
+    </div>
   );
 };

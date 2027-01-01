@@ -1,5 +1,5 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
-import type { Profile, Public as Soul } from "@grasp-os/shared/teammates";
+import type { Public as Soul } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   SidePanel,
@@ -21,15 +21,14 @@ import {
 import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useMatch } from "@tanstack/react-router";
-import { lazy, Suspense, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { useRef, useState } from "react";
 import type { ComponentProps } from "react";
 
 import type { Session } from "../core/core.ts";
 import { loadFromCore } from "../core/load-from-core.tsx";
 import { useCore } from "../core/use-core.ts";
 import { PagePanel, PagePanelClose } from "../frame/page-panel.tsx";
-import { useAdmin } from "../hooks/use-admin.ts";
 import { PillHead } from "../souls/pill-head.tsx";
 import { SoulHead } from "../souls/soul-head.tsx";
 import { useRequestStands, useStands } from "../teammates/draft-words.ts";
@@ -46,13 +45,8 @@ import type { SourceName } from "./thread/sources.tsx";
 // The bar over a chat with a Soul: the way back to all Souls, and in the
 // middle its head and its name on one pill. Behind that, beside the chat, what
 // it does and the way to its own page, what it works on, what the person asks
-// it at set times, everything its page has under Details, and what the chat
-// read. A part with nothing in it isn't there.
-
-const DetailParts = lazy(async () => {
-  const { DetailParts: parts } = await import("../teammates/details.tsx");
-  return { default: parts };
-});
+// it at set times, and what the chat read; all there is to change of it is on
+// its own page. A part with nothing in it isn't there.
 
 const styles = stylex.create({
   name: {
@@ -154,15 +148,13 @@ interface Work {
 
 /** What it works on that the person may see: all its work, or what they asked of it. */
 const readWork = async ({ teammates }: Session, { teammateId }: Soul) => {
-  const profile = await teammates.get({ teammateId });
-  const { rights, generation } = profile;
+  const { rights, generation } = await teammates.get({ teammateId });
   if (rights.includes("threads")) {
     const { items } = await teammates.threads({ teammateId, generation });
-    return { profile, threads: items, requests: [] };
+    return { threads: items, requests: [] };
   }
   const { items } = await teammates.requests({ limit: 100 });
   return {
-    profile,
     threads: [],
     requests: items.filter(
       (each) =>
@@ -176,8 +168,6 @@ const readWork = async ({ teammates }: Session, { teammateId }: Soul) => {
 const useWork = (
   soul: Soul
 ): {
-  /** The Soul as this person may see it. */
-  profile: Profile | undefined;
   work: Work[] | undefined;
   unread: boolean;
 } => {
@@ -207,7 +197,6 @@ const useWork = (
     soul.teammateId
   );
   return {
-    profile: read?.profile,
     unread: unread && read === undefined,
     work: read && [
       ...threads.map((thread) => ({
@@ -297,10 +286,6 @@ const Sources = ({
   );
 };
 
-/** Who looks at it; nobody where the frame isn't there. */
-const useYou = (): string | undefined =>
-  useMatch({ from: "/_shell", shouldThrow: false })?.context.identity.userId;
-
 /** All that is behind the pill, under who it is. */
 const Behind = ({
   soul,
@@ -312,20 +297,13 @@ const Behind = ({
   sources: readonly string[];
   sourceNames: ReadonlyMap<string, SourceName>;
 }) => {
-  const { profile, work, unread } = useWork(soul);
-  const admin = useAdmin();
-  const you = useYou();
+  const { work, unread } = useWork(soul);
   const kept = useRoutines(soul);
   return (
     <>
       <WorksOn soul={soul} unread={unread} work={work} />
       {/* Before all that is read later, which would push it down under the pointer. */}
       <Routines canAdd={canBeAsked(soul)} routines={kept} />
-      {profile === undefined || you === undefined ? null : (
-        <Suspense>
-          <DetailParts admin={admin} open teammate={profile} you={you} />
-        </Suspense>
-      )}
       <Sources ids={sources} names={sourceNames} />
       {/* Out here one being made stays as the rest comes in around the list. */}
       {kept.dialog}

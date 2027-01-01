@@ -3,11 +3,11 @@ import { Button } from "@grasp-os/ui/components/button";
 import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useEffectEvent } from "react";
 import type { ReactNode } from "react";
 
 import { canBeAsked, useChatWith } from "../chat/chat-soul.ts";
-import { usePagePanelShown } from "../frame/page-panel.tsx";
 import { look } from "./look-styles.ts";
 import { page as pageStyles } from "./page-styles.ts";
 import { Running } from "./pause-toggle.tsx";
@@ -39,8 +39,7 @@ const styles = stylex.create({
 
 /** Why it can't be given work now, and for whoever may the way out of that. */
 const AtRest = ({ teammate }: { teammate: OpenTeammate }) => {
-  const { show } = usePagePanelShown();
-  const { name, state, ownerId, rights } = teammate;
+  const { teammateId, name, state, ownerId, rights } = teammate;
   const manages = rights.includes("update");
   if (ownerId === null) {
     return (
@@ -49,14 +48,10 @@ const AtRest = ({ teammate }: { teammate: OpenTeammate }) => {
           <Trans>{name} has no owner. Nothing runs.</Trans>
         </span>
         {manages ? (
-          <Button
-            onClick={() => {
-              show(true);
-            }}
-            size="sm"
-            variant="outline"
-          >
-            <Trans>Choose an owner</Trans>
+          <Button asChild size="sm" variant="outline">
+            <Link search={{ item: teammateId, open: "checks" }} to="/teammates">
+              <Trans>Choose an owner</Trans>
+            </Link>
           </Button>
         ) : null}
       </>

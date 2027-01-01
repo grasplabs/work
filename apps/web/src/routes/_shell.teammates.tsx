@@ -25,7 +25,6 @@ import { useCore } from "../core/use-core.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmSkeleton } from "../frame/calm-page.tsx";
 import { useFrameRead } from "../frame/frame-read.ts";
-import { usePagePanelShown } from "../frame/page-panel.tsx";
 import { NotFound, PageNotLoaded } from "../frame/page-states.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { waitingFor } from "../home/waiting-feed.tsx";
@@ -35,7 +34,6 @@ import { Company, MoreSouls } from "../teammates/company.tsx";
 import type { Teams } from "../teammates/company.tsx";
 import { Creator } from "../teammates/creator.tsx";
 import { Desk } from "../teammates/desk.tsx";
-import { Details, hasDetails } from "../teammates/details.tsx";
 import type { Thread, WaitingDraft } from "../teammates/draft-words.ts";
 import type { Mood } from "../teammates/look.ts";
 import { isGoing } from "../teammates/message.ts";
@@ -51,6 +49,7 @@ import { useToTake } from "../teammates/ready.ts";
 import type { Ready } from "../teammates/ready.ts";
 import { SearchField } from "../teammates/search-field.tsx";
 import { SoulPage } from "../teammates/soul-page.tsx";
+import { soulRows } from "../teammates/soul-rows.ts";
 import {
   tellDesks,
   usePageInStep,
@@ -70,10 +69,13 @@ interface Search {
   item?: string | undefined;
   /** The piece of `item`'s work that is open. */
   draft?: string | undefined;
+  /** The row of `item`'s own page that is open as it is opened. */
+  open?: (typeof soulRows)[number] | undefined;
 }
 const idOf = (prefix: string) =>
   z.string().regex(new RegExp(`^${prefix}_[a-f0-9-]{36}$`, "u"));
 const views = z.enum(["company", "new", "ready", "work"]);
+const rows = z.enum(soulRows);
 const named = z.string().min(1);
 /**
  * What the address asks for, where a Soul it names comes first. A value it
@@ -85,13 +87,19 @@ const validateSearch = (search: Record<string, unknown>): Search => {
   const asked = views.safeParse(search.view).data;
   // "work" is a Soul's own, and the only page beside its own that names one.
   const view = (asked === "work") === (item !== undefined) ? asked : undefined;
+  const draft =
+    item === undefined
+      ? undefined
+      : idOf("tmdraft").safeParse(search.draft).data;
   return {
     view,
     item,
-    draft:
-      item === undefined
+    draft,
+    // Its work, and a piece of that, are on a page without these rows.
+    open:
+      item === undefined || view === "work" || draft !== undefined
         ? undefined
-        : idOf("tmdraft").safeParse(search.draft).data,
+        : rows.safeParse(search.open).data,
     team: view === "company" ? named.safeParse(search.team).data : undefined,
     for: view === "new" ? named.safeParse(search.for).data : undefined,
     ready:
@@ -196,7 +204,7 @@ const readTeammate = async (api: TeammatesApi, item: string) => {
   };
 };
 
-/** Others to look at beside `teammate`: what else a colleague shares, or, beside the person's own or an ownerless one, colleagues' Souls, those with the same job first. */
+/** Others to look at beside `teammate`: what else a colleague shares, or, beside one nobody owns, colleagues' Souls, those with the same job first. */
 const othersLike = (
   { teammateId, ownerId, starter }: Public,
   all: readonly Public[],
@@ -204,14 +212,13 @@ const othersLike = (
 ): Public[] => {
   const like = (each: Public) =>
     Number(each.starter === starter) * 2 + Number(each.shared !== null);
-  const moreLike = ownerId === you || ownerId === null;
   return all
     .filter(
       (each) =>
         each.teammateId !== teammateId &&
-        (moreLike
-          ? each.ownerId !== you &&
-            each.ownerId !== null &&
+        (ownerId === null
+          ? each.ownerId !== null &&
+            each.ownerId !== you &&
             each.state === "active"
           : each.shared !== null)
     )
@@ -219,7 +226,7 @@ const othersLike = (
     .slice(0, OTHERS);
 };
 
-/** What a teammate's own page shows of it; what is behind it, its Details read as they open. */
+/** What a teammate's own page shows of it; what is behind it, its rows read as they open. */
 const readOne = async (api: TeammatesApi, item: string, you: string) => {
   const { teammate, key, works } = await readTeammate(api, item);
   const { rights, ownerId } = teammate;
@@ -232,13 +239,16 @@ const readOne = async (api: TeammatesApi, item: string, you: string) => {
     rights.includes("playbook")
       ? listed(api.playbook({ ...key, limit: 1 }))
       : null,
-    listed(
-      api.list({
-        view: "directory",
-        ...(own || ownerId === null ? {} : { ownerId }),
-        limit: 100,
-      })
-    ),
+    // The person's own page is about that one alone.
+    own
+      ? { items: [], next: null }
+      : listed(
+          api.list({
+            view: "directory",
+            ...(ownerId === null ? {} : { ownerId }),
+            limit: 100,
+          })
+        ),
   ]);
   return {
     view: "one",
@@ -380,18 +390,15 @@ const useWaiting = () => {
 const Colleague = ({
   teammate,
   requests: first,
-  details,
   linked,
 }: {
   teammate: Open<"work">["teammate"];
   requests: Listed<OwnRequest>;
-  details: ReactNode;
   linked: boolean;
 }) => {
   const requests = useRequests(first);
   return (
     <Profile
-      details={details}
       linked={linked}
       more={requests.button}
       requests={requests.items.filter(
@@ -400,24 +407,6 @@ const Colleague = ({
       teammate={teammate}
     />
   );
-};
-
-/** What is behind a teammate, in the page's own panel; none where the person has nothing there. */
-const useDetails = (
-  teammate: Open<"one">["teammate"],
-  { you, admin }: Reader
-): ReactNode => {
-  // Behind its button, unless it has nobody to check it: then choosing who does is all there is to do.
-  const [detailed, setDetailed] = useState(admin && teammate.ownerId === null);
-  return hasDetails(teammate) ? (
-    <Details
-      admin={admin}
-      onOpen={setDetailed}
-      open={detailed}
-      teammate={teammate}
-      you={you}
-    />
-  ) : null;
 };
 
 const none: Listed<OwnRequest> = { items: [], next: null };
@@ -459,18 +448,19 @@ const OpenOne = ({
     others,
   },
   canCreate,
-  ...reader
+  first: firstRow,
+  you,
+  admin,
 }: Reader & {
   open: Open<"one">;
+  first: Search["open"];
   canCreate: boolean;
 }) => {
   const { t } = useLingui();
   const core = useCore();
-  const { you } = reader;
   const { ownerId, ownerName, name, shared, teammateId, generation } = teammate;
   const own = ownerId === you;
   const requests = useRequests(first ?? none);
-  const details = useDetails(teammate, reader);
   const asked = requests.items.filter((each) => each.teammateId === teammateId);
   const everyMs = paceOf(threads === null ? asked : threads.items);
   // While this Soul writes or sends, watch only its work rather than re-reading
@@ -523,20 +513,21 @@ const OpenOne = ({
   return (
     <SoulPage
       blueprint={canCreate && !own ? shared?.id : undefined}
-      details={details}
+      admin={admin}
       earlier={earlier}
+      first={firstRow}
       moreRequests={requests.button}
       others={
         others.length === 0 ? null : (
           <MoreSouls
             canGet={canCreate}
             name={
-              own || ownerName === null
+              ownerName === null
                 ? t`More like ${name}`
                 : t`More from ${ownerName}`
             }
             souls={others}
-            whose={own || ownerName === null}
+            whose={ownerName === null}
           />
         )
       }
@@ -553,15 +544,13 @@ const OpenOne = ({
 const OpenWork = ({
   open: { teammate, threads, closed, requests },
   draft,
-  ...reader
-}: Reader & {
+  you,
+}: Pick<Reader, "you"> & {
   open: Open<"work">;
   draft: string | undefined;
-}) => {
-  const details = useDetails(teammate, reader);
-  return threads === null || closed === null ? (
+}) =>
+  threads === null || closed === null ? (
     <Colleague
-      details={details}
       linked={draft !== undefined}
       requests={requests ?? none}
       teammate={teammate}
@@ -569,14 +558,12 @@ const OpenWork = ({
   ) : (
     <Desk
       closed={closed}
-      details={details}
       draft={draft}
       teammate={teammate}
       threads={threads}
-      you={reader.you}
+      you={you}
     />
   );
-};
 
 const Everyone = ({
   open,
@@ -806,17 +793,14 @@ const Views = ({
 };
 
 /** A page as high as its card, which scrolls what is in it itself. */
-const Whole = ({ children }: { children: ReactNode }) => {
-  const { shown } = usePagePanelShown();
-  return (
-    <div
-      data-app-shell-self-clip=""
-      {...stylex.props(pageStyles.root, !shown && pageStyles.rounded)}
-    >
-      {children}
-    </div>
-  );
-};
+const Whole = ({ children }: { children: ReactNode }) => (
+  <div
+    data-app-shell-self-clip=""
+    {...stylex.props(pageStyles.root, pageStyles.rounded)}
+  >
+    {children}
+  </div>
+);
 
 const AllReady = ({ open }: { open: Open<"ready"> }) => (
   <ReadyPage ready={useToTake(open.mine)} />
@@ -831,6 +815,7 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
       <OpenOne
         admin={admin}
         canCreate={canCreate}
+        first={search.open}
         key={open.teammate.teammateId}
         open={open}
         you={you}
@@ -841,7 +826,6 @@ const Pages = ({ data: { canCreate, open } }: { data: Data }) => {
     return (
       <Whole>
         <OpenWork
-          admin={admin}
           draft={search.draft}
           key={open.teammate.teammateId}
           open={open}

@@ -3,7 +3,6 @@ import type { Profile } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { Input as TextInput } from "@grasp-os/ui/components/input";
-import { SidePanelSection } from "@grasp-os/ui/components/side-panel";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect } from "react";
@@ -77,91 +76,89 @@ export const Looks = ({ teammate }: { teammate: Profile }) => {
     return undefined;
   };
   return (
-    <SidePanelSection title={t`Name and look`}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (held() !== undefined || busy) {
-            return;
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (held() !== undefined || busy) {
+          return;
+        }
+        // Shown as it is saved.
+        const trimmed = { name: now.name.trim(), role: now.role.trim() };
+        begin(trimmed);
+        void (async () => {
+          const changed = await change(
+            async (session) =>
+              await session.teammates.update({
+                ...keyOf(teammate),
+                profile: profileOf(teammate, { ...now, ...trimmed }),
+              })
+          );
+          if (changed !== undefined) {
+            setBegun(undefined);
           }
-          // Shown as it is saved.
-          const trimmed = { name: now.name.trim(), role: now.role.trim() };
-          begin(trimmed);
-          void (async () => {
-            const changed = await change(
-              async (session) =>
-                await session.teammates.update({
-                  ...keyOf(teammate),
-                  profile: profileOf(teammate, { ...now, ...trimmed }),
-                })
-            );
-            if (changed !== undefined) {
-              setBegun(undefined);
-            }
-          })();
-        }}
-        {...stylex.props(look.stack, section.box)}
-      >
-        <span {...stylex.props(styles.face)}>
-          <SoulHead look={now} size="lg" tried />
-        </span>
-        <LookPicker look={now} onLook={begin} />
-        <Field>
-          <FieldLabel>
-            <Trans>Name</Trans>
-          </FieldLabel>
-          <TextInput
-            autoComplete="off"
-            maxLength={60}
-            onValueChange={(next) => {
-              begin({ name: next });
-            }}
-            readOnly={busy}
-            value={now.name}
-          />
-        </Field>
-        <Field>
-          <FieldLabel>
-            <Trans>What it does</Trans>
-          </FieldLabel>
-          <TextInput
-            autoComplete="off"
-            maxLength={120}
-            onValueChange={(next) => {
-              begin({ role: next });
-            }}
-            readOnly={busy}
-            value={now.role}
-          />
-        </Field>
-        {same ? null : (
-          <div {...stylex.props(look.row)}>
-            <Why why={held()}>
-              <Button
-                disabled={held() !== undefined || busy}
-                focusableWhenDisabled
-                size="sm"
-                status={busy ? "loading" : "idle"}
-                type="submit"
-              >
-                <Trans>Save</Trans>
-              </Button>
-            </Why>
+        })();
+      }}
+      {...stylex.props(look.stack, section.box)}
+    >
+      <span {...stylex.props(styles.face)}>
+        <SoulHead look={now} size="lg" tried />
+      </span>
+      <LookPicker look={now} onLook={begin} />
+      <Field>
+        <FieldLabel>
+          <Trans>Name</Trans>
+        </FieldLabel>
+        <TextInput
+          autoComplete="off"
+          maxLength={60}
+          onValueChange={(next) => {
+            begin({ name: next });
+          }}
+          readOnly={busy}
+          value={now.name}
+        />
+      </Field>
+      <Field>
+        <FieldLabel>
+          <Trans>What it does</Trans>
+        </FieldLabel>
+        <TextInput
+          autoComplete="off"
+          maxLength={120}
+          onValueChange={(next) => {
+            begin({ role: next });
+          }}
+          readOnly={busy}
+          value={now.role}
+        />
+      </Field>
+      {same ? null : (
+        <div {...stylex.props(look.row)}>
+          <Why why={held()}>
             <Button
-              disabled={busy}
-              onClick={() => {
-                setBegun(undefined);
-              }}
+              disabled={held() !== undefined || busy}
+              focusableWhenDisabled
               size="sm"
-              type="button"
-              variant="ghost"
+              status={busy ? "loading" : "idle"}
+              type="submit"
             >
-              <Trans>Cancel</Trans>
+              <Trans>Save</Trans>
             </Button>
-          </div>
-        )}
-        <Failed why={failure} />
-      </form>
-    </SidePanelSection>
+          </Why>
+          <Button
+            disabled={busy}
+            onClick={() => {
+              setBegun(undefined);
+            }}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            <Trans>Cancel</Trans>
+          </Button>
+        </div>
+      )}
+      <Failed why={failure} />
+    </form>
   );
 };
