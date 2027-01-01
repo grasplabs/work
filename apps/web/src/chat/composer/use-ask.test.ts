@@ -1,6 +1,17 @@
+import { agentErrors } from "@grasp-os/shared/agent";
+import {
+  chatFileMaxBytes,
+  chatFileTextMaxBytes,
+} from "@grasp-os/shared/chat-files";
 import { describe, expect, it } from "vite-plus/test";
 
-import { askedWith, draftAfterStarter, questionKeyFor } from "./use-ask.ts";
+import { failureText } from "../../errors/error-words.ts";
+import {
+  askedWith,
+  draftAfterStarter,
+  problemOf,
+  questionKeyFor,
+} from "./use-ask.ts";
 
 // Asking again after a question failed to send, which may have reached
 // core with only its answer lost on the way: the same question goes with
@@ -92,5 +103,37 @@ describe("draft cleanup after a starter send succeeds", () => {
       aboveTyped: { text: "Keep my notes", mentions: [mention] },
       edited: { text: `${prompt} For invoices.`, mentions: [] },
     });
+  });
+});
+
+/** A file of `bytes` letters after `start`. */
+const fileOf = (name: string, bytes: number, start = "") =>
+  new File([start, new Uint8Array(bytes).fill(0x61)], name);
+
+describe("picking a file core would refuse for its size", () => {
+  const tooLarge = failureText(agentErrors.create("agent.file_too_large"));
+
+  it.each(["notes.txt", "rows.CSV", "plan.md", "data.json"])(
+    "refuses %s past the text core keeps, counted in bytes",
+    (name) => {
+      const mark = "\u{FEFF}";
+      // A byte order mark is no part of the text: core takes a full file with one.
+      expect(problemOf(fileOf(name, chatFileTextMaxBytes))).toBeUndefined();
+      expect(
+        problemOf(fileOf(name, chatFileTextMaxBytes, mark))
+      ).toBeUndefined();
+      expect(problemOf(fileOf(name, chatFileTextMaxBytes + 1, mark))).toBe(
+        tooLarge
+      );
+      // Two bytes a letter, so half as many letters fill it.
+      expect(
+        problemOf(new File(["é".repeat(chatFileTextMaxBytes / 2 + 2)], name))
+      ).toBe(tooLarge);
+    }
+  );
+
+  it("takes a PDF or Office file up to its own limit, as its text may be short", () => {
+    expect(problemOf(fileOf("scan.pdf", chatFileMaxBytes))).toBeUndefined();
+    expect(problemOf(fileOf("scan.pdf", chatFileMaxBytes + 1))).toBe(tooLarge);
   });
 });

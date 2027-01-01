@@ -1,6 +1,7 @@
 import type { ChatUpdate } from "@grasp-os/shared/chat";
 import {
   chatFileMaxBytes,
+  chatFileTextMaxBytes,
   chatFilePath,
   chatFilesMax,
   chatFilesPerQuestionMax,
@@ -401,6 +402,7 @@ describe("files attached to a question", slow, () => {
   it("are refused unless they are what their name says, within the limits, with text", async () => {
     const ann = await signedInApi(idp, "user");
     const chat = await startedChat(ann, "Limits");
+    const marked = await startedChat(ann, "Marked");
     const attach = async (name: string, bytes: Uint8Array) =>
       await outcome(ann.api.chats.attachFile(chat.id, { name, bytes }));
     const pdf = await fixture("expense-policy.pdf");
@@ -415,7 +417,7 @@ describe("files attached to a question", slow, () => {
       ),
       textPastLimit: await attach(
         "long.txt",
-        new Uint8Array(1024 * 1024 + 1).fill(0x61)
+        new Uint8Array(chatFileTextMaxBytes + 1).fill(0x61)
       ),
       notUtf8: await attach("notes.txt", new Uint8Array([0xff, 0xfe, 0x41])),
       noText: await attach("empty.md", utf8(" \n\n ")),
@@ -423,6 +425,13 @@ describe("files attached to a question", slow, () => {
       folder: await attach("notes/today.md", utf8("Today")),
       // Nothing refused was kept.
       kept: await keptFiles(ann),
+      // Its byte order mark is no part of its text, so that is at the limit.
+      markedAtLimit: await outcome(
+        ann.api.chats.attachFile(marked.id, {
+          name: "marked.txt",
+          bytes: utf8(`\u{FEFF}${"a".repeat(chatFileTextMaxBytes)}`),
+        })
+      ),
     }).toStrictEqual({
       program: "agent.file_unsupported",
       noExtension: "agent.file_unsupported",
@@ -435,6 +444,7 @@ describe("files attached to a question", slow, () => {
       scan: "upload.no_text",
       folder: "agent.file_unsupported",
       kept: 0,
+      markedAtLimit: "ok",
     });
 
     // A chat keeps so many, and a question carries so many.

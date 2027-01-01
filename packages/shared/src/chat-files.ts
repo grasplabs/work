@@ -29,6 +29,9 @@ export type ChatFileType = keyof typeof chatFileTypes;
 /** Largest file one attachment takes, in bytes: 10 MB, as an upload. */
 export const chatFileMaxBytes = 10 * 1024 * 1024;
 
+/** Most text a chat file keeps, in bytes of UTF-8: what the extractor gives. */
+export const chatFileTextMaxBytes = 1024 * 1024;
+
 /** Most files one question carries. */
 export const chatFilesPerQuestionMax = 50;
 
