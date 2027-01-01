@@ -64,6 +64,10 @@ const extensions: Readonly<Record<WorkFormat, string>> = {
 export const workFile = (work: ChatWork & { title: string }): string =>
   `${work.title.replaceAll(/\s+/gu, " ").trim()}.${extensions[formatsOf(work)[0]]}`;
 
+/** `title` on one line, letter for letter: a line it broke off is marked, so it never reads as a title with a space there. */
+const onOneLine = (title: string): string =>
+  title.trim().replaceAll(/\r\n|[\n\r]/gu, "↵");
+
 /**
  * The newest version of the document that `reference` means, among all of a
  * chat's, each with its versions: by the name its file has or had, or by its
@@ -77,7 +81,7 @@ export const referredTo = (
     versions.some(
       ({ document }) =>
         workFile(document) === reference ||
-        titleKey(document.title) === titleKey(reference)
+        titleKey(onOneLine(document.title)) === titleKey(reference)
     )
   );
   return others.length === 0 ? meant?.at(-1)?.document : undefined;
@@ -93,9 +97,8 @@ export const referenceTo = (
   documents: readonly (readonly Version[])[]
 ): string => {
   const name = workFile(document);
-  return referredTo(name, documents) === undefined &&
-    !document.title.includes("\n")
-    ? document.title.trim()
+  return referredTo(name, documents) === undefined
+    ? onOneLine(document.title)
     : name;
 };
 

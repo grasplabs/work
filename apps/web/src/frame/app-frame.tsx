@@ -371,11 +371,15 @@ export const AppFrame = ({
         <SidebarProvider {...frameSidebar}>
           <AppSidebar core={core} identity={identity} />
           {panels === undefined ? (
-            lent
+            <>
+              {lent}
+              {edge ? <ChatEdge /> : null}
+            </>
           ) : (
-            <ChatPanelsBeside card={lent} cover={cover} panels={panels} />
+            <ChatPanelsBeside card={lent} cover={cover} panels={panels}>
+              {edge ? <ChatEdge /> : null}
+            </ChatPanelsBeside>
           )}
-          {edge ? <ChatEdge /> : null}
         </SidebarProvider>
       </div>
       <Toaster />
