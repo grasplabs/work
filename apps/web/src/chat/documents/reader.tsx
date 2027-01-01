@@ -38,7 +38,7 @@ import { DocumentMark } from "./document-mark.tsx";
 import { OfficeView } from "./office-view.tsx";
 import { SaveButtons } from "./save-buttons.tsx";
 import { talkCovers, talkWide } from "./talk-over.tsx";
-import { isSlides, workFile } from "./work-files.ts";
+import { isSlides, referenceTo, referredTo, workFile } from "./work-files.ts";
 import { WorkView } from "./work-view.tsx";
 import { isSameVersion, titleKey, versionsIn } from "./written.ts";
 import type { Version } from "./written.ts";
@@ -114,6 +114,8 @@ const styles = stylex.create({
 export interface NamedDocument {
   /** Its file's name. */
   name: string;
+  /** What a question calls it by, which no other document of the chat is (`referenceTo`). */
+  reference: string;
   mark: ReactNode;
   /** Whether an older version of it shows: a change is made to the newest. */
   older: boolean;
@@ -130,8 +132,8 @@ interface Documents {
   /** `document` as this chat has it, with the pages it cites; none where its message isn't here. */
   versionOf: (document: ChatDocumentWritten) => Version | undefined;
   open: (document: ChatDocumentWritten) => void;
-  /** The newest version of the document whose file is called `name`. */
-  named: (name: string) => ChatDocumentWritten | undefined;
+  /** The newest version of the document a question calls `reference`; none where that could be more than one. */
+  referred: (reference: string) => ChatDocumentWritten | undefined;
 }
 
 const DocumentsContext = createContext<Documents | undefined>(undefined);
@@ -332,6 +334,7 @@ const Reading = ({
               wide: talkWide,
               drawn: over({
                 name: workFile(document),
+                reference: referenceTo(document, documents),
                 mark: <DocumentMark document={document} small />,
                 older: shown < versions.length - 1,
               }),
@@ -472,13 +475,7 @@ const OwnDocuments = ({ messages, over, children }: ChatDocumentsProps) => {
             setOpen(true);
           }
         },
-        named: (name) =>
-          documents
-            .map((all) => all.at(-1)?.document)
-            .findLast(
-              (document) =>
-                document !== undefined && workFile(document) === name
-            ),
+        referred: (reference) => referredTo(reference, documents),
       }}
     >
       {children}

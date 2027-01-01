@@ -16,12 +16,12 @@ export const ChatOverDocument = ({
   // The file the person took out of the box: its questions are about nothing in particular.
   const [left, setLeft] = useState<string>();
   const about =
-    left === file.name
+    left === file.reference
       ? undefined
       : {
           ...file,
           onRemove: () => {
-            setLeft(file.name);
+            setLeft(file.reference);
           },
         };
   return (

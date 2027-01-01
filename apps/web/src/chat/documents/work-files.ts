@@ -1,5 +1,6 @@
 import type {
   ChatDocument,
+  ChatDocumentWritten,
   ChatSheetFormat,
   ChatTextFormat,
   ChatWork,
@@ -16,6 +17,7 @@ import {
 } from "../../export/export-file.tsx";
 import type { ExportFile } from "../../export/export-file.tsx";
 import { withAddresses } from "../thread/web-citations.ts";
+import { titleKey } from "./written.ts";
 import type { Version } from "./written.ts";
 
 // What a person saves of what an agent wrote for them, made in their
@@ -60,6 +62,41 @@ const extensions: Readonly<Record<WorkFormat, string>> = {
 /** What `work` is called as a file, in one line, such as "Plan.docx". */
 export const workFile = (work: ChatWork & { title: string }): string =>
   `${work.title.replaceAll(/\s+/gu, " ").trim()}.${extensions[formatsOf(work)[0]]}`;
+
+/**
+ * The newest version of the document that `reference` means, among all of a
+ * chat's, each with its versions: by the name its file has or had, or by its
+ * title. None where that could be more than one.
+ */
+export const referredTo = (
+  reference: string,
+  documents: readonly (readonly Version[])[]
+): ChatDocumentWritten | undefined => {
+  const [meant, ...others] = documents.filter((versions) =>
+    versions.some(
+      ({ document }) =>
+        workFile(document) === reference ||
+        titleKey(document.title) === titleKey(reference)
+    )
+  );
+  return others.length === 0 ? meant?.at(-1)?.document : undefined;
+};
+
+/**
+ * What a question calls `document` by, on one line: its file's name, or its
+ * own title, letter for letter as core tells titles apart, where another of
+ * the chat's `documents` has a file of that name too.
+ */
+export const referenceTo = (
+  document: ChatDocumentWritten,
+  documents: readonly (readonly Version[])[]
+): string => {
+  const name = workFile(document);
+  return referredTo(name, documents) === undefined &&
+    !document.title.includes("\n")
+    ? document.title.trim()
+    : name;
+};
 
 /** Whether `work` is slides. */
 export const isSlides = (work: ChatWork): boolean =>

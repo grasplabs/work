@@ -1083,7 +1083,7 @@ const useAsksAbout = (
   if (about === undefined) {
     return { ...own, card: over !== undefined, onSend };
   }
-  const { name, older } = about;
+  const { name, reference, older } = about;
   // A change is made to the newest, whichever version is read.
   const words = older
     ? t`Message about the newest version of “${name}”`
@@ -1094,7 +1094,7 @@ const useAsksAbout = (
     card: true,
     about,
     onSend: (question: string) => {
-      onSend(askedAbout(question, name));
+      onSend(askedAbout(question, reference));
     },
   };
 };

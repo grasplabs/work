@@ -17,11 +17,13 @@ import type { ReactNode } from "react";
 import { quoteOf, withQuote } from "../composer/quote.ts";
 import { DocumentMark } from "./document-mark.tsx";
 import { useDocuments } from "./reader.tsx";
+import { workFile } from "./work-files.ts";
 
 // The document a question is about, by its mark and its file's name: in the
-// box over an open document, and in the bubble once it is asked. It goes
-// with the question as the first line quoted over it (composer/quote.ts), so
-// core keeps it and the model reads which document is meant.
+// box over an open document, and in the bubble once it is asked. What it is
+// called by (work-files.ts `referenceTo`) goes with the question as the first
+// line quoted over it (composer/quote.ts), so core keeps it and the model
+// reads which document is meant.
 
 const styles = stylex.create({
   file: {
@@ -94,6 +96,8 @@ const styles = stylex.create({
 /** What the question in the box is about. */
 export interface AboutFile {
   name: string;
+  /** What the question calls it by. */
+  reference: string;
   mark: ReactNode;
   /** Whether an older version of it is the one that is read. */
   older: boolean;
@@ -144,10 +148,10 @@ export const AboutInBox = ({
   );
 };
 
-/** `question` about the file called `name`, whatever else it quotes. */
-export const askedAbout = (question: string, name: string): string => {
+/** `question` about the document called by `reference`, whatever else it quotes. */
+export const askedAbout = (question: string, reference: string): string => {
   const { quote, words } = quoteOf(question);
-  return withQuote(words, name, quote);
+  return withQuote(words, reference, quote);
 };
 
 /** The file `quote` names first, where this chat has it, and what else it quotes. */
@@ -155,11 +159,12 @@ export const useAboutIn = (
   quote: string | undefined
 ): { file: ReactNode; quote: string | undefined } => {
   const documents = useDocuments();
-  const [name = "", ...rest] = quote?.split("\n") ?? [];
-  const document = documents?.named(name);
+  const [reference = "", ...rest] = quote?.split("\n") ?? [];
+  const document = documents?.referred(reference);
   if (documents === undefined || document === undefined) {
     return { file: null, quote };
   }
+  const name = workFile(document);
   const others = rest.join("\n").trim();
   return {
     file: (

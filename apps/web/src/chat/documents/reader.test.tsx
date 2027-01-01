@@ -118,6 +118,31 @@ const older = () =>
 const versionRead = () =>
   document.querySelector<HTMLSelectElement>("[role=dialog] select")?.value;
 
+/** "April  plan" to open, and questions about it by its title, and about "April plan" by the name both files have. */
+const asks = (messages: readonly ChatMessage[]) => (
+  <ChatDocuments
+    messages={messages}
+    over={({ file }) => (
+      <p data-over={file.name} data-reference={file.reference} />
+    )}
+  >
+    <Opens callId="a2" title="April  plan" />
+    <Question
+      asked={undefined}
+      chatId="chat"
+      message={{ text: askedAbout("Shorter.", "April  plan"), at }}
+    />
+    <Question
+      asked={undefined}
+      chatId="chat"
+      message={{ text: askedAbout("Shorter.", "April plan.docx"), at }}
+    />
+  </ChatDocuments>
+);
+
+const reference = () =>
+  document.querySelector<HTMLElement>("[data-reference]")?.dataset.reference;
+
 const sheet = (names: readonly string[], amount: number): ChatSheet => ({
   title: "Budget",
   tabs: names.map((name) => ({
@@ -232,6 +257,36 @@ describe("where a document is read", () => {
       </ChatDocuments>
     );
     expect(host.querySelector('[title="Plan.docx"]')).not.toBeNull();
+  });
+
+  it("opens the document a question was about, not another whose file is called the same, also after its next version", () => {
+    const both = [
+      ...wrote(1, "a1", "April  plan", 1),
+      ...wrote(4, "b1", "April plan", 1),
+      ...wrote(7, "a2", "April  plan", 2),
+      ...wrote(10, "b2", "April plan", 2),
+    ];
+    shows(asks(both));
+    // The name alone could be either: it opens neither.
+    const chips = document.querySelectorAll('[title="April plan.docx"]');
+    expect(chips).toHaveLength(1);
+    press(document.querySelector('[data-title="April  plan"]'));
+    expect([over(), reference()]).toStrictEqual([
+      "April plan.docx",
+      "April  plan",
+    ]);
+    act(() => {
+      root?.render(
+        <I18nProvider i18n={i18n}>
+          {asks([...both, ...wrote(13, "a3", "April  plan", 3)])}
+        </I18nProvider>
+      );
+    });
+    press(document.querySelector('[title="April plan.docx"]'));
+    expect([
+      document.querySelector("[role=dialog] h2")?.textContent,
+      versionRead(),
+    ]).toStrictEqual(["April  plan", "2"]);
   });
 
   it("names the tabs of changed cells where a version has another, and says how many it leaves out", () => {
