@@ -260,7 +260,7 @@ const Reading = () => {
 };
 
 const edgeIsInert = () =>
-  document.querySelector("[data-chat-edge]")?.closest("[inert]") !== null;
+  Boolean(document.querySelector("[data-chat-edge]")?.closest("[inert]"));
 
 const pressRead = () => {
   act(() => {
