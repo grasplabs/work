@@ -48,6 +48,8 @@ export interface Stance {
   night?: number;
   /** Where it is. */
   at: readonly number[];
+  /** How far it leans, aside and forward. */
+  bend: readonly number[];
   /** How much its head is all there is of it, from 0 to 1. */
   only: number;
   face: { gazeX: number; gazeY: number; L: { open: number } };

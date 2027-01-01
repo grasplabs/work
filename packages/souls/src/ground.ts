@@ -1,13 +1,14 @@
 // What a figure stands on, and how it is seen and painted there. The framing
 // is the engine's own app's (engine/frame.js), so that it is the same Soul on
 // every canvas.
+import { camera } from "#engine/film/math.js";
 import { formOf } from "#engine/film/shapes.js";
 import type { Run } from "#engine/film/soul.js";
-import { headOf, headView } from "#engine/film/working.js";
+import { headOf } from "#engine/film/working.js";
 import { lens, roomOf, viewOf } from "#engine/frame.js";
 import type { Lens } from "#engine/frame.js";
 
-const { exp, max } = Math;
+const { atan, exp, hypot, max } = Math;
 
 /** How much of its square stays free over it. */
 const TOP = 0.08;
@@ -47,14 +48,19 @@ export const grounds: Record<Ground, Floor> = {
 /** On its stage, so much of its square its head comes up to, and what grows on that. */
 const STAGED = { head: 0.74, all: 0.83 } as const;
 
-/** How it is seen: how much of the engine's stage a square of it shows, which is all of it, and the middle of that. */
-export const framingOf = (
-  name: string,
-  ground: Ground
-): { view: number; mid: number } => {
+/** How it is seen. */
+export interface Framing {
+  /** So much of the engine's stage a square of it shows, which is all of it. */
+  view: number;
+  /** How high the middle of that is. */
+  mid: number;
+  /** How far in front of its feet that is: a head by itself hangs there. */
+  deep: number;
+}
+export const framingOf = (name: string, ground: Ground): Framing => {
   if (ground === "none") {
-    const { size, middle } = headOf(name).view;
-    return { view: size, mid: middle };
+    const { size, middle, deep } = headOf(name).view;
+    return { view: size, mid: middle, deep };
   }
   const { side, top } = roomOf(name);
   const { high, mid } = viewOf(name);
@@ -63,23 +69,31 @@ export const framingOf = (
     const { build, skull } = formOf(name);
     const { seat, size = 1, hover = 0 } = build;
     const head = (seat[1] + 2 * skull.half[1]) * size + hover;
-    return { view: max(head / STAGED.head, top / STAGED.all), mid };
+    return { view: max(head / STAGED.head, top / STAGED.all), mid, deep: 0 };
   }
   const { side: free, foot } = grounds[ground];
   return {
     view: max(high, (2 * side) / (1 - 2 * free), top / (foot - TOP)),
     mid,
+    deep: 0,
   };
 };
+/** From where the engine looks at it: so far off, and a little from above. */
+const FROM = { far: 12.8, over: 0.88 } as const;
 /** The camera that sees it so, or, on its way from one to another, as `seen`. */
 export const lensOn = (
   name: string,
   ground: Ground,
-  { view, mid } = framingOf(name, ground)
+  { view, mid, deep } = framingOf(name, ground)
 ): Lens =>
   ground === "none"
-    ? (aspect, { more: [, heads] = [1, 1] } = {}) =>
-        headView(name, aspect, { heads })
+    ? (aspect, { more: [, up] = [1, 1] } = {}) =>
+        camera(
+          [0, mid + FROM.over, deep + FROM.far],
+          [0, mid, deep],
+          2 * atan((view * up) / 2 / hypot(FROM.far, FROM.over)),
+          aspect
+        )
     : lens(view, grounds[ground].foot, mid);
 
 /** The nearer to its edge, the less further it goes. */

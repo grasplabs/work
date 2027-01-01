@@ -179,6 +179,7 @@ export const mountFigure = (
     const step = abs(far) < 0.001 ? 1 : 1 - exp(-seconds * 3.4);
     seen.view += far * step;
     seen.mid += (to.mid - seen.mid) * step;
+    seen.deep += (to.deep - seen.deep) * step;
     camera = lensOn(name, under, seen);
   };
   const paint = (brush: Brush) => {
@@ -301,11 +302,6 @@ export const mountFigure = (
     names.push(next);
     name = next;
     kept = within(next, framingOf(next, under).view, ground);
-    if (under === "none") {
-      // A head's camera looks up `name` on every paint, so renew it even where
-      // the new look has the same framing and `reframe` returns early.
-      camera = lensOn(next, under, seen);
-    }
   };
   /** Turns into whom it is to be, as soon as the engine has made that one ready, one after the other; `once`, it just is that one. */
   const turn = async (once: boolean) => {

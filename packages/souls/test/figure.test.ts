@@ -131,14 +131,43 @@ describe("a figure", () => {
     const one = mount({ ground: "none" });
     comeIntoView();
     await pass(200, { step, until: () => one.drawn });
-    let aside = 0;
+    const aside = { stands: 0, leans: 0 };
     await pass(900, {
       step: () => {
         step();
-        aside = Math.max(aside, Math.abs(one.soul?.stance.at[0] ?? 1));
+        const { at: [at = 1] = [], bend: [bend = 1] = [] } =
+          one.soul?.stance ?? {};
+        aside.stands = Math.max(aside.stands, Math.abs(at));
+        aside.leans = Math.max(aside.leans, Math.abs(bend));
       },
     });
-    expect(aside).toBeLessThan(0.001);
+    expect(aside.stands).toBeLessThan(0.001);
+    expect(aside.leans).toBeLessThan(0.01);
+  });
+
+  it("is looked at on, as its head goes over into another shape, without a jump", async () => {
+    const one = mount({ ground: "none" });
+    comeIntoView();
+    await pass(200, { step, until: () => one.drawn });
+    const { soul } = one;
+    if (soul === undefined) {
+      throw new Error("Nobody stands there.");
+    }
+    const heights: number[] = [];
+    const goesOn = soul.step;
+    vi.spyOn(soul, "step").mockImplementation((seconds, camera, screen) => {
+      heights.push(camera.eye[1] ?? 0);
+      goesOn(seconds, camera, screen);
+    });
+    one.become(designOf({ shape: "pill", hue: "mint" }), false);
+    await pass(600, { step });
+
+    const all = Math.abs((heights.at(-1) ?? 0) - (heights[0] ?? 0));
+    const steps = heights
+      .slice(1)
+      .map((to, i) => Math.abs(to - (heights[i] ?? 0)));
+    expect(all).toBeGreaterThan(0.1);
+    expect(Math.max(...steps)).toBeLessThan(all / 4);
   });
 
   it("is only its head where it stands on nothing, asleep and as another one too", async () => {
