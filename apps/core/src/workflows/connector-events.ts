@@ -49,7 +49,8 @@ import { stampedEventRun } from "./mail-stamps.ts";
 // every minute, the clock tells connect who listens for events where
 // (`listenersOf`), which is where connect listens and nowhere else, then
 // takes the events connect read, delivers each here, and settles them
-// (`pumpConnectorEvents`). The event types a connection reports, and
+// (`pumpConnectorEvents`); a burst it takes up again in seconds, telling
+// connect nothing then. The event types a connection reports, and
 // their read actions, are connect's to say (its events/event-listening.ts);
 // each trigger keeps its event's as it was created (trigger-resources.ts).
 //
@@ -498,6 +499,22 @@ const routedAll = async (
 };
 
 /**
+ * Tells connect who listens for events where, and the classes on for
+ * anyone; connect then reads the sources due. One that fails is logged:
+ * what was read before is delivered all the same.
+ */
+const syncSources = async (env: Env): Promise<void> => {
+  try {
+    await env.CONNECT.syncEventSources({
+      listeners: await listenersOf(env),
+      classesOn: await classesOn(env),
+    });
+  } catch (error) {
+    log.error("workflow.event_sync_failed", errorFields(error));
+  }
+};
+
+/**
  * Every minute, and sooner while a burst lasts (below), from the clock
  * (`at`, its time): tells connect who
  * listens for events where, and the classes on for anyone, by which
@@ -531,22 +548,21 @@ const routedAll = async (
  * Resolves to when it next needs to run: in a few seconds where the share
  * for starts ran out with events left and some trigger's turn got
  * somewhere, as the clock's other queues do with a backlog (clock-batch.ts
- * `runDue`). Each run is an invocation with a share of its own, so a burst
- * waits no minute for each share it takes. Otherwise at its next minute.
+ * `runDue`), each run with a share of its own. Otherwise at its next
+ * minute, as also once it put an event off: so a minute still puts off at
+ * most the events of one take, as connect's outbox counts on. Such a
+ * `sooner` run delivers only: connect is told who listens, and reads the
+ * vendors, once a minute, as their limits are set for.
  */
 export const pumpConnectorEvents = async (
   source: Env,
-  at: Date = new Date()
+  at: Date = new Date(),
+  sooner = false
 ): Promise<Date | undefined> => {
   const started = Date.now();
   const { counted: env, spent } = countedWork(source);
-  try {
-    await env.CONNECT.syncEventSources({
-      listeners: await listenersOf(env),
-      classesOn: await classesOn(env),
-    });
-  } catch (error) {
-    log.error("workflow.event_sync_failed", errorFields(error));
+  if (!sooner) {
+    await syncSources(env);
   }
   const outboxed = await env.CONNECT.takeConnectorEvents();
   if (outboxed.length === 0) {
@@ -631,7 +647,9 @@ export const pumpConnectorEvents = async (
       at.getTime() - Math.min(...outboxed.map((each) => each.createdAt)),
     elapsedMs: Date.now() - started,
   });
-  return triggers.left.size > 0 && triggers.moved
+  return triggers.left.size > 0 &&
+    triggers.moved &&
+    settled.triggered.length === 0
     ? new Date(at.getTime() + backlogAgainMs)
     : undefined;
 };

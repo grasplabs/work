@@ -57,6 +57,13 @@ export interface ClockTask<E> {
    * anything else it runs in that slot.
    */
   run: (env: E, at: Date) => Promise<unknown>;
+  /**
+   * What a run does instead where the one before it asked for it, in the
+   * slot that one was in; `run` if left out. The first run of each slot is
+   * always `run`, and so is one after a failure: what belongs once in a
+   * slot is left out here.
+   */
+  runSooner?: (env: E, at: Date) => Promise<unknown>;
 }
 
 /** How a Worker reports a task that failed, or whose outcome couldn't be recorded. */
@@ -140,9 +147,31 @@ export const nextSlotAfter = (period: ClockPeriod, at: number): number =>
 const dueBy = (period: ClockPeriod, recorded: number, now: number): number =>
   recorded > nextSlotAfter(period, now) ? now : recorded;
 
+/**
+ * Whether a run at `now` of a task recorded as `known` is one its last run
+ * asked for, in the slot that run was in (`ClockTask.runSooner`): due since
+ * before that slot's end, its last run settled and didn't fail.
+ */
+const askedSooner = (
+  period: ClockPeriod,
+  known: ClockTaskState | undefined,
+  now: number
+): boolean =>
+  known !== undefined &&
+  known.runningSince === null &&
+  known.failures === 0 &&
+  known.dueAt % clockPeriods[period] !== 0 &&
+  nextSlotAfter(period, known.dueAt) > now;
+
 /** The slot or lease deadline recorded before a task starts. */
 const claimedDueAt = (period: ClockPeriod, started: number): number =>
   Math.min(nextSlotAfter(period, started), started + clockLeaseMs);
+
+/** A task claimed for a run, and whether its last run asked for it (`ClockTask.runSooner`). */
+interface Claimed<E> {
+  task: ClockTask<E>;
+  sooner: boolean;
+}
 
 type Schedule = Map<string, Pick<ClockTaskState, "dueAt" | "runningSince">>;
 
@@ -167,19 +196,23 @@ const timeSaid = (said: unknown): number | undefined =>
  */
 const startClaimed = <E>(
   env: E,
-  tasks: readonly ClockTask<E>[],
+  tasks: readonly Claimed<E>[],
   at: number,
   settle: (task: ClockTask<E>, ending: Ending) => unknown,
   report: ClockReport,
   waitUntil: (promise: Promise<unknown>) => void
 ): void => {
-  for (const task of tasks) {
+  for (const { task, sooner } of tasks) {
     const run = async (): Promise<void> => {
       let ending: Ending;
       try {
         ending = {
           failed: false,
-          said: timeSaid(await task.run(env, new Date(at))),
+          said: timeSaid(
+            await (sooner && task.runSooner !== undefined
+              ? task.runSooner(env, new Date(at))
+              : task.run(env, new Date(at)))
+          ),
         };
       } catch (error) {
         ending = { failed: true };
@@ -340,18 +373,19 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    * unsettled is taken over at its lease's end, not its period's, and
    * counted as failed.
    */
-  #claim(now: number): { claimed: ClockTask<E>[]; state: Schedule } {
+  #claim(now: number): { claimed: Claimed<E>[]; state: Schedule } {
     this.#forgetUnknown();
     return this.ctx.storage.transactionSync(() => {
-      const state: Schedule = this.#states();
-      const claimed = this.clockTasks.filter((task) => {
-        const known = state.get(task.name);
+      const states = this.#states();
+      const state: Schedule = new Map(states);
+      const claimed = this.clockTasks.flatMap((task) => {
+        const known = states.get(task.name);
         const running = known?.runningSince ?? null;
         if (
           (known !== undefined && dueBy(task.period, known.dueAt, now) > now) ||
           (running !== null && now - running < clockLeaseMs)
         ) {
-          return false;
+          return [];
         }
         const dueAt = claimedDueAt(task.period, now);
         this.ctx.storage.sql.exec(
@@ -363,7 +397,7 @@ export abstract class ClockObject<E> extends DurableObject<E> {
           now
         );
         state.set(task.name, { dueAt, runningSince: now });
-        return true;
+        return [{ task, sooner: askedSooner(task.period, known, now) }];
       });
       return { claimed, state };
     });

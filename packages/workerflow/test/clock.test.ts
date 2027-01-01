@@ -30,6 +30,8 @@ import { dailyPeriods, dailyReports, dailyRuns } from "./daily-clock.ts";
 // - A task that fails after running past its period is tried again a
 //   second later, and again, instead of after its wait.
 // - A task whose every run dies with its object never shows as failing.
+// - The first run of a slot, or one after a failure, runs as one asked for
+//   sooner, so what a task does once a slot isn't done.
 
 const minuteMs = clockPeriods.minute;
 const dayMs = clockPeriods.day;
@@ -227,6 +229,37 @@ describe("a clock with daily tasks only", () => {
       runs: { first: 2, second: 1 },
       next: midnightAfter(now) + 1000,
     });
+  });
+
+  it("runs `runSooner` only in the slot of the run that asked for it, never as the first of a slot nor after a failure", async () => {
+    const clock = freshClock();
+    const now = morning();
+    const slot = Math.floor(now / minuteMs) * minuteMs;
+    dailyPeriods.set("first", "minute");
+    const told: boolean[] = [];
+    /** Runs the clock at `ms`, its run asking for one 5 seconds on, or failing. */
+    const runAt = async (ms: number, fails = false) => {
+      at(ms);
+      dailyRuns.set("first", (sooner) => {
+        told.push(sooner);
+        if (fails) {
+          throw new Error("Failed");
+        }
+        return new Date(ms + 5000);
+      });
+      await alarm(clock);
+    };
+    const minute = slot + minuteMs;
+    await clock.ensure();
+    await runAt(minute + 1000);
+    await runAt(minute + 7000);
+    await runAt(minute + 13_000);
+    // Asked for at 18 seconds past, its alarm came in the next minute.
+    await runAt(minute + minuteMs + 1000);
+    await runAt(minute + minuteMs + 7000, true);
+    await runAt(minute + 2 * minuteMs + 8000);
+
+    expect(told).toStrictEqual([false, true, true, false, true, false]);
   });
 
   it("catches up as soon as a minute task finishes after missing its next slot", async () => {

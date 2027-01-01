@@ -37,6 +37,7 @@ export const workflowTasks: readonly ClockTask<Env>[] = [
     name: "workflows.connector_events",
     period: "minute",
     run: pumpConnectorEvents,
+    runSooner: async (env, at) => await pumpConnectorEvents(env, at, true),
   },
 ];
 

@@ -3736,7 +3736,7 @@ describe("a minute's delivery", () => {
     });
   });
 
-  it("asks to run again within seconds while events are left that the share for starts didn't reach, and at its next minute once none are", async () => {
+  it("takes a burst up again within seconds, connect told who listens once a minute only, until no event is left that the share for starts didn't reach", async () => {
     const admin = await person("admin");
     const busy = await connection();
     // Two workflows, each within its room for live runs (`maxLiveRunsPerPrincipal`).
@@ -3748,17 +3748,37 @@ describe("a minute's delivery", () => {
     await outboxed(
       Array.from({ length: events }, (_, at) => mail(busy, `conv-${at}`))
     );
-    const runs: { left: boolean; againMs: number | undefined }[] = [];
+    let syncs = 0;
+    const counted = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, name): unknown => {
+          syncs += name === "syncEventSources" ? 1 : 0;
+          const value: unknown = Reflect.get(target, name);
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      }),
+    };
+    const runs: {
+      left: boolean;
+      againMs: number | undefined;
+      syncs: number;
+    }[] = [];
     let { held } = await outboxOf(busy);
     while (held > 0 && runs.length < 10) {
       const at = new Date();
+      syncs = 0;
       // oxlint-disable-next-line no-await-in-loop -- one run after another
-      const again = await pumpConnectorEvents(env, at);
+      const again = await pumpConnectorEvents(counted, at, runs.length > 0);
       // oxlint-disable-next-line no-await-in-loop -- as above
       ({ held } = await outboxOf(busy));
       runs.push({
         left: held > 0,
         againMs: again && again.getTime() - at.getTime(),
+        syncs,
       });
     }
 
@@ -3768,12 +3788,43 @@ describe("a minute's delivery", () => {
       started: await Promise.all(triggers.map(startedBy)),
     }).toStrictEqual({
       several: true,
-      runs: runs.map(({ left }) => ({
+      runs: runs.map(({ left }, place) => ({
         left,
         againMs: left ? 5000 : undefined,
+        syncs: place === 0 ? 1 : 0,
       })),
       started: [events, events],
     });
+  });
+
+  it("waits for the minute with the rest of a burst once it put an event off, so a day holds no more of those than a take each minute", async () => {
+    const admin = await person("admin");
+    const busy = await mailWorkflow(admin, await connection());
+    await mailTrigger(admin, busy.connectionId);
+    await mailTrigger(admin, busy.connectionId);
+    // On a connection of their own, with no trigger: only routed, more of
+    // them than the share for routing holds.
+    const waited = await mailWorkflow(admin, await connection());
+    await outboxed(
+      Array.from({ length: 40 }, (_, at) =>
+        mail(waited.connectionId, `conv-${at}`)
+      )
+    );
+    await outboxed(
+      Array.from({ length: 15 }, (_, at) =>
+        mail(busy.connectionId, `conv-${at}`)
+      ),
+      { retryAt: 1 }
+    );
+    const again = await pumpConnectorEvents(env);
+    const { putOff } = await outboxOf(waited.connectionId);
+    const rest = await outboxOf(busy.connectionId);
+
+    expect({
+      putOff: putOff > 0,
+      left: rest.held - rest.putOff > 0,
+      again,
+    }).toStrictEqual({ putOff: true, left: true, again: undefined });
   });
 
   it("charges a minute's starts the drains their audited writes start, however many each start makes", async () => {
