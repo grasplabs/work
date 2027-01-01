@@ -1,3 +1,4 @@
+import { setupI18n } from "@lingui/core";
 import { parse } from "@messageformat/parser";
 import type { Token } from "@messageformat/parser";
 import { describe, expect, it } from "vite-plus/test";
@@ -212,6 +213,28 @@ describe("translations", () => {
       expect(mixed).toStrictEqual([]);
     }
   );
+
+  it("phrases a single participant in French without plural agreement", () => {
+    const id =
+      "{inTeam, plural, one {# of {all} takes part} other {# of {all} take part}}";
+    const entry = catalog("fr").find((each) => each.id === id);
+    if (entry === undefined) {
+      throw new Error(`Missing French message for ${id}`);
+    }
+    const fr = setupI18n({
+      locale: "fr",
+      messages: { fr: { [id]: entry.str } },
+    });
+    expect({
+      none: fr._(id, { all: 5, inTeam: 0 }),
+      one: fr._(id, { all: 5, inTeam: 1 }),
+      several: fr._(id, { all: 5, inTeam: 2 }),
+    }).toStrictEqual({
+      none: "0 sur 5 participe",
+      one: "1 sur 5 participe",
+      several: "2 sur 5 participent",
+    });
+  });
 
   it("calls nobody du in German, outside the interviews", () => {
     const du = /(?<!\p{L})(?:du|dich|dir|dein(?:e[mnrs]?)?)(?!\p{L})/iu;

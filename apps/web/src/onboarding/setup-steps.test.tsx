@@ -17,7 +17,7 @@ import {
 import { act } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { setVoiceOn } from "../voice/voice.ts";
 import { SetupCard } from "./setup-card.tsx";
@@ -358,6 +358,97 @@ describe("the welcome", () => {
       in: { offer: true, erasing: false },
       erasing: { offer: false, erasing: true },
       none: { offer: false, erasing: false },
+    });
+  });
+
+  it("keeps both erasure controls reachable when returning to the welcome after picking a language", async () => {
+    const data: SetupData = {
+      admin: "Ada",
+      company: null,
+      view: view(false, "Sam", noContext, true, "in", "in"),
+      links: [],
+      documents: [],
+      onGo: false,
+      directory: null,
+      suites: [],
+      choices: noChoices,
+      signIn: ["microsoft"],
+      ai: aiOf({ ready: true }),
+      identity: {
+        userId: "ada",
+        email: "ada@acme.test",
+        name: "Ada",
+        role: "admin",
+        teams: [],
+        staff: false,
+        expiresAt: "2026-10-15T00:00:00Z",
+      },
+    };
+    onRoute.node = (
+      <SetupCard back={false} place="beside">
+        <SetupStepBody
+          askedFor={0}
+          data={data}
+          go={() => {}}
+          message={null}
+          onMessage={() => {}}
+          onward={async () => {}}
+          path={steps}
+          step="welcome"
+          today={today}
+        />
+      </SetupCard>
+    );
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      act(() => {
+        root.render(
+          <I18nProvider i18n={i18n}>
+            <RouterProvider router={router} />
+          </I18nProvider>
+        );
+      });
+      const english = [...host.querySelectorAll("button")].find((each) =>
+        each.textContent?.includes("English")
+      );
+      if (english === undefined) {
+        throw new TypeError("No English language button");
+      }
+      await act(async () => {
+        english.click();
+        await vi.waitFor(() => {
+          expect(host.textContent).toContain("Hi Ada, shall we set up Grasp?");
+        });
+      });
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      host.remove();
+    }
+
+    // Returning to the welcome step later in the same visit shows the greeting, not the language picker.
+    const returned = drawn("welcome", { kickoff: "in", teamsInBrain: "in" });
+    const erasing = drawn("welcome", {
+      kickoff: "erasing",
+      teamsInBrain: "erasing",
+    });
+    expect({
+      greeting: returned.includes("Hi Ada, shall we set up Grasp?"),
+      kickoff: returned.includes("Forget our first conversation"),
+      teams: returned.includes("Erase your teams from your Brain"),
+      kickoffErasing: erasing.includes(
+        "I’m still clearing what I learned from it"
+      ),
+      teamsErasing: erasing.includes("I’m erasing your teams from your Brain"),
+    }).toStrictEqual({
+      greeting: true,
+      kickoff: true,
+      teams: true,
+      kickoffErasing: true,
+      teamsErasing: true,
     });
   });
 });
