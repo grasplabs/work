@@ -3,6 +3,7 @@ import { fileErrors } from "@grasp-os/shared/app-files";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
+import { mapConcurrently } from "@grasp-os/shared/map-concurrently";
 import {
   runFileErrors,
   runFileLimits,
@@ -17,6 +18,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { workflowRunFileChunks, workflowRunFiles } from "../db/core/schema.ts";
+import { allInOrder } from "../platform/in-order.ts";
 import { fileChecker, runLiveBytes, workflowLiveBytes } from "./run-files.ts";
 
 // The files a start hands its run (GRA-885): each `file` value (`v.file()`,
@@ -38,6 +40,11 @@ import { fileChecker, runLiveBytes, workflowLiveBytes } from "./run-files.ts";
 //   batch marks it done, with its audit event, only once the start's
 //   receipt is written (`admitted`). A start never admitted drops its
 //   copies, or the sweep does.
+// - A start's files are copied a few at once (`copiesAtOnce`): each
+//   copy's row takes its room in the run and the workflow in the statement
+//   that checks it, so copies at once never take more than there is; and a
+//   start that fails drops its copies only once none is still being made,
+//   so none is left behind.
 
 /**
  * A file a start hands its run (GRA-885): an App's file, as its store
@@ -81,13 +88,15 @@ const startLimitPassed = async (
  * admitting batch marks it done (`startFilesAdmitted`); a start never
  * admitted leaves it to be dropped (`startFilesDropped`) or swept. Every
  * limit is checked as its row goes in, its whole size reserved at once.
- * Its ID, once copied.
+ * Its ID, once copied. `openedAt` is when its row says it was opened,
+ * which a run's files are listed by.
  */
 export const copyIntoRun = async (
   env: Env,
   target: { readonly runId: string; readonly workflowId: string },
   slot: number,
-  source: RunFileSource
+  source: RunFileSource,
+  openedAt = Date.now()
 ): Promise<string> => {
   const type = runFileTypeSchema.safeParse(source.type);
   const name = runFileNameSchema.safeParse(source.name);
@@ -119,7 +128,7 @@ export const copyIntoRun = async (
       name.data,
       type.data,
       source.size,
-      Date.now(),
+      openedAt,
       runFileLimits.runFiles,
       runFileLimits.runBytes,
       runFileLimits.workflowBytes
@@ -381,6 +390,40 @@ export interface HandedFiles {
 }
 
 /**
+ * How many of a start's files are copied, or read again, at once. A copy
+ * holds one chunk of its file at a time: 1 MiB of an App's file, but all
+ * of an email's attachment, which may be nearly the whole message (10 MiB)
+ * and be named in several places of the input. So at most 30 MiB, beside
+ * the message itself, of the 128 MB a Worker has.
+ */
+const copiesAtOnce = 3;
+
+/**
+ * `each` of `items`, `copiesAtOnce` at once: its answers in their order. A
+ * failure begins no more, and is thrown only once all those begun have
+ * settled: the first in the order of `items`, as one after another.
+ */
+const fewAtOnce = async <T, R>(
+  items: readonly T[],
+  each: (item: T, at: number) => Promise<R>
+): Promise<R[]> => {
+  const begun: Promise<R>[] = [];
+  try {
+    return await mapConcurrently(
+      [...items.entries()],
+      copiesAtOnce,
+      async ([at, item]) => {
+        const one = each(item, at);
+        begun.push(one);
+        return await one;
+      }
+    );
+  } catch {
+    return await allInOrder(begun);
+  }
+};
+
+/**
  * Copies the files of `input` (canonical JSON, checked against
  * `descriptor`) into run `runId` of workflow `workflowId`, through
  * `files`: none when it holds none. `file.start_files` when it holds a
@@ -407,26 +450,27 @@ export const handFiles = async (
     throw runFileErrors.create("file.start_files");
   }
   let handed: Json = value;
-  const copied: StartFile[] = [];
+  let copied: readonly StartFile[];
   try {
-    for (const [slot, { path, id }] of slots.entries()) {
-      // One after another: each is read as the person may read it now.
-      // oxlint-disable-next-line no-await-in-loop -- one copy at a time
+    const begun = Date.now();
+    // Each is read as the person may read it now.
+    const copies = await fewAtOnce(slots, async ({ path, id }, slot) => {
       const file = await files.read(id);
-      // oxlint-disable-next-line no-await-in-loop -- one copy at a time
-      const runFile = await copyIntoRun(env, target, slot, file);
-      copied.push(file);
+      // Opened in the order of the input, whichever is copied first.
+      const openedAt = begun + slot;
+      const runFile = await copyIntoRun(env, target, slot, file, openedAt);
+      return { file, path, runFile };
+    });
+    for (const { path, runFile } of copies) {
       handed = replacedAt(handed, path, { id: runFile });
     }
+    copied = copies.map(({ file }) => file);
     // Read again once all are copied, just before the start is admitted:
     // a file hidden from the person, or a role they lost, during a long
     // copy refuses the start, its copies with it.
-    for (const { id } of slots) {
-      // oxlint-disable-next-line no-await-in-loop -- one read at a time
-      await files.read(id);
-    }
+    await fewAtOnce(slots, async ({ id }) => await files.read(id));
   } catch (error) {
-    // What it copied before the one it couldn't is no run's either.
+    // What it copied beside the one it couldn't is no run's either.
     await startFilesDropped(env, target.runId);
     throw error;
   }

@@ -685,7 +685,8 @@ const messageFiles = (
   files: readonly AttachedFile[]
 ): { files: StartFiles; done: () => Promise<void> } => {
   const byRef = new Map(files.map((file) => [attachmentRef(file.index), file]));
-  const staged = new Map<string, string>();
+  // One named in several places is put once, for all its copies.
+  const staged = new Map<string, { key: string; put: Promise<unknown> }>();
   return {
     files: {
       read: async (fileId) => {
@@ -694,18 +695,19 @@ const messageFiles = (
           throw fileErrors.create("file.not_found");
         }
         const sha256 = await sha256HexOfBytes(file.bytes);
-        let key = staged.get(fileId);
-        if (key === undefined) {
-          key = stagedAttachmentKey(taker.id, id, file.index);
-          await env.FILES.put(key, file.bytes, { sha256 });
-          staged.set(fileId, key);
+        let waiting = staged.get(fileId);
+        if (waiting === undefined) {
+          const key = stagedAttachmentKey(taker.id, id, file.index);
+          waiting = { key, put: env.FILES.put(key, file.bytes, { sha256 }) };
+          staged.set(fileId, waiting);
         }
+        await waiting.put;
         return {
           id: fileId,
           name: file.name,
           type: file.type,
           size: file.bytes.byteLength,
-          chunks: [{ key, sha256 }],
+          chunks: [{ key: waiting.key, sha256 }],
         };
       },
       // A statement of the admitting batch, never run on its own: the
@@ -734,7 +736,7 @@ const messageFiles = (
         return;
       }
       try {
-        await env.FILES.delete([...staged.values()]);
+        await env.FILES.delete(Array.from(staged.values(), ({ key }) => key));
       } catch (error) {
         // Its start is decided either way: what R2 kept goes with its
         // day's kept mail.

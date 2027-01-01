@@ -1495,6 +1495,53 @@ describe(
       });
     });
 
+    it("wait in R2 once however many places of the input name them, each place a file of the run's own", async () => {
+      const { trigger, address } = await emailTrigger({
+        definition: takingAttachments(["attachments", "again"]),
+        input: attachmentsAs("attachments", "again"),
+      });
+      const before = await storedObjects();
+      const waiting: string[] = [];
+      const counted = new Proxy(env.FILES, {
+        get: (target, name): unknown => {
+          if (name !== "put") {
+            const value: unknown = Reflect.get(target, name);
+            return typeof value === "function" ? value.bind(target) : value;
+          }
+          return async (key: string, bytes: Uint8Array) => {
+            if (!key.startsWith("run-files/")) {
+              waiting.push(key);
+            }
+            return await target.put(key, bytes);
+          };
+        },
+      });
+
+      const { rejected } = await deliver(
+        address,
+        invoiceMail({ to: address }),
+        { changes: { FILES: counted } }
+      );
+      const [run] = await runsOf(trigger.id);
+      await outputOf(run?.id ?? "");
+      const files = await runFilesOf(run?.id ?? "");
+
+      expect({
+        rejected,
+        waiting: waiting.length,
+        files: files.map(({ name, state }) => [name, state]),
+        left: await addedSince(before),
+      }).toStrictEqual({
+        rejected: undefined,
+        waiting: 1,
+        files: [
+          ["inv-7.pdf", "done"],
+          ["inv-7.pdf", "done"],
+        ],
+        left: [],
+      });
+    });
+
     it("past the workflow's room for run files refuse their message for good, audited, keeping no copy", async () => {
       const { trigger, workflow, address } = await emailTrigger();
       // The workflow's other runs hold all of its room but four bytes.

@@ -26,7 +26,7 @@ import { requireResourceRole } from "../src/permissions/resources.ts";
 import { runOf } from "../src/workflows/resource-run-rows.ts";
 import { resultOf } from "../src/workflows/resource-runs.ts";
 import { createWorkflowResource } from "../src/workflows/resources.ts";
-import { sweepRunFiles } from "../src/workflows/run-files.ts";
+import { sweepGraceMs, sweepRunFiles } from "../src/workflows/run-files.ts";
 import { copyIntoRun, handFiles } from "../src/workflows/start-files.ts";
 import type { StartFile } from "../src/workflows/start-files.ts";
 import { definedWith, testApp } from "./app-definitions.ts";
@@ -394,6 +394,109 @@ const reviewOf = async (
   );
 };
 
+/** A list of files, as a start's input is described. */
+const fileList = {
+  descriptorVersion: 1,
+  nullable: false,
+  presence: "required",
+  kind: "array",
+  item: {
+    descriptorVersion: 1,
+    nullable: false,
+    presence: "required",
+    kind: "file",
+  },
+} as const;
+
+/** PNGs of `sizes` bytes in R2, as an App's store records them, by name. */
+const storedPngs = async (sizes: readonly number[]): Promise<StartFile[]> =>
+  await Promise.all(
+    sizes.map(async (size, at) => {
+      const bytes = png(size);
+      const key = `app-files/test/${crypto.randomUUID()}`;
+      await env.FILES.put(key, bytes);
+      return {
+        id: crypto.randomUUID(),
+        name: `${String(at)}.png`,
+        type: "image/png",
+        size,
+        chunks: [{ key, sha256: await sha256HexOfBytes(bytes) }],
+      };
+    })
+  );
+
+/** Hands `sources` to run `target`, each read once `before` lets it. */
+const handedOf = async (
+  sources: readonly StartFile[],
+  target: { runId: string; workflowId: string },
+  before: (name: string) => Promise<void>
+) =>
+  await handFiles(
+    env,
+    fileList,
+    JSON.stringify(sources.map(({ id }) => ({ id }))),
+    target,
+    {
+      read: async (id) => {
+        const source = sources.find((one) => one.id === id);
+        if (source === undefined) {
+          throw new Error("No such file");
+        }
+        await before(source.name);
+        return source;
+      },
+      sent: () => {
+        throw new Error("Never audited: never admitted");
+      },
+    }
+  );
+
+/** A workflow with room for 100 bytes more of run files: its ID. */
+const workflowWithRoom = async () => {
+  const workflowId = crypto.randomUUID();
+  await env.DB.prepare(
+    "INSERT INTO workflow_run_files (id, run_id, workflow_resource_id, opened_by, open_key, name, type, size, state, created_at) VALUES (?, ?, ?, 'step', ?, 'a.pdf', 'application/pdf', ?, 'done', ?)"
+  )
+    .bind(
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      workflowId,
+      unique(),
+      runFileLimits.workflowBytes - 100,
+      Date.now()
+    )
+    .run();
+  return workflowId;
+};
+
+/** Holds each of two first reads until both are made. */
+const together = () => {
+  let waiting = 0;
+  const both = Promise.withResolvers<null>();
+  return async () => {
+    waiting += 1;
+    if (waiting === 2) {
+      both.resolve(null);
+    }
+    await both.promise;
+  };
+};
+
+/** Starts a run of `workflowId` with `handing`: how it ended, and its live copies. */
+const startInto = async (
+  workflowId: string,
+  handing: readonly StartFile[],
+  before: () => Promise<void>
+) => {
+  const runId = crypto.randomUUID();
+  const ended = await outcome(handedOf(handing, { runId, workflowId }, before));
+  const kept = await runFiles(runId);
+  return {
+    ended,
+    live: kept.filter(({ state }) => state !== "deleted").length,
+  };
+};
+
 describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
   it("copies a file the person may read into the run, which reads it by the same shape, audited once, and copies nothing more for the same start sent again", async () => {
     const fixture = await reviewsApp();
@@ -601,6 +704,156 @@ describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
       refused: "Error: file.not_found",
       reads: 2,
       kept: [{ state: "deleted" }],
+    });
+  });
+
+  it("copies three files at once, keeps them in the input's order however they end, and reads each again only once all are copied", async () => {
+    const target = {
+      runId: crypto.randomUUID(),
+      workflowId: crypto.randomUUID(),
+    };
+    const sources = await storedPngs([61, 62, 63, 64]);
+    const copied = async () => {
+      const rows = await runFiles(target.runId);
+      return rows.filter(({ sha256 }) => sha256 !== null);
+    };
+    /** Waits until the file named `name` is copied. */
+    const copiedOf = async (name: string) => {
+      await vi.waitFor(async () => {
+        const rows = await copied();
+        if (!rows.some((row) => row.name === name)) {
+          throw new Error(`${name} isn't copied`);
+        }
+      });
+    };
+    const reads: string[] = [];
+    let readAtOnce: string[] = [];
+    const copiedByReadAgain: number[] = [];
+    const handed = await handedOf(sources, target, async (name) => {
+      reads.push(name);
+      if (reads.length > sources.length) {
+        const rows = await copied();
+        copiedByReadAgain.push(rows.length);
+        return;
+      }
+      // The first waits for the third, and the third for the second.
+      if (name === "0.png") {
+        await copiedOf("2.png");
+      }
+      if (name === "2.png") {
+        readAtOnce = [...reads];
+        await copiedOf("1.png");
+      }
+    });
+    const kept = await runFiles(target.runId);
+
+    expect({
+      readAtOnce,
+      copiedByReadAgain,
+      files: kept.map(({ name }) => name),
+      input: z.json().parse(JSON.parse(handed.input)),
+    }).toStrictEqual({
+      readAtOnce: ["0.png", "1.png", "2.png"],
+      copiedByReadAgain: [4, 4, 4, 4],
+      files: ["0.png", "1.png", "2.png", "3.png"],
+      input: kept.map(({ id }) => ({ id })),
+    });
+  });
+
+  it("fails as the first file in order that can't be copied, once the copies begun are made, and drops them all, leaving the sweep every byte", async () => {
+    const target = {
+      runId: crypto.randomUUID(),
+      workflowId: crypto.randomUUID(),
+    };
+    const [first, second, ...rest] = await storedPngs([71, 72, 73, 74]);
+    if (first === undefined || second === undefined) {
+      throw new Error("No files");
+    }
+    /** Waits until the copy of the file named `name` failed. */
+    const failed = async (name: string) => {
+      await vi.waitFor(async () => {
+        const rows = await runFiles(target.runId);
+        if (!rows.some((row) => row.name === name && row.state === "deleted")) {
+          throw new Error(`${name} hasn't failed`);
+        }
+      });
+    };
+    const reads: string[] = [];
+    const refused = await outcome(
+      handedOf(
+        [
+          // Its bytes are there, but not as many as it says.
+          { ...first, size: first.size + 1 },
+          // Its bytes are gone.
+          { ...second, chunks: [{ key: "gone", sha256: "0".repeat(64) }] },
+          ...rest,
+        ],
+        target,
+        async (name) => {
+          reads.push(name);
+          // The second fails first; the third is opened after both did.
+          if (name === "0.png") {
+            await failed("1.png");
+          }
+          if (name === "2.png") {
+            await failed("0.png");
+          }
+        }
+      )
+    );
+    const kept = await runFiles(target.runId);
+    const prefix = `run-files/${target.runId}/`;
+    const { objects } = await env.FILES.list({ prefix });
+    // Past the grace a dropped copy's bytes are kept for.
+    await sweepRunFiles(env, new Date(Date.now() + 2 * sweepGraceMs));
+    const { objects: left } = await env.FILES.list({ prefix });
+
+    expect({
+      refused,
+      reads,
+      files: kept.map(({ name, state }) => [name, state]),
+      stored: objects.length,
+      left: left.length,
+      rows: await runFiles(target.runId),
+    }).toStrictEqual({
+      refused: "file.content_mismatch",
+      reads: ["0.png", "1.png", "2.png"],
+      files: [
+        ["0.png", "deleted"],
+        ["1.png", "deleted"],
+        ["2.png", "deleted"],
+      ],
+      stored: 2,
+      left: 0,
+      rows: [],
+    });
+  });
+
+  it("never takes more than the workflow's room with copies made at once: of two that only fit one by one, one is refused, in one start or in two", async () => {
+    const sources = await storedPngs([80, 80]);
+    const one = await workflowWithRoom();
+    const inOneStart = await startInto(one, sources, together());
+    // The refused start gave its room back: each fits alone.
+    const alone = await startInto(one, sources.slice(0, 1), async () => {
+      await Promise.resolve();
+    });
+    const two = await workflowWithRoom();
+    const atOnce = together();
+    const inTwoStarts = await Promise.all(
+      sources.map(async (source) => await startInto(two, [source], atOnce))
+    );
+
+    expect({
+      inOneStart,
+      alone,
+      inTwoStarts: inTwoStarts.toSorted((a, b) => a.live - b.live),
+    }).toStrictEqual({
+      inOneStart: { ended: "file.workflow_quota", live: 0 },
+      alone: { ended: "ok", live: 1 },
+      inTwoStarts: [
+        { ended: "file.workflow_quota", live: 0 },
+        { ended: "ok", live: 1 },
+      ],
     });
   });
 
