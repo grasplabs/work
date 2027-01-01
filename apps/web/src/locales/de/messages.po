@@ -14244,10 +14244,6 @@ msgstr "Ich lösche Ihre Teams aus Ihrem Gehirn. Das ist noch nicht fertig, und 
 msgid "I’m listening"
 msgstr "Ich höre zu"
 
-#: src/interview/composer.tsx
-msgid "I’m listening, or type here"
-msgstr "Ich höre zu, tippen geht auch"
-
 #: src/teammates/creator.tsx
 msgid "I’m reading up on your company first. One moment."
 msgstr "Ich lese mich erst in Ihr Unternehmen ein. Einen Moment."
@@ -25592,7 +25588,7 @@ msgstr "Erstmal überspringen"
 
 #: src/interview/guide.tsx
 msgid "Skip intro"
-msgstr "Einführung überspringen"
+msgstr "Direkt starten"
 
 #: src/onboarding/calm-frame.tsx
 msgid "Skip to the end"
@@ -26950,6 +26946,10 @@ msgstr "Sprich über deine eigene Arbeit oder spiel eine fiktive Rolle. Du bekom
 #: ../research/client/enroll.tsx
 msgid "Talk about your real work. Share only what you’re comfortable with."
 msgstr "Sprich über deine echte Arbeit. Teile nur, womit du dich wohlfühlst."
+
+#: src/interview/composer.tsx
+msgid "Talk to me, or type"
+msgstr "Erzähl mal, oder tipp"
 
 #: ../research/client/interview.tsx
 msgid "Talk with Stephen. You can pause, and come back to the same link later in the same browser."

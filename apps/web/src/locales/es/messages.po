@@ -14244,10 +14244,6 @@ msgstr "Estoy borrando tus equipos de tu Cerebro. Aún no ha terminado, y lo ter
 msgid "I’m listening"
 msgstr "Te escucho"
 
-#: src/interview/composer.tsx
-msgid "I’m listening, or type here"
-msgstr "Te escucho, o escribe aquí"
-
 #: src/teammates/creator.tsx
 msgid "I’m reading up on your company first. One moment."
 msgstr "Primero me pongo al día sobre tu empresa. Un momento."
@@ -25592,7 +25588,7 @@ msgstr "Omitir por ahora"
 
 #: src/interview/guide.tsx
 msgid "Skip intro"
-msgstr "Saltar la introducción"
+msgstr "Saltar la intro"
 
 #: src/onboarding/calm-frame.tsx
 msgid "Skip to the end"
@@ -26950,6 +26946,10 @@ msgstr "Habla de tu propio trabajo o interpreta un rol ficticio. Te damos una tr
 #: ../research/client/enroll.tsx
 msgid "Talk about your real work. Share only what you’re comfortable with."
 msgstr "Habla de tu trabajo real. Comparte solo lo que te parezca bien."
+
+#: src/interview/composer.tsx
+msgid "Talk to me, or type"
+msgstr "Cuéntame, o escribe"
 
 #: ../research/client/interview.tsx
 msgid "Talk with Stephen. You can pause, and come back to the same link later in the same browser."
@@ -35240,7 +35240,7 @@ msgstr "Tu mensaje"
 
 #: src/interview/composer.tsx
 msgid "Your microphone is off"
-msgstr "Tu micrófono está apagado"
+msgstr "Micrófono apagado"
 
 #: src/interview/sound-check.tsx
 msgid "Your microphone works."

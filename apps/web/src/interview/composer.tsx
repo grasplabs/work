@@ -263,7 +263,7 @@ const useSays = (
   if (doing === "speaking") {
     return t`Stephen is talking`;
   }
-  return voiceOnly ? t`I’m listening` : t`I’m listening, or type here`;
+  return voiceOnly ? t`I’m listening` : t`Talk to me, or type`;
 };
 
 /** Why they can't talk, in the bar at the top as every error here is. */

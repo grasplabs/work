@@ -14244,10 +14244,6 @@ msgstr "J’efface vos équipes de votre Cerveau. Ce n’est pas encore fini, et
 msgid "I’m listening"
 msgstr "Je vous écoute"
 
-#: src/interview/composer.tsx
-msgid "I’m listening, or type here"
-msgstr "Je vous écoute, ou écrivez ici"
-
 #: src/teammates/creator.tsx
 msgid "I’m reading up on your company first. One moment."
 msgstr "Je me renseigne d’abord sur votre entreprise. Un instant."
@@ -25592,7 +25588,7 @@ msgstr "Passer pour l’instant"
 
 #: src/interview/guide.tsx
 msgid "Skip intro"
-msgstr "Passer l’introduction"
+msgstr "Passer l’intro"
 
 #: src/onboarding/calm-frame.tsx
 msgid "Skip to the end"
@@ -26950,6 +26946,10 @@ msgstr "Parlez de votre propre travail ou jouez un rôle fictif. Nous vous donno
 #: ../research/client/enroll.tsx
 msgid "Talk about your real work. Share only what you’re comfortable with."
 msgstr "Parlez de votre vrai travail. Ne partagez que ce que vous souhaitez."
+
+#: src/interview/composer.tsx
+msgid "Talk to me, or type"
+msgstr "Parlez, ou écrivez"
 
 #: ../research/client/interview.tsx
 msgid "Talk with Stephen. You can pause, and come back to the same link later in the same browser."

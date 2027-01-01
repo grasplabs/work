@@ -14244,10 +14244,6 @@ msgstr "I’m erasing your teams from your Brain. It isn’t finished yet, and I
 msgid "I’m listening"
 msgstr "I’m listening"
 
-#: src/interview/composer.tsx
-msgid "I’m listening, or type here"
-msgstr "I’m listening, or type here"
-
 #: src/teammates/creator.tsx
 msgid "I’m reading up on your company first. One moment."
 msgstr "I’m reading up on your company first. One moment."
@@ -26950,6 +26946,10 @@ msgstr "Talk about your own work or play a fictional role. We’ll give you a ba
 #: ../research/client/enroll.tsx
 msgid "Talk about your real work. Share only what you’re comfortable with."
 msgstr "Talk about your real work. Share only what you’re comfortable with."
+
+#: src/interview/composer.tsx
+msgid "Talk to me, or type"
+msgstr "Talk to me, or type"
 
 #: ../research/client/interview.tsx
 msgid "Talk with Stephen. You can pause, and come back to the same link later in the same browser."

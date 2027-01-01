@@ -14244,10 +14244,6 @@ msgstr "Ik wis je teams uit je Brein. Dat is nog niet klaar, en ik maak het zelf
 msgid "I’m listening"
 msgstr "Ik luister"
 
-#: src/interview/composer.tsx
-msgid "I’m listening, or type here"
-msgstr "Ik luister, typen mag ook"
-
 #: src/teammates/creator.tsx
 msgid "I’m reading up on your company first. One moment."
 msgstr "Ik lees me eerst even in over je bedrijf. Een momentje."
@@ -26950,6 +26946,10 @@ msgstr "Praat over je eigen werk of speel een fictieve rol. Je krijgt dan een ac
 #: ../research/client/enroll.tsx
 msgid "Talk about your real work. Share only what you’re comfortable with."
 msgstr "Praat over je echte werk. Deel alleen wat je prettig vindt."
+
+#: src/interview/composer.tsx
+msgid "Talk to me, or type"
+msgstr "Vertel maar, of typ"
 
 #: ../research/client/interview.tsx
 msgid "Talk with Stephen. You can pause, and come back to the same link later in the same browser."
