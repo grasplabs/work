@@ -810,14 +810,16 @@ describe("the interview link emails", () => {
     const ahead = mail.tried.length;
     await store.releaseDue(morning(next));
     await store.deliverMail(Date.parse(morning(next)));
-    await store.releaseDue(morning(next, 1));
-    await store.deliverMail(Date.parse(morning(next, 1)));
+    const leadAlone = mail.sent.map(whichTo);
+    // Her team's map isn't drawn: they wait for it as they did the first time.
+    await store.releaseDue(morning(next, 3));
+    await store.deliverMail(Date.parse(morning(next, 3)));
     const sent = await told();
     const linksAfter = await kept();
     // The wait for a reminder counts from the mail that went, not from the link's first day.
     const reminded = [
-      await store.remindDue(morning(next, 1)),
-      await store.remindDue(morning(next, 3)),
+      await store.remindDue(morning(next, 7)),
+      await store.remindDue(morning(next, 8)),
     ];
     const open = [true, true, true, true];
     const byAdmin = [true, false, true, false];
@@ -828,6 +830,7 @@ describe("the interview link emails", () => {
       failed,
       replanned,
       ahead,
+      leadAlone,
       mailed: mail.sent.map(whichTo),
       sent,
       same: linksAfter,
@@ -837,6 +840,7 @@ describe("the interview link emails", () => {
       failed: { lea: open, sam: byAdmin, sid: open, pia: byHand },
       replanned: { lea: open, sam: byAdmin, sid: open, pia: byHand },
       ahead: 3,
+      leadAlone: [["lea@acme.test", "link"]],
       mailed: [
         ["lea@acme.test", "link"],
         ["sid@acme.test", "link"],
@@ -844,6 +848,180 @@ describe("the interview link emails", () => {
       sent: { lea: gone, sam: byAdmin, sid: gone, pia: byHand },
       same: linksBefore,
       reminded: [["sam"], ["sid"]],
+    });
+  });
+
+  it("keep from someone who withdrew or deleted their interview the invitation sent again, and from the admin that they did, whether the sender fails again or not", async () => {
+    const { api } = await signedInApi(idp, "admin");
+    const store = onboardingStore(env);
+    const by = { type: "system" } as const;
+    const ids = ["wim", "dee", "sol"];
+    const stopped = "E_ACCOUNT_SUSPENDED";
+    const mail = await captureMail(store, stopped, stopped, stopped, stopped);
+    await api.onboarding.confirmRoster({
+      teams: [{ id: "hr", name: "People", lead: null }],
+      people: ids.map((id) => ({
+        id,
+        name: id,
+        email: `${id}@acme.test`,
+        team: "hr",
+      })),
+    });
+    const today = new Date().toISOString().slice(0, 10);
+    await store.savePlan({ start: addDays(today, -1), days: 42 }, by);
+    await adminCommands().setAgreements({
+      processing: true,
+      assessment: true,
+      council: "none",
+    });
+    await store.releaseDue();
+    await store.deliverMail();
+    const wim = await openLink("wim");
+    await participate(wim);
+    await interviewOf(wim).withdraw();
+    await interviewOf(await openLink("dee")).delete();
+    /** What the admin is told of each, but who they are: the same for all. */
+    const told = async () => {
+      const links = await api.onboarding.links();
+      return [
+        ...new Set(
+          links.map(({ fresh, mailFailed, resends }) =>
+            JSON.stringify({ fresh, mailFailed, resends })
+          )
+        ),
+      ];
+    };
+    /** Sends on the day `days` from now, picked by the admin. */
+    const again = async (days: number) => {
+      const start = addDays(today, days);
+      await store.savePlan({ start, days: 14 }, by);
+      await store.releaseDue(morning(start));
+      await store.deliverMail(Date.parse(morning(start)));
+      return await told();
+    };
+    const failedAgain = await again(7);
+    const sent = await again(14);
+    expect({
+      failedAgain,
+      sent,
+      tried: mail.tried.slice(ids.length).map(whichTo),
+    }).toStrictEqual({
+      failedAgain: [
+        JSON.stringify({ fresh: true, mailFailed: true, resends: true }),
+      ],
+      sent: [
+        JSON.stringify({ fresh: false, mailFailed: false, resends: false }),
+      ],
+      tried: [
+        ["sol@acme.test", "link"],
+        ["sol@acme.test", "link"],
+      ],
+    });
+  });
+
+  it("go again only once the admin confirmed the list, the lead's first, each written anew and once, though someone left the list and came back", async () => {
+    const start = startMonday();
+    const by = { type: "system" } as const;
+    const store = await plannedStore(start);
+    const stopped = "E_ACCOUNT_SUSPENDED";
+    const mail = await captureMail(
+      store,
+      ...Array.from({ length: 4 }, () => stopped)
+    );
+    /** Releases and sends as the alarm does on `day`; whom it was tried for. */
+    const on = async (day: string) => {
+      const before = mail.tried.length;
+      await store.releaseDue(day);
+      await store.deliverMail(Date.parse(day));
+      return mail.tried.slice(before).map(whichTo);
+    };
+    await on(morning(start));
+    // Lea leaves the list and comes back: her new link's mail fails too.
+    await store.saveRoster(listWith(null), by);
+    await store.saveRoster(listWith("lea@acme.test"), by);
+    await on(morning(start, 1));
+    await on(morning(start, 4));
+    const failed = mail.tried.length;
+    // Her name is put right, and the team switched off and on, unconfirmed.
+    const list = listWith("lea@acme.test");
+    const renamed = {
+      ...list,
+      people: list.people.map((one) =>
+        one.id === "lea" ? { ...one, name: "Leonie Berg" } : one
+      ),
+    };
+    await store.saveRoster(
+      {
+        ...renamed,
+        teams: renamed.teams.map((team) => ({ ...team, off: true })),
+      },
+      by
+    );
+    await store.saveRoster(renamed, by, { confirmed: false });
+    const next = addDays(start, 7);
+    await store.savePlan({ start: next, days: 21 }, by);
+    const unconfirmed = await on(morning(next));
+    await store.saveRoster(renamed, by);
+    const confirmed = await on(morning(next));
+    const letter = mail.sent[0]?.text ?? "";
+    const closing = new Intl.DateTimeFormat("en", {
+      day: "numeric",
+      month: "long",
+      timeZone: "UTC",
+    }).format(Date.parse(morning(next, 20)));
+    // The admin sends the team's without waiting for her: theirs go again too.
+    const opened = await store.openTeamLinks("sales", by, morning(next, 1));
+    const later = await on(morning(next, 1));
+    expect({
+      failed,
+      unconfirmed,
+      confirmed,
+      opened,
+      anew: [
+        letter.includes("Leonie"),
+        letter.includes(`Open until ${closing}.`),
+      ],
+      later,
+    }).toStrictEqual({
+      failed: 4,
+      unconfirmed: [],
+      confirmed: [["lea@acme.test", "link"]],
+      opened: ["sam", "sid"],
+      anew: [true, true],
+      later: [
+        ["sam@acme.test", "link"],
+        ["sid@acme.test", "link"],
+      ],
+    });
+  });
+
+  it("go again once for a day the admin picked though its hour had passed, and not for a plan that only runs longer", async () => {
+    const start = startMonday();
+    const by = { type: "system" } as const;
+    const store = await plannedStore(start);
+    const stopped = "E_ACCOUNT_SUSPENDED";
+    const mail = await captureMail(store, stopped, stopped);
+    /** Releases and sends at `time` on the day after the start; how many were tried by then. */
+    const at = async (time: string) => {
+      const now = `${addDays(start, 1)}T${time}:00.000Z`;
+      await store.releaseDue(now);
+      await store.deliverMail(Date.parse(now));
+      return mail.tried.length;
+    };
+    const day = addDays(start, 1);
+    const failed = await at("10:00");
+    // At eleven they pick today, at the usual nine.
+    const plan = { start: day, at: `${day}T09:00:00.000Z`, days: 14 };
+    await store.savePlan(plan, by, `${day}T11:00:00.000Z`);
+    const picked = await at("11:00");
+    const after = await at("12:00");
+    await store.savePlan({ ...plan, days: 21 }, by, `${day}T13:00:00.000Z`);
+    const longer = await at("13:00");
+    expect({ failed, picked, after, longer }).toStrictEqual({
+      failed: 1,
+      picked: 2,
+      after: 2,
+      longer: 2,
     });
   });
 

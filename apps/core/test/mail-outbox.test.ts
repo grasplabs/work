@@ -3,8 +3,14 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { mailAbout, mailsByAbout } from "../src/platform/mail-outbox.ts";
+import {
+  deliverMail,
+  mailAbout,
+  mailsByAbout,
+  queueMail,
+} from "../src/platform/mail-outbox.ts";
 import type { MailToQueue } from "../src/platform/mail-outbox.ts";
+import type { SendOutcome } from "../src/platform/mail.ts";
 import { adminCommands } from "./admin-command.ts";
 import {
   captureMail,
@@ -30,6 +36,7 @@ import { mailOf, queued } from "./onboarding-state.ts";
 //   told of either.
 // - A mail that can never go retried for nothing, or failing unseen: a
 //   suppressed recipient, a sender not verified, no sender at all.
+// - A mail withheld told from the others by what became of it.
 
 const minuteMs = 60 * 1000;
 
@@ -153,6 +160,72 @@ describe("the mail outbox", () => {
       tried: 2,
       sent: 1,
       state: "sent",
+    });
+  });
+
+  it("never sends a mail withheld, and settles it as the sender does with the others, never as one refused over its own recipient", async () => {
+    const store = newStore();
+    const sent: SendOutcome = { outcome: "sent", messageId: "" };
+    /** What becomes of a mail withheld, queued first, beside one that came to `other`; and how many were sent. */
+    const beside = async (other: SendOutcome | null, name: string) =>
+      await runInDurableObject(store, async (_instance, state) => {
+        const { sql } = state.storage;
+        const withheld = `withheld/${name}`;
+        const now = Date.now();
+        queueMail(sql, note(withheld), now);
+        if (other !== null) {
+          queueMail(sql, note(`other/${name}`), now);
+        }
+        let tried = 0;
+        await deliverMail(sql, {
+          send: async () => {
+            tried += 1;
+            return await Promise.resolve(other ?? sent);
+          },
+          fill: () => ({}),
+          withheld: ({ key }) => (key === withheld ? sent : null),
+          settled: () => {},
+          now,
+        });
+        const mails = mailAbout(sql, "oli");
+        const of = (key: string) => {
+          const mail = mails.find((each) => each.key === key);
+          return [mail?.state, mail?.attempts];
+        };
+        const as = {
+          withheld: of(withheld),
+          other: of(`other/${name}`),
+          tried,
+        };
+        sql.exec("DELETE FROM mail_outbox");
+        return as;
+      });
+    expect({
+      sent: await beside(sent, "sent"),
+      stopped: await beside(
+        { outcome: "failed", reason: "E_ACCOUNT_SUSPENDED" },
+        "stopped"
+      ),
+      limited: await beside(
+        { outcome: "busy", reason: "E_RATE_LIMIT_EXCEEDED" },
+        "limited"
+      ),
+      passing: await beside(
+        { outcome: "retry", reason: "mail.unreachable" },
+        "passing"
+      ),
+      refused: await beside(
+        { outcome: "failed", reason: "E_RECIPIENT_SUPPRESSED" },
+        "refused"
+      ),
+      alone: await beside(null, "alone"),
+    }).toStrictEqual({
+      sent: { withheld: ["sent", 1], other: ["sent", 1], tried: 1 },
+      stopped: { withheld: ["failed", 1], other: ["failed", 1], tried: 1 },
+      limited: { withheld: ["queued", 0], other: ["queued", 0], tried: 1 },
+      passing: { withheld: ["queued", 1], other: ["queued", 1], tried: 1 },
+      refused: { withheld: ["sent", 1], other: ["failed", 1], tried: 1 },
+      alone: { withheld: ["sent", 1], other: [undefined, undefined], tried: 0 },
     });
   });
 
