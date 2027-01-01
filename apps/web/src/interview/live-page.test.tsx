@@ -449,6 +449,26 @@ const opened = async (
   await says("Welcome back. Ready to continue?");
 };
 
+/** The phone transcript toggle button's aria-expanded state. */
+const transcriptExpanded = (): string | null | undefined =>
+  document
+    .querySelector<HTMLElement>('[aria-controls="interview-transcript"]')
+    ?.getAttribute("aria-expanded");
+
+/** Dispatches a cancelable bubbling Escape keydown on `target`. */
+const escapeOn = async (target: EventTarget): Promise<void> => {
+  await act(async () => {
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+    await vi.advanceTimersByTimeAsync(0);
+  });
+};
+
 /** Where what he says is read out, and what it holds. */
 const region = () => {
   const line = document.querySelector('main [aria-live="polite"]');
@@ -557,9 +577,12 @@ describe("the interview page in its live conversation", () => {
     await after(3000);
     const summedUp = cards();
     const pausesAtCards = pauseButtons();
+    // Escape while cards cover the transcript must not collapse it underneath.
+    await escapeOn(document);
     await press("Something’s missing");
     const telling = cards();
     const pausesWhileTelling = pauseButtons();
+    const transcriptState = transcriptExpanded();
     await types("It is in the evening.");
     await says("I changed that. Is it right now?");
     await after(500);
@@ -571,6 +594,7 @@ describe("the interview page in its live conversation", () => {
       pausesAtCards,
       telling,
       pausesWhileTelling,
+      transcriptExpanded: transcriptState,
       answered,
       read: cards(),
       pausesBackAtCards: pauseButtons(),
@@ -579,9 +603,79 @@ describe("the interview page in its live conversation", () => {
       pausesAtCards: 1,
       telling: false,
       pausesWhileTelling: 1,
+      transcriptExpanded: "true",
       answered: false,
       read: true,
       pausesBackAtCards: 1,
+    });
+  });
+
+  it("lets a focused message editor, dialog and menu handle Escape before closing the transcript", async () => {
+    await opened(underWay);
+
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[aria-label^="Edit your message"]')
+        ?.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const editor = document.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Your message"]'
+    );
+    expect(editor).not.toBeNull();
+    if (editor !== null) {
+      await escapeOn(editor);
+    }
+    const afterEditorEscape = {
+      editorClosed:
+        document.querySelector('textarea[aria-label="Your message"]') === null,
+      expanded: transcriptExpanded(),
+    };
+
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[aria-label^="Remove Stephen"]')
+        ?.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const dialogOpen = document.querySelector('[role="alertdialog"]') !== null;
+    await escapeOn(document);
+    const afterDialogEscape = {
+      dialogOpen,
+      dialogClosed: document.querySelector('[role="alertdialog"]') === null,
+      expanded: transcriptExpanded(),
+    };
+
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('button[aria-label^="Language:"]')
+        ?.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const menuOpen = document.querySelector('[role="menu"]') !== null;
+    await escapeOn(document);
+    const afterMenuEscape = {
+      menuOpen,
+      menuClosed: document.querySelector('[role="menu"]') === null,
+      expanded: transcriptExpanded(),
+    };
+
+    await escapeOn(document);
+
+    expect({
+      afterEditorEscape,
+      afterDialogEscape,
+      afterMenuEscape,
+      afterSheetEscape: transcriptExpanded(),
+    }).toStrictEqual({
+      afterEditorEscape: { editorClosed: true, expanded: "true" },
+      afterDialogEscape: {
+        dialogOpen: true,
+        dialogClosed: true,
+        expanded: "true",
+      },
+      afterMenuEscape: { menuOpen: true, menuClosed: true, expanded: "true" },
+      afterSheetEscape: "false",
     });
   });
 

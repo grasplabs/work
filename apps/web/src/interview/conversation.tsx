@@ -16,7 +16,7 @@ import { keepNow, update, useProgress } from "./kept.ts";
 import { changeSummary, goOn, sendTyped, typingNow, useLoop } from "./loop.ts";
 import { micProblem } from "./mic.ts";
 import { useResearch } from "./research.tsx";
-import { soundIsOn } from "./speech.ts";
+import { soundIsOn, useSaying } from "./speech.ts";
 import { useSeat, useThrough } from "./stage/stage.tsx";
 import { fits, room } from "./talk.stylex.ts";
 import { Transcript, TranscriptButton } from "./transcript.tsx";
@@ -235,32 +235,78 @@ const Aloud = ({ quiet }: { quiet: boolean }) => {
   );
 };
 
+/** An open dialog, alert dialog, menu or listbox that should handle Escape before the sheet. */
+const openLayer =
+  '[role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden]), [role="menu"]:not([hidden]), [role="listbox"]:not([hidden]), dialog[open]';
+
+/** Why the phone transcript opens by itself: silent guide fallback, typed conversation, or neither. */
+const whyOpen = (
+  guiding: boolean,
+  silent: boolean,
+  typing: boolean
+): "no" | "guide" | "type" => {
+  if (guiding) {
+    return silent ? "guide" : "no";
+  }
+  return typing ? "type" : "no";
+};
+
 /**
  * Whether the transcript is open where it has no room beside him: once they
- * press its button, and by itself for whoever types, since he isn't heard
- * then and what he asks stands only there.
+ * press its button, and by itself when he isn't heard (typing, or a guide
+ * whose audio fell back to silent), since what he says stands only there.
  */
-const useTranscriptOpen = (guiding: boolean) => {
-  const unheard = useProgress().mode === "type" && !guiding;
-  const [chose, setChose] = useState({ unheard, open: unheard });
-  const open = chose.unheard === unheard ? chose.open : unheard;
+const useTranscriptOpen = ({
+  guiding,
+  available,
+}: {
+  guiding: boolean;
+  /** The sheet can actually be shown now (he is through and cards don't cover it). */
+  available: boolean;
+}) => {
+  const { mode } = useProgress();
+  const saying = useSaying();
+  const silentNow = guiding && (!soundIsOn() || saying?.audible === false);
+  // Once the guide falls back to silent, keep that through pauses between
+  // sentences and steps so the sheet stays steady and a manual close sticks.
+  const [silentGuide, setSilentGuide] = useState(silentNow);
+  if (!guiding && silentGuide) {
+    setSilentGuide(false);
+  } else if (silentNow && !silentGuide) {
+    setSilentGuide(true);
+  }
+  const why = whyOpen(guiding, silentGuide || silentNow, mode === "type");
+  const want = why !== "no";
+  const [chose, setChose] = useState({ why, open: want });
+  if (chose.why !== why) {
+    setChose({ why, open: want });
+  }
+  const open = chose.why === why ? chose.open : want;
+  const listening = available && open;
   useEffect(() => {
+    // Heard on window so focused editors, dialogs and menus handle Escape first.
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setChose({ unheard, open: false });
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        document.querySelector(openLayer) !== null
+      ) {
+        return;
       }
+      setChose({ why, open: false });
     };
-    if (open) {
-      document.addEventListener("keydown", escape);
+    if (listening) {
+      window.addEventListener("keydown", escape);
     }
     return () => {
-      document.removeEventListener("keydown", escape);
+      window.removeEventListener("keydown", escape);
     };
-  }, [open, unheard]);
+  }, [listening, why]);
   return {
     open,
     toggle: () => {
-      setChose({ unheard, open: !open });
+      setChose({ why, open: !open });
     },
   };
 };
@@ -298,7 +344,10 @@ export const Conversation = ({
     },
     [onCards]
   );
-  const written = useTranscriptOpen(guiding);
+  const written = useTranscriptOpen({
+    guiding,
+    available: through && !carded,
+  });
   const press = paused ? onResume : onPause;
   const work = doing === "sleeping" ? null : works[doing];
   return (

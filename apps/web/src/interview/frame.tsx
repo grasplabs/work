@@ -89,16 +89,34 @@ const styles = stylex.create({
     alignItems: "center",
     justifyContent: "flex-end",
     gap: space["1"],
-    height: { default: "3.625rem", [media.sm]: "4.625rem", [short]: "3rem" },
+    minHeight: { default: "3.625rem", [media.sm]: "4.625rem", [short]: "3rem" },
     boxSizing: "border-box",
     paddingInline: { default: space["3"], [media.sm]: space["6"] },
     pointerEvents: "none",
     fontFamily: font.sans,
   },
+  // Reserves room at the header's start for controls placed there (the phone transcript toggle).
+  start: {
+    display: "inline-flex",
+    alignItems: "center",
+    flexShrink: 0,
+    marginInlineEnd: "auto",
+    pointerEvents: "auto",
+  },
   tool: {
     display: "inline-flex",
     alignItems: "center",
+    justifyContent: "flex-end",
     gap: space["1"],
+    minWidth: 0,
+    flexShrink: 1,
+    borderRadius: radius.full,
+    pointerEvents: "auto",
+  },
+  flag: {
+    display: "inline-flex",
+    alignItems: "center",
+    flexShrink: 0,
     borderRadius: radius.full,
     pointerEvents: "auto",
   },
@@ -137,11 +155,20 @@ const lightRoom = (): (() => void) => {
   };
 };
 
-const HeaderContext = createContext<HTMLElement | null>(null);
+const HeaderStartContext = createContext<HTMLElement | null>(null);
+const HeaderEndContext = createContext<HTMLElement | null>(null);
 
 /** What a screen has to say in the header, for as long as it stands. */
-export const InHeader = ({ children }: { children: ReactNode }): ReactNode => {
-  const header = use(HeaderContext);
+export const InHeader = ({
+  at = "end",
+  children,
+}: {
+  at?: "start" | "end";
+  children: ReactNode;
+}): ReactNode => {
+  const start = use(HeaderStartContext);
+  const end = use(HeaderEndContext);
+  const header = at === "start" ? start : end;
   return header === null ? null : createPortal(children, header);
 };
 
@@ -161,7 +188,8 @@ export const Frame = ({
   children: ReactNode;
 }) => {
   const height = useSyncExternalStore(watchViewport, visibleHeight, () => null);
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [start, setStart] = useState<HTMLElement | null>(null);
+  const [end, setEnd] = useState<HTMLElement | null>(null);
   useEffect(lightRoom, []);
   return (
     <div
@@ -172,18 +200,21 @@ export const Frame = ({
         <TopErrorBar />
       </div>
       <header {...stylex.props(styles.header)}>
-        <span ref={setSlot} {...stylex.props(styles.tool)}>
+        <span ref={setStart} {...stylex.props(styles.start)} />
+        <span ref={setEnd} {...stylex.props(styles.tool)}>
           {startOver ? <StartOver size="icon-sm" /> : null}
           {actions}
         </span>
         {language ? (
-          <span {...stylex.props(styles.tool)}>
+          <span {...stylex.props(styles.flag)}>
             <FlagMenu />
           </span>
         ) : null}
       </header>
       <main {...stylex.props(styles.main)}>
-        <HeaderContext value={slot}>{children}</HeaderContext>
+        <HeaderStartContext value={start}>
+          <HeaderEndContext value={end}>{children}</HeaderEndContext>
+        </HeaderStartContext>
       </main>
     </div>
   );

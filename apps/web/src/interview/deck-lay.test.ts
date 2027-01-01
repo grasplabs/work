@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { layOf, liesFlat, pressY, settingIn, TITLE_LINE } from "./deck-lay.ts";
 import type { Lying, Span, Spot } from "./deck-lay.ts";
-import { headIn } from "./stage/stephen.ts";
+import { alone, headIn } from "./stage/stephen.ts";
 
 // Where the cards lie once they choose between them (deck-lay.ts): all of
 // them in sight and none over another, however many there are, on whatever
@@ -120,5 +120,13 @@ describe(headIn, () => {
       under: his.top + his.size * 0.36 > gap.bottom + 0.01,
       over: his.top < gap.top,
     }).toStrictEqual({ size, under: false, over: false });
+  });
+});
+
+describe(alone, () => {
+  it("never produces a negative size when a landscape keyboard leaves less than 146 px of height", () => {
+    const spot = alone("across", 568, 120, 80);
+
+    expect(spot.size).toBe(0);
   });
 });

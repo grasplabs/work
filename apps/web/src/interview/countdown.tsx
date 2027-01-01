@@ -105,6 +105,7 @@ const styles = stylex.create({
   row: {
     display: "inline-flex",
     alignItems: "center",
+    flexShrink: 0,
     paddingBlock: "7px",
     paddingInline: "18px",
     borderRadius: "99px",

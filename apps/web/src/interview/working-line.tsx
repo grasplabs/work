@@ -108,10 +108,20 @@ const glides = (line: HTMLElement | null): (() => void) | undefined => {
   if (room === null || content === null) {
     return undefined;
   }
-  // Where it stands in the log: on a phone the log itself moves as it opens.
+  // Where it stands in the log: on a phone the log itself moves as it opens,
+  // and on desktop a hidden log (cards up) measures zero so it returns null.
   const log = content.parentElement ?? content;
-  const placed = () =>
-    room.getBoundingClientRect().top - log.getBoundingClientRect().top;
+  const placed = (): number | null => {
+    const own = room.getBoundingClientRect();
+    const box = log.getBoundingClientRect();
+    if (
+      (own.width === 0 && own.height === 0) ||
+      (box.width === 0 && box.height === 0)
+    ) {
+      return null;
+    }
+    return own.top - box.top;
+  };
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
   if (still.matches) {
     return undefined;
@@ -124,14 +134,19 @@ const glides = (line: HTMLElement | null): (() => void) | undefined => {
     cancelAnimationFrame(frame);
     frame = 0;
   };
+  const reset = (): void => {
+    stop();
+    behind = 0;
+    stood = null;
+    line.style.transform = "";
+  };
   const step = (now: number): void => {
     frame = 0;
-    if (still.matches) {
-      behind = 0;
-      line.style.transform = "";
+    const top = placed();
+    if (still.matches || top === null || stood === null) {
+      reset();
       return;
     }
-    const top = placed();
     behind += stood - top;
     stood = top;
     behind *= Math.exp(-(now - last) / 70);
@@ -145,13 +160,15 @@ const glides = (line: HTMLElement | null): (() => void) | undefined => {
     frame = requestAnimationFrame(step);
   };
   const moved = (): void => {
-    if (still.matches) {
-      stop();
-      behind = 0;
-      line.style.transform = "";
+    const top = placed();
+    if (still.matches || top === null) {
+      reset();
       return;
     }
-    const top = placed();
+    if (stood === null) {
+      stood = top;
+      return;
+    }
     if (top === stood) {
       return;
     }

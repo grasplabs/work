@@ -20,7 +20,7 @@ import {
 } from "@grasp-os/ui/components/message-scroller";
 import { Icon, MessageSquareIcon, XIcon } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
-import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -158,14 +158,10 @@ const styles = stylex.create({
   button: {
     display: { default: "none", [fits.narrow]: "grid" },
     placeItems: "center",
-    position: "absolute",
-    insetBlockStart: "50%",
-    insetInlineStart: space["3"],
+    flexShrink: 0,
     width: "3rem",
     height: "3rem",
-    marginBlockStart: "-1.5rem",
-    marginBlockEnd: 0,
-    marginInline: 0,
+    margin: 0,
     padding: 0,
     borderWidth: 0,
     borderRadius: "50%",
@@ -190,6 +186,8 @@ const styles = stylex.create({
   next: { marginBlockStart: "0px", marginBlockEnd: "-16px" },
   goesOn: { marginBlockStart: "-10px", marginBlockEnd: "-16px" },
   latest: { insetBlockEnd: { default: 0, [fits.narrow]: "38px" } },
+  // The jump button sets visibility: visible on itself when scrolled up, which would override the collapsed phone sheet's visibility: hidden.
+  latestClosed: { display: { default: "flex", [fits.narrow]: "none" } },
 });
 
 /** Removes a line of the transcript, once confirmed: it can't be undone. */
@@ -366,7 +364,7 @@ export const TranscriptButton = ({
   const shown = usePointedAt("transcript");
   const says = open ? t`Close transcript` : t`Transcript`;
   return (
-    <InHeader>
+    <InHeader at="start">
       <button
         aria-controls={paneId}
         aria-expanded={open}
@@ -472,7 +470,9 @@ export const Transcript = ({
               ))}
             </MessageScrollerContent>
           </MessageScrollerViewport>
-          <MessageScrollerButton style={styles.latest} />
+          <MessageScrollerButton
+            style={[styles.latest, !open && styles.latestClosed]}
+          />
         </MessageScroller>
       </MessageScrollerProvider>
       <RemoveLine

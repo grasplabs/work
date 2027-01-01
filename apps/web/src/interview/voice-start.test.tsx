@@ -221,6 +221,9 @@ class FakeAudioContext {
 /** The microphone, asked for: how often, and when. */
 let micAsks = 0;
 
+const transcriptToggle = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[aria-controls="interview-transcript"]');
+
 const button = (name: string): HTMLElement | undefined =>
   [...document.querySelectorAll<HTMLElement>("button")].find(
     (each) =>
@@ -454,15 +457,38 @@ describe("the voice as the interview starts", () => {
       button("Let’s start")?.click();
       await vi.advanceTimersByTimeAsync(1000);
     });
+    await after(2000);
+    const transcript = document.querySelector("#interview-transcript");
+    const silentOpened = {
+      hasOpening: transcript?.textContent?.includes(opening) ?? false,
+      expanded: transcriptToggle()?.getAttribute("aria-expanded"),
+    };
+    // Stays open across a silent step boundary until closed manually.
+    await after(10_000);
+    const stillOpen = transcriptToggle()?.getAttribute("aria-expanded");
+    await act(async () => {
+      transcriptToggle()?.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const manuallyClosed = transcriptToggle()?.getAttribute("aria-expanded");
     await toReady();
+    const stayedClosed = transcriptToggle()?.getAttribute("aria-expanded");
     const asked = new Set(spoken.map(({ text }) => text));
 
     expect({
+      silentOpened,
+      stillOpen,
+      manuallyClosed,
+      stayedClosed,
       wholeOpening: asked.has(opening),
       wholeType: asked.has(typeLine),
       openingSentences: piecesOf(opening).every(({ text }) => asked.has(text)),
       typeSentences: piecesOf(typeLine).every(({ text }) => asked.has(text)),
     }).toStrictEqual({
+      silentOpened: { hasOpening: true, expanded: "true" },
+      stillOpen: "true",
+      manuallyClosed: "false",
+      stayedClosed: "false",
       wholeOpening: false,
       wholeType: false,
       openingSentences: true,

@@ -193,7 +193,7 @@ const besidePane: Record<
   },
 };
 /** In a window without room for anything beside him, as on a phone. */
-const alone = (
+export const alone = (
   where: Seat,
   width: number,
   height: number,
@@ -202,7 +202,7 @@ const alone = (
   const x = width / 2;
   if (where === "across") {
     // All the room between the header and the pill is his.
-    const room = height - 62 - 84;
+    const room = Math.max(0, height - 62 - 84);
     const size = Math.min(width * 1.4, room * 1.1);
     return { x, size, top: 62 + Math.max(0, (room - size * 0.7) / 2) };
   }
@@ -532,7 +532,7 @@ const frameOf = ({ box, skin }: View, him: Figure) => {
     const away = still || pointer.x < 0;
     sway.x += ((away ? 0 : (pointer.x / width) * 2 - 1) - sway.x) * share(2);
     sway.y += ((away ? 0 : (pointer.y / height) * 2 - 1) - sway.y) * share(2);
-    const size = at.size * (1 + (still ? 0 : 0.045 * lean));
+    const size = Math.max(0, at.size * (1 + (still ? 0 : 0.045 * lean)));
     const x = at.x - sway.x * 7;
     const y = at.y + size * 0.012 * lean - sway.y * 4;
     box.style.width = `${near}px`;

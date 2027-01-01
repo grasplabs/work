@@ -7,7 +7,7 @@ import { font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
-import type { FocusEvent } from "react";
+import type { FocusEvent, KeyboardEvent } from "react";
 
 import { useBeat } from "./beat.ts";
 import { face } from "./face.stylex.ts";
@@ -266,6 +266,15 @@ const LineEditor = ({
       save();
     }
   };
+  /** Escape leaves the editor first without closing the transcript sheet behind it. */
+  const cancelOnEscape = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.nativeEvent.stopPropagation();
+      onCancel();
+    }
+  };
   const words = startOf(text);
   return (
     <div ref={editor} {...stylex.props(styles.editor)}>
@@ -290,9 +299,8 @@ const LineEditor = ({
             ) {
               event.preventDefault();
               save();
-            } else if (event.key === "Escape") {
-              event.stopPropagation();
-              onCancel();
+            } else {
+              cancelOnEscape(event);
             }
           }}
           rows={1}
@@ -305,6 +313,7 @@ const LineEditor = ({
           aria-label={t`Remove your message: ${words}`}
           onBlur={leaves}
           onClick={onRemove}
+          onKeyDown={cancelOnEscape}
           type="button"
           {...stylex.props(styles.act, focusRing)}
         >
@@ -313,6 +322,7 @@ const LineEditor = ({
         <button
           onBlur={leaves}
           onClick={save}
+          onKeyDown={cancelOnEscape}
           type="button"
           {...stylex.props(styles.act, styles.keep, focusRing)}
         >

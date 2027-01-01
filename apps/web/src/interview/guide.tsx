@@ -111,8 +111,9 @@ const pressReady = (): void => {
 };
 
 const styles = stylex.create({
-  // Before what else is in the header, where it stands clear of the minutes.
-  skip: { order: -1 },
+  // Before what else is in the header, where it stands clear of the minutes,
+  // and able to shrink and wrap on narrow screens without covering another control.
+  skip: { order: -1, flexShrink: 1, minWidth: 0 },
 });
 
 // ---- Once ----------------------------------------------------------------------------------
@@ -465,11 +466,9 @@ export const Guide = ({ children }: { children: ReactNode }) => {
       />
       {pressed || spots[at] === "ready" ? null : (
         <InHeader>
-          <span {...stylex.props(styles.skip)}>
-            <Button onClick={press} size="sm" variant="ghost">
-              {t`Skip intro`}
-            </Button>
-          </span>
+          <Button onClick={press} size="sm" style={styles.skip} variant="ghost">
+            {t`Skip intro`}
+          </Button>
         </InHeader>
       )}
       {spots[at] === "ready" ? (
