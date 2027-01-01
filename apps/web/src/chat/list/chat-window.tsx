@@ -40,7 +40,6 @@ import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useId, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -49,6 +48,7 @@ import { useMinute } from "../../hooks/use-minute.ts";
 import { useActiveChat } from "../active-chat.ts";
 import { useGoToChat } from "../chat-link.ts";
 import { FailureLine } from "../failure-line.tsx";
+import { useChatChanged } from "../use-chat-changed.ts";
 import { groupChats, whenShort } from "./chat-history.ts";
 import type { ChatPeriod } from "./chat-history.ts";
 import { useChatList, useMoreChats } from "./chat-list.ts";
@@ -211,7 +211,7 @@ const RenameChatDialog = ({
   onDone: () => void;
 }) => {
   const { t } = useLingui();
-  const router = useRouter();
+  const chatChanged = useChatChanged();
   const formId = useId();
   const { busy, failure, run } = useCoreAction();
   const [name, setName] = useState(chat.title);
@@ -223,7 +223,7 @@ const RenameChatDialog = ({
       return true;
     });
     if (renamed === true) {
-      await router.invalidate();
+      await chatChanged();
       onDone();
     }
   };
@@ -452,7 +452,7 @@ const useChatItems = ({
   onRenamed: () => void;
 }) => {
   const { t, i18n } = useLingui();
-  const router = useRouter();
+  const chatChanged = useChatChanged();
   const activeId = useActiveChat();
   const [search, setSearch] = useState("");
   const [archived, setArchived] = useState(false);
@@ -586,7 +586,7 @@ const useChatItems = ({
         if (searching) {
           said.search(search);
         }
-        await router.invalidate();
+        await chatChanged();
       }
     }
   };
