@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { appSharesRead } from "../src/apps/access.ts";
-import { openTo } from "../src/apps/settings.ts";
+import { appAnswerers, openTo } from "../src/apps/settings.ts";
 import { activeMember, rowsOfNow } from "../src/auth/membership-sql.ts";
 import {
   appMembers,
@@ -36,6 +36,9 @@ const drawn = (seed: number): ((below: number) => number) => {
 const people = [
   { id: "admin", role: "admin" },
   { id: "builder", role: "builder" },
+  { id: "builder-1", role: "builder" },
+  { id: "builder-2", role: "builder" },
+  { id: "builder-3", role: "builder" },
   { id: "user-1", role: "user" },
   { id: "user-2", role: "user" },
   { id: "user-3", role: "user" },
@@ -279,6 +282,53 @@ describe("someone's shares", () => {
         ),
       ]);
       expect(open).toStrictEqual(plain);
+    }
+  );
+
+  it.each(appIds)(
+    "let whoever builds an App that isn't live yet answer for it, and no one else: %s",
+    async (app) => {
+      const answerers = await appAnswerers(
+        env,
+        {
+          userId: "admin",
+          email: "admin@acme.test",
+          name: "admin",
+          role: "admin",
+          teams: [],
+          staff: false,
+          expiresAt: "9999-12-31T00:00:00.000Z",
+        },
+        app
+      );
+      const { results: shares } = await statement(
+        "SELECT member_type AS type, member_id AS id, role FROM app_members WHERE app_id = ?",
+        app
+      ).all<{ type: string; id: string; role: string }>();
+      const owner = await statement(
+        "SELECT owner_id FROM apps WHERE id = ?",
+        app
+      ).first<string>("owner_id");
+      const qualified = await Promise.all(
+        people.map(async ({ id, role }) => {
+          const teams = await teamsOf(id, false);
+          const theirs = shares.filter((share) =>
+            share.type === "person"
+              ? share.id === id
+              : share.type === "team" && teams.includes(share.id)
+          );
+          const builds =
+            role === "admin" ||
+            (role === "builder" &&
+              (owner === id ||
+                theirs.some((share) => share.role === "builder")));
+          const acts = role !== undefined && id !== "banned";
+          return acts && builds ? [id] : [];
+        })
+      );
+      expect(answerers.map(({ id }) => id)).toStrictEqual(
+        qualified.flat().toSorted()
+      );
     }
   );
 });

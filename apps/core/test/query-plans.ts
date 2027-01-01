@@ -16,10 +16,12 @@ const through = (target: object, key: PropertyKey): unknown => {
 
 /**
  * A plan's step that reads a table whole: a scan by no index, of neither
- * a list of values (`json_each`) nor a subquery (the run view's is named
+ * a list of values (`json_each`, or the statement's own `VALUES`, which is
+ * a constant row or some rows) nor a subquery (the run view's is named
  * `run`, workflows/run-view.ts).
  */
-export const fullScan = /^SCAN (?!\(|run$|.* (?:USING|VIRTUAL TABLE))/u;
+export const fullScan =
+  /^SCAN (?!\(|run$|CONSTANT ROW$|\d+-ROW VALUES CLAUSE$|.* (?:USING|VIRTUAL TABLE))/u;
 
 /** Core's database. */
 type Database = "DB";
