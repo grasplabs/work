@@ -1,4 +1,4 @@
-import { standOf } from "@grasp-os/souls/design";
+import { portraitOf, silver } from "@grasp-os/souls/design";
 import type { HeadDesign, LookName } from "@grasp-os/souls/design";
 import { duration, media } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -8,11 +8,11 @@ import { PlainHead } from "./plain-head.tsx";
 import { SoulFigure } from "./soul-figure.tsx";
 import { useSeed } from "./soul-head.tsx";
 
-// A Soul by its head alone, alive as one of many (life.ts). It stands on the
-// lower edge of its box, a square as wide as the box it is put in, and what
-// grows on it may go over the upper one. It breathes all the time, each at its
-// own pace, and leans out a little to who points at it: both move the picture
-// there is, and draw none.
+// A Soul by its head alone, in a circle in its own colours, which what grows
+// on it comes out of. It is as wide as the box it is put in, and lives there as
+// one of many (life.ts). It breathes all the time, each at its own pace, and
+// leans out a little to who points at it: both move the picture there is, and
+// draw none.
 
 const share = (of: number): string => `${(of * 100).toFixed(2)}%`;
 
@@ -22,13 +22,15 @@ const breathe = stylex.keyframes({
 });
 
 const styles = stylex.create({
-  box: {
+  circle: (light: string, middle: string) => ({
     position: "relative",
     display: "block",
     width: "100%",
     aspectRatio: "1",
+    borderRadius: "50%",
+    backgroundImage: `linear-gradient(172deg, ${light}, ${middle})`,
     pointerEvents: "none",
-  },
+  }),
   head: (side: string, left: string, top: string) => ({
     position: "absolute",
     width: side,
@@ -77,35 +79,31 @@ const styles = stylex.create({
 });
 
 /** The plain head stands in for each (plain-head.tsx). */
-const plainStand = { side: 0.8, chin: 0.36 };
+const plainly = { side: 0.62, low: 0 };
 
-export const LiveHead = ({
+export const SoulPortrait = ({
   design,
   asleep = false,
 }: {
   design: HeadDesign<LookName>;
-  /** It is paused: without its colours, its eyes shut. */
+  /** It is paused, or not there yet: without its colours, its eyes shut. */
   asleep?: boolean;
 }) => {
   const seed = useSeed();
   const plain = usePlain();
-  const { side, chin } = plain ? plainStand : standOf(design);
+  const { side, low } = plain ? plainly : portraitOf(design);
+  const [light, middle] = asleep ? silver : design.colours;
   return (
-    <span
-      aria-hidden="true"
-      {...stylex.props(
-        styles.box,
-        !asleep && styles.alive,
-        !asleep && styles.pace(1.9 + (seed % 7) * 0.12, seed % 5)
-      )}
-    >
+    <span aria-hidden="true" {...stylex.props(styles.circle(light, middle))}>
       <span
         {...stylex.props(
           styles.head(
             share(side),
             share((1 - side) / 2),
-            share(1 - chin - side / 2)
-          )
+            share((1 - side) / 2 - low)
+          ),
+          !asleep && styles.alive,
+          !asleep && styles.pace(1.9 + (seed % 7) * 0.12, seed % 5)
         )}
       >
         {plain ? (

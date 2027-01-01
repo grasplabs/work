@@ -151,22 +151,22 @@ const bodies: Record<SoulName, { wide: number; off: number; floor: number }> = {
 export const bodyOf = ({ soul }: SoulDesign) => bodies[soul];
 
 /**
- * How a head stands by itself in a row of them, as shares of the room one
- * has there: the side of its square, and how far under the middle of that its
- * chin is. Measured, so that all read equally big, whatever grows on them,
- * and stand on one line.
+ * How a head stands by itself in a round portrait, as shares of the circle's
+ * width: the side of its square, and how far under the middle of that the head
+ * has its own, without what grows on it. Measured, so that all read equally
+ * big, and each is in the middle of its circle.
  */
-const stands: Record<LookName, { side: number; chin: number }> = {
-  bud: { side: 0.68, chin: 0.394 },
-  drift: { side: 0.77, chin: 0.285 },
-  flare: { side: 0.74, chin: 0.453 },
-  kite: { side: 0.845, chin: 0.389 },
-  peach: { side: 0.775, chin: 0.424 },
-  puff: { side: 0.72, chin: 0.288 },
-  reed: { side: 0.825, chin: 0.437 },
-  veil: { side: 0.81, chin: 0.389 },
+const portraits: Record<LookName, { side: number; low: number }> = {
+  bud: { side: 0.65, low: 0.068 },
+  drift: { side: 0.63, low: 0 },
+  flare: { side: 0.67, low: 0.074 },
+  kite: { side: 0.72, low: 0.018 },
+  peach: { side: 0.69, low: 0.072 },
+  puff: { side: 0.62, low: -0.015 },
+  reed: { side: 0.7, low: 0 },
+  veil: { side: 0.7, low: 0.014 },
 };
-export const standOf = ({ soul }: HeadDesign<LookName>) => stands[soul];
+export const portraitOf = ({ soul }: HeadDesign<LookName>) => portraits[soul];
 
 /** A Soul whose head also stands by itself. */
 export interface HeadDesign<

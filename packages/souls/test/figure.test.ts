@@ -124,6 +124,20 @@ describe("a figure", () => {
     }).toStrictEqual({ gazeY: true, pitch: true });
   });
 
+  it("keeps its head in the middle where that is all there is of it", async () => {
+    const one = mount({ ground: "none" });
+    comeIntoView();
+    await pass(200, { step, until: () => one.drawn });
+    let aside = 0;
+    await pass(900, {
+      step: () => {
+        step();
+        aside = Math.max(aside, Math.abs(one.soul?.stance.at[0] ?? 1));
+      },
+    });
+    expect(aside).toBeLessThan(0.001);
+  });
+
   it("is only its head where it stands on nothing, asleep and as another one too", async () => {
     const one = mount({ ground: "none", doing: "sleeping" });
     comeIntoView();

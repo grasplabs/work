@@ -232,6 +232,10 @@ export const mountFigure = (
   };
   const lead: Parameters<Soul["lead"]>[0] = (_, p) => {
     bearing.lead(p, night);
+    if (under === "none") {
+      // Its body can't be seen to shift its weight, which would carry its head out of the middle.
+      Object.assign(p, { leanX: 0, tilt: 0, x: 0 });
+    }
   };
   const make = () => {
     soul = createSoul(name, { seed });

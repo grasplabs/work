@@ -46,6 +46,8 @@ export interface Take {
 export interface Stance {
   /** 1 on a dark page, 0 on a light one. */
   night?: number;
+  /** Where it is. */
+  at: readonly number[];
   /** How much its head is all there is of it, from 0 to 1. */
   only: number;
   face: { gazeX: number; gazeY: number; L: { open: number } };
