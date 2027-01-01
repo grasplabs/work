@@ -566,6 +566,17 @@ export const queuedRowsOf = (
     waits,
   }));
 
+/** The row of the answer to the last question; none while that has none yet. */
+export const answeringRow = (rows: readonly Row[]): string | undefined => {
+  const last = rows.findLast(
+    (row) =>
+      row.kind === "answer" ||
+      row.kind === "question" ||
+      (row.kind === "pending" && row.unsent === undefined)
+  );
+  return last?.kind === "answer" ? last.id : undefined;
+};
+
 /** What the thread shows after its messages, as a row, if anything. */
 export const afterRow = (children: ReactNode): Row | undefined =>
   children === undefined || children === null

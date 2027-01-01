@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "../core/core-connection.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
+import { StudioShell } from "../frame/studio-frame.tsx";
 import { HomeCorner } from "../home/home-toolbar.tsx";
 import { coreStandIn } from "../testing/test-core.ts";
 import {
@@ -278,6 +279,11 @@ const renderFrame = async ({
       component: () => <Building kind={kind} />,
     })
   );
+  const studioRoute = createRoute({
+    getParentRoute: () => shellRoute,
+    path: "/studio",
+    component: () => <StudioShell bar="Views">Stage</StudioShell>,
+  });
   const fullChatRoute = createRoute({
     getParentRoute: () => shellRoute,
     path: "/",
@@ -286,7 +292,12 @@ const renderFrame = async ({
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([
-      shellRoute.addChildren([appsRoute, fullChatRoute, ...builtRoutes]),
+      shellRoute.addChildren([
+        appsRoute,
+        studioRoute,
+        fullChatRoute,
+        ...builtRoutes,
+      ]),
     ]),
     context: { core },
     history: createMemoryHistory({ initialEntries: [entry] }),
@@ -301,8 +312,13 @@ const renderFrame = async ({
   await act(async () => {
     await Promise.resolve();
   });
-  return media;
+  return { ...media, router };
 };
+
+/** Where the frame says a studio's stage starts, which the chat's edge and the panels' handle read. */
+const stageTop = (): string | undefined =>
+  document.querySelector<HTMLElement>('[data-slot="sidebar-wrapper"]')
+    ?.parentElement?.style.cssText;
 
 const viewportSnapshot = () => ({
   hasEdge: document.querySelector("[data-chat-edge]") !== null,
@@ -422,6 +438,59 @@ describe("ChatEdge", () => {
       await Promise.resolve();
     });
     expect(document.querySelector("[data-chat-edge]")).not.toBeNull();
+  });
+
+  it("starts where the studio's stage does as the bar over it wraps, and lets go of that as the studio goes", async () => {
+    const bar = { height: 48 };
+    const resized = new Set<() => void>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        readonly #told: () => void;
+        constructor(told: () => void) {
+          this.#told = told;
+        }
+        observe() {
+          resized.add(this.#told);
+        }
+        disconnect() {
+          resized.delete(this.#told);
+        }
+      }
+    );
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function rect(this: HTMLElement) {
+        return DOMRect.fromRect({
+          height: this.dataset.slot === "studio-bar" ? bar.height : 0,
+        });
+      }
+    );
+    const { router } = await renderFrame({ entry: "/apps" });
+    const before = stageTop();
+    const watchedBefore = resized.size;
+    const go = async (to: "/apps" | "/studio") => {
+      await act(async () => {
+        await router.navigate({ href: to });
+      });
+    };
+    await go("/studio");
+    const oneRow = stageTop();
+    bar.height = 89;
+    act(() => {
+      for (const told of resized) {
+        told();
+      }
+    });
+    const twoRows = stageTop();
+    await go("/apps");
+
+    expect(oneRow).toContain("48px");
+    expect(twoRows).toContain("89px");
+    expect({ stage: stageTop(), watched: resized.size }).toStrictEqual({
+      stage: before,
+      watched: watchedBefore,
+    });
+    expect(before).not.toContain("89px");
   });
 
   it("does not render on full-page chat routes where docked chat is unavailable", async () => {

@@ -41,6 +41,8 @@ export interface ChatTeammate {
   outsideMail?: Setup["outsideMail"];
   /** Whether the person checks its drafts now: its owner or its backup. */
   reviews: boolean;
+  /** Whether the person may change its name and settings now: its owner or an admin. */
+  manages: boolean;
   /** How it works, by its owner: only for who may read it. */
   playbook?: string;
 }
@@ -67,13 +69,19 @@ export const soulsIn = (
 /**
  * What a turn keeps of `teammate`, whom its chat is with
  * (`TurnContext.reviews`): its ID, where its person checks its drafts and
- * the answer reaches them alone (`personal`).
+ * the answer reaches them alone (`personal`), and whether they may rename
+ * it as well (`TurnContext.renames`), which a backup may not.
  */
 export const reviewsIn = (
   teammate: ChatTeammate | undefined,
   personal: boolean
-): Pick<TurnContext, "reviews"> =>
-  personal && teammate?.reviews === true ? { reviews: teammate.id } : {};
+): Pick<TurnContext, "renames" | "reviews"> =>
+  personal && teammate?.reviews === true
+    ? {
+        reviews: teammate.id,
+        ...(teammate.manages ? { renames: true } : {}),
+      }
+    : {};
 
 /**
  * And where a turn of `scope` may propose its person a routine
@@ -167,6 +175,7 @@ export const chatTeammate = async (
   for (let attempt = 0; attempt < 2; attempt += 1) {
     // oxlint-disable-next-line no-await-in-loop -- at most one retry after a concurrent ownership change
     const row = await mayChatWith(env, personId, id);
+    const manages = row.owner_id === personId || !!row.admin;
     const told = {
       id: row.id,
       name: row.name,
@@ -174,10 +183,9 @@ export const chatTeammate = async (
       ownerName: row.owner_name,
       state: row.state,
       starter: row.starter,
-      ...(row.owner_id === personId || !!row.admin
-        ? { outsideMail: row.outside_mail }
-        : {}),
+      ...(manages ? { outsideMail: row.outside_mail } : {}),
       reviews: reviewsTeammate(row, personId),
+      manages,
     };
     if (!readsPlaybook(row, personId)) {
       // What an owner chooses to share of a playbook with colleagues would be

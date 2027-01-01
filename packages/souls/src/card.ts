@@ -18,9 +18,6 @@ export const onCard = (hear: (here: boolean) => void): void => {
 export const there = async (): Promise<void> => {
   await back?.promise;
 };
-/** Whether the graphics card is gone just now. */
-export const cardGone = (): boolean => back !== null;
-
 /** It went, or what it is to draw with doesn't run on it, which is as good as gone. */
 export const goes = (): void => {
   if (back === null) {

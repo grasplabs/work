@@ -218,3 +218,24 @@ export const erasureCleanup = sqliteTable(
     ),
   ]
 );
+/**
+ * Threads that began unaddressed (so a chat may hold a pin by their thread ID)
+ * and were later addressed, kept across draft retention so contact or person
+ * erasure still erases those chat pins. Holds only opaque IDs and keyed hashes.
+ */
+export const addressedThreads = sqliteTable(
+  "addressed_threads",
+  {
+    threadId: text("thread_id").primaryKey(),
+    contactHash: text("contact_hash"),
+    personId: text("person_id"),
+  },
+  (t) => [
+    index("addressed_threads_contact_hash_idx").on(t.contactHash),
+    index("addressed_threads_person_id_idx").on(t.personId),
+    check(
+      "addressed_threads_valid_0",
+      sql`contact_hash is not null or person_id is not null`
+    ),
+  ]
+);

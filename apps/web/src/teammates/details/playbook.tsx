@@ -45,8 +45,8 @@ const Written = ({ teammate, books }: { teammate: Profile; books: Books }) => {
   const pages = usePages(
     books,
     ({ version }) => String(version),
-    async (api, cursor) =>
-      await api.playbook({ teammateId, generation, cursor })
+    async ({ teammates }, cursor) =>
+      await teammates.playbook({ teammateId, generation, cursor })
   );
   /** What the person wrote, and the version they began from. */
   const [begun, setBegun] = useKept<Pick<Book, "body" | "version">>(

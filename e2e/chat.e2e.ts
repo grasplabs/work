@@ -88,6 +88,34 @@ const allowWrite = async (
 /** A chat on its own page, where a question asked on Chat's start goes. */
 const chatPageOf = (page: Page) => page.getByRole("main");
 
+/** Waits until running animations inside `target` finish before reading its box. */
+const settled = async (target: Locator): Promise<void> => {
+  await expect
+    .poll(
+      async () =>
+        await target.evaluate(
+          (el) =>
+            el
+              .getAnimations({ subtree: true })
+              .filter((animation) => animation.playState === "running").length
+        )
+    )
+    .toBe(0);
+};
+
+/**
+ * How far the foot of `log` is from the middle of the box over it (`box`):
+ * its rows go on behind the box and end there, where nobody sees it.
+ */
+const footFromMiddle = async (log: Locator, box: Locator): Promise<number> => {
+  const foot = await log.evaluate((el) => el.getBoundingClientRect().bottom);
+  const middle = await box.evaluate((el) => {
+    const { top, bottom } = el.getBoundingClientRect();
+    return (top + bottom) / 2;
+  });
+  return Math.abs(foot - middle);
+};
+
 /**
  * `person`'s own Microsoft 365 connection to mailbox `account`, as connect
  * keeps one. Its connector's tools describe their writes, so one held on
@@ -741,15 +769,16 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await expect(rail).toBeVisible();
   await expect(log).toHaveCSS("overscroll-behavior-y", "none");
   await expect(page.locator("html")).toHaveCSS("overscroll-behavior-y", "none");
-  // Rows fade out under the bar, and only where some are past it. They run
-  // right up to the box, and the last rests clear of it.
-  const faded = /rgba\(0, 0, 0, 0\).*rgb\(0, 0, 0\)\)$/u;
+  // Rows stay sharp under the bar and behind the box, and the last rests clear
+  // of the box.
   const card = page.locator('[data-slot="chat-footer"] fieldset').first();
   const overBox = async (row: Locator) =>
     (await card.evaluate((el) => el.getBoundingClientRect().top)) -
     (await row.evaluate((el) => el.getBoundingClientRect().bottom));
-  await expect(log).toHaveCSS("mask-image", faded);
-  await expect.poll(async () => await overBox(log)).toBe(0);
+  await expect(log).toHaveCSS("mask-image", "none");
+  await expect
+    .poll(async () => await footFromMiddle(log, card))
+    .toBeLessThanOrEqual(1);
   await expect
     .poll(
       async () => await overBox(log.locator('[data-slot="message"]').last())
@@ -782,7 +811,6 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await page.mouse.move(view.x + 8, view.y + 200);
   await page.mouse.wheel(0, -10_000);
   await expect.poll(top).toBe(0);
-  await expect(log).not.toHaveCSS("mask-image", /rgba\(0, 0, 0, 0/u);
   expect(await controls()).toStrictEqual(start);
   await page.mouse.move(view.x + view.width - 8, view.y + 200);
   await page.mouse.wheel(0, 10_000);
@@ -793,7 +821,68 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await expect.poll(bottom).toBeGreaterThan(0);
   expect(await controls()).toStrictEqual(start);
 
-  // The chosen question lands below the 64px fade. Its own row adds 16px
+  // The floating footer lets wheel and pointer hit tests through in its
+  // transparent side margins even when a tall box overlays the lower strip,
+  // while the box itself stays clickable and editable.
+  const footer = page.locator('[data-slot="chat-footer"]');
+  const box = footer.getByRole("textbox", { name: "Ask Grasp" });
+  const cardHeight = async () => {
+    const current = await card.boundingBox();
+    return current?.height ?? 0;
+  };
+  const hitsLogAt = async (x: number, y: number) =>
+    await log.evaluate(
+      (el, point) => {
+        const hit = document.elementFromPoint(point.x, point.y);
+        return hit !== null && el.contains(hit);
+      },
+      { x, y }
+    );
+  const initialCard = await card.boundingBox();
+  if (!initialCard) {
+    throw new Error("Missing chat composer");
+  }
+  await box.click();
+  await page.keyboard.type("First line");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("Second line");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("Third line");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("Fourth line");
+  await expect.poll(cardHeight).toBeGreaterThan(initialCard.height);
+  await settled(card);
+  await settled(log);
+  const tallCard = await card.boundingBox();
+  const logBox = await log.boundingBox();
+  if (!tallCard || !logBox) {
+    throw new Error("Missing tall chat composer or log");
+  }
+  const lowerY = Math.round((tallCard.y + logBox.y + logBox.height) / 2);
+  const leftMarginX = view.x + 8;
+  const rightMarginX = view.x + view.width - 8;
+  expect(tallCard.x).toBeGreaterThan(leftMarginX + 8);
+  expect(tallCard.x + tallCard.width).toBeLessThan(rightMarginX - 8);
+  expect(lowerY).toBeGreaterThan(tallCard.y);
+  expect(lowerY).toBeLessThan(logBox.y + logBox.height);
+  expect(await hitsLogAt(leftMarginX, lowerY)).toBe(true);
+  expect(await hitsLogAt(rightMarginX, lowerY)).toBe(true);
+  await page.mouse.move(leftMarginX, lowerY);
+  await page.mouse.wheel(0, -10_000);
+  await expect.poll(top).toBe(0);
+  await page.mouse.move(rightMarginX, lowerY);
+  await page.mouse.wheel(0, 10_000);
+  await expect.poll(bottom).toBeLessThan(1);
+  await box.click();
+  await box.fill("");
+  await expect(box).toHaveText("");
+  await settled(card);
+  await settled(log);
+  await expect
+    .poll(async () => Math.abs((await cardHeight()) - initialCard.height))
+    .toBeLessThanOrEqual(1);
+
+  // The chosen question lands 64px down, below the bar. Its own row adds 16px
   // above the bubble.
   await rail.press("Home");
   await rail.press("ArrowDown");
@@ -832,7 +921,7 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await page.mouse.wheel(0, 40);
   await expect(about).toBeHidden();
 
-  // The rail's card for the first question keeps clear of the fade, in a
+  // The rail's card for the first question keeps clear of the bar, in a
   // window so low that its line stands right under it.
   await page.setViewportSize({ width: 1440, height: 340 });
   await rail.press("Home");
@@ -870,11 +959,33 @@ test("a reader scrolls from either margin and the question rail while the chat c
   expect(await log.evaluate((el) => el.getBoundingClientRect().top)).toBe(
     await header.evaluate((el) => el.getBoundingClientRect().top)
   );
-  await expect.poll(async () => await overBox(log)).toBe(0);
-  // There the bar's parts stand over the column, each on a pill: rows are
-  // gone at their height.
-  await page.mouse.wheel(0, 10_000);
-  await expect(log).toHaveCSS("mask-image", /rgba\(0, 0, 0, 0\) 48px/u);
+  await expect
+    .poll(async () => await footFromMiddle(log, card))
+    .toBeLessThanOrEqual(1);
+  // On a phone the box keeps its 12px side insets inside the viewport, its
+  // lower side edges pass hits through to the log, and the box stays editable.
+  const phoneView = await shell.boundingBox();
+  const phoneCard = await card.boundingBox();
+  const phoneLog = await log.boundingBox();
+  if (!phoneView || !phoneCard || !phoneLog) {
+    throw new Error("Missing phone chat geometry");
+  }
+  expect(Math.abs(phoneCard.x - phoneView.x - 12)).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(
+      phoneView.x + phoneView.width - (phoneCard.x + phoneCard.width) - 12
+    )
+  ).toBeLessThanOrEqual(1);
+  const phoneLowerY = Math.round(
+    (phoneCard.y + phoneLog.y + phoneLog.height) / 2
+  );
+  expect(await hitsLogAt(phoneView.x + 4, phoneLowerY)).toBe(true);
+  expect(await hitsLogAt(phoneView.x + phoneView.width - 4, phoneLowerY)).toBe(
+    true
+  );
+  await box.click();
+  await box.fill("Phone check");
+  await expect(box).toHaveText("Phone check");
 });
 
 test("a person opens a chat begun on an earlier day whose new answer fits the window, lands at its end, and follows the next answer as it comes", async ({
@@ -985,10 +1096,10 @@ test("the chat on every other page carries on the open chat, and Chat starts afr
   // The page stayed where it was.
   expect(new URL(page.url()).pathname).toBe("/apps");
 
-  // Here too the thread ends right at the box, and with more of it below
-  // nothing fades there.
+  // Here too the thread goes on behind the box, sharp. A line comes under the
+  // head once something has gone up under it.
   const full = page.viewportSize();
-  await page.setViewportSize({ width: 1440, height: 320 });
+  await page.setViewportSize({ width: 1440, height: 280 });
   await messages.hover();
   await page.mouse.wheel(0, -10_000);
   await expect
@@ -999,11 +1110,19 @@ test("the chat on every other page carries on the open chat, and Chat starts afr
         )
     )
     .toBeGreaterThan(0);
-  await expect(messages).not.toHaveCSS("mask-image", /rgba\(0, 0, 0, 0\)/u);
-  const edge = chat.locator('[data-slot="chat-footer"] fieldset').first();
-  expect(await edge.evaluate((el) => el.getBoundingClientRect().top)).toBe(
-    await messages.evaluate((el) => el.getBoundingClientRect().bottom)
-  );
+  await expect(messages).toHaveCSS("mask-image", "none");
+  const talk = chat.locator("section", {
+    has: page.getByRole("log", { name: "Messages" }),
+  });
+  await expect(talk).toHaveCSS("box-shadow", "none");
+  await page.mouse.wheel(0, 10_000);
+  await expect(talk).not.toHaveCSS("box-shadow", "none");
+  expect(
+    await footFromMiddle(
+      messages,
+      chat.locator('[data-slot="chat-footer"] fieldset').first()
+    )
+  ).toBeLessThanOrEqual(1);
   await page.setViewportSize(full ?? { width: 1280, height: 720 });
 
   // What is typed and not sent stays as the chat closes, and is there

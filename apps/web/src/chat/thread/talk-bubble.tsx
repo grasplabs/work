@@ -388,7 +388,7 @@ export const TalkBubble = ({
 }: {
   /** The person's own, at the end of the line. */
   own?: boolean;
-  /** Whose it is where it isn't: their head, in the room before the line. */
+  /** Whose it is where it isn't: their name, for who hears the page. */
   speaker?: ReactNode;
   actions: TalkActions;
   children: ReactNode;

@@ -200,7 +200,7 @@ export const soulYesSchema = setup
 export type SoulYes = z.infer<typeof soulYesSchema>;
 const generation = z.int().positive();
 const sample = z.strictObject({ to: email, subject, message: task });
-/** What a new teammate can be tried on, held to what a request is. */
+/** What a teammate can be tried on, held to what a request is. */
 export const sampleSchema = sample;
 /** One mail of the person's own, as `TeammatesApi.trial` names it. */
 const trialMail = z.strictObject({
@@ -216,6 +216,7 @@ export const trialDays = 7;
 /** Most of them. */
 export const trialMailsMax = 4;
 const key = z.strictObject({ teammateId: teammateIdSchema, generation });
+const savedTrial = key.extend({ bookVersion: generation });
 const page = z.strictObject({
   cursor: z.string().max(4096).optional(),
   limit: z.int().min(1).max(100).optional(),
@@ -267,6 +268,13 @@ export const noteProposalSchema = note
       : replaces === null && within(says, noteLimits.fact)
   );
 export type NoteProposal = z.infer<typeof noteProposalSchema>;
+/** Another name a Soul proposes for itself in its chat: `name` is the one it had then. */
+export const nameProposalSchema = z.strictObject({
+  teammateId: teammateIdSchema,
+  name,
+  called: name,
+});
+export type NameProposal = z.infer<typeof nameProposalSchema>;
 export const teammateInputs = {
   markBlueprint: key.extend(
     soulDefinitionSchema.pick({ description: true, playbook: true }).shape
@@ -308,9 +316,10 @@ export const teammateInputs = {
   rehearse: z.union([
     z.strictObject({ setup, sample }),
     z.strictObject({ setup, mail: trialMail }),
-    key.extend({ bookVersion: generation, sample }),
+    savedTrial.extend({ sample }),
+    savedTrial.extend({ mail: trialMail }),
   ]),
-  trial: z.strictObject({ setup }),
+  trial: z.union([z.strictObject({ setup }), savedTrial]),
   update: z.union([
     key.extend({ profile }),
     key.extend({ backupId: person.nullable() }),
@@ -397,7 +406,7 @@ export type Starter = Setup["starter"];
 export type Shape = Setup["shape"];
 export type Hue = Setup["hue"];
 export type Sample = z.infer<typeof sample>;
-/** A mail the person answered themselves, that a new teammate can be tried on. */
+/** A mail the person answered themselves, that a teammate can be tried on. */
 export interface TrialMail {
   /** Names it to `rehearse`. */
   mail: z.infer<typeof trialMail>;
@@ -524,14 +533,26 @@ export type Delivery = { edited?: true } & (
 export interface Note {
   /**
    * nowhere: it stands in nothing the writer was given. outsider: only
-   * someone outside the company says so. done: it says that something was
+   * someone outside the company says so. older: only an earlier mail with
+   * its reader says so, theirs or the company's own. done: it says that something was
    * done, and whoever wrote it only writes. price: a quote names it from
    * the company's own words, with no row of a list to hold it against.
-   * customer: the list has a price of the quote for this customer.
+   * customer: the list has a price of the quote for this customer. counted:
+   * a day that ends a term of the company's, counted from a day (`from`)
+   * that only the mail gives.
    */
-  why: "nowhere" | "outsider" | "done" | "price" | "customer";
+  why:
+    | "nowhere"
+    | "outsider"
+    | "older"
+    | "done"
+    | "price"
+    | "customer"
+    | "counted";
   /** The words of the draft it is about, or the customer as the list names it. */
   shown: string;
+  /** Of `counted` alone: the day it is counted from, as the mail has it. */
+  from?: string;
 }
 export type Card = Decision & {
   /** The whole message as its reviewer last approved or copied it, in place of `body` and `block`, which stay as they were written. `copied`: it was copied, not approved. */
@@ -613,6 +634,8 @@ export type Card = Decision & {
   slots: Slot[];
   /** Last day checked for suggestions, inclusive, in the company time zone. */
   timesUntil: string | null;
+  /** When each mail was written that its Soul read in the mailbox of who checks it, the latest first. */
+  mailsRead: string[];
   actions: (
     | "approveSend"
     | "undoSend"
@@ -625,10 +648,9 @@ export type Card = Decision & {
   )[];
   updatedAt: string;
 };
-/** What a person who makes a Soul is asked next, and what they might answer. */
+/** What a person who makes a Soul is asked next. */
 export interface Suggested {
   question: string;
-  suggestions: string[];
 }
 export interface List<T> {
   items: T[];
@@ -685,9 +707,8 @@ export interface TeammatesApi {
   get: (input: Input<"get">) => Promise<Profile>;
   create: (input: Input<"create">) => Promise<Profile>;
   /**
-   * The next question about a Soul that is being made, and at most three
-   * short answers to it, from its name and what the person said it does
-   * (`what`): how it does that or, once they said so (`way`), when it asks
+   * The next question about a Soul that is being made, from its name
+   * and what the person said it does (`what`): how it does that or, once they said so (`way`), when it asks
    * them first. Null where nothing fits, or none came in time.
    */
   suggest: (input: Input<"suggest">) => Promise<Suggested | null>;
@@ -699,7 +720,7 @@ export interface TeammatesApi {
    */
   rehearse: (input: Input<"rehearse">) => Promise<RehearsalResult>;
   /**
-   * The mails to try a new teammate on before there is one: the latest its
+   * The mails to try a proposed teammate or a saved playbook on: the latest its
    * person answered themselves, of the last {@link trialDays} days, that ask
    * for what it would write, each with their answer. From their own
    * mailboxes that are on for Home; none where nothing fits. Each is then

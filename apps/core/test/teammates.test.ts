@@ -2086,6 +2086,58 @@ describe("Desk review", () => {
     }
   );
 
+  it("takes what it proposed in a question for the reviewer's word only where they said yes to it, in later versions too", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const made = "It is €270.";
+    const provider = await answeringProvider((sent) =>
+      isLook(sent.at(-1)?.body) ? teachesNothing : answerFor(made)
+    );
+    const marksAfter = async (...remarks: string[]) => {
+      const { draftId } = await api.assign({
+        teammateId,
+        generation,
+        ...work,
+        // A mail in the same words would go on with the same draft.
+        task: `What do I pay for three? ${remarks.join(" ")}`.replaceAll(
+          "€270",
+          ""
+        ),
+        key: crypto.randomUUID(),
+      });
+      const key = { teammateId, generation, draftId: draftId ?? "" };
+      for (const instruction of remarks) {
+        // oxlint-disable-next-line no-await-in-loop -- one version after the other
+        const { revision } = await reviewed(api, key);
+        // oxlint-disable-next-line no-await-in-loop -- one version after the other
+        await api.redraft({ ...key, revision, instruction });
+      }
+      const { notes } = await reviewed(api, key);
+      return notes.map(({ shown: what }) => what);
+    };
+    const asked = "By her numbers it is €270. Is that right?:";
+
+    expect({
+      yes: await marksAfter(`${asked} yes`),
+      yesThenWarmer: await marksAfter(`${asked} yes`, "Warmer."),
+      no: await marksAfter(`${asked} no, ask her for the quote`),
+      noThenWarmer: await marksAfter(`${asked} no`, "Warmer."),
+    }).toStrictEqual({
+      yes: [],
+      yesThenWarmer: [],
+      no: ["€270"],
+      noThenWarmer: ["€270"],
+    });
+    // The writer still reads what was asked, beside the answer.
+    expect(JSON.stringify(provider.requests.map(({ body }) => body))).toContain(
+      "Is that right?: no, ask her for the quote"
+    );
+  });
+
   it("goes on with what reviewers said and wrote themselves, and keeps the marks of what nobody gave", async () => {
     const owner = await signedInApi(idp, "user");
     const backup = await signedInApi(idp, "user");
@@ -2935,6 +2987,60 @@ describe("Desk review", () => {
       outside: false,
       body: "The blue desk is yours.",
     });
+  });
+
+  it("tells a colleague's task to somebody nothing of what they tried on themselves", async () => {
+    const owner = await signedInApi(idp, "user");
+    const backup = await signedInApi(idp, "user");
+    await env.DB.prepare("update users set email_verified=1 where id=?")
+      .bind(owner.userId)
+      .run();
+    const { email } = await owner.api.whoami();
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      backupId: backup.userId,
+      key: crypto.randomUUID(),
+    });
+    const text = "Anna gets the blue desk.";
+    const provider = await answeringProvider(() => answerFor(text));
+    const one = await api.assign({
+      teammateId,
+      generation,
+      ...work,
+      task: "Anna asks for the blue desk.",
+      to: email,
+      key: crypto.randomUUID(),
+    });
+    const draft = { teammateId, generation, draftId: one.draftId ?? "" };
+    const { revision } = await reviewed(api, draft);
+    const key = { ...draft, revision };
+    const { seenCopy } = await api.copyDraft({
+      ...key,
+      seenCopy: null,
+      body: text,
+    });
+    await api.confirmCopy({ ...key, seenCopy, text });
+    const from = provider.requests.length;
+    const theirs = backup.api.teammates;
+    const two = await theirs.assign({
+      teammateId,
+      generation,
+      ...work,
+      subject: "The desks",
+      task: "Which desk is mine?",
+      to: email,
+      key: crypto.randomUUID(),
+    });
+    await reviewed(theirs, { ...draft, draftId: two.draftId ?? "" });
+    const asked = provider.requests.slice(from);
+
+    expect({
+      asked: asked.length > 0,
+      told: asked.some(({ body }) =>
+        JSON.stringify(body).includes("blue desk")
+      ),
+    }).toStrictEqual({ asked: true, told: false });
   });
 
   it("keeps a draft shown to a colleague when it is copied as it stands", async () => {

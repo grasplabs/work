@@ -145,11 +145,11 @@ describe("automatic recall with the shipped model", () => {
       says("Shall I look up our weekly message volume in customer service?"),
       says("About 600.")
     );
-    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hello");
     chat.provider.analysisReplies.push(recallDecision("search", question));
     await chat.ask("And that?");
-    expect(chat.provider.analyses).toHaveLength(2);
+    // The follow-up's alone: a greeting asks for none.
+    expect(chat.provider.analyses).toHaveLength(1);
     expect(JSON.stringify(chat.provider.requests[0]?.body)).not.toContain(note);
     expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(note);
     const { recall } = await brainWorkOverview(env);

@@ -51,7 +51,6 @@ const desk: ViewedApp = {
   currentVersion: 2,
   liveLabel: "26.11.2",
   archived: false,
-  process: null,
   createdAt: "2026-10-01T09:00:00.000Z",
   role: "builder",
   link: null,

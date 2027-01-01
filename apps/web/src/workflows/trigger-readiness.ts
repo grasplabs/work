@@ -6,8 +6,8 @@ import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-import { fieldLabel } from "../components/json-fields.tsx";
 import { formatDateTime, formatList } from "../format.ts";
+import { humanized } from "../humanized.ts";
 import { isUnmet, unmetBy } from "./trigger-inputs.ts";
 import type { Unmet } from "./trigger-inputs.ts";
 
@@ -162,7 +162,7 @@ export const blockOf = ({ is }: Readiness): Blocked | null => {
 
 /** Whether an approval is what `trigger` still waits for, before its workflow is published or its mail set up too. */
 export const awaitsApproval = (
-  trigger: WorkflowTrigger,
+  trigger: Pick<WorkflowTrigger, "start" | "events">,
   { is }: Readiness
 ): boolean =>
   (is === "waiting" || is === "draft" || is === "inboxless") &&
@@ -247,7 +247,7 @@ export const unmetText = (
   i18n: I18n
 ): string => {
   const named = [missing, unfit, surplus].find(({ length }) => length > 0);
-  const fields = formatList((named ?? []).map(fieldLabel));
+  const fields = formatList((named ?? []).map(humanized));
   if (named === missing) {
     return i18n._(
       msg`Nothing fills in ${fields}, so it can't start a run. Edit it to choose what does.`
@@ -288,6 +288,11 @@ export const readinessText = (
     const next =
       trigger.nextAt === null ? undefined : formatDateTime(trigger.nextAt);
     return next === undefined ? undefined : i18n._(msg`Next run: ${next}`);
+  }
+  if (is === "inboxless" && awaitsApproval(trigger, readiness)) {
+    return i18n._(
+      msg`Incoming email isn't set up for this company yet, and this trigger still needs approval. No email reaches it until both are done.`
+    );
   }
   const text =
     (trigger.kind === "email" ? idleAddress[is] : undefined) ??

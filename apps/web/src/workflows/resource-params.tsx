@@ -17,10 +17,16 @@ import type { FieldStatusValue } from "@grasp-os/ui/components/field";
 import { Input, SecretInput } from "@grasp-os/ui/components/input";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { Textarea } from "@grasp-os/ui/components/textarea";
-import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  font,
+  media,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useCoreAction } from "../core/use-core-action.ts";
@@ -54,7 +60,10 @@ import { blankOf } from "./trigger-inputs.ts";
 // each to set it, or put it back to its default. Each save names the
 // configuration revision it read, so a change someone else made since
 // is never overwritten: core refuses it (`workflow.params_conflict`) and
-// says to reload. A sensitive value is never shown, only replaced.
+// says to reload. At rest a row is its name and its value; Save comes with
+// a change to save. With none set a row shows its default, marked so, or
+// that it is required where it has none; core refuses to put that one back.
+// A sensitive value is never shown, nor its default, only replaced.
 // A list, a group and any other value of parts is filled in with ordinary
 // fields (sample-fields.tsx), never as JSON, but for a sensitive one, whose
 // parts would show what is typed, and one those fields can't show whole.
@@ -68,6 +77,33 @@ const styles = stylex.create({
     width: "100%",
     minWidth: 0,
   },
+  // Beside its name, as wide as every row's control; a switch as wide as it is.
+  column: {
+    width: {
+      default: `min(${size.fieldControlColumn}, 50cqi)`,
+      [media.maxSm]: "100%",
+    },
+    maxWidth: "100%",
+  },
+  // The name's room: what its control leaves, or a line of its own over it on
+  // a phone, where a switch still stands beside it.
+  words: { flexBasis: { default: 0, [media.maxSm]: "100%" } },
+  wordsBySwitch: { flexBasis: 0 },
+  switched: {
+    width: "auto",
+    alignItems: "flex-end",
+    marginInlineStart: "auto",
+  },
+  // The name with what it is beside it, which goes under it only where the
+  // two don't fit.
+  named: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: space["2"],
+    rowGap: space["1"],
+    minWidth: 0,
+  },
   parts: { display: "flex", flexWrap: "wrap", gap: space["2"] },
   part: { flexGrow: 1, flexBasis: 0, minWidth: 0 },
   // A currency's three letters need no more room than this.
@@ -76,6 +112,7 @@ const styles = stylex.create({
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
+    justifyContent: "flex-end",
     gap: space["2"],
   },
   invalid: {
@@ -85,6 +122,10 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
   },
 });
+
+/** What a parameter's field is filled in with. */
+const control =
+  "input:not([type=hidden]), textarea, select, [role=switch], [role=combobox]";
 
 /** Where a parameter's row stands: saving, just saved, or at rest. */
 const statusOf = (busy: boolean, saved: boolean): FieldStatusValue => {
@@ -97,16 +138,50 @@ const statusOf = (busy: boolean, saved: boolean): FieldStatusValue => {
 /** What saving one parameter sends: a value, or back to its default. */
 type Change = { value: unknown } | { reset: true };
 
-/** What a field shows of `param` read at `revision`: never a sensitive value. */
+/** Whether `param` runs on its default, which the page may show. */
+const showsDefault = ({
+  set,
+  hasDefault,
+  sensitive,
+}: WorkflowParamSetting): boolean => !set && hasDefault && !sensitive;
+
+/** The kinds typed as text, whose default is their placeholder. */
+const typedKinds: ReadonlySet<ParamKind> = new Set([
+  "string",
+  "number",
+  "money",
+]);
+
+/**
+ * What a field shows of `param` read at `revision`: never a sensitive
+ * value. With none set, one that isn't typed as text (a switch, a choice, a
+ * list, a schedule) shows its default as its value, as it has no
+ * placeholder to say it.
+ */
 const baseOf = (
   kind: ParamKind,
   param: WorkflowParamSetting,
   revision: number
-): FieldBase => ({
-  text: param.set && !param.sensitive ? paramText(kind, param.value) : "",
-  checked: !param.sensitive && param.value === true,
-  revision,
-});
+): FieldBase => {
+  const { set, sensitive, value, defaultValue } = param;
+  const asValue = showsDefault(param) && !typedKinds.has(kind);
+  const shown = asValue ? defaultValue : value;
+  return {
+    text: (set && !sensitive) || asValue ? paramText(kind, shown) : "",
+    checked: !sensitive && shown === true,
+    set,
+    revision,
+  };
+};
+
+/** The default of `param` as its field's text, where that is what an empty field stands for. */
+const defaultTextOf = (
+  kind: ParamKind,
+  param: WorkflowParamSetting
+): string | undefined =>
+  showsDefault(param) && typedKinds.has(kind)
+    ? paramText(kind, param.defaultValue)
+    : undefined;
 
 /** A parameter's ordinary fields: what they ask for, what they start with, and the value they make. */
 interface ParamFields {
@@ -174,7 +249,7 @@ const useInvalidWords = (): ((kind: ParamKind) => string) => {
     }
     return kind === "money"
       ? t`Type an amount, such as 100.00, and a currency, such as EUR.`
-      : t`That isn't a value this parameter takes.`;
+      : t`That isn't a value this setting takes.`;
   };
 };
 
@@ -182,11 +257,14 @@ const useInvalidWords = (): ((kind: ParamKind) => string) => {
 const MoneyInput = ({
   editable,
   text,
+  defaultText,
   errorId,
   onText,
 }: {
   editable: boolean;
   text: string;
+  /** Its default's parts, which show while it is empty; an example without one. */
+  defaultText: string | undefined;
   errorId: string | undefined;
   onText: (text: string) => void;
 }) => {
@@ -197,7 +275,7 @@ const MoneyInput = ({
     currency: t`Currency`,
   };
   const example = partsOf(
-    paramText("money", { minorUnits: 500_000, currency: "EUR" })
+    defaultText ?? paramText("money", { minorUnits: 500_000, currency: "EUR" })
   );
   return (
     <div {...stylex.props(styles.parts)}>
@@ -243,6 +321,7 @@ const ParamInput = ({
   onChecked: (checked: boolean) => void;
 }) => {
   const { t } = useLingui();
+  const defaultText = defaultTextOf(kind, param);
   const replacing =
     param.sensitive && param.set
       ? t`Set. Type a new value to replace it.`
@@ -268,6 +347,7 @@ const ParamInput = ({
   if (kind === "money") {
     return (
       <MoneyInput
+        defaultText={defaultText}
         editable={editable}
         errorId={errorId}
         onText={onText}
@@ -302,7 +382,7 @@ const ParamInput = ({
     );
   }
   const placeholder =
-    replacing ?? (kind === "json" ? t`A JSON value` : undefined);
+    replacing ?? (kind === "json" ? t`A JSON value` : defaultText);
   // A sensitive value is a secret: masked, never offered to a password
   // manager, never read back by an agent.
   if (param.sensitive) {
@@ -341,13 +421,19 @@ type RowName = "beside" | "over" | "inside";
  */
 const ParamRow = ({
   label,
+  marks,
   named,
+  switched,
   failure,
   status,
   children,
 }: {
   label: string;
+  /** What it is, beside its name. */
+  marks: ReactNode;
   named: RowName;
+  /** Whether its control is a switch. */
+  switched: boolean;
   failure: string | undefined;
   status: FieldStatusValue;
   children: ReactNode;
@@ -370,8 +456,11 @@ const ParamRow = ({
       orientation="responsive"
       {...(failure === undefined ? {} : { "data-invalid": true })}
     >
-      <FieldContent>
-        <FieldLabel>{label}</FieldLabel>
+      <FieldContent style={switched ? styles.wordsBySwitch : styles.words}>
+        <span {...stylex.props(styles.named)}>
+          <FieldLabel>{label}</FieldLabel>
+          {marks}
+        </span>
         {failure === undefined ? null : <FieldError>{failure}</FieldError>}
       </FieldContent>
       {children}
@@ -392,48 +481,75 @@ const rowNameOf = (
   return fields.shape.kind === "group" ? "over" : "inside";
 };
 
-/** What a builder does with a parameter's field, and what it is. */
+/** What a parameter is, in a word: a value nobody is shown, one still to be set, or at its default; one that is set says so by its value. */
+const ParamMarks = ({ param }: { param: WorkflowParamSetting }) => {
+  const { t } = useLingui();
+  return (
+    <>
+      {param.sensitive ? (
+        <Badge size="sm" variant="warning">{t`Sensitive`}</Badge>
+      ) : null}
+      {param.set || param.hasDefault ? null : (
+        <Badge size="sm" variant="warning">
+          {t`Required`}
+        </Badge>
+      )}
+      {!param.set && param.hasDefault ? (
+        <Badge size="sm" variant="secondary">{t`Default`}</Badge>
+      ) : null}
+    </>
+  );
+};
+
+/** What stands beside a parameter's name; null for one with nothing to say. */
+const marksOf = (param: WorkflowParamSetting): ReactNode =>
+  param.sensitive || !param.set ? <ParamMarks param={param} /> : null;
+
+/** What a builder can do with a parameter's field now: save what they changed, or put it back to its default, where it has one; nothing at rest on its default. */
 const ParamActions = ({
   param,
   editable,
+  edited,
   busy,
   ready,
+  marks,
   onReset,
 }: {
   param: WorkflowParamSetting;
   editable: boolean;
+  /** Whether its field was changed since it was read. */
+  edited: boolean;
   busy: boolean;
   /** Its field holds a value to save. */
   ready: boolean;
+  /** What it is, where its name has no room for that. */
+  marks: ReactNode;
   onReset: () => void;
 }) => {
   const { t } = useLingui();
-  return (
+  const saves = editable && edited;
+  const resets = editable && param.set && param.hasDefault;
+  return saves || resets || marks !== null ? (
     <div {...stylex.props(styles.actions)}>
-      {editable ? (
-        <>
-          <Button disabled={busy || !ready} size="sm" type="submit">
-            {t`Save`}
-          </Button>
-          {param.set ? (
-            <Button
-              disabled={busy}
-              onClick={onReset}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              {t`Use the default`}
-            </Button>
-          ) : null}
-        </>
+      {marks}
+      {resets ? (
+        <Button
+          disabled={busy}
+          onClick={onReset}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          {t`Use the default`}
+        </Button>
       ) : null}
-      {param.sensitive ? (
-        <Badge size="sm" variant="warning">{t`Sensitive`}</Badge>
+      {saves ? (
+        <Button disabled={busy || !ready} size="xs" type="submit">
+          {t`Save`}
+        </Button>
       ) : null}
-      {param.set ? null : <Badge size="sm">{t`Default`}</Badge>}
     </div>
-  );
+  ) : null;
 };
 
 /** What a parameter's own field holds, and whether what is typed is no value. */
@@ -465,6 +581,73 @@ const filledIn = (
   };
 };
 
+/**
+ * The ordinary fields of a parameter that fits them. Text still to be saved
+ * stays where it was typed, though the value saved before it would now fit;
+ * fields being filled in stay those they started as (`text`), whatever
+ * default a version published since brings.
+ */
+const fieldsNow = (
+  param: WorkflowParamSetting,
+  base: FieldBase,
+  { text, draft }: { text: string; draft: SampleDraft | undefined }
+): ParamFields | undefined =>
+  draft === undefined && text !== base.text
+    ? undefined
+    : paramFieldsOf(param, text);
+
+/** Whether a field that started as `base` was typed in or switched since, back again too. */
+const isTouched = (
+  base: FieldBase,
+  held: { text: string; checked: boolean; toggled: boolean }
+): boolean =>
+  held.text !== base.text || held.checked !== base.checked || held.toggled;
+
+/** What parameter `name` holds once `updated` was saved, `base` before that. */
+const savedBase = (
+  kind: ParamKind,
+  name: string,
+  base: FieldBase,
+  updated: WorkflowParams
+): FieldBase => {
+  const saved = updated.params.find((each) => each.name === name);
+  return saved === undefined
+    ? { ...base, revision: updated.revision }
+    : baseOf(kind, saved, updated.revision);
+};
+
+/**
+ * Puts focus back in `form` once what was asked `from` there settled: on
+ * that very control, or, where it went or is out of use, on what the
+ * parameter is filled in with, or, with no field left (a list put back to
+ * an empty one), on the first button there is: Add item. Only while focus is still in the form, or
+ * nowhere since the controls were out of use: never taken from where the
+ * person went meanwhile.
+ */
+const returnFocus = (
+  form: HTMLFormElement | null,
+  from: HTMLElement | null
+): void => {
+  const { activeElement, body } = document;
+  if (
+    form === null ||
+    from === null ||
+    !(
+      activeElement === null ||
+      activeElement === body ||
+      form.contains(activeElement)
+    )
+  ) {
+    return;
+  }
+  const to =
+    form.contains(from) && !from.matches(":disabled")
+      ? from
+      : (form.querySelector<HTMLElement>(control) ??
+        form.querySelector<HTMLElement>("button:not(:disabled)"));
+  to?.focus();
+};
+
 const ParamField = ({
   workflow,
   revision,
@@ -479,6 +662,7 @@ const ParamField = ({
   onSaved: (params: WorkflowParams) => void;
 }) => {
   const { busy, failure, run } = useCoreAction();
+  const form = useRef<HTMLFormElement>(null);
   const invalidWords = useInvalidWords();
   const kind = paramKindOf(param.schema, param.sensitive);
   const fresh = baseOf(kind, param, revision);
@@ -489,40 +673,36 @@ const ParamField = ({
   const [toggled, setToggled] = useState(false);
   // What is filled in in its ordinary fields, once something is.
   const [draft, setDraft] = useState<SampleDraft>();
-  if (fresh.revision !== base.revision) {
-    const next = nextFieldBase(base, fresh, {
-      edited:
-        text !== base.text ||
-        checked !== base.checked ||
-        toggled ||
-        draft !== undefined,
-      sensitive: param.sensitive,
-    });
-    // Kept as it is, it isn't set again: an update made while rendering
-    // renders again, and would for as long as the revisions differ.
-    if (next.base !== base) {
-      setBase(next.base);
-    }
-    if (next.refill) {
-      setText(fresh.text);
-      setChecked(fresh.checked);
-    }
+  const edited =
+    isTouched(base, { text, checked, toggled }) || draft !== undefined;
+  const taken = nextFieldBase(base, fresh, {
+    edited,
+    sensitive: param.sensitive,
+  });
+  // Kept as it is, it isn't set again: an update made while rendering
+  // renders again, and would for as long as the two differ.
+  if (taken.base !== base) {
+    setBase(taken.base);
+  }
+  if (taken.refill) {
+    setText(fresh.text);
+    setChecked(fresh.checked);
   }
   const [saved, setSaved] = useState(false);
-  // Whether anything was typed since the save on its way was sent: that
-  // stays, still to be saved.
-  const typedSince = useRef(false);
-  const edited = (): void => {
-    typedSince.current = true;
-    setSaved(false);
-  };
+  // What had focus in the row as its save or reset was asked for, and how
+  // many of them settled: focus goes back once the row can be used again.
+  const askedFrom = useRef<HTMLElement>(null);
+  const [settled, setSettled] = useState(0);
+  const returned = useEffectEvent(() => {
+    returnFocus(form.current, askedFrom.current);
+  });
+  useEffect(() => {
+    if (settled > 0) {
+      returned();
+    }
+  }, [settled]);
   const id = `param-${param.name}`;
-  // Text still to be saved stays where it was typed, though the value saved
-  // before it would now fit ordinary fields.
-  const fields =
-    draft === undefined && text !== base.text
-      ? undefined
-      : paramFieldsOf(param, base.text);
+  const fields = fieldsNow(param, base, { text, draft });
   const filled = fields === undefined ? undefined : filledIn(fields, draft);
   const typed = typedIn(kind, {
     text,
@@ -535,7 +715,12 @@ const ParamField = ({
   const invalid = filled === undefined && typed.invalid;
   const save = async (change: Change): Promise<void> => {
     setSaved(false);
-    typedSince.current = false;
+    const { activeElement } = document;
+    askedFrom.current =
+      activeElement instanceof HTMLElement &&
+      form.current?.contains(activeElement) === true
+        ? activeElement
+        : null;
     const updated = await run(
       async (session) =>
         await session.workflowResources.setParams(
@@ -543,21 +728,15 @@ const ParamField = ({
           changeInput(param.name, base.revision, change)
         )
     );
+    setSettled((before) => before + 1);
     if (updated === undefined) {
       return;
     }
     onSaved(updated);
     // Shows what was saved, as read back (a sensitive value never is), at
     // the revision the save made.
-    const savedParam = updated.params.find(({ name }) => name === param.name);
-    const after =
-      savedParam === undefined
-        ? { ...base, revision: updated.revision }
-        : baseOf(kind, savedParam, updated.revision);
+    const after = savedBase(kind, param.name, base, updated);
     setBase(after);
-    if (typedSince.current) {
-      return;
-    }
     setSaved(true);
     setText(after.text);
     setChecked(after.checked);
@@ -568,49 +747,63 @@ const ParamField = ({
   const named = rowNameOf(kind, fields);
   const refusal = named === "beside" ? undefined : failure;
   const wrong = invalid ? invalidWords(kind) : refusal;
+  const beside = named === "beside";
+  // Out of use while a save of it is under way: what core answers takes the
+  // place of what the row holds, so nothing newer may be typed meanwhile.
+  const usable = editable && !busy;
+  const marks = marksOf(param);
   return (
     <ParamRow
       failure={failure}
       label={param.label}
+      marks={marks}
       named={named}
+      switched={kind === "boolean"}
       status={status}
     >
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (read !== undefined) {
+          // Enter saves only what Save would: an untouched field holds
+          // nothing to set, not an empty value.
+          if (usable && edited && read !== undefined) {
             void save(read);
           }
         }}
-        {...stylex.props(styles.control)}
+        ref={form}
+        {...stylex.props(
+          styles.control,
+          beside && styles.column,
+          kind === "boolean" && styles.switched
+        )}
       >
         {fields === undefined ? (
           <ParamInput
             checked={checked}
-            editable={editable}
+            editable={usable}
             errorId={wrong === undefined ? undefined : `${id}-error`}
             kind={kind}
             onChecked={(next) => {
               setChecked(next);
               setToggled(true);
-              edited();
+              setSaved(false);
             }}
             onText={(next) => {
               setText(next);
-              edited();
+              setSaved(false);
             }}
             param={param}
             text={text}
           />
         ) : (
           <SampleFields
-            disabled={!editable}
+            disabled={!usable}
             draft={draft ?? fields.start}
             fault={filled?.fault}
             name={param.label}
             onChange={(next) => {
               setDraft(next);
-              edited();
+              setSaved(false);
             }}
             shape={fields.shape}
           />
@@ -626,7 +819,9 @@ const ParamField = ({
         )}
         <ParamActions
           busy={busy}
+          edited={edited}
           editable={editable}
+          marks={beside ? null : marks}
           onReset={() => {
             void save({ reset: true });
           }}
@@ -679,27 +874,28 @@ export const ResourceParams = ({
   const empty = (() => {
     if (live === null) {
       return editable
-        ? t`Publish it to set its parameters.`
+        ? t`Publish it to change these settings.`
         : t`It isn't published yet.`;
     }
     return editable
       ? t`None yet. Ask Grasp in its chat to add one.`
-      : t`Its live version has no parameters.`;
+      : t`Its live version has no settings.`;
   })();
   return (
     <SettingsGroup
       flush
+      headOnEdge
       info={
         editable
           ? t`Values its builders set once for every run. A change applies to runs that start after it.`
           : t`Values its builders set once for every run. Only they can change them.`
       }
-      title={t`Parameters`}
+      title={t`Set for every run`}
     >
       {params.params.length === 0 ? (
         <GroupLine>{empty}</GroupLine>
       ) : (
-        <FieldGroup>
+        <FieldGroup controls="fit">
           {params.params.map((param) => (
             <ParamField
               editable={editable}
