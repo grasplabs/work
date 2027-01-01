@@ -10,6 +10,7 @@ import {
   fileIn,
   heldOf,
   relisted,
+  rootOf,
   runOnce,
   settle,
   worldOf,
@@ -35,12 +36,11 @@ mockIdpWith(idp);
 const pageOf = (
   type: string,
   owner: string | null,
-  stream: "listing" | "changes" = "listing",
-  goesOn = true
-) => ({ connectionId: type, type, owner, stream, goesOn });
+  stream: "listing" | "changes" = "listing"
+) => ({ connectionId: type, type, owner, stream });
 
-/** Someone whose new OneDrive holds `count` files. */
-const newDriveOf = async (count: number) => {
+/** Someone whose new OneDrive holds `folders` folders, then `count` files. */
+const newDriveOf = async (count: number, folders = 0) => {
   const owner = await signedInApi(idp, "user");
   const { connectionId, subject } = await connectMicrosoft(
     owner,
@@ -50,7 +50,16 @@ const newDriveOf = async (count: number) => {
   const ids = Array.from({ length: count }, (_, at) => `f${at}`);
   await sharePointHolds(subject, {
     ...worldOf(
-      { [driveId]: ids.map((id) => fileIn(driveId, id, id)) },
+      {
+        [driveId]: [
+          ...Array.from({ length: folders }, (_, at) => ({
+            ...rootOf(driveId),
+            id: `folder${at}`,
+            root: undefined,
+          })),
+          ...ids.map((id) => fileIn(driveId, id, id)),
+        ],
+      },
       Object.fromEntries(ids.map((id) => [id, id]))
     ),
     personal: { driveId, readers: {} },
@@ -165,14 +174,19 @@ describe("personal OneDrive through Microsoft Graph", () => {
   );
 
   it(
-    "counts a small drive's only page among the run's five",
+    "counts a small drive's only page, and one that holds folders alone, among the run's five",
     setUpTime,
     async () => {
       const large = await newDriveOf(70);
       const small = await newDriveOf(2);
+      const foldersFirst = await newDriveOf(14, 200);
       await runOnce(large);
-      const held = [await heldOf(large), await heldOf(small)];
-      expect(held.map(({ length }) => length)).toStrictEqual([48, 2]);
+      const held = [
+        await heldOf(large),
+        await heldOf(small),
+        await heldOf(foldersFirst),
+      ];
+      expect(held.map(({ length }) => length)).toStrictEqual([36, 2, 0]);
     }
   );
 
@@ -186,7 +200,7 @@ describe("personal OneDrive through Microsoft Graph", () => {
         connectWith({
           syncBrainSources: async (request) => ({
             ...(await env.CONNECT.syncBrainSources(request)),
-            polledAll: false,
+            polled: { all: false, listings: {} },
           }),
         })
       );
@@ -204,28 +218,25 @@ describe("personal OneDrive through Microsoft Graph", () => {
       pageOf("google-workspace/shared-drives", null),
       pageOf("microsoft-365/drive", "bob", "changes"),
     ];
-    const typesOf = (pages: typeof own) =>
-      drivesToReadOn(pages).drives.map(({ type }) => type);
+    const typesOf = (listings: Record<string, number>, all = true) => {
+      const { drives, left } = drivesToReadOn([...own, ...others], {
+        all,
+        listings,
+      });
+      return { types: drives.map(({ type }) => type), left };
+    };
+    const listed = { "google-workspace/drive": 1, "microsoft-365/drive": 2 };
     expect({
-      alone: typesOf([...own, ...others]),
-      besideLibraries: typesOf([
-        ...own,
-        pageOf("microsoft-365/libraries", null),
-      ]),
-      besideTheirEnd: typesOf([
-        ...own,
-        pageOf("microsoft-365/libraries", null, "listing", false),
-      ]),
-      left: drivesToReadOn([
-        ...own,
-        ...others,
-        pageOf("microsoft-365/drive", "cas", "listing", false),
-      ]).left,
+      alone: typesOf(listed),
+      besideLibraries: typesOf({ ...listed, "microsoft-365/libraries": 1 }),
+      someStillDue: typesOf(listed, false),
     }).toStrictEqual({
-      alone: ["google-workspace/drive", "microsoft-365/drive"],
-      besideLibraries: ["google-workspace/drive"],
-      besideTheirEnd: ["google-workspace/drive"],
-      left: 2,
+      alone: {
+        types: ["google-workspace/drive", "microsoft-365/drive"],
+        left: 2,
+      },
+      besideLibraries: { types: ["google-workspace/drive"], left: 2 },
+      someStillDue: { types: [], left: 0 },
     });
   });
 

@@ -1,4 +1,5 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
+import type { BrainPolled } from "@grasp-os/shared/brain-sync";
 import type { CompanyToolClass } from "@grasp-os/shared/company-tool-classes";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { syncEventSourcesSchema } from "@grasp-os/shared/connector-events";
@@ -1552,6 +1553,17 @@ const caughtUpOn = (read: SyncRead, outcome: CommitOutcome): boolean =>
   !read.hasMore &&
   !read.relist;
 
+/** Counts a read of `source` from `began` in `listings`, by type, if a listing or a relist. */
+const countListing = (
+  listings: Map<string, number> | undefined,
+  { type }: EventSource,
+  { stream }: ReadPosition
+): void => {
+  if (stream !== "changes") {
+    listings?.set(type, (listings.get(type) ?? 0) + 1);
+  }
+};
+
 /** What a poll of a source did. */
 interface PollResult {
   /** How many events it kept. */
@@ -1589,7 +1601,9 @@ interface PollResult {
  * A page with nothing to tell that caught up is one more quiet poll, its
  * next waiting longer (`nextQuietPoll`).
  * Where the read begins, the daily relist's turn included, is the
- * index's (`syncPositionOf`), at this read's `now`.
+ * index's (`syncPositionOf`), at this read's `now`. One that begins in a
+ * listing or a relist is counted by its type in `listings`, whatever
+ * comes of it: it asks the vendor for a page all the same.
  */
 export const readSyncSource = async (
   env: Env,
@@ -1597,7 +1611,8 @@ export const readSyncSource = async (
   source: EventSource,
   connection: Connection,
   budget: RequestBudget,
-  refusals: Refusals
+  refusals: Refusals,
+  listings?: Map<string, number>
 ): Promise<PollResult | null> => {
   const db = drizzle(env.DB);
   const now = Date.now();
@@ -1612,6 +1627,7 @@ export const readSyncSource = async (
   let began: ReadPosition | undefined;
   try {
     began = await syncPositionOf(env, source, now);
+    countListing(listings, source, began);
     const read = await readSyncPage(
       env,
       listened.sync,
@@ -1719,7 +1735,8 @@ const readDue = async (
   connection: Connection,
   room: number,
   budget: RequestBudget,
-  refusals: Refusals
+  refusals: Refusals,
+  listings: Map<string, number>
 ): Promise<PollResult> =>
   listened.sync === undefined
     ? {
@@ -1739,7 +1756,8 @@ const readDue = async (
         source,
         connection,
         budget,
-        refusals
+        refusals,
+        listings
       )) ?? { kept: 0 });
 
 /** Most sources one sync primes. */
@@ -2018,7 +2036,8 @@ const connectorOfType = (type: string): string =>
  * the connection's other sources wait as an inactive connection's do
  * (`waitedForConnection`).
  *
- * Answers whether it polled every source due, none left for the next sync.
+ * Answers whether it polled every source due, none left for the next sync,
+ * and the pages of listings it read (`readSyncSource`).
  */
 export const pollDue = async (
   env: Env,
@@ -2027,7 +2046,8 @@ export const pollDue = async (
   until: number,
   classesOn: readonly CompanyToolClass[],
   skipped: readonly string[]
-): Promise<boolean> => {
+): Promise<BrainPolled> => {
+  const listings = new Map<string, number>();
   let room = outboxMax - (await outboxHeld(env.DB, consumer));
   let primes = primesPerSync;
   const refusals: Refusals = { classesOn, stopped: new Set() };
@@ -2061,7 +2081,8 @@ export const pollDue = async (
       connection,
       free,
       budget,
-      refusals
+      refusals,
+      listings
     );
   };
 
@@ -2143,7 +2164,7 @@ export const pollDue = async (
       timeMs: Math.max(until - Date.now(), 0),
     });
   }
-  return due.length === 0;
+  return { all: due.length === 0, listings: Object.fromEntries(listings) };
 };
 
 /** `ConnectApi.syncEventSources`. */

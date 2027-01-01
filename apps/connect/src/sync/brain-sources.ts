@@ -463,17 +463,12 @@ export const syncBrainSources = async (
   }
   // No class is weighed as on: a poll of the Brain's the vendor refuses
   // marks no connection (`markIfRefusedForRights`), and fails as any other.
-  const polledAll =
-    unstopped !== null &&
-    (await pollDue(
-      env,
-      "brain",
-      budget,
-      startedAt + syncTimeMs,
-      [],
-      unstopped
-    ));
-  return { picks, listed, held, polledAll };
+  if (unstopped === null) {
+    return { picks, listed, held };
+  }
+  const until = startedAt + syncTimeMs;
+  const polled = await pollDue(env, "brain", budget, until, [], unstopped);
+  return { picks, listed, held, polled };
 };
 
 /** Tight bounds for an on-demand poll of a person's own sources (`syncBrainDelta`). */
@@ -545,7 +540,7 @@ export const syncBrainDelta = async (
     named.listing === true &&
     !(await allListing(env, connIds, syncTypes, now))
   ) {
-    return { polled: 0, pages: [], behind: connIds };
+    return { polled: 0, pages: [], behind: connIds, notListing: true };
   }
   const activePersonalOwner = sql`EXISTS (SELECT 1 FROM ${connections}
     WHERE ${connections.id} = ${eventSources.connectionId}

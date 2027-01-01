@@ -1,10 +1,11 @@
+import type { BrainPolled } from "@grasp-os/shared/brain-sync";
 import { errorName, log } from "@grasp-os/shared/log";
 
 import { spend } from "./budget.ts";
 import type { Budget } from "./budget.ts";
 import type { AtConnect } from "./connections.ts";
+import type { BrainPage } from "./page.ts";
 import { applyOutboxedBrainPages } from "./pages.ts";
-import type { ReadPage } from "./pages.ts";
 import type { Database } from "./rows.ts";
 
 // A person's own drive listed from the start, when it is new or its place
@@ -28,42 +29,52 @@ const pagesMax = 5;
 /** How long into a run it starts another page, so the run ends within its minute as a rule. */
 const readOnMs = 30_000;
 
-type Drive = Pick<ReadPage, "connectionId" | "type"> & { owner: string };
+type Drive = Pick<BrainPage, "connectionId" | "type"> & { owner: string };
 
-const ownDrives = new Set(["google-workspace/drive", "microsoft-365/drive"]);
+const googleDrive = "google-workspace/drive";
+const oneDrive = "microsoft-365/drive";
 
 /**
- * The drives to read on, of the pages a run `read`, and how many more pages
- * it may read of them (`left`): each page of a drive's listing counts, its
- * last one and one not applied too, as each took its units. Never mail,
- * whose pages take too much of what its vendor lets one person ask for; nor
- * OneDrive beside a SharePoint library's listing, its end too, whose page
- * of a hundred files takes its share of the same units.
+ * The drives to read on, of the pages a run `applied` with more to come,
+ * and how many more pages it may read of them (`left`), by what connect
+ * `polled`: each page of a drive's listing it asked for counts, one with
+ * nothing to tell core too, as each took its units. None while a source
+ * that was due still waits. Never mail, whose pages take too much of what
+ * its vendor lets one person ask for; nor OneDrive beside a SharePoint
+ * library's listing, whose page of a hundred files takes its share of the
+ * same units.
  */
 export const drivesToReadOn = (
-  read: readonly ReadPage[]
+  applied: readonly Pick<
+    BrainPage,
+    "connectionId" | "type" | "owner" | "stream"
+  >[],
+  polled: BrainPolled | undefined
 ): { drives: Drive[]; left: number } => {
-  const listings = read.filter(({ stream }) => stream === "listing");
-  const libraries = listings.some(
-    ({ type }) => type === "microsoft-365/libraries"
-  );
-  const ofDrives = listings.filter(({ type }) => ownDrives.has(type));
+  if (polled?.all !== true) {
+    return { drives: [], left: 0 };
+  }
+  const pagesOf = (type: string) => polled.listings[type] ?? 0;
+  const types = new Set([googleDrive]);
+  if (pagesOf("microsoft-365/libraries") === 0) {
+    types.add(oneDrive);
+  }
   return {
-    drives: ofDrives.flatMap(({ connectionId, type, owner, goesOn }) =>
-      goesOn && owner !== null && !(libraries && type === "microsoft-365/drive")
+    drives: applied.flatMap(({ connectionId, type, owner, stream }) =>
+      stream === "listing" && owner !== null && types.has(type)
         ? [{ connectionId, type, owner }]
         : []
     ),
-    left: pagesMax - ofDrives.length,
+    left: pagesMax - pagesOf(googleDrive) - pagesOf(oneDrive),
   };
 };
 
 /**
- * Reads the next pages of the drives the run's pages (`read`) list, a page
- * of each in turn, once every source due has had its own: until none has
- * more, `pagesMax`, `budget`, or `readOnMs` from `began`. One whose page
- * fails or waits, or holds folders alone (nothing to apply), goes on in a
- * later run.
+ * Reads the next pages of the drives `applied` lists (this run's pages with
+ * more to come), a page of each in turn, once every source due has had its
+ * own: until none has more, `pagesMax`, `budget`, or `readOnMs` from
+ * `began`. One whose page fails or waits, or holds folders alone (nothing
+ * to apply), goes on in a later run.
  */
 export const readOnDriveListings = async (
   env: Env,
@@ -71,15 +82,14 @@ export const readOnDriveListings = async (
   budget: Budget,
   leaseId: string,
   atConnect: AtConnect,
-  { read, began }: { read: readonly ReadPage[]; began: number }
+  { applied, began }: { applied: readonly BrainPage[]; began: number }
 ): Promise<void> => {
-  const { drives, left: most } = drivesToReadOn(read);
+  const { drives, left: most } = drivesToReadOn(applied, atConnect.polled);
   let left = most;
   for (const drive of drives) {
     if (left <= 0 || Date.now() >= began + readOnMs) {
       return;
     }
-    left -= 1;
     spend(budget, 1);
     let next: Awaited<ReturnType<Env["CONNECT"]["syncBrainDelta"]>>;
     try {
@@ -92,10 +102,16 @@ export const readOnDriveListings = async (
       });
     } catch (error) {
       log.warn("brain.sync.connect_failed", { errorName: errorName(error) });
+      left -= 1;
       continue;
     }
+    // Its daily relist, which connect leaves to the next run: no page was read.
+    if (next.notListing === true) {
+      continue;
+    }
+    left -= 1;
     // oxlint-disable-next-line no-await-in-loop -- applied before the next is read
-    const applied = await applyOutboxedBrainPages(
+    const { more } = await applyOutboxedBrainPages(
       env,
       db,
       budget,
@@ -105,6 +121,6 @@ export const readOnDriveListings = async (
       true
     );
     // Behind the others, so each has its turn.
-    drives.push(...drivesToReadOn(applied.read).drives);
+    drives.push(...drivesToReadOn(more, atConnect.polled).drives);
   }
 };

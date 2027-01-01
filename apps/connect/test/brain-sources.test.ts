@@ -880,7 +880,7 @@ describe("the Brain's sources", () => {
       syncs: [notes],
       dropped: [],
     });
-    expect(late.polledAll).toBeFalsy();
+    expect(late.polled).toStrictEqual({ all: false, listings: {} });
     await expect(sources()).resolves.toStrictEqual([
       `brain ${personal}:${notes}:`,
     ]);
@@ -895,9 +895,13 @@ describe("the Brain's sources", () => {
     const after = await exports.default.takeBrainPages();
     expect({
       before: whole.before.length,
-      polledAll: whole.polledAll,
+      polled: whole.polled,
       after: after.length,
-    }).toStrictEqual({ before: 0, polledAll: true, after: 1 });
+    }).toStrictEqual({
+      before: 0,
+      polled: { all: true, listings: { [notes]: 1 } },
+      after: 1,
+    });
   });
 
   it("starts a source only of a sync core takes, on a personal connection or a shared one, and refuses a call that doesn't name the syncs", async () => {
@@ -2185,12 +2189,13 @@ describe("the Brain's sources", () => {
     const personal = await connected("personal");
     await clearOfRelists(personal);
     const readOn = async () => {
-      const { polled, pages } = await exports.default.syncBrainDelta({
-        ownerUserId: owner.userId,
-        connections: [personal],
-        syncs: [notes],
-        listing: true,
-      });
+      const { polled, pages, notListing } =
+        await exports.default.syncBrainDelta({
+          ownerUserId: owner.userId,
+          connections: [personal],
+          syncs: [notes],
+          listing: true,
+        });
       await exports.default.ackBrainPages({
         done: idsOf(pages),
         failed: [],
@@ -2198,7 +2203,7 @@ describe("the Brain's sources", () => {
         expired: [],
         rejected: [],
       });
-      return { polled, parts: partsOf(pages) };
+      return { polled, parts: partsOf(pages), notListing };
     };
     const first = await runs(personal, 1);
     const listing = await readOn();
@@ -2214,9 +2219,13 @@ describe("the Brain's sources", () => {
       besideRelist: await readOn(),
     }).toStrictEqual({
       first: [["listing", true, ["n1", "n2"], []]],
-      listing: { polled: 1, parts: [["listing", false, ["n3"], []]] },
+      listing: {
+        polled: 1,
+        parts: [["listing", false, ["n3"], []]],
+        notListing: undefined,
+      },
       relist: [["listing", true, ["n9"], []]],
-      besideRelist: { polled: 0, parts: [] },
+      besideRelist: { polled: 0, parts: [], notListing: true },
     });
   });
 

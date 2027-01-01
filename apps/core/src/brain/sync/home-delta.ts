@@ -43,7 +43,6 @@ export const syncPersonalHomeDelta = async (
     named: new Set(connections),
     personal: new Map(),
     erasable: new Set(),
-    polledAll: true,
   };
   // What the last pass left: each pass goes on where the one before stopped.
   let left: string[] = [];
@@ -75,7 +74,7 @@ export const syncPersonalHomeDelta = async (
       for (const id of taken.behind) {
         notApplied.add(id);
       }
-      if (taken.settled === 0 || !taken.read.some(({ goesOn }) => goesOn)) {
+      if (taken.settled === 0 || taken.more.length === 0) {
         break;
       }
     }

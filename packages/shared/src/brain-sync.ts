@@ -173,6 +173,8 @@ export interface BrainDeltaResult {
   pages: OutboxedConnectorEvent[];
   /** The connections of which not everything new was read just now. */
   behind: string[];
+  /** That nothing was asked of a vendor: listings alone were wanted (`listing`), and a source named isn't on one. */
+  notListing?: true;
 }
 
 /**
@@ -187,6 +189,17 @@ export interface BrainSyncPlaces {
   places: string[];
 }
 
+/** What a poll of every source of the Brain's that was due did. */
+export interface BrainPolled {
+  /** Whether it read them all, none left for the next as its requests, its time or the outbox's room ran out. */
+  all: boolean;
+  /**
+   * How many pages of listings it asked vendors for, by the sync's type:
+   * the daily relist's too, and those with nothing to tell core.
+   */
+  listings: Record<string, number>;
+}
+
 /**
  * What connect answers core's `syncBrainSources`, as it holds it once the
  * call's sources are started and stopped: the picks of each sync of picked
@@ -197,9 +210,8 @@ export interface BrainSyncPlaces {
  * last whole listing of them found them (`listed`, with that listing's
  * version; none before the first); and of the places core named as
  * dropped, those connect still reads (`held`: a stop that failed, tried
- * again at the next call); and whether it read every source that was due
- * (`polledAll`, of the call that polls alone), or left some for the next
- * run as its requests, its time or the outbox's room ran out.
+ * again at the next call); and, of the call that polls alone, what it polled
+ * (`polled`).
  */
 export interface BrainSourcesHeld {
   /** Present until the whole ID space has been reconciled. */
@@ -207,7 +219,7 @@ export interface BrainSourcesHeld {
   picks: BrainSyncPlaces[];
   listed: BrainSyncPlaces[];
   held: { connectionId: string; feed: string; place: string }[];
-  polledAll?: boolean;
+  polled?: BrainPolled;
 }
 
 /**

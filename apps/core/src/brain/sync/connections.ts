@@ -4,6 +4,7 @@ import {
   compareBrainConnections,
 } from "@grasp-os/shared/brain-sync";
 import type {
+  BrainPolled,
   BrainSourcesHeld,
   BrainSyncPlaces,
 } from "@grasp-os/shared/brain-sync";
@@ -225,8 +226,8 @@ export interface AtConnect {
   personal: ReadonlyMap<string, PersonalConnection>;
   /** The dropped places connect reads no more, which core may erase now. */
   erasable: ReadonlySet<string>;
-  /** Whether connect read every source that was due, leaving none for the next run. */
-  polledAll: boolean;
+  /** What connect polled of the sources that were due (`BrainSourcesHeld`). */
+  polled?: BrainPolled | undefined;
 }
 
 /**
@@ -294,7 +295,7 @@ export const syncAtConnect = async (
   const first = Math.floor(Date.now() / pollMs) % ranges.length;
   const erasable = new Set<string>();
   let progress: BrainSourcesHeld["next"];
-  let polledAll = false;
+  let polled: BrainPolled | undefined;
   for (const { after, through, page, places } of [
     ...ranges.slice(first),
     ...ranges.slice(0, first),
@@ -314,7 +315,7 @@ export const syncAtConnect = async (
       return undefined;
     }
     progress = answer.next;
-    polledAll = answer.polledAll ?? false;
+    ({ polled } = answer);
     // oxlint-disable-next-line no-await-in-loop -- bound the picks and listings kept at once
     await followBrainPlaces(env, db, budget, personal, answer);
     const held = new Set(answer.held.map(placeKeyOf));
@@ -327,5 +328,5 @@ export const syncAtConnect = async (
   if (progress !== undefined) {
     return undefined;
   }
-  return { named: new Set(connections), personal, erasable, polledAll };
+  return { named: new Set(connections), personal, erasable, polled };
 };

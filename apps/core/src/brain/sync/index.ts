@@ -128,13 +128,17 @@ export const runSync = async (env: Env, granted?: Budget): Promise<number> => {
           );
         });
       }
-      const read = await applyBrainPages(env, db, budget, leaseId, atConnect);
-      if (atConnect.polledAll) {
-        await readOnDriveListings(env, db, budget, leaseId, atConnect, {
-          read,
-          began,
-        });
-      }
+      const applied = await applyBrainPages(
+        env,
+        db,
+        budget,
+        leaseId,
+        atConnect
+      );
+      await readOnDriveListings(env, db, budget, leaseId, atConnect, {
+        applied,
+        began,
+      });
     }
   });
   return owed.failed;
