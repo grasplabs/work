@@ -60,6 +60,22 @@ export interface Stance {
 
 export interface Soul {
   readonly name: string;
+  readonly rig: {
+    readonly next: { readonly name: string } | null;
+    readonly now: {
+      readonly size: number;
+      readonly hover: number;
+      readonly seat: readonly [number, number, number];
+      readonly half: readonly [number, number, number];
+    };
+  };
+  /** How far the shape and colour it turns into have come over it. */
+  readonly front: number;
+  /** What the last measure worked out for the graphics card. */
+  readonly out: {
+    readonly head: readonly number[];
+    readonly numbers: Float32Array;
+  } | null;
   /** What it does by itself or was asked, the last of it last. */
   readonly acting: readonly string[];
   readonly feeling: Feeling;

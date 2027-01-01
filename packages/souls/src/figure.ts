@@ -16,7 +16,14 @@ import { silver } from "./design.ts";
 import type { SoulDesign } from "./design.ts";
 import { createBearing, rounds } from "./doing.ts";
 import type { ActName, Doing } from "./doing.ts";
-import { framingOf, grounds, lensOn, nightAt, within } from "./ground.ts";
+import {
+  framingOf,
+  grounds,
+  headFraming,
+  lensOn,
+  nightAt,
+  within,
+} from "./ground.ts";
 import type { Ground } from "./ground.ts";
 
 const { abs, exp, max, min, round, trunc } = Math;
@@ -171,6 +178,24 @@ export const mountFigure = (
   });
   /** Goes over to how the other one is seen, as it turns into that. */
   const reframe = (seconds: number) => {
+    if (under === "none") {
+      // Follow the morphing rig's head directly so the camera stays in step
+      // with the shape instead of racing ahead before the rig starts moving.
+      const to =
+        soul === undefined ? framingOf(name, under) : headFraming(soul);
+      if (
+        to.view === seen.view &&
+        to.mid === seen.mid &&
+        to.deep === seen.deep
+      ) {
+        return;
+      }
+      seen.view = to.view;
+      seen.mid = to.mid;
+      seen.deep = to.deep;
+      camera = lensOn(name, under, seen);
+      return;
+    }
     const to = framingOf(name, under);
     const far = to.view - seen.view;
     if (far === 0) {

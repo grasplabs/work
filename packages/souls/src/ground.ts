@@ -1,9 +1,9 @@
 // What a figure stands on, and how it is seen and painted there. The framing
 // is the engine's own app's (engine/frame.js), so that it is the same Soul on
 // every canvas.
-import { camera } from "#engine/film/math.js";
+import { camera, mix, smooth } from "#engine/film/math.js";
 import { formOf } from "#engine/film/shapes.js";
-import type { Run } from "#engine/film/soul.js";
+import type { Run, Soul } from "#engine/film/soul.js";
 import { headOf } from "#engine/film/working.js";
 import { lens, roomOf, viewOf } from "#engine/frame.js";
 import type { Lens } from "#engine/frame.js";
@@ -76,6 +76,22 @@ export const framingOf = (name: string, ground: Ground): Framing => {
     view: max(high, (2 * side) / (1 - 2 * free), top / (foot - TOP)),
     mid,
     deep: 0,
+  };
+};
+/** Where a head-only figure's head sits now, including while the rig turns into another shape (`working.js`). */
+export const headFraming = (soul: Soul): Framing => {
+  const from = headOf(soul.name);
+  const to = soul.rig.next ? headOf(soul.rig.next.name) : from;
+  if (from === to) {
+    const { size, middle, deep } = from.view;
+    return { view: size, mid: middle, deep };
+  }
+  const { size, hover, seat, half } = soul.rig.now;
+  const k = smooth(1, 2.5, soul.front);
+  return {
+    view: size * mix(from.size * from.room, to.size * to.room, k),
+    mid: hover + size * (seat[1] + half[1] + mix(from.centre, to.centre, k)),
+    deep: size * seat[2],
   };
 };
 /** From where the engine looks at it: so far off, and a little from above. */
