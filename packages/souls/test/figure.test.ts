@@ -11,7 +11,7 @@ import {
 import { nameOf, partsOf } from "#engine/mix.js";
 
 import { createArrival } from "../src/arrival.ts";
-import { designOf } from "../src/design.ts";
+import { designOf, silver } from "../src/design.ts";
 import { mountFigure } from "../src/figure.ts";
 import type { Figure } from "../src/figure.ts";
 import { closePage, comeIntoView, openPage, pass, SIDE } from "./page.ts";
@@ -21,13 +21,16 @@ import { closePage, comeIntoView, openPage, pass, SIDE } from "./page.ts";
 const mint = designOf({ shape: "orb", hue: "mint" });
 let figure: Figure | undefined;
 
-const mount = (how: Parameters<typeof mountFigure>[2]): Figure => {
+const mount = (
+  how: Parameters<typeof mountFigure>[2],
+  mountWith = mountFigure
+): Figure => {
   const host = document.createElement("span");
   host.style.width = `${SIDE}px`;
   const canvas = document.createElement("canvas");
   host.append(canvas);
   document.body.append(host);
-  figure = mountFigure(canvas, mint, how);
+  figure = mountWith(canvas, mint, how);
   return figure;
 };
 /** Its stage has nothing on it that moves. */
@@ -160,6 +163,63 @@ describe("a figure", () => {
       1,
     ]);
   });
+
+  it.each([
+    { how: "at once", once: true },
+    { how: "before one's eyes", once: false },
+  ])(
+    "keeps painting its head $how after a same-shape colour or sleep change is swept",
+    async ({ once }) => {
+      // Fresh modules so the engine's sweep timer runs under this test's clock.
+      vi.resetModules();
+      const { mountFigure: mountFresh } = await import("../src/figure.ts");
+      const { onCard } = await import("../src/card.ts");
+      const { nameOf: freshNameOf, partsOf: freshPartsOf } =
+        await import("#engine/mix.js");
+      const heard = vi.fn<(here: boolean) => void>();
+      onCard(heard);
+
+      const one = mount({ ground: "none" }, mountFresh);
+      const paper = document.querySelector("canvas")?.getContext("2d");
+      if (!paper) {
+        throw new Error("Nothing to draw on.");
+      }
+      const draw = vi.spyOn(paper, "drawImage");
+      comeIntoView();
+      await pass(200, { step, until: () => one.drawn });
+
+      const rose = designOf({ shape: "orb", hue: "rose" });
+      const roseName = freshNameOf(
+        freshPartsOf({ soul: rose.soul, palette: rose.colours })
+      );
+      one.become(rose, once);
+      await pass(400, { step, until: () => one.soul?.name === roseName });
+      await pass(1, { step });
+      await vi.advanceTimersByTimeAsync(4500);
+      draw.mockClear();
+      await pass(5, { step });
+      const paintedColour = draw.mock.calls.length;
+
+      const asleepName = freshNameOf(
+        freshPartsOf({ soul: rose.soul, palette: silver })
+      );
+      one.does("sleeping", once);
+      await pass(400, { step, until: () => one.soul?.name === asleepName });
+      await pass(1, { step });
+      await vi.advanceTimersByTimeAsync(4500);
+      draw.mockClear();
+      await pass(5, { step });
+      const paintedSleep = draw.mock.calls.length;
+
+      expect([
+        one.soul?.name,
+        one.soul?.stance.only,
+        paintedColour > 0,
+        paintedSleep > 0,
+        heard.mock.calls,
+      ]).toStrictEqual([asleepName, 1, true, true, []]);
+    }
+  );
 
   it("ends as the one it was asked to be last, though another was still being made ready", async () => {
     const one = mount({});
