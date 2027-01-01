@@ -254,6 +254,8 @@ export const useLastData = <T,>(read: Promise<Loaded<T>>): T | undefined => {
  * is drawn from a large read that came back alike is then not drawn again.
  * For what is only shown: a hook that holds something until the page is read
  * again tells the new read by its identity, so it takes the read as it came.
+ * Plain JSON only: equality compares `JSON.stringify`, so values that
+ * serialize alike (such as different `Map` or `Set` instances) compare equal.
  */
 export const useSameRead = <T,>(read: T): T => {
   const [kept, setKept] = useState(read);

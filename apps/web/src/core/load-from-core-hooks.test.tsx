@@ -46,6 +46,7 @@ describe("a page's read", () => {
       await Promise.resolve();
     });
     root = createRoot(box);
+    shownReads.length = 0;
   });
 
   /** What the page says with `shown` on it, the read it was given come in. */
