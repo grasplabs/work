@@ -22,7 +22,7 @@ export const BackToSouls = () => {
   const label = t`Back to Souls`;
   return (
     <Button aria-label={label} asChild size="icon" variant="ghost">
-      <Link aria-label={label} to="/teammates">
+      <Link aria-label={label} to="/souls">
         <Icon icon={ArrowLeftIcon} />
       </Link>
     </Button>

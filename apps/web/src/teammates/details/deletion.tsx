@@ -30,7 +30,7 @@ export const Deletion = ({ teammate }: { teammate: Profile }) => {
             // Nothing written for it can go anywhere now: leaving loses nothing.
             letGoOf(core, teammateId);
             forget(core, teammateId);
-            await navigate({ to: "/teammates" });
+            await navigate({ to: "/souls" });
             await tellDesks();
           }}
           title={t`Delete ${name}?`}
