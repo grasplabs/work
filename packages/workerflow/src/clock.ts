@@ -293,7 +293,8 @@ export abstract class ClockObject<E> extends DurableObject<E> {
       dueAt,
       name
     );
-    await this.#armEarliest();
+    // Never later than it is armed: that run may be about to start.
+    await this.ensure();
   }
 
   /**
@@ -446,16 +447,16 @@ export abstract class ClockObject<E> extends DurableObject<E> {
   #settle(task: ClockTask<E>, started: number, ending: Ending): boolean {
     const now = Date.now();
     const slot = nextSlotAfter(task.period, started);
-    const asked = this.#askedMeanwhile.delete(task.name);
+    const asked = this.#askedMeanwhile.has(task.name);
     const said = ending.failed ? undefined : ending.said;
     const soonest = now + clockSoonGapMs;
-    this.#notBefore.set(task.name, Math.max(soonest, said ?? 0));
     const dueAt = Math.min(slot, said ?? (asked ? soonest : slot));
-    this.ctx.storage.sql.exec(
+    const settled = this.ctx.storage.sql.exec(
       `UPDATE clock_schedule SET running_since = NULL, runs = runs + 1, outcome = ?,
          due_at = CASE WHEN ? THEN min(?, ? + ? * (1 << min(failures, 20))) ELSE ? END,
          failures = CASE WHEN ? THEN failures + 1 ELSE 0 END
-       WHERE name = ? AND running_since = ?`,
+       WHERE name = ? AND running_since = ?
+       RETURNING name`,
       ending.failed ? "failed" : "ok",
       ending.failed ? 1 : 0,
       nextSlotAfter(task.period, Math.max(started, now)),
@@ -466,6 +467,12 @@ export abstract class ClockObject<E> extends DurableObject<E> {
       task.name,
       started
     );
+    if (settled.toArray().length === 0) {
+      // The run that took it over keeps what was asked meanwhile.
+      return false;
+    }
+    this.#askedMeanwhile.delete(task.name);
+    this.#notBefore.set(task.name, Math.max(soonest, said ?? 0));
     // An on-time task keeping its claimed deadline cannot change the
     // earliest alarm. A late one may have moved it to the end of its lease.
     return (

@@ -687,6 +687,53 @@ describe("a clock with daily tasks only", () => {
     expect(gap).toBeLessThan(clockSoonGapMs + 2000);
   });
 
+  it("keeps what was asked for during a run that took over when the run it took over from ends", async () => {
+    const { clock, now } = await minuteClock();
+    const started = now + minuteMs + 1000;
+    at(started);
+    const old = Promise.withResolvers<boolean>();
+    dailyRuns.set("first", async () => {
+      await old.promise;
+      throw new Error("late");
+    });
+    await alarm(clock, ["first"]);
+    const takeover = started + clockLeaseMs;
+    at(takeover);
+    const going = Promise.withResolvers<boolean>();
+    dailyRuns.set("first", async () => {
+      await going.promise;
+    });
+    await alarm(clock, ["first"]);
+    await clock.runSoon("first");
+
+    old.resolve(true);
+    await vi.waitFor(() => {
+      expect(dailyReports).toStrictEqual(["clock.task_failed: first"]);
+    });
+    going.resolve(true);
+    await vi.waitFor(async () => {
+      await expect(stateOf(clock, "first")).resolves.toMatchObject({
+        runningSince: null,
+      });
+    });
+    const settled = await stateOf(clock, "first");
+
+    const gap = (settled?.dueAt ?? 0) - takeover;
+    expect(gap).toBeGreaterThanOrEqual(clockSoonGapMs);
+    expect(gap).toBeLessThan(clockSoonGapMs + 2000);
+  });
+
+  it("never puts off a run about to start when another task is asked for soon", async () => {
+    dailyPeriods.set("second", "minute");
+    const { clock, now } = await minuteClock();
+    at(now + 20_000);
+    await clock.runSoon("first");
+    at(now + 20_900);
+    await clock.runSoon("second");
+
+    await expect(alarmAt(clock)).resolves.toBe(now + 21_000);
+  });
+
   it("leaves a task that failed early in its minute its wait, asked for ten seconds later", async () => {
     const { clock, now } = await minuteClock();
     const failed = now + minuteMs + 1000;
