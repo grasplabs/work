@@ -22,4 +22,8 @@ export const ownSide = stylex.defineVars({
   edgePress: shadow.bevelInkPress,
   // Send's arrow while there is nothing to send.
   quietInk: colors.mintDeep,
+  // The pill with its name over the chat; grey until it is known whose it is.
+  pill: colors.muted,
+  pillHover: `color-mix(in srgb, ${colors.foreground} 8%, ${colors.background})`,
+  pillInk: colors.foreground,
 });

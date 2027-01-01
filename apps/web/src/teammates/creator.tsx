@@ -6,13 +6,7 @@ import type { Look } from "@grasp-os/souls/design";
 import { Button } from "@grasp-os/ui/components/button";
 import { ArrowLeftIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  duration,
-  media,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { ringInsetMarker } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -25,6 +19,7 @@ import { flushSync } from "react-dom";
 import { ChatBar, chatPill } from "../chat/chat-bar.tsx";
 import { boxOf, chatColumn, Foot, Standing } from "../chat/chat-body.tsx";
 import { chatLink } from "../chat/chat-link.ts";
+import { ownSide } from "../chat/chat-soul.stylex.ts";
 import { soulTint } from "../chat/chat-soul.ts";
 import { starting } from "../chat/chat-starts.ts";
 import { Composer } from "../chat/composer/composer.tsx";
@@ -151,15 +146,15 @@ const styles = stylex.create({
   opening: { minHeight: 0, overflowY: "hidden" },
   pill: {
     cursor: "default",
-    backgroundColor: colors.card,
+    backgroundColor: ownSide.pill,
   },
   head: {
     position: "relative",
     display: "grid",
     placeItems: "center",
     flexShrink: 0,
-    width: size.controlXs,
-    height: size.controlXs,
+    width: "2rem",
+    height: "2rem",
   },
   name: {
     minWidth: 0,

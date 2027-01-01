@@ -11,6 +11,7 @@ import { SoulHead } from "./soul-head.tsx";
 const styles = stylex.create({
   level: (shift: string) => ({
     display: "inline-flex",
+    flexShrink: 0,
     transform: `translateY(${shift})`,
   }),
 });
@@ -22,7 +23,7 @@ export const PillHead = ({
   const { head } = look === "stephen" ? stephen : designOf(look);
   return (
     <span {...stylex.props(styles.level(`${-100 * head.bare.y}%`))}>
-      <SoulHead look={look} mood={mood} size="xs" />
+      <SoulHead look={look} mood={mood} size="pick" />
     </span>
   );
 };
