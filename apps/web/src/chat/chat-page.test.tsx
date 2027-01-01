@@ -14,6 +14,7 @@ import type {
 } from "@grasp-os/shared/chat";
 import type { ChatAsked } from "@grasp-os/shared/chat-asks";
 import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat-files";
+import type { ChatFileInput } from "@grasp-os/shared/chat-files";
 import type { ChatHeldStep } from "@grasp-os/shared/chat-held";
 import type {
   ChatBuild,
@@ -53,6 +54,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { CoreTimeoutError } from "../core/core.ts";
 import { loadFromCore } from "../core/load-from-core.tsx";
 import { droppedUnder, withSessionOn } from "../testing/test-core.ts";
+import { jpegOf, stubDrawing } from "../testing/test-pictures.ts";
 import { wordsOf } from "../testing/test-words.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import {
@@ -289,6 +291,8 @@ const opened = async (
   const asked: string[] = [];
   /** The key each attaching of a file went with, in turn. */
   const attachedWith: (string | undefined)[] = [];
+  /** How many bytes each file went with. */
+  const attachedBytes: number[] = [];
   /** The files each question sent names. */
   const named: string[][] = [];
   /** Each question sent, as core gets it. */
@@ -318,12 +322,9 @@ const opened = async (
       return await Promise.withResolvers<never>().promise;
     },
     agents: async () => await Promise.resolve([]),
-    attachFile: async (
-      _chatId: string,
-      file: { name: string },
-      key?: string
-    ) => {
+    attachFile: async (_chatId: string, file: ChatFileInput, key?: string) => {
       attachedWith.push(key);
+      attachedBytes.push(file.bytes.byteLength);
       const id = `file-${attachedWith.length}`;
       const failure = attaches.shift();
       if (failure !== undefined) {
@@ -502,6 +503,7 @@ const opened = async (
   return {
     asked,
     attachedWith,
+    attachedBytes,
     named,
     questions,
     rename,
@@ -1817,6 +1819,29 @@ describe("a chat's own page", () => {
       asked: ["send chat-files What do these rows say?"],
       named: [["file-2"]],
     });
+  });
+
+  it("sends a photo at the size the question's model reads it at", async () => {
+    stubDrawing(4032, 3024, 400);
+    const { attachedBytes } = await opened(
+      "chat-photo",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { models: ["anthropic/claude-sonnet-5-5"] }
+    );
+    await act(async () => {
+      seen.chat?.composer.onAttach?.([
+        new File([jpegOf(4032, 3024)], "roof.jpg", { type: "image/jpeg" }),
+      ]);
+      await Promise.resolve();
+    });
+    await typed("What is this?");
+    await sent();
+
+    expect(attachedBytes).toStrictEqual([400]);
   });
 
   it("sends a question that wasn't sent again from the thread, once, its file attached once, and drops the line that said so", async () => {

@@ -43,6 +43,7 @@ import {
 } from "../chat-starts.ts";
 import { useFollowedChat } from "../chat-watch.ts";
 import type { ChatView } from "../follow-chat.ts";
+import { asRead } from "../picture-size.ts";
 import type { Problem, StopNote } from "./dictation.ts";
 import {
   changeDraftAt,
@@ -160,12 +161,13 @@ const firstTitleOf = (
  * again with the key it went with, so core attaches it once. Each file
  * is one large message, which a ping waits behind: the heartbeat holds
  * off while they go (`hold`), or a slow upload would read as a dead
- * connection.
+ * connection. A photo goes as `model` reads it (chat/picture-size.ts).
  */
 const attachAll = async (
   session: Session,
   chatId: string,
   carried: readonly PendingFile[],
+  model: string | undefined,
   attached: Attached,
   hold: () => () => void,
   /** The chat the question starts, which its first file's call makes. */
@@ -185,7 +187,9 @@ const attachAll = async (
       const key = known?.chatId === chatId ? known.key : crypto.randomUUID();
       attached.set(boxId, { chatId, key });
       // oxlint-disable-next-line no-await-in-loop -- one at a time, in the order they were added
-      const bytes = new Uint8Array(await file.arrayBuffer());
+      const whole = new Uint8Array(await file.arrayBuffer());
+      // oxlint-disable-next-line no-await-in-loop -- one photo decoded at a time
+      const bytes = await asRead(whole, model);
       const attaching = session.chats.attachFile(
         chatId,
         { name: file.name, bytes },
@@ -693,6 +697,7 @@ export const useAsk = (
         session,
         askedIn,
         carried,
+        asked.told.model,
         attached,
         holdHeartbeat,
         start,
