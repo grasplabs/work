@@ -60,6 +60,7 @@ const styles = stylex.create({
     transitionDuration: duration.open,
     transitionTimingFunction: duration.ease,
   }),
+  headGlow: { insetBlockStart: "5%", insetBlockEnd: "5%" },
   gone: { opacity: 0 },
   // From the floor it stands on.
   asleep: {
@@ -84,6 +85,8 @@ const sizes = stylex.create({
   fill: { width: "100%", height: "100%" },
 });
 
+/** How far down its square its face is: of a whole figure, and of a head by itself. */
+const FACE = { figure: 0.3, head: 0.5 };
 /** How far off the pointer still turns its head, in px. */
 const NEAR = 420;
 
@@ -115,7 +118,7 @@ export const SoulFigure = ({
   chosen?: boolean;
   size: keyof typeof sizes;
   talk?: Talk;
-  /** What it stands on: the page, a plate in its colours, or a stage of its own, which it can come in on. */
+  /** What it stands on: the page, a plate in its colours, or a stage of its own, which it can come in on; on none it is only its head. */
   ground?: Ground;
   /** How it comes in; undefined again, it stands there. */
   entrance?: Entrance;
@@ -135,6 +138,8 @@ export const SoulFigure = ({
   const doing = asleep ? "sleeping" : (talk?.doing ?? "idle");
   /** It moves of itself only for what it is asked. */
   const quiet = asleep || (calm && !pointed);
+  const headOnly = ground === "none";
+  const face = headOnly ? FACE.head : FACE.figure;
   /** As it is now, for the loop to read. */
   const now = useRef({ asleep, pointed, quiet });
 
@@ -208,7 +213,7 @@ export const SoulFigure = ({
       const lookAt = (it: { x: number; y: number }, near: number) => {
         const { left, top, width, height } = around.getBoundingClientRect();
         const x = it.x - (left + width / 2);
-        const y = it.y - (top + height * 0.3);
+        const y = it.y - (top + height * face);
         const far = Math.hypot(x, y);
         figure.look(
           clamp(x / 260),
@@ -270,7 +275,7 @@ export const SoulFigure = ({
       gone = true;
       stop?.();
     };
-  }, [calm, reduced, plain]);
+  }, [calm, face, reduced, plain]);
 
   const [, light, , deep] = asleep ? silver : colours;
   return (
@@ -288,7 +293,12 @@ export const SoulFigure = ({
         <>
           <span
             {...stylex.props(
-              styles.glow(`${bodyOf(design).wide * 100}%`, light, deep),
+              styles.glow(
+                headOnly ? "90%" : `${bodyOf(design).wide * 100}%`,
+                light,
+                deep
+              ),
+              headOnly && styles.headGlow,
               drawn && styles.gone
             )}
           />

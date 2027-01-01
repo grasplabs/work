@@ -72,12 +72,29 @@ export const proposeNameName = "proposeName" satisfies DedicatedToolName;
  */
 export const writeAppPlanName = "writeAppPlan";
 
-/**
- * The tools of work that takes a while (task.ts): the steps it
- * shows as it does them, and the document it ends in.
- */
+/** The tool of work that takes a while (task.ts): the steps it shows as it does them. */
 export const showStepsName = "showSteps";
+
+/**
+ * The tools of what the agent writes for its person to keep or pass on
+ * (documents.ts): a document or slides, a spreadsheet, a change to one, and
+ * reading one again.
+ */
 export const writeDocumentName = "writeDocument";
+export const writeSheetName = "writeSheet";
+export const changeDocumentName = "changeDocument";
+export const readDocumentName = "readDocument";
+
+/** The entry that withholds results from the model (chat-agent.ts `withhold`): pi's edits alone, nothing shown. */
+export const withheldKind = "grasp.withheld";
+
+/** The tools whose call is work for the person to see: words beside one are a progress note. */
+export const taskToolNames: ReadonlySet<string> = new Set([
+  showStepsName,
+  writeDocumentName,
+  writeSheetName,
+  changeDocumentName,
+]);
 
 /**
  * The tool that proposes a Soul (propose-soul.ts): the chat shows its

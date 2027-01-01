@@ -85,14 +85,16 @@ import { callableBy } from "./capabilities.ts";
 import { requestSecret, connectChatSecret } from "./chat-secret.ts";
 import { codeRunHooks } from "./code-runs.ts";
 import { readDocs, searchDocs } from "./docs.ts";
-import { showStepsName } from "./messages.ts";
+import { documentTools } from "./documents.ts";
+import type { ReadLog } from "./documents.ts";
+import { showStepsName, withheldKind } from "./messages.ts";
 import {
   proposeAddMcpTool,
   proposeConnectAppTool,
 } from "./propose-connector.ts";
 import { proposeSoulTool } from "./propose-soul.ts";
 import type { AgentApi, AgentScope } from "./scope.ts";
-import { openSteps, showSteps, stepsOpenText, writeDocument } from "./task.ts";
+import { openSteps, showSteps, stepsOpenText } from "./task.ts";
 import { capabilityTools, filesKnownIn } from "./tools.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
@@ -148,6 +150,8 @@ export interface ChatAgent {
    * which `editFile` may change.
    */
   history: readonly Message[];
+  /** Reads the chat's own log, for what the agent wrote in it (documents.ts). */
+  readLog: ReadLog;
   canRequestSecret: (callId: string) => boolean;
   /** Keeps the plan call `callId` wrote (agent.ts `writeAppPlan`), or throws why there is none to write. */
   planWritten: (callId: string) => void;
@@ -253,9 +257,6 @@ const WithheldDoc = defineDoc<{ runs: string[] }>({
   initial: () => ({ runs: [] }),
   checkpointWhen: () => true,
 });
-
-/** The entry that withholds results from the model: pi's edits alone, nothing shown. */
-const withheldKind = "grasp.withheld";
 
 /** What a summary pi made reads as once it may hold what is withheld. */
 export const withheldSummary =
@@ -1629,7 +1630,8 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     ...(agent.context.channel === undefined && !planning
       ? [
           ...(steps ? [showSteps] : []),
-          writeDocument,
+          // Not for another chat's part: only its words go back there.
+          ...(agent.context.asked === true ? [] : documentTools(agent.readLog)),
           proposeConnectAppTool(env, scope),
           requestSecret(env, scope, agent.canRequestSecret),
           connectChatSecret(env, scope),

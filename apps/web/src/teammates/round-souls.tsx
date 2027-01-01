@@ -6,6 +6,7 @@ import {
   duration,
   font,
   media,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import {
@@ -23,14 +24,16 @@ import { look } from "./look-styles.ts";
 import { pressed } from "./quiet-rows.tsx";
 import type { Leads } from "./quiet-rows.tsx";
 
-// Souls beside each other, each a round portrait it comes out of with its name
+// Souls beside each other, each by its head in a round portrait with its name
 // under it, as many in a row as there is room for, or a few that fill it. On a
-// phone they are smaller, and under a name of the person's own stands only what
-// there is to know now.
+// phone they are smaller. Under a name of the person's own stands only what
+// there is to know now: what it is for, they know, and see where they point at it.
 
 const ONE = "@container agents (width < 44rem)";
 /** Between two of them. */
 const GAP = "0.625rem";
+/** How far the keyboard focus outline stands below a name. */
+const RING = `${size.ringOffsetText} + ${size.ringWidth}`;
 
 const styles = stylex.create({
   row: {
@@ -52,7 +55,7 @@ const styles = stylex.create({
       [ONE]: "repeat(3, minmax(0, 1fr))",
     },
     columnGap: space["2"],
-    // A head comes out of its circle: under the words over it there is air.
+    // What grows on a head comes out of its circle: under the words over it there is air.
     paddingBlockStart: space["3"],
   },
   place: {
@@ -60,11 +63,17 @@ const styles = stylex.create({
     flexShrink: 0,
     width: { default: "8rem", [media.maxSm]: "5.25rem" },
   },
+  // Room for the two-line hint and the keyboard focus outline above it, so
+  // pointing moves nothing and neither the next row nor what follows is covered.
+  withHint: {
+    paddingBlockEnd: `calc(${RING} + 2 * ${font.textXsLine})`,
+  },
   wide: {
     width: { default: "12.5rem", [media.maxSm]: "50%" },
   },
   cell: { width: "100%" },
   link: {
+    position: "relative",
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
@@ -144,8 +153,25 @@ const styles = stylex.create({
     fontSize: { default: font.textSm, [media.maxSm]: font.textXs },
     lineHeight: { default: font.textSmLine, [media.maxSm]: font.textXsLine },
   },
-  // What it is for is known by who has it: there is no room for that on a phone.
-  spare: { display: { default: "-webkit-box", [media.maxSm]: "none" } },
+  // In the air under its name, so nothing moves for it. Who can't point sees it in its chat.
+  hint: {
+    position: "absolute",
+    insetBlockStart: `calc(100% + ${RING})`,
+    insetInline: { default: `calc(${GAP} / -2)`, [media.maxSm]: 0 },
+    maxWidth: "none",
+    marginInline: 0,
+    pointerEvents: "none",
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(":hover")]: {
+        default: null,
+        [media.hover]: 1,
+      },
+      [stylex.when.ancestor(":focus-visible")]: 1,
+    },
+    transitionProperty: "opacity",
+    transitionDuration: motionVars.hover,
+  },
   // On one line, also on a phone, where that takes a little of the room between them.
   news: {
     maxWidth: {
@@ -202,66 +228,72 @@ export const RoundSoul = ({
   design: HeadDesign<LookName>;
   /** What it is for, or what there is to know of it now. */
   line: string;
-  /** It is the latter: that is told on a phone too. */
+  /** It is the latter: that always stands there. */
   news?: boolean;
   /** It has something ready, sleeps, or isn't one of theirs yet. */
   state?: "asleep" | "awake" | "begun" | "ready" | undefined;
-  /** What it is for is what it is chosen by, on a phone too: among a few, or with room for a sentence. */
+  /** What it is for is what it is chosen by, so that always stands there too: among a few, or with room for a sentence. */
   chosen?: "few" | "wide";
   to: Leads;
   /** What a press does in place of going there. */
   onOpen?: (() => void) | undefined;
   /** What else can be done with it. */
   corner?: ReactNode;
-}) => (
-  <li
-    {...stylex.props(
-      styles.place,
-      chosen === "wide" && styles.wide,
-      chosen === "few" && styles.cell
-    )}
-  >
-    <Link
-      {...to}
-      aria-label={`${name}, ${line}`}
-      onClick={pressed(onOpen)}
+}) => {
+  const hasHint = !news && chosen === undefined;
+  return (
+    <li
       {...stylex.props(
-        stylex.defaultMarker(),
-        styles.link,
-        focusMarker,
-        focusCarrier
+        styles.place,
+        chosen === "wide" && styles.wide,
+        chosen === "few" && styles.cell,
+        hasHint && styles.withHint
       )}
     >
-      <span
+      <Link
+        {...to}
+        aria-label={`${name}, ${line}`}
+        onClick={pressed(onOpen)}
         {...stylex.props(
-          styles.circle,
-          state === "ready" && styles.ring,
-          state === "begun" && styles.begun
+          stylex.defaultMarker(),
+          styles.link,
+          focusMarker,
+          focusCarrier
         )}
       >
-        <SoulPortrait asleep={state === "asleep"} design={design} />
-      </span>
-      <span {...stylex.props(look.line, look.medium, styles.name, focusLabel)}>
-        {name}
-      </span>
-      <span
-        {...stylex.props(
-          look.muted,
-          styles.line,
-          !news && chosen === undefined && styles.spare,
-          chosen === "wide" && styles.sentence,
-          news && styles.news,
-          state === "ready" && styles.good
-        )}
-      >
-        {line}
-      </span>
-    </Link>
-    {corner === undefined ? null : (
-      <span {...stylex.props(styles.corner)}>{corner}</span>
-    )}
-  </li>
-);
+        <span
+          {...stylex.props(
+            styles.circle,
+            state === "ready" && styles.ring,
+            state === "begun" && styles.begun
+          )}
+        >
+          <SoulPortrait asleep={state === "asleep"} design={design} />
+        </span>
+        <span
+          {...stylex.props(look.line, look.medium, styles.name, focusLabel)}
+        >
+          {name}
+        </span>
+        <span
+          {...stylex.props(
+            look.muted,
+            styles.line,
+            hasHint && styles.hint,
+            chosen === "wide" && styles.sentence,
+            news && styles.news,
+            state === "ready" && styles.good
+          )}
+        >
+          {line}
+        </span>
+      </Link>
+      {corner === undefined ? null : (
+        <span {...stylex.props(styles.corner)}>{corner}</span>
+      )}
+    </li>
+  );
+};
 
 /** The way to one more. */
 export const RoundNew = () => {

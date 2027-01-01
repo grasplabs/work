@@ -65,7 +65,7 @@ const pictureTypes: Readonly<Record<ImageHeader["type"], ChatPictureType>> = {
 };
 
 /** The types the extractor reads; the rest are text. */
-const extractedTypes = ["pdf", "docx", "xlsx"] as const;
+const extractedTypes = ["pdf", "docx", "xlsx", "pptx"] as const;
 type ExtractedType = (typeof extractedTypes)[number];
 
 const isExtracted = (type: ChatFileType): type is ExtractedType =>

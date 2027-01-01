@@ -20,6 +20,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { linkAddress } from "../../link-address.ts";
+import type { LinkAddress } from "../../link-address.ts";
 import { answerChart } from "../charts/chart.tsx";
 import { LinkMark } from "./link-mark.tsx";
 import { CitedLink } from "./web-sources.tsx";
@@ -40,11 +41,69 @@ const leavingSchemes: ReadonlySet<string> = new Set([
   "mailto",
 ]);
 
+/** Where a link of a document leads, where it is one a press may open. */
+export const leavingAddress = (href: string): LinkAddress | undefined => {
+  const address = linkAddress(href);
+  const scheme = address?.href.split(":", 1)[0] ?? "";
+  return leavingSchemes.has(scheme) ? address : undefined;
+};
+
+/** Asks before `address`, a link out of Grasp, opens in a tab of its own without this page as its opener. */
+export const LeavingQuestion = ({
+  address,
+  open,
+  onOpenChange,
+}: {
+  address: LinkAddress;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) => {
+  const mail = address.href.startsWith("mailto:");
+  return (
+    <AlertDialog onOpenChange={onOpenChange} open={open}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {mail ? (
+              <Trans>Write an email?</Trans>
+            ) : (
+              <Trans>Open external link?</Trans>
+            )}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {mail ? (
+              <Trans>This opens your mail app.</Trans>
+            ) : (
+              <Trans>You’re about to visit an external website.</Trans>
+            )}
+          </AlertDialogDescription>
+          <Text size="sm" wrap="anywhere">
+            {address.href}
+          </Text>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>
+            <Trans>Cancel</Trans>
+          </AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() => {
+              onOpenChange(false);
+              window.open(address.href, "_blank", "noopener,noreferrer");
+            }}
+          >
+            {mail ? <Trans>Open mail app</Trans> : <Trans>Open link</Trans>}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+};
+
 /**
- * A link out of Grasp: a button until the person says yes, then opened in
- * a tab of its own without this page as its opener. The question names
- * where it leads as the browser will go there, in ASCII (link-address.ts),
- * and that is what opens; what isn't a URL is its words alone.
+ * A link out of Grasp: a button until the person says yes. The question
+ * names where it leads as the browser will go there, in ASCII
+ * (link-address.ts), and that is what opens; what isn't a URL is its words
+ * alone.
  */
 export const LeavingLink = ({
   href,
@@ -58,7 +117,6 @@ export const LeavingLink = ({
   if (address === undefined) {
     return <span>{children}</span>;
   }
-  const mail = address.href.startsWith("mailto:");
   return (
     <>
       <Link asChild>
@@ -72,42 +130,11 @@ export const LeavingLink = ({
           {children}
         </button>
       </Link>
-      <AlertDialog onOpenChange={setAsking} open={asking}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {mail ? (
-                <Trans>Write an email?</Trans>
-              ) : (
-                <Trans>Open external link?</Trans>
-              )}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {mail ? (
-                <Trans>This opens your mail app.</Trans>
-              ) : (
-                <Trans>You’re about to visit an external website.</Trans>
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <Text size="sm" wrap="anywhere">
-            {address.href}
-          </Text>
-          <AlertDialogFooter>
-            <AlertDialogCancel>
-              <Trans>Cancel</Trans>
-            </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                setAsking(false);
-                window.open(address.href, "_blank", "noopener,noreferrer");
-              }}
-            >
-              {mail ? <Trans>Open mail app</Trans> : <Trans>Open link</Trans>}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <LeavingQuestion
+        address={address}
+        onOpenChange={setAsking}
+        open={asking}
+      />
     </>
   );
 };
