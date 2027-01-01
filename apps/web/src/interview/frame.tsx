@@ -22,6 +22,7 @@ import { StartOver } from "../onboarding/start-over.tsx";
 import { face } from "./face.stylex.ts";
 import { FlagMenu } from "./flag-menu.tsx";
 import { Stage } from "./stage/stage.tsx";
+import { fits } from "./talk.stylex.ts";
 
 // The frame every screen of someone's interview link stands in, full
 // screen, outside the app: the room with Stephen in it (stage/), at its
@@ -91,7 +92,11 @@ const styles = stylex.create({
     gap: space["1"],
     minHeight: { default: "3.625rem", [media.sm]: "4.625rem", [short]: "3rem" },
     boxSizing: "border-box",
-    paddingInline: { default: space["3"], [media.sm]: space["6"] },
+    paddingInline: {
+      default: space["3"],
+      [media.sm]: space["6"],
+      [fits.tight]: "6px",
+    },
     pointerEvents: "none",
     fontFamily: font.sans,
   },

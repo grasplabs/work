@@ -10,6 +10,8 @@ import { face } from "./face.stylex.ts";
 export const fits = stylex.defineConsts({
   /** No room for the transcript beside him. */
   narrow: "@container interview (width < 760px)",
+  /** The smallest phones: what stands in the header and the pill stands closer. */
+  tight: "@container interview (width < 360px)",
   /** A keyboard, or a phone on its side, takes most of the height. */
   low: "@container interview (height < 36rem)",
 });

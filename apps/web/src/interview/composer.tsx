@@ -80,7 +80,7 @@ const styles = stylex.create({
     maxHeight: "min(9.5rem, 30cqh)",
     margin: 0,
     paddingBlock: "11px",
-    paddingInline: "8px",
+    paddingInline: { default: "8px", [fits.tight]: "2px" },
     borderWidth: 0,
     backgroundColor: "transparent",
     color: face.ink,

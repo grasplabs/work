@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { face } from "./face.stylex.ts";
 import { usePointedAt } from "./guide-points.ts";
 import { budgetMinutes, minutesAt, ticked } from "./progress.ts";
-import { pointed } from "./talk.stylex.ts";
+import { fits, pointed } from "./talk.stylex.ts";
 
 // The interview's countdown, its one delight: the minutes and seconds left
 // of the one budget (20 minutes), counting down from 20:00 in a pill of glass
@@ -107,7 +107,7 @@ const styles = stylex.create({
     alignItems: "center",
     flexShrink: 0,
     paddingBlock: "7px",
-    paddingInline: "18px",
+    paddingInline: { default: "18px", [fits.tight]: "11px" },
     borderRadius: "99px",
     backgroundColor: face.glass,
     backdropFilter: "blur(16px)",
