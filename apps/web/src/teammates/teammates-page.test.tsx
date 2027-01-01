@@ -165,6 +165,7 @@ const draftOf = (n: number, who: string): Card => ({
   slots: [],
   notes: [],
   timesUntil: null,
+  mailsRead: [],
   actions: ["dismissDraft", "finishDraft", "redraft", "copyDraft"],
   updatedAt: at,
   outside: false,
@@ -934,10 +935,11 @@ const asksWay =
   "How do you do that today? Tell it as you would to a new colleague.";
 
 /** The heads of whoever speaks as a Soul is made. */
-const speakers = () => [
-  ...document.querySelectorAll<HTMLElement>("[role=log] button[aria-label]"),
-];
-const names = () => speakers().map((each) => each.getAttribute("aria-label"));
+/** Who says something in the talk, for who hears the page. */
+const names = () =>
+  [
+    ...document.querySelectorAll<HTMLElement>("[data-said] > span:first-child"),
+  ].map(({ textContent }) => textContent);
 
 describe("teammates", () => {
   beforeEach(() => {
@@ -1894,6 +1896,7 @@ describe("teammates", () => {
         { why: "done", shown: "I refunded you today" },
         { why: "outsider", shown: "40%" },
         { why: "nowhere", shown: "5 working" },
+        { why: "older", shown: "€900" },
         { why: "customer", shown: "Example Office Ltd" },
         { why: "price", shown: "9 euros" },
         { why: "counted", shown: "13 January", from: "14 December" },
@@ -1905,21 +1908,16 @@ describe("teammates", () => {
         "Ada couldn’t find this anywhere: €1,150 and 5 working. Is it right?"
       );
     });
-    expect(pageText()).toContain(
-      "Only someone outside your company says this: 40%. Is it right?"
-    );
-    expect(pageText()).toContain(
-      "It says “I refunded you today”. Ada only writes, so did that really happen?"
-    );
-    expect(pageText()).toContain(
-      "No price list says this: 9 euros. Is it the price for this customer?"
-    );
-    expect(pageText()).toContain(
-      "13 January is counted from 14 December, a day only their mail gives. Is that day right?"
-    );
-    expect(pageText()).toContain(
-      "A price in this quote is meant for Example Office Ltd. Is this mail really from them?"
-    );
+    const text = pageText();
+    const others = [
+      "Only someone outside your company says this: 40%. Is it right?",
+      "It says “I refunded you today”. Ada only writes, so did that really happen?",
+      "No price list says this: 9 euros. Is it the price for this customer?",
+      "Only an earlier mail says this: €900. Does it still hold?",
+      "13 January is counted from 14 December, a day only their mail gives. Is that day right?",
+      "A price in this quote is meant for Example Office Ltd. Is this mail really from them?",
+    ];
+    expect(others.filter((note) => !text.includes(note))).toStrictEqual([]);
   });
 
   it("names three of what the company never gave the Soul, and how many more there are", async () => {
@@ -2191,6 +2189,32 @@ describe("teammates", () => {
       );
     });
     expect(pageText()).not.toContain(alone);
+  });
+
+  it("says which of the person's own mails a reply was written with", async () => {
+    const core = fakeCore();
+    const day = "2026-10-05T09:00:00.000Z";
+    core.change(idOf(1), {
+      to: "jess@example.com",
+      mailsRead: ["2026-10-08T09:00:00.000Z"],
+    });
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(pageText()).toContain(
+        "Ada read your mail with jess@example.com of Oct 8, 2026 for this."
+      );
+    });
+    const { revision } = core.cardOf(idOf(1));
+    core.change(idOf(1), {
+      revision: revision + 1,
+      mailsRead: ["2026-10-08T09:00:00.000Z", day, day],
+    });
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain(
+        "Ada read your mails with jess@example.com of Oct 8, 2026 and Oct 5, 2026 for this."
+      );
+    });
   });
 
   it("names the reply that opens by itself in the address, so a bookmark finds it again", async () => {
@@ -5097,22 +5121,17 @@ describe("teammates", () => {
     expect(made[0]?.playbook.split(wish)).toHaveLength(10);
   });
 
-  it("shows who says what by their head, and the name of who is pressed", async () => {
+  it("says who says what, with no head beside it", async () => {
     wantStillness();
     const core = fakeCore();
     core.teammates.create = async ({ name }) =>
       await Promise.resolve({ ...profile, name });
     await open(core, "?view=new");
     expect(names()).toStrictEqual(["Stephen"]);
-    await act(async () => {
-      speakers()[0]?.click();
-      await Promise.resolve();
-    });
-    await until(() => {
-      expect(document.querySelector("[role=tooltip]")?.textContent).toBe(
-        "Stephen"
-      );
-    });
+    // No head stands beside what is said.
+    expect(
+      document.querySelector("[role=log] [data-slot=soul-head]")
+    ).toBeNull();
     await say(asksName, "Mila");
     await say(asksWhat, "Answer my mail");
     await say(asksWay, "Short and warm");

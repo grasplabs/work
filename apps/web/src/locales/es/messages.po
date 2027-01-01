@@ -378,6 +378,10 @@ msgstr "{count, plural, one {«{name}» se ejecuta aunque no se apruebe.} other 
 msgid "{count, plural, one {{first} and # more} other {{first} and # more}}"
 msgstr "{count, plural, one {{first} y # más} other {{first} y # más}}"
 
+#: src/teammates/draft-review.tsx
+msgid "{count, plural, one {{name} read your mail with {to} of {days} for this.} other {{name} read your mails with {to} of {days} for this.}}"
+msgstr "{count, plural, one {Para esto, {name} ha leído tu correo con {to} del {days}.} other {Para esto, {name} ha leído tus correos con {to} ({days}).}}"
+
 #: src/onboarding/plan-story.tsx
 #: src/onboarding/team-step.tsx
 msgid "{count, plural, one {{names} follows later, on a day you plan with Grasp’s team.} other {{names} follow later, on a day you plan with Grasp’s team.}}"
@@ -19551,6 +19555,10 @@ msgstr "Solo un administrador puede borrar un archivo subido compartido con un e
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Solo un administrador restablece los datos de una App: todos los registros desaparecen para siempre y su versión actual vuelve a ejecutarse sin registros."
 
+#: src/teammates/fact-notes.ts
+msgid "Only an earlier mail says this: {items}. Does it still hold?"
+msgstr "Solo lo dice un correo anterior: {items}. ¿Sigue siendo así?"
+
 #: src/connections/suite-access.tsx
 msgid "Only chats and meetings the person was in."
 msgstr "Solo chats y reuniones en los que participó la persona."
@@ -34148,6 +34156,7 @@ msgstr "Escribe un borrador"
 msgid "Writes quotes from your prices"
 msgstr "Escribe presupuestos con tus precios"
 
+#: src/chat/thread/thread-answer.tsx
 #: src/chat/thread/thread.tsx
 msgid "Writing"
 msgstr "Escribiendo"

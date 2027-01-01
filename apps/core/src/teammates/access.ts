@@ -511,6 +511,7 @@ export const lookupGone = (
 ): boolean => was !== undefined && was.workflow !== now?.workflow;
 /** What a list needs to decide whether `user` may see a draft's `asks`. */
 export interface AskCheck {
+  mailbox: string | null;
   asks: number;
   pins: readonly Pin[];
   found: string | null;
@@ -531,7 +532,10 @@ export const visibleAsks = async (
 ): Promise<Map<string, number>> => {
   const candidates = rows.filter(
     (row): row is { id: string; state: string; ask: AskCheck } =>
-      row.state === "review" && row.ask !== null && row.ask.asks > 0
+      row.state === "review" &&
+      row.ask !== null &&
+      row.ask.asks > 0 &&
+      (row.ask.mailbox === null || row.ask.mailbox === user)
   );
   if (candidates.length === 0) {
     return new Map();

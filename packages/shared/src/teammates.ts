@@ -534,14 +534,22 @@ export type Delivery = { edited?: true } & (
 export interface Note {
   /**
    * nowhere: it stands in nothing the writer was given. outsider: only
-   * someone outside the company says so. done: it says that something was
+   * someone outside the company says so. older: only an earlier mail with
+   * its reader says so, theirs or the company's own. done: it says that something was
    * done, and whoever wrote it only writes. price: a quote names it from
    * the company's own words, with no row of a list to hold it against.
    * customer: the list has a price of the quote for this customer. counted:
    * a day that ends a term of the company's, counted from a day (`from`)
    * that only the mail gives.
    */
-  why: "nowhere" | "outsider" | "done" | "price" | "customer" | "counted";
+  why:
+    | "nowhere"
+    | "outsider"
+    | "older"
+    | "done"
+    | "price"
+    | "customer"
+    | "counted";
   /** The words of the draft it is about, or the customer as the list names it. */
   shown: string;
   /** Of `counted` alone: the day it is counted from, as the mail has it. */
@@ -627,6 +635,8 @@ export type Card = Decision & {
   slots: Slot[];
   /** Last day checked for suggestions, inclusive, in the company time zone. */
   timesUntil: string | null;
+  /** When each mail was written that its Soul read in the mailbox of who checks it, the latest first. */
+  mailsRead: string[];
   actions: (
     | "approveSend"
     | "undoSend"
