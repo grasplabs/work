@@ -887,7 +887,7 @@ const Offers = ({
   if (phase === "lives" && made?.rights.includes("assign") === false) {
     return (
       <Button asChild size="sm" variant="secondary">
-        <Link search={{ item: made.teammateId }} to="/teammates">
+        <Link search={{ item: made.teammateId }} to="/souls">
           <Trans>See what {name} can do</Trans>
         </Link>
       </Button>
@@ -993,7 +993,7 @@ const Bar = ({
     <ChatBar
       back={
         <Button aria-label={back} asChild size="icon" variant="ghost">
-          <Link aria-label={back} to="/teammates">
+          <Link aria-label={back} to="/souls">
             <Icon icon={ArrowLeftIcon} />
           </Link>
         </Button>

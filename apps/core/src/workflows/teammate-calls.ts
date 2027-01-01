@@ -167,7 +167,7 @@ export const callTeammate = async (
   if (id === null) {
     throw unavailable();
   }
-  const page = new URL("/teammates", origin);
+  const page = new URL("/souls", origin);
   page.searchParams.set("item", teammateId);
   page.searchParams.set("draft", id);
   return { id, url: page.href };

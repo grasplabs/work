@@ -7687,7 +7687,7 @@ msgstr "Commerce"
 #: src/brain/brain.ts
 #: src/interview/role.tsx
 #: src/routes/_shell.settings.workspace.tsx
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/org-card.tsx
 #: src/settings/sections.ts
@@ -17062,11 +17062,11 @@ msgstr "Plus d’options pour ce chat"
 msgid "More for this page"
 msgstr "Plus pour cette page"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "More from {ownerName}"
 msgstr "Plus de {ownerName}"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "More like {name}"
 msgstr "D’autres comme {name}"
 
@@ -17283,7 +17283,7 @@ msgstr "Mes apps"
 msgid "My own work"
 msgstr "Mon propre travail"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 #: src/teammates/overview.tsx
 msgid "My Souls"
 msgstr "Mes Souls"
@@ -17572,7 +17572,7 @@ msgstr "Nouvelle routine"
 msgid "New skill"
 msgstr "Nouveau skill"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 #: src/teammates/creator.tsx
 #: src/teammates/round-souls.tsx
 msgid "New Soul"
@@ -18628,7 +18628,7 @@ msgstr "Pas encore terminé"
 
 #: src/frame/page-states.tsx
 #: src/routes/_shell.connectors.$connector.tsx
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 #: src/routes/decisions.$decision.tsx
 msgid "Not found"
 msgstr "Introuvable"
@@ -23922,7 +23922,7 @@ msgstr "A scellé une version d’une application"
 
 #: src/apps/apps-overview.tsx
 #: src/brain/source-search.tsx
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "Search"
 msgstr "Rechercher"
 
@@ -24131,7 +24131,7 @@ msgstr "Résultats de la recherche"
 msgid "Search skills"
 msgstr "Rechercher des skills"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "Search Souls or people"
 msgstr "Rechercher des Souls ou des personnes"
 
@@ -24204,7 +24204,7 @@ msgstr "Rechercher à nouveau dans vos Apps"
 msgid "Search your Apps…"
 msgstr "Rechercher dans vos Apps…"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "Search your Souls"
 msgstr "Rechercher dans vos Souls"
 
@@ -25123,7 +25123,7 @@ msgstr "Afficher le contenu"
 msgid "Show earlier"
 msgstr "Afficher les précédents"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "Show earlier requests"
 msgstr "Afficher les demandes précédentes"
 
@@ -25904,7 +25904,7 @@ msgstr "soul coéquipier collègue"
 #: src/activity/pending.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.settings.workspace.tsx
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 #: src/teammates/ready-page.tsx
 #: src/teammates/soul-page.tsx
 msgid "Souls"

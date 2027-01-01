@@ -67,11 +67,7 @@ export const TargetLink = ({
   }
   if (destination.kind === "teammate") {
     return (
-      <Link
-        search={{ item: destination.teammate }}
-        to="/teammates"
-        {...props}
-      />
+      <Link search={{ item: destination.teammate }} to="/souls" {...props} />
     );
   }
   if (destination.kind === "brain") {

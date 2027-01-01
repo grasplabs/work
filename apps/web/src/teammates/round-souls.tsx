@@ -270,7 +270,7 @@ export const RoundNew = () => {
     <li {...stylex.props(styles.place)}>
       <Link
         search={{ view: "new" }}
-        to="/teammates"
+        to="/souls"
         {...stylex.props(
           stylex.defaultMarker(),
           styles.link,
