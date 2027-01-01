@@ -19,7 +19,7 @@ const Writes = ({
   onWorks,
   reading,
 }: {
-  onWorks: (words?: string | null) => void;
+  onWorks: (words?: string) => void;
   reading: readonly string[] | undefined;
 }) => {
   const { t } = useLingui();
@@ -34,7 +34,7 @@ const Writes = ({
   useEffect(() => {
     tell(words);
     return () => {
-      tell(null);
+      tell();
     };
   }, [words]);
   // The line is for the eye alone (chat/thread/soul-line.tsx).
@@ -56,7 +56,7 @@ export const ReplyCard = ({
   asked: boolean;
   soul: ThreadSoul | undefined;
   /** Given where the person just saw it begin: the line they wait at goes on until the draft is there. */
-  onWorks: ((words?: string | null) => void) | undefined;
+  onWorks: ((words?: string) => void) | undefined;
 }) => {
   if (soul === undefined || "stephen" in soul) {
     return null;

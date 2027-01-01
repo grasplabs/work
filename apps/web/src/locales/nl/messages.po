@@ -1574,6 +1574,10 @@ msgstr "{name} is al toegevoegd"
 msgid "{name} is approved"
 msgstr "{name} is goedgekeurd"
 
+#: src/chat/cards/name-card.tsx
+msgid "{name} is called {called} now."
+msgstr "{name} heet nu {called}."
+
 #: src/chat/cards/connector-proposal-card.tsx
 #: src/settings/add-connection/words.ts
 msgid "{name} is connected"
@@ -4575,6 +4579,10 @@ msgstr "Een ander veld heeft deze naam al. Kies een andere."
 msgid "Another link is waiting for your answer, or you just turned one down. Try again in a moment."
 msgstr "Er wacht een andere link op je antwoord, of je hebt er net een geweigerd. Probeer het zo opnieuw."
 
+#: src/chat/cards/name-card.tsx
+msgid "Another name for {name}: {called}"
+msgstr "Een andere naam voor {name}: {called}"
+
 #: src/brain/source-search.tsx
 msgctxt "how search found a memory"
 msgid "Another side of a disputed fact"
@@ -5407,6 +5415,10 @@ msgstr "Een server gevraagd wat er nodig is om hem als connector toe te voegen"
 msgid "Asked a Soul for a new draft"
 msgstr "Nieuw concept van een Soul aangevraagd"
 
+#: src/chat/thread/tool-lines.ts
+msgid "Asked about the new name"
+msgstr "Naar de nieuwe naam gevraagd"
+
 #: src/connections/requested-connectors.tsx
 msgid "Asked by {asker}"
 msgstr "Aangevraagd door {asker}"
@@ -5575,6 +5587,10 @@ msgstr "Vragen"
 #: src/chat/thread/tool-lines.ts
 msgid "Asking {soul}"
 msgstr "Vraagt het {soul}"
+
+#: src/chat/thread/tool-lines.ts
+msgid "Asking about the new name"
+msgstr "Vraagt naar de nieuwe naam"
 
 #: src/chat/thread/tool-lines.ts
 msgid "Asking to connect {binding}"
@@ -22560,6 +22576,10 @@ msgstr "Hernoemen"
 msgid "Rename {name}"
 msgstr "{name} hernoemen"
 
+#: src/chat/cards/name-card.tsx
+msgid "Rename {name} to {called}?"
+msgstr "{name} voortaan {called} noemen?"
+
 #: src/chat/list/chat-window.tsx
 msgid "Rename chat"
 msgstr "Chat hernoemen"
@@ -28192,6 +28212,10 @@ msgstr "Het model dat je voor kleine taken hebt gekozen is niet meer beschikbaar
 msgid "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
 msgstr "De naam bevat een teken dat je niet ziet, zoals een spatie zonder breedte of een richtingsteken. Typ hem opnieuw in plaats van hem te plakken."
 
+#: src/chat/cards/name-card.tsx
+msgid "The name was changed since. It’s {now} now."
+msgstr "De naam is intussen veranderd. Het is nu {now}."
+
 #: src/workflows/step-inspector.tsx
 msgid "The new name wasn't saved."
 msgstr "De nieuwe naam is niet opgeslagen."
@@ -31052,6 +31076,7 @@ msgstr "Probeer een kleinere pdf met selecteerbare tekst, of gebruik een tekst-,
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/builds.tsx
+#: src/chat/cards/name-card.tsx
 #: src/chat/cards/note-card.tsx
 #: src/chat/chat-body.tsx
 #: src/chat/composer/mention-panel.tsx
@@ -31349,6 +31374,7 @@ msgid "Under your earlier agreement, you can also delete just the audio. This en
 msgstr "Volgens je eerdere afspraak kun je ook alleen de audio verwijderen. Je interview eindigt dan definitief. Het transcript blijft bewaard totdat je het interview verwijdert of de bewaartermijn afloopt."
 
 #: src/brain/memory-document.tsx
+#: src/chat/cards/name-card.tsx
 #: src/chat/cards/note-card.tsx
 #: src/chat/cards/saved-memory.tsx
 #: src/frame/ui-words.tsx
@@ -34164,6 +34190,7 @@ msgstr "Schrijft een concept"
 msgid "Writes quotes from your prices"
 msgstr "Schrijft offertes met jouw prijzen"
 
+#: src/chat/thread/thread-answer.tsx
 #: src/chat/thread/thread.tsx
 msgid "Writing"
 msgstr "Schrijft"
@@ -34292,6 +34319,10 @@ msgstr "Ja of nee, optioneel"
 #: src/teammates/lesson.tsx
 msgid "Yes, always"
 msgstr "Ja, altijd"
+
+#: src/chat/cards/name-card.tsx
+msgid "Yes, change it"
+msgstr "Ja, verander het"
 
 #: src/chat/cards/note-card.tsx
 msgid "Yes, keep it"
