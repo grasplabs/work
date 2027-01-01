@@ -1024,7 +1024,11 @@ export const useChatAbout = (
 /** The key that opens the chat, or closes it: ⌘J, or Ctrl J off a Mac. */
 export const chatKey = "j";
 
-/** Holds Grasp's one chat for the shell, and opens or closes it on ⌘J. */
+/** Whether something fills the room beside the sidebar, over the chat (frame/stage.tsx). */
+const isCovered = (): boolean =>
+  document.querySelector("[data-covered]") !== null;
+
+/** Holds Grasp's one chat for the shell, and opens or closes it on ⌘J, but not under an open document. */
 export const GlobalChatProvider = ({ children }: { children: ReactNode }) => {
   const chat = useGlobalChatValue();
   const openHere = useOpenChat();
@@ -1033,6 +1037,9 @@ export const GlobalChatProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
     event.preventDefault();
+    if (isCovered()) {
+      return;
+    }
     if (chat.open) {
       closeChat();
     } else {

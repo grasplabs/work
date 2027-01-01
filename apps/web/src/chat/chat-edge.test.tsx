@@ -10,13 +10,14 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "../core/core-connection.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
+import { useStage } from "../frame/stage.tsx";
 import { StudioShell } from "../frame/studio-frame.tsx";
 import { HomeCorner } from "../home/home-toolbar.tsx";
 import { coreStandIn } from "../testing/test-core.ts";
@@ -27,6 +28,7 @@ import {
   resetChatLayout,
   useChatLayout,
 } from "./chat-layout.ts";
+import { useChatPanels } from "./chat-panel.tsx";
 import { chatPresence } from "./chat-presence.ts";
 import {
   GlobalChatProvider,
@@ -222,18 +224,79 @@ const Building = ({ kind }: { kind: "workflow" | "app" }) => {
   return <h1>Invoices</h1>;
 };
 
+/** The frame with its real panels, and so with the room that a document fills. */
+const PanelledFrame = ({ core }: { core: CoreConnection }) => {
+  const panels = useChatPanels();
+  return (
+    <AppFrame core={core} identity={identity} panels={panels}>
+      <StateProbe />
+      <Outlet />
+    </AppFrame>
+  );
+};
+
+/** A page whose button opens a document over it, and closes it. */
+const Reading = () => {
+  const stage = useStage();
+  const [open, setOpen] = useState<{ close: () => void }>();
+  return (
+    <button
+      data-reading=""
+      onClick={() => {
+        open?.close();
+        const close =
+          open === undefined
+            ? stage?.cover(() => {
+                setOpen(undefined);
+              })
+            : undefined;
+        setOpen(close && { close });
+      }}
+      type="button"
+    >
+      Read
+    </button>
+  );
+};
+
+const edgeIsInert = () =>
+  document.querySelector("[data-chat-edge]")?.closest("[inert]") !== null;
+
+const pressRead = () => {
+  act(() => {
+    document.querySelector<HTMLElement>("[data-reading]")?.click();
+  });
+};
+
+/** Presses the chat's key, and says whether the page kept it from the browser. */
+const pressChatKey = async (): Promise<boolean> => {
+  const event = new KeyboardEvent("keydown", {
+    key: "j",
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => {
+    window.dispatchEvent(event);
+    await Promise.resolve();
+  });
+  return event.defaultPrevented;
+};
+
 const renderFrame = async ({
   entry = "/apps",
   narrow = false,
   fineHover = true,
   crowded = false,
   withTune = false,
+  panelled = false,
 }: {
   crowded?: boolean;
   entry?: string;
   narrow?: boolean;
   fineHover?: boolean;
   withTune?: boolean;
+  panelled?: boolean;
 } = {}) => {
   const media = stubMatchMedia({ narrow, fineHover, crowded });
   const core = stubCore();
@@ -247,22 +310,26 @@ const renderFrame = async ({
     component: () => (
       <I18nProvider i18n={i18n}>
         <GlobalChatProvider>
-          <AppFrame core={core} identity={identity}>
-            <StateProbe />
-            {withTune ? (
-              <HomeCorner
-                canLook={undefined}
-                looking={false}
-                onLookAgain={() => {
-                  // No-op in test.
-                }}
-                onTune={() => {
-                  // No-op in test.
-                }}
-              />
-            ) : null}
-            <Outlet />
-          </AppFrame>
+          {panelled ? (
+            <PanelledFrame core={core} />
+          ) : (
+            <AppFrame core={core} identity={identity}>
+              <StateProbe />
+              {withTune ? (
+                <HomeCorner
+                  canLook={undefined}
+                  looking={false}
+                  onLookAgain={() => {
+                    // No-op in test.
+                  }}
+                  onTune={() => {
+                    // No-op in test.
+                  }}
+                />
+              ) : null}
+              <Outlet />
+            </AppFrame>
+          )}
         </GlobalChatProvider>
       </I18nProvider>
     ),
@@ -271,6 +338,11 @@ const renderFrame = async ({
     getParentRoute: () => shellRoute,
     path: "/apps",
     component: () => <h1>Apps</h1>,
+  });
+  const readingRoute = createRoute({
+    getParentRoute: () => shellRoute,
+    path: "/reading",
+    component: Reading,
   });
   const builtRoutes = (["workflow", "app"] as const).map((kind) =>
     createRoute({
@@ -294,6 +366,7 @@ const renderFrame = async ({
     routeTree: rootRoute.addChildren([
       shellRoute.addChildren([
         appsRoute,
+        readingRoute,
         studioRoute,
         fullChatRoute,
         ...builtRoutes,
@@ -587,6 +660,31 @@ describe("ChatEdge", () => {
       initial: { shortcut: "⌘J", focused: true },
       afterOpen: { open: "true", hasEdge: false },
       afterClose: { open: "false", hasEdge: true },
+    });
+  });
+
+  it("leaves the chat under an open document alone, by its edge and its key, until the document closes", async () => {
+    await renderFrame({ entry: "/reading", panelled: true });
+    pressRead();
+    const covered = edgeIsInert();
+    const kept = await pressChatKey();
+    const under = chatState().open;
+    pressRead();
+    const closed = edgeIsInert();
+    await pressChatKey();
+
+    expect({
+      covered,
+      kept,
+      under,
+      closed,
+      after: chatState().open,
+    }).toStrictEqual({
+      covered: true,
+      kept: true,
+      under: "false",
+      closed: false,
+      after: "true",
     });
   });
 
