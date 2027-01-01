@@ -20,7 +20,12 @@ import {
   releaseHeld,
 } from "../platform/mail-outbox.ts";
 import type { MailState } from "../platform/mail-outbox.ts";
-import { mailFlowOf, mailSends, sendMail } from "../platform/mail.ts";
+import {
+  mailFlowOf,
+  mailSends,
+  neverLeft,
+  sendMail,
+} from "../platform/mail.ts";
 import { linkMail, reminderMail } from "./mail-text.ts";
 import { closesOn, firstName, leads, whoIs } from "./rules.ts";
 
@@ -210,6 +215,30 @@ export class OnboardingMail {
       }
     }
     return states;
+  }
+
+  /**
+   * Whose mail of the link they have now never left, for want of a sender
+   * (`neverLeft`): not one refused over their address.
+   */
+  linksNeverLeft(): Set<string> {
+    return new Set(
+      this.#storage.sql
+        .exec<{ about: string }>(
+          `SELECT mail_outbox.about AS about FROM mail_outbox JOIN links ON mail_outbox.key = 'link/' || links.person || '/' || links.sent_at WHERE mail_outbox.state = 'failed' AND mail_outbox.reason IN (${neverLeft.map(() => "?").join(", ")})`,
+          ...neverLeft
+        )
+        .toArray()
+        .map(({ about }) => about)
+    );
+  }
+
+  /** Takes the link mail that failed for `person` out, with the link it carried: call it in the transaction that takes the link back. */
+  dropLinkMail(person: string): void {
+    this.#storage.sql.exec(
+      "DELETE FROM mail_outbox WHERE about = ? AND state = 'failed' AND key LIKE 'link/%'",
+      person
+    );
   }
 
   /**

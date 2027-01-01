@@ -72,6 +72,9 @@ export const dailyLimited = "E_DAILY_LIMIT_EXCEEDED";
 /** Email Sending's code for an account it paused: the gateway's for mail staff stopped. */
 export const mailStopped = "E_ACCOUNT_SUSPENDED";
 
+/** Why a mail failed where nothing was the matter with whom it went to: it never left, and can go once a sender is there. */
+export const neverLeft: readonly string[] = [noSender, noFrom, mailStopped];
+
 /**
  * Whether the deployment's mail goes out, as one try says: sent, or
  * refused because staff stopped it; undefined for a try that says neither.

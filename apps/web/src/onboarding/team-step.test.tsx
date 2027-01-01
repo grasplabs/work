@@ -436,6 +436,7 @@ const toldFrom = (start: string): SetupData => ({
       path: "/interview",
       fresh: false,
       mailFailed: false,
+      resends: false,
     },
   ],
 });
@@ -561,6 +562,43 @@ describe("the team step's confirmation", () => {
       offered: false,
       saved: [],
       wentOn: 1,
+    });
+  });
+
+  it("offers the next working day where the one picked passed and its links go again, at the same hour, the teams held back still held", async () => {
+    const told = toldFrom("2026-11-16");
+    const at = momentOf("2026-11-16", "14:30") ?? undefined;
+    const { saved } = await shown("en", {
+      given: {
+        ...told,
+        view: {
+          ...told.view,
+          plan: { start: "2026-11-16", days: 14, at, later: { ops: null } },
+        },
+        links: told.links.map((link) => ({
+          ...link,
+          fresh: true,
+          mailFailed: true,
+          resends: true,
+        })),
+      },
+    });
+    const says = document.body.textContent?.includes(
+      "The day you picked has passed and nothing has been sent. Pick a new day."
+    );
+    const offered = picked();
+    await press("Continue");
+    expect({ says, offered, saved }).toStrictEqual({
+      says: true,
+      offered: "Tuesday, November 24",
+      saved: [
+        {
+          start: "2026-11-24",
+          days: 14,
+          at: momentOf("2026-11-24", "14:30"),
+          later: { ops: null },
+        },
+      ],
     });
   });
 

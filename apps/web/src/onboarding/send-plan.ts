@@ -198,6 +198,30 @@ export const choiceShown = (
   heldAmong(plan === null ? firstChoice(today) : choiceOfPlan(plan), teams);
 
 /**
+ * What the screen starts from where the day of `plan` passed and its links
+ * are to be sent again: the next working day, and all else as it was set.
+ * Teams left out for later still are, at a moment after the new one.
+ */
+export const choiceAgain = (
+  plan: Parameters<typeof choiceOfPlan>[0],
+  today: string,
+  teams: readonly string[]
+): SendChoice => {
+  const was = heldAmong(choiceOfPlan(plan), teams);
+  const day = addWorkingDays(today, 1);
+  const from = momentOf(day, was.time) ?? "";
+  const tooSoon = was.held.some((team) => {
+    const moment = plan.later?.[team] ?? null;
+    return moment !== null && new Date(moment) < new Date(from);
+  });
+  return {
+    ...was,
+    day,
+    ...(tooSoon ? { heldDay: addWorkingDays(day, 1) } : {}),
+  };
+};
+
+/**
  * The plan a choice makes over a plan saved before: what the admin did
  * not change stays as it was. How many days the interviews run is not on
  * the screen, so it stays; the first moment stays while its day and hour

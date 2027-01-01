@@ -126,6 +126,7 @@ const link = (person: string, name: string, team: string): LinkToSend => ({
   path: interviewPagePath,
   fresh: false,
   mailFailed: false,
+  resends: false,
 });
 
 const links = [

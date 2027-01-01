@@ -12,6 +12,7 @@ const link = (person: string, out: boolean, name = person): LinkToSend => ({
   path: out ? interviewPagePath : null,
   fresh: false,
   mailFailed: false,
+  resends: false,
 });
 
 describe("the links the admin takes", () => {

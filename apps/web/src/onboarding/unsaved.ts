@@ -15,10 +15,24 @@ export const takingPart = (roster: OnboardingView["roster"]): string[] =>
   (roster?.teams ?? []).filter((team) => !team.off).map((team) => team.id);
 
 /**
+ * Whether the plan's first day passed with no link reaching anyone, and
+ * core sends them again on another day (`resends`): one is to be picked.
+ */
+export const firstDayMissed = (
+  { links, view }: { links: readonly LinkToSend[]; view: OnboardingView },
+  today: string
+): boolean =>
+  view.plan !== null &&
+  view.plan.start < today &&
+  links.some((link) => link.resends) &&
+  links.every((link) => link.path === null || link.fresh);
+
+/**
  * Whether the plan's first day is fixed: it has passed and at least one
- * link was already issued (`path` set). Core counts every issued link as
- * sent even when its mail failed or never went out (`fresh`), so a new
- * plan does not reissue them and core refuses a start date before today.
+ * link was already issued (`path` set). Core counts an issued link as
+ * sent, and issues it again on another day only where its mail never left
+ * for want of a sender (`firstDayMissed`); it refuses a start date before
+ * today.
  */
 export const firstDayFixed = (
   { links, view }: { links: readonly LinkToSend[]; view: OnboardingView },
@@ -26,7 +40,8 @@ export const firstDayFixed = (
 ): boolean =>
   view.plan !== null &&
   view.plan.start < today &&
-  links.some((link) => link.path !== null);
+  links.some((link) => link.path !== null) &&
+  !firstDayMissed({ links, view }, today);
 
 /** What a draft of the AI step was made from: whether a model answers, and on whose AI. */
 export const aiFrom = (ai: AiReadiness): string =>

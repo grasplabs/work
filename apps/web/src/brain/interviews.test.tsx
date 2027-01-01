@@ -158,6 +158,7 @@ const link = (
   // Emailed by Grasp, unless a test says it went out without mail.
   fresh: false,
   mailFailed: false,
+  resends: false,
   ...more,
 });
 

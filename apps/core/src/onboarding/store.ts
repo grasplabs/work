@@ -2205,9 +2205,27 @@ export class Onboarding extends CoreObject {
     }
   }
 
-  /** Sets when the interviews run. Links go out by it, once the interviews are open. */
+  /**
+   * Sets when the interviews run. Links go out by it, once the interviews
+   * are open. Whose link is out but never reached them (`#resendable`)
+   * goes with their team to its new moment: the admin picked another day
+   * to send on, so it is sent then.
+   */
   savePlan(plan: Plan, by: AuditActor): OnboardingView {
     this.ctx.storage.transactionSync(() => {
+      const before = this.#row().plan;
+      if (before !== null) {
+        const again = this.#resendable();
+        for (const { id, team } of this.#roster()?.people ?? []) {
+          if (
+            again.has(id) &&
+            sendsFrom(plan, team) !== sendsFrom(before, team)
+          ) {
+            this.#db.delete(links).where(eq(links.person, id)).run();
+            this.#mail.dropLinkMail(id);
+          }
+        }
+      }
       this.#db
         .update(onboarding)
         .set({ plan: JSON.stringify(plan) })
@@ -4968,6 +4986,7 @@ export class Onboarding extends CoreObject {
     );
     // Everyone's link mail read once: the list can be thousands.
     const mails = this.#mail.linkStates();
+    const again = this.#resendable();
     return listed.map((person) => {
       const taken = out.get(person.id);
       const mail = mails.get(person.id);
@@ -4979,6 +4998,7 @@ export class Onboarding extends CoreObject {
         path: taken === undefined ? null : interviewPagePath,
         fresh: taken !== undefined && Onboarding.#unsentLink(taken, mail),
         mailFailed: mail === "failed",
+        resends: again.has(person.id),
       };
     });
   }
@@ -6342,6 +6362,38 @@ export class Onboarding extends CoreObject {
     mail: MailState["state"] | undefined
   ): boolean {
     return takenAt === null && mail !== "queued" && mail !== "sent";
+  }
+
+  /**
+   * Whose link another day in the plan sends again: out, its mail never
+   * left for want of a sender, not handed over by the admin, and nothing
+   * of their interview begun. Never an address that refused it, nor
+   * someone who withdrew or was erased.
+   */
+  #resendable(): Set<string> {
+    if (!mailSends(this.env)) {
+      return new Set();
+    }
+    const again = this.#mail.linksNeverLeft();
+    const kept = [
+      ...this.#db
+        .select({ person: links.person })
+        .from(links)
+        .where(or(isNotNull(links.takenAt), isNotNull(links.erasedAt)))
+        .all(),
+      ...this.#db
+        .select({ person: interviewStates.person })
+        .from(interviewStates)
+        .all(),
+      ...this.#db
+        .select({ person: participations.person })
+        .from(participations)
+        .all(),
+    ];
+    for (const { person } of kept) {
+      again.delete(person);
+    }
+    return again;
   }
 
   /** Whether `person`'s link is out and still the admin's to send (`#unsentLink`). */

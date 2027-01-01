@@ -489,21 +489,26 @@ describe("the interview link emails", () => {
         ["ute@acme-mail.test", "reminder"],
       ],
       afterLinks: {
-        uli: { ...unfinished, fresh: false, mailFailed: false },
-        uma: { ...unfinished, fresh: false, mailFailed: false },
-        ute: { ...unfinished, fresh: true, mailFailed: true },
+        uli: { ...unfinished, fresh: false, mailFailed: false, resends: false },
+        uma: { ...unfinished, fresh: false, mailFailed: false, resends: false },
+        ute: { ...unfinished, fresh: true, mailFailed: true, resends: false },
       },
       // Uma's reminder failed, Uli finished: to the admin, the same.
       afterReminder: {
-        uli: { ...unfinished, fresh: false, mailFailed: false },
-        uma: { ...unfinished, fresh: false, mailFailed: false },
-        ute: { ...unfinished, fresh: true, mailFailed: true },
+        uli: { ...unfinished, fresh: false, mailFailed: false, resends: false },
+        uma: { ...unfinished, fresh: false, mailFailed: false, resends: false },
+        ute: { ...unfinished, fresh: true, mailFailed: true, resends: false },
       },
       staffSaw: [
         ["uma", "reminder"],
         ["ute", "link"],
       ],
-      afterAgain: { ...unfinished, fresh: false, mailFailed: false },
+      afterAgain: {
+        ...unfinished,
+        fresh: false,
+        mailFailed: false,
+        resends: false,
+      },
     });
   });
 
@@ -759,6 +764,60 @@ describe("the interview link emails", () => {
     } finally {
       await setStoreEnv(store, was);
     }
+  });
+
+  it("go again on another day the admin picks where theirs never left for want of a sender: not once they started, or the admin sent it", async () => {
+    const start = startMonday();
+    const by = { type: "system" } as const;
+    const store = await plannedStore(start);
+    const stopped = "E_ACCOUNT_SUSPENDED";
+    const mail = await captureMail(store, stopped, stopped, stopped);
+    /** Whose links are out, and whether another day sends them again. */
+    const out = async () => {
+      const links = await store.linksToSend();
+      return Object.fromEntries(
+        links
+          .filter((link) => link.path !== null)
+          .map((link) => [link.person, link.resends])
+      );
+    };
+    await store.releaseDue(morning(start));
+    await store.deliverMail(Date.parse(morning(start)));
+    const leadFailed = await out();
+    await interviewed(store, "lea", morning(start, 1));
+    await store.releaseDue(morning(start, 3));
+    await store.deliverMail(Date.parse(morning(start, 3)));
+    await store.linksTaken(["sam"], by);
+    const failed = await out();
+    // The same day again, for longer: nothing to send again.
+    await store.savePlan({ start, days: 21 }, by);
+    const sameDay = await out();
+    const next = addDays(start, 7);
+    await store.savePlan({ start: next, days: 14 }, by);
+    await store.releaseDue(morning(next));
+    await store.deliverMail(Date.parse(morning(next)));
+    const ahead = { out: await out(), sent: mail.sent.length };
+    // The team's wait for its lead counts from the new day, as for any other.
+    await store.releaseDue(morning(next, 3));
+    await store.deliverMail(Date.parse(morning(next, 3)));
+    const links = await store.linksToSend();
+    const sid = links.find((link) => link.person === "sid");
+    expect({
+      leadFailed,
+      failed,
+      sameDay,
+      ahead,
+      sent: mail.sent.map(whichTo),
+      sid: [sid?.fresh, sid?.mailFailed, sid?.resends],
+    }).toStrictEqual({
+      leadFailed: { lea: true },
+      // Pia has no address: hers was never a mail of Grasp's.
+      failed: { lea: false, sam: false, sid: true, pia: false },
+      sameDay: { lea: false, sam: false, sid: true, pia: false },
+      ahead: { out: { lea: false, sam: false, pia: false }, sent: 0 },
+      sent: [["sid@acme.test", "link"]],
+      sid: [false, false, false],
+    });
   });
 
   it("leave a link whose mail bounced while there was a sender the admin's to send once the sender is gone and they correct the address", async () => {

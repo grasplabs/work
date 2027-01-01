@@ -20,6 +20,7 @@ import { pane } from "./pane.ts";
 import { roundsOf } from "./plan.ts";
 import { SendPlanForm, useDayWords } from "./send-plan-form.tsx";
 import {
+  choiceAgain,
   choiceHolds,
   choiceShown,
   heldAmong,
@@ -33,7 +34,7 @@ import { useInnerBack } from "./setup-frame.tsx";
 import { refreshWhileBusy, useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer } from "./step-voice.tsx";
-import { firstDayFixed } from "./unsaved.ts";
+import { firstDayFixed, firstDayMissed } from "./unsaved.ts";
 import { WhenList } from "./when-list.tsx";
 import type { Next } from "./when-list.tsx";
 
@@ -60,7 +61,8 @@ const copied = msg`Copied. Send it from your own email.`;
 
 /** What the card holds: days to pick, or why there are none. */
 type Shows =
-  | { kind: "day" }
+  /** `missed`: the day picked before passed, and nothing was sent on it. */
+  | { kind: "day"; missed: boolean }
   | { kind: "nobody" }
   /**
    * Fixed: the first day passed with links already issued, on which day and
@@ -103,7 +105,9 @@ const useTeamWords = (shows: Shows): { body: string; spoken: string } => {
   }
   const gets = t`Everyone gets a personal link and talks to me when it suits them, in about 20 minutes.`;
   return {
-    body: gets,
+    body: shows.missed
+      ? t`The day you picked has passed and nothing has been sent. Pick a new day.`
+      : gets,
     spoken: `${t`On which day shall I send the invitations?`} ${gets} ${t`Tell your team before that day. I’ve written a message you can send them.`}`,
   };
 };
@@ -228,17 +232,26 @@ const TeamNote = ({
   );
 };
 
-/** The choice the step opens on: any unsaved draft while the day can still change, else what core saved. */
+/**
+ * The choice the step opens on: any unsaved draft while the day can still
+ * change, else what core saved; where its day was missed, on the next
+ * working day.
+ */
 const initialChoice = (
-  plan: OnboardingView["plan"],
+  data: StepProps["data"],
   today: string,
-  teamIds: readonly string[],
-  fixed: boolean
+  teamIds: readonly string[]
 ): SendChoice => {
-  const drafted = fixed ? undefined : planDraft.of(JSON.stringify(plan));
-  return drafted === undefined
-    ? choiceShown(plan, today, teamIds)
-    : heldAmong(drafted, teamIds);
+  const { plan } = data.view;
+  const drafted = firstDayFixed(data, today)
+    ? undefined
+    : planDraft.of(JSON.stringify(plan));
+  if (drafted !== undefined) {
+    return heldAmong(drafted, teamIds);
+  }
+  return plan !== null && firstDayMissed(data, today)
+    ? choiceAgain(plan, today, teamIds)
+    : choiceShown(plan, today, teamIds);
 };
 
 /** What the card shows for the current plan and issued links. */
@@ -247,9 +260,9 @@ const showsOf = (
   choice: SendChoice,
   teams: readonly { id: string; name: string }[],
   words: (day: string) => string,
-  fixed: boolean
+  today: string
 ): Shows => {
-  if (fixed) {
+  if (firstDayFixed(data, today)) {
     return {
       kind: "fixed",
       day: words(choice.day),
@@ -258,7 +271,9 @@ const showsOf = (
       unplanned: unplannedOf(data.view.plan, teams),
     };
   }
-  return data.view.roster === null ? { kind: "nobody" } : { kind: "day" };
+  return data.view.roster === null
+    ? { kind: "nobody" }
+    : { kind: "day", missed: firstDayMissed(data, today) };
 };
 
 export const TeamStep = ({
@@ -285,7 +300,7 @@ export const TeamStep = ({
   // A link was already issued and its day has passed: it stays as it is.
   const fixed = firstDayFixed(data, today);
   const [choice, setChoice] = useState(() =>
-    initialChoice(view.plan, today, teamIds, fixed)
+    initialChoice(data, today, teamIds)
   );
   // All at once is the usual; taking a team out is a press away.
   const [byTeam, setByTeam] = useState(choice.held.length > 0);
@@ -328,7 +343,7 @@ export const TeamStep = ({
   const planned = view.roster !== null;
   const asked = planned && !fixed;
   const words = useDayWords(today);
-  const shows = showsOf(data, choice, teams, words, fixed);
+  const shows = showsOf(data, choice, teams, words, today);
   const { body, spoken } = useTeamWords(shows);
   const { leadCount, held } = roundsOf(view.roster, {
     later: Object.fromEntries(choice.held.map((id) => [id, null])),

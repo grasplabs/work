@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  choiceAgain,
   choiceHolds,
   choiceOfPlan,
   choiceShown,
@@ -28,6 +29,22 @@ describe("a choice", () => {
       heldTime: "09:00",
     });
     expect(choiceHolds(choice, ["a", "b"])).toBeTruthy();
+  });
+
+  it("starts again on the next working day where its own passed, at its hour, each team held back after it as it was", () => {
+    const at = new Date("2026-09-28T14:30:00").toISOString();
+    const again = (later: Record<string, string | null>) =>
+      choiceAgain({ start: "2026-09-28", at, later }, "2026-10-05", ["a", "b"]);
+    const anew = { day: "2026-10-06", time: "14:30", held: ["b"] };
+    expect({
+      unplanned: again({ b: null, gone: null }),
+      after: again({ b: new Date("2026-10-12T10:00:00").toISOString() }),
+      passed: again({ b: new Date("2026-10-01T10:00:00").toISOString() }),
+    }).toStrictEqual({
+      unplanned: { ...anew, heldDay: null, heldTime: "09:00" },
+      after: { ...anew, heldDay: "2026-10-12", heldTime: "10:00" },
+      passed: { ...anew, heldDay: "2026-10-07", heldTime: "10:00" },
+    });
   });
 
   it("becomes a plan with the moment on this device's clock", () => {
