@@ -90,10 +90,20 @@ export const rows = stylex.create({
 });
 
 const styles = stylex.create({
+  // Forced colours drop the fill: an edge keeps the button plain to see.
+  pill: {
+    borderWidth: { default: 0, [media.forcedColors]: 1 },
+    borderStyle: "solid",
+    borderColor: {
+      default: "currentColor",
+      [media.forcedColors]: "ButtonText",
+    },
+  },
   // It comes out from under the name's end as the pill is pointed at.
   more: {
     display: "grid",
     placeItems: "center",
+    flexShrink: 0,
     overflow: "hidden",
     width: {
       default: 0,
@@ -200,7 +210,12 @@ export const PillPanel = ({
         }}
         ref={pill}
         type="button"
-        {...stylex.props(chatPill, stylex.defaultMarker(), focusRing)}
+        {...stylex.props(
+          chatPill,
+          styles.pill,
+          stylex.defaultMarker(),
+          focusRing
+        )}
       >
         <PillHead look={look} mood={mood} />
         <span {...stylex.props(rows.name)}>{name}</span>
