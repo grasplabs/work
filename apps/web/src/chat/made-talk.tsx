@@ -4,7 +4,7 @@ import { duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { soulSays } from "./chat-soul.ts";
+import { soulSays, youSay } from "./chat-soul.ts";
 
 // What was said while a Soul was made (teammates/creator.tsx): Stephen asks,
 // the person answers, and in the end the Soul speaks for itself, in a chat of its own.
@@ -69,13 +69,16 @@ export const MadeBubble = ({
         styles.one,
         (own || name !== undefined) && styles.turn,
         fresh && styles.comes(`${waits}ms`),
-        !own && soulSays
+        own ? youSay : soulSays
       )}
     >
       {name === undefined ? null : (
         <span {...stylex.props(visuallyHidden)}>{name}</span>
       )}
-      <Bubble align={own ? "end" : "start"} variant="tinted">
+      <Bubble
+        align={own ? "end" : "start"}
+        variant={own ? "default" : "tinted"}
+      >
         <BubbleContent>{children}</BubbleContent>
       </Bubble>
     </div>

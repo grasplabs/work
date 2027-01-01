@@ -39,7 +39,7 @@ import { copyText } from "../../copy.ts";
 import { formatDateTime, formatTime } from "../../format.ts";
 import { useMediaQuery } from "../../hooks/use-media-query.ts";
 import { useToday } from "../../hooks/use-minute.ts";
-import { inSoulSays, soulSays } from "../chat-soul.ts";
+import { inSoulSays, inYouSay, soulSays, youSay } from "../chat-soul.ts";
 import { startOf } from "../composer/quote.ts";
 import { daysAgo } from "../list/chat-history.ts";
 import { talkMarker } from "../reading.stylex.ts";
@@ -415,7 +415,7 @@ export const TalkBubble = ({
     <div
       {...stylex.props(
         styles.line,
-        own ? styles.own : soulSays,
+        own ? [styles.own, youSay] : soulSays,
         live && styles.comes,
         talkMarker
       )}
@@ -430,17 +430,15 @@ export const TalkBubble = ({
           <Bubble
             align={own ? "end" : "start"}
             style={styles.bubble}
-            variant="tinted"
+            variant={own ? "default" : "tinted"}
           >
             <BubbleContent
               cut={reaction && value !== undefined}
               style={styles.bubble}
             >
-              {own ? (
-                children
-              ) : (
-                <div {...stylex.props(inSoulSays)}>{children}</div>
-              )}
+              <div {...stylex.props(own ? inYouSay : inSoulSays)}>
+                {children}
+              </div>
             </BubbleContent>
             {reaction === undefined ? null : (
               <OwnReaction
