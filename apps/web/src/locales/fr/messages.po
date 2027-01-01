@@ -2463,6 +2463,10 @@ msgctxt "a standalone chip listing an unnamed source under an answer"
 msgid "{unknown, plural, one {a connection} other {# connections}}"
 msgstr "{unknown, plural, one {une connexion} other {# connexions}}"
 
+#: src/settings/team-members-dialog.tsx
+msgid "{unsaved, plural, one {{saved} · # change not saved} other {{saved} · # changes not saved}}"
+msgstr "{unsaved, plural, one {{saved} · # modification non enregistrée} other {{saved} · # modifications non enregistrées}}"
+
 #: src/workflows/today-lanes.tsx
 msgid "{unseen, plural, one {# more run today, of a workflow you can't see} other {# more runs today, of workflows you can't see}}"
 msgstr "{unseen, plural, one {# exécution de plus aujourd’hui, d’un workflow que vous ne pouvez pas voir} other {# exécutions de plus aujourd’hui, de workflows que vous ne pouvez pas voir}}"
@@ -18548,6 +18552,10 @@ msgstr "Pas une image PNG, JPEG ou WebP"
 msgid "Not active yet · {first}"
 msgstr "Pas encore actif · {first}"
 
+#: src/settings/team-members-dialog.tsx
+msgid "Not added"
+msgstr "Non ajouté"
+
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 msgid "Not added yet"
@@ -18763,6 +18771,7 @@ msgstr "Ne reçoit pas d’e-mails"
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/ai-provider-list.tsx
 #: src/settings/guests.tsx
+#: src/settings/team-members-dialog.tsx
 msgid "Not removed"
 msgstr "Non supprimé"
 

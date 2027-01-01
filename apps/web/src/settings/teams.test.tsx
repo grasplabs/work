@@ -451,6 +451,18 @@ const peopleDrawn = () => {
   };
 };
 
+/** Each drawn person row in the open team dialog: name, checkbox state, and any unsaved badge. */
+const rowStates = () =>
+  [...document.querySelectorAll('[aria-label="People to tick"] li')].map(
+    (row) => ({
+      name: nameIn(row),
+      checked:
+        row.querySelector('[role="checkbox"]')?.getAttribute("aria-checked") ===
+        "true",
+      pending: row.querySelector('[data-slot="badge"]')?.textContent ?? null,
+    })
+  );
+
 /** Types `words` in the open team dialog's search. */
 const searched = async (words: string): Promise<void> => {
   const input = found('input[type="search"]', "Find people");
@@ -1473,30 +1485,43 @@ describe("Settings › Members › Teams", () => {
     });
   });
 
-  it("shows who got on where one of several is refused, and sends only who is left when saved again", async () => {
+  it("shows saved and unsaved membership when a save is refused halfway, and sends only what is left on retry", async () => {
     const teams: OrganizationTeam[] = [
-      { id: "team-sales", name: "Sales", memberIds: [] },
+      {
+        id: "team-sales",
+        name: "Sales",
+        memberIds: ["person-007", "person-008"],
+      },
     ];
-    await shownRead({ teams, members: manyMembers(3) });
+    await shownRead({ teams, members: manyMembers(8) });
     let refused = "person-002";
-    const asked: string[] = [];
+    let inFlight: PromiseWithResolvers<boolean> | undefined =
+      Promise.withResolvers<boolean>();
+    const asked: [string | undefined, string][] = [];
     const sending = { now: 0, most: 0 };
-    vi.stubGlobal("fetch", async (_url: string, { body }: { body: string }) => {
+    vi.stubGlobal("fetch", async (url: string, { body }: { body: string }) => {
       const { userId } = z
         .object({ userId: z.string() })
         .parse(JSON.parse(body));
-      asked.push(userId);
+      const action = url.split("/").at(-1);
+      asked.push([action, userId]);
       sending.now += 1;
       sending.most = Math.max(sending.most, sending.now);
-      await Promise.resolve();
-      sending.now -= 1;
       if (userId === refused) {
+        await Promise.resolve();
+        sending.now -= 1;
         return Response.json({ code: "SOMETHING_ELSE" }, { status: 409 });
       }
+      await (inFlight?.promise ?? Promise.resolve());
+      sending.now -= 1;
+      const current = teams[0]?.memberIds ?? [];
       teams[0] = {
         id: "team-sales",
         name: "Sales",
-        memberIds: [...(teams[0]?.memberIds ?? []), userId],
+        memberIds:
+          action === "remove-team-member"
+            ? current.filter((id) => id !== userId)
+            : [...current, userId],
       };
       return Response.json({ ok: true });
     });
@@ -1504,25 +1529,96 @@ describe("Settings › Members › Teams", () => {
     await ticked("Person 001");
     await ticked("Person 002");
     await ticked("Person 003");
-    await click(found("button", "Save changes"));
-    const open = document.querySelector('[role="dialog"]') !== null;
+    await ticked("Person 007");
+    await ticked("Person 004");
+    await ticked("Person 005");
+    await ticked("Person 006");
+    await ticked("Person 008");
+    // The refusal, and the moment the button shows it, on the test's clock: a press then does nothing.
+    vi.useFakeTimers();
+    let afterFailure: {
+      open: boolean;
+      status: string | null | undefined;
+      alert: string[];
+      rows: ReturnType<typeof rowStates>;
+    };
+    try {
+      await act(async () => {
+        found("button", "Save changes").click();
+        // Let the six requests start and the refusal settle before the other five answer.
+        for (let turn = 0; turn < 10; turn += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- one turn after another
+          await Promise.resolve();
+        }
+        inFlight?.resolve(true);
+        inFlight = undefined;
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      afterFailure = {
+        open: document.querySelector('[role="dialog"]') !== null,
+        status: document.querySelector('[role="dialog"] [role="status"]')
+          ?.textContent,
+        alert: alerts(),
+        rows: rowStates(),
+      };
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(durations.hold);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     const first = asked.splice(0);
     refused = "";
-    // The button says it failed for a moment first.
-    await vi.waitFor(
-      async () => {
-        await settled();
-        found("button", "Save changes");
-      },
-      { timeout: 5 * durations.hold }
-    );
     await click(found("button", "Save changes"));
 
-    expect({ open, first, again: asked, most: sending.most }).toStrictEqual({
-      open: true,
-      first: ["person-001", "person-002", "person-003"],
-      again: ["person-002"],
-      most: 3,
+    expect({
+      afterFailure,
+      first,
+      again: asked,
+      most: sending.most,
+      closed: document.querySelector('[role="dialog"]') === null,
+      members: teams[0]?.memberIds.toSorted(),
+    }).toStrictEqual({
+      afterFailure: {
+        open: true,
+        status: "5 people in the team · 3 changes not saved",
+        alert: ["Sales couldn't be saved. Try again."],
+        rows: [
+          { name: "Person 007", checked: false, pending: null },
+          { name: "Person 008", checked: false, pending: "Not removed" },
+          { name: "Person 001", checked: true, pending: null },
+          { name: "Person 002", checked: true, pending: "Not added" },
+          { name: "Person 003", checked: true, pending: null },
+          { name: "Person 004", checked: true, pending: null },
+          { name: "Person 005", checked: true, pending: null },
+          { name: "Person 006", checked: true, pending: "Not added" },
+        ],
+      },
+      first: [
+        ["add-team-member", "person-001"],
+        ["add-team-member", "person-002"],
+        ["add-team-member", "person-003"],
+        ["remove-team-member", "person-007"],
+        ["add-team-member", "person-004"],
+        ["add-team-member", "person-005"],
+      ],
+      again: [
+        ["add-team-member", "person-002"],
+        ["add-team-member", "person-006"],
+        ["remove-team-member", "person-008"],
+      ],
+      most: 6,
+      closed: true,
+      members: [
+        "person-001",
+        "person-002",
+        "person-003",
+        "person-004",
+        "person-005",
+        "person-006",
+      ],
     });
   });
 
