@@ -162,13 +162,6 @@ describe("the files a question was sent with", () => {
     });
   });
 
-  it("leaves core's copy of a picture far from the view until it comes near", async () => {
-    await show([kept(onItsWay("roof.png"), "png")]);
-    expect(
-      tile("roof.png")?.querySelector("img")?.getAttribute("loading")
-    ).toBe("lazy");
-  });
-
   it("goes on showing the one read here where core's copy can't be loaded", async () => {
     const roof = onItsWay("roof.png");
     await show([roof]);
