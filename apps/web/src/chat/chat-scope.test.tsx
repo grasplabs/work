@@ -338,9 +338,6 @@ const ChatsPage = () => {
   );
 };
 
-/** The person's own mailbox, as core lists it. */
-const mailbox = { provider: "google", scope: "personal", status: "active" };
-
 /** How core answers, where a test says otherwise. */
 interface Answers {
   /** Asking for an App's own chats. */
@@ -353,8 +350,6 @@ interface Answers {
   teammate?: (input: { teammateId: string }) => Promise<unknown>;
   /** What its playbook says. */
   playbook?: () => Promise<string>;
-  /** The connections core lists. */
-  connected?: readonly unknown[] | undefined;
   /** What core's list has of a chat. */
   summary?: (chatId: string) => Promise<ChatSummary>;
   /** What waits on the person, as Home last read it. */
@@ -370,7 +365,6 @@ const opened = async (
     following,
     teammate,
     playbook = async () => await Promise.resolve("Be kind."),
-    connected = [],
     summary = async (id) => await Promise.resolve(summaryOf(id)),
     waits,
   }: Answers = {}
@@ -438,7 +432,7 @@ const opened = async (
       connections: {
         agent: async (id: string) =>
           await Promise.resolve({ id, name: "Scout" }),
-        list: async () => await Promise.resolve(connected),
+        list: async () => await Promise.resolve([]),
         catalog: async () => await Promise.resolve({ entries: [] }),
       },
     }),
@@ -854,7 +848,7 @@ describe("what Grasp's chat is about", () => {
       reads: [ada.teammateId, ada.teammateId],
       before: false,
       says: "Ada",
-      back: "/teammates",
+      back: "/souls",
       labels: [],
       look: "oval-leaf",
       placeholder: "Message Ada…",
@@ -993,7 +987,7 @@ describe("what Grasp's chat is about", () => {
     });
   });
 
-  it("offers something to begin with in a new chat with a Soul, which a press asks, and no model to choose", async () => {
+  it("has nothing to press in a new chat with a Soul but its box, and no model to choose", async () => {
     const door = await opened("/door", {
       forSubject: async () => await Promise.resolve([]),
       following: async () => {
@@ -1008,20 +1002,14 @@ describe("what Grasp's chat is about", () => {
     await press("New chat with Ada");
     await settled();
     const model = document.querySelector('[aria-label^="Model"]');
-    await press("What can you do for me?");
-    await settled();
 
     expect({
-      asked: door.sent.map(({ question }) => question?.text),
+      asked: door.sent.length,
       model,
-      offers: document.body.textContent.includes(
-        "Do something for me every day"
-      ),
-    }).toStrictEqual({
-      asked: ["What can you do for me?"],
-      model: null,
-      offers: false,
-    });
+      // Its hello, and what it does, are all that stands there.
+      under: [...document.querySelectorAll('[data-slot="bubble"]')].at(-1)
+        ?.parentElement?.nextElementSibling,
+    }).toStrictEqual({ asked: 0, model: null, under: null });
   });
 
   it("says in a Soul's chat how many of its replies wait to be checked, and leads to the first, never one that is going out", async () => {
@@ -1046,80 +1034,37 @@ describe("what Grasp's chat is about", () => {
       leads: line?.getAttribute("href"),
     }).toStrictEqual({
       says: "2 replies are ready for you to check",
-      leads: `/teammates?item=${ada.teammateId}&draft=${draftId(3)}`,
+      leads: `/souls?item=${ada.teammateId}&draft=${draftId(3)}`,
     });
   });
 
   it.each([
     {
-      who: "its own job and requests to who may read its playbook",
+      who: "its own job to who may read its playbook",
       rights: ["playbook"],
       playbook:
         "Answer customers in one mail. Refunds are mine.\n## Use when an order is late\n## Use when something broke\n## Use when somebody is angry",
       says: "What I do: Answer customers in one mail.",
-      offers: [
-        "Show me what you’d write when an order is late",
-        "Show me what you’d write when something broke",
-      ],
-    },
-    {
-      who: "requests asked in the words' own language, as a clause can't stand alone",
-      rights: ["playbook"],
-      playbook:
-        "Ik beantwoord vragen van klanten.\n## Use when iemand iets wil terugsturen of ruilen\n## Use when klacht over de levering",
-      says: "Ik beantwoord vragen van klanten.",
-      offers: [
-        "Laat eens zien wat je schrijft als iemand iets wil terugsturen of ruilen",
-        "Klacht over de levering",
-      ],
-    },
-    {
-      who: "its owner's own mail first, where a mailbox of theirs is connected",
-      rights: ["playbook"],
-      connected: [mailbox],
-      playbook:
-        "I answer customer questions.\n## Use when an order is late\n## Use when something broke",
-      says: "I answer customer questions.",
-      offers: [
-        "Show me what you’d write to my last three mails that are for you",
-        "Show me what you’d write when an order is late",
-      ],
     },
     {
       who: "its first chat as its playbook has it, before anything else",
       rights: ["playbook"],
-      connected: [mailbox],
       playbook:
         "I answer customers.\n## Use when an order is late\n## First chat\nI write the answers to your customers.\n- Which orders are late?\n- Write that an order is late",
       says: "I write the answers to your customers.",
-      offers: ["Which orders are late?", "Write that an order is late"],
     },
     {
-      who: "its job and requests where an ask of its first chat is too long",
+      who: "its job where an ask of its first chat is too long",
       rights: ["playbook"],
       playbook:
         "I answer customers.\n## Use when an order is late\n## First chat\nI write your answers.\n- Which orders are late?\n- Write to all who wait for an order since last week",
       says: "I answer customers.",
-      offers: ["Show me what you’d write when an order is late"],
-    },
-    {
-      who: "no word of mail where the mailbox isn't theirs or waits for a sign-in",
-      rights: ["playbook"],
-      connected: [
-        { ...mailbox, scope: "shared" },
-        { ...mailbox, status: "needs_reauth" },
-        { ...mailbox, provider: "hubspot" },
-      ],
-      playbook: "I answer customer questions.\n## Use when an order is late",
-      says: "I answer customer questions.",
-      offers: ["Show me what you’d write when an order is late"],
     },
     {
       who: "its job behind a word of ours where it isn't said of itself",
       rights: ["playbook"],
       playbook: "Je houdt de facturen bij.\n## Use when een factuur te laat is",
       says: "What I do: Je houdt de facturen bij.",
-      offers: ["Laat eens zien wat je schrijft als een factuur te laat is"],
     },
     {
       who: "its role alone to anybody else",
@@ -1127,28 +1072,24 @@ describe("what Grasp's chat is about", () => {
       playbook:
         "Never to be read.\n## Use when it is secret\n## First chat\nI write secrets.\n- Tell one\n- Tell two",
       says: "What I do: Customer questions.",
-      offers: ["What can you do for me?", "Do something for me every day"],
     },
     {
       who: "nothing more where its playbook names no requests",
       rights: ["playbook"],
       playbook: "Ask for what is missing.",
       says: "What can I help you with?",
-      offers: ["What can you do for me?", "Do something for me every day"],
     },
     {
       who: "nothing more where core can't say, asked once",
       rights: ["playbook"],
       playbook: undefined,
       says: "What can I help you with?",
-      offers: ["What can you do for me?", "Do something for me every day"],
     },
   ])(
     "opens a new chat with a Soul with $who",
-    async ({ rights, connected, playbook, says, offers }) => {
+    async ({ rights, playbook, says }) => {
       let read = 0;
       const door = await opened("/door", {
-        connected,
         forSubject: async () => await Promise.resolve([]),
         following: async () => {
           await Promise.resolve();
@@ -1170,30 +1111,16 @@ describe("what Grasp's chat is about", () => {
       });
       await press("New chat with Ada");
       await settled();
-      const offered = [...document.querySelectorAll<HTMLElement>("fieldset")]
-        .filter((each) => wordsOf(each).startsWith("Start with"))
-        .flatMap((each) => [...each.querySelectorAll("button")].map(wordsOf));
       // Hello first, and then what it does, each a message of its own.
       const said = ["Hi, I’m Ada 👋", says].map((words) =>
         [...document.querySelectorAll('[data-slot="bubble"]')].some(
           ({ textContent }) => textContent === words
         )
       );
-      const asks = read;
-      const [first = ""] = offers;
-      await press(first);
-      await settled();
-
-      expect({
-        said,
-        offered,
-        read: asks,
-        asked: door.sent.map(({ question }) => question?.text),
-      }).toStrictEqual({
+      expect({ said, read, asked: door.sent.length }).toStrictEqual({
         said: [true, true],
-        offered: offers,
         read: rights.length,
-        asked: [first],
+        asked: 0,
       });
     }
   );
@@ -1320,7 +1247,7 @@ describe("what Grasp's chat is about", () => {
     });
     await press("New chat with Ada");
     await settled();
-    await press("What can you do for me?");
+    await asked("What is new?");
     await settled();
     const stood = [names()];
     await act(async () => {

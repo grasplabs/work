@@ -195,7 +195,7 @@ import {
 } from "./shown.ts";
 import type { ShownRange } from "./shown.ts";
 import { viewedSubject } from "./subjects.ts";
-import { proposeNoteTool } from "./teammate-notes.ts";
+import { proposedBy } from "./teammate-name.ts";
 import type { ChatTeammate } from "./teammate.ts";
 import { answeredAtIn, asksPerson, messageIdOf } from "./transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./transcript.ts";
@@ -4780,14 +4780,13 @@ export class ChatHarness {
         scope.unattended === true ||
         request.context.asked === true
           ? {}
-          : {
-              note: proposeNoteTool(
-                env,
-                scope.personId,
-                request.context.reviews,
-                async () => await this.#recentQuestions()
-              ),
-            }),
+          : proposedBy(
+              env,
+              scope.personId,
+              request.context.reviews,
+              request.context.renames === true,
+              async () => await this.#recentQuestions()
+            )),
         ...(request.context.helpers === undefined
           ? {}
           : {

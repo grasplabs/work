@@ -1574,6 +1574,10 @@ msgstr "{name} is al toegevoegd"
 msgid "{name} is approved"
 msgstr "{name} is goedgekeurd"
 
+#: src/chat/cards/name-card.tsx
+msgid "{name} is called {called} now."
+msgstr "{name} heet nu {called}."
+
 #: src/chat/cards/connector-proposal-card.tsx
 #: src/settings/add-connection/words.ts
 msgid "{name} is connected"
@@ -4584,6 +4588,10 @@ msgstr "Een ander veld heeft deze naam al. Kies een andere."
 msgid "Another link is waiting for your answer, or you just turned one down. Try again in a moment."
 msgstr "Er wacht een andere link op je antwoord, of je hebt er net een geweigerd. Probeer het zo opnieuw."
 
+#: src/chat/cards/name-card.tsx
+msgid "Another name for {name}: {called}"
+msgstr "Een andere naam voor {name}: {called}"
+
 #: src/brain/source-search.tsx
 msgctxt "how search found a memory"
 msgid "Another side of a disputed fact"
@@ -5416,6 +5424,10 @@ msgstr "Een server gevraagd wat er nodig is om hem als connector toe te voegen"
 msgid "Asked a Soul for a new draft"
 msgstr "Nieuw concept van een Soul aangevraagd"
 
+#: src/chat/thread/tool-lines.ts
+msgid "Asked about the new name"
+msgstr "Naar de nieuwe naam gevraagd"
+
 #: src/connections/requested-connectors.tsx
 msgid "Asked by {asker}"
 msgstr "Aangevraagd door {asker}"
@@ -5584,6 +5596,10 @@ msgstr "Vragen"
 #: src/chat/thread/tool-lines.ts
 msgid "Asking {soul}"
 msgstr "Vraagt het {soul}"
+
+#: src/chat/thread/tool-lines.ts
+msgid "Asking about the new name"
+msgstr "Vraagt naar de nieuwe naam"
 
 #: src/chat/thread/tool-lines.ts
 msgid "Asking to connect {binding}"
@@ -7697,7 +7713,7 @@ msgstr "Verkoop"
 #: src/brain/brain.ts
 #: src/interview/role.tsx
 #: src/routes/_shell.settings.workspace.tsx
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/org-card.tsx
 #: src/settings/sections.ts
@@ -9895,10 +9911,6 @@ msgctxt "a workflow step that acts in an app"
 msgid "Do"
 msgstr "Doen"
 
-#: src/chat/chat-body.tsx
-msgid "Do something for me every day"
-msgstr "Doe elke dag iets voor me"
-
 #: src/chat/approvals/approval-calls.ts
 msgid "Do something outside Grasp"
 msgstr "Iets buiten Grasp doen"
@@ -10065,6 +10077,10 @@ msgstr "Gedaan in een run"
 #: src/interview/words.ts
 msgid "Done right"
 msgstr "Wanneer het goed is"
+
+#: src/teammates/creator.tsx
+msgid "Done, it’s {name} now."
+msgstr "Is veranderd, het is nu {name}."
 
 #: src/home/mail/mail-body.tsx
 msgid "Done: {label}"
@@ -12042,6 +12058,10 @@ msgstr "Content voor websites en apps vinden, bewerken en publiceren"
 msgid "Finds what your company already knows."
 msgstr "Vindt wat je bedrijf al weet."
 
+#: src/teammates/creator.tsx
+msgid "Fine by me, I’m {name} now. Anything else?"
+msgstr "Prima, ik heet nu {name}. Verder nog iets?"
+
 #: src/workflows/panel-frame.tsx
 msgctxt "a workflow step that ends it successfully"
 msgid "Finish"
@@ -12764,6 +12784,10 @@ msgstr "Oké, daar hou ik rekening mee. Verder nog iets?"
 #: src/onboarding/leads-step.tsx
 msgid "Got it, I’ll start with them."
 msgstr "Helder, die spreek ik als eerste."
+
+#: src/teammates/creator.tsx
+msgid "Got it, I’ve changed that."
+msgstr "Oké, dat heb ik aangepast."
 
 #: src/interview/start.tsx
 msgid "Got it."
@@ -13682,10 +13706,6 @@ msgstr "Help Grasp om Stephen te verbeteren"
 msgid "Help me adjust my reply."
 msgstr "Help me mijn antwoord aan te passen."
 
-#: src/chat/chat-body.tsx
-msgid "Help me answer a customer"
-msgstr "Help me een klant antwoord te geven"
-
 #: src/home/mail/mail-body.tsx
 msgid "Help me answer this mail."
 msgstr "Help me deze mail te beantwoorden."
@@ -13697,14 +13717,6 @@ msgstr "Help me een e-mail op te stellen. Vraag me voor wie hij is en wat erin m
 #: src/brain/opportunity-drafts.ts
 msgid "Help me explore “{title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything."
 msgstr "Help me om ‘{title}’ te verkennen. Vraag me of deze acties samenhangen voordat je verbeteringen voorstelt. Maak of wijzig niets."
-
-#: src/chat/chat-body.tsx
-msgid "Help me plan a demo"
-msgstr "Help me een demo te plannen"
-
-#: src/chat/chat-body.tsx
-msgid "Help me write a quote"
-msgstr "Help me met een offerte"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -14313,6 +14325,10 @@ msgstr "Ik ben er klaar voor"
 #: src/teammates/creator.tsx
 msgid "I’m writing down how {name} will work. One moment."
 msgstr "Ik schrijf even op hoe {name} gaat werken. Momentje."
+
+#: src/teammates/creator.tsx
+msgid "I’ve written that down for {name}. Anything else?"
+msgstr "Ik heb het opgeschreven voor {name}. Verder nog iets?"
 
 #: src/activity/audit-event.tsx
 msgid "ID"
@@ -17123,11 +17139,11 @@ msgstr "Meer voor deze chat"
 msgid "More for this page"
 msgstr "Meer voor deze pagina"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "More from {ownerName}"
 msgstr "Meer van {ownerName}"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "More like {name}"
 msgstr "Meer zoals {name}"
 
@@ -17344,7 +17360,7 @@ msgstr "Mijn apps"
 msgid "My own work"
 msgstr "Mijn eigen werk"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 #: src/teammates/overview.tsx
 msgid "My Souls"
 msgstr "Mijn Souls"
@@ -17633,7 +17649,7 @@ msgstr "Nieuwe routine"
 msgid "New skill"
 msgstr "Nieuwe skill"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 #: src/teammates/creator.tsx
 #: src/teammates/round-souls.tsx
 msgid "New Soul"
@@ -18698,7 +18714,7 @@ msgstr "Nog niet af"
 
 #: src/frame/page-states.tsx
 #: src/routes/_shell.connectors.$connector.tsx
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 #: src/routes/decisions.$decision.tsx
 msgid "Not found"
 msgstr "Niet gevonden"
@@ -22658,6 +22674,10 @@ msgstr "Hernoemen"
 msgid "Rename {name}"
 msgstr "{name} hernoemen"
 
+#: src/chat/cards/name-card.tsx
+msgid "Rename {name} to {called}?"
+msgstr "{name} voortaan {called} noemen?"
+
 #: src/chat/list/chat-window.tsx
 msgid "Rename chat"
 msgstr "Chat hernoemen"
@@ -24016,7 +24036,7 @@ msgstr "Een release van een app verzegeld"
 
 #: src/apps/apps-overview.tsx
 #: src/brain/source-search.tsx
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "Search"
 msgstr "Zoeken"
 
@@ -24225,7 +24245,7 @@ msgstr "Zoekresultaten"
 msgid "Search skills"
 msgstr "Skills zoeken"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "Search Souls or people"
 msgstr "Zoek Souls of mensen"
 
@@ -24298,7 +24318,7 @@ msgstr "Je Apps opnieuw doorzoeken"
 msgid "Search your Apps…"
 msgstr "Je Apps doorzoeken…"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "Search your Souls"
 msgstr "Zoek in je Souls"
 
@@ -25217,7 +25237,7 @@ msgstr "Inhoud tonen"
 msgid "Show earlier"
 msgstr "Eerdere tonen"
 
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 msgid "Show earlier requests"
 msgstr "Toon eerdere verzoeken"
 
@@ -25269,10 +25289,6 @@ msgstr "Minder tonen"
 #: src/home/home-preferences-dialog.tsx
 msgid "Show me"
 msgstr "Tonen"
-
-#: src/chat/chat-body.tsx
-msgid "Show me what you’d write to my last three mails that are for you"
-msgstr "Laat eens zien wat je zou schrijven op mijn laatste drie mails die voor jou zijn"
 
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
@@ -25985,6 +26001,10 @@ msgstr "Iets wat je hebt gecorrigeerd en niet meer mag lezen"
 msgid "Something your export held was erased since, so the export was deleted with it. Make a new one."
 msgstr "Iets wat je export bevatte is sindsdien gewist, dus de export is mee verwijderd. Maak een nieuwe."
 
+#: src/teammates/creator.tsx
+msgid "Sorry, I didn’t get that. Can you send it once more? If I still don’t get it, I’ll write it down the way you said it."
+msgstr "Sorry, dat begreep ik niet. Kun je het nog een keer sturen? Als ik het dan nog niet snap, schrijf ik het op zoals jij het zei."
+
 #: src/frame/ui-words.tsx
 msgid "Sort by this next"
 msgstr "Hierna op deze sorteren"
@@ -26026,7 +26046,7 @@ msgstr "soul teamgenoot collega"
 #: src/activity/pending.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.settings.workspace.tsx
-#: src/routes/_shell.teammates.tsx
+#: src/routes/_shell.souls.tsx
 #: src/teammates/ready-page.tsx
 #: src/teammates/soul-page.tsx
 msgid "Souls"
@@ -26263,10 +26283,6 @@ msgstr "Opnieuw beginnen"
 #: src/workflows/start-run.tsx
 msgid "Start the run"
 msgstr "Run starten"
-
-#: src/chat/chat-body.tsx
-msgid "Start with"
-msgstr "Begin met"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "starts building an opportunity in chat, named for it"
@@ -28321,6 +28337,10 @@ msgstr "Het model dat je voor kleine taken hebt gekozen is niet meer beschikbaar
 #: src/connections/connector-form.tsx
 msgid "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
 msgstr "De naam bevat een teken dat je niet ziet, zoals een spatie zonder breedte of een richtingsteken. Typ hem opnieuw in plaats van hem te plakken."
+
+#: src/chat/cards/name-card.tsx
+msgid "The name was changed since. It’s {now} now."
+msgstr "De naam is intussen veranderd. Het is nu {now}."
 
 #: src/workflows/step-inspector.tsx
 msgid "The new name wasn't saved."
@@ -31194,6 +31214,7 @@ msgstr "Probeer een kleinere pdf met selecteerbare tekst, of gebruik een tekst-,
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/builds.tsx
+#: src/chat/cards/name-card.tsx
 #: src/chat/cards/note-card.tsx
 #: src/chat/chat-body.tsx
 #: src/chat/composer/mention-panel.tsx
@@ -31491,6 +31512,7 @@ msgid "Under your earlier agreement, you can also delete just the audio. This en
 msgstr "Volgens je eerdere afspraak kun je ook alleen de audio verwijderen. Je interview eindigt dan definitief. Het transcript blijft bewaard totdat je het interview verwijdert of de bewaartermijn afloopt."
 
 #: src/brain/memory-document.tsx
+#: src/chat/cards/name-card.tsx
 #: src/chat/cards/note-card.tsx
 #: src/chat/cards/saved-memory.tsx
 #: src/frame/ui-words.tsx
@@ -32802,10 +32824,6 @@ msgstr "Wat kan ik voor je doen?"
 #: src/chat/soul-start.ts
 msgid "What can I help you with?"
 msgstr "Waar kan ik je mee helpen?"
-
-#: src/chat/chat-body.tsx
-msgid "What can you do for me?"
-msgstr "Wat kun je voor me doen?"
 
 #: src/chat/documents/changes-view.tsx
 #: src/chat/documents/reader.tsx
@@ -34320,6 +34338,7 @@ msgstr "Schrijft een concept"
 msgid "Writes quotes from your prices"
 msgstr "Schrijft offertes met jouw prijzen"
 
+#: src/chat/thread/thread-answer.tsx
 #: src/chat/thread/thread.tsx
 msgid "Writing"
 msgstr "Schrijft"
@@ -34448,6 +34467,10 @@ msgstr "Ja of nee, optioneel"
 #: src/teammates/lesson.tsx
 msgid "Yes, always"
 msgstr "Ja, altijd"
+
+#: src/chat/cards/name-card.tsx
+msgid "Yes, change it"
+msgstr "Ja, verander het"
 
 #: src/chat/cards/note-card.tsx
 msgid "Yes, keep it"

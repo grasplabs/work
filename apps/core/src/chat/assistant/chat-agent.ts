@@ -203,6 +203,11 @@ export interface ChatAgent {
    */
   note?: ToolRegistration;
   /**
+   * The tool that proposes another name for the teammate the chat is with
+   * (chat/teammate-name.ts), if it may.
+   */
+  rename?: ToolRegistration;
+  /**
    * The code runs whose results the chat may no longer send
    * (chat/workspace.ts), asked before every model request and every compaction.
    */
@@ -1604,9 +1609,13 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       { env, apis: [...apis, ...soulApis(agent.context)], scope, runs, known },
       (each) => !callableBy(each, "code")
     ),
-    ...[agent.routine, agent.note, agent.readAlone, agent.thinking].filter(
-      (tool) => tool !== undefined
-    ),
+    ...[
+      agent.routine,
+      agent.note,
+      agent.rename,
+      agent.readAlone,
+      agent.thinking,
+    ].filter((tool) => tool !== undefined),
     ...(agent.remember === undefined || planning ? [] : [agent.remember]),
     // A chat app's chat asks in words: the questions take the composer's
     // place, which only Grasp's own chat has. A chat "Make something"

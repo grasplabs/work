@@ -32,7 +32,7 @@ import type { Reference } from "./writing.ts";
 // - A line that guards something goes quietly. The owner is shown the words
 //   the new line takes the place of beside it, both whole.
 // - What waits to be checked is voided by a line learned meanwhile
-//   (teammate.ts `#stands`).
+//   (knowledge.ts `bookStands`).
 
 /** What a correction taught, kept with the draft it was made to, and the drafts it rests on (`from`). */
 export type Taught = Lesson & {

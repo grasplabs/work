@@ -208,7 +208,7 @@ export const Desk = ({
   };
   const go = (to?: string) => {
     void navigate({
-      to: "/teammates",
+      to: "/souls",
       search: {
         item: teammateId,
         ...(to === undefined ? { view: "work" } : { draft: to }),

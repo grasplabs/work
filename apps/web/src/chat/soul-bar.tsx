@@ -253,7 +253,7 @@ const WorksOn = ({
           <li key={id}>
             <Link
               search={draft === undefined ? { item } : { item, draft }}
-              to="/teammates"
+              to="/souls"
               {...stylex.props(styles.row, styles.leads, focusRing)}
             >
               <span {...stylex.props(styles.name, styles.what)}>{subject}</span>
@@ -384,7 +384,7 @@ const SoulPill = ({ soul, ...read }: ComponentProps<typeof Behind>) => {
               </Text>
               <p {...stylex.props(styles.does)}>{does}</p>
               <Button asChild size="sm" style={styles.page} variant="secondary">
-                <Link search={{ item: soul.teammateId }} to="/teammates">
+                <Link search={{ item: soul.teammateId }} to="/souls">
                   <Icon icon={SettingsIcon} />
                   <Trans>Open {name}’s page</Trans>
                 </Link>

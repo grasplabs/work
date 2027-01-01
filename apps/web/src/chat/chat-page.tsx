@@ -88,7 +88,7 @@ const NoChat = ({ with: soul }: { with: Soul | undefined }) =>
   soul === undefined ? (
     <NotFound />
   ) : (
-    <Navigate replace search={{ item: soul.teammateId }} to="/teammates" />
+    <Navigate replace search={{ item: soul.teammateId }} to="/souls" />
   );
 
 /** Whether nothing is under way in `chat`, as its page and its own `summary` have it. */
