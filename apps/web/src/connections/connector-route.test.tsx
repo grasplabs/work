@@ -420,6 +420,9 @@ let root: Root | undefined;
 /** Goes to `href` in the page drawn last, as a link does. */
 let goTo: ((href: string) => Promise<void>) | undefined;
 
+/** Goes to `href` in the page drawn last, with React left to its own time. */
+let moveTo: ((href: string) => Promise<void>) | undefined;
+
 /** Lets every pending promise and render settle. */
 const settled = async (): Promise<void> => {
   await act(async () => {
@@ -748,18 +751,31 @@ const shown = async (
     });
     await settled();
   };
+  moveTo = async (href) => {
+    const was: unknown = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
+    try {
+      await router.navigate({ href });
+    } finally {
+      Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", was);
+    }
+  };
   return disconnected;
 };
 
 /** Types `text` in `box` as one key does, with React left to its own time. */
 const typeIn = (box: HTMLInputElement, text: string): void => {
+  const was: unknown = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
-  Reflect.getOwnPropertyDescriptor(
-    HTMLInputElement.prototype,
-    "value"
-  )?.set?.call(box, text);
-  box.dispatchEvent(new Event("input", { bubbles: true }));
-  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+  try {
+    Reflect.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(box, text);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  } finally {
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", was);
+  }
 };
 
 /** The part of the page that lists the access to remove by hand, if it shows. */
@@ -816,6 +832,7 @@ const unmounted = (): void => {
   });
   root = undefined;
   goTo = undefined;
+  moveTo = undefined;
   document.body.innerHTML = "";
   Reflect.deleteProperty(document, "visibilityState");
   brainKept.sources = [];
@@ -1761,6 +1778,27 @@ describe("the Connectors pages, back from a sign-in", () => {
       inBox: ["p", "pi", "pip", "pipe"],
       found: { said: ["1 connector shown"], sections: ["Search results"] },
       kind: { said: [""], sections: ["Chat"], box: "" },
+    });
+  });
+
+  it("updates the search box at once when the address changes within the same kind, before the list catches up", async () => {
+    await shown("/connectors?q=pipe", [], person(), kindsCatalog);
+    const box = document.querySelector<HTMLInputElement>(
+      "input[aria-label='Search connectors']"
+    );
+    if (box === null) {
+      throw new Error("No search on the page");
+    }
+    await moveTo?.("/connectors");
+    const atOnce = { box: box.value, sections: sections() };
+    await settled();
+
+    expect({
+      atOnce,
+      after: { box: box.value, sections: sections() },
+    }).toStrictEqual({
+      atOnce: { box: "", sections: ["Search results"] },
+      after: { box: "", sections: ["Chat", "More connectors"] },
     });
   });
 
