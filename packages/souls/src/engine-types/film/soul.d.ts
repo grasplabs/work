@@ -46,6 +46,8 @@ export interface Take {
 export interface Stance {
   /** 1 on a dark page, 0 on a light one. */
   night?: number;
+  /** How much its head is all there is of it, from 0 to 1. */
+  only: number;
   face: { gazeX: number; gazeY: number; L: { open: number } };
   head: { yaw: number; pitch: number };
   /** `skin`: how far its last change of colour has come. */
@@ -65,6 +67,8 @@ export interface Soul {
     what: string,
     how?: { hand?: "L" | "R"; run?: Run; quiet?: boolean }
   ) => void;
+  /** Is so at once, until it is said again. `only`: 1, its head is all there is of it. */
+  put: (how: { only: 0 | 1 }) => void;
   /** Turns to someone: across and up, from -1 to 1, and how much that matters. */
   look: (x: number, y: number, on: number) => void;
   /** `f` is added to how it stands, until null. */

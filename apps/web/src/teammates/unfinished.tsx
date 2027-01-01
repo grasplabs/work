@@ -5,7 +5,7 @@ import { useLingui } from "@lingui/react/macro";
 
 import { useCore } from "../core/use-core.ts";
 import { readySouls } from "./ready-souls.ts";
-import { RoundSoul } from "./round-souls.tsx";
+import { SoulInARow } from "./souls-in-a-row.tsx";
 import { lookOf, newPlace, readyPlace, unsaidAt } from "./told.ts";
 import type { Told } from "./told.ts";
 import { keep, useAllKept } from "./unsent-drafts.ts";
@@ -32,7 +32,7 @@ export const Unfinished = ({ you }: { you: string }) => {
       return null;
     }
     return (
-      <RoundSoul
+      <SoulInARow
         corner={
           <Button
             aria-label={t`Throw away ${name}`}

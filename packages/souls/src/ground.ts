@@ -3,6 +3,7 @@
 // every canvas.
 import { formOf } from "#engine/film/shapes.js";
 import type { Run } from "#engine/film/soul.js";
+import { headOf, headView } from "#engine/film/working.js";
 import { lens, roomOf, viewOf } from "#engine/frame.js";
 import type { Lens } from "#engine/frame.js";
 
@@ -35,9 +36,10 @@ const onPage: Floor = {
   sides: 0.16,
   reach: 0.7,
 };
-/** The page itself, a plate in its own colours, which is half light and half dark, or a stage of its own, which it can come in on. */
-export type Ground = "page" | "plate" | "stage";
+/** The page itself, a plate in its own colours, which is half light and half dark, a stage of its own, which it can come in on, or none: only its head is there, as large as its square. */
+export type Ground = "none" | "page" | "plate" | "stage";
 export const grounds: Record<Ground, Floor> = {
+  none: { side: 0, foot: 1, more: [2.5, 2.5], sides: 0.2, reach: 0.4 },
   page: onPage,
   plate: { ...onPage, side: 0.135, reach: 0.45, night: 0.5 },
   stage: { side: 0, foot: 0.947, more: [2.6, 1.16], sides: 0.12, reach: 1 },
@@ -50,6 +52,10 @@ export const framingOf = (
   name: string,
   ground: Ground
 ): { view: number; mid: number } => {
+  if (ground === "none") {
+    const { size, middle } = headOf(name).view;
+    return { view: size, mid: middle };
+  }
   const { side, top } = roomOf(name);
   const { high, mid } = viewOf(name);
   if (ground === "stage") {
@@ -65,11 +71,16 @@ export const framingOf = (
     mid,
   };
 };
-/** The camera that sees it so. */
-export const lensOn = (name: string, ground: Ground): Lens => {
-  const { view, mid } = framingOf(name, ground);
-  return lens(view, grounds[ground].foot, mid);
-};
+/** The camera that sees it so, or, on its way from one to another, as `seen`. */
+export const lensOn = (
+  name: string,
+  ground: Ground,
+  { view, mid } = framingOf(name, ground)
+): Lens =>
+  ground === "none"
+    ? (aspect, { more: [, heads] = [1, 1] } = {}) =>
+        headView(name, aspect, { heads })
+    : lens(view, grounds[ground].foot, mid);
 
 /** The nearer to its edge, the less further it goes. */
 const keep = (at: number, most: number): number =>

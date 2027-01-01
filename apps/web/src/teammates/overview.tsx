@@ -22,11 +22,11 @@ import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
 import { isGoing, isReady } from "./message.ts";
 import { QuietRow, QuietRows, QuietSection } from "./quiet-rows.tsx";
-import { RoundNew, RoundSoul, RoundSouls } from "./round-souls.tsx";
+import { NewInARow, SoulInARow, SoulsInARow } from "./souls-in-a-row.tsx";
 import { Unfinished } from "./unfinished.tsx";
 
 // My Souls: Stephen over the box to ask him in, and under it the person's own,
-// each a round portrait: those with something ready first, then what was begun
+// each by its head: those with something ready first, then what was begun
 // and the way to one more. Whoever has none yet is told what one is, and led to
 // the ready-made ones. Under them is what the person asked of others. A press on
 // a Soul opens the chat with it, which says what of its work is ready to be
@@ -169,13 +169,13 @@ export const Overview = ({
     <>
       <AskStephen>
         <div {...stylex.props(look.stack, styles.own)}>
-          <RoundSouls label={t`My Souls`}>
+          <SoulsInARow label={t`My Souls`}>
             {own.map((teammate) => {
               const { teammateId: item, name, role, state } = teammate;
               const stood = state === "paused" ? "asleep" : "awake";
               const does = doing(teammate);
               return (
-                <RoundSoul
+                <SoulInARow
                   design={designOf(teammate)}
                   key={item}
                   line={does ?? role}
@@ -190,10 +190,10 @@ export const Overview = ({
             {canCreate ? (
               <>
                 <Unfinished you={you} />
-                <RoundNew />
+                <NewInARow />
               </>
             ) : null}
-          </RoundSouls>
+          </SoulsInARow>
           {own.length === 0 && whole ? (
             <p {...stylex.props(look.muted, styles.first)}>
               <Trans>

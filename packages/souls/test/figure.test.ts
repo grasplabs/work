@@ -124,6 +124,29 @@ describe("a figure", () => {
     }).toStrictEqual({ gazeY: true, pitch: true });
   });
 
+  it("is only its head where it stands on nothing, asleep and as another one too", async () => {
+    const one = mount({ ground: "none", doing: "sleeping" });
+    comeIntoView();
+    await pass(200, { step, until: () => one.settled });
+    const asleep = one.soul?.stance.only;
+    one.does("idle", true);
+    one.become(designOf({ shape: "drop", hue: "rose" }), true);
+    const other = nameOf(
+      partsOf({
+        soul: "bud",
+        palette: designOf({ shape: "drop", hue: "rose" }).colours,
+      })
+    );
+    await pass(400, { step, until: () => one.soul?.name === other });
+    await pass(5, { step });
+
+    expect([asleep, one.soul?.name, one.soul?.stance.only]).toStrictEqual([
+      1,
+      other,
+      1,
+    ]);
+  });
+
   it("ends as the one it was asked to be last, though another was still being made ready", async () => {
     const one = mount({});
     comeIntoView();

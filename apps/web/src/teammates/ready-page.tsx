@@ -12,7 +12,7 @@ import { BackRow } from "../frame/calm-page.tsx";
 import { Unread } from "./pages.tsx";
 import { QuietSection, SeeAll } from "./quiet-rows.tsx";
 import type { Ready } from "./ready.ts";
-import { RoundSoul, RoundSouls } from "./round-souls.tsx";
+import { SoulInARow, SoulsInARow } from "./souls-in-a-row.tsx";
 
 // The ready-made Souls somebody can still take: a few of them on the company's
 // page, by what each is for, and all of them on a page of their own, where each
@@ -64,9 +64,9 @@ export const ReadySection = ({
       }
       name={name}
     >
-      <RoundSouls few label={name}>
+      <SoulsInARow few label={name}>
         {shown.map((soul) => (
-          <RoundSoul
+          <SoulInARow
             chosen="few"
             design={designOf(soul.look)}
             key={soul.id}
@@ -75,7 +75,7 @@ export const ReadySection = ({
             to={leadsTo(soul)}
           />
         ))}
-      </RoundSouls>
+      </SoulsInARow>
     </QuietSection>
   );
 };
@@ -111,9 +111,9 @@ export const ReadyPage = ({
           {ready === undefined ? (
             <Unread />
           ) : (
-            <RoundSouls label={t`Ready-made Souls`}>
+            <SoulsInARow label={t`Ready-made Souls`}>
               {ready.map((soul) => (
-                <RoundSoul
+                <SoulInARow
                   chosen="wide"
                   design={designOf(soul.look)}
                   key={soul.id}
@@ -122,7 +122,7 @@ export const ReadyPage = ({
                   to={leadsTo(soul)}
                 />
               ))}
-            </RoundSouls>
+            </SoulsInARow>
           )}
         </div>
       </AppShellPage>

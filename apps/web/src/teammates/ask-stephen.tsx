@@ -13,7 +13,7 @@ import { useNewChat } from "../chat/use-new-chat.ts";
 import { SoulFigure } from "../souls/soul-figure.tsx";
 
 // Stephen over the box to ask him in, which stands before him: he looks out
-// from behind it, not out of a circle, as the others do. What is typed there opens
+// from behind it, all of him, where the others are only heads. What is typed there opens
 // a chat with him, and a press on him his own page. The box is in the middle of
 // the screen, whatever is under it.
 

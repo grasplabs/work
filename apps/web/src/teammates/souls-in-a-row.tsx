@@ -18,12 +18,12 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { SoulPortrait } from "../souls/soul-portrait.tsx";
+import { LiveHead } from "../souls/live-head.tsx";
 import { look } from "./look-styles.ts";
 import { pressed } from "./quiet-rows.tsx";
 import type { Leads } from "./quiet-rows.tsx";
 
-// Souls beside each other, each a round portrait it comes out of with its name
+// Souls beside each other, each a living head on one line with the others, its name
 // under it, as many in a row as there is room for, or a few that fill it. On a
 // phone they are smaller, and under a name of the person's own stands only what
 // there is to know now.
@@ -52,7 +52,7 @@ const styles = stylex.create({
       [ONE]: "repeat(3, minmax(0, 1fr))",
     },
     columnGap: space["2"],
-    // A head comes out of its circle: under the words over it there is air.
+    // What grows on a head may go over its box: under the words over it there is air.
     paddingBlockStart: space["3"],
   },
   place: {
@@ -74,11 +74,10 @@ const styles = stylex.create({
     textDecorationLine: "none",
     outline: "none",
   },
-  circle: {
+  head: {
     display: "block",
-    width: { default: "6rem", [media.maxSm]: "3.5rem" },
+    width: { default: "5.5rem", [media.maxSm]: "3.5rem" },
     marginBlockEnd: { default: "0.875rem", [media.maxSm]: "0.625rem" },
-    borderRadius: "50%",
     transform: {
       default: null,
       [stylex.when.ancestor(":active")]: {
@@ -89,25 +88,17 @@ const styles = stylex.create({
     transitionProperty: "transform",
     transitionDuration: duration.press,
   },
-  // Round it, with some air between: the page's own ground shows there.
-  ring: {
-    outlineWidth: { default: 3.5, [media.maxSm]: 2.5 },
-    outlineOffset: { default: 4, [media.maxSm]: 3 },
-    outlineColor: colors.mint,
-    outlineStyle: "solid",
-  },
-  begun: {
-    outlineWidth: 1.5,
-    outlineOffset: { default: 4, [media.maxSm]: 3 },
-    outlineColor: colors.mutedForeground,
-    outlineStyle: "dashed",
-    opacity: 0.72,
-  },
+  // It isn't all there yet.
+  begun: { opacity: 0.5 },
+  // As large as a head, and on the same line.
   plus: {
     [iconVars.size]: { default: "1.25rem", [media.maxSm]: "1.125rem" },
     display: "grid",
     placeItems: "center",
+    width: { default: "4.25rem", [media.maxSm]: "2.75rem" },
+    marginBlockStart: { default: "1.25rem", [media.maxSm]: "0.75rem" },
     aspectRatio: "1",
+    borderRadius: "50%",
     backgroundColor: {
       default: colors.accent,
       [stylex.when.ancestor(":hover")]: {
@@ -160,13 +151,13 @@ const styles = stylex.create({
   good: { color: colors.pine, fontWeight: font.weightMedium },
   corner: {
     position: "absolute",
-    insetBlockStart: "-0.5rem",
+    insetBlockStart: 0,
     insetInlineEnd: { default: "0.375rem", [media.maxSm]: 0 },
   },
 });
 
 /** The Souls in it, and what else stands among them, each a `li`. */
-export const RoundSouls = ({
+export const SoulsInARow = ({
   label,
   few = false,
   children,
@@ -187,7 +178,7 @@ export const RoundSouls = ({
 );
 
 /** One of them. */
-export const RoundSoul = ({
+export const SoulInARow = ({
   name,
   design,
   line,
@@ -232,14 +223,8 @@ export const RoundSoul = ({
         focusCarrier
       )}
     >
-      <span
-        {...stylex.props(
-          styles.circle,
-          state === "ready" && styles.ring,
-          state === "begun" && styles.begun
-        )}
-      >
-        <SoulPortrait asleep={state === "asleep"} design={design} />
+      <span {...stylex.props(styles.head, state === "begun" && styles.begun)}>
+        <LiveHead asleep={state === "asleep"} design={design} />
       </span>
       <span {...stylex.props(look.line, look.medium, styles.name, focusLabel)}>
         {name}
@@ -264,7 +249,7 @@ export const RoundSoul = ({
 );
 
 /** The way to one more. */
-export const RoundNew = () => {
+export const NewInARow = () => {
   const { t } = useLingui();
   return (
     <li {...stylex.props(styles.place)}>
@@ -278,7 +263,7 @@ export const RoundNew = () => {
           focusCarrier
         )}
       >
-        <span {...stylex.props(styles.circle, styles.plus)}>
+        <span {...stylex.props(styles.head, styles.plus)}>
           <Icon icon={PlusIcon} />
         </span>
         <span

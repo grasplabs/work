@@ -4,7 +4,7 @@
 import { acts, span } from "#engine/film/acts.js";
 import { createSoul } from "#engine/film/soul.js";
 import type { Run, Shot, Soul } from "#engine/film/soul.js";
-import { USUAL, lens } from "#engine/frame.js";
+import { USUAL } from "#engine/frame.js";
 import type { Lens } from "#engine/frame.js";
 import { nameOf, partsOf } from "#engine/mix.js";
 import { fine, takePlace, warm } from "#engine/theatre.js";
@@ -16,7 +16,7 @@ import { silver } from "./design.ts";
 import type { SoulDesign } from "./design.ts";
 import { createBearing, rounds } from "./doing.ts";
 import type { ActName, Doing } from "./doing.ts";
-import { framingOf, grounds, nightAt, within } from "./ground.ts";
+import { framingOf, grounds, lensOn, nightAt, within } from "./ground.ts";
 import type { Ground } from "./ground.ts";
 
 const { abs, exp, max, min, round, trunc } = Math;
@@ -125,7 +125,7 @@ export const mountFigure = (
   const names = [name];
   const ground = grounds[under];
   const seen = framingOf(name, under);
-  let camera = lens(seen.view, ground.foot, seen.mid);
+  let camera = lensOn(name, under);
   let kept = within(name, seen.view, ground);
   let random = (seed * 48_271) % 2_147_483_647;
   const chance = () => {
@@ -179,7 +179,7 @@ export const mountFigure = (
     const step = abs(far) < 0.001 ? 1 : 1 - exp(-seconds * 3.4);
     seen.view += far * step;
     seen.mid += (to.mid - seen.mid) * step;
-    camera = lens(seen.view, ground.foot, seen.mid);
+    camera = lensOn(name, under, seen);
   };
   const paint = (brush: Brush) => {
     if (soul === undefined) {
@@ -205,6 +205,7 @@ export const mountFigure = (
       height,
       unit: (side / seen.view) * (shot.zoom ?? 1),
       night,
+      floor: under !== "none",
       reach: ground.reach,
       sides: ground.sides,
     });
@@ -234,6 +235,9 @@ export const mountFigure = (
   };
   const make = () => {
     soul = createSoul(name, { seed });
+    if (under === "none") {
+      soul.put({ only: 1 });
+    }
     soul.lead(lead);
     bearing.begin(doing);
     // It slept already: nobody sees it close its eyes.

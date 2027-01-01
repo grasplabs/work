@@ -17590,7 +17590,7 @@ msgstr "Nieuwe skill"
 
 #: src/routes/_shell.souls.tsx
 #: src/teammates/creator.tsx
-#: src/teammates/round-souls.tsx
+#: src/teammates/souls-in-a-row.tsx
 msgid "New Soul"
 msgstr "Nieuwe Soul"
 
