@@ -155,21 +155,20 @@ const inHost = async <T>(
 
 /**
  * Commits `commit` with `consumers` taking its intents, inside the object.
- * The drains are the test's own: the alarm the commit set is deleted
- * before it can fire.
+ * The drains are the test's own: the commit sets no alarm.
  */
 const commitWith = async (
   store: OpenStore,
   commit: Omit<Commit, "storeId">,
   consumers: OutboxConsumers
 ): Promise<Committed> =>
-  await runInDurableObject(objectOf(store), async (_instance, state) => {
-    const committed = await new StoreHost(state, env).commit(
-      { ...commit, storeId: store.id },
-      consumers
-    );
-    await state.storage.deleteAlarm();
-    return committed;
+  await inHost(store, async (host) => {
+    const held = vi.spyOn(host, "schedule").mockResolvedValue();
+    try {
+      return await host.commit({ ...commit, storeId: store.id }, consumers);
+    } finally {
+      held.mockRestore();
+    }
   });
 
 describe("receipts", () => {
@@ -703,27 +702,42 @@ describe("outbox", () => {
     ]);
   });
 
-  it("hands over what a commit starts at once, not after the gap between the alarm's own rounds", async () => {
+  it("hands over what a commit starts at once, and keeps the gap between the alarm's rounds for a retry that starts nothing more", async () => {
     const store = await newStore();
     const held = heldBy(await store.claim(await claimOf("k1", {})));
-    const alarm = await runInDurableObject(
-      objectOf(store),
-      async (_instance, state) => {
-        await new StoreHost(state, env).commit(
-          {
-            ...insertOf(held, "Launch", {
-              intents: [{ kind: "workflow.start", data: { n: 1 } }],
-            }),
-            storeId: store.id,
-          },
-          { "workflow.start": taker([]) }
-        );
-        return await state.storage.getAlarm();
-      }
-    );
+    const commit = {
+      ...insertOf(held, "Launch", {
+        intents: [{ kind: "workflow.start" as const, data: { n: 1 } }],
+      }),
+      storeId: store.id,
+    };
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    let set: unknown[];
+    try {
+      set = await runInDurableObject(
+        objectOf(store),
+        async (_instance, state) => {
+          await state.storage.deleteAlarm();
+          // Recorded only, so none fires: the entry stays owed.
+          const setAlarm = vi
+            .spyOn(state.storage, "setAlarm")
+            .mockResolvedValue();
+          try {
+            const host = new StoreHost(state, env);
+            await host.commit(commit, { "workflow.start": taker([]) });
+            await host.commit(commit, { "workflow.start": taker([]) });
+            return setAlarm.mock.calls.flat();
+          } finally {
+            setAlarm.mockRestore();
+          }
+        }
+      );
+    } finally {
+      vi.useRealTimers();
+    }
 
-    // None is set once it runs already.
-    expect(alarm ?? 0).toBeLessThanOrEqual(Date.now());
+    expect(set).toStrictEqual([now, now + 1000]);
   });
 
   it("leases each entry when its turn comes, so a drain started meanwhile hands none over again", async () => {

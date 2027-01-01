@@ -3119,6 +3119,8 @@ export class StoreHost {
     }
     const receiptId = await receiptIdOf(storeId, held);
     const pinned = await this.#pinned(storeId, schemaHash);
+    // Whether this attempt wrote what something else waits for.
+    let handsOver = false;
     const committed = this.ctx.storage.transactionSync((): Committed => {
       this.#bind(storeId);
       const now = Date.now();
@@ -3267,11 +3269,12 @@ export class StoreHost {
       };
       this.receipts.add(receiptId, held, outcome, now);
       this.outbox.add(receiptId, counted.commits, intents, now);
+      handsOver = intents.length > 0;
       return outcome;
     });
     // What it starts or sends goes at once, as its person waits for it: the
     // gap is for the alarm's own rounds, which alone could spin.
-    await this.schedule(intents.length === 0 ? alarmGapMs : 0);
+    await this.schedule(handsOver ? 0 : alarmGapMs);
     return committed;
   }
 

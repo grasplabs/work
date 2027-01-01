@@ -705,7 +705,7 @@ const dispatch: OutboxConsumer = async (entry) =>
   await dispatchStartIntent(env, entry);
 
 // Each test settles what it started. A commit's starts were handed over by
-// its store's alarm (held here now), and a run is activated by its own
+// its store's alarm (not set here now), and a run is activated by its own
 // alarm, neither of which a test waited for: from the middle of this file
 // on, the runtime fired those alarms only once the tests stopped, and
 // about 60 runs (26 of them started by the last three tests' commits)
